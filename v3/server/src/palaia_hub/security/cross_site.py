@@ -55,6 +55,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import parse_qs
 
+from ..i18n import define_messages
 from .ws_tickets import TICKET_PARAM, WebSocketTickets
 
 Scope = dict[str, Any]
@@ -85,16 +86,69 @@ ACCEPTED_CONTENT_TYPES = frozenset(
 #: (``same-origin``) or for an address typed or bookmarked (``none``).
 OWN_FETCH_SITES = frozenset({"same-origin", "none"})
 
-#: The answer to a request a browser marked as coming from another site.
-CROSS_SITE_DETAIL = (
-    "This change came from another website. palaia accepts changes only from its own dashboard."
+#: The guard's answers, in the language of the request it refuses (issue 718).
+_T = define_messages(
+    "security.cross_site",
+    {
+        "en": {
+            "cross_site": (
+                "This change came from another website. palaia accepts changes only from its "
+                "own dashboard."
+            ),
+            "not_json": (
+                "This change must be sent as JSON, as palaia's dashboard sends it. Fix: send "
+                "it with the header Content-Type: application/json."
+            ),
+        },
+        "de": {
+            "cross_site": (
+                "Diese Änderung kam von einer anderen Website. palaia nimmt Änderungen nur von "
+                "seinem eigenen Dashboard an."
+            ),
+            "not_json": (
+                "Diese Änderung muss als JSON kommen, so wie das Dashboard von palaia sie "
+                "schickt. Lösung: schick sie mit dem Header Content-Type: application/json."
+            ),
+        },
+        "es": {
+            "cross_site": (
+                "Este cambio vino de otro sitio web. palaia solo acepta cambios desde su "
+                "propio panel."
+            ),
+            "not_json": (
+                "Este cambio debe enviarse como JSON, igual que lo envía el panel de palaia. "
+                "Solución: envíalo con la cabecera Content-Type: application/json."
+            ),
+        },
+        "fr": {
+            "cross_site": (
+                "Cette modification vient d'un autre site web. palaia n'accepte les "
+                "modifications que depuis son propre tableau de bord."
+            ),
+            "not_json": (
+                "Cette modification doit être envoyée en JSON, comme le fait le tableau de "
+                "bord de palaia. Solution : envoie-la avec l'en-tête Content-Type: "
+                "application/json."
+            ),
+        },
+        "it": {
+            "cross_site": (
+                "Questa modifica è arrivata da un altro sito web. palaia accetta modifiche "
+                "solo dalla propria dashboard."
+            ),
+            "not_json": (
+                "Questa modifica deve essere inviata come JSON, come fa la dashboard di "
+                "palaia. Soluzione: inviala con l'intestazione Content-Type: application/json."
+            ),
+        },
+    },
 )
 
-#: The answer to a write that is not JSON.
-NOT_JSON_DETAIL = (
-    "This change must be sent as JSON, as palaia's dashboard sends it. "
-    "Fix: send it with the header Content-Type: application/json."
-)
+#: The answer to a request a browser marked as coming from another site (in English).
+CROSS_SITE_DETAIL = _T.text("cross_site", locale="en")
+
+#: The answer to a write that is not JSON (in English).
+NOT_JSON_DETAIL = _T.text("not_json", locale="en")
 
 
 def _header(scope: Scope, name: bytes) -> str | None:
@@ -115,11 +169,11 @@ def refusal(scope: Scope) -> tuple[int, str] | None:
         return None
     fetch_site = _header(scope, b"sec-fetch-site")
     if fetch_site is not None and fetch_site.strip().lower() not in OWN_FETCH_SITES:
-        return 403, CROSS_SITE_DETAIL
+        return 403, _T("cross_site")
     if method in JSON_METHODS:
         content_type = (_header(scope, b"content-type") or "").split(";")[0].strip().lower()
         if content_type not in ACCEPTED_CONTENT_TYPES:
-            return 415, NOT_JSON_DETAIL
+            return 415, _T("not_json")
     return None
 
 

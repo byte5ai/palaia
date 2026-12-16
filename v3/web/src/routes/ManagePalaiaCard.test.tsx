@@ -48,6 +48,21 @@ describe("AI apps › Manage palaia (SPEC-703)", () => {
     expect(screen.queryByText("Old")).not.toBeInTheDocument();
   });
 
+  // Issue 589: every connection says when it last made a request — a
+  // signed-in app (by the name it registered) as well as an access key.
+  it("shows each connection's last request", () => {
+    const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
+    mount(
+      [{ ...KEY, last_used_at: minutesAgo(5) }],
+      [{ ...APP, client_name: "Claude", last_used_at: minutesAgo(2) }, { ...APP, client_id: "x", client_name: "ChatGPT" }],
+    );
+    expect(screen.getByRole("columnheader", { name: "Last request" })).toBeInTheDocument();
+    const cells = (name: string) => screen.getByRole("rowheader", { name: new RegExp(`^${name}`) }).closest("tr")!;
+    expect(cells("Codex")).toHaveTextContent("5 min ago");
+    expect(cells("Claude")).toHaveTextContent("2 min ago");
+    expect(cells("ChatGPT")).toHaveTextContent("No request yet");
+  });
+
   it("asks before allowing, then grants it", async () => {
     const grant = vi.spyOn(api, "setTokenManagesPalaia").mockResolvedValue({
       ...KEY,

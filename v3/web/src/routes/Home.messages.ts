@@ -137,11 +137,11 @@ export const homeMessages = defineMessages("home", {
 
     startUpProblem: "palaia hat beim Start Folgendes gefunden",
 
-    movedTitle: "Melde dich erneut bei deinen KI-Tools an",
-    movedOpen: "KI-Tools öffnen",
+    movedTitle: "Melde dich erneut bei deinen KI-Werkzeugen an",
+    movedOpen: "KI-Werkzeuge öffnen",
     dismiss: "Ausblenden",
     movedText: (fromUser: string, tools: string) =>
-      `Seit dieser Server abgesichert ist, startet palaia die KI-Tools als eigenen Benutzer, nicht mehr als ${fromUser}. Ihre Anmeldungen sind bei ${fromUser} geblieben. Prüfe ${tools} unter Einstellungen › KI-Werkzeuge und installiere sie oder melde dich erneut an, wo es verlangt wird.`,
+      `Seit dieser Server abgesichert ist, startet palaia die KI-Werkzeuge als eigenen Benutzer, nicht mehr als ${fromUser}. Ihre Anmeldungen sind bei ${fromUser} geblieben. Prüfe ${tools} unter Einstellungen › KI-Werkzeuge und installiere sie oder melde dich erneut an, wo es verlangt wird.`,
 
     celebrationTitle: (duration: string) =>
       `Erste Notiz gespeichert — die Einrichtung dauerte ${duration}.`,

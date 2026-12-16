@@ -40,6 +40,7 @@ from urllib.parse import unquote_plus, urlsplit
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from ..i18n import current_locale, define_messages
 from ..security.headers import OAUTH_PAGE_CSP, oauth_page_csp
 from .errors import OAuthError
 from .login import (
@@ -70,6 +71,311 @@ from .service import (
 )
 
 logger = logging.getLogger("palaia_hub.oauth.routes")
+
+#: The pages' and refusals' words (issue 718): in the browser's language.
+_T = define_messages(
+    "oauth.routes",
+    {
+        "en": {
+            "error_title": "Can't continue",
+            "error_code": "Error code:",
+            "error_detail_lead": (
+                "palaia can't accept this sign-in request. Here is what went wrong, in English:"
+            ),
+            "consent_title": "Allow this AI app?",
+            "consent_wants": "{app} wants to use your palaia. If you allow it, it may:",
+            "consent_nothing": "Nothing in particular: the app asked for no permissions.",
+            "consent_back": (
+                "Afterwards your browser goes back to {where}. "
+                "If you didn't just start connecting an AI app, choose Deny."
+            ),
+            "allow": "Allow",
+            "deny": "Deny",
+            "manage_label": "Let this app manage palaia: updates, settings, backups, connections",
+            "manage_warning": (
+                "Only tick this for an app you trust like yourself. It could change every "
+                "setting and start every action the dashboard has. You can take it back "
+                "under AI apps."
+            ),
+            "manage_asked": "The app asked for this. It is up to you.",
+            "scope_vault_read": "Read the “{name}” memory",
+            "scope_vault_write": "Save into the “{name}” memory",
+            "scope_hub_admin": "Manage palaia: updates, settings, backups, connections",
+            "scope_stash_read": "Read the shared scratch space",
+            "scope_stash_write": "Change the shared scratch space",
+            "scope_directory_read": "Read the session directory",
+            "scope_directory_write": "Change the session directory",
+            "scope_messenger_read": "Read the messenger",
+            "scope_messenger_send": "Send through the messenger",
+            "scope_telegram_read": "Read your Telegram bots",
+            "scope_telegram_send": "Send through your Telegram bots",
+            "login_title": "Sign in to palaia",
+            "username": "Username",
+            "password": "Password",
+            "sign_in": "Sign in",
+            "forgot": "Forgot your password?",
+            "forgot_server": "Set a new one on the server palaia runs on:",
+            "forgot_docker": "With Docker:",
+            "login_expired": "This sign-in form expired. Please try again.",
+            "login_failed": "Sign-in failed. Check the username and password.",
+            "consent_unconfirmed": (
+                "This answer could not be confirmed as coming from the consent page in your "
+                "own browser session. Fix: reopen the connect link from your AI tool and "
+                "answer again."
+            ),
+            "idp_link_invalid": "this sign-in link is invalid. Fix: start from the sign-in page.",
+            "sign_out_unconfirmed": (
+                "This sign-out request could not be confirmed as coming from the dashboard. "
+                "Please reload the page and try again."
+            ),
+        },
+        "de": {
+            "error_title": "Es geht nicht weiter",
+            "error_code": "Fehlercode:",
+            "error_detail_lead": (
+                "palaia kann diese Anmeldeanfrage nicht annehmen. Das ist schiefgegangen "
+                "(auf Englisch):"
+            ),
+            "consent_title": "Diese KI-App zulassen?",
+            "consent_wants": (
+                "{app} möchte dein palaia nutzen. Wenn du es erlaubst, darf die App:"
+            ),
+            "consent_nothing": "Nichts Bestimmtes: Die App hat um keine Rechte gebeten.",
+            "consent_back": (
+                "Danach geht dein Browser zurück zu {where}. Wenn du nicht gerade selbst "
+                "eine KI-App verbindest, wähle Ablehnen."
+            ),
+            "allow": "Erlauben",
+            "deny": "Ablehnen",
+            "manage_label": (
+                "Diese App darf palaia verwalten: Updates, Einstellungen, Backups, Verbindungen"
+            ),
+            "manage_warning": (
+                "Setz den Haken nur bei einer App, der du wie dir selbst vertraust. Sie könnte "
+                "jede Einstellung ändern und alles starten, was das Dashboard kann. Unter "
+                "„KI-Apps“ kannst du es jederzeit zurücknehmen."
+            ),
+            "manage_asked": "Die App hat darum gebeten. Du entscheidest.",
+            "scope_vault_read": "Das Gedächtnis „{name}“ lesen",
+            "scope_vault_write": "In das Gedächtnis „{name}“ speichern",
+            "scope_hub_admin": "palaia verwalten: Updates, Einstellungen, Backups, Verbindungen",
+            "scope_stash_read": "Den gemeinsamen Zwischenspeicher lesen",
+            "scope_stash_write": "Den gemeinsamen Zwischenspeicher ändern",
+            "scope_directory_read": "Das Sitzungsverzeichnis lesen",
+            "scope_directory_write": "Das Sitzungsverzeichnis ändern",
+            "scope_messenger_read": "Den Messenger lesen",
+            "scope_messenger_send": "Über den Messenger senden",
+            "scope_telegram_read": "Deine Telegram-Bots lesen",
+            "scope_telegram_send": "Über deine Telegram-Bots senden",
+            "login_title": "Bei palaia anmelden",
+            "username": "Benutzername",
+            "password": "Passwort",
+            "sign_in": "Anmelden",
+            "forgot": "Passwort vergessen?",
+            "forgot_server": "Setz auf dem Server, auf dem palaia läuft, ein neues:",
+            "forgot_docker": "Mit Docker:",
+            "login_expired": "Dieses Anmeldeformular ist abgelaufen. Versuch es noch einmal.",
+            "login_failed": ("Die Anmeldung hat nicht geklappt. Prüf Benutzername und Passwort."),
+            "consent_unconfirmed": (
+                "Es ließ sich nicht bestätigen, dass diese Antwort von der Freigabeseite in "
+                "deiner eigenen Browsersitzung kommt. Lösung: öffne den Verbindungslink "
+                "aus deinem KI-Werkzeug noch einmal und antworte erneut."
+            ),
+            "idp_link_invalid": (
+                "Dieser Anmeldelink ist ungültig. Lösung: fang auf der Anmeldeseite an."
+            ),
+            "sign_out_unconfirmed": (
+                "Es ließ sich nicht bestätigen, dass diese Abmeldung vom Dashboard kommt. "
+                "Lade die Seite neu und versuch es noch einmal."
+            ),
+        },
+        "es": {
+            "error_title": "No se puede continuar",
+            "error_code": "Código de error:",
+            "error_detail_lead": (
+                "palaia no puede aceptar esta solicitud de inicio de sesión. Esto es lo que "
+                "falló (en inglés):"
+            ),
+            "consent_title": "¿Permitir esta app de IA?",
+            "consent_wants": "{app} quiere usar tu palaia. Si lo permites, podrá:",
+            "consent_nothing": "Nada en particular: la app no pidió ningún permiso.",
+            "consent_back": (
+                "Después tu navegador vuelve a {where}. Si no acabas de empezar a conectar "
+                "una app de IA, elige Denegar."
+            ),
+            "allow": "Permitir",
+            "deny": "Denegar",
+            "manage_label": (
+                "Dejar que esta app gestione palaia: actualizaciones, ajustes, copias de "
+                "seguridad, conexiones"
+            ),
+            "manage_warning": (
+                "Marca esto solo para una app en la que confíes como en ti mismo. Podría "
+                "cambiar cualquier ajuste y empezar cualquier acción del panel. Puedes "
+                "retirarlo en Apps de IA."
+            ),
+            "manage_asked": "La app lo pidió. Tú decides.",
+            "scope_vault_read": "Leer la memoria “{name}”",
+            "scope_vault_write": "Guardar en la memoria “{name}”",
+            "scope_hub_admin": (
+                "Administrar palaia: actualizaciones, ajustes, copias de seguridad, conexiones"
+            ),
+            "scope_stash_read": "Leer el espacio temporal compartido",
+            "scope_stash_write": "Cambiar el espacio temporal compartido",
+            "scope_directory_read": "Leer el directorio de sesiones",
+            "scope_directory_write": "Cambiar el directorio de sesiones",
+            "scope_messenger_read": "Leer el mensajero",
+            "scope_messenger_send": "Enviar a través del mensajero",
+            "scope_telegram_read": "Leer tus bots de Telegram",
+            "scope_telegram_send": "Enviar a través de tus bots de Telegram",
+            "login_title": "Iniciar sesión en palaia",
+            "username": "Nombre de usuario",
+            "password": "Contraseña",
+            "sign_in": "Iniciar sesión",
+            "forgot": "¿Olvidaste tu contraseña?",
+            "forgot_server": "Pon una nueva en el servidor donde se ejecuta palaia:",
+            "forgot_docker": "Con Docker:",
+            "login_expired": "Este formulario de inicio de sesión caducó. Vuelve a intentarlo.",
+            "login_failed": (
+                "No se pudo iniciar sesión. Comprueba el nombre de usuario y la contraseña."
+            ),
+            "consent_unconfirmed": (
+                "No se pudo confirmar que esta respuesta venga de la página de permiso en tu "
+                "propia sesión del navegador. Solución: vuelve a abrir el enlace de conexión "
+                "desde tu herramienta de IA y responde otra vez."
+            ),
+            "idp_link_invalid": (
+                "Este enlace de inicio de sesión no es válido. Solución: empieza desde la "
+                "página de inicio de sesión."
+            ),
+            "sign_out_unconfirmed": (
+                "No se pudo confirmar que esta solicitud de cierre de sesión venga del panel. "
+                "Recarga la página y vuelve a intentarlo."
+            ),
+        },
+        "fr": {
+            "error_title": "Impossible de continuer",
+            "error_code": "Code d'erreur :",
+            "error_detail_lead": (
+                "palaia ne peut pas accepter cette demande de connexion. Voici ce qui n'a "
+                "pas marché (en anglais) :"
+            ),
+            "consent_title": "Autoriser cette app d'IA ?",
+            "consent_wants": "{app} veut utiliser ton palaia. Si tu l'autorises, elle pourra :",
+            "consent_nothing": "Rien de particulier : l'app n'a demandé aucune autorisation.",
+            "consent_back": (
+                "Ensuite, ton navigateur revient à {where}. Si tu n'es pas en train de "
+                "connecter une app d'IA, choisis Refuser."
+            ),
+            "allow": "Autoriser",
+            "deny": "Refuser",
+            "manage_label": (
+                "Laisser cette app gérer palaia : mises à jour, réglages, sauvegardes, connexions"
+            ),
+            "manage_warning": (
+                "Coche cette case seulement pour une app en qui tu as autant confiance qu'en "
+                "toi-même. Elle pourrait changer chaque réglage et lancer chaque action du "
+                "tableau de bord. Tu peux revenir dessus sous Apps d'IA."
+            ),
+            "manage_asked": "L'app l'a demandé. C'est à toi de décider.",
+            "scope_vault_read": "Lire la mémoire « {name} »",
+            "scope_vault_write": "Enregistrer dans la mémoire « {name} »",
+            "scope_hub_admin": "Gérer palaia : mises à jour, réglages, sauvegardes, connexions",
+            "scope_stash_read": "Lire l'espace de travail partagé",
+            "scope_stash_write": "Modifier l'espace de travail partagé",
+            "scope_directory_read": "Lire l'annuaire des sessions",
+            "scope_directory_write": "Modifier l'annuaire des sessions",
+            "scope_messenger_read": "Lire la messagerie",
+            "scope_messenger_send": "Envoyer via la messagerie",
+            "scope_telegram_read": "Lire tes bots Telegram",
+            "scope_telegram_send": "Envoyer via tes bots Telegram",
+            "login_title": "Se connecter à palaia",
+            "username": "Nom d'utilisateur",
+            "password": "Mot de passe",
+            "sign_in": "Se connecter",
+            "forgot": "Mot de passe oublié ?",
+            "forgot_server": "Définis-en un nouveau sur le serveur où tourne palaia :",
+            "forgot_docker": "Avec Docker :",
+            "login_expired": "Ce formulaire de connexion a expiré. Réessaie.",
+            "login_failed": (
+                "La connexion a échoué. Vérifie le nom d'utilisateur et le mot de passe."
+            ),
+            "consent_unconfirmed": (
+                "Impossible de confirmer que cette réponse vient de la page d'autorisation "
+                "dans ta propre session de navigateur. Solution : rouvre le lien de "
+                "connexion depuis ton outil d'IA et réponds à nouveau."
+            ),
+            "idp_link_invalid": (
+                "Ce lien de connexion n'est pas valide. Solution : commence depuis la page "
+                "de connexion."
+            ),
+            "sign_out_unconfirmed": (
+                "Impossible de confirmer que cette déconnexion vient du tableau de bord. "
+                "Recharge la page et réessaie."
+            ),
+        },
+        "it": {
+            "error_title": "Impossibile continuare",
+            "error_code": "Codice di errore:",
+            "error_detail_lead": (
+                "palaia non può accettare questa richiesta di accesso. Ecco cosa non ha "
+                "funzionato (in inglese):"
+            ),
+            "consent_title": "Consentire questa app di AI?",
+            "consent_wants": "{app} vuole usare il tuo palaia. Se lo consenti, potrà:",
+            "consent_nothing": "Niente di particolare: l'app non ha chiesto alcun permesso.",
+            "consent_back": (
+                "Poi il tuo browser torna a {where}. Se non hai appena iniziato a collegare "
+                "un'app di AI, scegli Nega."
+            ),
+            "allow": "Consenti",
+            "deny": "Nega",
+            "manage_label": (
+                "Lascia che questa app gestisca palaia: aggiornamenti, impostazioni, backup, "
+                "connessioni"
+            ),
+            "manage_warning": (
+                "Spunta questa casella solo per un'app di cui ti fidi come di te stesso. "
+                "Potrebbe cambiare ogni impostazione e avviare ogni azione della dashboard. "
+                "Puoi revocarlo in App di AI."
+            ),
+            "manage_asked": "L'app l'ha chiesto. Decidi tu.",
+            "scope_vault_read": "Leggere la memoria «{name}»",
+            "scope_vault_write": "Salvare nella memoria «{name}»",
+            "scope_hub_admin": ("Gestire palaia: aggiornamenti, impostazioni, backup, connessioni"),
+            "scope_stash_read": "Leggere lo spazio di lavoro condiviso",
+            "scope_stash_write": "Modificare lo spazio di lavoro condiviso",
+            "scope_directory_read": "Leggere l'elenco delle sessioni",
+            "scope_directory_write": "Modificare l'elenco delle sessioni",
+            "scope_messenger_read": "Leggere il messenger",
+            "scope_messenger_send": "Inviare tramite il messenger",
+            "scope_telegram_read": "Leggere i tuoi bot Telegram",
+            "scope_telegram_send": "Inviare tramite i tuoi bot Telegram",
+            "login_title": "Accedi a palaia",
+            "username": "Nome utente",
+            "password": "Password",
+            "sign_in": "Accedi",
+            "forgot": "Password dimenticata?",
+            "forgot_server": "Impostane una nuova sul server su cui gira palaia:",
+            "forgot_docker": "Con Docker:",
+            "login_expired": "Questo modulo di accesso è scaduto. Riprova.",
+            "login_failed": "Accesso non riuscito. Controlla nome utente e password.",
+            "consent_unconfirmed": (
+                "Non è stato possibile confermare che questa risposta venga dalla pagina di "
+                "consenso nella tua sessione del browser. Soluzione: riapri il link di "
+                "collegamento dal tuo strumento di AI e rispondi di nuovo."
+            ),
+            "idp_link_invalid": (
+                "Questo link di accesso non è valido. Soluzione: parti dalla pagina di accesso."
+            ),
+            "sign_out_unconfirmed": (
+                "Non è stato possibile confermare che questa richiesta di uscita venga dalla "
+                "dashboard. Ricarica la pagina e riprova."
+            ),
+        },
+    },
+)
+
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
@@ -297,13 +603,10 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             # browsers check that hop against this page's form-action. The
             # URI was validated against the registration a moment ago.
             return HTMLResponse(
-                _consent_page(
-                    outcome,
-                    csrf=request.cookies.get(CSRF_COOKIE, ""),
-                    german=_prefers_german(request.headers.get("accept-language", "")),
-                ),
+                _consent_page(outcome, csrf=request.cookies.get(CSRF_COOKIE, "")),
                 headers={
                     **NO_STORE,
+                    **_language_headers(),
                     "Content-Security-Policy": oauth_page_csp(outcome.redirect_uri),
                 },
             )
@@ -338,13 +641,7 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
         cookie_csrf = request.cookies.get(CSRF_COOKIE, "")
         if not cookie_csrf or not submitted or not compare_digest(submitted, cookie_csrf):
             return _authorize_error_page(
-                OAuthError(
-                    "invalid_request",
-                    "This answer could not be confirmed as coming from the consent "
-                    "page in your own browser session. Fix: reopen the connect link "
-                    "from your AI tool and answer again.",
-                    status_code=403,
-                )
+                OAuthError("invalid_request", _T.later("consent_unconfirmed"), status_code=403)
             )
         decision = str(form.get("decision", "") or "")
         # SPEC-703: the separate, unticked "manage palaia" box. A browser
@@ -461,7 +758,11 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
                 _login_page(
                     next_url=next_url if _is_safe_next(next_url) else "", csrf=csrf, error=""
                 ),
-                headers={**NO_STORE, "Content-Security-Policy": _sign_in_csp(next_url)},
+                headers={
+                    **NO_STORE,
+                    **_language_headers(),
+                    "Content-Security-Policy": _sign_in_csp(next_url),
+                },
             )
             _set_cookie(response, CSRF_COOKIE, csrf, secure=request_is_https(request), max_age=600)
             return response
@@ -477,7 +778,7 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
                 # Double-submit mismatch: either a stale form or a cross-site POST.
                 return _login_failure(
                     next_url,
-                    "This sign-in form expired. Please try again.",
+                    _T("login_expired"),
                     secure=request_is_https(request),
                     csp=_sign_in_csp(next_url),
                 )
@@ -488,7 +789,7 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             except OAuthError:
                 return _login_failure(
                     next_url,
-                    "Sign-in failed. Check the username and password.",
+                    _T("login_failed"),
                     secure=request_is_https(request),
                     csp=_sign_in_csp(next_url),
                 )
@@ -515,10 +816,7 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             next_url = request.query_params.get("next") or "/"
             if not _is_safe_next(next_url):
                 return _authorize_error_page(
-                    OAuthError(
-                        "invalid_request",
-                        "this sign-in link is invalid. Fix: start from the sign-in page.",
-                    )
+                    OAuthError("invalid_request", _T.later("idp_link_invalid"))
                 )
             # Issue #345: the browser that starts the sign-in is the only one
             # that may finish it — a nonce cookie here, its hash on the ticket.
@@ -581,12 +879,7 @@ def build_oauth_router(server: AuthorizationServer) -> APIRouter:
             submitted = str(dict(await request.form()).get(CSRF_FIELD, "") or "")
         if not cookie_csrf or not submitted or not compare_digest(submitted, cookie_csrf):
             return JSONResponse(
-                {
-                    "detail": (
-                        "This sign-out request could not be confirmed as coming "
-                        "from the dashboard. Please reload the page and try again."
-                    )
-                },
+                {"detail": _T("sign_out_unconfirmed")},
                 status_code=403,
                 headers=NO_STORE,
             )
@@ -624,120 +917,120 @@ def _login_failure(next_url: str, message: str, *, secure: bool, csp: str) -> Re
     response = HTMLResponse(
         _login_page(next_url=next_url if _is_safe_next(next_url) else "", csrf=csrf, error=message),
         status_code=401,
-        headers={**NO_STORE, "Content-Security-Policy": csp},
+        headers={**NO_STORE, **_language_headers(), "Content-Security-Policy": csp},
     )
     _set_cookie(response, CSRF_COOKIE, csrf, secure=secure, max_age=600)
     return response
 
 
+def _language_headers() -> dict[str, str]:
+    """The headers of a page drawn in the request's language (issue 718)."""
+    return {"Content-Language": current_locale(), "Vary": "Accept-Language"}
+
+
+def _words(key: str, /, **markup: str) -> str:
+    """Catalog text ``key`` as HTML, in the request's language: the text is
+    escaped, ``markup`` (already safe HTML) is filled in as it is."""
+    return html.escape(_T.by_locale[current_locale()][key], quote=False).format(**markup)
+
+
 def _authorize_error_page(exc: OAuthError) -> Response:
-    """Render a pre-redirect authorization error for the person in the browser."""
+    """Render a pre-redirect authorization error for the person in the browser.
+
+    The explanation is in the browser's language; one that has no
+    translation (a client's broken metadata, say) is introduced in that
+    language and shown in English. The OAuth error code stays as it is.
+    """
+    if exc.translated or current_locale() == "en":
+        explanation = f"<p>{html.escape(exc.human())}</p>"
+    else:
+        explanation = (
+            f"<p>{_words('error_detail_lead')}</p>"
+            f"<p class='hint'>{html.escape(exc.description)}</p>"
+        )
+    title = _words("error_title")
     return HTMLResponse(
         _PAGE_TEMPLATE.format(
-            title="Can't continue",
+            lang=current_locale(),
+            title=title,
             body=(
-                "<h1>Can't continue</h1>"
-                f"<p>{html.escape(exc.description)}</p>"
-                f"<p class='hint'>Error code: <code>{html.escape(exc.error)}</code></p>"
+                f"<h1>{title}</h1>"
+                f"{explanation}"
+                f"<p class='hint'>{_words('error_code')} <code>{html.escape(exc.error)}</code></p>"
             ),
         ),
         status_code=exc.status_code,
-        headers=NO_STORE,
+        headers={**NO_STORE, **_language_headers()},
     )
 
 
-def _describe_scope(scope: str) -> str:
-    """One plain-language line per scope, for the consent page (issue #328)."""
-    parts = scope.split(":")
-    if len(parts) == 3 and parts[0] == "vault":
-        verb = "Read" if parts[2] == "read" else "Save into"
-        return f"{verb} the \u201c{parts[1]}\u201d memory"
-    if scope == "hub:admin":
-        return "Manage palaia: updates, settings, backups, connections"
-    if len(parts) == 2:
-        family, permission = parts
-        subject = {
-            "stash": "the shared scratch space",
-            "directory": "the session directory",
-            "messenger": "the messenger",
-            "telegram": "your Telegram bots",
-        }.get(family, family)
-        verb = {"read": "Read", "write": "Change", "send": "Send through"}.get(
-            permission, permission.capitalize()
-        )
-        return f"{verb} {subject}"
-    return scope
-
-
-#: SPEC-703: the consent page's "manage palaia" box, in the browser's language.
-_MANAGE_PALAIA_TEXT = {
-    False: (
-        "Let this app manage palaia: updates, settings, backups, connections",
-        "Only tick this for an app you trust like yourself. It could change every setting "
-        "and start every action the dashboard has. You can take it back under AI apps.",
-        "The app asked for this. It is up to you.",
-    ),
-    True: (
-        "Diese App darf palaia verwalten: Updates, Einstellungen, Backups, Verbindungen",
-        "Setz den Haken nur bei einer App, der du wie dir selbst vertraust. Sie könnte jede "
-        "Einstellung ändern und alles starten, was das Dashboard kann. Unter „AI apps“ kannst "
-        "du es jederzeit zurücknehmen.",
-        "Die App hat darum gebeten. Du entscheidest.",
-    ),
+#: The consent page's line for each hub-level scope (issue #328).
+_SCOPE_KEYS = {
+    "hub:admin": "scope_hub_admin",
+    "stash:read": "scope_stash_read",
+    "stash:write": "scope_stash_write",
+    "directory:read": "scope_directory_read",
+    "directory:write": "scope_directory_write",
+    "messenger:read": "scope_messenger_read",
+    "messenger:send": "scope_messenger_send",
+    "telegram:read": "scope_telegram_read",
+    "telegram:send": "scope_telegram_send",
 }
 
 
-def _prefers_german(accept_language: str) -> bool:
-    """Is German the browser's first choice among English and German?"""
-    for part in accept_language.split(","):
-        tag = part.split(";", 1)[0].strip().lower()
-        if tag.startswith("de"):
-            return True
-        if tag.startswith("en"):
-            return False
-    return False
+def _describe_scope(scope: str) -> str:
+    """One plain-language line per scope, for the consent page (issue #328).
+
+    In the request's language; a scope this page does not know is shown as
+    it is.
+    """
+    parts = scope.split(":")
+    if len(parts) == 3 and parts[0] == "vault" and parts[2] in ("read", "write"):
+        return _T(f"scope_vault_{parts[2]}", name=parts[1])
+    key = _SCOPE_KEYS.get(scope)
+    return _T(key) if key is not None else scope
 
 
-def _consent_page(outcome: ConsentRequired, *, csrf: str, german: bool = False) -> str:
+def _consent_page(outcome: ConsentRequired, *, csrf: str) -> str:
     hidden = "".join(
         f'<input type="hidden" name="{html.escape(name)}" value="{html.escape(value)}">'
         for name, value in outcome.params.items()
         if name != MANAGE_PALAIA_FIELD
     )
-    label, warning, asked = _MANAGE_PALAIA_TEXT[german]
+    # SPEC-703: the separate, unticked "manage palaia" box.
+    asked = " " + _words("manage_asked") if outcome.admin_requested else ""
     manage_box = (
         '<label class="check">'
         f'<input type="checkbox" name="{MANAGE_PALAIA_FIELD}" value="yes">'
-        f"<span>{html.escape(label)}"
-        f"<span class='hint'>{html.escape(warning)}"
-        f"{' ' + html.escape(asked) if outcome.admin_requested else ''}</span></span>"
+        f"<span>{_words('manage_label')}"
+        f"<span class='hint'>{_words('manage_warning')}{asked}</span></span>"
         "</label>"
     )
-    scope_items = (
-        "".join(
-            f'<li title="{html.escape(scope)}">{html.escape(_describe_scope(scope))}</li>'
-            for scope in outcome.scopes
-        )
-        or "<li>Nothing in particular: the app asked for no permissions.</li>"
-    )
+    scope_items = "".join(
+        f'<li title="{html.escape(scope)}">{html.escape(_describe_scope(scope))}</li>'
+        for scope in outcome.scopes
+    ) or (f"<li>{_words('consent_nothing')}</li>")
     target = urlsplit(outcome.redirect_uri)
     where = html.escape(f"{target.scheme}://{target.netloc}")
+    title = _words("consent_title")
+    app = f"<strong>{html.escape(outcome.client_name)}</strong>"
     return _PAGE_TEMPLATE.format(
-        title="Allow this AI app?",
+        lang=current_locale(),
+        title=title,
         body=(
-            "<h1>Allow this AI app?</h1>"
-            f"<p><strong>{html.escape(outcome.client_name)}</strong> wants to use your palaia. "
-            "If you allow it, it may:</p>"
+            f"<h1>{title}</h1>"
+            f"<p>{_words('consent_wants', app=app)}</p>"
             f"<ul>{scope_items}</ul>"
-            f"<p class='hint'>Afterwards your browser goes back to <code>{where}</code>. "
-            "If you didn't just start connecting an AI app, choose Deny.</p>"
+            f"<p class='hint'>{_words('consent_back', where=f'<code>{where}</code>')}</p>"
             f'<form method="post" action="{html.escape(AUTHORIZE_PATH)}">'
             f"{hidden}"
             f"{manage_box}"
             f'<input type="hidden" name="{CSRF_FIELD}" value="{html.escape(csrf)}">'
             '<div class="actions">'
-            '<button type="submit" name="decision" value="allow" autofocus>Allow</button>'
-            '<button type="submit" name="decision" value="deny" class="secondary">Deny</button>'
+            f'<button type="submit" name="decision" value="allow" autofocus>'
+            f"{_words('allow')}</button>"
+            f'<button type="submit" name="decision" value="deny" class="secondary">'
+            f"{_words('deny')}</button>"
             "</div>"
             "</form>"
         ),
@@ -746,24 +1039,26 @@ def _consent_page(outcome: ConsentRequired, *, csrf: str, german: bool = False) 
 
 def _login_page(*, next_url: str, csrf: str, error: str) -> str:
     error_block = f"<p class='err' role='alert'>{html.escape(error)}</p>" if error else ""
+    title = _words("login_title")
     return _PAGE_TEMPLATE.format(
-        title="Sign in to palaia",
+        lang=current_locale(),
+        title=title,
         body=(
-            "<h1>Sign in to palaia</h1>"
+            f"<h1>{title}</h1>"
             f"{error_block}"
             f'<form method="post" action="{html.escape(LOGIN_PATH)}">'
-            '<label>Username<input name="username" autocomplete="username" autofocus '
-            "required></label>"
-            '<label>Password<input name="password" type="password" '
+            f'<label>{_words("username")}<input name="username" autocomplete="username" '
+            "autofocus required></label>"
+            f'<label>{_words("password")}<input name="password" type="password" '
             'autocomplete="current-password" required></label>'
             f'<input type="hidden" name="{CSRF_FIELD}" value="{html.escape(csrf)}">'
             f'<input type="hidden" name="next" value="{html.escape(next_url)}">'
-            '<div class="actions"><button type="submit">Sign in</button></div>'
+            f'<div class="actions"><button type="submit">{_words("sign_in")}</button></div>'
             "</form>"
-            "<details><summary>Forgot your password?</summary>"
-            "<p class='hint'>Set a new one on the server palaia runs on:</p>"
+            f"<details><summary>{_words('forgot')}</summary>"
+            f"<p class='hint'>{_words('forgot_server')}</p>"
             "<p class='cmd'><code>palaia oauth set-password --username &lt;name&gt;</code></p>"
-            "<p class='hint'>With Docker:</p>"
+            f"<p class='hint'>{_words('forgot_docker')}</p>"
             "<p class='cmd'><code>docker exec -it palaia palaia oauth set-password "
             "--username &lt;name&gt;</code></p>"
             "</details>"
@@ -872,7 +1167,7 @@ def _escape_braces(text: str) -> str:
 #: fall back to the system's own when Inter is not installed.
 _PAGE_TEMPLATE = (
     "<!doctype html>\n"
-    '<html lang="en"><head><meta charset="utf-8">\n'
+    '<html lang="{lang}"><head><meta charset="utf-8">\n'
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
     '<meta name="referrer" content="no-referrer">\n'
     '<meta name="color-scheme" content="light dark">\n'

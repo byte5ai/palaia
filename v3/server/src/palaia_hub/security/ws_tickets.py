@@ -35,6 +35,8 @@ from collections.abc import Callable
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..i18n import define_messages
+
 #: How long a ticket can wait to be used. The dashboard opens the WebSocket
 #: right after fetching it.
 TICKET_TTL_SECONDS = 30.0
@@ -51,6 +53,18 @@ TICKET_PARAM = "ticket"
 #: Only WebSockets under this prefix take tickets.
 TICKET_PREFIX = "/api/"
 
+#: The ticket route's refusal, in the dashboard's language (issue 718).
+_T = define_messages(
+    "security.ws_tickets",
+    {
+        "en": {"outside_api": "tickets open only paths under {prefix}"},
+        "de": {"outside_api": "Tickets öffnen nur Pfade unter {prefix}"},
+        "es": {"outside_api": "los tickets solo abren rutas bajo {prefix}"},
+        "fr": {"outside_api": "les tickets n'ouvrent que des chemins sous {prefix}"},
+        "it": {"outside_api": "i ticket aprono solo percorsi sotto {prefix}"},
+    },
+)
+
 
 class WebSocketTickets:
     """Issue and spend one-time tickets, each bound to one path."""
@@ -64,7 +78,7 @@ class WebSocketTickets:
     def issue(self, path: str) -> str:
         """A new ticket that opens ``path`` once, within the time limit."""
         if not path.startswith(TICKET_PREFIX):
-            raise ValueError(f"tickets open only paths under {TICKET_PREFIX}")
+            raise ValueError(_T.text("outside_api", locale="en", prefix=TICKET_PREFIX))
         ticket = secrets.token_urlsafe(32)
         now = self._clock()
         with self._lock:
@@ -114,7 +128,9 @@ def build_ws_ticket_router(tickets: WebSocketTickets) -> APIRouter:
         try:
             ticket = tickets.issue(body.path)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=400, detail=_T("outside_api", prefix=TICKET_PREFIX)
+            ) from exc
         return TicketOut(ticket=ticket, expires_in=TICKET_TTL_SECONDS)
 
     return router

@@ -26,12 +26,10 @@
  * 2. The component reads it: `const t = useMessages(connectMessages)`, then
  *    `t.title` or `t.copied("Command")`. Code outside React that builds a
  *    sentence takes a `Locale` and reads `messagesFor(connectMessages, locale)`.
- * 3. The page renders inside `<LocaleProvider locale={browserLocale()}>`
- *    (`LocaleProvider.tsx`). Only adopted pages are wrapped, so a page that
- *    has not adopted it stays wholly English instead of mixing languages;
- *    a shared component with a catalog follows the provider it sits in, and
- *    English without one. Once every page has adopted it, the provider moves
- *    to `App.tsx`.
+ * 3. Nothing else to wire: the whole app renders inside
+ *    `<BrowserLocaleProvider>` (`LocaleProvider.tsx`, set in `App.tsx`), which
+ *    picks the language once from the browser. A component just uses
+ *    `useMessages`; outside a provider (a test, a story) it reads English.
  *
  * The hub answers in the same language: the API client sends the page's
  * language as `Accept-Language`, and the hub's own texts (errors, setup

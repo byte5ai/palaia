@@ -55,6 +55,16 @@ capability a user would notice.
   writes a backup only with a backup password. (#1046)
 - **Two device programs started at once no longer mix up the device
   CA.** (#1046)
+
+### Languages
+
+- **palaia speaks English, German, Spanish, French and Italian.** The whole
+  dashboard, the setup page, palaia's own sign-in and consent pages and the
+  messages palaia sends (errors, start-up problems, the cloud check) follow
+  your browser's language, in the same plain words as the website; any
+  other language gets English. The sentence for bringing an old memory in
+  works in all five. (#718)
+
 ### Backups
 
 - **A backup folder on the server for installer and Raspberry Pi installs.**
@@ -63,6 +73,7 @@ capability a user would notice.
   on the server, `path: /backups` in `config.yaml`, with `keep_last` as on
   Compose. It stays through updates; an installer install gets it with its
   next update, a Pi with a newer image.
+
 ### Add-ons
 
 - **Signing in to tools holds up in more cases.** Add-ons offers Sign out
@@ -86,6 +97,10 @@ capability a user would notice.
 
 ### Install and update
 
+- **The Raspberry Pi card image is marked experimental.** It has never been
+  started on a real Pi, so the install guide, the setup page and the setup
+  assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and
+  offer the card image only to try it out.
 - **The compose update line stops before the download** when the compose
   file lets a variable or a pinned digest pick the palaia version, instead
   of restarting the old version and reporting success. `palaia update
@@ -113,6 +128,11 @@ capability a user would notice.
 
 ### AI apps
 
+- **See when each AI app last used palaia.** AI apps › Manage palaia now
+  shows every connection's last request — apps that sign in with your
+  palaia account (Claude, ChatGPT, Claude Code) as well as access keys — and
+  Claude Code's row says it too. The time is kept across restarts and in
+  backups. (#589)
 - **The Claude Desktop steps match the extension you get.** With palaia's
   sign-in on, the AI apps page and the setup no longer promise an access key:
   the extension signs in in the browser instead.

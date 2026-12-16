@@ -43,6 +43,7 @@ from ..config import (
     config_file_path,
 )
 from ..events import EventBus, publish_event
+from ..i18n import define_messages
 from ..oauth import AuthorizationServer
 from ..oauth.verifier import build_profile_auth, oauth_client_connected_hook
 from ..state import StateError, Transaction
@@ -302,11 +303,133 @@ def revoke_ended_connection(
             logger.warning("could not revoke the access keys of %r yet: %s", path, exc)
     if oauth_server is not None:
         try:
-            oauth_server.store.revoke_audience(
-                f"{oauth_server.resources.issuer}/{path}", now=int(time.time())
-            )
+            audience = f"{oauth_server.resources.issuer}/{path}"
+            oauth_server.store.revoke_audience(audience, now=int(time.time()))
+            oauth_server.client_use.forget(audience=audience)
         except Exception as exc:  # noqa: BLE001 - sqlite3 errors are not OSErrors
             logger.warning("could not revoke the sign-ins of %r yet: %s", path, exc)
+
+
+_T = define_messages(
+    "gateway_api",
+    {
+        "en": {
+            "disk_full": (
+                "palaia could not save the change: the disk is full. Nothing was "
+                "changed. Fix: free disk space, then try again."
+            ),
+            "not_saved": (
+                "palaia could not save the change ({reason}). Nothing was "
+                "changed. Fix: check that palaia's data folder is writable, then try again."
+            ),
+            "curator_managed": (
+                "the curator profile is managed automatically from "
+                "`curator:` settings, not through this API. Fix: edit "
+                "config.yaml's `curator:` section, or add a vault through "
+                "the wizard (it joins the curator profile on its own)."
+            ),
+            "no_profile": "no profile at path {path!r}",
+            "default_profile": (
+                "the default profile cannot be deleted — it is where "
+                "clients connect when nothing else is configured. Fix: "
+                "create another profile and point clients at it instead."
+            ),
+        },
+        "de": {
+            "disk_full": (
+                "palaia konnte die Änderung nicht speichern: Die Festplatte ist voll. Es "
+                "wurde nichts geändert. Schaffe Platz auf der Festplatte und versuch es noch "
+                "einmal."
+            ),
+            "not_saved": (
+                "palaia konnte die Änderung nicht speichern ({reason}). Es wurde nichts "
+                "geändert. Prüf, ob der Datenordner von palaia beschreibbar ist, und versuch "
+                "es noch einmal."
+            ),
+            "curator_managed": (
+                "Das Kurator-Profil wird automatisch aus den Einstellungen unter `curator:` "
+                "verwaltet, nicht über diese API. Ändere den Abschnitt `curator:` in der "
+                "config.yaml oder füge ein Gedächtnis über den Assistenten hinzu (es kommt von "
+                "selbst ins Kurator-Profil)."
+            ),
+            "no_profile": "Es gibt kein Profil mit dem Pfad {path!r}.",
+            "default_profile": (
+                "Das Standardprofil lässt sich nicht löschen — dort verbinden sich Clients, "
+                "wenn nichts anderes eingerichtet ist. Lege ein anderes Profil an und richte "
+                "die Clients stattdessen darauf aus."
+            ),
+        },
+        "es": {
+            "disk_full": (
+                "palaia no pudo guardar el cambio: el disco está lleno. No se cambió nada. "
+                "Libera espacio en el disco y vuelve a intentarlo."
+            ),
+            "not_saved": (
+                "palaia no pudo guardar el cambio ({reason}). No se cambió nada. Comprueba "
+                "que la carpeta de datos de palaia tenga permiso de escritura y vuelve a "
+                "intentarlo."
+            ),
+            "curator_managed": (
+                "El perfil de curador se gestiona automáticamente desde los ajustes de "
+                "`curator:`, no a través de esta API. Edita la sección `curator:` de "
+                "config.yaml o añade una memoria con el asistente (se une sola al perfil de "
+                "curador)."
+            ),
+            "no_profile": "No hay ningún perfil en la ruta {path!r}.",
+            "default_profile": (
+                "El perfil predeterminado no se puede eliminar: es donde se conectan los "
+                "clientes cuando no hay nada más configurado. Crea otro perfil y apunta los "
+                "clientes a él."
+            ),
+        },
+        "fr": {
+            "disk_full": (
+                "palaia n'a pas pu enregistrer la modification : le disque est plein. Rien "
+                "n'a été modifié. Libère de l'espace disque, puis réessaie."
+            ),
+            "not_saved": (
+                "palaia n'a pas pu enregistrer la modification ({reason}). Rien n'a été "
+                "modifié. Vérifie que le dossier de données de palaia est accessible en "
+                "écriture, puis réessaie."
+            ),
+            "curator_managed": (
+                "Le profil de curateur est géré automatiquement à partir des réglages "
+                "`curator:`, pas via cette API. Modifie la section `curator:` de config.yaml "
+                "ou ajoute une mémoire avec l'assistant (elle rejoint toute seule le profil de "
+                "curateur)."
+            ),
+            "no_profile": "Aucun profil au chemin {path!r}.",
+            "default_profile": (
+                "Le profil par défaut ne peut pas être supprimé : c'est là que se connectent "
+                "les clients quand rien d'autre n'est configuré. Crée un autre profil et "
+                "pointe les clients dessus."
+            ),
+        },
+        "it": {
+            "disk_full": (
+                "palaia non è riuscito a salvare la modifica: il disco è pieno. Non è stato "
+                "cambiato nulla. Libera spazio su disco, poi riprova."
+            ),
+            "not_saved": (
+                "palaia non è riuscito a salvare la modifica ({reason}). Non è stato cambiato "
+                "nulla. Controlla che la cartella dei dati di palaia sia scrivibile, poi "
+                "riprova."
+            ),
+            "curator_managed": (
+                "Il profilo curatore è gestito automaticamente dalle impostazioni `curator:`, "
+                "non tramite questa API. Modifica la sezione `curator:` di config.yaml oppure "
+                "aggiungi una memoria con la procedura guidata (si unisce da sola al profilo "
+                "curatore)."
+            ),
+            "no_profile": "Nessun profilo al percorso {path!r}.",
+            "default_profile": (
+                "Il profilo predefinito non può essere eliminato: è dove si collegano i client "
+                "quando non è configurato altro. Crea un altro profilo e punta i client su "
+                "quello."
+            ),
+        },
+    },
+)
 
 
 def _not_saved(exc: OSError) -> HTTPException:
@@ -314,13 +437,11 @@ def _not_saved(exc: OSError) -> HTTPException:
     if exc.errno in (errno.ENOSPC, errno.EDQUOT):
         return HTTPException(
             status_code=507,
-            detail="palaia could not save the change: the disk is full. Nothing was "
-            "changed. Fix: free disk space, then try again.",
+            detail=_T("disk_full"),
         )
     return HTTPException(
         status_code=500,
-        detail=f"palaia could not save the change ({exc.strerror or exc}). Nothing was "
-        "changed. Fix: check that palaia's data folder is writable, then try again.",
+        detail=_T("not_saved", reason=exc.strerror or exc),
     )
 
 
@@ -373,6 +494,7 @@ def build_gateway_profiles_router(
             on_oauth_verified=(
                 oauth_client_connected_hook(event_bus) if event_bus is not None else None
             ),
+            on_oauth_used=oauth_server.client_use.note if oauth_server is not None else None,
         )
         return providers.get(profile_path)
 
@@ -427,12 +549,7 @@ def build_gateway_profiles_router(
         if profile_path == CURATOR_PROFILE_PATH:
             raise HTTPException(
                 status_code=400,
-                detail=(
-                    "the curator profile is managed automatically from "
-                    "`curator:` settings, not through this API. Fix: edit "
-                    "config.yaml's `curator:` section, or add a vault through "
-                    "the wizard (it joins the curator profile on its own)."
-                ),
+                detail=_T("curator_managed"),
             )
 
     @router.get("/api/gateway/profiles", response_model=list[GatewayProfileOut])
@@ -447,7 +564,7 @@ def build_gateway_profiles_router(
         exactly its two router tools: that *is* its live surface."""
         server = dynamic_gateway.profile_servers.get(profile_path)
         if server is None:
-            raise HTTPException(status_code=404, detail=f"no profile at path {profile_path!r}")
+            raise HTTPException(status_code=404, detail=_T("no_profile", path=profile_path))
         return await _introspect_tools(server)
 
     @router.post("/api/gateway/profiles", response_model=GatewayProfileOut)
@@ -508,7 +625,7 @@ def build_gateway_profiles_router(
         _require_editable(profile_path)
         current = next((p for p in dynamic_gateway.config.profiles if p.path == profile_path), None)
         if current is None:
-            raise HTTPException(status_code=404, detail=f"no profile at path {profile_path!r}")
+            raise HTTPException(status_code=404, detail=_T("no_profile", path=profile_path))
         label = body.label if "label" in body.model_fields_set else current.label
         vaults = body.vaults if body.vaults is not None else list(current.vaults)
         stash = body.stash if body.stash is not None else current.stash
@@ -579,11 +696,7 @@ def build_gateway_profiles_router(
         if profile_path == DEFAULT_GATEWAY_PROFILE:
             raise HTTPException(
                 status_code=400,
-                detail=(
-                    "the default profile cannot be deleted — it is where "
-                    "clients connect when nothing else is configured. Fix: "
-                    "create another profile and point clients at it instead."
-                ),
+                detail=_T("default_profile"),
             )
         # SPEC-705/707 (#992): the generation ends and config.yaml loses the
         # profile in one change; cut off before its commit (an error, a

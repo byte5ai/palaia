@@ -53,7 +53,7 @@ class ModelAccessCheck:
                     ),
                     fix=(
                         "Reinstall palaia with its installer (get-palaia.sh) and allow the AI "
-                        "tools helper, or choose an API key in Settings > Model."
+                        "tools helper, or choose an API key in Settings › Model."
                     ),
                     subject="model.tool",
                 )
@@ -111,7 +111,7 @@ class ModelAccessCheck:
                         f"the curator is set to use {label}, which {state} on this server, so "
                         "no curation session can run."
                     ),
-                    fix=f"Open Settings > AI tools and fix {label}, or choose another model.",
+                    fix=f"Open Settings › AI tools and fix {label}, or choose another model.",
                     subject="model.tool",
                 )
             ]

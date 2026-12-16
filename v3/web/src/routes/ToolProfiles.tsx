@@ -38,9 +38,10 @@ import { api, ApiError } from "../lib/api/client";
 import { nearbyCode } from "../lib/clipboard";
 import { describeApiError } from "../lib/errors";
 import { isGeneratedDescription } from "../lib/description";
-import { count } from "../lib/format";
+import { useMessages } from "../lib/i18n";
 import { copyAndTell } from "../lib/useCopy";
 import { CopyIcon } from "../shell/icons";
+import { toolProfilesMessages } from "./ToolProfiles.messages";
 import "./settings.css";
 
 // The eight base actions every memory's tool family carries, and the only
@@ -57,23 +58,20 @@ const RENAMEABLE_ACTIONS = [
   "recent_activity",
 ] as const;
 
-const STASH_COPY = {
-  title: "Include scratchpad tools",
-  description: "5 tools for short shared values that don't belong in a memory.",
-};
+type Text = ReturnType<typeof useMessages<(typeof toolProfilesMessages.byLocale)["en"]>>;
+
+function stashCopy(t: Text) {
+  return { title: t.stashTitle, description: t.stashDescription };
+}
 
 /** Issue 463: the flag, with what it does and does not grant. */
-const TELEGRAM_COPY = {
-  title: "Include Telegram tools",
-  description:
-    "Lets AI apps send, reply to, edit and delete Telegram messages — only in the bots and chats Settings › Telegram allows this tool set.",
-};
+function telegramCopy(t: Text) {
+  return { title: t.telegramTitle, description: t.telegramDescription };
+}
 
-const ROUTING_COPY = {
-  title: "Search for tools instead of listing them (experimental)",
-  description:
-    "For apps with many add-ons: the app sees 2 tools and finds the right one by description.",
-};
+function routingCopy(t: Text) {
+  return { title: t.routingTitle, description: t.routingDescription };
+}
 
 /** Mirrors `palaia_hub.gateway.naming.sanitize_tool_name` for an inline
  * preview only — the server's own answer after a save is authoritative. */
@@ -129,7 +127,8 @@ function MemoryChoices({
   selected: Set<string>;
   onToggle: (key: string, on: boolean) => void;
 }) {
-  if (vaults.length === 0) return <p className="t-sm t-muted">No memories yet.</p>;
+  const t = useMessages(toolProfilesMessages);
+  if (vaults.length === 0) return <p className="t-sm t-muted">{t.noMemories}</p>;
   return (
     <div className="stack stack--2">
       {vaults.map((vault) => (
@@ -159,7 +158,8 @@ function AddonChoices({
   selected: Set<string>;
   onToggle: (key: string, on: boolean) => void;
 }) {
-  if (upstreams.length === 0) return <p className="t-sm t-muted">No add-ons installed yet.</p>;
+  const t = useMessages(toolProfilesMessages);
+  if (upstreams.length === 0) return <p className="t-sm t-muted">{t.noAddons}</p>;
   return (
     <div className="stack stack--2">
       {upstreams.map((upstream) => (
@@ -171,7 +171,7 @@ function AddonChoices({
           />
           <span className="t-sm">{upstream.display_name}</span>
           <StatusPill tone={upstream.up ? "ok" : "warn"}>
-            {upstream.up ? "Working" : "Not responding"}
+            {upstream.up ? t.working : t.notResponding}
           </StatusPill>
         </label>
       ))}
@@ -188,7 +188,8 @@ function ToolVisibilityList({
   hidden: Set<string>;
   onToggle: (name: string, visible: boolean) => void;
 }) {
-  if (tools.length === 0) return <p className="t-sm t-muted">No tools yet. Add a memory first.</p>;
+  const t = useMessages(toolProfilesMessages);
+  if (tools.length === 0) return <p className="t-sm t-muted">{t.noTools}</p>;
   return (
     <div className="stack stack--2">
       {tools.map((tool) => (
@@ -225,6 +226,7 @@ function ProfileEditForm({
   onCancel: () => void;
   onDeleted: () => void;
 }) {
+  const t = useMessages(toolProfilesMessages);
   const toast = useToast();
   const [label, setLabel] = useState(profile.label ?? "");
   const [selectedVaults, setSelectedVaults] = useState(new Set(profile.vaults));
@@ -268,7 +270,7 @@ function ProfileEditForm({
         semantic_routing: semanticRouting,
         upstreams: [...selectedUpstreams],
       });
-      toast.show(`Tool set ${profile.label ?? profile.path} saved.`);
+      toast.show(t.toolSaved(profile.label ?? profile.path));
       onSaved();
     } catch (err) {
       setError(describeApiError(err));
@@ -281,7 +283,7 @@ function ProfileEditForm({
     setConfirmDelete(false);
     try {
       await api.deleteGatewayProfile(profile.path);
-      toast.show(`Tool set ${profile.path} deleted.`);
+      toast.show(t.toolDeleted(profile.path));
       onDeleted();
     } catch (err) {
       setError(describeApiError(err));
@@ -291,35 +293,35 @@ function ProfileEditForm({
   return (
     <div className="settings-form" data-testid={`tool-set-form-${profile.path}`}>
       <div className="stack stack--2">
-        <span className="field__label">Address</span>
+        <span className="field__label">{t.address}</span>
         <div className="snippet snippet--wrap">
           <code>{address}</code>
           <Button
             size="sm"
             onClick={(e) =>
               void copyAndTell(toast, address, {
-                copied: "Address copied.",
-                failed: "Couldn't copy. Select the address and copy it yourself.",
+                copied: t.addressCopied,
+                failed: t.copyFailed,
                 select: nearbyCode(e.currentTarget),
               })
             }
           >
             <CopyIcon className="icon" />
-            Copy
+            {t.copy}
           </Button>
         </div>
-        <span className="field__hint">AI apps that use this tool set connect to this address.</span>
+        <span className="field__hint">{t.addressHint}</span>
       </div>
       <LabeledInput
-        label="Display name"
+        label={t.displayName}
         optional
         placeholder={profile.path}
-        hint="Only shown here; the address stays the same."
+        hint={t.displayNameHint}
         value={label}
         onChange={(event) => setLabel(event.target.value)}
       />
       <div className="stack stack--2">
-        <span className="field__label">Memories this tool set can see</span>
+        <span className="field__label">{t.memoriesSee}</span>
         <MemoryChoices
           vaults={vaults}
           selected={selectedVaults}
@@ -327,7 +329,7 @@ function ProfileEditForm({
         />
       </div>
       <div className="stack stack--2">
-        <span className="field__label">Add-ons this tool set can use</span>
+        <span className="field__label">{t.addonsUse}</span>
         <AddonChoices
           upstreams={upstreams}
           selected={selectedUpstreams}
@@ -335,24 +337,24 @@ function ProfileEditForm({
         />
       </div>
       <div className="card card--flat">
-        <SwitchSetting id={`stash-${profile.path}`} {...STASH_COPY} checked={stash} onChange={setStash} />
+        <SwitchSetting id={`stash-${profile.path}`} {...stashCopy(t)} checked={stash} onChange={setStash} />
         <SwitchSetting
           id={`telegram-${profile.path}`}
-          {...TELEGRAM_COPY}
+          {...telegramCopy(t)}
           checked={telegram}
           onChange={setTelegram}
         />
         <SwitchSetting
           id={`routing-${profile.path}`}
-          {...ROUTING_COPY}
+          {...routingCopy(t)}
           checked={semanticRouting}
           onChange={setSemanticRouting}
         />
       </div>
-      <Disclosure summary="Hide single tools">
-        <p>Unchecked tools disappear from the AI app's list entirely.</p>
+      <Disclosure summary={t.hideTools}>
+        <p>{t.hideToolsText}</p>
         {tools === null ? (
-          <LoadingState label="Loading tools…" lines={2} />
+          <LoadingState label={t.loadingTools} lines={2} />
         ) : (
           <ToolVisibilityList
             tools={tools}
@@ -364,15 +366,15 @@ function ProfileEditForm({
       {error ? <p className="field__error">{error}</p> : null}
       <div className="settings-form__actions">
         <Button variant="primary" onClick={() => void save()} loading={saving}>
-          {saving ? "Saving…" : "Save"}
+          {saving ? t.saving : t.save}
         </Button>
         <Button onClick={onCancel} disabled={saving}>
-          Cancel
+          {t.cancel}
         </Button>
         {/* The default set catches every AI app that chose none; palaia keeps it. */}
         {profile.path === "default" ? null : (
           <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={saving}>
-            Delete tool set
+            {t.deleteToolSet}
           </Button>
         )}
       </div>
@@ -380,14 +382,11 @@ function ProfileEditForm({
         open={confirmDelete}
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => void remove()}
-        title={`Delete the tool set ${profile.label ?? profile.path}?`}
-        confirmLabel="Delete tool set"
+        title={t.deleteTitle(profile.label ?? profile.path)}
+        confirmLabel={t.deleteToolSet}
         destructive
       >
-        <p>
-          AI apps connected at this address stop working right away, and their access keys stop
-          working with it. This can't be undone.
-        </p>
+        <p>{t.deleteText}</p>
       </ConfirmDialog>
     </div>
   );
@@ -404,13 +403,14 @@ function ProfileRow({
   upstreams: GatewayUpstream[];
   onChanged: () => void;
 }) {
+  const t = useMessages(toolProfilesMessages);
   const [editing, setEditing] = useState(false);
   // What the tool set carries besides its memories, as plain words: these
   // are attributes, not states, so they are not pills.
   const extras = [
-    profile.upstreams.length > 0 ? count(profile.upstreams.length, "add-on", "add-ons") : null,
-    profile.semantic_routing ? "Tool search" : null,
-    profile.stash ? "Scratchpad" : null,
+    profile.upstreams.length > 0 ? t.addonCount(profile.upstreams.length) : null,
+    profile.semantic_routing ? t.toolSearch : null,
+    profile.stash ? t.scratchpad : null,
     profile.telegram ? "Telegram" : null,
   ].filter(Boolean);
 
@@ -420,20 +420,20 @@ function ProfileRow({
         <th scope="row">
           <span className="row row--wrap row--tight">
             {profile.label ?? profile.path}
-            {profile.managed ? <StatusPill tone="info">Managed by the curator</StatusPill> : null}
+            {profile.managed ? <StatusPill tone="info">{t.managedPill}</StatusPill> : null}
           </span>
         </th>
-        <td>{profile.vaults.length === 0 ? "None" : profile.vaults.join(", ")}</td>
+        <td>{profile.vaults.length === 0 ? t.none : profile.vaults.join(", ")}</td>
         <td className="table__secondary t-muted">{extras.length > 0 ? extras.join(" · ") : "–"}</td>
-        <td className="table__secondary t-num">{count(profile.tool_count, "tool", "tools")}</td>
+        <td className="table__secondary t-num">{t.toolCount(profile.tool_count)}</td>
         <td className="table__action">
           {profile.managed || editing ? null : (
             <Button
               size="sm"
               onClick={() => setEditing(true)}
-              aria-label={`Edit: ${profile.label ?? profile.path}`}
+              aria-label={t.editRow(profile.label ?? profile.path)}
             >
-              Edit
+              {t.edit}
             </Button>
           )}
         </td>
@@ -441,7 +441,7 @@ function ProfileRow({
       {profile.managed ? (
         <tr>
           <td colSpan={5} className="t-sm t-muted">
-            The curator's tool set follows the curator's settings in config.yaml.
+            {t.managedNote}
           </td>
         </tr>
       ) : null}
@@ -484,6 +484,7 @@ function CreateProfileDialog({
   existingPaths: Set<string>;
   onCreated: () => void;
 }) {
+  const t = useMessages(toolProfilesMessages);
   const toast = useToast();
   const [path, setPath] = useState("");
   const [label, setLabel] = useState("");
@@ -520,7 +521,7 @@ function CreateProfileDialog({
         telegram,
         upstreams: [...selectedUpstreams],
       });
-      toast.show(`Tool set ${cleanPath} created.`);
+      toast.show(t.created(cleanPath));
       reset();
       onClose();
       onCreated();
@@ -536,12 +537,12 @@ function CreateProfileDialog({
       open={open}
       onClose={onClose}
       size="form"
-      title="New tool set"
-      description="AI apps that connect at its address see only what you choose here."
+      title={t.newToolSet}
+      description={t.newDescription}
       footer={
         <>
           <Button onClick={onClose} disabled={creating}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button
             variant="primary"
@@ -549,33 +550,29 @@ function CreateProfileDialog({
             disabled={!cleanPath || pathTaken}
             loading={creating}
           >
-            {creating ? "Creating…" : "Create tool set"}
+            {creating ? t.creating : t.createToolSet}
           </Button>
         </>
       }
     >
       <LabeledInput
-        label="Address name"
+        label={t.addressName}
         placeholder="codex"
-        hint={
-          pathTaken
-            ? undefined
-            : `Used in the app's address (…/mcp/${cleanPath || "name"}). Can't be changed later.`
-        }
-        error={pathTaken ? "A tool set with this address already exists." : undefined}
+        hint={pathTaken ? undefined : t.addressNameHint(cleanPath || t.addressNameFallback)}
+        error={pathTaken ? t.addressTaken : undefined}
         value={path}
         onChange={(event) => setPath(event.target.value)}
         invalid={pathTaken}
       />
       <LabeledInput
-        label="Display name"
+        label={t.displayName}
         optional
         placeholder={cleanPath || "Codex"}
         value={label}
         onChange={(event) => setLabel(event.target.value)}
       />
       <div className="stack stack--2">
-        <span className="field__label">Memories</span>
+        <span className="field__label">{t.memories}</span>
         <MemoryChoices
           vaults={vaults}
           selected={selectedVaults}
@@ -583,7 +580,7 @@ function CreateProfileDialog({
         />
       </div>
       <div className="stack stack--2">
-        <span className="field__label">Add-ons</span>
+        <span className="field__label">{t.addons}</span>
         <AddonChoices
           upstreams={upstreams}
           selected={selectedUpstreams}
@@ -591,8 +588,13 @@ function CreateProfileDialog({
         />
       </div>
       <div className="card card--flat">
-        <SwitchSetting id="new-stash" {...STASH_COPY} checked={stash} onChange={setStash} />
-        <SwitchSetting id="new-telegram" {...TELEGRAM_COPY} checked={telegram} onChange={setTelegram} />
+        <SwitchSetting id="new-stash" {...stashCopy(t)} checked={stash} onChange={setStash} />
+        <SwitchSetting
+          id="new-telegram"
+          {...telegramCopy(t)}
+          checked={telegram}
+          onChange={setTelegram}
+        />
       </div>
       {error ? <p className="field__error">{error}</p> : null}
     </Dialog>
@@ -600,6 +602,7 @@ function CreateProfileDialog({
 }
 
 function VaultRenameRow({ vault, onSaved }: { vault: GatewayVaultIdentity; onSaved: () => void }) {
+  const t = useMessages(toolProfilesMessages);
   const toast = useToast();
   const [draft, setDraft] = useState<Record<string, string>>(vault.tool_renames);
   const [saving, setSaving] = useState(false);
@@ -622,14 +625,14 @@ function VaultRenameRow({ vault, onSaved }: { vault: GatewayVaultIdentity; onSav
       if (result.sanitized.length > 0) {
         setWarning(
           result.sanitized
-            .map((s) => `"${s.requested}" was not a valid tool name — saved as "${s.applied}".`)
+            .map((s) => t.invalidName(s.requested, s.applied))
             .join(" "),
         );
       }
-      toast.show(`Tool names for ${vault.name} saved.`);
+      toast.show(t.namesSaved(vault.name));
       onSaved();
     } catch (err) {
-      toast.show(`Couldn't save the tool names: ${describeApiError(err)}`);
+      toast.show(t.namesFailed(describeApiError(err)));
     } finally {
       setSaving(false);
     }
@@ -645,7 +648,7 @@ function VaultRenameRow({ vault, onSaved }: { vault: GatewayVaultIdentity; onSav
             <div key={action} className="row row--wrap">
               <input
                 className="input input--mono input--short"
-                aria-label={`New name for ${action}`}
+                aria-label={t.newNameFor(action)}
                 placeholder={action}
                 value={value}
                 onChange={(event) => setValue(action, event.target.value)}
@@ -660,22 +663,22 @@ function VaultRenameRow({ vault, onSaved }: { vault: GatewayVaultIdentity; onSav
       {warning ? <p className="t-sm">{warning}</p> : null}
       <div>
         <Button size="sm" onClick={() => void save()} loading={saving}>
-          {saving ? "Saving…" : "Save names"}
+          {saving ? t.saving : t.saveNames}
         </Button>
       </div>
     </Disclosure>
   );
 }
 
-const HEADER = (
-  <PageHeader
-    title="Advanced"
-    description="Tool sets and tool names. Most setups never need these."
-    back={{ to: "/settings", label: "Settings" }}
-  />
-);
-
 export function ToolProfiles() {
+  const t = useMessages(toolProfilesMessages);
+  const header = (
+    <PageHeader
+      title={t.title}
+      description={t.description}
+      back={{ to: "/settings", label: t.settings }}
+    />
+  );
   const [profiles, setProfiles] = useState<GatewayProfile[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [vaultIdentities, setVaultIdentities] = useState<GatewayVaultIdentity[]>([]);
@@ -706,13 +709,10 @@ export function ToolProfiles() {
   if (!available) {
     return (
       <div className="stack narrow">
-        {HEADER}
+        {header}
         <Card>
-          <CardHeader title="Tool sets" />
-          <InlineEmpty>
-            This palaia doesn't serve tool sets (it runs without its AI connection), so there is
-            nothing to change here.
-          </InlineEmpty>
+          <CardHeader title={t.toolSets} />
+          <InlineEmpty>{t.unavailable}</InlineEmpty>
         </Card>
       </div>
     );
@@ -722,43 +722,43 @@ export function ToolProfiles() {
 
   return (
     <div className="stack narrow">
-      {HEADER}
+      {header}
       <Card>
         <CardHeader
-          title="Tool sets"
-          description="A tool set is a named address that limits which memories and tools an AI app sees."
+          title={t.toolSets}
+          description={t.toolSetsDescription}
           actions={
             <Button size="sm" onClick={() => setCreating(true)} disabled={profiles === null}>
-              New tool set
+              {t.newToolSet}
             </Button>
           }
         />
         {loadError && profiles === null ? (
           <div className="settings-body">
-            <ErrorState title="Couldn't load the tool sets" details={loadError} onRetry={refresh} />
+            <ErrorState title={t.loadFailed} details={loadError} onRetry={refresh} />
           </div>
         ) : profiles === null ? (
           <div className="settings-body">
-            <LoadingState label="Loading tool sets…" lines={2} />
+            <LoadingState label={t.loadingSets} lines={2} />
           </div>
         ) : (
           <>
             {profiles.length > 0 ? (
               <div className="table-wrap">
                 <table className="table table--flush">
-                  <caption className="sr-only">Tool sets</caption>
+                  <caption className="sr-only">{t.toolSets}</caption>
                   <thead>
                     <tr>
-                      <th scope="col">Tool set</th>
-                      <th scope="col">Memories</th>
+                      <th scope="col">{t.colToolSet}</th>
+                      <th scope="col">{t.colMemories}</th>
                       <th scope="col" className="table__secondary">
-                        Also includes
+                        {t.colAlso}
                       </th>
                       <th scope="col" className="table__secondary">
-                        Tools
+                        {t.colTools}
                       </th>
                       <th scope="col">
-                        <span className="sr-only">Action</span>
+                        <span className="sr-only">{t.colAction}</span>
                       </th>
                     </tr>
                   </thead>
@@ -775,10 +775,7 @@ export function ToolProfiles() {
               </div>
             ) : null}
             {nonDefault.length === 0 ? (
-              <InlineEmpty>
-                Only the default tool set exists. It includes every memory, and most setups
-                only need it.
-              </InlineEmpty>
+              <InlineEmpty>{t.onlyDefault}</InlineEmpty>
             ) : null}
           </>
         )}
@@ -787,8 +784,8 @@ export function ToolProfiles() {
       {vaultIdentities.length > 0 ? (
         <Card data-testid="tool-names">
           <CardHeader
-            title="Tool names"
-            description="Rename what AI apps see. Apps may ask you to approve renamed tools again."
+            title={t.toolNames}
+            description={t.toolNamesDescription}
           />
           <div className="settings-body">
             {vaultIdentities.map((vault) => (

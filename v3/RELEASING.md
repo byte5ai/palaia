@@ -80,7 +80,12 @@ no dates filled in before the release.
       others unless an operator configures a published index
       (`market.index_url` + `market.public_key`) — palaia publishes none
       for 3.0.0 (issue #409; the owner steps to change that are in
-      `v3/tools/README.md`). Its first line is
+      `v3/tools/README.md`). It also says plainly that the Raspberry Pi
+      card image is experimental — it has never been started on real
+      hardware (#280, #443) — and recommends 64-bit Raspberry Pi OS with
+      Docker on a Pi until a hardware boot test has passed (owner decision
+      2026-12-15; `test_final_release_notes_call_the_pi_image_experimental`
+      fails without it). Its first line is
       `# <release title>`; the cut workflow publishes the rest as the
       GitHub release body (§3 below), and fails without the file.
       `server/tests/test_version_drift.py` fails first, on the checkout,

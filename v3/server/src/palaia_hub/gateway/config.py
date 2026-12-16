@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..upstream.models import UpstreamConfig, check_namespace_conflicts
+from ..upstream.models import UpstreamConfig, check_namespace_conflicts, claimed_by_vault
 from .vault_protocol import MEMORY_TOOL_ACTIONS
 
 # MCP profile path segments and vault keys share the tool-name charset
@@ -338,7 +338,7 @@ class GatewayConfig(BaseModel):
         # mounted last win.
         check_namespace_conflicts(
             self.upstreams,
-            reserved={v.namespace: f"vault {v.key!r}" for v in self.vaults},
+            reserved={v.namespace: claimed_by_vault(v.key) for v in self.vaults},
         )
         return self
 

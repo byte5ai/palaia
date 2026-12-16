@@ -80,11 +80,214 @@ from pyrage import passphrase as age_passphrase
 from pyrage import x25519
 
 from . import backup_check
+from .i18n import define_messages
 from .security.files import harden_sqlite_database
 from .upstream.secrets import SECRETS_DB_NAME
 from .vault.atomic import atomic_write_bytes
 
 logger = logging.getLogger("palaia_hub.backup_crypto")
+
+_T = define_messages(
+    "backup_crypto",
+    {
+        "en": {
+            "kept_folder": "{path} holds credentials or sign-ins to outside servers: an "
+            "earlier restore kept the files from before it there. palaia will not write a "
+            "backup without a password that would carry them unencrypted. Fix: set a backup "
+            "password in the dashboard (Settings › Backups), or move back from that folder "
+            "what you need and delete it.",
+            "no_lock_plain": "palaia could not open {lock} ({reason}), which keeps a backup "
+            "without a password apart from setting one. Fix: make the hub folder writable for "
+            "the user palaia runs as.",
+            "no_lock": "palaia could not open {lock} ({reason}). Fix: make the hub folder and "
+            "that file writable for the user palaia runs as.",
+            "plain_running": "A backup without a password is being written right now. Set the "
+            "backup password once it has finished.",
+            "key_unreadable": "the backup key file {path} cannot be read ({reason}). Fix: "
+            "restore it from a backup, or set a new backup password in the dashboard "
+            "(Backups).",
+            "key_damaged": "the backup key file {path} is damaged, so palaia cannot write an "
+            "encrypted backup. Fix: restore it from a backup, or replace the backup password "
+            "in the dashboard (Backups, 'I forgot it').",
+            "must_be_text": "The backup password must be text.",
+            "too_short": "The backup password must be at least {count} characters.",
+            "too_long": "The backup password must be at most {count} characters.",
+            "wrong_archive_password": "That is not the backup password this backup was "
+            "written with.",
+            "already_set": "A backup password is already set. Change it, or replace it if it "
+            "is lost.",
+            "enter_current": "Enter the current backup password.",
+            "not_set": "No backup password is set yet.",
+            "password_set_meanwhile": "a backup password was set while this backup was being "
+            "prepared, so it is written encrypted from now on. Start the backup again.",
+            "key_missing": "this hub stores credentials or sign-ins to outside servers, but "
+            "its backup key file {path} is missing, so palaia will not write a backup that "
+            "would carry them unencrypted. Fix: set a backup password in the dashboard "
+            "(Settings › Backups), or restore the key file from a backup; backups written "
+            "before keep needing the password they were written with.",
+        },
+        "de": {
+            "kept_folder": "{path} enthält Zugangsdaten oder Anmeldungen bei fremden "
+            "Servern: Eine frühere Wiederherstellung hat dort die Dateien von vor ihr "
+            "aufbewahrt. palaia schreibt kein Backup ohne Passwort, das sie unverschlüsselt "
+            "enthielte. Lösung: setz im Dashboard (Einstellungen › Backups) ein "
+            "Backup-Passwort oder hol dir aus diesem Ordner zurück, was du brauchst, und "
+            "lösch ihn dann.",
+            "no_lock_plain": "palaia konnte {lock} nicht öffnen ({reason}). Diese Datei hält "
+            "ein Backup ohne Passwort vom Setzen eines Passworts fern. Lösung: mach den "
+            "Hub-Ordner für den Benutzer beschreibbar, unter dem palaia läuft.",
+            "no_lock": "palaia konnte {lock} nicht öffnen ({reason}). Lösung: mach den "
+            "Hub-Ordner und diese Datei für den Benutzer beschreibbar, unter dem palaia läuft.",
+            "plain_running": "Gerade wird ein Backup ohne Passwort geschrieben. Setz das "
+            "Backup-Passwort, sobald es fertig ist.",
+            "key_unreadable": "Die Backup-Schlüsseldatei {path} lässt sich nicht lesen "
+            "({reason}). Lösung: stell sie aus einem Backup wieder her oder setz im Dashboard "
+            "(Backups) ein neues Backup-Passwort.",
+            "key_damaged": "Die Backup-Schlüsseldatei {path} ist beschädigt, deshalb kann "
+            "palaia kein verschlüsseltes Backup schreiben. Lösung: stell sie aus einem Backup "
+            "wieder her oder ersetz das Backup-Passwort im Dashboard (Backups, „Ich habe es "
+            "vergessen“).",
+            "must_be_text": "Das Backup-Passwort muss Text sein.",
+            "too_short": "Das Backup-Passwort muss mindestens {count} Zeichen lang sein.",
+            "too_long": "Das Backup-Passwort darf höchstens {count} Zeichen lang sein.",
+            "wrong_archive_password": "Das ist nicht das Backup-Passwort, mit dem dieses "
+            "Backup geschrieben wurde.",
+            "already_set": "Ein Backup-Passwort ist schon gesetzt. Ändere es oder ersetze es, "
+            "wenn es verloren ist.",
+            "enter_current": "Gib das aktuelle Backup-Passwort ein.",
+            "not_set": "Es ist noch kein Backup-Passwort gesetzt.",
+            "password_set_meanwhile": "Während dieses Backup vorbereitet wurde, wurde ein "
+            "Backup-Passwort gesetzt, deshalb wird es ab jetzt verschlüsselt geschrieben. "
+            "Starte das Backup noch einmal.",
+            "key_missing": "Dieser Hub speichert Zugangsdaten oder Anmeldungen bei fremden "
+            "Servern, aber seine Backup-Schlüsseldatei {path} fehlt. Deshalb schreibt palaia "
+            "kein Backup, das sie unverschlüsselt enthielte. Lösung: setz im Dashboard "
+            "(Einstellungen › Backups) ein Backup-Passwort oder stell die Schlüsseldatei aus "
+            "einem Backup wieder her; früher geschriebene Backups brauchen weiter das Passwort, "
+            "mit dem sie geschrieben wurden.",
+        },
+        "es": {
+            "kept_folder": "{path} contiene credenciales o inicios de sesión en servidores "
+            "externos: una restauración anterior guardó allí los archivos de antes. palaia no "
+            "escribirá una copia sin contraseña que los llevaría sin cifrar. Solución: fija "
+            "una contraseña en el panel (Ajustes › Copias de seguridad) o recupera de esa "
+            "carpeta lo que necesites y bórrala.",
+            "no_lock_plain": "palaia no pudo abrir {lock} ({reason}), que mantiene una copia "
+            "sin contraseña separada de la fijación de una contraseña. Solución: haz que la "
+            "carpeta del hub sea escribible para el usuario con el que corre palaia.",
+            "no_lock": "palaia no pudo abrir {lock} ({reason}). Solución: haz que la carpeta "
+            "del hub y ese archivo sean escribibles para el usuario con el que corre palaia.",
+            "plain_running": "Ahora mismo se está escribiendo una copia de seguridad sin "
+            "contraseña. Fija la contraseña cuando termine.",
+            "key_unreadable": "No se puede leer el archivo de clave de las copias de seguridad "
+            "{path} ({reason}). Solución: restáuralo desde una copia o fija una contraseña "
+            "nueva en el panel (Copias de seguridad).",
+            "key_damaged": "El archivo de clave de las copias de seguridad {path} está dañado, "
+            "así que palaia no puede escribir una copia cifrada. Solución: restáuralo desde "
+            "una copia o reemplaza la contraseña en el panel (Copias de seguridad, «La "
+            "olvidé»).",
+            "must_be_text": "La contraseña de las copias de seguridad debe ser texto.",
+            "too_short": "La contraseña de las copias de seguridad debe tener al menos {count} "
+            "caracteres.",
+            "too_long": "La contraseña de las copias de seguridad debe tener como máximo "
+            "{count} caracteres.",
+            "wrong_archive_password": "Esa no es la contraseña con la que se escribió esta "
+            "copia de seguridad.",
+            "already_set": "Ya hay una contraseña de copias de seguridad. Cámbiala, o "
+            "reemplázala si la perdiste.",
+            "enter_current": "Escribe la contraseña actual de las copias de seguridad.",
+            "not_set": "Todavía no hay contraseña de copias de seguridad.",
+            "password_set_meanwhile": "Se fijó una contraseña mientras se preparaba esta "
+            "copia, así que desde ahora se escribe cifrada. Vuelve a iniciar la copia.",
+            "key_missing": "Este hub guarda credenciales o inicios de sesión en servidores "
+            "externos, pero falta su archivo de clave {path}, así que palaia no escribirá una "
+            "copia que los llevaría sin cifrar. Solución: fija una contraseña en el panel "
+            "(Ajustes › Copias de seguridad) o restaura el archivo de clave desde una copia; "
+            "las copias anteriores siguen necesitando la contraseña con la que se escribieron.",
+        },
+        "fr": {
+            "kept_folder": "{path} contient des identifiants ou des connexions vers des "
+            "serveurs extérieurs : une restauration antérieure y a gardé les fichiers d'avant. "
+            "palaia n'écrira pas de sauvegarde sans mot de passe qui les contiendrait en "
+            "clair. Solution : définis un mot de passe de sauvegarde dans le tableau de bord "
+            "(Réglages › Sauvegardes), ou récupère dans ce dossier ce dont tu as besoin, puis "
+            "supprime-le.",
+            "no_lock_plain": "palaia n'a pas pu ouvrir {lock} ({reason}), qui tient une "
+            "sauvegarde sans mot de passe à l'écart de la définition d'un mot de passe. "
+            "Solution : rends le dossier du hub accessible en écriture à l'utilisateur sous "
+            "lequel tourne palaia.",
+            "no_lock": "palaia n'a pas pu ouvrir {lock} ({reason}). Solution : rends le "
+            "dossier du hub et ce fichier accessibles en écriture à l'utilisateur sous lequel "
+            "tourne palaia.",
+            "plain_running": "Une sauvegarde sans mot de passe est en cours d'écriture. "
+            "Définis le mot de passe une fois qu'elle est terminée.",
+            "key_unreadable": "Le fichier de clé des sauvegardes {path} est illisible "
+            "({reason}). Solution : restaure-le depuis une sauvegarde ou définis un nouveau "
+            "mot de passe dans le tableau de bord (Sauvegardes).",
+            "key_damaged": "Le fichier de clé des sauvegardes {path} est endommagé, palaia ne "
+            "peut donc pas écrire de sauvegarde chiffrée. Solution : restaure-le depuis une "
+            "sauvegarde ou remplace le mot de passe dans le tableau de bord (Sauvegardes, "
+            "« Je l'ai oublié »).",
+            "must_be_text": "Le mot de passe des sauvegardes doit être du texte.",
+            "too_short": "Le mot de passe des sauvegardes doit faire au moins {count} caractères.",
+            "too_long": "Le mot de passe des sauvegardes doit faire au plus {count} caractères.",
+            "wrong_archive_password": "Ce n'est pas le mot de passe avec lequel cette "
+            "sauvegarde a été écrite.",
+            "already_set": "Un mot de passe de sauvegarde est déjà défini. Modifie-le, ou "
+            "remplace-le s'il est perdu.",
+            "enter_current": "Saisis le mot de passe actuel des sauvegardes.",
+            "not_set": "Aucun mot de passe de sauvegarde n'est encore défini.",
+            "password_set_meanwhile": "Un mot de passe de sauvegarde a été défini pendant la "
+            "préparation de cette sauvegarde, elle est donc écrite chiffrée à partir de "
+            "maintenant. Relance la sauvegarde.",
+            "key_missing": "Ce hub conserve des identifiants ou des connexions vers des "
+            "serveurs extérieurs, mais son fichier de clé {path} est absent : palaia n'écrira "
+            "donc pas de sauvegarde qui les contiendrait en clair. Solution : définis un mot "
+            "de passe de sauvegarde dans le tableau de bord (Réglages › Sauvegardes) ou "
+            "restaure le fichier de clé depuis une sauvegarde ; les sauvegardes antérieures "
+            "continuent d'exiger le mot de passe avec lequel elles ont été écrites.",
+        },
+        "it": {
+            "kept_folder": "{path} contiene credenziali o accessi a server esterni: un "
+            "ripristino precedente vi ha conservato i file di prima. palaia non scrive un "
+            "backup senza password che li conterrebbe in chiaro. Soluzione: imposta una "
+            "password dei backup nel dashboard (Impostazioni › Backup) oppure recupera da "
+            "quella cartella ciò che ti serve e poi cancellala.",
+            "no_lock_plain": "palaia non ha potuto aprire {lock} ({reason}), che tiene un "
+            "backup senza password separato dall'impostazione di una password. Soluzione: "
+            "rendi la cartella dell'hub scrivibile per l'utente con cui gira palaia.",
+            "no_lock": "palaia non ha potuto aprire {lock} ({reason}). Soluzione: rendi la "
+            "cartella dell'hub e questo file scrivibili per l'utente con cui gira palaia.",
+            "plain_running": "In questo momento viene scritto un backup senza password. "
+            "Imposta la password quando ha finito.",
+            "key_unreadable": "Il file della chiave dei backup {path} non si può leggere "
+            "({reason}). Soluzione: ripristinalo da un backup oppure imposta una nuova "
+            "password nel dashboard (Backup).",
+            "key_damaged": "Il file della chiave dei backup {path} è danneggiato, quindi "
+            "palaia non può scrivere un backup cifrato. Soluzione: ripristinalo da un backup "
+            "oppure sostituisci la password nel dashboard (Backup, «L'ho dimenticata»).",
+            "must_be_text": "La password dei backup deve essere testo.",
+            "too_short": "La password dei backup deve avere almeno {count} caratteri.",
+            "too_long": "La password dei backup deve avere al massimo {count} caratteri.",
+            "wrong_archive_password": "Questa non è la password con cui è stato scritto questo "
+            "backup.",
+            "already_set": "Una password dei backup è già impostata. Cambiala, oppure "
+            "sostituiscila se l'hai persa.",
+            "enter_current": "Inserisci la password attuale dei backup.",
+            "not_set": "Non è ancora impostata nessuna password dei backup.",
+            "password_set_meanwhile": "Mentre questo backup veniva preparato è stata "
+            "impostata una password, quindi da ora viene scritto cifrato. Avvia di nuovo il "
+            "backup.",
+            "key_missing": "Questo hub conserva credenziali o accessi a server esterni, ma il "
+            "suo file della chiave {path} manca, quindi palaia non scrive un backup che li "
+            "conterrebbe in chiaro. Soluzione: imposta una password dei backup nel dashboard "
+            "(Impostazioni › Backup) oppure ripristina il file della chiave da un backup; i "
+            "backup precedenti continuano a richiedere la password con cui sono stati "
+            "scritti.",
+        },
+    },
+)
+
 
 #: Where the public key and the password-encrypted private key live, in the
 #: hub home. Inside every archive too: harmless, the private key in it is
@@ -232,28 +435,13 @@ def plain_archive_refusal(home: Path) -> str | None:
     """Why ``home`` must not be written as a plain archive right now, or
     ``None`` when it may be."""
     if password_is_set(home):
-        return (
-            "a backup password was set while this backup was being prepared, so it is "
-            "written encrypted from now on. Start the backup again."
-        )
+        return _T("password_set_meanwhile")
     holders = _credential_holders(home)
     kept = [folder for folder in holders if folder != home]
     if kept and home not in holders:
-        return (
-            f"{kept[0]} holds credentials or sign-ins to outside servers: an earlier "
-            "restore kept the files from before it there. palaia will not write a backup "
-            "without a password that would carry them unencrypted. Fix: set a backup "
-            "password in the dashboard (Settings › Backups), or move back from that "
-            "folder what you need and delete it."
-        )
+        return _T("kept_folder", path=kept[0])
     if holders:
-        return (
-            "this hub stores credentials or sign-ins to outside servers, but its backup "
-            f"key file {key_file_path(home)} is missing, so palaia will not write a backup "
-            "that would carry them unencrypted. Fix: set a backup password in the "
-            "dashboard (Settings › Backups), or restore the key file from a backup; "
-            "backups written before keep needing the password they were written with."
-        )
+        return _T("key_missing", path=key_file_path(home))
     return None
 
 
@@ -276,9 +464,7 @@ def plain_archive_lease(home: Path) -> Iterator[None]:
         fd = _open_lock_file(home)
     except OSError as exc:
         raise PlainArchiveRefusedError(
-            f"palaia could not open {home / LOCK_FILE_NAME} ({exc.strerror}), which keeps a "
-            "backup without a password apart from setting one. Fix: make the hub folder "
-            "writable for the user palaia runs as."
+            _T("no_lock_plain", lock=home / LOCK_FILE_NAME, reason=exc.strerror)
         ) from exc
     try:
         fcntl.flock(fd, fcntl.LOCK_SH)
@@ -298,8 +484,7 @@ def _no_plain_archive_running(home: Path) -> Iterator[None]:
         fd = _open_lock_file(home)
     except OSError as exc:
         raise BackupPasswordError(
-            f"palaia could not open {home / LOCK_FILE_NAME} ({exc.strerror}). Fix: make the "
-            "hub folder and that file writable for the user palaia runs as."
+            _T("no_lock", lock=home / LOCK_FILE_NAME, reason=exc.strerror)
         ) from exc
     try:
         deadline = time.monotonic() + FIRST_PASSWORD_WAIT_SECONDS
@@ -309,10 +494,7 @@ def _no_plain_archive_running(home: Path) -> Iterator[None]:
                 break
             except BlockingIOError:
                 if time.monotonic() >= deadline:
-                    raise BackupPasswordError(
-                        "A backup without a password is being written right now. Set the "
-                        "backup password once it has finished."
-                    ) from None
+                    raise BackupPasswordError(_T("plain_running")) from None
                 time.sleep(_LOCK_POLL_SECONDS)
         yield
     finally:
@@ -340,10 +522,7 @@ def load_sealing(home: Path) -> Sealing | None:
     except FileNotFoundError:
         return None
     except OSError as exc:
-        raise BackupKeyFileError(
-            f"the backup key file {path} cannot be read ({exc.strerror}). Fix: restore it "
-            "from a backup, or set a new backup password in the dashboard (Backups)."
-        ) from exc
+        raise BackupKeyFileError(_T("key_unreadable", path=path, reason=exc.strerror)) from exc
     try:
         data = json.loads(raw)
         recipient = str(data["recipient"])
@@ -353,25 +532,17 @@ def load_sealing(home: Path) -> Sealing | None:
             raise ValueError("not an age file")
         set_at = str(data.get("set_at") or "")
     except (ValueError, KeyError, TypeError, pyrage.RecipientError) as exc:
-        raise BackupKeyFileError(
-            f"the backup key file {path} is damaged, so palaia cannot write an encrypted "
-            "backup. Fix: restore it from a backup, or replace the backup password in the "
-            "dashboard (Backups, 'I forgot it')."
-        ) from exc
+        raise BackupKeyFileError(_T("key_damaged", path=path)) from exc
     return Sealing(recipient=recipient, key_file=key_file, set_at=set_at)
 
 
 def _check_new_password(password: object) -> str:
     if not isinstance(password, str):
-        raise BackupPasswordError("The backup password must be text.")
+        raise BackupPasswordError(_T("must_be_text"))
     if len(password) < MIN_PASSWORD_LENGTH:
-        raise BackupPasswordError(
-            f"The backup password must be at least {MIN_PASSWORD_LENGTH} characters."
-        )
+        raise BackupPasswordError(_T("too_short", count=MIN_PASSWORD_LENGTH))
     if len(password) > MAX_PASSWORD_LENGTH:
-        raise BackupPasswordError(
-            f"The backup password must be at most {MAX_PASSWORD_LENGTH} characters."
-        )
+        raise BackupPasswordError(_T("too_long", count=MAX_PASSWORD_LENGTH))
     return password
 
 
@@ -398,9 +569,7 @@ def unlock_identity(key_file: bytes, password: str) -> x25519.Identity:
     try:
         text = age_passphrase.decrypt(key_file, password)
     except pyrage.DecryptError as exc:
-        raise WrongBackupPasswordError(
-            "That is not the backup password this backup was written with."
-        ) from exc
+        raise WrongBackupPasswordError(_T("wrong_archive_password")) from exc
     return _parse_identity(text)
 
 
@@ -430,9 +599,7 @@ def set_password(home: Path, password: object) -> None:
     checked = _check_new_password(password)
     with _LOCK, _no_plain_archive_running(home):
         if password_is_set(home):
-            raise BackupPasswordAlreadySetError(
-                "A backup password is already set. Change it, or replace it if it is lost."
-            )
+            raise BackupPasswordAlreadySetError(_T("already_set"))
         _write_key_file(home, x25519.Identity.generate(), checked, _now_iso())
 
 
@@ -441,11 +608,11 @@ def change_password(home: Path, current: object, new: object) -> None:
     carry the key encrypted with ``current`` and keep needing it."""
     checked = _check_new_password(new)
     if not isinstance(current, str):
-        raise WrongBackupPasswordError("Enter the current backup password.")
+        raise WrongBackupPasswordError(_T("enter_current"))
     with _LOCK:
         sealing = load_sealing(home)
         if sealing is None:
-            raise BackupPasswordNotSetError("No backup password is set yet.")
+            raise BackupPasswordNotSetError(_T("not_set"))
         identity = unlock_identity(sealing.key_file, current)
         if str(identity.to_public()) != sealing.recipient:
             raise BackupKeyFileError("the backup key file does not match its public key")
@@ -458,7 +625,7 @@ def replace_password(home: Path, new: object) -> None:
     checked = _check_new_password(new)
     with _LOCK:
         if not password_is_set(home):
-            raise BackupPasswordNotSetError("No backup password is set yet.")
+            raise BackupPasswordNotSetError(_T("not_set"))
         _write_key_file(home, x25519.Identity.generate(), checked, _now_iso())
 
 

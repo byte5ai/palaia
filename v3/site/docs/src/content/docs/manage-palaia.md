@@ -91,7 +91,7 @@ Pick one of three places:
 - **When you create an access key** under **AI apps**, open **More
   options** and tick *Let … manage palaia*.
 - **Later**, under **AI apps › Manage palaia**: every connected app is
-  listed with **Allow** or **Take back**.
+  listed with its last request and **Allow** or **Take back**.
 
 Allowing an app needs you signed in to the dashboard, in every mode (taking
 the permission back does not): on a

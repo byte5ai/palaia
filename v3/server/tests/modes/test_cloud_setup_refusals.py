@@ -105,7 +105,7 @@ def test_a_sign_in_server_with_nothing_to_grant_still_starts(
     assert server is not None
     assert server.grantable_scopes() == {}
     server.store.close()
-    assert PROBLEMS and "has no memory yet" in PROBLEMS[0]
+    assert PROBLEMS and "has no memory yet" in str(PROBLEMS[0])
 
 
 def test_open_mode_with_no_memory_still_requires_the_owner_to_sign_in(

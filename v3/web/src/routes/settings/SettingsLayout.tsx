@@ -6,15 +6,19 @@
 import { NavLink, Outlet, useOutletContext } from "react-router-dom";
 
 import type { EventStreamState } from "../../lib/events";
+import { messagesFor, useLocale } from "../../lib/i18n";
 import "../settings.css";
-import { SETTINGS_AREAS } from "./settingsAreas";
+import { settingsAreas } from "./settingsAreas";
+import { settingsAreasMessages } from "./settingsAreas.messages";
 
 export function SettingsLayout() {
   const stream = useOutletContext<EventStreamState | undefined>();
+  const locale = useLocale();
+  const t = messagesFor(settingsAreasMessages, locale);
   return (
     <div className="settings-layout">
-      <nav className="settings-nav" aria-label="Settings">
-        {SETTINGS_AREAS.map((area) => (
+      <nav className="settings-nav" aria-label={t.navLabel}>
+        {settingsAreas(locale).map((area) => (
           <NavLink
             key={area.to}
             to={area.to}

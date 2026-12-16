@@ -127,7 +127,7 @@ class CuratorAudit:
             ),
             "fix": (
                 "Nothing to do if waiting is fine. To curate sooner, raise the monthly "
-                "spending limit in Settings > Model, or choose another model there."
+                "spending limit in Settings › Model, or choose another model there."
             ),
         }
         self._emit("curator.run.limit_reached", {"vault": vault, "reason": reason})
@@ -152,8 +152,8 @@ class CuratorAudit:
                 "tries again at its next scheduled pass."
             ),
             "fix": (
-                "Open Settings > AI tools and check that the chosen tool is installed "
-                "and signed in, or choose another model in Settings > Model."
+                "Open Settings › AI tools and check that the chosen tool is installed "
+                "and signed in, or choose another model in Settings › Model."
             ),
         }
         self._emit("curator.run.not_started", {"vault": vault, "reason": reason})
