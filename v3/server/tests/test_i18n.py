@@ -46,6 +46,12 @@ from palaia_hub.i18n import (
         ("pt-BR,nl;q=0.9,it;q=0.8", "it"),
         ("pt-PT,ja", "en"),
         ("de;q=0", "en"),
+        # "*" stands for every language not named; q=0 rules one out.
+        ("*;q=1, en;q=0", "de"),
+        ("en;q=0, fr;q=0.5, *;q=0.1", "fr"),
+        ("ja, *;q=0.5", "en"),
+        ("*", "en"),
+        ("de-AT;q=0.8, de;q=0", "de"),
         ("de;q=abc", "en"),
         ("", "en"),
         (None, "en"),
