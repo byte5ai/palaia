@@ -42,6 +42,8 @@ DRY_RUNS = frozenset(
         ("POST", "/api/vaults/{vault_key}/import/jobs"),
         ("PUT", "/api/import/jobs/{job_id}/upload"),
         ("POST", "/api/import/jobs/{job_id}/preview"),
+        # SPEC-704: the summary a palaia_agent_create/update preview shows.
+        ("POST", "/api/agents/_preview"),
     }
 )
 APP_CLIENT = "https://app.example.test/client.json"
@@ -99,6 +101,18 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
     # version to describe; the offered case is test_admin_e2e's update test.
     "palaia_update_install": ({}, "failed"),
     "palaia_ai_tool_install": ({"tool": "codex"}, "preview"),
+    # Created on confirm, so the update and delete after it find the agent.
+    "palaia_agent_create": (
+        {
+            "name": "watcher",
+            "purpose": "Watch a page.",
+            "instructions": "Look and remember.",
+            "tools": {"memory": "work"},
+        },
+        "preview",
+    ),
+    "palaia_agent_update": ({"name": "watcher", "purpose": "Watch two pages."}, "preview"),
+    "palaia_agent_delete": ({"name": "watcher"}, "preview"),
     "palaia_ai_tool_sign_out": ({"tool": "codex"}, "preview"),
     # Confirm only for an API key: it is billed per use.
     "palaia_model_set": (

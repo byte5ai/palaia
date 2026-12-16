@@ -23,6 +23,8 @@ import dataclasses
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from ..agents.api import CreateAgentRequest, TestAgentRequest, UpdateAgentRequest
+from ..agents.api import SetEnabledRequest as AgentEnabledRequest
 from ..aitools.agent_sign_in import screen_text
 from ..aitools.api import ModelUpdate, SignInCodeIn
 from ..aitools.model_settings import api_key_secret_name
@@ -104,6 +106,10 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("PUT", "/api/setup"): (
         "Remembers the first-run setup page's own progress (goal, finished, skipped "
         "steps); it changes nothing in how palaia runs."
+    ),
+    ("POST", "/api/agents/_preview"): (
+        "Summarizes an agent without changing anything; palaia_agent_create and "
+        "palaia_agent_update show that summary before their confirm."
     ),
     ("POST", "/oauth/authorize"): (
         "The owner's answer on the browser consent page; an app must never answer it for itself."
@@ -1904,6 +1910,170 @@ def automations_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     ]
 
 
+# ---------------------------------------------------------------------- agents
+
+_AGENT_PARAM = {"name": "The agent's name."}
+
+
+async def _agent_summary(
+    context: CallContext, name: str, changes: dict[str, Any], *, update: bool
+) -> str:
+    body = await context.route(
+        "POST",
+        "/api/agents/_preview",
+        json_body={"name": name, "update": update, "changes": changes},
+    )
+    return str(body.get("summary", "")) if isinstance(body, dict) else ""
+
+
+def agents_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    """SPEC-704: palaia agents, set up by a person's connection only."""
+
+    async def create_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        changes = {k: v for k, v in arguments.items() if k != "name"}
+        summary = await _agent_summary(
+            context, str(arguments.get("name", "")), changes, update=False
+        )
+        return "create this agent.\n\n" + summary
+
+    async def update_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        changes = {k: v for k, v in arguments.items() if k != "name"}
+        summary = await _agent_summary(
+            context, str(arguments.get("name", "")), changes, update=True
+        )
+        return "change this agent; afterwards it reads:\n\n" + summary
+
+    async def tools_available(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return await context.route("GET", "/api/agents/_tools")
+
+    return [
+        AdminToolSpec(
+            name="palaia_agents_list",
+            family="agents",
+            description=(
+                "The palaia agents on this server: what each does, when it runs, its last run "
+                "and its next one."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/agents"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_agent_get",
+            "agents",
+            "One palaia agent: its definition, a plain summary, its last and next run.",
+            "GET",
+            "/api/agents/{name}",
+            params=_AGENT_PARAM,
+            read_only=True,
+        ),
+        AdminToolSpec(
+            name="palaia_tools_available",
+            family="agents",
+            description=(
+                "What an agent can be given: the memories, installed add-ons and connected "
+                "servers, the built-in tools and the Telegram chats routed to agents. Call it "
+                "before palaia_agent_create."
+            ),
+            parameters=object_schema({}),
+            handler=tools_available,
+            routes=(RouteRef("GET", "/api/agents/_tools"),),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_agent_create",
+            "agents",
+            (
+                "Set up a palaia agent: instructions and a model, the palaia tools it may use "
+                "(its own memory; stash, Telegram and add-ons such as the browser "
+                "only when named), triggers (cron-style schedules, events), optional Python "
+                "script steps run in a sandbox, the Telegram chats it may report to, and its "
+                "limits. Without confirm it changes nothing and answers with a plain summary: "
+                "show it to the user and ask before calling again with confirm: true. To let "
+                "people talk to it on Telegram, route a chat to it with "
+                "palaia_telegram_route_add (destination kind 'agent')."
+            ),
+            "POST",
+            "/api/agents",
+            body=CreateAgentRequest,
+            confirm="always",
+            preview=create_preview,
+        ),
+        route_tool(
+            "palaia_agent_update",
+            "agents",
+            (
+                "Change a palaia agent; fields left out keep their value. Without confirm it "
+                "answers with the summary of the changed agent and changes nothing."
+            ),
+            "PUT",
+            "/api/agents/{name}",
+            body=UpdateAgentRequest,
+            params=_AGENT_PARAM,
+            confirm="always",
+            preview=update_preview,
+        ),
+        route_tool(
+            "palaia_agent_enable",
+            "agents",
+            "Switch a palaia agent on or off (off: no trigger starts it).",
+            "PATCH",
+            "/api/agents/{name}",
+            body=AgentEnabledRequest,
+            params=_AGENT_PARAM,
+        ),
+        route_tool(
+            "palaia_agent_delete",
+            "agents",
+            "Delete a palaia agent and its run journal. Its memory stays.",
+            "DELETE",
+            "/api/agents/{name}",
+            params=_AGENT_PARAM,
+            confirm="always",
+            preview=_static(
+                "delete the agent {name} and its run journal; its memory and notes stay."
+            ),
+        ),
+        route_tool(
+            "palaia_agent_run",
+            "agents",
+            "Start a palaia agent now (it queues when a run is going on).",
+            "POST",
+            "/api/agents/{name}/run",
+            params=_AGENT_PARAM,
+        ),
+        route_tool(
+            "palaia_agent_test",
+            "agents",
+            (
+                "One dry run of a palaia agent, optionally with a message as if someone had "
+                "written it. It uses its tools for real (its memory included), but the Telegram "
+                "messages it would send come back to you instead of going out."
+            ),
+            "POST",
+            "/api/agents/{name}/test",
+            body=TestAgentRequest,
+            params=_AGENT_PARAM,
+        ),
+        route_tool(
+            "palaia_agent_runs",
+            "agents",
+            (
+                "A palaia agent's run journal, newest first: trigger, duration, tools called, "
+                "messages sent, outcome, cost for API-key models."
+            ),
+            "GET",
+            "/api/agents/{name}/runs",
+            params=_AGENT_PARAM,
+            query={
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
+                "before": {"type": "integer", "minimum": 1, "description": "the last run id seen"},
+            },
+            read_only=True,
+        ),
+    ]
+
+
 # ---------------------------------------------------------------------- build
 
 
@@ -2125,6 +2295,7 @@ def build_catalog(
         *automations_family(toolkit),
         *ai_tools_family(toolkit),
         *credentials_family(toolkit),
+        *agents_family(toolkit),
     ]
 
 

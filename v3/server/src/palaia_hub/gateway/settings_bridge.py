@@ -347,7 +347,13 @@ def snapshot_gateway_settings(dynamic_gateway: Any, config: HubConfig) -> Gatewa
     ]
     live_keys = {v.key for v in live_vaults}
     vaults = [*live_vaults, *(v for v in declared if v.key not in live_keys)]
-    profiles = [p for p in dynamic_gateway.config.profiles if p.path != CURATOR_PROFILE_PATH]
+    # SPEC-704: an agent's profile lives in agents.yaml, never here.
+    owned_by_agent = getattr(dynamic_gateway, "is_agent_profile", lambda _path: False)
+    profiles = [
+        p
+        for p in dynamic_gateway.config.profiles
+        if p.path != CURATOR_PROFILE_PATH and not owned_by_agent(p.path)
+    ]
     return GatewaySettings(
         vaults=vaults,
         profiles=[

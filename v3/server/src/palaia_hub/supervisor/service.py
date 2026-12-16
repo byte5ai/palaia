@@ -19,7 +19,9 @@ container: it reaches add-ons by address exactly like a host-network hub.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import secrets
 from collections import defaultdict
 from typing import Any, Literal
 
@@ -29,18 +31,26 @@ from .docker_api import DockerAPIError, DockerEngine
 from .policy import (
     ADDON_LABEL,
     EGRESS_NETWORK,
+    JOB_LABEL,
+    JOB_MAX_OUTPUT,
     MANAGED_LABEL,
     MANAGED_VALUE,
     PORT_LABEL,
     SPEC_LABEL,
     WEB_PORT_LABEL,
     AddonSpec,
+    JobResult,
+    JobSpec,
     PolicyError,
     check_key,
     container_create_body,
     container_name,
     egress_network_create_body,
     is_managed,
+    job_container_create_body,
+    job_container_name,
+    job_volume_create_body,
+    job_volume_name,
     network_create_body,
     network_name,
     volume_create_body,
@@ -345,6 +355,94 @@ class AddonSupervisor:
         return await self.engine.container_logs(
             str(existing["Id"]), tail=max(1, min(tail, MAX_LOG_LINES))
         )
+
+    # ------------------------------------------------------------- jobs
+
+    async def _ensure_job_volume(self, key: str) -> None:
+        name = job_volume_name(key)
+        existing = await self.engine.inspect_volume(name)
+        if existing is None:
+            await self.engine.create_volume(job_volume_create_body(key))
+        elif (existing.get("Labels") or {}).get(JOB_LABEL) != key or not is_managed(
+            existing.get("Labels")
+        ):
+            raise PolicyError(f"a volume named {name} exists and palaia did not create it.")
+
+    async def run_job(self, key: str, spec: JobSpec) -> JobResult:
+        """Run one script step to its end in a one-shot container (SPEC-704).
+
+        The container is created from :func:`~.policy.job_container_create_body`
+        only, waited for (killed at ``spec.timeout_seconds``), read and
+        removed. Jobs of one owner run one at a time.
+        """
+        check_key(key)
+        async with self._locks[f"job:{key}"]:
+            if await self.engine.inspect_image(spec.image) is None:
+                await self.engine.pull(spec.image)
+            await self._ensure_job_volume(key)
+            if spec.network:
+                async with self._egress_lock:
+                    await self._ensure_egress()
+            try:
+                exit_code, output, errors, timed_out = await self._run_job_container(key, spec)
+            finally:
+                if spec.network:
+                    await self._release_egress()
+            return JobResult(
+                exit_code=exit_code,
+                output=output[-JOB_MAX_OUTPUT:],
+                errors=errors[-JOB_MAX_OUTPUT:],
+                timed_out=timed_out,
+            )
+
+    async def stop_job(self, key: str) -> None:
+        """Stop ``key``'s running job containers now (SPEC-704: the run that
+        started them ended). Never waits for the job's lock: the job holding
+        it is the one being stopped; :meth:`run_job` then reads and removes
+        the container as usual."""
+        check_key(key)
+        for item in await self.engine.list_containers(label=f"{JOB_LABEL}={key}"):
+            labels = item.get("Labels") or {}
+            if labels.get(JOB_LABEL) != key or not is_managed(labels):
+                continue
+            with contextlib.suppress(DockerAPIError):
+                await self.engine.stop_container(str(item["Id"]), seconds=1)
+
+    async def remove_job_data(self, key: str) -> None:
+        """Remove a job owner's volume (its agent was deleted)."""
+        check_key(key)
+        async with self._locks[f"job:{key}"]:
+            name = job_volume_name(key)
+            existing = await self.engine.inspect_volume(name)
+            if existing is None:
+                return
+            labels = existing.get("Labels") or {}
+            if labels.get(JOB_LABEL) != key or not is_managed(labels):
+                raise PolicyError(f"a volume named {name} exists and palaia did not create it.")
+            await self.engine.remove_volume(name)
+
+    async def _run_job_container(self, key: str, spec: JobSpec) -> tuple[int, str, str, bool]:
+        name = job_container_name(key, secrets.token_hex(4))
+        container_id = await self.engine.create_container(
+            name, job_container_create_body(key, spec)
+        )
+        timed_out = False
+        try:
+            await self.engine.start_container(container_id)
+            try:
+                exit_code = await asyncio.wait_for(
+                    self.engine.wait_container(container_id, timeout=spec.timeout_seconds),
+                    timeout=spec.timeout_seconds,
+                )
+            except TimeoutError:
+                timed_out = True
+                exit_code = -1
+                await self.engine.stop_container(container_id, seconds=1)
+            output = await self.engine.container_output(container_id, stream="stdout")
+            errors = await self.engine.container_output(container_id, stream="stderr")
+        finally:
+            await self.engine.remove_container(container_id)
+        return exit_code, output, errors, timed_out
 
     # ----------------------------------------------------------- status
 

@@ -18,6 +18,12 @@ import httpx
 import pytest
 
 from palaia_hub.supervisor.docker_api import DockerEngine
+from palaia_hub.supervisor.policy import JOB_LABEL
+
+
+def _frame(stream: int, data: bytes) -> bytes:
+    """One frame of Docker's multiplexed log stream."""
+    return bytes([stream, 0, 0, 0]) + len(data).to_bytes(4, "big") + data if data else b""
 
 
 @pytest.fixture
@@ -37,6 +43,10 @@ class FakeDocker:
     pulls: list[str] = field(default_factory=list)
     pull_error: str | None = None
     calls: list[str] = field(default_factory=list)
+    #: SPEC-704 jobs: what a started job container "prints" and exits with.
+    job_stdout: str = "job output\n"
+    job_stderr: str = ""
+    job_exit_code: int = 0
     _ids: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
 
     def add_hub(self, *, mode: str) -> None:
@@ -113,7 +123,7 @@ class FakeDocker:
                 "Config": {
                     "Labels": dict(body["Labels"]),
                     "Image": body["Image"],
-                    "ExposedPorts": body["ExposedPorts"],
+                    "ExposedPorts": body.get("ExposedPorts", {}),
                 },
                 "HostConfig": body["HostConfig"],
                 "State": {"Status": "created", "Running": False},
@@ -143,7 +153,13 @@ class FakeDocker:
             if action == "stop":
                 item["State"] = {"Status": "exited", "Running": False, "ExitCode": 0}
                 return httpx.Response(204)
+            if action == "wait":
+                item["State"] = {"Status": "exited", "Running": False, "ExitCode": 0}
+                return httpx.Response(200, json={"StatusCode": self.job_exit_code})
             if action == "logs":
+                if JOB_LABEL in item["Config"]["Labels"]:
+                    text = self.job_stdout if params.get("stdout") == "1" else self.job_stderr
+                    return httpx.Response(200, content=_frame(1, text.encode()))
                 payload = b"\x01\x00\x00\x00\x00\x00\x00\x06hello\n"
                 return httpx.Response(200, content=payload)
             if method == "DELETE" and action == "":

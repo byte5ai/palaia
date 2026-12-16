@@ -228,6 +228,25 @@ class DockerEngine:
             if exc.status != 404:
                 raise
 
+    async def wait_container(self, container_id: str, *, timeout: float) -> int:
+        """Wait for a container to exit; its exit code (SPEC-704 jobs)."""
+        response = await self._raw(
+            "POST", f"/containers/{container_id}/wait", timeout=timeout + 30.0
+        )
+        return int(response.json().get("StatusCode", -1))
+
+    async def container_output(self, container_id: str, *, stream: str) -> str:
+        """One stream (``stdout`` or ``stderr``) of a finished container."""
+        response = await self._raw(
+            "GET",
+            f"/containers/{container_id}/logs",
+            params={
+                "stdout": "1" if stream == "stdout" else "0",
+                "stderr": "1" if stream == "stderr" else "0",
+            },
+        )
+        return demux_logs(response.content)
+
     async def container_logs(self, container_id: str, *, tail: int) -> str:
         response = await self._raw(
             "GET",

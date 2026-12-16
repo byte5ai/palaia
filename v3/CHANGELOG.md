@@ -12,6 +12,23 @@ capability a user would notice.
 
 ## Unreleased
 
+### Agents
+
+- **palaia agents.** Small helpers that run on your palaia server on their
+  own: on a schedule, when something happens, or when someone writes to
+  them in Telegram. Ask your AI app to set one up ("watch this page and
+  tell me in Telegram when it changes"); palaia shows a plain summary
+  first and creates nothing until you confirm. Each agent has its own
+  memory, only the tools you give it, limits on run time, runs, turns,
+  spending and messages per day, and a run journal. An agent can never
+  manage palaia and writes only to the chats you named and the chat that
+  wrote to it. Optional script steps (for example, fetching a page) run
+  in a locked-down container. The new **Agents** page lists them, runs
+  one by hand or as a dry run, and starts new ones from two recipes. An
+  agent's API key goes only to the endpoint it was set up for, its tools
+  answer only its current run, and it sees events only from its own
+  memory. (#794)
+
 ### Add-ons
 
 - **Change an add-on's settings without reinstalling it.** **Settings** on an

@@ -561,6 +561,122 @@ export interface AutomationInfo {
   created_at: string;
 }
 
+/** SPEC-704's palaia agents — opt-in on the hub (present only when an
+ * `agent_service` is given to `create_app`), hand-written like the
+ * automation types above. */
+export interface AgentTelegramChat {
+  bot: string;
+  chat: string;
+}
+
+export interface AgentScriptStep {
+  name: string;
+  script: string;
+  image?: string | null;
+  network?: boolean;
+  timeout_seconds?: number;
+}
+
+export interface AgentLimits {
+  max_run_seconds: number;
+  max_runs_per_day: number;
+  /** `null`: the default where the model allows a turn limit. */
+  max_turns: number | null;
+  monthly_budget_usd: number;
+  max_proactive_messages_per_day: number;
+}
+
+/** What a person sets about an agent (create, preview). */
+export interface AgentSpecIn {
+  purpose: string;
+  instructions: string;
+  model?: Record<string, unknown> | null;
+  tools?: {
+    memory?: string | null;
+    stash?: boolean;
+    telegram?: boolean;
+    addons?: string[];
+  };
+  triggers?: {
+    schedule?: string[];
+    events?: { event: string; condition?: ConditionClause[] }[];
+  };
+  steps?: AgentScriptStep[];
+  reports_to?: { telegram?: AgentTelegramChat[]; dashboard?: boolean };
+  limits?: Partial<AgentLimits>;
+  timezone?: string | null;
+  enabled?: boolean;
+}
+
+export interface AgentDefinition {
+  name: string;
+  purpose: string;
+  instructions: string;
+  model: Record<string, unknown> | null;
+  tools: {
+    memory: string | null;
+    stash: boolean;
+    telegram: boolean;
+    addons: string[];
+  };
+  triggers: {
+    schedule: string[];
+    events: { event: string; condition: ConditionClause[] }[];
+  };
+  steps: AgentScriptStep[];
+  reports_to: { telegram: AgentTelegramChat[]; dashboard: boolean };
+  limits: AgentLimits;
+  timezone: string | null;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AgentRunOutcome = "ok" | "failed" | "timeout" | "limit" | "skipped" | "running";
+
+export interface AgentRun {
+  id: number;
+  agent: string;
+  trigger: "schedule" | "event" | "message" | "manual" | "test";
+  trigger_detail: string;
+  started_at: string;
+  finished_at: string | null;
+  duration_seconds: number;
+  outcome: AgentRunOutcome;
+  detail: string;
+  tools_called: string[];
+  messages_sent: number;
+  proactive_messages: number;
+  cost_usd: number;
+  test: boolean;
+}
+
+/** One agent as the Agents screen shows it. */
+export interface AgentView {
+  agent: AgentDefinition;
+  running: boolean;
+  queued: number;
+  last_run: AgentRun | null;
+  next_run: string | null;
+  telegram_chats: AgentTelegramChat[];
+  model: Record<string, unknown> | null;
+  spent_this_month_usd: number;
+  summary: string;
+}
+
+export interface AgentToolsAvailable {
+  memories: string[];
+  addons: string[];
+  built_in: Record<string, string>;
+  telegram_chats_routed: { bot: string; chat: string; agents: string[] }[];
+  note: string;
+}
+
+export interface AgentTestResult {
+  run: AgentRun;
+  messages: { bot: string; chat: string; text: string }[];
+}
+
 export type DeliveryStatus =
   "pending" | "delivered" | "dead" | "condition_not_matched";
 
@@ -939,7 +1055,7 @@ export interface TelegramBotStatus {
   last_check: TelegramBotCheck | null;
 }
 
-export type TelegramDestinationKind = "messenger" | "inbox" | "event";
+export type TelegramDestinationKind = "messenger" | "inbox" | "event" | "agent";
 
 export type TelegramMessageType =
   "request" | "inform" | "question" | "handoff" | "broadcast";
@@ -957,6 +1073,9 @@ export interface TelegramDestination {
   vault?: string | null;
   /** `event`: a label carried as `data.label`. */
   label?: string | null;
+  /** `agent` (SPEC-704): the palaia agents this chat talks to; with
+   * several, a message names one with `@name`. */
+  agents?: string[] | null;
 }
 
 export interface TelegramRoute {
@@ -964,7 +1083,7 @@ export interface TelegramRoute {
   /** A numeric chat id, a public `@name`, or `*` for every chat. */
   chat: string;
   kind: TelegramDestinationKind;
-  /** `messenger:<to>`, `inbox:<vault>` or `event`. */
+  /** `messenger:<to>`, `inbox:<vault>`, `event` or `agent:<names>`. */
   destination: string;
   /** The destination as configured, for the editor. */
   target: TelegramDestination;
@@ -1976,6 +2095,28 @@ export const api = {
   deleteHook: (hookId: string) => deleteRequest(`/api/hooks/${seg(hookId)}`),
   hookDeadLetters: (hookId: string) =>
     getJson<DeadLetter[]>(`/api/hooks/${seg(hookId)}/dead_letters`),
+
+  // ---- SPEC-704's palaia agents ----
+  listAgents: () => getJson<AgentView[]>("/api/agents"),
+  agentToolsAvailable: () => getJson<AgentToolsAvailable>("/api/agents/_tools"),
+  previewAgent: (name: string, changes: AgentSpecIn) =>
+    postJson<{ summary: string }>("/api/agents/_preview", {
+      name,
+      update: false,
+      changes,
+    }),
+  createAgent: (name: string, spec: AgentSpecIn) =>
+    postJson<AgentView>("/api/agents", { name, ...spec }),
+  setAgentEnabled: (name: string, enabled: boolean) =>
+    patchJson<AgentView>(`/api/agents/${seg(name)}`, { enabled }),
+  deleteAgent: (name: string) => deleteRequest(`/api/agents/${seg(name)}`),
+  runAgent: (name: string) =>
+    postJson<{ state: string }>(`/api/agents/${seg(name)}/run`, {}),
+  testAgent: (name: string, message?: string) =>
+    postJson<AgentTestResult>(`/api/agents/${seg(name)}/test`, {
+      message: message || null,
+    }),
+  agentRuns: (name: string) => getJson<AgentRun[]>(`/api/agents/${seg(name)}/runs`),
 
   // ---- SPEC-307's automations editor ----
   listAutomations: () => getJson<AutomationInfo[]>("/api/automations"),

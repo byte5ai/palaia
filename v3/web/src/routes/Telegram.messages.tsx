@@ -109,6 +109,11 @@ export const telegramMessages = defineMessages("telegram", {
     kindMessenger: "An agent's inbox",
     kindInbox: "A memory, to file",
     kindEvent: "An event for automations",
+    kindAgent: "A palaia agent",
+    agentsField: "Agents",
+    agentsHint:
+      "The palaia agent this chat talks to (see Agents). Several, separated by commas: a message then names one with @name. The agent answers in this chat.",
+    destAgent: (names: string) => `palaia agent ${names}`,
     toField: "To",
     toHintMessenger: "The agent's handle, or * for everyone — relayed as you, the owner.",
     toHintNoMessenger: "palaia runs without its messenger here, so this rule can't deliver.",
@@ -304,6 +309,11 @@ export const telegramMessages = defineMessages("telegram", {
     kindMessenger: "Der Posteingang eines Agenten",
     kindInbox: "Ein Gedächtnis, zum Ablegen",
     kindEvent: "Ein Ereignis für Automationen",
+    kindAgent: "Ein palaia Agent",
+    agentsField: "Agenten",
+    agentsHint:
+      "Der palaia Agent, mit dem dieser Chat spricht (siehe Agenten). Mehrere, durch Kommas getrennt: eine Nachricht nennt dann einen mit @name. Der Agent antwortet in diesem Chat.",
+    destAgent: (names: string) => `palaia Agent ${names}`,
     toField: "An",
     toHintMessenger:
       "Der Name des Agenten oder * für alle — weitergeleitet in deinem Namen, als Eigentümer.",
@@ -495,6 +505,11 @@ export const telegramMessages = defineMessages("telegram", {
     kindMessenger: "La bandeja de un agente",
     kindInbox: "Una memoria, para archivar",
     kindEvent: "Un evento para automatizaciones",
+    kindAgent: "Un agente de palaia",
+    agentsField: "Agentes",
+    agentsHint:
+      "El agente de palaia con el que habla este chat (mira Agentes). Varios, separados por comas: un mensaje nombra entonces a uno con @name. El agente responde en este chat.",
+    destAgent: (names: string) => `agente de palaia ${names}`,
     toField: "Para",
     toHintMessenger:
       "El identificador del agente, o * para todos — se reenvía en tu nombre, como propietario.",
@@ -689,6 +704,11 @@ export const telegramMessages = defineMessages("telegram", {
     kindMessenger: "La boîte de réception d'un agent",
     kindInbox: "Une mémoire, à ranger",
     kindEvent: "Un événement pour les automatisations",
+    kindAgent: "Un agent palaia",
+    agentsField: "Agents",
+    agentsHint:
+      "L'agent palaia avec lequel ce chat parle (voir Agents). Plusieurs, séparés par des virgules : un message en nomme alors un avec @name. L'agent répond dans ce chat.",
+    destAgent: (names: string) => `agent palaia ${names}`,
     toField: "À",
     toHintMessenger:
       "L'identifiant de l'agent, ou * pour tout le monde — relayé en ton nom, celui du propriétaire.",
@@ -881,6 +901,11 @@ export const telegramMessages = defineMessages("telegram", {
     kindMessenger: "La casella di un agente",
     kindInbox: "Una memoria, da archiviare",
     kindEvent: "Un evento per le automazioni",
+    kindAgent: "Un agente palaia",
+    agentsField: "Agenti",
+    agentsHint:
+      "L'agente palaia con cui parla questa chat (vedi Agenti). Più agenti, separati da virgole: un messaggio ne nomina allora uno con @name. L'agente risponde in questa chat.",
+    destAgent: (names: string) => `agente palaia ${names}`,
     toField: "A",
     toHintMessenger:
       "L'handle dell'agente, oppure * per tutti — inoltrato a tuo nome, come proprietario.",
