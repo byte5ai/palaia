@@ -1878,10 +1878,10 @@ def _dashboard_places() -> set[str]:
         tabs = [texts[key] for key in re.findall(r'\{ to: "[^"]+", label: t\.(\w+)', source)]
         assert tabs, page
         places |= {f"{area} › {tab}" for tab in tabs}
-    areas_source = (WEB_SRC / "routes" / "settings" / "settingsAreas.ts").read_text(
-        encoding="utf-8"
-    )
-    tabs = re.findall(r'\{ to: "[^"]+", label: "([^"]+)"', areas_source)
+    settings_dir = WEB_SRC / "routes" / "settings"
+    areas_source = (settings_dir / "settingsAreas.ts").read_text(encoding="utf-8")
+    area_texts = _web_catalog(settings_dir / "settingsAreas.messages.ts")["en"]
+    tabs = [area_texts[key] for key in re.findall(r'\{ to: "[^"]+", key: "(\w+)"', areas_source)]
     assert tabs, "settingsAreas.ts"
     places |= {f"Settings › {tab}" for tab in tabs}
     card = (WEB_SRC / "routes" / "ManagePalaiaCard.tsx").read_text(encoding="utf-8")

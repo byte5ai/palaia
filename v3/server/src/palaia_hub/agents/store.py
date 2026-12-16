@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from ..security.files import harden_file
 from ..vault.atomic import atomic_write_text
 from .models import AgentDefinition, AgentSpec, RunOutcome, RunRecord, TriggerKind, check_name
+from .texts import T
 
 logger = logging.getLogger("palaia_hub.agents.store")
 
@@ -72,13 +73,11 @@ class AgentStore:
         try:
             raw: Any = yaml.safe_load(self.path.read_text(encoding="utf-8"))
         except yaml.YAMLError as exc:
-            raise AgentError(
-                f"{self.path}: could not parse YAML ({exc}). Fix: correct the syntax."
-            ) from exc
+            raise AgentError(T("yaml_parse", path=self.path, error=exc)) from exc
         if not raw:
             return
         if not isinstance(raw, Mapping) or not isinstance(raw.get("agents"), list):
-            raise AgentError(f"{self.path}: expected an 'agents:' list.")
+            raise AgentError(T("yaml_list", path=self.path))
         for index, item in enumerate(raw["agents"], start=1):
             try:
                 agent = AgentDefinition.model_validate(item)
@@ -88,8 +87,7 @@ class AgentStore:
                     for error in exc.errors()
                 )
                 raise AgentError(
-                    f"{self.path}: agent #{index} is invalid ({problems}). Fix: correct or "
-                    "remove it."
+                    T("yaml_invalid", path=self.path, index=index, problems=problems)
                 ) from exc
             self._agents[agent.name] = agent
 
@@ -114,8 +112,10 @@ class AgentStore:
     def require(self, name: str) -> AgentDefinition:
         agent = self._agents.get(name)
         if agent is None:
-            known = ", ".join(sorted(self._agents)) or "none"
-            raise AgentNotFound(f"there is no agent {name!r} (agents: {known}).")
+            if not self._agents:
+                raise AgentNotFound(T("no_agent", name=name))
+            known = ", ".join(sorted(self._agents))
+            raise AgentNotFound(T("no_agent_known", name=name, known=known))
         return agent
 
     def build(

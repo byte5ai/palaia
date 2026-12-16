@@ -80,6 +80,7 @@ from .gateway.mounts import mount_mcp
 from .gateway.stash_tools import build_stash_gateway
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH, HookDispatcher, HookOutbox, HookStore, build_hooks_router
+from .i18n import LocaleMiddleware
 from .import_api import build_import_router
 from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
@@ -914,6 +915,9 @@ def create_app(
     # above generate themselves, which are exactly the responses an attacker
     # sees most of.
     app.add_middleware(SecurityHeadersMiddleware)
+    # Issue 718: every request is served in the language it asks for, so
+    # the texts the middlewares above write follow it too. Outermost.
+    app.add_middleware(LocaleMiddleware)
     # Every MCP surface is an `McpMount` (issue #705): `/mcp/<name>` answers
     # exactly like `/mcp/<name>/`, with no redirect a client might not follow.
     if gateway is not None:

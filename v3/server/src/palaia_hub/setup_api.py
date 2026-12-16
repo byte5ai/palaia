@@ -49,7 +49,9 @@ from .config import HubConfig, config_file_path
 from .events import EventBus, publish_event
 from .funnel import FunnelStore
 from .gateway.config import CURATOR_PROFILE_PATH
+from .i18n import define_messages
 from .security.files import harden_file
+from .startup import Problem
 from .vault import VaultRegistry
 from .vault.atomic import atomic_write_text
 
@@ -57,6 +59,35 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .oauth import AuthorizationServer
 
 logger = logging.getLogger("palaia_hub.setup_api")
+
+_T = define_messages(
+    "setup_api",
+    {
+        "en": {
+            "cannot_restart": "this hub cannot restart itself here. Fix: restart it "
+            "where it runs (for the container: `docker restart palaia`).",
+        },
+        "de": {
+            "cannot_restart": "Dieser Hub kann sich hier nicht selbst neu starten. "
+            "Lösung: starte ihn dort neu, wo er läuft (beim Container: `docker restart "
+            "palaia`).",
+        },
+        "es": {
+            "cannot_restart": "Este hub no puede reiniciarse a sí mismo aquí. "
+            "Solución: reinícialo donde se ejecuta (en el contenedor: `docker restart "
+            "palaia`).",
+        },
+        "fr": {
+            "cannot_restart": "Ce hub ne peut pas se redémarrer lui-même ici. Solution "
+            ": redémarre-le là où il tourne (pour le conteneur : `docker restart "
+            "palaia`).",
+        },
+        "it": {
+            "cannot_restart": "Questo hub non può riavviarsi da solo qui. Soluzione: "
+            "riavvialo dove gira (per il container: `docker restart palaia`).",
+        },
+    },
+)
 
 SETUP_FILE = "setup.json"
 
@@ -194,8 +225,8 @@ def build_setup_router(
     oauth_server: AuthorizationServer | None,
     funnel_store: FunnelStore | None = None,
     event_bus: EventBus | None = None,
-    problems: Sequence[str] = (),
-    problem_pages: Mapping[str, str] | None = None,
+    problems: Sequence[Problem] = (),
+    problem_pages: Mapping[Problem, str] | None = None,
 ) -> APIRouter:
     """Build the setup-status router.
 
@@ -205,10 +236,10 @@ def build_setup_router(
         oauth_server: the running sign-in server, if any.
         problems: start-up problems worth showing the owner (for example a
             sign-in server that could not start).
-        problem_pages: the dashboard page each problem is fixed on, by message.
+        problem_pages: the dashboard page each problem is fixed on.
     """
     router = APIRouter(tags=["setup"])
-    pages: Mapping[str, str] = problem_pages if problem_pages is not None else {}
+    pages: Mapping[Problem, str] = problem_pages if problem_pages is not None else {}
     # Polled by the wizard: re-read config.yaml only when it changed (#348).
     from .modes.api import _ConfiguredConfig
 
@@ -309,8 +340,9 @@ def build_setup_router(
             cloud_verified=cloud_verified,
             client_connected=bool(funnel and funnel.client_connected_at),
             first_memory_saved=bool(funnel and funnel.first_memory_at),
-            problems=list(problems),
-            problem_pages={message: pages[message] for message in problems if message in pages},
+            # In the language of the request asking (issue 718).
+            problems=[str(problem) for problem in problems],
+            problem_pages={str(p): pages[p] for p in problems if p in pages},
         )
 
     @router.get("/api/setup", response_model=SetupStatus)
@@ -337,8 +369,7 @@ def build_setup_router(
         if os.environ.get(SELF_RESTART_ENV) != "1":
             raise HTTPException(
                 status_code=409,
-                detail="this hub cannot restart itself here. Fix: restart it where it runs "
-                "(for the container: `docker restart palaia`).",
+                detail=_T("cannot_restart"),
             )
         if event_bus is not None:
             publish_event(event_bus, "hub.restarting", origin="hub", data={})

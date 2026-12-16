@@ -9,10 +9,11 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
 
+from ..i18n import define_messages
 from .dispatcher import ActionError, AutomationDispatcher
 from .models import Action, AutomationInfo, ConditionClause, DeliveryLogEntry
 from .outbox import MAX_PAGE, AutomationOutbox, DeliveryRow
-from .store import AutomationError, AutomationStore
+from .store import AutomationError, AutomationNotFoundError, AutomationStore
 
 
 class CreateAutomationRequest(BaseModel):
@@ -59,6 +60,46 @@ def _to_log_entry(row: DeliveryRow) -> DeliveryLogEntry:
     )
 
 
+_T = define_messages(
+    "automations_routes",
+    {
+        "en": {
+            "not_found": "no automation with id {automation_id!r}",
+            "not_found_fix": (
+                "no automation with id {automation_id!r}. Fix: check the id with list_info()."
+            ),
+        },
+        "de": {
+            "not_found": "Es gibt keine Automation mit der ID {automation_id!r}.",
+            "not_found_fix": (
+                "Es gibt keine Automation mit der ID {automation_id!r}. Prüf die ID mit "
+                "list_info()."
+            ),
+        },
+        "es": {
+            "not_found": "No hay ninguna automatización con el id {automation_id!r}.",
+            "not_found_fix": (
+                "No hay ninguna automatización con el id {automation_id!r}. Comprueba el id "
+                "con list_info()."
+            ),
+        },
+        "fr": {
+            "not_found": "Aucune automatisation avec l'identifiant {automation_id!r}.",
+            "not_found_fix": (
+                "Aucune automatisation avec l'identifiant {automation_id!r}. Vérifie "
+                "l'identifiant avec list_info()."
+            ),
+        },
+        "it": {
+            "not_found": "Nessuna automazione con l'id {automation_id!r}.",
+            "not_found_fix": (
+                "Nessuna automazione con l'id {automation_id!r}. Controlla l'id con list_info()."
+            ),
+        },
+    },
+)
+
+
 def build_automations_router(
     store: AutomationStore, outbox: AutomationOutbox, dispatcher: AutomationDispatcher
 ) -> APIRouter:
@@ -84,7 +125,9 @@ def build_automations_router(
     async def get_automation(automation_id: str) -> AutomationInfo:
         record = store.get(automation_id)
         if record is None:
-            raise HTTPException(status_code=404, detail=f"no automation with id {automation_id!r}")
+            raise HTTPException(
+                status_code=404, detail=_T("not_found", automation_id=automation_id)
+            )
         return AutomationInfo.from_record(record)
 
     @router.put("/{automation_id}", response_model=AutomationInfo)
@@ -100,22 +143,29 @@ def build_automations_router(
                 condition=body.condition,
             )
         except AutomationError as exc:
-            status = 404 if "no automation with id" in str(exc) else 400
-            raise HTTPException(status_code=status, detail=str(exc)) from exc
+            if isinstance(exc, AutomationNotFoundError):
+                raise HTTPException(
+                    status_code=404, detail=_T("not_found_fix", automation_id=automation_id)
+                ) from exc
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.patch("/{automation_id}", response_model=AutomationInfo)
     async def set_enabled(automation_id: str, body: SetEnabledRequest) -> AutomationInfo:
         try:
             return store.set_enabled(automation_id, body.enabled)
         except AutomationError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=404, detail=_T("not_found_fix", automation_id=automation_id)
+            ) from exc
 
     @router.delete("/{automation_id}", status_code=204)
     async def delete_automation(automation_id: str) -> None:
         try:
             store.delete(automation_id)
         except AutomationError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(
+                status_code=404, detail=_T("not_found_fix", automation_id=automation_id)
+            ) from exc
 
     @router.get("/{automation_id}/deliveries", response_model=list[DeliveryLogEntry])
     async def deliveries(
@@ -126,7 +176,9 @@ def build_automations_router(
         """One page of the automation's delivery log, newest first (issue
         #339): ``limit`` rows, older than ``before`` when given."""
         if store.get(automation_id) is None:
-            raise HTTPException(status_code=404, detail=f"no automation with id {automation_id!r}")
+            raise HTTPException(
+                status_code=404, detail=_T("not_found", automation_id=automation_id)
+            )
         rows = outbox.list_for_automation(automation_id, limit=limit, before_id=before)
         return [_to_log_entry(row) for row in rows]
 

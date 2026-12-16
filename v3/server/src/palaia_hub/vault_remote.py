@@ -55,12 +55,76 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .events.schema import HubEventHook
+from .i18n import define_messages
 from .security.files import FILE_MODE, enforce_private_mode
 from .startup import BACKUPS_PAGE, report_problem
 from .state import StateError, StateFile
 from .upstream.secrets import LEGACY_PUSH_PREFIX, SecretStore, SecretStoreError
 
 logger = logging.getLogger("palaia_hub.vault_remote")
+
+#: Start-up problems, put into words in the dashboard's language (issue 718).
+_T = define_messages(
+    "vault_remote",
+    {
+        "en": {
+            "settings_unusable": "{error}",
+            "secret_held": (
+                "The secret {name!r} is named by an external server or bot and was also the "
+                "access token of vault {vault!r}'s git push. palaia uses it for neither until "
+                "you decide. Fix: open Backups and say what it is."
+            ),
+        },
+        "de": {
+            "settings_unusable": (
+                "palaia kann die Push-Einstellungen der Gedächtnisse nicht nutzen und pusht "
+                "nichts, bis das behoben ist. Die Meldung (auf Englisch): {error}"
+            ),
+            "secret_held": (
+                "Das Geheimnis {name!r} nennt ein externer Server oder Bot, und es war auch der "
+                "Zugangstoken für den Git-Push des Gedächtnisses {vault!r}. palaia nutzt es für "
+                "keins von beiden, bis du entscheidest. Lösung: öffne Backups und sag, wofür "
+                "es ist."
+            ),
+        },
+        "es": {
+            "settings_unusable": (
+                "palaia no puede usar los ajustes de push de las memorias y no hace push de "
+                "nada hasta que se arregle. El mensaje (en inglés): {error}"
+            ),
+            "secret_held": (
+                "El secreto {name!r} lo nombra un servidor externo o un bot, y también era el "
+                "token de acceso del push de git de la memoria {vault!r}. palaia no lo usa para "
+                "ninguna de las dos cosas hasta que decidas. Solución: abre Copias de "
+                "seguridad y di para qué es."
+            ),
+        },
+        "fr": {
+            "settings_unusable": (
+                "palaia ne peut pas utiliser les réglages de push des mémoires et ne pousse "
+                "rien tant que ce n'est pas réglé. Le message (en anglais) : {error}"
+            ),
+            "secret_held": (
+                "Le secret {name!r} est nommé par un serveur externe ou un bot, et c'était "
+                "aussi le jeton d'accès du push git de la mémoire {vault!r}. palaia ne "
+                "l'utilise pour aucun des deux tant que tu n'as pas décidé. Solution : ouvre "
+                "Sauvegardes et indique à quoi il sert."
+            ),
+        },
+        "it": {
+            "settings_unusable": (
+                "palaia non può usare le impostazioni di push delle memorie e non fa push di "
+                "nulla finché non è risolto. Il messaggio (in inglese): {error}"
+            ),
+            "secret_held": (
+                "Il segreto {name!r} è indicato da un server esterno o da un bot, ed era anche "
+                "il token di accesso del push git della memoria {vault!r}. palaia non lo usa "
+                "per nessuno dei due finché non decidi. Soluzione: apri Backup e indica a cosa "
+                "serve."
+            ),
+        },
+    },
+)
 
 #: The non-secret half of every configured push, in the hub home.
 REMOTES_FILENAME = "vault-remotes.json"
@@ -743,7 +807,7 @@ class VaultRemotes:
             # tokens the owner gave to a connector is unknown: hold them all.
             self.problem = str(exc)
             logger.error("%s", exc)
-            report_problem(str(exc))
+            report_problem(_T.later("settings_unusable", error=str(exc)))
             self._hold_undecided(None)
             return
         try:
@@ -797,10 +861,7 @@ class VaultRemotes:
                 if name in referenced:
                     saved.held.append(name)
                     report_problem(
-                        f"The secret {name!r} is named by an external server or bot and was "
-                        f"also the access token of vault {vault!r}'s git push. palaia uses it "
-                        "for neither until you decide. Fix: open Backups and say what it is.",
-                        page=BACKUPS_PAGE,
+                        _T.later("secret_held", name=name, vault=vault), page=BACKUPS_PAGE
                     )
                     continue
                 if remote.token_id is None:

@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
-import { type Locale, LocaleContext } from "./i18n";
+import { browserLocale, type Locale, LocaleContext } from "./i18n";
 
 /**
  * The language for everything inside (see `i18n.ts`). While it is mounted,
@@ -17,4 +17,14 @@ export function LocaleProvider({ locale, children }: { locale: Locale; children:
     };
   }, [locale]);
   return <LocaleContext value={locale}>{children}</LocaleContext>;
+}
+
+/**
+ * The app's language, chosen once from the browser's own list when the app
+ * starts (`App.tsx` wraps everything in it). It does not follow a change of
+ * the browser's language while the app runs.
+ */
+export function BrowserLocaleProvider({ children }: { children: ReactNode }) {
+  const [locale] = useState(() => browserLocale());
+  return <LocaleProvider locale={locale}>{children}</LocaleProvider>;
 }

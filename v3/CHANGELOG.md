@@ -70,6 +70,16 @@ capability a user would notice.
   original files after a failed restore; it says it is there. (#1046)
 - **Two device programs started at once no longer mix up the device
   CA.** (#1046)
+
+### Languages
+
+- **palaia speaks English, German, Spanish, French and Italian.** The whole
+  dashboard, the setup page, palaia's own sign-in and consent pages and the
+  messages palaia sends (errors, start-up problems, the cloud check) follow
+  your browser's language, in the same plain words as the website; any
+  other language gets English. The sentence for bringing an old memory in
+  works in all five. (#718)
+
 ### Backups
 
 - **A backup folder on the server for installer and Raspberry Pi installs.**
@@ -78,6 +88,7 @@ capability a user would notice.
   on the server, `path: /backups` in `config.yaml`, with `keep_last` as on
   Compose. It stays through updates; an installer install gets it with its
   next update, a Pi with a newer image.
+
 ### Add-ons
 
 - **Signing in to tools holds up in more cases.** Add-ons offers Sign out

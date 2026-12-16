@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ImportJob, ImportReport, ImportSources, VaultSummary } from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
+import { BrowserLocaleProvider } from "../lib/LocaleProvider";
 import { ImportMemories } from "./ImportMemories";
 
 const WORK: VaultSummary = { key: "work", purpose: "Work.", path: "/w", writable: true, note_count: 3 };
@@ -83,6 +84,7 @@ function mount() {
     <MemoryRouter>
       <ImportMemories />
     </MemoryRouter>,
+    { wrapper: BrowserLocaleProvider },
   );
 }
 

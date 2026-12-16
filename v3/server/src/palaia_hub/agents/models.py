@@ -18,6 +18,7 @@ from ..aitools.model_settings import ModelSettings
 from ..automations.models import ConditionClause
 from ..telegram.models import normalise_chat_ref
 from .cron import CronError, CronSchedule, parse_timezone
+from .texts import T
 
 #: An agent's name: what its profile, its journal, a Telegram ``@name`` and
 #: every tool call refer to it by.
@@ -38,10 +39,7 @@ MAX_STEPS = 3
 
 def check_name(name: str) -> str:
     if not NAME_PATTERN.match(name or ""):
-        raise ValueError(
-            f"{name!r} cannot be an agent's name: use 1-32 lowercase letters, digits or "
-            "'-', starting with a letter or digit (for example 'tender-watch')."
-        )
+        raise ValueError(T("bad_name", name=name))
     return name
 
 
@@ -58,7 +56,7 @@ class TelegramChat(BaseModel):
     def _chat(cls, value: str) -> str:
         normalised = normalise_chat_ref(value)
         if normalised == "*":
-            raise ValueError("name one chat (its numeric id or @name), not every chat.")
+            raise ValueError(T("every_chat"))
         return normalised
 
 
@@ -93,12 +91,9 @@ class EventTrigger(BaseModel):
     def _event(cls, value: str) -> str:
         value = value.strip()
         if not value:
-            raise ValueError("an event trigger needs an event name.")
+            raise ValueError(T("event_needed"))
         if value.startswith(LOOP_GUARD_PREFIX) or value in NEVER_TRIGGERS:
-            raise ValueError(
-                f"an agent cannot run on {value!r}: agents never run on agent.* events "
-                "(that would chain runs) or on the dashboard heartbeat."
-            )
+            raise ValueError(T("loop_event", event=value))
         return value
 
 
@@ -190,10 +185,7 @@ class AgentSpec(BaseModel):
     @classmethod
     def _model(cls, value: ModelSettings | None) -> ModelSettings | None:
         if value is not None and value.choice == "none":
-            raise ValueError(
-                "an agent's model is an AI tool or an API provider; leave it empty to use "
-                "the model chosen in Settings › Model."
-            )
+            raise ValueError(T("model_none"))
         return value
 
     @field_validator("timezone")
@@ -208,13 +200,10 @@ class AgentSpec(BaseModel):
     @model_validator(mode="after")
     def _telegram_needs_the_tool(self) -> AgentSpec:
         if self.reports_to.telegram and not self.tools.telegram:
-            raise ValueError(
-                "reports_to names Telegram chats, but the agent has no Telegram tools. "
-                "Fix: set tools.telegram to true, or remove the chats."
-            )
+            raise ValueError(T("reports_needs_telegram"))
         names = [step.name for step in self.steps]
         if len(set(names)) != len(names):
-            raise ValueError("script steps need different names.")
+            raise ValueError(T("step_names"))
         return self
 
 

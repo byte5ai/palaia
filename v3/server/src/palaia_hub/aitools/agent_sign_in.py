@@ -24,6 +24,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from ..i18n import define_messages
 from .client import ExitFrame, HelperClient, LoginSession, OutputFrame
 from .model_settings import ToolName
 
@@ -90,6 +91,92 @@ def find_device_code(text: str) -> str | None:
     return code
 
 
+_T = define_messages(
+    "aitools_agent_sign_in",
+    {
+        "en": {
+            "unknown_sign_in": (
+                "There is no such sign-in (it ended more than 15 minutes ago, or palaia "
+                "restarted). Start a new one."
+            ),
+            "unsupported": (
+                "This tool asks in its own sign-in window which account to use, so it is "
+                "signed in from palaia's dashboard: Settings › AI tools › Sign in."
+            ),
+            "sign_in_ended": "This sign-in already ended. Start a new one if needed.",
+            "bad_code": (
+                "The code must be one line of letters, digits and punctuation, as the "
+                "browser showed it."
+            ),
+        },
+        "de": {
+            "unknown_sign_in": (
+                "Diese Anmeldung gibt es nicht (sie ist vor mehr als 15 Minuten zu Ende "
+                "gegangen, oder palaia wurde neu gestartet). Starte eine neue."
+            ),
+            "unsupported": (
+                "Dieses Tool fragt in seinem eigenen Anmeldefenster, welches Konto genutzt "
+                "werden soll, deshalb meldest du es im Dashboard von palaia an: "
+                "Einstellungen › KI-Werkzeuge › Anmelden."
+            ),
+            "sign_in_ended": "Diese Anmeldung ist schon zu Ende. Starte bei Bedarf eine neue.",
+            "bad_code": (
+                "Der Code muss eine Zeile aus Buchstaben, Ziffern und Satzzeichen sein, so "
+                "wie ihn der Browser zeigt."
+            ),
+        },
+        "es": {
+            "unknown_sign_in": (
+                "No existe ese inicio de sesión (terminó hace más de 15 minutos o palaia se "
+                "reinició). Empieza uno nuevo."
+            ),
+            "unsupported": (
+                "Esta herramienta pregunta en su propia ventana de inicio de sesión qué "
+                "cuenta usar, así que se inicia sesión desde el panel de palaia: Ajustes › "
+                "Herramientas de IA › Iniciar sesión."
+            ),
+            "sign_in_ended": "Este inicio de sesión ya terminó. Empieza uno nuevo si hace falta.",
+            "bad_code": (
+                "El código debe ser una sola línea de letras, dígitos y signos de puntuación, "
+                "tal como lo mostró el navegador."
+            ),
+        },
+        "fr": {
+            "unknown_sign_in": (
+                "Cette connexion n'existe pas (elle s'est terminée il y a plus de 15 minutes, "
+                "ou palaia a redémarré). Lance-en une nouvelle."
+            ),
+            "unsupported": (
+                "Cet outil demande dans sa propre fenêtre de connexion quel compte utiliser, "
+                "donc on s'y connecte depuis le tableau de bord de palaia : Réglages › Outils "
+                "d'IA › Se connecter."
+            ),
+            "sign_in_ended": "Cette connexion est déjà terminée. Lance-en une nouvelle si besoin.",
+            "bad_code": (
+                "Le code doit tenir sur une seule ligne de lettres, de chiffres et de "
+                "ponctuation, tel que le navigateur l'a affiché."
+            ),
+        },
+        "it": {
+            "unknown_sign_in": (
+                "Questo accesso non esiste (è terminato più di 15 minuti fa, oppure palaia si "
+                "è riavviato). Avviane uno nuovo."
+            ),
+            "unsupported": (
+                "Questo strumento chiede nella sua finestra di accesso quale account usare, "
+                "quindi si accede dal dashboard di palaia: Impostazioni › Strumenti di AI › "
+                "Accedi."
+            ),
+            "sign_in_ended": "Questo accesso è già terminato. Avviane uno nuovo se serve.",
+            "bad_code": (
+                "Il codice deve essere una sola riga di lettere, cifre e punteggiatura, come "
+                "l'ha mostrato il browser."
+            ),
+        },
+    },
+)
+
+
 class SignInError(Exception):
     """A plain-language reason a sign-in call cannot go ahead."""
 
@@ -153,23 +240,13 @@ class AgentSignIns:
     def get(self, sign_in_id: str) -> dict[str, object]:
         item = self._by_id.get(sign_in_id)
         if item is None:
-            raise SignInError(
-                404,
-                "unknown_sign_in",
-                "There is no such sign-in (it ended more than 15 minutes ago, or palaia "
-                "restarted). Start a new one.",
-            )
+            raise SignInError(404, "unknown_sign_in", _T("unknown_sign_in"))
         return item.view()
 
     async def start(self, tool: ToolName) -> dict[str, object]:
         """Start ``tool``'s sign-in and wait until it shows its link."""
         if tool in MENU_SIGN_IN:
-            raise SignInError(
-                409,
-                "unsupported",
-                "This tool asks in its own sign-in window which account to use, so it is "
-                "signed in from palaia's dashboard: Settings > AI tools > Sign in.",
-            )
+            raise SignInError(409, "unsupported", _T("unsupported"))
         current = self._running_for(tool)
         if current is not None:
             return current.view()
@@ -190,17 +267,10 @@ class AgentSignIns:
             self.get(sign_in_id)  # raises the plain "no such sign-in"
             raise AssertionError("unreachable")  # pragma: no cover
         if not item.running:
-            raise SignInError(
-                409, "sign_in_ended", "This sign-in already ended. Start a new one if needed."
-            )
+            raise SignInError(409, "sign_in_ended", _T("sign_in_ended"))
         code = code.strip()
         if not _PASTED_CODE.match(code):
-            raise SignInError(
-                422,
-                "bad_code",
-                "The code must be one line of letters, digits and punctuation, as the "
-                "browser showed it.",
-            )
+            raise SignInError(422, "bad_code", _T("bad_code"))
         await item.session.send_input(code.encode("ascii") + b"\r")
         await self._wait(item, CODE_WAIT_SECONDS, lambda: not item.running)
         return item.view()

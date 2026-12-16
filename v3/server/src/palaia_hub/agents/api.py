@@ -24,6 +24,7 @@ from .models import (
 )
 from .service import AgentService
 from .store import AgentError, AgentNotFound
+from .texts import T
 
 
 class CreateAgentRequest(AgentSpec):
@@ -152,7 +153,7 @@ def build_agents_router(service: AgentService) -> APIRouter:
     @router.put("/{name}")
     async def update_agent(name: str, body: UpdateAgentRequest) -> dict[str, Any]:
         if service.store.get(name) is None:
-            raise HTTPException(status_code=404, detail=f"there is no agent {name!r}.")
+            raise HTTPException(status_code=404, detail=T("no_agent", name=name))
         changes = body.model_dump(exclude_unset=True)
         spec = _spec_after(service, name, changes, update=True)
         try:
@@ -191,7 +192,7 @@ def build_agents_router(service: AgentService) -> APIRouter:
         except TimeoutError as exc:
             raise HTTPException(
                 status_code=504,
-                detail="the dry run did not finish in time; its outcome is in the agent's runs.",
+                detail=T("dry_run_timeout"),
             ) from exc
         return TestResult(run=outcome.run, messages=outcome.messages)
 

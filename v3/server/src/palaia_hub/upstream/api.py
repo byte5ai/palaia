@@ -39,6 +39,7 @@ from ..gateway.build import GatewayConfigError
 from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
+from ..i18n import define_messages
 from .models import UpstreamConfig, UpstreamConflictError
 from .oauth_api import SignInStateOut, refuse_unless_owner_for_sign_in, state_out
 from .oauth_protocol import same_address
@@ -47,14 +48,109 @@ from .service import UpstreamNotConfiguredError, UpstreamService
 
 logger = logging.getLogger("palaia_hub.upstream.api")
 
+_T = define_messages(
+    "upstream_api",
+    {
+        "en": {
+            "owner_only_secret": (
+                "Only a signed-in owner can change this secret: it may be the access token of a "
+                "vault's git push. Fix: sign in to the dashboard, or turn on sign-in in "
+                "Settings › Access & sign-in."
+            ),
+            "no_secret": "no secret stored under {name!r}",
+            "curator_profile": (
+                "the curator profile never mounts an external server: it "
+                "runs a model over your own notes, and an outside tool in "
+                "that session could exfiltrate them."
+            ),
+            "no_profile": "no profile at path {path!r}",
+            "already_connected": (
+                "an external server is already connected under {key!r}. "
+                "Fix: PATCH it, or pick a different key."
+            ),
+        },
+        "de": {
+            "owner_only_secret": (
+                "Dieses Geheimnis kann nur ein angemeldeter Eigentümer ändern: Es könnte das "
+                "Zugriffstoken für den Git-Push eines Gedächtnisses sein. Melde dich im "
+                "Dashboard an oder schalte die Anmeldung unter Einstellungen › Zugang & "
+                "Anmeldung ein."
+            ),
+            "no_secret": "Unter {name!r} ist kein Geheimnis gespeichert.",
+            "curator_profile": (
+                "Das Kurator-Profil bindet nie einen externen Server ein: Es lässt ein Modell "
+                "über deine eigenen Notizen laufen, und ein externes Tool in dieser Sitzung "
+                "könnte sie abgreifen."
+            ),
+            "no_profile": "Es gibt kein Profil mit dem Pfad {path!r}.",
+            "already_connected": (
+                "Unter {key!r} ist schon ein externer Server verbunden. Ändere ihn mit PATCH "
+                "oder wähl einen anderen Schlüssel."
+            ),
+        },
+        "es": {
+            "owner_only_secret": (
+                "Solo un propietario con la sesión iniciada puede cambiar este secreto: podría "
+                "ser el token de acceso del push de git de una memoria. Inicia sesión en el "
+                "panel o activa el inicio de sesión en Ajustes › Acceso e inicio de sesión."
+            ),
+            "no_secret": "No hay ningún secreto guardado bajo {name!r}.",
+            "curator_profile": (
+                "El perfil de curador nunca monta un servidor externo: ejecuta un modelo sobre "
+                "tus propias notas, y una herramienta externa en esa sesión podría "
+                "exfiltrarlas."
+            ),
+            "no_profile": "No hay ningún perfil en la ruta {path!r}.",
+            "already_connected": (
+                "Ya hay un servidor externo conectado bajo {key!r}. Cámbialo con PATCH o elige "
+                "otra clave."
+            ),
+        },
+        "fr": {
+            "owner_only_secret": (
+                "Seul un propriétaire connecté peut modifier ce secret : ce pourrait être le "
+                "jeton d'accès du push git d'une mémoire. Connecte-toi au tableau de bord ou "
+                "active la connexion dans Réglages › Accès et connexion."
+            ),
+            "no_secret": "Aucun secret n'est enregistré sous {name!r}.",
+            "curator_profile": (
+                "Le profil de curateur ne monte jamais de serveur externe : il fait tourner un "
+                "modèle sur tes propres notes, et un outil externe dans cette session pourrait "
+                "les exfiltrer."
+            ),
+            "no_profile": "Aucun profil au chemin {path!r}.",
+            "already_connected": (
+                "Un serveur externe est déjà connecté sous {key!r}. Modifie-le avec PATCH ou "
+                "choisis une autre clé."
+            ),
+        },
+        "it": {
+            "owner_only_secret": (
+                "Solo un proprietario che ha effettuato l'accesso può cambiare questo segreto: "
+                "potrebbe essere il token di accesso del push git di una memoria. Accedi al "
+                "dashboard oppure attiva l'accesso in Impostazioni › Accesso e login."
+            ),
+            "no_secret": "Nessun segreto salvato con {name!r}.",
+            "curator_profile": (
+                "Il profilo curatore non monta mai un server esterno: esegue un modello sulle "
+                "tue note, e uno strumento esterno in quella sessione potrebbe "
+                "esfiltrarle."
+            ),
+            "no_profile": "Nessun profilo al percorso {path!r}.",
+            "already_connected": (
+                "Un server esterno è già collegato con {key!r}. Modificalo con PATCH oppure "
+                "scegli un'altra chiave."
+            ),
+        },
+    },
+)
+
+
 #: The refusal of a change to a held secret (one that may be a vault push's
 #: access token, #986) without a signed-in owner — in every mode, the
-#: first-start window included.
-OWNER_ONLY_SECRET_DETAIL = (
-    "Only a signed-in owner can change this secret: it may be the access token of a "
-    "vault's git push. Fix: sign in to the dashboard, or turn on sign-in in "
-    "Settings › Access & sign-in."
-)
+#: first-start window included (English; the route answers in the request's
+#: language).
+OWNER_ONLY_SECRET_DETAIL = _T.later("owner_only_secret").render("en")
 
 
 def _owner_only(request: Request, name: str, store: SecretStore) -> bool:
@@ -70,7 +166,7 @@ def _owner_only(request: Request, name: str, store: SecretStore) -> bool:
     # imports the auth package this module's callers load first.
     from ..admin_session import refuse_without_owner
 
-    refuse_without_owner(request, OWNER_ONLY_SECRET_DETAIL)
+    refuse_without_owner(request, _T("owner_only_secret"))
     return True
 
 
@@ -240,7 +336,7 @@ def build_secrets_router(
         except SecretStoreError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if not deleted:
-            raise HTTPException(status_code=404, detail=f"no secret stored under {name!r}")
+            raise HTTPException(status_code=404, detail=_T("no_secret", name=name))
         if on_secret_changed is not None:
             await on_secret_changed(name)
 
@@ -300,7 +396,7 @@ def build_upstreams_router(
             target=upstream.target,
             profiles=_profiles_mounting(key),
             up=status.up,
-            status=status.detail,
+            status=status.localized_detail,
             checked_at=status.checked_at,
             tools=list(status.tools),
             secret_names=_secret_names(upstream),
@@ -343,15 +439,11 @@ def build_upstreams_router(
             if path == CURATOR_PROFILE_PATH:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        "the curator profile never mounts an external server: it "
-                        "runs a model over your own notes, and an outside tool in "
-                        "that session could exfiltrate them."
-                    ),
+                    detail=_T("curator_profile"),
                 )
             current = next((p for p in dynamic_gateway.config.profiles if p.path == path), None)
             if current is None:
-                raise HTTPException(status_code=404, detail=f"no profile at path {path!r}")
+                raise HTTPException(status_code=404, detail=_T("no_profile", path=path))
             if key in current.upstreams:
                 continue
             # Issue #324: only the upstream list changes; hidden_tools,
@@ -377,10 +469,7 @@ def build_upstreams_router(
         if upstream.key in upstream_service.configs:
             raise HTTPException(
                 status_code=400,
-                detail=(
-                    f"an external server is already connected under {upstream.key!r}. "
-                    "Fix: PATCH it, or pick a different key."
-                ),
+                detail=_T("already_connected", key=upstream.key),
             )
         try:
             await dynamic_gateway.register_upstream(upstream)

@@ -24,8 +24,10 @@ import { Button, Dialog, LabeledInput, useToast } from "../components";
 import type { NoteSummary, VaultSummary } from "../lib/api/client";
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
-import { count, shortDate } from "../lib/format";
+import { shortDate } from "../lib/format";
+import { useLocale, useMessages } from "../lib/i18n";
 import { InfoIcon, WarningIcon } from "../shell/icons";
+import { temporaryMemoryMessages } from "./TemporaryMemory.messages";
 
 const DEFAULT_DAYS = 14;
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -39,6 +41,7 @@ export function NewTemporaryMemory({
   onCreated: (key: string) => void;
   onCancel: () => void;
 }) {
+  const t = useMessages(temporaryMemoryMessages);
   const toast = useToast();
   const [key, setKey] = useState("");
   const [purpose, setPurpose] = useState("");
@@ -60,7 +63,7 @@ export function NewTemporaryMemory({
         ephemeral: true,
         ttl_days: Number.isFinite(ttl) && ttl > 0 ? ttl : undefined,
       });
-      toast.show(`Created the temporary memory ${created.key}.`);
+      toast.show(t.created(created.key));
       setKey("");
       setPurpose("");
       setDays(String(DEFAULT_DAYS));
@@ -77,12 +80,12 @@ export function NewTemporaryMemory({
       open={open}
       onClose={onCancel}
       size="form"
-      title="New temporary memory"
-      description="A separate memory for one task. When you're done, copy the notes you want to keep and close it."
+      title={t.newTitle}
+      description={t.newDescription}
       footer={
         <>
           <Button onClick={onCancel} disabled={saving}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button
             variant="primary"
@@ -90,40 +93,36 @@ export function NewTemporaryMemory({
             loading={saving}
             disabled={!name || nameInvalid}
           >
-            {saving ? "Creating…" : "Create temporary memory"}
+            {saving ? t.creating : t.create}
           </Button>
         </>
       }
     >
       <LabeledInput
-        label="Name"
-        placeholder="trip-lisbon"
-        hint="Lowercase letters, numbers and dashes, e.g. trip-lisbon."
-        error={
-          nameInvalid
-            ? "Use lowercase letters, numbers and dashes, starting with a letter or number."
-            : undefined
-        }
+        label={t.nameLabel}
+        placeholder={t.namePlaceholder}
+        hint={t.nameHint}
+        error={nameInvalid ? t.nameError : undefined}
         invalid={nameInvalid}
         autoComplete="off"
         value={key}
         onChange={(event) => setKey(event.target.value)}
       />
       <LabeledInput
-        label="What it's for"
+        label={t.purposeLabel}
         optional
-        placeholder="Research for the Lisbon trip"
-        hint="AI apps use this to choose the right memory."
+        placeholder={t.purposePlaceholder}
+        hint={t.purposeHint}
         value={purpose}
         onChange={(event) => setPurpose(event.target.value)}
       />
       <LabeledInput
-        label="Due in days"
+        label={t.daysLabel}
         optional
         type="number"
         min={1}
         max={3650}
-        hint="palaia only marks it as overdue; nothing closes by itself."
+        hint={t.daysHint}
         value={days}
         onChange={(event) => setDays(event.target.value)}
       />
@@ -147,6 +146,7 @@ function KeepNotes({
   targets: VaultSummary[];
   onDone: () => void;
 }) {
+  const t = useMessages(temporaryMemoryMessages);
   const toast = useToast();
   const [target, setTarget] = useState(targets[0]?.key ?? "");
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -170,7 +170,7 @@ function KeepNotes({
         target,
         notes: notes.filter((n) => chosen.has(n.permalink)).map((n) => n.permalink),
       });
-      toast.show(`Copied ${count(result.promoted.length, "note", "notes")} into ${result.target}.`);
+      toast.show(t.copied(result.promoted.length, result.target));
       setChosen(new Set());
       onDone();
     } catch (err) {
@@ -181,22 +181,18 @@ function KeepNotes({
   }
 
   if (targets.length === 0) {
-    return (
-      <p className="t-sm t-muted">
-        There is no everyday memory to copy notes into yet. Create one first.
-      </p>
-    );
+    return <p className="t-sm t-muted">{t.noTargets}</p>;
   }
 
   return (
     <div className="stack stack--3" data-testid="keep-notes">
       <label className="row row--wrap">
-        <span className="t-strong">Copy into</span>
+        <span className="t-strong">{t.copyInto}</span>
         <select
           className="vaultpick"
           value={target}
           onChange={(event) => setTarget(event.target.value)}
-          aria-label="Copy into"
+          aria-label={t.copyInto}
         >
           {targets.map((v) => (
             <option key={v.key} value={v.key}>
@@ -206,7 +202,7 @@ function KeepNotes({
         </select>
       </label>
       {notes.length === 0 ? (
-        <p className="t-sm t-muted">This memory has no notes yet.</p>
+        <p className="t-sm t-muted">{t.noNotes}</p>
       ) : (
         <ul className="memories-keep">
           {notes.map((note) => (
@@ -223,10 +219,7 @@ function KeepNotes({
           ))}
         </ul>
       )}
-      <p className="t-sm t-muted">
-        Notes keep their titles, tags and links. If one already exists there, nothing is copied
-        and palaia tells you which.
-      </p>
+      <p className="t-sm t-muted">{t.keepHint}</p>
       {error ? (
         <p className="field__error" role="alert">
           {error}
@@ -240,9 +233,7 @@ function KeepNotes({
           loading={saving}
           disabled={chosen.size === 0 || !target}
         >
-          {saving
-            ? "Copying…"
-            : `Copy ${count(chosen.size, "note", "notes")} into ${target}`}
+          {saving ? t.copying : t.copyButton(chosen.size, target)}
         </Button>
       </div>
     </div>
@@ -250,6 +241,7 @@ function KeepNotes({
 }
 
 function CloseMemory({ vault, onClosed }: { vault: VaultSummary; onClosed: () => void }) {
+  const t = useMessages(temporaryMemoryMessages);
   const toast = useToast();
   const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
@@ -260,7 +252,7 @@ function CloseMemory({ vault, onClosed }: { vault: VaultSummary; onClosed: () =>
     setError(null);
     try {
       const result = await api.closeVault(vault.key, confirm);
-      toast.show(`Closed ${result.key}. Its folder is in palaia's archive.`);
+      toast.show(t.closed(result.key));
       onClosed();
     } catch (err) {
       setError(describeApiError(err));
@@ -270,12 +262,9 @@ function CloseMemory({ vault, onClosed }: { vault: VaultSummary; onClosed: () =>
 
   return (
     <div className="stack stack--3" data-testid="close-memory">
-      <p className="t-sm">
-        Closing takes <b>{vault.key}</b> away from every AI app and moves its folder to
-        palaia&rsquo;s archive. Nothing is deleted. Keep the notes you need first.
-      </p>
+      <p className="t-sm">{t.closeText(vault.key)}</p>
       <LabeledInput
-        label={`Type ${vault.key} to confirm`}
+        label={t.typeToConfirm(vault.key)}
         value={confirm}
         onChange={(event) => setConfirm(event.target.value)}
         autoComplete="off"
@@ -293,7 +282,7 @@ function CloseMemory({ vault, onClosed }: { vault: VaultSummary; onClosed: () =>
           loading={saving}
           disabled={confirm !== vault.key}
         >
-          {saving ? "Closing…" : `Close ${vault.key}`}
+          {saving ? t.closing : t.closeButton(vault.key)}
         </Button>
       </div>
     </div>
@@ -315,6 +304,8 @@ export function TemporaryMemoryBanner({
   onPromoted: () => void;
   now?: number;
 }) {
+  const t = useMessages(temporaryMemoryMessages);
+  const locale = useLocale();
   const [panel, setPanel] = useState<"keep" | "close" | null>(null);
   // Read once per mount: "overdue" is a day-level fact, not a ticking clock.
   const [now] = useState(() => nowProp ?? Date.now());
@@ -329,16 +320,14 @@ export function TemporaryMemoryBanner({
     >
       <Icon className="icon" />
       <div className="callout__main">
-        <p className="callout__title">
-          {overdue ? "This temporary memory is overdue" : "This is a temporary memory"}
-        </p>
+        <p className="callout__title">{overdue ? t.overdueTitle : t.temporaryTitle}</p>
         <p className="callout__text">
           {vault.expires
             ? overdue
-              ? `It was due on ${shortDate(vault.expires)}.`
-              : `It is due on ${shortDate(vault.expires)}.`
-            : "It has no due date."}{" "}
-          Keep the notes you need, then close it.
+              ? t.wasDue(shortDate(vault.expires, locale))
+              : t.isDue(shortDate(vault.expires, locale))
+            : t.noDueDate}{" "}
+          {t.keepThenClose}
         </p>
         <div className="callout__actions">
           <Button
@@ -346,7 +335,7 @@ export function TemporaryMemoryBanner({
             onClick={() => setPanel(panel === "keep" ? null : "keep")}
             aria-expanded={panel === "keep"}
           >
-            Keep notes…
+            {t.keepNotes}
           </Button>
           <Button
             variant="destructive"
@@ -354,7 +343,7 @@ export function TemporaryMemoryBanner({
             onClick={() => setPanel(panel === "close" ? null : "close")}
             aria-expanded={panel === "close"}
           >
-            Close…
+            {t.close}
           </Button>
         </div>
         {panel === "keep" ? (

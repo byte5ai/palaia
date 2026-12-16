@@ -108,7 +108,7 @@ _ENTRYPOINT_ARGS = ["serve", "--host", "127.0.0.1", "--port", "8421"]
         # No model ever chosen: an enabled curator runs the old default
         # command, as in rc15.
         ("curator:\n  enabled: true\n", "default"),
-        # "No model" saved in Settings > Model stays no model.
+        # "No model" saved in Settings › Model stays no model.
         ("curator:\n  enabled: true\nmodel:\n  choice: none\n", "idle"),
     ],
 )

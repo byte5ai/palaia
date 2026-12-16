@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..i18n import DEFAULT_LOCALE, Text
+
 #: RFC 6749 §4.1.2.1 / §5.2 and RFC 8707 §2 codes this package raises.
 #: Kept as a literal tuple so a typo becomes a test failure rather than an
 #: error code no client recognizes.
@@ -45,7 +47,10 @@ class OAuthError(Exception):
     Args:
         error: an :data:`ERROR_CODES` member.
         description: operator-facing detail. Never a credential (see the
-            module docstring).
+            module docstring). A :class:`~palaia_hub.i18n.Text` when a person
+            may read it in a browser or the dashboard (issue 718): the
+            protocol (JSON bodies, redirects, logs) carries its English
+            wording, :meth:`human` the wording of the request being served.
         status_code: HTTP status to answer with. Defaults follow RFC 6749:
             400 for most, 401 for ``invalid_client``.
         headers: extra response headers (e.g. ``WWW-Authenticate`` on a
@@ -55,18 +60,34 @@ class OAuthError(Exception):
     def __init__(
         self,
         error: str,
-        description: str,
+        description: str | Text,
         *,
         status_code: int | None = None,
         headers: dict[str, str] | None = None,
     ) -> None:
         if error not in ERROR_CODES:
             raise ValueError(f"unknown OAuth error code {error!r}; add it to ERROR_CODES")
-        super().__init__(f"{error}: {description}")
+        english = (
+            description.render(DEFAULT_LOCALE) if isinstance(description, Text) else description
+        )
+        super().__init__(f"{error}: {english}")
         self.error = error
-        self.description = description
+        #: The English wording: what the protocol carries (RFC 6749 §5.2 limits
+        #: ``error_description`` to ASCII), the logs and the CLI.
+        self.description = english
+        self._human = description if isinstance(description, Text) else None
         self.status_code = status_code if status_code is not None else _default_status(error)
         self.headers = dict(headers or {})
+
+    def human(self) -> str:
+        """The description for a person: in the request's language when it
+        has a translation, else the English one."""
+        return str(self._human) if self._human is not None else self.description
+
+    @property
+    def translated(self) -> bool:
+        """Whether :meth:`human` follows the request's language."""
+        return self._human is not None
 
     def body(self) -> dict[str, Any]:
         """The RFC 6749 §5.2 JSON body for this error."""

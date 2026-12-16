@@ -48,6 +48,7 @@ from ..admin_session import (
     require_owner_session,
     session_owner,
 )
+from ..i18n import define_messages
 from .models import UpstreamConfig, UpstreamOAuthConfig
 from .oauth import CALLBACK_PATH, Confirmed, SignInChangedError, SignInState, UpstreamOAuth
 from .oauth_protocol import OAuthError
@@ -62,32 +63,170 @@ AFTER_SIGN_IN_PATH = "/add-ons"
 
 _NO_STORE = {"Cache-Control": "no-store"}
 
-#: The 403 of every route that starts, completes, changes or ends a sign-in
-#: without an owner session.
-OWNER_ONLY_SIGN_IN_DETAIL = (
-    "Only a signed-in owner can sign palaia in to an outside server, and nobody is "
-    "signed in to this dashboard: without sign-in, anyone on your network could sign "
-    "you out or connect the server to their own account. Fix: turn on sign-in in "
-    "Settings › Access & sign-in, then sign in."
+_T = define_messages(
+    "upstream_oauth_api",
+    {
+        "en": {
+            "owner_only_sign_in": (
+                "Only a signed-in owner can sign palaia in to an outside server, and nobody is "
+                "signed in to this dashboard: without sign-in, anyone on your network could sign "
+                "you out or connect the server to their own account. Fix: turn on sign-in in "
+                "Settings › Access & sign-in, then sign in."
+            ),
+            "callback_owner_only": (
+                "palaia finishes a sign-in to an outside server only in a browser that is "
+                "signed in to its dashboard. Sign in to the dashboard in this browser, then "
+                "reload this page, or start the sign-in again on the Add-ons page."
+            ),
+            "owner_only_signed_in_server": (
+                "Only a signed-in owner can change the address of, remove or uninstall an add-on "
+                "you signed in to: that ends your sign-in there, and nobody is signed in to this "
+                "dashboard. Fix: sign in to the dashboard, or turn on sign-in in "
+                "Settings › Access & sign-in."
+            ),
+            "no_sign_in": "{name} does not use a sign-in.",
+            "bad_scope": "a scope is printable characters without spaces, quotes or backslashes.",
+            "page_lang": "en",
+            "page_title": "palaia: sign-in not completed",
+            "page_heading": "Sign-in not completed",
+            "page_back": "Back to Add-ons",
+        },
+        "de": {
+            "owner_only_sign_in": (
+                "Nur ein angemeldeter Eigentümer kann palaia bei einem externen Server "
+                "anmelden, und am Dashboard ist niemand angemeldet: Ohne Anmeldung könnte "
+                "jeder in deinem Netzwerk dich abmelden oder den Server mit seinem eigenen "
+                "Konto verbinden. Schalte unter Einstellungen › Zugang & Anmeldung die "
+                "Anmeldung ein und melde dich dann an."
+            ),
+            "callback_owner_only": (
+                "palaia schließt die Anmeldung bei einem externen Server nur in einem Browser "
+                "ab, der am Dashboard angemeldet ist. Melde dich in diesem Browser am "
+                "Dashboard an und lade diese Seite neu, oder starte die Anmeldung auf der "
+                "Seite Add-ons noch einmal."
+            ),
+            "owner_only_signed_in_server": (
+                "Nur ein angemeldeter Eigentümer kann die Adresse eines Add-ons ändern, es "
+                "entfernen oder deinstallieren, bei dem du angemeldet bist: Das beendet deine "
+                "Anmeldung dort, und am Dashboard ist niemand angemeldet. Melde dich am "
+                "Dashboard an oder schalte unter Einstellungen › Zugang & Anmeldung die "
+                "Anmeldung ein."
+            ),
+            "no_sign_in": "{name} verwendet keine Anmeldung.",
+            "bad_scope": (
+                "Ein Scope besteht aus druckbaren Zeichen ohne Leerzeichen, Anführungszeichen "
+                "oder Backslashes."
+            ),
+            "page_lang": "de",
+            "page_title": "palaia: Anmeldung nicht abgeschlossen",
+            "page_heading": "Anmeldung nicht abgeschlossen",
+            "page_back": "Zurück zu Add-ons",
+        },
+        "es": {
+            "owner_only_sign_in": (
+                "Solo un propietario con la sesión iniciada puede iniciar sesión de palaia en "
+                "un servidor externo, y nadie ha iniciado sesión en este panel: sin inicio de "
+                "sesión, cualquiera de tu red podría cerrarte la sesión o conectar el servidor "
+                "a su propia cuenta. Activa el inicio de sesión en Ajustes › Acceso e inicio "
+                "de sesión y luego inicia sesión."
+            ),
+            "callback_owner_only": (
+                "palaia solo termina un inicio de sesión en un servidor externo en un "
+                "navegador que haya iniciado sesión en su panel. Inicia sesión en el panel en "
+                "este navegador y recarga esta página, o empieza el inicio de sesión de nuevo "
+                "en la página Complementos."
+            ),
+            "owner_only_signed_in_server": (
+                "Solo un propietario con la sesión iniciada puede cambiar la dirección de un "
+                "complemento en el que iniciaste sesión, quitarlo o desinstalarlo: eso termina "
+                "tu inicio de sesión allí, y nadie ha iniciado sesión en este panel. Inicia "
+                "sesión en el panel o activa el inicio de sesión en Ajustes › Acceso e inicio "
+                "de sesión."
+            ),
+            "no_sign_in": "{name} no usa inicio de sesión.",
+            "bad_scope": (
+                "Un scope son caracteres imprimibles sin espacios, comillas ni barras invertidas."
+            ),
+            "page_lang": "es",
+            "page_title": "palaia: inicio de sesión sin completar",
+            "page_heading": "Inicio de sesión sin completar",
+            "page_back": "Volver a Complementos",
+        },
+        "fr": {
+            "owner_only_sign_in": (
+                "Seul un propriétaire connecté peut connecter palaia à un serveur externe, et "
+                "personne n'est connecté à ce tableau de bord : sans connexion, n'importe qui "
+                "sur ton réseau pourrait te déconnecter ou relier le serveur à son propre "
+                "compte. Active la connexion dans Réglages › Accès et connexion, puis "
+                "connecte-toi."
+            ),
+            "callback_owner_only": (
+                "palaia ne termine une connexion à un serveur externe que dans un navigateur "
+                "connecté à son tableau de bord. Connecte-toi au tableau de bord dans ce "
+                "navigateur, puis recharge cette page, ou relance la connexion sur la page "
+                "Modules."
+            ),
+            "owner_only_signed_in_server": (
+                "Seul un propriétaire connecté peut changer l'adresse d'un module auquel tu "
+                "t'es connecté, le retirer ou le désinstaller : cela met fin à ta connexion "
+                "là-bas, et personne n'est connecté à ce tableau de bord. Connecte-toi au "
+                "tableau de bord ou active la connexion dans Réglages › Accès et connexion."
+            ),
+            "no_sign_in": "{name} n'utilise pas de connexion.",
+            "bad_scope": (
+                "Un scope est composé de caractères imprimables, sans espaces, guillemets ni "
+                "barres obliques inverses."
+            ),
+            "page_lang": "fr",
+            "page_title": "palaia : connexion non terminée",
+            "page_heading": "Connexion non terminée",
+            "page_back": "Retour aux modules",
+        },
+        "it": {
+            "owner_only_sign_in": (
+                "Solo un proprietario che ha effettuato l'accesso può far accedere palaia a un "
+                "server esterno, e nessuno ha effettuato l'accesso a questo dashboard: senza "
+                "accesso, chiunque nella tua rete potrebbe disconnetterti o collegare il "
+                "server al proprio account. Attiva l'accesso in Impostazioni › Accesso e "
+                "login, poi accedi."
+            ),
+            "callback_owner_only": (
+                "palaia completa un accesso a un server esterno solo in un browser che ha "
+                "effettuato l'accesso al suo dashboard. Accedi al dashboard in questo browser "
+                "e ricarica questa pagina, oppure riavvia l'accesso nella pagina Componenti "
+                "aggiuntivi."
+            ),
+            "owner_only_signed_in_server": (
+                "Solo un proprietario che ha effettuato l'accesso può cambiare l'indirizzo di "
+                "un componente aggiuntivo a cui hai effettuato l'accesso, rimuoverlo o "
+                "disinstallarlo: ciò termina il tuo accesso lì, e nessuno ha effettuato "
+                "l'accesso a questo dashboard. Accedi al dashboard oppure attiva l'accesso in "
+                "Impostazioni › Accesso e login."
+            ),
+            "no_sign_in": "{name} non usa un accesso.",
+            "bad_scope": (
+                "Uno scope è composto da caratteri stampabili, senza spazi, virgolette o "
+                "barre rovesciate."
+            ),
+            "page_lang": "it",
+            "page_title": "palaia: accesso non completato",
+            "page_heading": "Accesso non completato",
+            "page_back": "Torna ai componenti aggiuntivi",
+        },
+    },
 )
+
+#: The 403 of every route that starts, completes, changes or ends a sign-in
+#: without an owner session (English; the routes answer in the request's language).
+OWNER_ONLY_SIGN_IN_DETAIL = _T.later("owner_only_sign_in").render("en")
 
 #: The page of the HTTPS callback when the browser it arrives in is not
 #: signed in to the dashboard. The sign-in it answers stays pending.
-CALLBACK_OWNER_ONLY_DETAIL = (
-    "palaia finishes a sign-in to an outside server only in a browser that is "
-    "signed in to its dashboard. Sign in to the dashboard in this browser, then "
-    "reload this page, or start the sign-in again on the Add-ons page."
-)
-
+CALLBACK_OWNER_ONLY_DETAIL = _T.later("callback_owner_only").render("en")
 
 #: The 403 of changing the address of, removing or uninstalling a server
 #: palaia keeps a sign-in (or a client) for, without an owner session.
-OWNER_ONLY_SIGNED_IN_SERVER_DETAIL = (
-    "Only a signed-in owner can change the address of, remove or uninstall an add-on "
-    "you signed in to: that ends your sign-in there, and nobody is signed in to this "
-    "dashboard. Fix: sign in to the dashboard, or turn on sign-in in "
-    "Settings › Access & sign-in."
-)
+OWNER_ONLY_SIGNED_IN_SERVER_DETAIL = _T.later("owner_only_signed_in_server").render("en")
 
 
 def refuse_unless_owner_for_sign_in(
@@ -98,7 +237,7 @@ def refuse_unless_owner_for_sign_in(
     which only the owner may do (like signing out). A server without one
     stays as open as before."""
     if oauth is not None and oauth.holds_sign_in(key):
-        refuse_without_owner(request, OWNER_ONLY_SIGNED_IN_SERVER_DETAIL)
+        refuse_without_owner(request, _T("owner_only_signed_in_server"))
 
 
 class SignInStateOut(BaseModel):
@@ -185,7 +324,7 @@ def state_out(key: str, state: SignInState) -> SignInStateOut:
         step_up_scopes=list(state.step_up_scopes),
         expires_at=state.expires_at,
         client=state.client,
-        detail=state.detail,
+        detail=state.localized_detail,
     )
 
 
@@ -207,8 +346,8 @@ def build_upstream_oauth_router(
     router = APIRouter(tags=["gateway"])
     owner = APIRouter(
         tags=["gateway"],
-        dependencies=[require_owner_session(OWNER_ONLY_SIGN_IN_DETAIL)],
-        route_class=owner_only_route(OWNER_ONLY_SIGN_IN_DETAIL),
+        dependencies=[require_owner_session(_T.later("owner_only_sign_in"))],
+        route_class=owner_only_route(_T.later("owner_only_sign_in")),
     )
     background: set[asyncio.Task[None]] = set()
 
@@ -247,7 +386,7 @@ def build_upstream_oauth_router(
         if config.oauth is None or config.url is None:
             raise HTTPException(
                 status_code=400,
-                detail=f"{config.display_name} does not use a sign-in.",
+                detail=_T("no_sign_in", name=config.display_name),
             )
         return config
 
@@ -352,7 +491,7 @@ def build_upstream_oauth_router(
         """The authorization server's answer, on a dashboard with HTTPS."""
         if session_owner(request.scope) is None:
             # Before the state is looked at: it stays pending.
-            return _page(403, CALLBACK_OWNER_ONLY_DETAIL)
+            return _page(403, _T("callback_owner_only"))
         try:
             key = await oauth.complete_callback(request.query_params.multi_items())
         except (OAuthError, SecretStoreError) as exc:
@@ -372,19 +511,19 @@ def _checked_scopes(scopes: list[str]) -> list[str]:
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
-            detail="a scope is printable characters without spaces, quotes or backslashes.",
+            detail=_T("bad_scope"),
         ) from exc
 
 
 def _page(status: int, message: str) -> HTMLResponse:
     """A plain page for a refused answer; every word escaped."""
     body = (
-        "<!doctype html><html lang=en><meta charset=utf-8>"
-        "<title>palaia: sign-in not completed</title>"
+        f"<!doctype html><html lang={_T('page_lang')}><meta charset=utf-8>"
+        f"<title>{html.escape(_T('page_title'))}</title>"
         "<body>"
-        "<h1>Sign-in not completed</h1>"
+        f"<h1>{html.escape(_T('page_heading'))}</h1>"
         f"<p>{html.escape(message)}</p>"
-        f"<p><a href='{AFTER_SIGN_IN_PATH}'>Back to Add-ons</a></p></body></html>"
+        f"<p><a href='{AFTER_SIGN_IN_PATH}'>{html.escape(_T('page_back'))}</a></p></body></html>"
     )
     return HTMLResponse(body, status_code=status, headers=_NO_STORE)
 

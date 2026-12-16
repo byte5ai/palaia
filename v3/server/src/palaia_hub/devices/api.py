@@ -76,6 +76,7 @@ from .. import __version__
 from ..admin_session import owner_only_route, require_owner_session
 from ..config import HubConfig
 from ..events import EventBus, publish_event
+from ..i18n import define_messages
 from ..modes.cloud_entry import is_cloud_entry
 from ..modes.rate_limit import FAILED_ATTEMPT_HEADER
 from ..security.client_ip import client_ip_for_scope
@@ -97,13 +98,72 @@ NAME_MAX = 64
 _PLATFORM_RE = re.compile(r"^[a-z0-9]{1,16}-[a-z0-9_]{1,16}$")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
-#: The 403 the dashboard's device routes answer without an owner session.
-OWNER_ONLY_DETAIL = (
-    "Only a signed-in owner can approve devices or sign them out, and nobody is signed "
-    "in to this dashboard: without sign-in, anyone on your network could let a computer "
-    "use your saved keys. Fix: turn on sign-in in Settings › Access & sign-in, then "
-    "sign in."
+_T = define_messages(
+    "devices.api",
+    {
+        "en": {
+            "owner_only": "Only a signed-in owner can approve devices or sign them "
+            "out, and nobody is signed in to this dashboard: without sign-in, anyone "
+            "on your network could let a computer use your saved keys. Fix: turn on "
+            "sign-in in Settings › Access & sign-in, then sign in.",
+            "no_code": "There is no sign-in with this code. Check the code on the device.",
+            "not_signed_in": "This device is not signed in.",
+            "expired": "This sign-in has expired or does not exist. Start it again on the device.",
+            "decided": "This sign-in was already decided.",
+        },
+        "de": {
+            "owner_only": "Nur ein angemeldeter Eigentümer kann Geräte freigeben oder "
+            "abmelden, und in diesem Dashboard ist niemand angemeldet: Ohne Anmeldung "
+            "könnte jeder in deinem Netzwerk einen Computer deine gespeicherten "
+            "Schlüssel nutzen lassen. Lösung: schalte die Anmeldung unter "
+            "Einstellungen › Zugang & Anmeldung ein und melde dich dann an.",
+            "no_code": "Es gibt keine Anmeldung mit diesem Code. Prüf den Code auf dem Gerät.",
+            "not_signed_in": "Dieses Gerät ist nicht angemeldet.",
+            "expired": "Diese Anmeldung ist abgelaufen oder existiert nicht. Starte "
+            "sie auf dem Gerät noch einmal.",
+            "decided": "Über diese Anmeldung wurde schon entschieden.",
+        },
+        "es": {
+            "owner_only": "Solo un propietario con sesión iniciada puede aprobar "
+            "dispositivos o cerrarles la sesión, y nadie ha iniciado sesión en este "
+            "panel: sin inicio de sesión, cualquiera de tu red podría dejar que un "
+            "ordenador use tus claves guardadas. Solución: activa el inicio de sesión "
+            "en Ajustes › Acceso e inicio de sesión y luego inicia sesión.",
+            "no_code": "No hay ningún inicio de sesión con este código. Comprueba el "
+            "código en el dispositivo.",
+            "not_signed_in": "Este dispositivo no tiene la sesión iniciada.",
+            "expired": "Este inicio de sesión ha caducado o no existe. Vuelve a "
+            "iniciarlo en el dispositivo.",
+            "decided": "Este inicio de sesión ya se resolvió.",
+        },
+        "fr": {
+            "owner_only": "Seul un propriétaire connecté peut approuver des appareils "
+            "ou les déconnecter, et personne n'est connecté à ce tableau de bord : "
+            "sans connexion, n'importe qui sur ton réseau pourrait laisser un "
+            "ordinateur utiliser tes clés enregistrées. Solution : active la connexion "
+            "dans Réglages › Accès et connexion, puis connecte-toi.",
+            "no_code": "Aucune connexion ne correspond à ce code. Vérifie le code sur l'appareil.",
+            "not_signed_in": "Cet appareil n'est pas connecté.",
+            "expired": "Cette connexion a expiré ou n'existe pas. Relance-la sur l'appareil.",
+            "decided": "Cette connexion a déjà été tranchée.",
+        },
+        "it": {
+            "owner_only": "Solo un proprietario che ha effettuato l'accesso può "
+            "approvare i dispositivi o disconnetterli, e nessuno ha effettuato "
+            "l'accesso a questo dashboard: senza accesso, chiunque nella tua rete "
+            "potrebbe far usare a un computer le tue chiavi salvate. Soluzione: attiva "
+            "l'accesso in Impostazioni › Accesso e login, poi accedi.",
+            "no_code": "Non esiste nessun accesso con questo codice. Controlla il "
+            "codice sul dispositivo.",
+            "not_signed_in": "Questo dispositivo non ha effettuato l'accesso.",
+            "expired": "Questo accesso è scaduto o non esiste. Avvialo di nuovo sul dispositivo.",
+            "decided": "Su questo accesso è già stata presa una decisione.",
+        },
+    },
 )
+
+#: The 403 the dashboard's device routes answer without an owner session.
+OWNER_ONLY_DETAIL = _T.text("owner_only", locale="en")
 
 #: Called with a device's id once it is signed out (its grants go with it).
 OnRevoked = Callable[[str], object]
@@ -408,8 +468,8 @@ def build_devices_dashboard_router(
 ) -> APIRouter:
     """The dashboard's Devices screen and confirm page (module docstring)."""
     router = APIRouter(
-        dependencies=[require_owner_session(OWNER_ONLY_DETAIL)],
-        route_class=owner_only_route(OWNER_ONLY_DETAIL),
+        dependencies=[require_owner_session(_T.later("owner_only"))],
+        route_class=owner_only_route(_T.later("owner_only")),
     )
 
     def _publish(event: str, data: dict[str, Any]) -> None:
@@ -421,7 +481,7 @@ def build_devices_dashboard_router(
         if code is None:
             raise HTTPException(
                 status_code=404,
-                detail="There is no sign-in with this code. Check the code on the device.",
+                detail=_T("no_code"),
             )
         return code
 
@@ -454,7 +514,7 @@ def build_devices_dashboard_router(
     async def revoke(device_id: str) -> Response:
         identity = registry().revoke(device_id)
         if identity is None:
-            raise HTTPException(status_code=404, detail="This device is not signed in.")
+            raise HTTPException(status_code=404, detail=_T("not_signed_in"))
         if on_revoked is not None:
             on_revoked(identity.id)
         _publish(
@@ -474,7 +534,7 @@ def build_devices_dashboard_router(
         if found is None:
             raise HTTPException(
                 status_code=404,
-                detail="This sign-in has expired or does not exist. Start it again on the device.",
+                detail=_T("expired"),
             )
         return _sign_in_out(found)
 
@@ -487,9 +547,9 @@ def build_devices_dashboard_router(
         if found is None:
             raise HTTPException(
                 status_code=404,
-                detail="This sign-in has expired or does not exist. Start it again on the device.",
+                detail=_T("expired"),
             )
-        raise HTTPException(status_code=409, detail="This sign-in was already decided.")
+        raise HTTPException(status_code=409, detail=_T("decided"))
 
     @router.post("/api/devices/sign-ins/{user_code}/approve")
     async def approve(user_code: str) -> dict[str, Any]:

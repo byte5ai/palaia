@@ -22,6 +22,7 @@ from typing import Protocol
 
 from ..supervisor.policy import PINNED_IMAGE_PATTERN, JobResult, JobSpec
 from .models import AgentDefinition, ScriptStep
+from .texts import T
 
 logger = logging.getLogger("palaia_hub.agents")
 
@@ -60,17 +61,11 @@ async def pin_images(steps: list[ScriptStep], runtime: JobRuntime | None) -> lis
         image = step.image or DEFAULT_SCRIPT_IMAGE
         if not PINNED_IMAGE_PATTERN.match(image):
             if runtime is None:
-                raise StepError(
-                    "script steps run in the add-on supervisor's sandbox, and this palaia "
-                    "has none. Fix: install palaia with its current installer (it starts the "
-                    "supervisor), or remove the script steps."
-                )
+                raise StepError(T("no_supervisor"))
             try:
                 image = await runtime.resolve(image)
             except Exception as exc:  # noqa: BLE001 - the supervisor's own words
-                raise StepError(
-                    f"could not pin the image {image!r} of step {step.name!r}: {exc}"
-                ) from exc
+                raise StepError(T("pin_failed", image=image, step=step.name, error=exc)) from exc
         pinned.append(step.model_copy(update={"image": image}))
     return pinned
 

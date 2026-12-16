@@ -45,7 +45,7 @@ export const pageTitlesMessages = defineMessages("pageTitles", {
     backups: "Backups",
     telegram: "Telegram",
     credentials: "Zugangsdaten",
-    aiTools: "KI-Tools",
+    aiTools: "KI-Werkzeuge",
     model: "Modell",
     advanced: "Erweitert",
     activity: "Aktivität",

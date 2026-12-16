@@ -27,6 +27,7 @@ from ..aitools.spending import MonthUsage, SpendingLedger
 from ..curator.session import SessionRunner, SubprocessSessionRunner
 from .models import DEFAULT_TURNS, AgentDefinition, AgentSpec
 from .profile import agent_profile_path
+from .texts import T
 
 RunnerFactory = Callable[[AgentDefinition], SessionRunner]
 
@@ -83,11 +84,7 @@ def turns_problem(agent: AgentSpec, model: ModelSettings | None) -> str | None:
         return None
     if model.tool in TURN_LIMITED_TOOLS:
         return None
-    return (
-        f"the AI tool {model.tool} cannot be held to limits.max_turns, so an agent that "
-        "sets it does not run on it. Fix: leave limits.max_turns out (the run time still "
-        "bounds every run), or choose Claude Code, Grok or an API key."
-    )
+    return T("turns", tool=model.tool)
 
 
 def bound_endpoint(provider: ProviderName, hub: ModelSettings | None) -> str:
@@ -112,12 +109,11 @@ def endpoint_problem(model: ModelSettings | None, hub: ModelSettings | None) -> 
     expected = bound_endpoint(api.provider, hub)
     if expected and actual == expected:
         return None
-    label = provider_info(api.provider).label
-    where = expected or "no endpoint yet (set one in Settings › Model)"
-    return (
-        f"the agent would send the {label} key stored in palaia to {actual or 'no address'}, "
-        f"but that key belongs to {where}. Fix: leave model.api.base_url out, or set this "
-        f"endpoint for {label} in Settings › Model first."
+    return T(
+        "endpoint",
+        label=provider_info(api.provider).label,
+        actual=actual or T("no_address"),
+        expected=expected or T("endpoint_unset"),
     )
 
 

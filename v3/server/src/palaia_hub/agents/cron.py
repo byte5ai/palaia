@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from .texts import T
+
 _SHORTCUTS = {
     "@hourly": "0 * * * *",
     "@daily": "0 0 * * *",
@@ -47,12 +49,12 @@ def _parse_field(text: str, name: str, low: int, high: int) -> frozenset[int]:
     for part in text.split(","):
         part = part.strip()
         if not part:
-            raise CronError(f"the {name} field has an empty list entry.")
+            raise CronError(T("cron_empty", field=name))
         step = 1
         if "/" in part:
             base, _, step_text = part.partition("/")
             if not step_text.isdigit() or int(step_text) < 1:
-                raise CronError(f"the {name} field has a bad step {part!r}.")
+                raise CronError(T("cron_step", field=name, part=part))
             step = int(step_text)
         else:
             base = part
@@ -61,16 +63,16 @@ def _parse_field(text: str, name: str, low: int, high: int) -> frozenset[int]:
         elif "-" in base:
             first, _, last = base.partition("-")
             if not (first.isdigit() and last.isdigit()):
-                raise CronError(f"the {name} field has a bad range {part!r}.")
+                raise CronError(T("cron_range", field=name, part=part))
             start, end = int(first), int(last)
         elif base.isdigit():
             start = end = int(base)
             if "/" in part:
                 end = high
         else:
-            raise CronError(f"the {name} field has {part!r}, which is not a number.")
+            raise CronError(T("cron_number", field=name, part=part))
         if start < low or end > high or start > end:
-            raise CronError(f"the {name} field must stay within {low}-{high} (got {part!r}).")
+            raise CronError(T("cron_bounds", field=name, low=low, high=high, part=part))
         values.update(range(start, end + 1, step))
     return frozenset(values)
 
@@ -94,11 +96,7 @@ class CronSchedule:
         spelled = _SHORTCUTS.get(text.lower(), text)
         fields = spelled.split(" ")
         if len(fields) != 5:
-            raise CronError(
-                f"{expression!r} is not a schedule: it needs five fields (minute hour "
-                "day-of-month month day-of-week), e.g. '0 7 * * *' for every day at 7:00, "
-                "or one of @hourly, @daily, @weekly, @monthly."
-            )
+            raise CronError(T("cron_shape", expression=expression))
         parsed = [
             _parse_field(value, name, low, high)
             for value, (name, low, high) in zip(fields, _BOUNDS, strict=True)
@@ -159,10 +157,7 @@ def parse_timezone(name: str | None) -> ZoneInfo | None:
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise CronError(
-            f"{name!r} is not a time zone palaia knows. Fix: use an IANA name such as "
-            "'Europe/Berlin', or leave it empty for the server's own time zone."
-        ) from exc
+        raise CronError(T("timezone", zone=name)) from exc
 
 
 __all__ = ["CronError", "CronSchedule", "parse_timezone"]

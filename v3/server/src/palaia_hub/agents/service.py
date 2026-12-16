@@ -68,6 +68,7 @@ from .prompt import RunTrigger, UntrustedInput, build_prompt
 from .runtime import ActiveRuns, AgentTelegramFence, AskingChat, RunContext, RunGuardMiddleware
 from .steps import JobRuntime, StepError, job_key, pin_images, run_steps
 from .store import AgentError, AgentJournal, AgentNotFound, AgentStore
+from .texts import T
 
 logger = logging.getLogger("palaia_hub.agents")
 
@@ -229,16 +230,10 @@ class AgentService:
     def _check_references(self, spec: AgentSpec) -> None:
         memory = spec.tools.memory
         if memory and memory not in self._profiles.vault_keys():
-            raise AgentError(
-                f"there is no memory {memory!r}. Fix: create it first (palaia_memory_create, "
-                "or Memories in the dashboard) or name an existing one."
-            )
+            raise AgentError(T("no_memory", memory=memory))
         unknown = sorted(set(spec.tools.addons) - self._profiles.addon_keys())
         if unknown:
-            raise AgentError(
-                f"{', '.join(unknown)} is not an installed add-on or connected server. Fix: "
-                "install it first (palaia_addon_install), or check palaia_tools_available."
-            )
+            raise AgentError(T("unknown_addon", addons=", ".join(unknown)))
         for trigger in spec.triggers.events:
             try:
                 validate_condition(trigger.condition)
@@ -249,17 +244,13 @@ class AgentService:
         """The definition a create or update would save, checked, images pinned."""
         existing = self.store.get(name)
         if create and existing is not None:
-            raise AgentError(f"an agent named {name!r} already exists. Fix: update it instead.")
+            raise AgentError(T("exists", name=name))
         if not create and existing is None:
-            raise AgentNotFound(f"there is no agent {name!r}.")
+            raise AgentNotFound(T("no_agent", name=name))
         self._check_references(spec)
         path = agent_profile_path(name)
         if self._profiles.user_profile_exists(path):
-            raise AgentError(
-                f"a profile of your own is already called {path!r}, which is the profile an "
-                f"agent named {name!r} would use. Fix: choose another name for the agent, or "
-                "rename that profile."
-            )
+            raise AgentError(T("own_profile", path=path, name=name))
         hub = self._current_hub_model()
         problem = endpoint_problem(spec.model, hub) or turns_problem(
             spec, spec.model if spec.model is not None else hub
@@ -288,7 +279,7 @@ class AgentService:
                     self.store.delete(agent.name)
                 else:
                     self.store.put(previous)
-                raise AgentError(f"could not set up the agent's tools: {exc}") from exc
+                raise AgentError(T("mount_failed", error=exc)) from exc
         self._emit("agent.saved", {"agent": agent.name})
         return agent
 
@@ -316,10 +307,7 @@ class AgentService:
                 try:
                     await self._jobs.remove_job_data(job_key(name))
                 except Exception as exc:  # noqa: BLE001 - said plainly, nothing removed
-                    raise AgentError(
-                        f"could not remove the data of the agent's script steps: {exc}. "
-                        "Nothing was deleted; try again once the add-on supervisor runs."
-                    ) from exc
+                    raise AgentError(T("step_data", error=exc)) from exc
             self.store.delete(name)
             with contextlib.suppress(KeyError):
                 await self._profiles.remove(agent_profile_path(name))
@@ -375,75 +363,88 @@ class AgentService:
     def summary(self, agent: AgentDefinition) -> str:
         """What the agent will do, when, with which tools and where it speaks up,
         in plain words (SPEC-704: shown to the person before ``confirm: true``)."""
-        lines = [f"Agent “{agent.name}”: {agent.purpose}"]
+        lines = [T("sum_head", name=agent.name, purpose=agent.purpose)]
         model = agent.model
         if model is None:
-            lines.append("Model: the one chosen in Settings › Model.")
+            lines.append(T("sum_model_settings"))
         elif model.choice == "tool":
-            lines.append(
-                f"Model: the AI tool {model.tool} on the palaia server (runs count against "
-                "that subscription's own limits)."
-            )
+            lines.append(T("sum_model_tool", tool=model.tool))
         elif model.api is not None:
             endpoint = resolve_base_url(model.api)
-            host = urlsplit(endpoint).netloc or endpoint
             lines.append(
-                f"Model: the {provider_info(model.api.provider).label} API at {host} with the "
-                f"stored key, at most ${agent.limits.monthly_budget_usd:.2f} a month for this "
-                "agent."
+                T(
+                    "sum_model_api",
+                    provider=provider_info(model.api.provider).label,
+                    host=urlsplit(endpoint).netloc or endpoint,
+                    budget=f"{agent.limits.monthly_budget_usd:.2f}",
+                )
             )
         when: list[str] = []
-        tz = agent.timezone or "the server's time zone"
-        when += [f"on the schedule {s} ({tz})" for s in agent.triggers.schedule]
+        zone = agent.timezone or T("sum_server_tz")
+        when += [T("sum_on_schedule", schedule=s, zone=zone) for s in agent.triggers.schedule]
         for trigger in agent.triggers.events:
-            cond = " and ".join(f"{c.field} {c.op} {c.value!r}" for c in trigger.condition)
-            when.append(f"when {trigger.event} happens" + (f" with {cond}" if cond else ""))
+            cond = " && ".join(f"{c.field} {c.op} {c.value!r}" for c in trigger.condition)
+            when.append(
+                T("sum_on_event_if", event=trigger.event, condition=cond)
+                if cond
+                else T("sum_on_event", event=trigger.event)
+            )
         chats = self.telegram_chats_of(agent.name)
-        when += [f"when someone writes in Telegram chat {c['bot']}/{c['chat']}" for c in chats]
-        when.append("when you start it (dashboard or palaia_agent_run)")
-        lines.append("Runs: " + "; ".join(when) + ".")
+        when += [T("sum_on_telegram", bot=c["bot"], chat=c["chat"]) for c in chats]
+        when.append(T("sum_on_manual"))
+        lines.append(T("sum_runs", when="; ".join(when)))
         if not agent.enabled:
-            lines.append("It is switched off: nothing starts it until it is switched on.")
+            lines.append(T("sum_off"))
         tools: list[str] = []
         if agent.tools.memory:
-            tools.append(f"the memory {agent.tools.memory!r} (it can read and change all of it)")
+            tools.append(T("sum_memory", memory=agent.tools.memory))
         else:
-            tools.append("no memory (it forgets everything between runs)")
+            tools.append(T("sum_no_memory"))
         if agent.tools.stash:
-            tools.append("the stash")
+            tools.append(T("sum_stash"))
         if agent.tools.telegram:
             tools.append("Telegram")
-        tools += [f"the add-on {key!r}" for key in agent.tools.addons]
-        lines.append("Tools: " + ", ".join(tools) + ". Nothing else; it can never manage palaia.")
+        tools += [T("sum_addon", key=key) for key in agent.tools.addons]
+        lines.append(T("sum_tools", tools=", ".join(tools)))
         for step in agent.steps:
-            net = "with internet access" if step.network else "without network"
             lines.append(
-                f"Script step {step.name!r}: Python in a sandboxed container ({step.image}), "
-                f"{net}, at most {step.timeout_seconds}s; its output goes to the model."
+                T(
+                    "sum_step",
+                    step=step.name,
+                    image=step.image,
+                    network=T("sum_net_on") if step.network else T("sum_net_off"),
+                    seconds=step.timeout_seconds,
+                )
             )
         speak: list[str] = []
         if agent.reports_to.telegram:
-            speak += [f"Telegram chat {c.bot}/{c.chat}" for c in agent.reports_to.telegram]
+            speak += [
+                T("sum_speak_chat", bot=c.bot, chat=c.chat) for c in agent.reports_to.telegram
+            ]
         if agent.tools.telegram:
-            speak.append("the Telegram chat that wrote to it (answers)")
+            speak.append(T("sum_speak_asking"))
         if agent.reports_to.dashboard:
-            speak.append("the dashboard's notifications (failures)")
+            speak.append(T("sum_speak_dashboard"))
         lines.append(
-            "Speaks up in: "
-            + (", ".join(speak) if speak else "nowhere")
-            + f"; at most {agent.limits.max_proactive_messages_per_day} messages a day on its "
-            "own."
+            T(
+                "sum_speaks",
+                where=", ".join(speak) if speak else T("sum_nowhere"),
+                count=agent.limits.max_proactive_messages_per_day,
+            )
         )
         limits = agent.limits
         turns = (
-            f"{limits.max_turns} model turns per run"
+            T("sum_turns", turns=limits.max_turns)
             if limits.max_turns is not None
-            else f"{DEFAULT_TURNS} model turns per run where the model allows such a limit "
-            "(Claude Code, Grok, an API key; otherwise only the run time)"
+            else T("sum_turns_default", turns=DEFAULT_TURNS)
         )
         lines.append(
-            f"Limits: {limits.max_run_seconds}s per run, {limits.max_runs_per_day} runs a day, "
-            f"{turns}."
+            T(
+                "sum_limits",
+                seconds=limits.max_run_seconds,
+                runs=limits.max_runs_per_day,
+                turns=turns,
+            )
         )
         return "\n".join(lines)
 
@@ -480,9 +481,7 @@ class AgentService:
         queue = self._queues.setdefault(name, _Queue())
         if queue.running:
             if pending.test:
-                raise AgentError(
-                    f"agent {name!r} is running right now. Try the dry run again soon."
-                )
+                raise AgentError(T("busy_dry_run", name=name))
             for waiting in queue.pending:
                 same_chat = (
                     pending.kind == "message"
