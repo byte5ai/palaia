@@ -1,9 +1,9 @@
 /**
- * The dashboard's languages (issue 704): English and German, chosen from the
- * browser's own language list, English when it names neither.
+ * The dashboard's languages (issues 704, 718): English, German, Spanish,
+ * French and Italian — the languages of the website's onboarding — chosen
+ * from the browser's own language list, English when it names none of them.
  *
- * How a page adopts it (the first-run setup did, with the connect panel and
- * the app list it shows; the AI apps page is next):
+ * How a page adopts it:
  *
  * 1. Its strings go into a catalog file next to it, `<Name>.messages.ts`
  *    (`.tsx` when a text carries markup):
@@ -11,14 +11,18 @@
  *        export const connectMessages = defineMessages("connect", {
  *          en: { title: "Connect your AI app", copied: (what: string) => `${what} copied.` },
  *          de: { title: "Verbinde deine KI-App", copied: (what: string) => `${what} kopiert.` },
+ *          es: { title: "Conecta tu app de IA", copied: (what: string) => `${what} copiado.` },
+ *          fr: { title: "Connecte ton app d'IA", copied: (what: string) => `${what} copié.` },
+ *          it: { title: "Collega la tua app di IA", copied: (what: string) => `${what} copiato.` },
  *        });
  *
- *    `de` must have exactly `en`'s keys with the same value types — tsc
- *    refuses a missing or extra key, and `i18n.test.ts` checks every
+ *    Every language must have exactly `en`'s keys with the same value types
+ *    — tsc refuses a missing or extra key, and `i18n.test.tsx` checks every
  *    `*.messages.ts(x)` file at runtime too. A value is a string, a list of
  *    strings (numbered steps), or a function for a text with values or
- *    markup (it may return JSX, never an HTML string). The German uses the
- *    website's plain, informal "du".
+ *    markup (it may return JSX, never an HTML string). The tone is the
+ *    website onboarding's (`site/docs/src/i18n/onboarding/*.json`): plain
+ *    and informal — "du", "tú", "tu" — with the same terms.
  * 2. The component reads it: `const t = useMessages(connectMessages)`, then
  *    `t.title` or `t.copied("Command")`. Code outside React that builds a
  *    sentence takes a `Locale` and reads `messagesFor(connectMessages, locale)`.
@@ -28,10 +32,14 @@
  *    a shared component with a catalog follows the provider it sits in, and
  *    English without one. Once every page has adopted it, the provider moves
  *    to `App.tsx`.
+ *
+ * The hub answers in the same language: the API client sends the page's
+ * language as `Accept-Language`, and the hub's own texts (errors, setup
+ * problems, its sign-in pages) follow that header.
  */
 import { createContext, type ReactNode, useContext } from "react";
 
-export const LOCALES = ["en", "de"] as const;
+export const LOCALES = ["en", "de", "es", "fr", "it"] as const;
 export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = "en";
 

@@ -10,14 +10,13 @@
  * never carries its previous value back in — the hub never echoes one back
  * either. When the form changes an installed add-on's settings (issue 844),
  * `storedSecrets` names the secrets that hold a value: left empty, one keeps
- * it, and its "remove" box (`cleared`) asks the hub to delete it. In English
- * and German (`ConfigSchemaForm.messages.ts`), following the page's locale.
+ * it, and its "remove" box (`cleared`) asks the hub to delete it.
  */
 import { useId } from "react";
 import type { MarketConfigSchema } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
-import { configFormMessages } from "./ConfigSchemaForm.messages";
 import { Field, LabeledInput, SwitchRow } from "./Field";
+import { sharedComponentsMessages } from "./SharedComponents.messages";
 
 export type ConfigFormValue = string | number | boolean;
 export type ConfigFormValues = Record<string, ConfigFormValue>;
@@ -42,7 +41,7 @@ export function ConfigSchemaForm({
   cleared?: readonly string[];
   onClearedChange?: (cleared: string[]) => void;
 }) {
-  const t = useMessages(configFormMessages);
+  const t = useMessages(sharedComponentsMessages);
   const formId = useId();
   const properties = schema?.properties ?? {};
   const required = new Set(schema?.required ?? []);
@@ -111,7 +110,7 @@ export function ConfigSchemaForm({
         if (prop.type === "secret") {
           const stored = storedSecrets.includes(key);
           const removing = cleared.includes(key);
-          const note = stored ? t.storedSecretHint : t.secretHint;
+          const note = stored ? t.storedSecretHint : t.secretSaved;
           const input = (
             <LabeledInput
               key={key}
@@ -170,7 +169,9 @@ export function ConfigSchemaForm({
             label={label}
             optional={optional}
             hint={
-              prop.format === "path" ? t.folderHint : description
+              prop.format === "path"
+                ? t.pathHint
+                : description
             }
             value={typeof value === "string" ? value : ""}
             onChange={(event) => setValue(key, event.target.value)}

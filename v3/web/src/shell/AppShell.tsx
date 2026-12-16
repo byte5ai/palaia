@@ -4,6 +4,7 @@ import { Outlet, useLocation, useMatches } from "react-router-dom";
 import { PageHeader } from "../components/PageHeader";
 import { useEventStream } from "../lib/events";
 import { hubHealth } from "../lib/health";
+import { messagesFor, useLocale, useMessages } from "../lib/i18n";
 import { useHubMode } from "../lib/mode";
 import { useSession } from "../lib/session";
 import { useFirstRunRedirect } from "../lib/setup";
@@ -12,6 +13,8 @@ import { ScreenLoading } from "../routes/ScreenLoading";
 import { CommandPalette } from "./CommandPalette";
 import { MenuIcon, SearchIcon } from "./icons";
 import { NotificationBell } from "./NotificationBell";
+import { type PageTitleKey, pageTitlesMessages } from "./PageTitles.messages";
+import { shellMessages } from "./Shell.messages";
 import { Brand, Sidebar } from "./Sidebar";
 import { UpdateBanner } from "./UpdateBanner";
 
@@ -28,7 +31,10 @@ function isTyping(target: EventTarget | null): boolean {
  * with a primary action) sets `ownHeader` and renders `PageHeader` itself.
  */
 export interface PageHandle {
+  /** The title in English; with `titleKey` the page shows it in its language. */
   title: string;
+  /** The title's name in `PageTitles.messages.ts`. */
+  titleKey?: PageTitleKey;
   description?: string;
   back?: { to: string; label: string };
   ownHeader?: boolean;
@@ -44,6 +50,8 @@ function isPageHandle(value: unknown): value is PageHandle {
  * update banner; and the screen itself.
  */
 export function AppShell() {
+  const t = useMessages(shellMessages);
+  const locale = useLocale();
   const stream = useEventStream();
   const mode = useHubMode();
   // issue 559: an unfinished first-run setup opens the wizard, not Home.
@@ -60,13 +68,18 @@ export function AppShell() {
     (open: boolean) => setDrawerPath(open ? location.pathname : null),
     [location.pathname],
   );
-  const health = hubHealth(stream);
+  const health = hubHealth(stream, locale);
 
   const handle = [...matches].reverse().map((match) => match.handle).find(isPageHandle);
 
+  const title = handle
+    ? handle.titleKey
+      ? messagesFor(pageTitlesMessages, locale)[handle.titleKey]
+      : handle.title
+    : null;
   useEffect(() => {
-    document.title = handle ? `${handle.title} · palaia` : "palaia";
-  }, [handle]);
+    document.title = title ? `${title} · palaia` : "palaia";
+  }, [title]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -108,7 +121,7 @@ export function AppShell() {
   return (
     <div className={["app", drawerOpen ? "app--drawer-open" : ""].filter(Boolean).join(" ")}>
       <a className="skiplink" href="#content">
-        Skip to content
+        {t.skipToContent}
       </a>
       <Sidebar
         id="app-sidebar"
@@ -128,8 +141,8 @@ export function AppShell() {
             <button
               type="button"
               className="iconbtn"
-              aria-label="Menu"
-              title="Menu"
+              aria-label={t.menu}
+              title={t.menu}
               aria-expanded={drawerOpen}
               aria-controls="app-sidebar"
               onClick={() => setDrawerOpen(!drawerOpen)}
@@ -137,7 +150,7 @@ export function AppShell() {
               <MenuIcon className="icon" />
             </button>
             <Brand />
-            <button type="button" className="iconbtn" aria-label="Search" title="Search" onClick={openPalette}>
+            <button type="button" className="iconbtn" aria-label={t.search} title={t.search} onClick={openPalette}>
               <SearchIcon className="icon" />
             </button>
             {bell}
@@ -146,7 +159,7 @@ export function AppShell() {
         <main className="content" id="content" tabIndex={-1}>
           <UpdateBanner />
           {handle && !handle.ownHeader ? (
-            <PageHeader title={handle.title} description={handle.description} back={handle.back} />
+            <PageHeader title={title ?? handle.title} description={handle.description} back={handle.back} />
           ) : null}
           {/* Screens load lazily (issue 406); the shell stays put meanwhile. */}
           <Suspense fallback={<ScreenLoading />}>

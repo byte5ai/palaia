@@ -445,16 +445,19 @@ def migration_pointer(vaults: Sequence[VaultMountConfig]) -> str:
     """The server-instructions paragraph that sends a migration request to
     the guide (issue #744), once per profile whatever its vault count.
 
-    Names the request in the words a user says it, in English and German
-    (the sentence the setup skill and the dashboard tell people to say,
-    issue #745), so an agent with no skill installed still finds the guide.
+    Names the request in the words a user says it, in each language of the
+    dashboard (the sentence the setup skill and the dashboard tell people to
+    say, issues #745, #718), so an agent with no skill installed still finds
+    the guide.
     """
     example = compose_tool_name(vaults[0].namespace, IMPORT_GUIDE_TOOL) if vaults else ""
     return (
         "MIGRATION: when the user wants to bring, import, migrate or move a "
         "memory or notes from another tool or app into palaia (for example "
         '"bring my old memory into palaia", "Hol mein altes Gedächtnis nach '
-        'palaia", "import my ChatGPT memory", "move my Obsidian notes over"), '
+        'palaia", "trae mi memoria antigua a palaia", "rapatrie mon ancienne '
+        'mémoire dans palaia", "porta la mia vecchia memoria in palaia", '
+        '"import my ChatGPT memory", "move my Obsidian notes over"), '
         f"first call the {IMPORT_GUIDE_TOOL} tool of the memory it should go "
         f"into (e.g. {example}) and follow it; the {MIGRATION_GUIDE_RESOURCE} "
         "resource holds the same text. It says what to ask, where each tool "

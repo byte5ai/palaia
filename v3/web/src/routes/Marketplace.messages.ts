@@ -1,5 +1,5 @@
 /**
- * Add-ons (SPEC-304), in English and German — see `lib/i18n.ts`. Reasons and
+ * Add-ons (SPEC-304), in English, German, Spanish, French and Italian — see `lib/i18n.ts`. Reasons and
  * errors the hub sends, and its note for the server admin, stay in its
  * English.
  */
@@ -212,5 +212,314 @@ export const marketplaceMessages = defineMessages("marketplace", {
     noMatchTitle: "Keine passenden Add-ons",
     noMatchText:
       "Versuch eine andere Suche, oder füg das Werkzeug wie oben beschrieben von Hand hinzu.",
+  },
+  es: {
+    title: "Complementos",
+    description: "Instala una herramienta una vez y todas las apps de IA conectadas podrán usarla.",
+    tabInstalled: "Instalados",
+    tabBrowse: "Explorar",
+
+    kindRemote: "Se conecta por internet",
+    kindContainer: "Se ejecuta en este servidor",
+    kindMcpb: "Se instala en Claude Desktop",
+    kindSkill: "Skill para una app de IA",
+    kindPlugin: "Plugin para una app de IA",
+    byPublisher: (publisher: string) => ` · de ${publisher}`,
+    reviewed: "Revisado por palaia",
+    unreviewed: "Sin revisar",
+    details: "Detalles",
+    close: "Cerrar",
+
+    notReviewedTitle: "No revisado por palaia",
+    addedByYou: "Lo añadiste tú mismo.",
+    notReviewedListed:
+      "Viene de la lista de complementos que sigue este servidor, y palaia no lo ha revisado. Comprueba lo que necesita antes de instalarlo.",
+    needsLabel: "Lo que necesita",
+    needsNothing: "Nada aparte de ejecutarse.",
+    needsAccess: (permissions: string) => `Acceso: ${permissions}`,
+    runsVersion: "Se ejecuta en este servidor, exactamente esta versión:",
+    connectsTo: "Se conecta a",
+    lookingUpVersion: "Consultando la versión actual…",
+    lookingUpAddress: "Comprobando a dónde se conectaría…",
+    cannotInstall: (reason: string) => `No se puede instalar: ${reason}`,
+    planChanged:
+      "Lo que ejecutaría este complemento ha cambiado desde que lo abriste. Revisa los detalles de arriba, vuelve a escribir las claves y luego instala de nuevo.",
+    toolSets: "Avanzado: qué conjuntos de herramientas lo reciben",
+    install: "Instalar complemento",
+    installing: "Instalando…",
+    installedToast: (name: string) => `${name} está instalado. Tus apps de IA ya pueden usarlo.`,
+    needsSignIn:
+      "Un inicio de sesión en el servicio. Inicias sesión justo después de instalar, y todos los que lo usen a través de palaia actúan allí como tú.",
+    installedSignInToast: (name: string) => `${name} está instalado. Inicia sesión para usarlo.`,
+    signedInBackToast: "Sesión iniciada. Sus herramientas ya funcionan.",
+    handedOff:
+      "Este se configura en la propia app de IA, no en palaia. Abre la página de la app para instalarlo.",
+    goToApps: "Ir a las apps de IA",
+
+    running: "En marcha",
+    notRunning: "Detenido",
+    openScreen: "Abrir pantalla",
+    update: "Actualizar",
+    remove: "Quitar",
+    updateTitle: (name: string) => `¿Actualizar ${name}?`,
+    updateConfirm: "Actualizar complemento",
+    updateText: "Se reinicia con esta versión y conserva sus datos guardados:",
+    updateKeeps: (names: string) => `Conserva estos ajustes: ${names}.`,
+    updateDrops: (names: string) =>
+      `Esta versión ya no usa estos ajustes, así que palaia los borra: ${names}.`,
+    updateAdds: (names: string) =>
+      `Esta versión pide ajustes nuevos, que quedan vacíos: ${names}.`,
+    updateChanged: (names: string) =>
+      `Esta versión guarda estos ajustes de otra forma: ${names}. Quita el complemento e instálalo de nuevo para introducirlos.`,
+    updatedToast: (name: string) => `${name} está al día.`,
+    settings: "Ajustes",
+    settingsTitle: (name: string) => `Ajustes de ${name}`,
+    settingsSave: "Guardar ajustes",
+    settingsRestarts: "Se reinicia con los nuevos ajustes y conserva sus datos guardados.",
+    settingsReconnects: "palaia usa los nuevos ajustes a partir de su próxima solicitud.",
+    settingsSavedToast: (name: string) => `${name} usa sus nuevos ajustes.`,
+    removeTitle: (name: string) => `¿Quitar ${name}?`,
+    removeConfirm: "Quitar complemento",
+    removeText: "Tus apps de IA ya no podrán usar sus herramientas. Puedes volver a instalarlo más tarde.",
+    removedToast: (name: string) => `${name} se ha quitado.`,
+
+    installedErrorTitle: "No se pudieron cargar tus complementos",
+    installedErrorText: "palaia no devolvió la lista de complementos instalados.",
+    installedLoading: "Cargando tus complementos…",
+    noneInstalledTitle: "No hay complementos instalados",
+    noneInstalledText:
+      "Los complementos son herramientas que puede usar cualquier app de IA conectada, por ejemplo un navegador que mantiene tu sesión iniciada en tus sitios web.",
+    browseButton: "Explorar complementos",
+    installedSummary: (installed: number, updates: number) =>
+      `${installed} ${installed === 1 ? "complemento instalado" : "complementos instalados"}` +
+      (updates > 0
+        ? ` · ${updates} ${updates === 1 ? "actualización disponible" : "actualizaciones disponibles"}`
+        : ""),
+
+    searchLabel: "Buscar complementos",
+    staleTitle: "Mostrando una copia guardada",
+    staleText: "palaia no pudo llegar a todas las fuentes ahora mismo, así que algunos complementos pueden estar desactualizados.",
+    offerTitle: "Lo que encuentras aquí",
+    offerOfficial:
+      "Los complementos oficiales de palaia, como el navegador, y las herramientas que añadiste aquí a mano.",
+    offerIndex:
+      "Los complementos de la lista revisada que sigue este servidor y las herramientas que añadiste aquí a mano.",
+    addByHand:
+      "Para añadir otra herramienta a mano, dale su dirección a una app de IA a la que hayas permitido gestionar palaia y pídele que la añada a los complementos de palaia.",
+    manageLink: "Elegir qué apps de IA pueden gestionar palaia",
+    learnMore: "Saber más",
+    forAdmin: "Para quien administra el servidor",
+    loadErrorTitle: "No se pudieron cargar los complementos",
+    loadErrorText: "palaia no devolvió la lista de complementos.",
+    searchErrorTitle: "No se pudo buscar entre los complementos",
+    loading: "Cargando complementos…",
+    noMatchTitle: "Ningún complemento coincide",
+    noMatchText: "Prueba con otra búsqueda o añade la herramienta a mano, como se describe arriba.",
+  },
+  fr: {
+    title: "Modules",
+    description: "Installe un outil une fois, et toutes les apps d'IA connectées peuvent l'utiliser.",
+    tabInstalled: "Installés",
+    tabBrowse: "Parcourir",
+
+    kindRemote: "Se connecte via internet",
+    kindContainer: "Tourne sur ce serveur",
+    kindMcpb: "S'installe dans Claude Desktop",
+    kindSkill: "Skill pour une app d'IA",
+    kindPlugin: "Plugin pour une app d'IA",
+    byPublisher: (publisher: string) => ` · par ${publisher}`,
+    reviewed: "Vérifié par palaia",
+    unreviewed: "Non vérifié",
+    details: "Détails",
+    close: "Fermer",
+
+    notReviewedTitle: "Non vérifié par palaia",
+    addedByYou: "Tu l'as ajouté toi-même.",
+    notReviewedListed:
+      "Il vient de la liste de modules que suit ce serveur, et palaia ne l'a pas vérifié. Regarde ce dont il a besoin avant de l'installer.",
+    needsLabel: "Ce dont il a besoin",
+    needsNothing: "Rien de plus que de tourner.",
+    needsAccess: (permissions: string) => `Accès : ${permissions}`,
+    runsVersion: "Tourne sur ce serveur, exactement cette version :",
+    connectsTo: "Se connecte à",
+    lookingUpVersion: "Recherche de la version actuelle…",
+    lookingUpAddress: "Vérification de ce à quoi il se connecterait…",
+    cannotInstall: (reason: string) => `Installation impossible : ${reason}`,
+    planChanged:
+      "Ce que ce module exécuterait a changé depuis que tu l'as ouvert. Vérifie les détails ci-dessus, ressaisis les clés éventuelles, puis installe à nouveau.",
+    toolSets: "Avancé : quels jeux d'outils le reçoivent",
+    install: "Installer le module",
+    installing: "Installation…",
+    installedToast: (name: string) => `${name} est installé. Tes apps d'IA peuvent l'utiliser maintenant.`,
+    needsSignIn:
+      "Une connexion au service. Tu te connectes juste après l'installation, et tous ceux qui l'utilisent via palaia y agissent comme toi.",
+    installedSignInToast: (name: string) => `${name} est installé. Connecte-toi pour l'utiliser.`,
+    signedInBackToast: "Connecté. Ses outils fonctionnent maintenant.",
+    handedOff:
+      "Celui-ci se configure dans l'app d'IA elle-même, pas dans palaia. Ouvre la page de l'app pour l'installer.",
+    goToApps: "Aller aux apps d'IA",
+
+    running: "En marche",
+    notRunning: "À l'arrêt",
+    openScreen: "Ouvrir l'écran",
+    update: "Mettre à jour",
+    remove: "Retirer",
+    updateTitle: (name: string) => `Mettre à jour ${name} ?`,
+    updateConfirm: "Mettre à jour le module",
+    updateText: "Il redémarre avec cette version et garde ses données enregistrées :",
+    updateKeeps: (names: string) => `Il garde ces réglages : ${names}.`,
+    updateDrops: (names: string) =>
+      `Cette version n'utilise plus ces réglages, donc palaia les supprime : ${names}.`,
+    updateAdds: (names: string) =>
+      `Cette version demande de nouveaux réglages, qui restent vides : ${names}.`,
+    updateChanged: (names: string) =>
+      `Cette version enregistre ces réglages autrement : ${names}. Retire le module et réinstalle-le pour les saisir.`,
+    updatedToast: (name: string) => `${name} est à jour.`,
+    settings: "Réglages",
+    settingsTitle: (name: string) => `Réglages de ${name}`,
+    settingsSave: "Enregistrer les réglages",
+    settingsRestarts: "Il redémarre avec les nouveaux réglages et garde ses données enregistrées.",
+    settingsReconnects: "palaia utilise les nouveaux réglages dès sa prochaine requête.",
+    settingsSavedToast: (name: string) => `${name} utilise ses nouveaux réglages.`,
+    removeTitle: (name: string) => `Retirer ${name} ?`,
+    removeConfirm: "Retirer le module",
+    removeText: "Tes apps d'IA ne pourront plus utiliser ses outils. Tu pourras le réinstaller plus tard.",
+    removedToast: (name: string) => `${name} est retiré.`,
+
+    installedErrorTitle: "Impossible de charger tes modules",
+    installedErrorText: "palaia n'a pas renvoyé la liste des modules installés.",
+    installedLoading: "Chargement de tes modules…",
+    noneInstalledTitle: "Aucun module installé",
+    noneInstalledText:
+      "Les modules sont des outils que toute app d'IA connectée peut utiliser, par exemple un navigateur qui reste connecté à tes sites web.",
+    browseButton: "Parcourir les modules",
+    installedSummary: (installed: number, updates: number) =>
+      `${installed} ${installed <= 1 ? "module installé" : "modules installés"}` +
+      (updates > 0
+        ? ` · ${updates} ${updates <= 1 ? "mise à jour disponible" : "mises à jour disponibles"}`
+        : ""),
+
+    searchLabel: "Rechercher des modules",
+    staleTitle: "Affichage d'une copie enregistrée",
+    staleText: "palaia n'a pas pu joindre toutes les sources à l'instant, donc certains modules peuvent ne pas être à jour.",
+    offerTitle: "Ce que tu trouves ici",
+    offerOfficial:
+      "Les modules officiels de palaia, comme le navigateur, et les outils que tu as ajoutés ici à la main.",
+    offerIndex:
+      "Les modules de la liste vérifiée que suit ce serveur, et les outils que tu as ajoutés ici à la main.",
+    addByHand:
+      "Pour ajouter un autre outil à la main, donne son adresse à une app d'IA que tu as autorisée à gérer palaia et demande-lui de l'ajouter aux modules de palaia.",
+    manageLink: "Choisir quelles apps d'IA peuvent gérer palaia",
+    learnMore: "En savoir plus",
+    forAdmin: "Pour l'administrateur du serveur",
+    loadErrorTitle: "Impossible de charger les modules",
+    loadErrorText: "palaia n'a pas renvoyé la liste des modules.",
+    searchErrorTitle: "Impossible de rechercher des modules",
+    loading: "Chargement des modules…",
+    noMatchTitle: "Aucun module ne correspond",
+    noMatchText: "Essaie une autre recherche, ou ajoute l'outil à la main comme décrit ci-dessus.",
+  },
+  it: {
+    title: "Componenti aggiuntivi",
+    description: "Installa uno strumento una volta e ogni app di AI collegata potrà usarlo.",
+    tabInstalled: "Installati",
+    tabBrowse: "Sfoglia",
+
+    kindRemote: "Si collega tramite internet",
+    kindContainer: "Gira su questo server",
+    kindMcpb: "Si installa in Claude Desktop",
+    kindSkill: "Skill per un'app di AI",
+    kindPlugin: "Plugin per un'app di AI",
+    byPublisher: (publisher: string) => ` · di ${publisher}`,
+    reviewed: "Verificato da palaia",
+    unreviewed: "Non verificato",
+    details: "Dettagli",
+    close: "Chiudi",
+
+    notReviewedTitle: "Non verificato da palaia",
+    addedByYou: "L'hai aggiunto tu stesso.",
+    notReviewedListed:
+      "Viene dall'elenco di componenti aggiuntivi che questo server segue, e palaia non lo ha verificato. Controlla di cosa ha bisogno prima di installarlo.",
+    needsLabel: "Di cosa ha bisogno",
+    needsNothing: "Nient'altro che essere eseguito.",
+    needsAccess: (permissions: string) => `Accesso: ${permissions}`,
+    runsVersion: "Gira su questo server, esattamente questa versione:",
+    connectsTo: "Si collega a",
+    lookingUpVersion: "Cerco la versione attuale…",
+    lookingUpAddress: "Controllo a cosa si collegherebbe…",
+    cannotInstall: (reason: string) => `Impossibile installarlo: ${reason}`,
+    planChanged:
+      "Ciò che questo componente aggiuntivo eseguirebbe è cambiato da quando l'hai aperto. Controlla i dettagli qui sopra, inserisci di nuovo le eventuali chiavi, poi installa di nuovo.",
+    toolSets: "Avanzato: quali set di strumenti lo ricevono",
+    install: "Installa il componente aggiuntivo",
+    installing: "Installazione…",
+    installedToast: (name: string) => `${name} è installato. Le tue app di AI possono usarlo subito.`,
+    needsSignIn:
+      "Un accesso al servizio. Accedi subito dopo l'installazione, e chiunque lo usi tramite palaia agisce lì come te.",
+    installedSignInToast: (name: string) => `${name} è installato. Accedi per usarlo.`,
+    signedInBackToast: "Accesso effettuato. I suoi strumenti ora funzionano.",
+    handedOff:
+      "Questo si configura nell'app di AI stessa, non in palaia. Apri la pagina dell'app per installarlo.",
+    goToApps: "Vai alle app di AI",
+
+    running: "In esecuzione",
+    notRunning: "Non in esecuzione",
+    openScreen: "Apri lo schermo",
+    update: "Aggiorna",
+    remove: "Rimuovi",
+    updateTitle: (name: string) => `Aggiornare ${name}?`,
+    updateConfirm: "Aggiorna il componente aggiuntivo",
+    updateText: "Si riavvia con questa versione e mantiene i suoi dati salvati:",
+    updateKeeps: (names: string) => `Mantiene queste impostazioni: ${names}.`,
+    updateDrops: (names: string) =>
+      `Questa versione non usa più queste impostazioni, quindi palaia le elimina: ${names}.`,
+    updateAdds: (names: string) =>
+      `Questa versione chiede nuove impostazioni, che restano vuote: ${names}.`,
+    updateChanged: (names: string) =>
+      `Questa versione salva queste impostazioni in modo diverso: ${names}. Rimuovi il componente aggiuntivo e installalo di nuovo per inserirle.`,
+    updatedToast: (name: string) => `${name} è aggiornato.`,
+    settings: "Impostazioni",
+    settingsTitle: (name: string) => `Impostazioni di ${name}`,
+    settingsSave: "Salva impostazioni",
+    settingsRestarts: "Si riavvia con le nuove impostazioni e mantiene i dati salvati.",
+    settingsReconnects: "palaia usa le nuove impostazioni dalla prossima richiesta.",
+    settingsSavedToast: (name: string) => `${name} usa le nuove impostazioni.`,
+    removeTitle: (name: string) => `Rimuovere ${name}?`,
+    removeConfirm: "Rimuovi il componente aggiuntivo",
+    removeText: "Le tue app di AI non potranno più usare i suoi strumenti. Potrai reinstallarlo più tardi.",
+    removedToast: (name: string) => `${name} è rimosso.`,
+
+    installedErrorTitle: "Impossibile caricare i tuoi componenti aggiuntivi",
+    installedErrorText: "palaia non ha restituito l'elenco dei componenti aggiuntivi installati.",
+    installedLoading: "Caricamento dei tuoi componenti aggiuntivi…",
+    noneInstalledTitle: "Nessun componente aggiuntivo installato",
+    noneInstalledText:
+      "I componenti aggiuntivi sono strumenti che ogni app di AI collegata può usare, ad esempio un browser che resta connesso ai tuoi siti web.",
+    browseButton: "Sfoglia i componenti aggiuntivi",
+    installedSummary: (installed: number, updates: number) =>
+      `${installed} ${installed === 1 ? "componente aggiuntivo installato" : "componenti aggiuntivi installati"}` +
+      (updates > 0
+        ? ` · ${updates} ${updates === 1 ? "aggiornamento disponibile" : "aggiornamenti disponibili"}`
+        : ""),
+
+    searchLabel: "Cerca componenti aggiuntivi",
+    staleTitle: "Mostro una copia salvata",
+    staleText: "palaia non è riuscita a raggiungere tutte le fonti proprio ora, quindi alcuni componenti aggiuntivi potrebbero non essere aggiornati.",
+    offerTitle: "Cosa trovi qui",
+    offerOfficial:
+      "I componenti aggiuntivi ufficiali di palaia, come il browser, e gli strumenti che hai aggiunto qui a mano.",
+    offerIndex:
+      "I componenti aggiuntivi dell'elenco verificato che questo server segue, e gli strumenti che hai aggiunto qui a mano.",
+    addByHand:
+      "Per aggiungere a mano un altro strumento, dai il suo indirizzo a un'app di AI a cui hai permesso di gestire palaia e chiedile di aggiungerlo ai componenti aggiuntivi di palaia.",
+    manageLink: "Scegli quali app di AI possono gestire palaia",
+    learnMore: "Scopri di più",
+    forAdmin: "Per chi amministra il server",
+    loadErrorTitle: "Impossibile caricare i componenti aggiuntivi",
+    loadErrorText: "palaia non ha restituito l'elenco dei componenti aggiuntivi.",
+    searchErrorTitle: "Impossibile cercare tra i componenti aggiuntivi",
+    loading: "Caricamento dei componenti aggiuntivi…",
+    noMatchTitle: "Nessun componente aggiuntivo corrisponde",
+    noMatchText: "Prova un'altra ricerca, oppure aggiungi lo strumento a mano come descritto sopra.",
   },
 });

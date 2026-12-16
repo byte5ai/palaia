@@ -1,6 +1,6 @@
 /**
  * The connect panel's texts (`ConnectPanel.tsx`, an app on the private
- * network), in English and German — see `lib/i18n.ts`. The app's name comes
+ * network), in every language — see `lib/i18n.ts`. The app's name comes
  * in as `app`; the texts of the app list itself are in
  * `lib/clients.messages.ts`.
  */
@@ -108,7 +108,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     toolSetOption: (label: string, tools: number) => `${label} · ${tools} Tools`,
     toolSetHint: (app: string) =>
       `Ein Tool-Set legt fest, welche Gedächtnisse und Tools ${app} sieht. Mit weniger Tools ` +
-      "findet eine KI leichter das richtige. Ändern kannst du sie unter Settings › Advanced.",
+      "findet eine KI leichter das richtige. Ändern kannst du sie unter Einstellungen › Erweitert.",
     revoked: (app: string) => `${app} kann palaia nicht mehr nutzen.`,
     more: "Weitere Optionen",
     waitingFor: (app: string) => `Warte auf ${app} …`,
@@ -130,7 +130,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       "kopieren.",
     pasteInTerminal: "Füg das in ein Terminal ein und drück Enter",
     signInNext:
-      "Dein Browser öffnet sich: Melde dich mit deinem palaia-Konto an und klick auf Allow.",
+      "Dein Browser öffnet sich: Melde dich mit deinem palaia-Konto an und klick auf Erlauben.",
     letAppSetUp: (app: string) => `Oder lass ${app} das einrichten`,
     pasteIntoChat: (app: string) => `Füg das in einen Chat mit ${app} ein.`,
     keyInsteadHint:
@@ -184,7 +184,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `${app} darf palaia verwalten: Updates, Einstellungen, Backups, Verbindungen`,
     managePalaiaHint:
       "Setz den Haken nur bei einer App, der du wie dir selbst vertraust. Sie könnte jede " +
-      "Einstellung ändern und alles starten, was das Dashboard kann. Unter „AI apps“ kannst du es " +
+      "Einstellung ändern und alles starten, was das Dashboard kann. Unter „KI-Apps“ kannst du es " +
       "jederzeit zurücknehmen.",
     setUp: "Verbindung einrichten",
     pasteInto: (app: string) => `In ${app} einfügen`,
@@ -208,5 +208,311 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     replaceBody: (app: string) =>
       "palaia erstellt einen neuen Schlüssel mit denselben Rechten und schaltet den alten ab. " +
       `${app} funktioniert erst wieder, wenn du den neuen Befehl einfügst.`,
+  },
+  es: {
+    toolSet: "Conjunto de herramientas",
+    toolSetOption: (label: string, tools: number) => `${label} · ${tools} herramientas`,
+    toolSetHint: (app: string) =>
+      `Un conjunto de herramientas limita qué memorias y herramientas ve ${app}. Con menos ` +
+      "herramientas, una IA elige más fácilmente la correcta. Puedes cambiarlo en Ajustes › Avanzado.",
+    revoked: (app: string) => `${app} ya no puede usar palaia.`,
+    more: "Más opciones",
+    waitingFor: (app: string) => `Esperando a ${app} …`,
+    lastRequest: (ago: string) => `Última solicitud ${ago}`,
+    signedInAgo: (ago: string) => `Sesión iniciada ${ago}`,
+    connectAgainHint: (app: string) =>
+      `¿Configuras ${app} en otro ordenador, o de nuevo en este? Vuelve a conectar.`,
+    connectAgain: "Volver a conectar",
+    signOut: "Cerrar sesión",
+    signOutTitle: (app: string) => `¿Cerrar la sesión de ${app}?`,
+    signOutBody: (app: string) =>
+      `${app} ya no puede renovar su inicio de sesión. En cuanto caduque el actual, por defecto ` +
+      "en 15 minutos como máximo, deja de leer y de guardar tus memorias. Para volver a " +
+      "conectarla, pega el comando otra vez.",
+    signedOut: (app: string) => `Se cerró la sesión de ${app}.`,
+    signInIntro: (app: string) =>
+      `${app} inicia sesión con tu cuenta de palaia, así que no hay que copiar ninguna clave de acceso.`,
+    pasteInTerminal: "Pega esto en una terminal y pulsa Intro",
+    signInNext:
+      "Se abre tu navegador: inicia sesión con tu cuenta de palaia y haz clic en Permitir.",
+    letAppSetUp: (app: string) => `O deja que ${app} lo configure`,
+    pasteIntoChat: (app: string) => `Pégalo en un chat con ${app}.`,
+    keyInsteadHint:
+      "¿No hay navegador en este ordenador, o iniciar sesión no funciona? Usa una clave de acceso.",
+    useKeyInstead: "Usar una clave de acceso en su lugar",
+    signInInsteadHint: (app: string) =>
+      `${app} también puede iniciar sesión con tu cuenta de palaia, sin ninguna clave que copiar.`,
+    useSignInInstead: "Iniciar sesión con tu cuenta en su lugar",
+    createKeyTitle: (app: string) => `Crea una clave de acceso para ${app}`,
+    createKeyHint: "Después pegas un comando que ya lleva la clave dentro.",
+    alreadySetUp: (app: string) => `¿Ya configuraste ${app}? Entonces pruébalo`,
+    replaceToContinue:
+      "¿Aún no está configurado, o se perdió la clave? palaia muestra una clave solo una vez, " +
+      "así que sustitúyela: recibes un comando nuevo y la clave antigua deja de funcionar.",
+    askIt: (app: string) => `Pregunta a ${app}: «¿Qué recuerdas de este proyecto?»`,
+    desktopTestThen: "Luego empieza un chat y envía esto:",
+    replacedDesktop: "Se creó una nueva clave de acceso. Actualiza tus ajustes locales.",
+    replaced: "Se creó una nueva clave de acceso. Pega el nuevo comando en la app.",
+    replacedOldMayWork: (detail: string) =>
+      `Se creó una nueva clave de acceso, pero la antigua puede seguir funcionando. ${detail} ` +
+      "Vuelve a sustituir la clave de acceso para desactivarla.",
+    copied: (what: string) => `${what} copiado.`,
+    copyFailed: "No se pudo copiar. Selecciona el texto y cópialo tú.",
+    command: "Comando",
+    settings: "Ajustes",
+    prompt: "Prompt",
+    accessKey: "Clave de acceso",
+    testPrompt: "Prompt de prueba",
+    connected: "Conectado",
+    introDesktop: "Conéctate directamente desde un ordenador que llegue a este palaia.",
+    desktopSettingsTab: "Ajustes de escritorio",
+    codexCliTab: "Codex CLI",
+    title: (app: string) => `Conectar ${app}`,
+    chooseWhat: (app: string) => `Elige lo que puede usar ${app}`,
+    memory: "Memoria",
+    read: "Leer",
+    save: "Guardar",
+    readMemory: (memory: string) => `Leer ${memory}`,
+    saveToMemory: (memory: string) => `Guardar en ${memory}`,
+    uncheckSave: "Desmarca Guardar si la app solo debe leer.",
+    selectOne: "Elige al menos una memoria.",
+    noMemoryYet:
+      "Este conjunto de herramientas aún no tiene memoria. La clave funciona en cuanto crees una.",
+    everyMemory: "Todas las memorias, leer y guardar.",
+    creatingKey: "Creando la clave de acceso…",
+    createKey: "Crear clave de acceso",
+    managePalaia: (app: string) =>
+      `Dejar que ${app} gestione palaia: actualizaciones, ajustes, copias de seguridad, conexiones`,
+    managePalaiaHint:
+      "Marca esto solo para una app en la que confíes como en ti mismo. Podría cambiar cada " +
+      "ajuste e iniciar cada acción que tiene el panel. Puedes quitárselo en «Apps de IA».",
+    setUp: "Configurar la conexión",
+    pasteInto: (app: string) => `Pegar en ${app}`,
+    howToConnect: (app: string) => `Cómo conectar ${app}`,
+    copy: "Copiar",
+    copySettings: "Copiar ajustes",
+    download: (file: string) => `Descargar ${file}`,
+    saveWhere: (app: string) => `Guárdalo donde ${app} lee sus ajustes.`,
+    copyPrompt: "Copiar prompt",
+    keyShownOnce: "Clave de acceso (se muestra una sola vez)",
+    keepKeyLocal:
+      "Deja la clave en tus ajustes locales. Pega en el chat solo el prompt de prueba.",
+    keyInCommand: "Ya está en el comando de arriba. palaia no puede mostrarla otra vez.",
+    replaceKey: "Sustituir la clave de acceso",
+    revokeAccess: "Revocar el acceso",
+    revokeTitle: (app: string) => `¿Revocar el acceso de ${app}?`,
+    revokeBody: (app: string) =>
+      `${app} deja de leer y de guardar tus memorias de inmediato. Más adelante puedes volver ` +
+      "a conectarla con una nueva clave de acceso.",
+    replaceTitle: (app: string) => `¿Sustituir la clave de acceso de ${app}?`,
+    replaceBody: (app: string) =>
+      "palaia crea una clave nueva con los mismos permisos y desactiva la antigua. " +
+      `${app} deja de funcionar hasta que pegues el nuevo comando.`,
+  },
+  fr: {
+    toolSet: "Ensemble d'outils",
+    toolSetOption: (label: string, tools: number) =>
+      `${label} · ${tools} ${tools <= 1 ? "outil" : "outils"}`,
+    toolSetHint: (app: string) =>
+      `Un ensemble d'outils limite les mémoires et les outils que voit ${app}. Avec moins ` +
+      "d'outils, une IA choisit plus facilement le bon. Tu peux le changer dans Réglages › Avancé.",
+    revoked: (app: string) => `${app} ne peut plus utiliser palaia.`,
+    more: "Plus d'options",
+    waitingFor: (app: string) => `En attente de ${app} …`,
+    lastRequest: (ago: string) => `Dernière requête ${ago}`,
+    signedInAgo: (ago: string) => `Connecté ${ago}`,
+    connectAgainHint: (app: string) =>
+      `Tu configures ${app} sur un autre ordinateur, ou à nouveau sur celui-ci ? Reconnecte-le.`,
+    connectAgain: "Reconnecter",
+    signOut: "Se déconnecter",
+    signOutTitle: (app: string) => `Déconnecter ${app} ?`,
+    signOutBody: (app: string) =>
+      `${app} ne peut plus renouveler sa connexion. Dès que la connexion actuelle expire, par ` +
+      "défaut dans les 15 minutes, l'app ne lit plus et n'enregistre plus tes mémoires. Pour " +
+      "la reconnecter, colle à nouveau la commande.",
+    signedOut: (app: string) => `${app} est déconnecté.`,
+    signInIntro: (app: string) =>
+      `${app} se connecte avec ton compte palaia, il n'y a donc aucune clé d'accès à copier.`,
+    pasteInTerminal: "Colle ceci dans un terminal et appuie sur Entrée",
+    signInNext:
+      "Ton navigateur s'ouvre : connecte-toi avec ton compte palaia et clique sur Autoriser.",
+    letAppSetUp: (app: string) => `Ou laisse ${app} s'en occuper`,
+    pasteIntoChat: (app: string) => `Colle-le dans une conversation avec ${app}.`,
+    keyInsteadHint:
+      "Pas de navigateur sur cet ordinateur, ou la connexion ne marche pas ? Utilise une clé d'accès.",
+    useKeyInstead: "Utiliser plutôt une clé d'accès",
+    signInInsteadHint: (app: string) =>
+      `${app} peut aussi se connecter avec ton compte palaia, sans aucune clé à copier.`,
+    useSignInInstead: "Se connecter plutôt avec ton compte",
+    createKeyTitle: (app: string) => `Crée une clé d'accès pour ${app}`,
+    createKeyHint: "Ensuite, tu colles une commande qui contient déjà la clé.",
+    alreadySetUp: (app: string) => `${app} est déjà configuré ? Alors essaie-le`,
+    replaceToContinue:
+      "Pas encore configuré, ou la clé est perdue ? palaia n'affiche une clé qu'une seule fois, " +
+      "alors remplace-la : tu obtiens une nouvelle commande, et l'ancienne clé cesse de " +
+      "fonctionner.",
+    askIt: (app: string) => `Demande à ${app} : « Que sais-tu de ce projet ? »`,
+    desktopTestThen: "Puis lance une conversation et envoie ceci :",
+    replacedDesktop: "Nouvelle clé d'accès créée. Mets à jour tes réglages locaux.",
+    replaced: "Nouvelle clé d'accès créée. Colle la nouvelle commande dans l'app.",
+    replacedOldMayWork: (detail: string) =>
+      `Nouvelle clé d'accès créée, mais l'ancienne fonctionne peut-être encore. ${detail} ` +
+      "Remplace à nouveau la clé d'accès pour la désactiver.",
+    copied: (what: string) => `${what} copié.`,
+    copyFailed: "Impossible de copier. Sélectionne le texte et copie-le toi-même.",
+    command: "Commande",
+    settings: "Réglages",
+    prompt: "Prompt",
+    accessKey: "Clé d'accès",
+    testPrompt: "Prompt de test",
+    connected: "Connecté",
+    introDesktop: "Connecte-toi directement depuis un ordinateur qui peut joindre ce palaia.",
+    desktopSettingsTab: "Réglages de bureau",
+    codexCliTab: "Codex CLI",
+    title: (app: string) => `Connecter ${app}`,
+    chooseWhat: (app: string) => `Choisis ce que ${app} peut utiliser`,
+    memory: "Mémoire",
+    read: "Lire",
+    save: "Enregistrer",
+    readMemory: (memory: string) => `Lire ${memory}`,
+    saveToMemory: (memory: string) => `Enregistrer dans ${memory}`,
+    uncheckSave: "Décoche Enregistrer pour un accès en lecture seule.",
+    selectOne: "Choisis au moins une mémoire.",
+    noMemoryYet:
+      "Cet ensemble d'outils n'a pas encore de mémoire. La clé fonctionne dès que tu en crées une.",
+    everyMemory: "Toutes les mémoires, lecture et enregistrement.",
+    creatingKey: "Création de la clé d'accès…",
+    createKey: "Créer une clé d'accès",
+    managePalaia: (app: string) =>
+      `Laisser ${app} gérer palaia : mises à jour, réglages, sauvegardes, connexions`,
+    managePalaiaHint:
+      "Ne coche ceci que pour une app à laquelle tu fais confiance comme à toi-même. Elle " +
+      "pourrait modifier chaque réglage et lancer chaque action du tableau de bord. Tu peux " +
+      "le lui retirer dans « Apps d'IA ».",
+    setUp: "Configurer la connexion",
+    pasteInto: (app: string) => `Coller dans ${app}`,
+    howToConnect: (app: string) => `Comment connecter ${app}`,
+    copy: "Copier",
+    copySettings: "Copier les réglages",
+    download: (file: string) => `Télécharger ${file}`,
+    saveWhere: (app: string) => `Enregistre-le là où ${app} lit ses réglages.`,
+    copyPrompt: "Copier le prompt",
+    keyShownOnce: "Clé d'accès (affichée une seule fois)",
+    keepKeyLocal:
+      "Garde la clé dans tes réglages locaux. Colle uniquement le prompt de test dans la conversation.",
+    keyInCommand: "Elle est déjà dans la commande ci-dessus. palaia ne peut pas la réafficher.",
+    replaceKey: "Remplacer la clé d'accès",
+    revokeAccess: "Révoquer l'accès",
+    revokeTitle: (app: string) => `Révoquer l'accès de ${app} ?`,
+    revokeBody: (app: string) =>
+      `${app} cesse immédiatement de lire et d'enregistrer tes mémoires. Tu pourras le ` +
+      "reconnecter plus tard avec une nouvelle clé d'accès.",
+    replaceTitle: (app: string) => `Remplacer la clé d'accès de ${app} ?`,
+    replaceBody: (app: string) =>
+      "palaia crée une nouvelle clé avec les mêmes droits et désactive l'ancienne. " +
+      `${app} ne fonctionne plus tant que tu n'as pas collé la nouvelle commande.`,
+  },
+  it: {
+    toolSet: "Set di strumenti",
+    toolSetOption: (label: string, tools: number) =>
+      `${label} · ${tools} ${tools === 1 ? "strumento" : "strumenti"}`,
+    toolSetHint: (app: string) =>
+      `Un set di strumenti limita quali memorie e strumenti vede ${app}. Con meno strumenti, ` +
+      "un'AI sceglie più facilmente quello giusto. Puoi cambiarlo in Impostazioni › Avanzate.",
+    revoked: (app: string) => `${app} non può più usare palaia.`,
+    more: "Altre opzioni",
+    waitingFor: (app: string) => `In attesa di ${app} …`,
+    lastRequest: (ago: string) => `Ultima richiesta ${ago}`,
+    signedInAgo: (ago: string) => `Accesso effettuato ${ago}`,
+    connectAgainHint: (app: string) =>
+      `Configuri ${app} su un altro computer, o di nuovo su questo? Collegalo di nuovo.`,
+    connectAgain: "Collega di nuovo",
+    signOut: "Esci",
+    signOutTitle: (app: string) => `Far uscire ${app}?`,
+    signOutBody: (app: string) =>
+      `${app} non può più rinnovare il suo accesso. Quando quello attuale scade, per impostazione ` +
+      "predefinita entro 15 minuti, non legge più né salva le tue memorie. Per collegarlo di " +
+      "nuovo, incolla di nuovo il comando.",
+    signedOut: (app: string) => `${app} è uscito.`,
+    signInIntro: (app: string) =>
+      `${app} accede con il tuo account palaia, quindi non c'è nessuna chiave di accesso da copiare.`,
+    pasteInTerminal: "Incolla questo in un terminale e premi Invio",
+    signInNext:
+      "Si apre il tuo browser: accedi con il tuo account palaia e clicca su Consenti.",
+    letAppSetUp: (app: string) => `Oppure lascia che ${app} lo configuri`,
+    pasteIntoChat: (app: string) => `Incollalo in una chat con ${app}.`,
+    keyInsteadHint:
+      "Nessun browser su questo computer, o l'accesso non funziona? Usa una chiave di accesso.",
+    useKeyInstead: "Usa invece una chiave di accesso",
+    signInInsteadHint: (app: string) =>
+      `${app} può accedere anche con il tuo account palaia, senza nessuna chiave da copiare.`,
+    useSignInInstead: "Accedi invece con il tuo account",
+    createKeyTitle: (app: string) => `Crea una chiave di accesso per ${app}`,
+    createKeyHint: "Poi incolli un comando che contiene già la chiave.",
+    alreadySetUp: (app: string) => `Hai già configurato ${app}? Allora provalo`,
+    replaceToContinue:
+      "Non ancora configurato, o la chiave è andata persa? palaia mostra una chiave una sola " +
+      "volta, quindi sostituiscila: ottieni un nuovo comando e la vecchia chiave smette di " +
+      "funzionare.",
+    askIt: (app: string) => `Chiedi a ${app}: «Cosa ricordi di questo progetto?»`,
+    desktopTestThen: "Poi avvia una chat e invia questo:",
+    replacedDesktop: "Nuova chiave di accesso creata. Aggiorna le tue impostazioni locali.",
+    replaced: "Nuova chiave di accesso creata. Incolla il nuovo comando nell'app.",
+    replacedOldMayWork: (detail: string) =>
+      `Nuova chiave di accesso creata, ma la vecchia potrebbe funzionare ancora. ${detail} ` +
+      "Sostituisci di nuovo la chiave di accesso per disattivarla.",
+    copied: (what: string) => `${what} copiato.`,
+    copyFailed: "Impossibile copiare. Seleziona il testo e copialo tu.",
+    command: "Comando",
+    settings: "Impostazioni",
+    prompt: "Prompt",
+    accessKey: "Chiave di accesso",
+    testPrompt: "Prompt di prova",
+    connected: "Collegato",
+    introDesktop: "Collegati direttamente da un computer che raggiunge questo palaia.",
+    desktopSettingsTab: "Impostazioni desktop",
+    codexCliTab: "Codex CLI",
+    title: (app: string) => `Collega ${app}`,
+    chooseWhat: (app: string) => `Scegli cosa può usare ${app}`,
+    memory: "Memoria",
+    read: "Leggi",
+    save: "Salva",
+    readMemory: (memory: string) => `Leggi ${memory}`,
+    saveToMemory: (memory: string) => `Salva in ${memory}`,
+    uncheckSave: "Togli la spunta da Salva se l'app deve solo leggere.",
+    selectOne: "Scegli almeno una memoria.",
+    noMemoryYet:
+      "Questo set di strumenti non ha ancora una memoria. La chiave funziona appena ne crei una.",
+    everyMemory: "Tutte le memorie, lettura e salvataggio.",
+    creatingKey: "Creazione della chiave di accesso…",
+    createKey: "Crea chiave di accesso",
+    managePalaia: (app: string) =>
+      `Lascia che ${app} gestisca palaia: aggiornamenti, impostazioni, backup, collegamenti`,
+    managePalaiaHint:
+      "Spunta questa opzione solo per un'app di cui ti fidi come di te stesso. Potrebbe " +
+      "cambiare ogni impostazione e avviare ogni azione della dashboard. Puoi toglierglielo " +
+      "in «App di AI».",
+    setUp: "Configura il collegamento",
+    pasteInto: (app: string) => `Incolla in ${app}`,
+    howToConnect: (app: string) => `Come collegare ${app}`,
+    copy: "Copia",
+    copySettings: "Copia le impostazioni",
+    download: (file: string) => `Scarica ${file}`,
+    saveWhere: (app: string) => `Salvalo dove ${app} legge le sue impostazioni.`,
+    copyPrompt: "Copia il prompt",
+    keyShownOnce: "Chiave di accesso (mostrata una sola volta)",
+    keepKeyLocal:
+      "Tieni la chiave nelle tue impostazioni locali. Incolla nella chat solo il prompt di prova.",
+    keyInCommand: "È già nel comando qui sopra. palaia non può mostrarla di nuovo.",
+    replaceKey: "Sostituisci la chiave di accesso",
+    revokeAccess: "Revoca l'accesso",
+    revokeTitle: (app: string) => `Revocare l'accesso a ${app}?`,
+    revokeBody: (app: string) =>
+      `${app} smette subito di leggere e salvare le tue memorie. Potrai collegarlo di nuovo ` +
+      "più tardi con una nuova chiave di accesso.",
+    replaceTitle: (app: string) => `Sostituire la chiave di accesso di ${app}?`,
+    replaceBody: (app: string) =>
+      "palaia crea una nuova chiave con gli stessi permessi e disattiva la vecchia. " +
+      `${app} smette di funzionare finché non incolli il nuovo comando.`,
   },
 });

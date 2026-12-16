@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 
+import { useMessages } from "../lib/i18n";
 import { Button } from "./Button";
 import { Callout } from "./Callout";
 import { Disclosure } from "./Disclosure";
+import { sharedComponentsMessages } from "./SharedComponents.messages";
 import { Skeleton } from "./Skeleton";
 
 /**
@@ -44,10 +46,11 @@ export function InlineEmpty({ children }: { children: ReactNode }) {
  * Loading: grey placeholder lines that appear only after 300 ms, so a
  * fast answer never flashes. `label` is read out to screen readers.
  */
-export function LoadingState({ label = "Loading…", lines = 3 }: { label?: string; lines?: number }) {
+export function LoadingState({ label, lines = 3 }: { label?: string; lines?: number }) {
+  const t = useMessages(sharedComponentsMessages);
   return (
     <div className="skeleton-group" role="status" aria-live="polite">
-      <span className="sr-only">{label}</span>
+      <span className="sr-only">{label ?? t.loading}</span>
       {Array.from({ length: lines }, (_, index) => (
         <Skeleton key={index} width={index === lines - 1 ? "60%" : "100%"} height={16} />
       ))}
@@ -72,6 +75,7 @@ export function ErrorState({
   details?: ReactNode;
   onRetry?: () => void;
 }) {
+  const t = useMessages(sharedComponentsMessages);
   return (
     <Callout
       tone="error"
@@ -80,14 +84,14 @@ export function ErrorState({
       actions={
         onRetry ? (
           <Button size="sm" onClick={onRetry}>
-            Try again
+            {t.tryAgain}
           </Button>
         ) : undefined
       }
     >
       {children}
       {details ? (
-        <Disclosure summary="Details">
+        <Disclosure summary={t.details}>
           <p className="t-mono">{details}</p>
         </Disclosure>
       ) : null}
