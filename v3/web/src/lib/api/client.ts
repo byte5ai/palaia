@@ -10,6 +10,7 @@
  * here instead of a runtime surprise in a component.
  */
 
+import { browserLocale } from "../i18n";
 import type { components, paths } from "./schema.gen";
 
 export type HealthResponse =
@@ -1356,6 +1357,7 @@ async function postForLines(path: string, onLine: (line: unknown) => void): Prom
   // any other POST under /api/ (security/cross_site.py).
   const headers: Record<string, string> = {
     Accept: "application/x-ndjson",
+    "Accept-Language": browserLocale(),
     "Content-Type": "application/json",
   };
   const token = readCookie(CSRF_COOKIE);
@@ -1395,7 +1397,12 @@ async function request<T>(
   options: RequestOptions = {},
 ): Promise<T> {
   const method = (options.method ?? "GET").toUpperCase();
-  const headers: Record<string, string> = { Accept: "application/json" };
+  // The hub answers in the page's language (issue 718): its errors and
+  // problems are texts the dashboard shows as they come.
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    "Accept-Language": browserLocale(),
+  };
   if (options.body !== undefined) headers["Content-Type"] = "application/json";
   if (options.upload) headers["Content-Type"] = options.upload.contentType;
   if (!SAFE_METHODS.has(method)) {

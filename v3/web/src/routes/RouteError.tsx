@@ -6,25 +6,29 @@
 import { isRouteErrorResponse, useRouteError } from "react-router-dom";
 
 import { Button, Disclosure, EmptyState, LinkButton } from "../components";
+import { useMessages } from "../lib/i18n";
 import { ErrorIcon, HomeIcon } from "../shell/icons";
+import { routeErrorMessages } from "./RouteError.messages";
 
 export function NotFound() {
+  const t = useMessages(routeErrorMessages);
   return (
     <EmptyState
       mark={<HomeIcon className="icon icon--xl" />}
-      title="That page doesn't exist"
+      title={t.notFoundTitle}
       actions={
         <LinkButton variant="primary" to="/">
-          Go to Overview
+          {t.goToOverview}
         </LinkButton>
       }
     >
-      The address may have a typo, or the page moved.
+      {t.notFoundText}
     </EmptyState>
   );
 }
 
 export function RouteError() {
+  const t = useMessages(routeErrorMessages);
   const error = useRouteError();
   if (isRouteErrorResponse(error) && error.status === 404) return <NotFound />;
 
@@ -39,21 +43,21 @@ export function RouteError() {
     <div className="stack">
       <EmptyState
         mark={<ErrorIcon className="icon icon--xl" />}
-        title="Something went wrong on this page"
+        title={t.errorTitle}
         actions={
           <>
             <Button variant="primary" onClick={() => window.location.reload()}>
-              Reload
+              {t.reload}
             </Button>
-            <LinkButton to="/">Go to Overview</LinkButton>
+            <LinkButton to="/">{t.goToOverview}</LinkButton>
           </>
         }
       >
-        Reload to try again.
+        {t.errorText}
       </EmptyState>
       {detail ? (
         <div className="narrow narrow--center">
-          <Disclosure summary="Show details">
+          <Disclosure summary={t.showDetails}>
             <p className="t-mono">{detail}</p>
           </Disclosure>
         </div>

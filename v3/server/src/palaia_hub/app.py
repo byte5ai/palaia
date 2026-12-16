@@ -47,6 +47,7 @@ from .backup_api import build_backup_router
 from .backup_schedule import BackupLedger, BackupScheduler
 from .backup_targets import EVENT_ORIGIN as BACKUP_EVENT_ORIGIN
 from .backup_targets import build_targets as build_backup_targets
+from .client_skills_api import build_client_skills_router
 from .config import HubConfig, config_file_path, load_config, palaia_home
 from .credentials.api import build_credentials_router
 from .credentials.http import build_gateway_router
@@ -1172,6 +1173,8 @@ def create_app(
                     refresh=dynamic_gateway.refresh_upstreams,
                 )
             )
+    # Issue #1074: each client skill as the ZIP Claude's skill upload takes.
+    app.include_router(build_client_skills_router())
     # SPEC-306: the Claude Desktop connect-page "Download bundle" button.
     # Mounted whenever there is a vault registry to compute scopes from,
     # same gating as the dashboard router above — the route itself answers

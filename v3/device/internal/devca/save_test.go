@@ -149,3 +149,42 @@ func TestACASaveFailedOrCutOffAtAnyStepKeepsAWholeCA(t *testing.T) {
 		}
 	}
 }
+
+// Issue #1046: a second device program waits for the first one's save of
+// the CA instead of discarding its ".next" files or publishing a mix of two
+// generations: recovery, creation and publication share one lock.
+func TestLoadOrCreateWaitsForAnotherProgramsSave(t *testing.T) {
+	dir, before := withCA(t)
+	unlock, err := state.Lock(state.CALock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What the other program has written aside so far: one ".next" file.
+	if err := state.WriteFileAtomic(filepath.Join(dir, "ca-key.pem.next"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := LoadOrCreate([]string{"new.example"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		unlock()
+		t.Fatalf("LoadOrCreate ran while another program held the CA (%v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "ca-key.pem.next")); err != nil {
+		unlock()
+		t.Fatalf("the other program's save was touched: %v", err)
+	}
+	// The other program's save ends (here: cut off) and releases the lock.
+	unlock()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	ca := restart(t, dir)
+	if !slices.Equal(ca.Hosts, []string{"new.example"}) || slices.Equal(ca.Fingerprints(), before) {
+		t.Fatalf("not the new CA: %v", ca.Hosts)
+	}
+}

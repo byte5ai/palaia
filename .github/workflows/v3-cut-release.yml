@@ -145,6 +145,24 @@ jobs:
             --notes-file /tmp/release-body.md \
             ${PRERELEASE_FLAG}
 
+      - name: Attach the skill ZIPs
+        # Issue #655: Claude's skill upload (claude.ai, the Claude apps) takes
+        # a ZIP with one folder named like the skill. One ZIP per skill in
+        # v3/clients/skills at this commit — the same files the Claude Code
+        # plugin and get.palaia.ai/skill serve — built by the hub's own
+        # builder, so the hub's AI apps page hands out the same bytes for
+        # this version. The builder uses the standard library only; `-I`
+        # keeps the files beside it off the import path. No `create` guard:
+        # a `redispatch_only` re-run attaches them again (`--clobber`).
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.guard.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 -I v3/server/src/palaia_hub/client_skills.py zip \
+            --skills v3/clients/skills --out "${RUNNER_TEMP}/skills"
+          gh release upload "${TAG}" "${RUNNER_TEMP}"/skills/*.zip --clobber --repo "${GITHUB_REPOSITORY}"
+
       - name: Dispatch image build on the new tag
         # A tag created with the workflow's own token does not fire the
         # `push: tags:` trigger of v3-release.yml (GitHub suppresses

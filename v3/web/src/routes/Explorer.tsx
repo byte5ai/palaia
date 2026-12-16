@@ -45,10 +45,12 @@ import { describeApiError } from "../lib/errors";
 import { parseCapture } from "../lib/capture";
 import { splitNoteLinks } from "../lib/noteLinks";
 import { isGeneratedDescription } from "../lib/description";
-import { count, exactTime, shortDateTime } from "../lib/format";
+import { exactTime, shortDateTime } from "../lib/format";
+import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import { SearchIcon, VaultsIcon } from "../shell/icons";
 import "./memories.css";
+import { type HistoryKind, explorerMessages } from "./Explorer.messages";
 import { NewTemporaryMemory, TemporaryMemoryBanner } from "./TemporaryMemory";
 
 /** The name rule the hub enforces (`palaia_hub.vault.registry.NAME_RE`). */
@@ -79,14 +81,16 @@ interface FolderGroup {
   notes: NoteSummary[];
 }
 
+type ExplorerText = (typeof explorerMessages.byLocale)["en"];
+
 function isInboxFolder(folder: string): boolean {
   return folder === "inbox" || folder.startsWith("inbox/");
 }
 
 /** The inbox folder is where captures wait to be sorted: "To file". */
-function folderLabel(folder: string): string {
-  if (folder === "inbox") return "To file";
-  if (folder.startsWith("inbox/")) return `To file / ${folder.slice("inbox/".length)}`;
+function folderLabel(folder: string, t: ExplorerText): string {
+  if (folder === "inbox") return t.toFile;
+  if (folder.startsWith("inbox/")) return t.toFileFolder(folder.slice("inbox/".length));
   return folder;
 }
 
@@ -111,12 +115,12 @@ function groupByFolder(notes: NoteSummary[]): FolderGroup[] {
     }));
 }
 
-const HISTORY_VERB: Record<string, string> = {
-  write: "Created",
-  edit: "Edited",
-  move: "Moved",
-  rename: "Renamed",
-  delete: "Deleted",
+const HISTORY_KIND: Record<string, HistoryKind> = {
+  write: "created",
+  edit: "edited",
+  move: "moved",
+  rename: "renamed",
+  delete: "deleted",
 };
 
 /**
@@ -125,23 +129,27 @@ const HISTORY_VERB: Record<string, string> = {
  * is the person in the dashboard, "palaia" is palaia itself. The raw
  * subject and commit id stay in the tooltip.
  */
-function describeCommit(commit: CommitSummary): { text: string; title: string } {
+function describeCommit(
+  commit: CommitSummary,
+  t: ExplorerText,
+  locale: Locale,
+): { text: string; title: string } {
   const subject = commit.subject.split("\n")[0] ?? "";
   const summary = subject.includes(": ") ? subject.slice(subject.lastIndexOf(": ") + 2) : subject;
-  const verb = HISTORY_VERB[summary.split(" ")[0]?.toLowerCase() ?? ""] ?? "Saved";
+  const kind = HISTORY_KIND[summary.split(" ")[0]?.toLowerCase() ?? ""] ?? "saved";
   const author = commit.author_name?.trim() ?? "";
-  const who =
-    author === "human" ? "you" : author === "palaia" || author === "" ? "palaia" : author;
-  const when = commit.committed_at ? shortDateTime(commit.committed_at) : "";
+  const who = author === "human" ? null : author === "palaia" || author === "" ? "palaia" : author;
+  const when = commit.committed_at ? shortDateTime(commit.committed_at, undefined, locale) : "";
   return {
-    text: `${verb} by ${who}${when ? ` · ${when}` : ""}`,
-    title: [subject, commit.sha.slice(0, 7), commit.committed_at ? exactTime(commit.committed_at) : ""]
+    text: t.history(kind, who, when),
+    title: [subject, commit.sha.slice(0, 7), commit.committed_at ? exactTime(commit.committed_at, locale) : ""]
       .filter(Boolean)
       .join(" · "),
   };
 }
 
 export function Explorer() {
+  const t = useMessages(explorerMessages);
   const [vaults, setVaults] = useState<VaultSummary[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [vaultKey, setVaultKey] = useState<string | null>(null);
@@ -197,18 +205,18 @@ export function Explorer() {
     if (loadError) {
       return (
         <ErrorState
-          title="Couldn't load your memories"
+          title={t.loadErrorTitle}
           details={loadError}
           onRetry={() => {
             setLoadError(null);
             loadVaults();
           }}
         >
-          palaia didn't answer with the list of memories.
+          {t.loadErrorText}
         </ErrorState>
       );
     }
-    return <LoadingState label="Loading your memories…" />;
+    return <LoadingState label={t.loading} />;
   }
 
   if (vaults.length === 0 || !vaultKey) {
@@ -216,14 +224,14 @@ export function Explorer() {
       <>
         <EmptyState
           mark={<VaultsIcon className="icon icon--xl" />}
-          title="No memories yet"
+          title={t.noMemoriesTitle}
           actions={
             <Button variant="primary" onClick={() => setCreating(true)}>
-              Create memory
+              {t.createMemory}
             </Button>
           }
         >
-          Create one to start saving notes.
+          {t.noMemoriesText}
         </EmptyState>
         {createDialog}
       </>
@@ -257,6 +265,7 @@ function CreateMemoryDialog({
   onClose: () => void;
   onCreated: (key: string) => void;
 }) {
+  const t = useMessages(explorerMessages);
   const toast = useToast();
   const [name, setName] = useState("");
   const [purpose, setPurpose] = useState("");
@@ -276,7 +285,7 @@ function CreateMemoryDialog({
         purpose: purpose.trim() || undefined,
         path: folder.trim() || undefined,
       });
-      toast.show(`Created the memory ${created.key}.`);
+      toast.show(t.createdToast(created.key));
       setName("");
       setPurpose("");
       setFolder("");
@@ -293,12 +302,12 @@ function CreateMemoryDialog({
       open={open}
       onClose={onClose}
       size="form"
-      title="New memory"
-      description="A memory is a folder of notes your AI apps read and write."
+      title={t.newMemoryTitle}
+      description={t.newMemoryDescription}
       footer={
         <>
           <Button onClick={onClose} disabled={saving}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button
             variant="primary"
@@ -306,35 +315,31 @@ function CreateMemoryDialog({
             loading={saving}
             disabled={!trimmed || nameInvalid}
           >
-            {saving ? "Creating…" : "Create memory"}
+            {saving ? t.creating : t.createMemory}
           </Button>
         </>
       }
     >
       <LabeledInput
-        label="Name"
-        placeholder="work"
-        hint="Lowercase letters, numbers and dashes, e.g. work."
-        error={
-          nameInvalid
-            ? "Use lowercase letters, numbers and dashes, starting with a letter or number."
-            : undefined
-        }
+        label={t.nameLabel}
+        placeholder={t.namePlaceholder}
+        hint={t.nameHint}
+        error={nameInvalid ? t.nameError : undefined}
         invalid={nameInvalid}
         value={name}
         autoComplete="off"
         onChange={(event) => setName(event.target.value)}
       />
       <LabeledInput
-        label="What it's for"
+        label={t.purposeLabel}
         optional
-        placeholder="Projects, decisions and notes for my team"
-        hint="AI apps use this to choose the right memory."
+        placeholder={t.purposePlaceholder}
+        hint={t.purposeHint}
         value={purpose}
         onChange={(event) => setPurpose(event.target.value)}
       />
-      <Disclosure summary="Advanced">
-        <Field label="Folder" optional hint="Leave empty to use palaia's data folder.">
+      <Disclosure summary={t.advanced}>
+        <Field label={t.folderLabel} optional hint={t.folderHint}>
           <input
             className="input input--mono"
             placeholder="/data/memories/work"
@@ -359,6 +364,7 @@ function CreateMemoryDialog({
  * sets (404).
  */
 function MemoryToolNames({ vaultKey }: { vaultKey: string }) {
+  const t = useMessages(explorerMessages);
   const toast = useToast();
   const [identity, setIdentity] = useState<GatewayVaultIdentity | null | undefined>(undefined);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -407,11 +413,11 @@ function MemoryToolNames({ vaultKey }: { vaultKey: string }) {
       if (result.sanitized.length > 0) {
         setNotice(
           result.sanitized
-            .map((s) => `"${s.requested}" isn't a valid tool name, so palaia saved "${s.applied}".`)
+            .map((s) => t.sanitizedNote(s.requested, s.applied))
             .join(" "),
         );
       }
-      toast.show(`Tool names for ${identity.key} saved.`);
+      toast.show(t.toolNamesSaved(identity.key));
     } catch (err) {
       setError(describeApiError(err));
     } finally {
@@ -420,9 +426,9 @@ function MemoryToolNames({ vaultKey }: { vaultKey: string }) {
   }
 
   return (
-    <Disclosure summary={`Advanced: tool names for ${identity.key}`} section>
+    <Disclosure summary={t.toolNamesSummary(identity.key)} section>
       <div className="stack stack--3 memories-tools">
-        <p>Rename what AI apps see. Apps may ask you to approve renamed tools again.</p>
+        <p>{t.toolNamesText}</p>
         <div className="memories-tools__grid">
           {RENAMEABLE_TOOLS.map((tool) => {
             const value = draft[tool] ?? "";
@@ -431,7 +437,7 @@ function MemoryToolNames({ vaultKey }: { vaultKey: string }) {
                 <span className="t-mono">{`${identity.namespace}_${value ? previewToolName(value) : tool}`}</span>
                 <input
                   className="input input--mono"
-                  aria-label={`New name for ${tool}`}
+                  aria-label={t.newNameFor(tool)}
                   placeholder={tool}
                   value={value}
                   onChange={(event) => setValue(tool, event.target.value)}
@@ -448,7 +454,7 @@ function MemoryToolNames({ vaultKey }: { vaultKey: string }) {
         ) : null}
         <div>
           <Button size="sm" onClick={() => void save()} loading={saving}>
-            {saving ? "Saving…" : "Save tool names"}
+            {saving ? t.saving : t.saveToolNames}
           </Button>
         </div>
       </div>
@@ -472,6 +478,7 @@ function VaultView({
   onVaultsChanged: (select?: string | null) => void;
   onCreateMemory: () => void;
 }) {
+  const t = useMessages(explorerMessages);
   const [creatingTemporary, setCreatingTemporary] = useState(false);
   const [notes, setNotes] = useState<NoteSummary[] | null>(null);
   const [notesError, setNotesError] = useState<string | null>(null);
@@ -597,23 +604,23 @@ function VaultView({
 
   return (
     <div className="stack">
-      <section className="searchrow memories-toolbar" aria-label="Find notes">
+      <section className="searchrow memories-toolbar" aria-label={t.findNotes}>
         {vaults.length > 1 ? (
           <select
             className="vaultpick"
             value={vaultKey}
             onChange={(event) => onSwitchVault(event.target.value)}
-            aria-label="Memory"
+            aria-label={t.memoryLabel}
           >
             {vaults.map((v) => (
               <option key={v.key} value={v.key}>
                 {v.key}
-                {v.ephemeral ? " (temporary)" : ""}
+                {v.ephemeral ? t.temporarySuffix : ""}
               </option>
             ))}
           </select>
         ) : (
-          <span className="memories-toolbar__name" title="The memory you are looking at">
+          <span className="memories-toolbar__name" title={t.lookingAt}>
             <VaultsIcon className="icon" />
             {vaultKey}
           </span>
@@ -624,23 +631,23 @@ function VaultView({
             ref={searchInput}
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            placeholder={`Search ${count(vault?.note_count ?? 0, "note", "notes")} in ${vaultKey}`}
-            aria-label="Search this memory"
+            placeholder={t.searchPlaceholder(vault?.note_count ?? 0, vaultKey)}
+            aria-label={t.searchLabel}
           />
           {searchResults ? (
-            <span className="t-meta">{count(searchResults.length, "result", "results")}</span>
+            <span className="t-meta">{t.resultsCount(searchResults.length)}</span>
           ) : null}
         </label>
         <div className="memories-toolbar__actions">
           <Button size="sm" onClick={onCreateMemory}>
-            New memory
+            {t.newMemory}
           </Button>
           <Button
             size="sm"
             variant="plain"
             onClick={() => setCreatingTemporary(true)}
           >
-            New temporary memory
+            {t.newTemporaryMemory}
           </Button>
         </div>
       </section>
@@ -667,10 +674,10 @@ function VaultView({
       <section className="explorer">
         <div className="pane pane--tree">
           <div className="pane__head">
-            <span>Notes</span>
+            <span>{t.notesHead}</span>
             {inboxCount ? (
-              <StatusPill tone="info" title="Captured notes waiting to be sorted">
-                {inboxCount} to file
+              <StatusPill tone="info" title={t.inboxTitle}>
+                {t.inboxCount(inboxCount)}
               </StatusPill>
             ) : null}
           </div>
@@ -679,21 +686,21 @@ function VaultView({
               <div className="tree">
                 {searchError ? (
                   <p className="t-sm t-muted" role="alert">
-                    Couldn't search this memory. {searchError}
+                    {t.searchFailed(searchError)}
                   </p>
                 ) : searchResults.length === 0 ? (
-                  <p className="t-sm t-muted">No notes match “{query}”.</p>
+                  <p className="t-sm t-muted">{t.noMatch(query)}</p>
                 ) : (
                   searchResults.map((hit) => treeRow(hit.permalink, hit.title, false))
                 )}
               </div>
             ) : notesError ? (
               <div className="stack stack--2" role="alert">
-                <p className="t-sm">Couldn't load the notes in this memory.</p>
+                <p className="t-sm">{t.notesLoadFailed}</p>
                 <p className="t-sm t-muted">{notesError}</p>
                 <div>
                   <Button size="sm" onClick={() => setNotesAttempt((n) => n + 1)}>
-                    Try again
+                    {t.tryAgain}
                   </Button>
                 </div>
               </div>
@@ -704,14 +711,14 @@ function VaultView({
                 <Skeleton height={16} width="85%" />
               </div>
             ) : groups.length === 0 ? (
-              <p className="t-sm t-muted">No notes yet.</p>
+              <p className="t-sm t-muted">{t.noNotesYet}</p>
             ) : (
               <div className="tree">
                 {groups.map((group) => (
                   <div key={group.folder || "·"}>
                     {group.folder ? (
                       <div className="tree__row tree__row--dir" title={group.folder}>
-                        {folderLabel(group.folder)}
+                        {folderLabel(group.folder, t)}
                       </div>
                     ) : null}
                     {group.notes.map((item) => treeRow(item.permalink, item.title, true))}
@@ -732,43 +739,41 @@ function VaultView({
                 // that starts it when no AI app is connected yet.
                 <EmptyState
                   mark={<VaultsIcon className="icon icon--xl" />}
-                  title={`No notes in ${vaultKey} yet`}
+                  title={t.emptyTitle(vaultKey)}
                   actions={
                     hasApps === false ? (
                       <LinkButton variant="primary" to="/apps">
-                        Connect an AI app
+                        {t.connectApp}
                       </LinkButton>
                     ) : undefined
                   }
                 >
-                  {hasApps === false
-                    ? "Notes appear here as your AI apps save them. Connect one to start."
-                    : "Notes appear here as your AI apps save them."}
+                  {hasApps === false ? t.emptyTextApps : t.emptyText}
                 </EmptyState>
               ) : (
                 <div className="pane__body memories-pick">
-                  <p className="t-muted">Pick a note from the list, or search.</p>
+                  <p className="t-muted">{t.pickNote}</p>
                 </div>
               )}
             </div>
             <div className="pane pane--ctx">
               <div className="pane__head">
-                <span>About this memory</span>
+                <span>{t.aboutMemory}</span>
               </div>
               <div className="ctx__block">
                 {description ? (
                   <p className="t-sm">{description}</p>
                 ) : (
-                  <p className="t-sm t-muted">No description yet.</p>
+                  <p className="t-sm t-muted">{t.noDescription}</p>
                 )}
                 <p className="t-sm t-muted">
-                  {count(vault?.note_count ?? 0, "note", "notes")}
-                  {vault?.writable === false ? " · read-only" : ""}
+                  {t.notesCount(vault?.note_count ?? 0)}
+                  {vault?.writable === false ? t.readOnly : ""}
                 </p>
                 {hasApps === false && !isEmpty ? (
                   <div>
                     <LinkButton size="sm" variant="primary" to="/apps">
-                      Connect an AI app
+                      {t.connectApp}
                     </LinkButton>
                   </div>
                 ) : null}
@@ -792,6 +797,8 @@ function NotePane({
   permalink: string;
   onSelect: (permalink: string) => void;
 }) {
+  const t = useMessages(explorerMessages);
+  const locale = useLocale();
   const [note, setNote] = useState<NoteRecord | null>(null);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [graph, setGraph] = useState<LocalGraph | null>(null);
@@ -878,13 +885,13 @@ function NotePane({
     <>
       <div className="pane">
         <div className="pane__head">
-          <span>Note</span>
+          <span>{t.noteHead}</span>
         </div>
         {note === null ? (
           <div className="pane__body">
             {noteError ? (
               <div className="stack stack--2" role="alert">
-                <p className="t-sm">Couldn't load this note.</p>
+                <p className="t-sm">{t.noteLoadFailed}</p>
                 <p className="t-sm t-muted">{noteError}</p>
               </div>
             ) : (
@@ -906,8 +913,8 @@ function NotePane({
                 </span>
               ))}
               {note.modified ? (
-                <span className="t-meta" title={exactTime(note.modified)}>
-                  Updated {shortDateTime(note.modified)}
+                <span className="t-meta" title={exactTime(note.modified, locale)}>
+                  {t.updated(shortDateTime(note.modified, undefined, locale))}
                 </span>
               ) : null}
             </div>
@@ -917,11 +924,11 @@ function NotePane({
               <>
                 <p className="note__body">{bodyText(capture.text)}</p>
                 <dl className="fm note__facts">
-                  <dt>About</dt>
+                  <dt>{t.about}</dt>
                   <dd>{capture.about}</dd>
-                  <dt>Why it was kept</dt>
+                  <dt>{t.whyKept}</dt>
                   <dd>{capture.why}</dd>
-                  <dt>From</dt>
+                  <dt>{t.from}</dt>
                   <dd>{capture.source}</dd>
                 </dl>
               </>
@@ -934,61 +941,61 @@ function NotePane({
 
       <div className="pane pane--ctx">
         <div className="pane__head">
-          <span>Details</span>
+          <span>{t.details}</span>
         </div>
         <div className="ctx scrollpane">
           <div className="ctx__block">
-            <span className="t-over">Fields</span>
+            <span className="t-over">{t.fields}</span>
             {note ? (
               <dl className="fm">
-                <dt>Type</dt>
+                <dt>{t.fieldType}</dt>
                 <dd>{note.type || "—"}</dd>
-                <dt>Tags</dt>
+                <dt>{t.fieldTags}</dt>
                 <dd>{note.tags.join(", ") || "—"}</dd>
-                <dt>Created</dt>
-                <dd title={note.created ? exactTime(note.created) : undefined}>
-                  {note.created ? shortDateTime(note.created) || note.created : "—"}
+                <dt>{t.fieldCreated}</dt>
+                <dd title={note.created ? exactTime(note.created, locale) : undefined}>
+                  {note.created ? shortDateTime(note.created, undefined, locale) || note.created : "—"}
                 </dd>
-                <dt>Path</dt>
+                <dt>{t.fieldPath}</dt>
                 <dd className="t-mono">{note.permalink}</dd>
               </dl>
             ) : noteError ? (
-              <p className="t-sm t-muted">Not available.</p>
+              <p className="t-sm t-muted">{t.notAvailable}</p>
             ) : (
               <Skeleton height={60} />
             )}
           </div>
           <div className="ctx__block">
-            <span className="t-over">Links</span>
+            <span className="t-over">{t.links}</span>
             {graph === null ? (
               graphError ? (
-                <p className="t-sm t-muted">Couldn't load the links: {graphError}</p>
+                <p className="t-sm t-muted">{t.linksLoadFailed(graphError)}</p>
               ) : (
                 <Skeleton height={40} />
               )
             ) : graph.outbound.length === 0 && graph.inbound.length === 0 ? (
-              <p className="t-sm t-muted">No links to or from this note yet.</p>
+              <p className="t-sm t-muted">{t.noLinks}</p>
             ) : (
               <>
-                {linkList("Links to", graph.outbound)}
-                {linkList("Linked from", graph.inbound)}
+                {linkList(t.linksTo, graph.outbound)}
+                {linkList(t.linkedFrom, graph.inbound)}
               </>
             )}
           </div>
           <div className="ctx__block">
-            <span className="t-over">History</span>
+            <span className="t-over">{t.historyHead}</span>
             {commits === null ? (
               historyError ? (
-                <p className="t-sm t-muted">Couldn't load the history: {historyError}</p>
+                <p className="t-sm t-muted">{t.historyLoadFailed(historyError)}</p>
               ) : (
                 <Skeleton height={40} />
               )
             ) : commits.length === 0 ? (
-              <p className="t-sm t-muted">No history yet.</p>
+              <p className="t-sm t-muted">{t.noHistory}</p>
             ) : (
               <ul className="memories-history">
                 {commits.slice(0, 5).map((commit) => {
-                  const line = describeCommit(commit);
+                  const line = describeCommit(commit, t, locale);
                   return (
                     <li key={commit.sha} title={line.title}>
                       {line.text}

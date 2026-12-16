@@ -5,6 +5,7 @@ an earlier one, and a check that agrees with what restore can unpack
 
 from __future__ import annotations
 
+import errno
 import io
 import os
 import tarfile
@@ -96,13 +97,17 @@ def _tar(entries: list[tuple[str, bool]]) -> bytes:
         [("notes", False), ("notes/sub", True)],
         [("notes", True), ("notes", False)],
         [("notes", False), ("notes", True)],
+        # #1049: the folder is made by unpacking what is below it.
+        [("notes/a.md", False), ("notes", False)],
+        [("notes/sub/a.md", False), ("notes/sub", False)],
     ],
 )
 def test_the_check_refuses_what_restore_cannot_unpack(
     tmp_path: Path, entries: list[tuple[str, bool]]
 ) -> None:
     """#982: the check accepted a file followed by an entry below it, and
-    restore then ended in NotADirectoryError."""
+    restore then ended in NotADirectoryError; #1049: a file after an entry
+    below it (the folder already made), and restore ended in an OSError."""
     archive = _tar(entries)
     with pytest.raises(ArchiveDamaged):
         check_plain_stream(io.BytesIO(archive))
@@ -191,13 +196,26 @@ def _write(*, overwrite: bool) -> Callable[[Path], None]:
     ],
     ids=["new-name", "name-taken", "overwrite"],
 )
+@pytest.mark.parametrize("links", [True, False], ids=["hard-links", "no-hard-links"])
 def test_an_archive_is_there_whole_or_not_at_all_at_every_step(
-    tmp_path: Path, earlier: bool, overwrite: bool, published: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    earlier: bool,
+    overwrite: bool,
+    published: str,
+    links: bool,
 ) -> None:
     """#840, #984 under the shared harness: an error, a crash or a power cut
     at every disk step leaves the archives as they were, or the new one
     whole under its final name — never a cut-off file under a finished
-    name, never the earlier archive replaced unless asked."""
+    name, never the earlier archive replaced unless asked. Also on a file
+    system without hard links (#1046: no empty file under the final name)."""
+    if not links:
+
+        def no_links(*_args: object, **_kwargs: object) -> None:
+            raise OSError(errno.EPERM, "no hard links here")
+
+        monkeypatch.setattr(os, "link", no_links)
     matrix = run_matrix(
         tmp_path / "runs",
         Scenario(

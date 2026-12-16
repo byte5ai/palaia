@@ -28,11 +28,16 @@ import { nearbyCode } from "../lib/clipboard";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
 import { exactTime, shortDate } from "../lib/format";
+import { useLocale, useMessages } from "../lib/i18n";
 import { copyAndTell } from "../lib/useCopy";
 import { useTabParam } from "../lib/useTabParam";
 import { CopyIcon, LinkIcon } from "../shell/icons";
 import { AutomationDialog, AutomationList, type Recipe } from "./AutomationEditor";
+import { automationsMessages } from "./Automations.messages";
 import "./automations.css";
+
+/** An example address, not language: the same in every language. */
+const EVENTS_ADDRESS_EXAMPLE = "https://example.com/palaia-events";
 
 const VIEWS = ["automations", "webhooks"] as const;
 type View = (typeof VIEWS)[number];
@@ -70,6 +75,8 @@ function HookRow({
   onToggle: (enabled: boolean) => void;
   onDelete: () => void;
 }) {
+  const t = useMessages(automationsMessages);
+  const locale = useLocale();
   const labelId = useId();
   const allEvents = hook.events.length === 0 || hook.events.includes("*");
   return (
@@ -80,22 +87,22 @@ function HookRow({
             {hook.url}
           </span>
           <span className="listrow__desc">
-            {allEvents ? "All events" : hook.events.join(", ")}
+            {allEvents ? t.allEvents : hook.events.join(", ")}
           </span>
-          <span className="listrow__meta" title={exactTime(hook.created_at)}>
-            Added {shortDate(hook.created_at)}
+          <span className="listrow__meta" title={exactTime(hook.created_at, locale)}>
+            {t.addedOn(shortDate(hook.created_at, locale))}
           </span>
         </div>
         <div className="automations-row__actions">
           <span className="t-sm t-muted" aria-hidden="true">
-            {hook.enabled ? "On" : "Off"}
+            {hook.enabled ? t.on : t.off}
           </span>
           <Switch checked={hook.enabled} onChange={onToggle} labelledBy={labelId} />
         </div>
       </div>
       <div className="automations-row__tools">
         <Button variant="destructive" size="sm" onClick={onDelete}>
-          Delete
+          {t.delete}
         </Button>
       </div>
     </div>
@@ -111,6 +118,7 @@ function NewHookDialog({
   onClose: () => void;
   onCreated: (created: CreatedHook) => void;
 }) {
+  const t = useMessages(automationsMessages);
   const [url, setUrl] = useState("");
   const [events, setEvents] = useState("");
   const [saving, setSaving] = useState(false);
@@ -119,7 +127,7 @@ function NewHookDialog({
   async function create() {
     setError(null);
     if (!url.trim()) {
-      setError("Enter the address palaia should send events to.");
+      setError(t.addressRequired);
       return;
     }
     setSaving(true);
@@ -149,35 +157,35 @@ function NewHookDialog({
       open={open}
       onClose={onClose}
       size="form"
-      title="Send events to your server"
-      description="palaia sends each event to this address, signed so your server can check it came from palaia."
+      title={t.hookDialogTitle}
+      description={t.hookDialogDescription}
       footer={
         <>
           <Button onClick={onClose} disabled={saving}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button variant="primary" onClick={() => void create()} loading={saving}>
-            {saving ? "Adding…" : "Add address"}
+            {saving ? t.adding : t.addAddress}
           </Button>
         </>
       }
     >
       <LabeledInput
-        label="Address"
-        placeholder="https://example.com/palaia-events"
-        title="A webhook: palaia sends a signed request to this address for every matching event."
+        label={t.addressLabel}
+        placeholder={EVENTS_ADDRESS_EXAMPLE}
+        title={t.addressTitle}
         value={url}
         onChange={(event) => setUrl(event.target.value)}
       />
       <LabeledInput
-        label="Events"
+        label={t.eventsLabel}
         optional
         placeholder="memory.entry.created, doctor.finding"
         hint={
           <>
-            Leave empty for all events. Separate names with commas.{" "}
+            {t.eventsHint}{" "}
             <a href={docsUrl("/automations/")} target="_blank" rel="noreferrer">
-              Which events exist
+              {t.whichEventsExist}
             </a>
           </>
         }
@@ -205,15 +213,22 @@ function WebhooksView({
   onDismissCreated: () => void;
 }) {
   const toast = useToast();
+  const t = useMessages(automationsMessages);
+  const locale = useLocale();
   const [deleting, setDeleting] = useState<HookInfo | null>(null);
   const [busy, setBusy] = useState(false);
 
   function copy(text: string, button: Element) {
-    void copyAndTell(toast, text, {
-      copied: "Signing key copied.",
-      failed: "Couldn't copy. Select the key and copy it yourself.",
-      select: nearbyCode(button),
-    });
+    void copyAndTell(
+      toast,
+      text,
+      {
+        copied: t.keyCopied,
+        failed: t.keyCopyFailed,
+        select: nearbyCode(button),
+      },
+      locale,
+    );
   }
 
   // Issue 376: a failed toggle/delete says what the hub answered.
@@ -244,45 +259,45 @@ function WebhooksView({
 
   if (hooks.state === "off") {
     return (
-      <Callout tone="neutral" title="Sending events to a server is turned off on this palaia" />
+      <Callout tone="neutral" title={t.hooksOff} />
     );
   }
   if (hooks.data === null) {
     return hooks.state === "error" ? (
-      <ErrorState title="Couldn't load your addresses" details={hooks.error} onRetry={onRefresh}>
-        palaia didn't answer with the addresses it sends events to.
+      <ErrorState title={t.hooksErrorTitle} details={hooks.error} onRetry={onRefresh}>
+        {t.hooksErrorBody}
       </ErrorState>
     ) : (
-      <LoadingState label="Loading your addresses…" />
+      <LoadingState label={t.hooksLoading} />
     );
   }
 
   return (
     <div className="stack stack--4">
-      <p className="t-muted">Send events to your own server. Each one is signed by palaia.</p>
+      <p className="t-muted">{t.hooksIntro}</p>
       {justCreated ? (
         <Callout
           tone="ok"
-          title="Address added. Copy its signing key now"
+          title={t.createdTitle}
           actions={
             <Button size="sm" variant="plain" onClick={onDismissCreated}>
-              Done
+              {t.done}
             </Button>
           }
         >
-          <p>palaia signs every delivery with this key and can't show it again.</p>
+          <p>{t.createdBody}</p>
           <div className="snippet snippet--wrap automations-secret">
             <code>{justCreated.secret}</code>
             <Button size="sm" onClick={(e) => copy(justCreated.secret, e.currentTarget)}>
               <CopyIcon className="icon" />
-              Copy
+              {t.copy}
             </Button>
           </div>
         </Callout>
       ) : null}
       {hooks.data.length === 0 ? (
-        <EmptyState mark={<LinkIcon className="icon icon--xl" />} title="No addresses yet">
-          Add one to have palaia send events to your own server.
+        <EmptyState mark={<LinkIcon className="icon icon--xl" />} title={t.noAddressesTitle}>
+          {t.noAddressesBody}
         </EmptyState>
       ) : (
         <div className="card">
@@ -300,8 +315,8 @@ function WebhooksView({
         open={deleting !== null}
         onCancel={() => setDeleting(null)}
         onConfirm={() => deleting && void remove(deleting)}
-        title="Stop sending events to this address?"
-        confirmLabel="Delete address"
+        title={t.stopSendingTitle}
+        confirmLabel={t.deleteAddress}
         destructive
         busy={busy}
       >
@@ -320,20 +335,21 @@ function AutomationsView({
   onRefresh: () => void;
   onUseRecipe: (recipe: Recipe) => void;
 }) {
+  const t = useMessages(automationsMessages);
   if (automations.state === "off") {
-    return <Callout tone="neutral" title="Automations are turned off on this palaia" />;
+    return <Callout tone="neutral" title={t.automationsOff} />;
   }
   if (automations.data === null) {
     return automations.state === "error" ? (
       <ErrorState
-        title="Couldn't load your automations"
+        title={t.automationsErrorTitle}
         details={automations.error}
         onRetry={onRefresh}
       >
-        palaia didn't answer with the list of automations.
+        {t.automationsErrorBody}
       </ErrorState>
     ) : (
-      <LoadingState label="Loading your automations…" />
+      <LoadingState label={t.automationsLoading} />
     );
   }
   return (
@@ -343,6 +359,7 @@ function AutomationsView({
 
 export function Automations() {
   const toast = useToast();
+  const t = useMessages(automationsMessages);
   const [view, setView] = useTabParam(VIEWS);
   const [automations, refreshAutomations] = useList(() => api.listAutomations());
   const [hooks, refreshHooks] = useList(() => api.listHooks());
@@ -361,30 +378,30 @@ export function Automations() {
     view === "automations" ? (
       automations.state !== "off" ? (
         <Button variant="primary" onClick={() => openNew(null)}>
-          New automation
+          {t.newAutomation}
         </Button>
       ) : null
     ) : hooks.state !== "off" ? (
       <Button variant="primary" onClick={() => setHookDialog(true)}>
-        Add address
+        {t.addAddress}
       </Button>
     ) : null;
 
   return (
     <div className="stack">
       <PageHeader
-        title="Automations"
-        description="Let palaia act when something happens in your memories."
+        title={t.title}
+        description={t.description}
         actions={primary}
       />
       <Tabs<View>
-        label="Automations"
+        label={t.title}
         idPrefix="automations"
         value={view}
         onChange={setView}
         items={[
-          { id: "automations", label: "Automations" },
-          { id: "webhooks", label: "Webhooks" },
+          { id: "automations", label: t.tabAutomations },
+          { id: "webhooks", label: t.tabWebhooks },
         ]}
       />
       <TabPanel idPrefix="automations" id={view}>
@@ -412,7 +429,7 @@ export function Automations() {
           onClose={() => setDialog(null)}
           onCreated={(created) => {
             setDialog(null);
-            toast.show(`${created.name} is on.`);
+            toast.show(t.isOn(created.name));
             refreshAutomations();
           }}
         />

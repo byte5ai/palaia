@@ -212,6 +212,41 @@ def _compose_retag_line(tag: str) -> str:
     return f"sed -i.bak -E 's#({repo}):[A-Za-z0-9_.-]+#\\1:{tag}#' {COMPOSE_FILE}"
 
 
+def compose_check_line(tag: str) -> str:
+    """The shell step that stops a compose update unless compose itself
+    resolves every palaia image to ``IMAGE_REPO:<tag>`` (issue #1049).
+
+    ``sed`` succeeds on a file whose palaia image is a variable
+    (``palaia:${PALAIA_TAG:-stable}``) or pinned to a digest (``@sha256:…``)
+    without changing the image compose uses, and the pull and restart after
+    it would start the version before. ``docker compose config --images``
+    prints each service's image as compose resolves it (variables filled
+    in), so this compares what will actually run. At least one service must
+    name palaia; every one that does must name exactly the target.
+    """
+    want = f"{IMAGE_REPO}:{tag}"
+    refusal = (
+        "palaia: a variable or a digest in the compose file still picks another palaia "
+        f"version. Nothing was downloaded. Set both palaia images to {want}, then run "
+        "this again."
+    )
+    program = (
+        'index($0, repo ":") == 1 || index($0, repo "@") == 1 { n++; if ($0 != want) bad = 1 } '
+        'END { if (bad || n == 0) { print msg > "/dev/stderr"; exit 1 } }'
+    )
+    return (
+        "docker compose config --images | awk"
+        f" -v repo={shlex.quote(IMAGE_REPO)} -v want={shlex.quote(want)}"
+        f" -v msg={shlex.quote(refusal)} {shlex.quote(program)}"
+    )
+
+
+def compose_update_line(tag: str) -> str:
+    """The pull and restart for ``tag``, run only once compose resolves the
+    palaia images to it (:func:`compose_check_line`)."""
+    return f"{compose_check_line(tag)} && {COMPOSE_UPDATE_LINE}"
+
+
 def _docker_guidance(target: str, tag: str, *, desktop: bool) -> UpdateGuidance:
     """Issue #881: the old palaia is removed only once the new version is
     downloaded. A failed download used to remove it anyway, and the start
@@ -352,10 +387,11 @@ def update_guidance(
             message=f"Run this command in the folder with your compose file. It first changes "
             f"{COMPOSE_FILE} to get {target} (the old file stays as {COMPOSE_FILE}.bak), then "
             f"downloads it and restarts palaia with it. Your data stays. If your compose file "
-            f"has another name, put that name in the command. Without sed (Windows): in both "
-            f"palaia lines of the file, change what follows 'palaia:' to '{tag}' yourself, "
-            f"then run the rest of the command.",
-            commands=(f"{_compose_retag_line(tag)} && {COMPOSE_UPDATE_LINE}",),
+            f"has another name, put that name in the command. It stops before the download "
+            f"if the file still lets a variable or a digest pick another version. Without sed "
+            f"(Windows): in both palaia lines of the file, change what follows 'palaia:' to "
+            f"'{tag}' yourself, then run the rest of the command.",
+            commands=(f"{_compose_retag_line(tag)} && {compose_update_line(tag)}",),
         )
     return UpdateGuidance(
         kind="link",

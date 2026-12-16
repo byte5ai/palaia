@@ -1,4 +1,5 @@
-"""Issue #704: the setup page speaks the browser's language, German or English.
+"""Issues #704, #718: the setup page speaks the browser's language: English,
+German, Spanish, French or Italian.
 
 ``v3/deploy/setup-page.py`` picks the language from the request's
 ``Accept-Language`` header and draws every screen from its ``TEXT`` catalog.
@@ -7,9 +8,11 @@ process and no fake ``tailscale`` (``test_setup_page.py`` runs the real page);
 they prove:
 
 - the language follows the header's weights, with English as the fallback;
-- both languages have the same keys and the same ``{placeholders}``;
-- every screen draws in both languages (a key one language lacks fails here),
-  and a German screen carries no English sentence from the catalog;
+- every language has the same keys and the same ``{placeholders}``;
+- every screen draws in every language (a key one language lacks fails here),
+  and no other language's screen carries an English sentence from the catalog;
+- palaia's own words are translated while Tailscale's and the system's own
+  words pass through unchanged (and escaped);
 - what reaches the terminal and the installer stays English.
 """
 
@@ -44,10 +47,18 @@ def page() -> ModuleType:
         ("en-US,en;q=0.9,de;q=0.8", "en"),
         # Weights decide, not the order.
         ("en;q=0.5,de;q=0.8", "de"),
-        # Neither language named, or only as "not acceptable": English.
-        ("fr-FR,fr;q=0.9", "en"),
-        ("fr-FR,fr;q=0.9,de;q=0.4", "de"),
+        ("es-ES,es;q=0.9,en;q=0.8", "es"),
+        ("es-419", "es"),
+        ("fr-FR,fr;q=0.9", "fr"),
+        ("fr-CA,en;q=0.9", "fr"),
+        ("it-IT,it;q=0.9,en;q=0.8", "it"),
+        ("en;q=0.5,it;q=0.6", "it"),
+        ("nl-NL,nl;q=0.9,fr;q=0.4", "fr"),
+        # No supported language named, or only as "not acceptable": English.
+        ("nl-NL,nl;q=0.9", "en"),
+        ("pt-BR,pt;q=0.9", "en"),
         ("de;q=0", "en"),
+        ("es;q=0,it;q=0", "en"),
         ("*", "en"),
         ("", "en"),
         (None, "en"),
@@ -64,15 +75,25 @@ def _placeholders(text: str) -> set[str]:
     return {name for _, name, _, _ in string.Formatter().parse(text) if name}
 
 
-def test_both_languages_have_every_key_and_the_same_placeholders(page: ModuleType) -> None:
-    assert set(page.TEXT) == {"en", "de"}
-    english, german = page.TEXT["en"], page.TEXT["de"]
-    assert sorted(german) == sorted(english), "keys only one language has: " + ", ".join(
-        sorted(set(german) ^ set(english))
+LANGUAGES = ("en", "de", "es", "fr", "it")
+OTHER_LANGUAGES = LANGUAGES[1:]
+
+
+def test_the_page_speaks_every_language_and_english_first(page: ModuleType) -> None:
+    assert page.LANGUAGES == LANGUAGES
+
+
+@pytest.mark.parametrize("lang", OTHER_LANGUAGES)
+def test_every_language_has_every_key_and_the_same_placeholders(
+    page: ModuleType, lang: str
+) -> None:
+    english, other = page.TEXT["en"], page.TEXT[lang]
+    assert sorted(other) == sorted(english), f"keys only {lang!r} or 'en' has: " + ", ".join(
+        sorted(set(other) ^ set(english))
     )
     for key, text in english.items():
-        assert text.strip() and german[key].strip(), key
-        assert _placeholders(text) == _placeholders(german[key]), key
+        assert text.strip() and other[key].strip(), key
+        assert _placeholders(text) == _placeholders(other[key]), key
 
 
 def _state(page: ModuleType, **fields: object) -> object:
@@ -83,7 +104,9 @@ def _state(page: ModuleType, **fields: object) -> object:
 
 
 def _cloud(**fields: object) -> SimpleNamespace:
-    return SimpleNamespace(**{"link": None, "url": None, "result": None, **fields})
+    return SimpleNamespace(
+        **{"link": None, "url": None, "result": None, "start_error": None, **fields}
+    )
 
 
 def _screens(page: ModuleType, lang: str) -> dict[str, str]:
@@ -101,7 +124,11 @@ def _screens(page: ModuleType, lang: str) -> dict[str, str]:
             failed_cause=page.SETTINGS_CAUSE,
         ),
         "failed-silent": _state(page, failed="x", failed_said="", failed_cause=page.NO_TUN_CAUSE),
-        "failed-start": _state(page, failed="could not start tailscale: boom"),
+        "failed-start": _state(
+            page,
+            failed="could not start tailscale: [Errno 2] <boom>",
+            start_error="[Errno 2] <boom>",
+        ),
         "cloud-check": _state(page, **joined, cloud=_cloud()),
         "cloud-link": _state(page, **joined, cloud=_cloud(link="https://login.tailscale.com/f/x")),
         "done": _state(page, **joined),
@@ -122,6 +149,14 @@ def _screens(page: ModuleType, lang: str) -> dict[str, str]:
         "done-cloud-ports": _state(page, **joined, cloud=_cloud(result=page.FUNNEL_PORTS_TAKEN)),
         "done-cloud-not-on": _state(page, **joined, cloud=_cloud(result=page.CLOUD_NOT_ON)),
         "done-cloud-tailscale": _state(page, **joined, cloud=_cloud(result="error: <oops>")),
+        "done-cloud-start": _state(
+            page,
+            **joined,
+            cloud=_cloud(
+                result="could not start tailscale: [Errno 13] <denied>",
+                start_error="[Errno 13] <denied>",
+            ),
+        ),
     }
     screens = {name: page.connect_body(state, code, t) for name, state in states.items()}
     screens["code"] = page.code_form(t, left=1800)
@@ -130,7 +165,8 @@ def _screens(page: ModuleType, lang: str) -> dict[str, str]:
     return {name: page.render(body, lang) for name, body in screens.items()}
 
 
-def test_every_screen_draws_in_both_languages(page: ModuleType) -> None:
+def test_every_screen_draws_in_every_language(page: ModuleType) -> None:
+    assert set(page.TEXT) == set(LANGUAGES)
     for lang in page.TEXT:
         for name, html in _screens(page, lang).items():
             assert f'<html lang="{lang}">' in html, name
@@ -143,17 +179,18 @@ def _sentences(text: str) -> list[str]:
     return [piece.strip() for piece in re.split(r"\{\w+\}", plain) if len(piece.strip()) > 3]
 
 
-def test_a_german_screen_carries_no_english_text(page: ModuleType) -> None:
-    english, german = page.TEXT["en"], page.TEXT["de"]
+@pytest.mark.parametrize("lang", OTHER_LANGUAGES)
+def test_no_other_language_screen_carries_english_text(page: ModuleType, lang: str) -> None:
+    english, other = page.TEXT["en"], page.TEXT[lang]
     pieces = {
         piece
         for key, text in english.items()
-        if text != german[key]
+        if text != other[key]
         for piece in _sentences(text)
-        if piece not in "".join(german.values())
+        if piece not in "".join(other.values())
     }
-    assert pieces, "nothing to look for: the guard would prove nothing"
-    for name, html in _screens(page, "de").items():
+    assert "could not start tailscale:" in pieces
+    for name, html in _screens(page, lang).items():
         leaked = sorted(piece for piece in pieces if piece in html)
         assert not leaked, f"{name}: {leaked}"
 
@@ -181,10 +218,71 @@ def test_the_german_screens_say_what_they_should(page: ModuleType) -> None:
     assert "(requires mentioning all)" in screens["failed-cause"]
     assert "eigene Einstellungen" in screens["failed-cause"]
     assert "error: &lt;oops&gt;" in screens["done-cloud-tailscale"]
-    assert "could not start tailscale: boom" in screens["failed-start"]
+    # palaia's words in German, the system's own as they are (escaped).
+    assert "Tailscale ließ sich nicht starten: [Errno 2] &lt;boom&gt;" in screens["failed-start"]
+    assert (
+        "Der Cloud-Zugang ist aus (Tailscale ließ sich nicht starten: [Errno 13] &lt;denied&gt;)"
+        in screens["done-cloud-start"]
+    )
+    assert "could not start tailscale: [Errno 2] &lt;boom&gt;" in english["failed-start"]
 
 
-def test_the_terminal_and_the_installer_stay_english(page: ModuleType, monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("lang", "expected"),
+    [
+        (
+            "es",
+            {
+                "code": ["Código de configuración", ">Continuar</button>"],
+                "wrong-code": ["Ese código no es correcto."],
+                "join": [">Conectar con Tailscale</a>"],
+                "cloud-link": [">Mantenerlo privado</button>", ">Permitir en Tailscale</a>"],
+                "done": ["Este servidor ya está en tu red privada."],
+                "done-cloud-timeout": ["nadie permitió el acceso en la nube a tiempo"],
+                "failed-start": ["no se pudo iniciar Tailscale: [Errno 2] &lt;boom&gt;"],
+                "failed-cause": ["(requires mentioning all)", "ajustes propios"],
+            },
+        ),
+        (
+            "fr",
+            {
+                "code": ["Code de configuration", ">Continuer</button>"],
+                "wrong-code": ["Ce code n&#x27;est pas le bon."],  # escaped as an error
+                "join": [">Connecter avec Tailscale</a>"],
+                "cloud-link": [">Garder privé</button>", ">Autoriser dans Tailscale</a>"],
+                "done": ["Ce serveur est maintenant sur ton réseau privé."],
+                "done-cloud-timeout": ["personne n'a autorisé l'accès cloud à temps"],
+                "failed-start": ["impossible de démarrer Tailscale : [Errno 2] &lt;boom&gt;"],
+                "failed-cause": ["(requires mentioning all)", "propres réglages"],
+            },
+        ),
+        (
+            "it",
+            {
+                "code": ["Codice di configurazione", ">Continua</button>"],
+                "wrong-code": ["Questo codice non è corretto."],
+                "join": [">Collega con Tailscale</a>"],
+                "cloud-link": [">Lascialo privato</button>", ">Consenti in Tailscale</a>"],
+                "done": ["Questo server ora è nella tua rete privata."],
+                "done-cloud-timeout": ["nessuno ha consentito l'accesso cloud in tempo"],
+                "failed-start": ["impossibile avviare Tailscale: [Errno 2] &lt;boom&gt;"],
+                "failed-cause": ["(requires mentioning all)", "impostazioni proprie"],
+            },
+        ),
+    ],
+)
+def test_the_spanish_french_and_italian_screens_say_what_they_should(
+    page: ModuleType, lang: str, expected: dict[str, list[str]]
+) -> None:
+    screens = _screens(page, lang)
+    for name, texts in expected.items():
+        for text in texts:
+            assert text in screens[name], f"{lang} {name}: {text!r}"
+
+
+def test_the_terminal_and_the_installer_stay_english(
+    page: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The `address` lines feed get-palaia.sh's last message and the AI
     assistant's reply: English, whatever language a browser asked for."""
     monkeypatch.setattr(page, "tailnet_name", lambda: None)
