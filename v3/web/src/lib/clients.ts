@@ -142,8 +142,9 @@ export interface NotYetClient extends WhenToUse {
   name: string;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   subtitle: string;
-  /** Truthful, mode-aware explanation — never just "not available". */
-  reason: (mode: HubMode) => string;
+  /** Truthful, mode-aware explanation — never just "not available". In the
+   * language of `texts` (English by default). */
+  reason: (mode: HubMode, texts?: ClientTexts) => string;
   /** What the vendor's plans allow, said once where the app is connected
    * (the AI apps page and the setup's connect step) and inside `reason`. */
   planNote: string;
@@ -156,6 +157,7 @@ export interface NotYetClient extends WhenToUse {
   oauthConnect?: (
     issuer: string,
     profile: string,
+    texts?: ClientTexts,
   ) => { url: string; note: string; installLink?: string };
 }
 
@@ -228,6 +230,27 @@ export const CLIENT_TEXTS = {
     `This is a complete ${target} with only palaia in it. Use it only if that file holds ` +
     "nothing else yet: saved there, it replaces everything in it. Otherwise add the entry " +
     "above to the file you have.",
+  claudeDesktopSubtitle:
+    "The Claude app on a computer in your private network — a one-click extension download",
+  claudeSubtitle: "The Claude app on Mac, Windows and phones, and claude.ai — a custom connector",
+  chatgptSubtitle: "ChatGPT on the web connects through your own hub's cloud address.",
+  grokSubtitle: "Custom (bring-your-own) MCP connectors — web/iOS/Android",
+  /** Why a cloud app cannot connect yet: the hub is private (`reasonCloudOff`)
+   * or its sign-in is not on yet (`reasonSignInOff`, ending with the app's
+   * plan note). */
+  reasonCloudOff: (name: string) =>
+    `${name} connects from the internet, so it needs cloud access. Turn it on in setup or ` +
+    `in Settings › Access & sign-in; your dashboard stays on your private network.`,
+  reasonSignInOff: (name: string, planNote: string) =>
+    `${name} signs in to palaia with your account, so palaia's sign-in has to be on. If it ` +
+    `is not on yet, finish turning on cloud access in Settings › Access & sign-in. ${planNote}`,
+  /** How to add the connector by hand, and what happens next. */
+  addCustomConnector: (name: string) => `In ${name}, add a custom connector with this address.`,
+  claudeByHand:
+    "In Claude on the web or in the desktop app, open Customize → Connectors, click Add, then " +
+    "Add custom connector (or Custom → Web), and add this address.",
+  connectorNote: (byHand: string) =>
+    `${byHand} When it asks, sign in with your palaia account and allow access.`,
   claudePlanNote: "Every plan (including Free) can add palaia as a custom connector.",
   chatgptPlanNote:
     "For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have " +
@@ -274,14 +297,25 @@ export const CHATGPT_DESKTOP_HINT = CLIENT_TEXTS.chatgptDesktopHint;
 export const CHATGPT_READ_CHECK = CLIENT_TEXTS.readCheck;
 export const CHATGPT_WRITE_CHECK = CLIENT_TEXTS.writeCheck;
 
+/** An English text of `CLIENT_TEXTS` in the language of `texts`; a text the
+ * list does not hold (an app's own name) comes back as it is. This is
+ * `clientText` of `clients.messages.ts`, which cannot be imported here. */
+export function translateClientText<T extends string | readonly string[]>(
+  english: T,
+  texts: ClientTexts,
+): T {
+  for (const key of Object.keys(CLIENT_TEXTS) as (keyof ClientTexts)[]) {
+    if (CLIENT_TEXTS[key] === english) return texts[key] as T;
+  }
+  return english;
+}
+
 const CLOUD_CONNECTOR_REASON =
   (name: string, planNote: string) =>
-  (mode: HubMode): string =>
+  (mode: HubMode, texts: ClientTexts = CLIENT_TEXTS): string =>
     mode === "locked"
-      ? `${name} connects from the internet, so it needs cloud access. Turn it on in setup or ` +
-        `in Settings › Access & sign-in; your dashboard stays on your private network.`
-      : `${name} signs in to palaia with your account, so palaia's sign-in has to be on. If it ` +
-        `is not on yet, finish turning on cloud access in Settings › Access & sign-in. ${planNote}`;
+      ? texts.reasonCloudOff(name)
+      : texts.reasonSignInOff(name, translateClientText(planNote, texts));
 
 /** A cloud app's plan note, and the "not yet" reason that ends with it. */
 const CLOUD_CONNECTOR = (name: string, planNote: string) => ({
@@ -306,26 +340,23 @@ export function claudeInstallLink(mcpUrl: string, profile: string): string {
   );
 }
 
-/** Where a custom connector is added by hand, as Anthropic's help pages
- * name it (support.claude.com articles 11176164 and 11175166,
- * claude.com/docs/connectors/custom/add-unlisted; checked 2026-11-29). The
- * setup's connect step names the same labels in each language
+/** The connector note: where a custom connector is added by hand (for Claude,
+ * as Anthropic's help pages name it — support.claude.com articles 11176164
+ * and 11175166, claude.com/docs/connectors/custom/add-unlisted; checked
+ * 2026-11-29: `CLIENT_TEXTS.claudeByHand`), then the sign-in. The setup's
+ * connect step names the same labels in each language
  * (`ConnectStep.messages.tsx`); test_install_skill_drift.py pins both. */
-const CLAUDE_BY_HAND =
-  "In Claude on the web or in the desktop app, open Customize → Connectors, click Add, then " +
-  "Add custom connector (or Custom → Web), and add this address.";
-
 const OAUTH_CONNECT =
   (
     name: string,
     installLink?: (mcpUrl: string, profile: string) => string,
-    byHand = `In ${name}, add a custom connector with this address.`,
+    byHand?: (texts: ClientTexts) => string,
   ) =>
-  (issuer: string, profile: string) => {
+  (issuer: string, profile: string, texts: ClientTexts = CLIENT_TEXTS) => {
     const url = `${issuer.replace(/\/$/, "")}/mcp/${profile}`;
     return {
       url,
-      note: `${byHand} When it asks, sign in with your palaia account and allow access.`,
+      note: texts.connectorNote(byHand ? byHand(texts) : texts.addCustomConnector(name)),
       ...(installLink ? { installLink: installLink(url, profile) } : {}),
     };
   };
@@ -487,8 +518,7 @@ export const CLIENTS: ClientEntry[] = [
     // not Claude Code — the name, the token name and the docs page agree.
     name: "Claude Desktop",
     icon: ExplorerIcon,
-    subtitle:
-      "The Claude app on a computer in your private network — a one-click extension download",
+    subtitle: CLIENT_TEXTS.claudeDesktopSubtitle,
     when: CLIENT_TEXTS.claudeDesktopWhen,
     whenCloudReady: CLIENT_TEXTS.claudeDesktopWhenCloud,
     downloadUrl: (origin, profile) =>
@@ -503,18 +533,17 @@ export const CLIENTS: ClientEntry[] = [
     // custom connectors, so one cloud entry covers all of them.
     name: "Claude",
     icon: LinkIcon,
-    subtitle:
-      "The Claude app on Mac, Windows and phones, and claude.ai — a custom connector",
+    subtitle: CLIENT_TEXTS.claudeSubtitle,
     when: CLIENT_TEXTS.claudeWhen,
     ...CLOUD_CONNECTOR("Claude", CLIENT_TEXTS.claudePlanNote),
-    oauthConnect: OAUTH_CONNECT("Claude", claudeInstallLink, CLAUDE_BY_HAND),
+    oauthConnect: OAUTH_CONNECT("Claude", claudeInstallLink, (texts) => texts.claudeByHand),
   },
   {
     kind: "notYet",
     id: "chatgpt",
     name: "ChatGPT",
     icon: LinkIcon,
-    subtitle: "ChatGPT on the web connects through your own hub's cloud address.",
+    subtitle: CLIENT_TEXTS.chatgptSubtitle,
     when: CLIENT_TEXTS.chatgptWhen,
     ...CLOUD_CONNECTOR("ChatGPT", CLIENT_TEXTS.chatgptPlanNote),
     oauthConnect: OAUTH_CONNECT("ChatGPT"),
@@ -562,7 +591,7 @@ export const CLIENTS: ClientEntry[] = [
     id: "grok",
     name: "Grok",
     icon: ClientsIcon,
-    subtitle: "Custom (bring-your-own) MCP connectors — web/iOS/Android",
+    subtitle: CLIENT_TEXTS.grokSubtitle,
     when: CLIENT_TEXTS.grokWhen,
     ...CLOUD_CONNECTOR("Grok", CLIENT_TEXTS.grokPlanNote),
     oauthConnect: OAUTH_CONNECT("Grok"),

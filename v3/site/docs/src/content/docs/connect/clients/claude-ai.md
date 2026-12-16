@@ -26,12 +26,12 @@ In palaia's dashboard, the **Add to Claude** button opens Claude's Add custom co
 
 ## Teach it to look things up and save things on its own
 
-The skill files are in your palaia dashboard: open **AI apps** and choose the app. **Install skill** has the main one, with **Copy the skill** and **Download SKILL.md**; **More skills** has the others. They are also in the palaia repository, under [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills).
+The skill files are in your palaia dashboard: open **AI apps** and choose the app. **Install skill** has the main one, with **Copy the skill** and a download (**Download ZIP** for the Claude apps, **Download SKILL.md** for the others); **More skills** has the others. Each release also carries them as ZIPs, and they are in the palaia repository, under [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). An app that shows MCP prompts also finds the main one on palaia's memory connection, as the prompt `palaia-memory`.
 
 Add it as a skill to your Claude account.
 
-1. Download SKILL.md and zip its folder (the folder name must match the skill's name).
-2. In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the zip.
+1. Download the skill's ZIP: Download ZIP next to it on palaia's AI apps page.
+2. In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the ZIP.
 3. It then applies to web, desktop, mobile and Cowork — the memory itself still needs the connector.
 
 ## Check it worked

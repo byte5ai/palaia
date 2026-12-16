@@ -25,8 +25,15 @@ from palaia_hub.importers.guide import general_guide, migration_guide, source_pa
 
 pytestmark = pytest.mark.anyio
 
-#: The sentences the setup skill and the dashboard tell people to say (#745).
-TRIGGERS = ("bring my old memory into palaia", "Hol mein altes Gedächtnis nach palaia")
+#: The sentences the setup skill and the dashboard tell people to say (#745),
+#: in every language of the dashboard (#718).
+TRIGGERS = (
+    "bring my old memory into palaia",
+    "Hol mein altes Gedächtnis nach palaia",
+    "trae mi memoria antigua a palaia",
+    "rapatrie mon ancienne mémoire dans palaia",
+    "porta la mia vecchia memoria in palaia",
+)
 SKILLS = Path(__file__).resolve().parents[3] / "clients" / "skills"
 
 

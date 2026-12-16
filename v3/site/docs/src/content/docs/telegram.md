@@ -105,8 +105,7 @@ Anthropic still calls a research preview.
    or later:
 
    ```bash
-   git clone https://github.com/byte5ai/palaia
-   claude plugin marketplace add ./palaia/v3/clients
+   claude plugin marketplace add byte5ai/palaia
    claude plugin install palaia-channel@palaia
    claude --dangerously-load-development-channels plugin:palaia-channel@palaia
    ```

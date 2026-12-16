@@ -12,7 +12,9 @@
  */
 import { useId } from "react";
 import type { MarketConfigSchema } from "../lib/api/client";
+import { useMessages } from "../lib/i18n";
 import { Field, LabeledInput, SwitchRow } from "./Field";
+import { sharedComponentsMessages } from "./SharedComponents.messages";
 
 export type ConfigFormValue = string | number | boolean;
 export type ConfigFormValues = Record<string, ConfigFormValue>;
@@ -29,6 +31,7 @@ export function ConfigSchemaForm({
   values: ConfigFormValues;
   onChange: (values: ConfigFormValues) => void;
 }) {
+  const t = useMessages(sharedComponentsMessages);
   const formId = useId();
   const properties = schema?.properties ?? {};
   const required = new Set(schema?.required ?? []);
@@ -36,7 +39,7 @@ export function ConfigSchemaForm({
 
   if (keys.length === 0) {
     return (
-      <p className="t-sm t-muted">Nothing to set up. It's ready to install.</p>
+      <p className="t-sm t-muted">{t.nothingToSetUp}</p>
     );
   }
 
@@ -82,7 +85,7 @@ export function ConfigSchemaForm({
                 onChange={(event) => setValue(key, event.target.value)}
               >
                 <option value="" disabled>
-                  Choose one…
+                  {t.chooseOne}
                 </option>
                 {prop.enum.map((choice) => (
                   <option key={choice} value={choice}>
@@ -104,8 +107,8 @@ export function ConfigSchemaForm({
               autoComplete="off"
               hint={
                 description
-                  ? `${description} Saved in palaia and never shown again.`
-                  : "Saved in palaia and never shown again."
+                  ? `${description} ${t.secretSaved}`
+                  : t.secretSaved
               }
               value={typeof value === "string" ? value : ""}
               onChange={(event) => setValue(key, event.target.value)}
@@ -139,7 +142,7 @@ export function ConfigSchemaForm({
             optional={optional}
             hint={
               prop.format === "path"
-                ? "A folder on the server palaia runs on, shared with the add-on."
+                ? t.pathHint
                 : description
             }
             value={typeof value === "string" ? value : ""}

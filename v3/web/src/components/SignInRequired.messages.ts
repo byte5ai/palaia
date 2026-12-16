@@ -1,5 +1,5 @@
 /**
- * The "this needs dashboard sign-in" state (SPEC-705), in English and German
+ * The "this needs dashboard sign-in" state (SPEC-705), in every language
  * — see `lib/i18n.ts`.
  */
 import { defineMessages } from "../lib/i18n";
@@ -21,5 +21,32 @@ export const signInRequiredMessages = defineMessages("signInRequired", {
     restartsOnce: "palaia startet dafür einmal neu.",
     afterRestart:
       "Die Anmeldung fürs Dashboard ist eingeschaltet. Melde dich nach dem Neustart an und komm hierher zurück.",
+  },
+  es: {
+    turnOn: "Activar el inicio de sesión del panel",
+    turningOn: "Activando…",
+    createOwner: "Crear la cuenta de propietario",
+    needsOwner: "El inicio de sesión necesita antes una cuenta de propietario.",
+    restartsOnce: "Para aplicarlo, palaia se reinicia una vez.",
+    afterRestart:
+      "El inicio de sesión del panel está activado. Después del reinicio, inicia sesión y vuelve aquí.",
+  },
+  fr: {
+    turnOn: "Activer la connexion au tableau de bord",
+    turningOn: "Activation…",
+    createOwner: "Créer le compte propriétaire",
+    needsOwner: "La connexion nécessite d'abord un compte propriétaire.",
+    restartsOnce: "palaia redémarre une fois pour l'appliquer.",
+    afterRestart:
+      "La connexion au tableau de bord est activée. Après le redémarrage, connecte-toi et reviens ici.",
+  },
+  it: {
+    turnOn: "Attiva l'accesso alla dashboard",
+    turningOn: "Attivazione…",
+    createOwner: "Crea l'account proprietario",
+    needsOwner: "Per l'accesso serve prima un account proprietario.",
+    restartsOnce: "Per applicarlo, palaia si riavvia una volta.",
+    afterRestart:
+      "L'accesso alla dashboard è attivato. Dopo il riavvio, accedi e torna qui.",
   },
 });

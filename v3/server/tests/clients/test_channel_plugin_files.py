@@ -25,9 +25,10 @@ def test_the_plugin_ships_the_bundle_client_unchanged() -> None:
 
 
 def test_the_marketplace_lists_the_plugin_under_its_own_name() -> None:
-    marketplace = json.loads((CLIENTS / ".claude-plugin" / "marketplace.json").read_text())
+    # The marketplace sits at the repository's root (issue #655).
+    marketplace = json.loads((V3_ROOT.parent / ".claude-plugin" / "marketplace.json").read_text())
     plugin = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text())
-    [entry] = [p for p in marketplace["plugins"] if p["source"] == "./channel"]
+    [entry] = [p for p in marketplace["plugins"] if p["source"] == "./v3/clients/channel"]
     assert entry["name"] == plugin["name"] == "palaia-channel"
 
 

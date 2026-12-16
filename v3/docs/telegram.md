@@ -443,12 +443,11 @@ token and no state, and only relays between Claude Code and the hub.
    Environment variables of the same names win over the file. Instead of a
    key, the plugin can sign in with the same variables as the desktop
    bundle (`PALAIA_OAUTH_*`).
-4. Install the plugin (it needs Node.js 18 or later) from a copy of this
-   repository, then start Claude Code with it as a channel:
+4. Install the plugin (it needs Node.js 18 or later) from palaia's plugin
+   marketplace, then start Claude Code with it as a channel:
 
    ```text
-   git clone https://github.com/byte5ai/palaia
-   claude plugin marketplace add ./palaia/v3/clients
+   claude plugin marketplace add byte5ai/palaia
    claude plugin install palaia-channel@palaia
    claude --dangerously-load-development-channels plugin:palaia-channel@palaia
    ```
@@ -480,8 +479,9 @@ cannot override:
   plugins your members already use (for example
   `{ "marketplace": "claude-plugins-official", "plugin": "telegram" }`), or
   they stop registering.
-- `marketplace` is the name in `v3/clients/.claude-plugin/marketplace.json`
-  (`palaia`), which is the name the plugin is installed under.
+- `marketplace` is the name in the repository's
+  `.claude-plugin/marketplace.json` (`palaia`), which is the name the plugin
+  is installed under.
 
 Members then start the session without the development flag:
 
