@@ -11,6 +11,7 @@ image, the documented ``docker run`` commands) or ``PALAIA_DEPLOYMENT``
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -460,3 +461,121 @@ def test_compose_stops_before_the_download_when_compose_keeps_the_old_image(
     calls = _run(command, tmp_path)
 
     assert calls == ["compose config --images"]
+
+
+# -- compose on Windows -------------------------------------------------------
+
+
+def _pwsh() -> str:
+    """PowerShell 7 (``pwsh``): GitHub's Ubuntu runners have it."""
+    found = os.environ.get("PALAIA_TEST_PWSH") or shutil.which("pwsh")
+    if found:
+        return found
+    if os.environ.get("CI"):
+        pytest.fail("PowerShell (`pwsh`) is not installed; the CI runner must have it")
+    pytest.skip("PowerShell (`pwsh`) is not installed on this machine")
+
+
+def _run_powershell(
+    command: str, where: Path, *, failing_pull: bool = False
+) -> tuple[list[str], str]:
+    """Run ``command`` in PowerShell with a ``docker`` that records its
+    arguments, prints the compose file's images for ``compose config
+    --images`` (a variable's default filled in, as compose does) and fails
+    ``compose pull`` when asked. Nothing else is on the PATH: no ``awk``,
+    no ``sed``, as on Windows."""
+    bin_dir = where / "bin"
+    bin_dir.mkdir()
+    calls = where / "calls"
+    python = shutil.which("python3") or "/usr/bin/python3"
+    docker = bin_dir / "docker"
+    docker.write_text(
+        f"#!{python}\n"
+        "import re, sys\n"
+        "args = ' '.join(sys.argv[1:])\n"
+        f"open({str(calls)!r}, 'a').write(args + '\\n')\n"
+        "if args == 'compose config --images':\n"
+        "    for line in open('docker-compose.yml'):\n"
+        '        m = re.match(r\'\\s*image:\\s*"?([^" ]+)"?\\s*$\', line)\n'
+        "        if m:\n"
+        "            print(re.sub(r'[$][{][A-Za-z_]+:-([^}]*)[}]', r'\\1', m.group(1)))\n"
+        f"if args == 'compose pull' and {failing_pull!r}:\n"
+        "    sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    env = {"PATH": str(bin_dir), "HOME": str(where), "TERM": "dumb"}
+    env.update({k: v for k, v in os.environ.items() if k.startswith("DOTNET_")})
+    result = subprocess.run(
+        [_pwsh(), "-NoProfile", "-NonInteractive", "-Command", command],
+        cwd=where,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+    return lines, result.stdout + result.stderr
+
+
+def _windows_compose_file(where: Path, tag: str, pinned: str | None = None) -> None:
+    """The shipped compose file after a Windows user set ``tag`` by hand,
+    with one palaia image then replaced by ``pinned``."""
+    shipped = (V3_ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8")
+    edited = shipped.replace("ghcr.io/byte5ai/palaia:stable", f"ghcr.io/byte5ai/palaia:{tag}")
+    if pinned is not None:
+        edited = edited.replace(f"ghcr.io/byte5ai/palaia:{tag}", pinned, 1)
+    (where / "docker-compose.yml").write_text(edited, encoding="utf-8")
+
+
+def test_compose_on_windows_gets_a_powershell_command_that_updates(tmp_path: Path) -> None:
+    """The compose line needs sed and awk; Windows has neither. rc17's rest
+    of the line (``docker compose pull && docker compose up -d``) ran in
+    PowerShell 7; the check added for #1049 made it fail there. Windows
+    gets a command of its own that checks the same in PowerShell."""
+    guidance = update_guidance("compose", version="3.1.0-rc1", tag="beta")
+    (command,) = guidance.windows_commands
+    assert "&&" not in command  # Windows PowerShell 5.1 has no &&
+    assert "PowerShell" in guidance.message
+    _windows_compose_file(tmp_path, "beta")
+
+    calls, output = _run_powershell(command, tmp_path)
+
+    assert calls == ["compose config --images", "compose pull", "compose up -d"], output
+
+
+@pytest.mark.parametrize(
+    "pinned",
+    [
+        "ghcr.io/byte5ai/palaia:${PALAIA_TAG:-stable}",
+        "ghcr.io/byte5ai/palaia:beta@sha256:" + "a" * 64,
+        "ghcr.io/byte5ai/palaia:stable",
+    ],
+    ids=["variable", "digest", "one-line-left"],
+)
+def test_the_windows_command_stops_before_the_download_when_compose_keeps_another_version(
+    tmp_path: Path, pinned: str
+) -> None:
+    (command,) = update_guidance("compose", version="3.1.0-rc1", tag="beta").windows_commands
+    _windows_compose_file(tmp_path, "beta", pinned)
+
+    calls, output = _run_powershell(command, tmp_path)
+
+    assert calls == ["compose config --images"], output
+    assert "Nothing was downloaded" in output
+
+
+def test_the_windows_command_restarts_nothing_when_the_download_fails(tmp_path: Path) -> None:
+    (command,) = update_guidance("compose", version="3.1.0-rc1", tag="beta").windows_commands
+    _windows_compose_file(tmp_path, "beta")
+
+    calls, output = _run_powershell(command, tmp_path, failing_pull=True)
+
+    assert calls == ["compose config --images", "compose pull"], output
+
+
+def test_only_compose_has_a_command_for_windows() -> None:
+    for kind in ALL_KINDS:
+        guidance = update_guidance(kind, version="3.1.0", tag="stable")
+        assert bool(guidance.windows_commands) == (kind == "compose"), kind

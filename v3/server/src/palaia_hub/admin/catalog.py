@@ -442,10 +442,12 @@ def no_updater_message(check: dict[str, Any]) -> str:
     raw = check.get("guidance")
     guidance = raw if isinstance(raw, dict) else {}
     commands = [c for c in guidance.get("commands") or [] if isinstance(c, str)]
+    windows = [c for c in guidance.get("windows_commands") or [] if isinstance(c, str)]
     parts = [
         "palaia can't install this update by itself here.",
         str(guidance.get("message") or ""),
         "\n".join(commands),
+        "Command for Windows (PowerShell):\n" + "\n".join(windows) if windows else "",
         f"Update guide: {guidance.get('docs_url') or UPDATE_DOCS_URL}",
     ]
     return "\n\n".join(part for part in parts if part)

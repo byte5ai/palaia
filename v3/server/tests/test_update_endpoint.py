@@ -91,7 +91,9 @@ def test_update_available_reaches_the_rest_response(
         "message": guidance.message,
         "commands": list(guidance.commands),
         "docs_url": "https://palaia.byte5.ai/docs/install/#later-updating",
+        "windows_commands": list(guidance.windows_commands),
     }
+    assert body["guidance"]["windows_commands"]  # compose: sed and awk are not on Windows
     assert seen == ["stable"]
 
 

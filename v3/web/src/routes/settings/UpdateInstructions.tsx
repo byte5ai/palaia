@@ -14,10 +14,14 @@ import { updatesMessages } from "./Updates.messages";
  * guide — the only action when palaia doesn't know how it was installed.
  * Several commands are steps to run one after the other, each with its own
  * copy button (issue 881): the next one only once the one before worked.
+ * Where those need a Unix shell, the command Windows runs in PowerShell in
+ * their place follows under its own heading.
  */
 export function UpdateInstructions({ guidance }: { guidance: UpdateGuidance }) {
   const t = useMessages(updatesMessages);
   const steps = guidance.commands;
+  // Where the commands need a Unix shell: what Windows runs in their place.
+  const windows = guidance.windows_commands;
   return (
     <div className="stack stack--2">
       <p>{guidance.message}</p>
@@ -30,6 +34,14 @@ export function UpdateInstructions({ guidance }: { guidance: UpdateGuidance }) {
             </li>
           ))}
         </ol>
+      ) : null}
+      {windows.length > 0 ? (
+        <div className="stack stack--2">
+          <p>{t.windowsTitle}</p>
+          {windows.map((command) => (
+            <CommandSnippet key={command} command={command} label={t.copyWindowsTitle} />
+          ))}
+        </div>
       ) : null}
       {guidance.kind === "link" ? (
         <div>

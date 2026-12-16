@@ -119,6 +119,9 @@ capability a user would notice.
 
 ### Install and update
 
+- **Updating a compose install works on Windows again.** The dashboard
+  shows a command for PowerShell next to the usual one: it makes the same
+  check before the download, without the `awk` that Windows lacks.
 - **Install palaia from an ordinary Claude chat.** The new palaia setup
   extension for Claude Desktop (`palaia-setup.mcpb`, attached to each
   release) lets Claude check your server, start the installer, follow it

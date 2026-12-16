@@ -493,6 +493,15 @@ apart from the program.
   sed -i.bak -E 's#(ghcr\.io/byte5ai/palaia):[A-Za-z0-9_.-]+#\1:stable#' docker-compose.yml && docker compose config --images | awk -v repo=ghcr.io/byte5ai/palaia -v want=ghcr.io/byte5ai/palaia:stable -v msg='palaia: a variable or a digest in the compose file still picks another palaia version. Nothing was downloaded. Set both palaia images to ghcr.io/byte5ai/palaia:stable, then run this again.' 'index($0, repo ":") == 1 || index($0, repo "@") == 1 { n++; if ($0 != want) bad = 1 } END { if (bad || n == 0) { print msg > "/dev/stderr"; exit 1 } }' && docker compose pull && docker compose up -d
   ```
 
+  On Windows, without `sed`: in both palaia lines of `docker-compose.yml`,
+  change what follows `palaia:` to the tag yourself (`stable` for a
+  release), then run the dashboard's command for Windows in PowerShell. It
+  checks the same and works in Windows PowerShell and PowerShell 7:
+
+  ```powershell
+  $p = @(docker compose config --images | Where-Object { $_ -like 'ghcr.io/byte5ai/palaia:*' -or $_ -like 'ghcr.io/byte5ai/palaia@*' }); if ($p.Count -gt 0 -and @($p | Where-Object { $_ -ne 'ghcr.io/byte5ai/palaia:stable' }).Count -eq 0) { docker compose pull; if ($?) { docker compose up -d } } else { Write-Host 'palaia: a variable or a digest in the compose file still picks another palaia version. Nothing was downloaded. Set both palaia images to ghcr.io/byte5ai/palaia:stable, then run this again.' }
+  ```
+
   `docker compose pull && docker compose up -d` alone gets the version your
   compose file names: `ghcr.io/byte5ai/palaia:stable` for releases,
   `ghcr.io/byte5ai/palaia:beta` for test versions too. On a
