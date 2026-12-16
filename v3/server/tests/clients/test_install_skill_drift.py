@@ -570,6 +570,9 @@ def test_the_skill_quotes_the_connect_steps_status_label() -> None:
 #: pages give two ways, "Add custom connector" (11175166, add-unlisted) and
 #: "Custom" then "Web" (11176164), so the steps name both. The help pages
 #: write "Customize > Connectors"; palaia writes the arrow it uses elsewhere.
+#: Issue 718: Spanish, French and Italian as the same two articles name the
+#: labels there (checked 2026-12-15); they name the connectors page only by
+#: its link, not by a menu label, so palaia's steps do the same.
 _CLAUDE_MENU: dict[str, tuple[str, ...]] = {
     "en": (
         "Customize → Connectors",
@@ -586,6 +589,30 @@ _CLAUDE_MENU: dict[str, tuple[str, ...]] = {
         "Benutzerdefiniert → Web",
         "Weiter",
         "Verbinden",
+    ),
+    "es": (
+        "página de conectores",
+        "Añadir",
+        "Añadir conector personalizado",
+        "Personalizado → Web",
+        "Continuar",
+        "Conectar",
+    ),
+    "fr": (
+        "page des connecteurs",
+        "Ajouter",
+        "Ajouter un connecteur personnalisé",
+        "Personnalisé → Web",
+        "Continuer",
+        "Connecter",
+    ),
+    "it": (
+        "pagina dei connettori",
+        "Aggiungi",
+        "Aggiungi connettore personalizzato",
+        "Personalizzato → Web",
+        "Continua",
+        "Connetti",
     ),
 }
 #: Where palaia used to send people; Claude shows no such menu any more.
@@ -938,12 +965,21 @@ _LABEL_SOURCES: dict[str, tuple[tuple[Path, str], ...]] = {
 }
 
 #: A label as the skill writes it: bold, italic or quoted, its text optionally
-#: in quotes too (a message the page shows), then the same label in another
-#: language: `**Skip** (de: **Überspringen**)`.
+#: in quotes too (a message the page shows), then the same label in the other
+#: languages, all in one parenthesis and marked alike:
+#: `**Skip** (de: **Überspringen**, es: **Omitir**, fr: **Passer**, it: **Salta**)`.
 _TRANSLATED_RE = re.compile(
     r'(?P<m>\*\*|\*|")"?(?P<label>[^*"]+?)"?(?P=m) '
-    r'\((?P<lang>[a-z]{2}): (?P=m)"?(?P<text>[^*"]+?)"?(?P=m)\)'
+    r'\((?P<langs>[a-z]{2}: (?P=m)"?[^*"]+?"?(?P=m)(?:, [a-z]{2}: (?P=m)"?[^*"]+?"?(?P=m))*)\)'
 )
+
+
+def _translations(match: re.Match[str]) -> list[tuple[str, str]]:
+    """The (language, text) pairs in one `_TRANSLATED_RE` match's parenthesis."""
+    mark = re.escape(match["m"])
+    return re.findall(rf'([a-z]{{2}}): {mark}"?([^*"]+?)"?{mark}(?:, |$)', match["langs"])
+
+
 _CATALOG_LOCALE_RE = re.compile(r"^  ([a-z]{2}): \{", re.MULTILINE)
 _CATALOG_TEXT_RE = re.compile(r'(\w+): "((?:[^"\\]|\\.)*)"(?=\s*[,}])')
 
@@ -996,17 +1032,18 @@ def _label_texts(label: str) -> dict[str, set[str]]:
 
 def test_the_skill_names_every_label_in_each_language_the_page_shows() -> None:
     """palaia's pages follow the browser's language (#704), so the person
-    sees the setup page and palaia's setup in German or English. Wherever
-    Steps 4-6 name a palaia label, the skill also gives it in every other
-    language its page has, as that page's catalog says it, so the assistant
-    names what is on their screen (#713). A label that reads the same in a
-    language needs no second name there."""
+    sees the setup page and palaia's setup in English, German, Spanish,
+    French or Italian (#718). Wherever Steps 4-6 name a palaia label, the
+    skill also gives it in every other language its page has, as that page's
+    catalog says it, so the assistant names what is on their screen (#713).
+    A label that reads the same in a language needs no second name there."""
     body = _skill_body()
     steps = body[body.index("## Step 4") : body.index("## Per-model notes")]
     prose = " ".join(_INLINE_CODE_RE.sub("", _FENCE_RE.sub("", steps)).split())
     named: dict[str, dict[str, set[str]]] = {}
     for match in _TRANSLATED_RE.finditer(prose):
-        named.setdefault(match["label"], {}).setdefault(match["lang"], set()).add(match["text"])
+        for lang, text in _translations(match):
+            named.setdefault(match["label"], {}).setdefault(lang, set()).add(text)
     translations = {text for langs in named.values() for texts in langs.values() for text in texts}
     # Every palaia label Steps 4 and 5 put in bold or italics has its sources.
     emphasis = _INLINE_CODE_RE.sub("", _FENCE_RE.sub("", _steps_4_and_5()))
@@ -1031,8 +1068,11 @@ def test_the_skill_names_every_label_in_each_language_the_page_shows() -> None:
             )
             # Every place that names it, not one of them.
             plain = re.escape(label)
-            places = re.findall(rf'(?:\*\*|\*|")"?{plain}"?(?:\*\*|\*|")( \({lang}: )?', prose)
-            assert all(places), f"a place in Steps 4-6 names {label!r} without its {lang!r} text"
+            places = re.findall(rf'(?:\*\*|\*|")"?{plain}"?(?:\*\*|\*|")(?: \(([^()]*)\))?', prose)
+            assert places, f"Steps 4-6 no longer name {label!r}"
+            assert all(re.search(rf"(?:^|, ){lang}: ", place) for place in places), (
+                f"a place in Steps 4-6 names {label!r} without its {lang!r} text"
+            )
 
 
 def test_the_browser_paragraph_leaves_every_secret_to_the_person() -> None:
@@ -1822,18 +1862,25 @@ def _dashboard_places() -> set[str]:
     """Every place the dashboard's menu leads to, as `Area` or `Area › Tab`:
     the menu's items, the tabs of AI apps and Memories, Settings' areas,
     and AI apps' "Manage palaia" card."""
+    # The menu's and the tabs' names are catalog texts (issue 718); the tour
+    # names them in English.
     nav = (WEB_SRC / "shell" / "navConfig.tsx").read_text(encoding="utf-8")
-    areas = set(re.findall(r'label: "([^"]+)"', nav))
+    shell = _web_catalog(WEB_SRC / "shell" / "Shell.messages.ts")["en"]
+    areas = {shell[key] for key in re.findall(r'labelKey: "(\w+)"', nav)}
     assert {"Memories", "AI apps", "Add-ons", "Automations", "Settings"} <= areas, areas
     places = set(areas)
-    for area, path in (
-        ("AI apps", WEB_SRC / "routes" / "AiApps.tsx"),
-        ("Memories", WEB_SRC / "routes" / "Memories.tsx"),
-        ("Settings", WEB_SRC / "routes" / "settings" / "settingsAreas.ts"),
-    ):
-        tabs = re.findall(r'\{ to: "[^"]+", label: "([^"]+)"', path.read_text(encoding="utf-8"))
-        assert tabs, path
+    for area, page in (("AI apps", "AiApps"), ("Memories", "Memories")):
+        source = (WEB_SRC / "routes" / f"{page}.tsx").read_text(encoding="utf-8")
+        texts = _web_catalog(WEB_SRC / "routes" / f"{page}.messages.ts")["en"]
+        tabs = [texts[key] for key in re.findall(r'\{ to: "[^"]+", label: t\.(\w+)', source)]
+        assert tabs, page
         places |= {f"{area} › {tab}" for tab in tabs}
+    areas_source = (WEB_SRC / "routes" / "settings" / "settingsAreas.ts").read_text(
+        encoding="utf-8"
+    )
+    tabs = re.findall(r'\{ to: "[^"]+", label: "([^"]+)"', areas_source)
+    assert tabs, "settingsAreas.ts"
+    places |= {f"Settings › {tab}" for tab in tabs}
     card = (WEB_SRC / "routes" / "ManagePalaiaCard.tsx").read_text(encoding="utf-8")
     assert 'title="Manage palaia"' in card
     places.add("AI apps › Manage palaia")
@@ -1964,7 +2011,7 @@ def test_the_last_question_hands_over_to_the_hubs_migration_guide() -> None:
     phrases = {
         lang: texts["migratePhrase"] for lang, texts in _web_catalog(_ONBOARDING_TEXTS).items()
     }
-    assert set(phrases) == {"en", "de"}, phrases
+    assert set(phrases) == {"en", "de", "es", "fr", "it"}, phrases
     for lang, phrase in phrases.items():
         assert phrase in hub.instructions, (
             f"the hub's instructions do not name the {lang!r} sentence {phrase!r}, so a new "
