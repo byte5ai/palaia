@@ -109,6 +109,21 @@
       "type": "object"
     }
   },
+  "consolidate_run": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "A palaia memory vault.\n\nTidy this memory up now: palaia merges duplicate notes, files imported notes where they belong and marks outdated ones as superseded, in the memory's consolidation mode \u2014 'suggest' puts proposals in the review queue, 'auto' applies them. Nothing is deleted and every change can be undone in the dashboard. Runs in the background; refused while the memory's consolidation is off or not set (the user sets it in the dashboard). Only when the user asks for it.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
   "delete": {
     "annotations": {
       "destructiveHint": true,
@@ -202,10 +217,27 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "A palaia memory vault.\n\nImport memory exported from another tool into this memory, after the user saw the preview and agreed. Notes the user wrote land under imported/<source>/, unreviewed claims (a chat app's remembered facts) as inbox captures for the curator; nothing already in this memory is changed. One commit per file. A file imported before is reported as already imported and not written again, so repeating a batch is safe. Same arguments as the preview; batches of at most 200 files and 4 MB per call.",
+    "description": "A palaia memory vault.\n\nImport memory exported from another tool into this memory, after the user saw the preview and agreed. Notes the user wrote land under imported/<source>/, unreviewed claims (a chat app's remembered facts) as inbox captures for the curator; nothing already in this memory is changed. One commit per file. A file imported before is reported as already imported and not written again, so repeating a batch is safe. Same arguments as the preview; batches of at most 200 files and 4 MB per call. Pass the user's answer to the preview's tidy-up question as consolidation.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "consolidation": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "suggest",
+                "auto"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The user's answer to the preview's question whether palaia tidies this memory up after the import: 'off', 'suggest' (proposals to approve) or 'auto'. Ask the user; never answer for them. Required while the memory has no consolidation setting yet."
+        },
         "destination": {
           "anyOf": [
             {
@@ -337,7 +369,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "A palaia memory vault.\n\nPreview importing memory exported from another tool (a palaia v2 store, a basic-memory vault, ...) into this memory: which notes and inbox captures an import would create, which files were imported before, and every file it cannot take, with the reason. Writes nothing. Send the export's files in batches of at most 200 files and 4 MB per call; with source 'auto' the answer names the detected source, so pass that name in the following batches. Show the user the preview and import only with their go. Before the first import, call work_memory_import_guide: it says where each tool keeps its data and how to get it out.",
+    "description": "A palaia memory vault.\n\nPreview importing memory exported from another tool (a palaia v2 store, a basic-memory vault, ...) into this memory: which notes and inbox captures an import would create, which files were imported before, and every file it cannot take, with the reason. Writes nothing. Send the export's files in batches of at most 200 files and 4 MB per call; with source 'auto' the answer names the detected source, so pass that name in the following batches. Show the user the preview and import only with their go. The preview also asks whether palaia should tidy the memory up after the import: ask the user, never answer for them. Before the first import, call work_memory_import_guide: it says where each tool keeps its data and how to get it out.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -529,10 +561,27 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "A palaia memory vault.\n\nImport an import session's files into this memory, after the user saw the preview and agreed. The palaia server runs it as a job: it goes on when this chat ends, and continues after a restart without importing anything twice. Returns at once; work_memory_import_status shows progress and the result, and the user is notified when it ends.",
+    "description": "A palaia memory vault.\n\nImport an import session's files into this memory, after the user saw the preview and agreed. The palaia server runs it as a job: it goes on when this chat ends, and continues after a restart without importing anything twice. Returns at once; work_memory_import_status shows progress and the result, and the user is notified when it ends. Pass the user's answer to the preview's tidy-up question as consolidation.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
+        "consolidation": {
+          "anyOf": [
+            {
+              "enum": [
+                "off",
+                "suggest",
+                "auto"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The user's answer to the preview's question whether palaia tidies this memory up after the import: 'off', 'suggest' (proposals to approve) or 'auto'. Ask the user; never answer for them. Required while the memory has no consolidation setting yet."
+        },
         "session": {
           "description": "The import session's id, as import_session_open returned it.",
           "type": "string"

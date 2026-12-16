@@ -61,10 +61,11 @@ notes changes.
   replaces it. Links to the old note keep working.
 - **It doesn't touch notes you wrote yourself.** A note a person edited
   last stays as it is, unless you allow it under **Memories ›
-  Consolidation**. A note with `consolidation: locked` in its frontmatter
-  is never changed.
-- **It doesn't touch your inbox.** Entries under **To file** are the
-  curator's work, see [Your memory](/memory/).
+  Consolidation**. A note with the line `consolidation: locked` in its
+  header is never changed.
+- **It doesn't touch quick entries that wait to be filed.** Entries under
+  **To file** are filed by palaia's background process, see
+  [Your memory](/memory/).
 - **It makes at most 50 changes per run** (you can set from 1 to 500). The
   rest waits for the next run.
 

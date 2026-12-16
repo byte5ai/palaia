@@ -327,6 +327,9 @@ async def build_production_app(
     indexes: dict[str, VaultIndex] = {}
     watchers: dict[str, VaultWatcher] = {}
     vault_services: dict[str, VaultService] = {}
+    # SPEC-702: the services built here, so consolidation can be attached
+    # once it exists (it needs the indexes these services are built over).
+    engine_services: list[EngineVaultService] = []
     mounts: list[VaultMountConfig] = []
     engines: dict[str, VaultEngine] = {}
 
@@ -348,13 +351,15 @@ async def build_production_app(
         # the public bus. Constructed here, started by the app lifespan.
         watchers[record.name] = VaultWatcher(engine)
         engines[record.name] = engine
-        vault_services[record.name] = EngineVaultService(
+        engine_service = EngineVaultService(
             engine,
             index,
             similar_note_threshold=config.nudges.effective_similar_note_threshold,
             attribution=client_attribution(token_store),
             import_jobs=import_jobs,
         )
+        vault_services[record.name] = engine_service
+        engine_services.append(engine_service)
         mounts.append(
             VaultMountConfig(
                 key=record.name,
@@ -483,9 +488,8 @@ async def build_production_app(
         tokens=token_store,
         publish=lambda event, data: _publish_consolidation(event_bus, event, data),
     )
-    for vault_service in vault_services.values():
-        if isinstance(vault_service, EngineVaultService):
-            vault_service.consolidation = consolidation
+    for engine_service in engine_services:
+        engine_service.consolidation = consolidation
     upstream_service = UpstreamService(
         resolve_upstreams(config.gateway),
         secret_store=secret_store,
