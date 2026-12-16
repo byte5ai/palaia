@@ -38,8 +38,14 @@ ships in `3.0.0-rc18` unless it says it is planned; the full list is in
   names that note, so an agent updates it instead of keeping two versions.
 - **An inbox and a curator.** Agents drop what they learn mid-work without deciding
   where it belongs; an asynchronous curator files, merges and de-duplicates it.
-  Adding knowledge is autonomous; rewriting or retiring existing notes only ever
-  becomes a proposal you approve.
+  Adding knowledge is autonomous; when the curator would rewrite or retire an
+  existing note, that becomes a proposal you approve.
+- **Tidying up a memory, on your terms.** palaia can merge duplicates, file
+  imported notes and mark outdated ones as superseded, as suggestions you approve
+  or automatically, only after you answered for that memory (setup, every import,
+  Memories › Consolidation). Nothing is deleted, every change is in a journal with
+  undo, and palaia refuses any change that would lose a fact, a link or a source
+  ([tidy up your memory](../site/docs/src/content/docs/tidy-up.md)).
 - **The AI tools you already pay for as the curator's model.** palaia runs Claude
   Code, Codex, Antigravity or Grok Build on your palaia server, signed in with your
   own plan, through a small host helper with no network port. You install and sign
