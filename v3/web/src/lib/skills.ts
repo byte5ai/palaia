@@ -35,17 +35,17 @@ export const SKILL_TEXTS = {
     "For an agent working alongside other AI sessions on the same work: register, check in before starting, and reply or decline.",
   audienceMigrate:
     "For bringing an old memory over once: where each tool keeps it, how to get it out, and a preview before anything is written.",
-  claudeFolderHeadline: "Save the folder, or load the whole package for one session.",
-  claudeFolderStep1:
-    "Create ~/.claude/skills/<name>/ and save SKILL.md into it — one folder per skill.",
-  claudeFolderStep2:
-    "Start a new session; the skill is offered from then on, and loads itself when a task needs it.",
-  claudeFolderStep3:
-    "Trying it out first: clone this repo and pass v3/clients as a plugin, which loads every skill in it for that session only.",
-  claudeAppStep1:
-    "Download SKILL.md and zip its folder (the folder name must match the skill's name).",
+  claudeCodeHeadline: "Install palaia's plugin: it brings every palaia skill in one step.",
+  claudeCodeStep1: "In Claude Code, add palaia's marketplace: /plugin marketplace add byte5ai/palaia",
+  claudeCodeStep2:
+    "Install the plugin: /plugin install palaia@palaia — or run the command below in a terminal.",
+  claudeCodeStep3:
+    "Start a new session; the skills load themselves when a task needs them. After a palaia release, /plugin marketplace update palaia fetches the new versions.",
+  claudeCodeStep4:
+    "Without the plugin: create ~/.claude/skills/<name>/ and save SKILL.md into it, one folder per skill. Or type /mcp__<server>__palaia-memory to load the main one from palaia's memory connection for one session.",
+  claudeAppStep1: "Download the skill's ZIP: Download ZIP next to it on palaia's AI apps page.",
   claudeAppStep2:
-    "In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the zip.",
+    "In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the ZIP.",
   desktopHeadline: "Add it as a skill to your Claude account — Claude Desktop uses it too.",
   desktopStep3:
     "Claude Desktop picks it up with the same account — the memory itself still needs the extension.",
@@ -82,6 +82,10 @@ export interface SkillInstall {
   steps: string[];
   /** A copyable one-liner, where the client has one. */
   command?: string;
+  /** Issue 1074: the app takes a skill as a ZIP (one folder named like the
+   * skill, SKILL.md inside), so the page hands over that ZIP instead of the
+   * bare file. The hub makes it from the copy it ships. */
+  zip?: boolean;
 }
 
 export type SkillSupport =
@@ -132,9 +136,18 @@ export const SKILLS: SkillPackage[] = [
  * under these labels (`components/SkillPanel.tsx`). */
 export const SKILL_FILES_WHERE =
   "The skill files are in your palaia dashboard: open **AI apps** and choose the app. " +
-  "**Install skill** has the main one, with **Copy the skill** and **Download SKILL.md**; " +
-  "**More skills** has the others. They are also in the palaia repository, under " +
-  "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills).";
+  "**Install skill** has the main one, with **Copy the skill** and a download (**Download ZIP** " +
+  "for the Claude apps, **Download SKILL.md** for the others); **More skills** has the others. " +
+  "Each release also carries them as ZIPs, and they are in the palaia repository, under " +
+  "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
+  "An app that shows MCP prompts also finds the main one on palaia's memory connection, " +
+  "as the prompt `palaia-memory`.";
+
+/** Issue 1074: where the hub serves a skill as the ZIP Claude's upload takes
+ * (`palaia_hub/client_skills_api.py`). */
+export function skillZipPath(slug: string): string {
+  return `/api/connect/skills/${encodeURIComponent(slug)}.zip`;
+}
 
 export function skillBySlug(slug: string): SkillPackage | undefined {
   return SKILLS.find((skill) => skill.slug === slug);
@@ -150,14 +163,19 @@ export function skillBySlug(slug: string): SkillPackage | undefined {
 // inventing a path — a confidently wrong path costs a user more than an
 // honest "check your tool's docs".
 
-const CLAUDE_SKILLS_FOLDER: SkillInstall = {
-  headline: SKILL_TEXTS.claudeFolderHeadline,
+// Issue 655: palaia's repository is a Claude Code plugin marketplace
+// (`.claude-plugin/marketplace.json` at its root), and its one plugin,
+// `palaia`, carries every skill under `v3/clients/skills/`. Installing it
+// once brings them all and keeps them current with each release.
+const CLAUDE_CODE_PLUGIN: SkillInstall = {
+  headline: SKILL_TEXTS.claudeCodeHeadline,
   steps: [
-    SKILL_TEXTS.claudeFolderStep1,
-    SKILL_TEXTS.claudeFolderStep2,
-    SKILL_TEXTS.claudeFolderStep3,
+    SKILL_TEXTS.claudeCodeStep1,
+    SKILL_TEXTS.claudeCodeStep2,
+    SKILL_TEXTS.claudeCodeStep3,
+    SKILL_TEXTS.claudeCodeStep4,
   ],
-  command: "claude --plugin-dir /path/to/palaia/v3/clients",
+  command: "claude plugin marketplace add byte5ai/palaia && claude plugin install palaia@palaia",
 };
 
 // The Claude apps (claude.ai on the web, Claude Desktop, mobile, Cowork)
@@ -167,12 +185,13 @@ const CLAUDE_SKILLS_FOLDER: SkillInstall = {
 const CLAUDE_APP_SKILLS_STEPS = [SKILL_TEXTS.claudeAppStep1, SKILL_TEXTS.claudeAppStep2];
 
 const SKILL_SUPPORT: Record<string, SkillSupport> = {
-  "claude-code-cli": { kind: "supported", install: CLAUDE_SKILLS_FOLDER },
+  "claude-code-cli": { kind: "supported", install: CLAUDE_CODE_PLUGIN },
   "claude-desktop": {
     kind: "supported",
     install: {
       headline: SKILL_TEXTS.desktopHeadline,
       steps: [...CLAUDE_APP_SKILLS_STEPS, SKILL_TEXTS.desktopStep3],
+      zip: true,
     },
   },
   "claude-ai": {
@@ -180,6 +199,7 @@ const SKILL_SUPPORT: Record<string, SkillSupport> = {
     install: {
       headline: SKILL_TEXTS.claudeAiHeadline,
       steps: [...CLAUDE_APP_SKILLS_STEPS, SKILL_TEXTS.claudeAiStep3],
+      zip: true,
     },
   },
   codex: {

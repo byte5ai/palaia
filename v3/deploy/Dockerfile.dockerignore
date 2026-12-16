@@ -21,6 +21,9 @@
 # The Claude Desktop extension template (stage 3 installs its own
 # node_modules).
 !v3/tools/build-mcpb
+# The docs pages about_palaia answers from (issue #746): the page sources only,
+# never the docs site's node_modules or build.
+!v3/site/docs/src/content/docs
 
 v3/server/.venv
 v3/server/tests

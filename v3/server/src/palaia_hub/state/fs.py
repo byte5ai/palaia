@@ -206,20 +206,43 @@ def verify(path: Path, data: bytes, what: str) -> None:
         raise OSError(errno.EIO, f"the new version of {what} did not read back as written")
 
 
+def old_staged_name(old: Path) -> Path:
+    """Where a copy of the published version is written before it is ``old``.
+
+    Ends in :data:`NEW_SUFFIX`: a half-written copy is a temp file, never a
+    kept version a rollback would put back.
+    """
+    return old.with_name(f"{old.name}{NEW_SUFFIX}")
+
+
 def link_old(target: Path, old: Path) -> None:
-    """Keep the published version of ``target`` under ``old`` until commit."""
+    """Keep the published version of ``target`` under ``old`` until commit.
+
+    ``old`` only ever holds the complete published version: a rollback puts
+    whatever is there back over ``target``.
+    """
     faults.point("keep-old", old)
     try:
         os.link(target, old, follow_symlinks=False)
     except OSError as exc:
         if exc.errno not in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV, errno.EMLINK):
             raise
-        # A file system without hard links: a synced copy does the same.
+        # A file system without hard links: a synced copy does the same. It
+        # is written aside, read back, and only then named ``old``, so an
+        # abort or a full disk during the copy never leaves a short version
+        # under the name a rollback restores (issue #1046).
         data = read_bytes(target, str(target))
         if data is None:
             raise
         mode = stat.S_IMODE(os.lstat(target).st_mode)
-        write_new(old, data, mode=mode)
+        staged = old_staged_name(old)
+        try:
+            write_new(staged, data, mode=mode)
+            verify(staged, data, str(target))
+            publish(staged, old)
+        except BaseException:
+            faults.quietly(remove, staged)
+            raise
         return
     faults.note("created", old)
 
@@ -265,8 +288,13 @@ def fsync_dir(path: Path) -> None:
     faults.point("fsync-dir", path)
     try:
         fd = os.open(path, os.O_RDONLY | _CLOEXEC)
-    except OSError:  # pragma: no cover - platform dependent
-        return
+    except PermissionError:  # pragma: no cover - platform dependent
+        # Only Windows refuses to open a folder; anywhere else this is a
+        # real failure (no file descriptors left, a vanished folder) and the
+        # change must not report itself durable (issue #1046).
+        if os.name == "nt":
+            return
+        raise
     try:
         os.fsync(fd)
     except OSError as exc:  # pragma: no cover - platform dependent
@@ -345,6 +373,7 @@ __all__ = [
     "kind_of",
     "link_old",
     "old_name",
+    "old_staged_name",
     "publish",
     "read_bytes",
     "remove",

@@ -12,6 +12,30 @@ capability a user would notice.
 
 ## Unreleased
 
+### Your AI apps
+
+- **Ask your AI what palaia can do.** Every AI app connected to a memory can
+  now look up palaia's own docs, for the version you run: "what can palaia
+  do with Telegram?" gets the Telegram page, not a guess.
+- **The same memory habits for every app.** Each connected app is now told,
+  in six short lines, to check its memory before answering about your work,
+  save what it learns as it goes, update a note instead of writing a second
+  one, keep each note in one memory, and ask you rather than guess. This is
+  what the palaia-memory skill teaches, for apps without the skill.
+- **A crash or a full disk never leaves half a state on drives without
+  hard links.** palaia's own files, and a backup written to such a drive,
+  appear under their final name only once they are whole; a cut-off backup
+  no longer counts as one and no longer pushes an older one out. (#1046)
+- **Creating a memory is undone only where it happened.** A creation cut
+  off by a crash is undone at the next start without touching another
+  memory of the same name, or the original memory when a backup of the hub
+  is restored into a second folder. A memory whose registry could not be
+  saved leaves nothing behind, and trying again works. (#1046)
+- **A restore keeps the files an earlier restore set aside.** palaia no
+  longer deletes the `.palaia-restore-old-*` folder in which rc16 kept your
+  original files after a failed restore; it says it is there. (#1046)
+- **Two device programs started at once no longer mix up the device
+  CA.** (#1046)
 ### Backups
 
 - **A backup folder on the server for installer and Raspberry Pi installs.**
@@ -76,6 +100,18 @@ capability a user would notice.
 - **A warning before a settings file replaces yours.** The Gemini CLI and
   LM Studio downloads say that the file replaces the app's whole settings
   file, and to add the entry to your own file if it holds anything else.
+- **Every connected AI app gets palaia's skill without an install.** Each
+  memory connection offers the skill `palaia-memory` as a prompt, and the
+  Claude Desktop extension does too. In Claude Code, type
+  `/mcp__<server>__palaia-memory`. (#1074)
+- **A ZIP for the Claude apps.** For Claude and Claude Desktop, the AI apps
+  page offers **Download ZIP**, the file Claude's skill upload takes; you no
+  longer zip the skill yourself. Each release carries one ZIP per skill.
+  (#1074)
+- **palaia's skills install as a Claude Code plugin.**
+  `/plugin marketplace add byte5ai/palaia`, then
+  `/plugin install palaia@palaia`, brings every palaia skill, the install
+  guide included. (#655)
 ### Setup
 
 - **A password window on Windows without Git Bash.** When the install guide
