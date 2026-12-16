@@ -107,6 +107,7 @@ export default defineConfig({
           label: "Connect your AI",
           items: [
             { label: "Overview", slug: "connect" },
+            { label: "The palaia skill", slug: "skills" },
             { label: "Every tool", items: [{ autogenerate: { directory: "connect/clients" } }] },
           ],
         },
