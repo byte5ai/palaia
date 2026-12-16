@@ -136,14 +136,17 @@ no dates filled in before the release.
       tag-parsing strips exactly `refs/tags/v3.` and keeps the rest, so
       the tag really is `v3.` + `v3/VERSION`'s content), publishes the
       GitHub release from `v3/docs/release-notes/<version>.md` (which must
-      exist — write it first), and dispatches three builds on the tag:
+      exist — write it first), and dispatches four builds on the tag:
       `v3-release.yml` (the hub container image), `v3-pi-image.yml` (the
       Raspberry Pi appliance image, attached to the release as
-      `.img.xz` + `.sha256`) and `v3-device-release.yml` (the `palaia`
+      `.img.xz` + `.sha256`), `v3-device-release.yml` (the `palaia`
       device program, SPEC-705: `palaia_<version>_<os>_<arch>[.exe]` for
       linux/darwin/windows × amd64/arm64 plus `palaia_<version>_checksums.txt`,
       attached to the release; the hub's device install scripts download
-      exactly these). None would run on its own — a tag created
+      exactly these) and `v3-setup-extension-release.yml` (the setup
+      extension for Claude Desktop, issue #656: `palaia-setup.mcpb` and its
+      `.sha256`, attached to the release; the docs' install page and the
+      install guide send people there for it). None would run on its own — a tag created
       by the workflow's token does not fire their `push: tags:` triggers.
       This is the step that actually publishes — nothing before it does.
       (A plain `git tag v3.3.0.0 && git push origin v3.3.0.0` by someone
@@ -172,6 +175,11 @@ no dates filled in before the release.
       Without them, "Add a device" in the dashboard cannot install anything
       for this version. A failed run is safe to re-run on the tag
       (`workflow_dispatch`, ref = the tag); it replaces the files.
+- [ ] Watch `v3-setup-extension-release.yml`'s run: when it is green, the
+      release carries `palaia-setup.mcpb` and `palaia-setup.mcpb.sha256`.
+      Without them, the install page's "From a Claude chat" path has nothing
+      to download for this version. A failed run is safe to re-run on the
+      tag (`workflow_dispatch`, ref = the tag); it replaces the files.
 - [ ] Watch `v3-pi-image.yml`'s run too (it takes longer — a real OS image
       is built twice for the reproducibility check): when it is green, the
       release carries `palaia-appliance-*.img.xz` and its `.sha256`, which

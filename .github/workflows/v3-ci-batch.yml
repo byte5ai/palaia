@@ -210,8 +210,19 @@ jobs:
       - name: proxy unit tests
         run: npm test
 
+      - name: setup extension tests (issue #656)
+        run: |
+          npm run setup:deps
+          npm run test:setup
+
       - name: build (validate + pack + sign)
         run: npm run build
+
+      # Builds, signs and checks the setup extension: the unpacked manifest
+      # validates, the signature block is there, and the bundled server
+      # starts from the unpacked files and lists its three tools.
+      - name: build the setup extension (validate + pack + sign + check)
+        run: npm run build:setup
 
       - name: verify the packed bundle unpacks to a valid manifest + a real signature block
         run: |
@@ -232,6 +243,13 @@ jobs:
         with:
           name: palaia-mcpb
           path: v3/tools/build-mcpb/dist/palaia.mcpb
+          retention-days: 7
+
+      - name: upload the setup extension
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: palaia-setup-mcpb
+          path: v3/tools/build-mcpb/dist/palaia-setup.mcpb
           retention-days: 7
 
   web:
@@ -393,6 +411,14 @@ jobs:
         run: |
           npm ci
           bash ../../../.github/scripts/report-audit.sh "npm audit (mcpb tooling)" npm audit
+
+      # Issue #656: what palaia-setup.mcpb ships to people's computers.
+      - name: node advisories (setup extension)
+        working-directory: v3/tools/build-mcpb/setup
+        continue-on-error: true
+        run: |
+          npm ci --omit=optional --ignore-scripts
+          bash ../../../../.github/scripts/report-audit.sh "npm audit (setup extension)" npm audit --omit=optional
 
       # SPEC-701: the AI tools' official installers (the host helper's table,
       # which the dashboard's Install button runs) still answer with a shell
