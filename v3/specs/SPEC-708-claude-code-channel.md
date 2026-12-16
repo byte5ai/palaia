@@ -1,0 +1,134 @@
+---
+id: SPEC-708
+title: Telegram to a Claude Code session — channel destination and relay plugin
+phase: 7
+depends_on: [SPEC-402, SPEC-404, SPEC-306]
+model: opus-5
+effort: high
+status: in-progress
+---
+
+# SPEC-708: Telegram to a Claude Code session
+
+## Goal
+Issue #494: a person writes to a bot in Telegram, a Claude Code session on
+their computer gets the message while it runs, and its answer lands in the
+same chat. palaia's Telegram connector (`docs/telegram.md`) already owns the
+bots, the `(bot, chat)` routing and the per-profile send grants; this spec
+adds the session as a routed destination and the small local program Claude
+Code needs to receive it. It is SPEC-404 deliverable 4's "`claude/channel`"
+path, built now that the protocol is documented.
+
+## Protocol facts (checked 2026-12-15)
+Sources: code.claude.com/docs/en/channels, /channels-reference, /mcp ("Push
+messages with channels"), and Anthropic's own Telegram, Discord and
+iMessage channel plugins (github.com/anthropics/claude-plugins-official,
+`external_plugins/`).
+
+- A channel is an MCP server that declares
+  `capabilities.experimental["claude/channel"]` and sends
+  `notifications/claude/channel` with `{content, meta}`; `meta` keys must be
+  identifiers (letters, digits, underscore), others are dropped.
+- Claude Code starts a channel itself, as a **local stdio process**. A
+  remote HTTP server cannot be a channel.
+- A channel outside Anthropic's allowlist loads only with
+  `--dangerously-load-development-channels plugin:<name>@<marketplace>`, in
+  an interactive session, after a confirmation; never with `-p` or the
+  Agent SDK. An organisation can allow a plugin with
+  `allowedChannelPlugins`.
+- On Claude Code's newer MCP runtime, a channel that negotiates protocol
+  revision 2026-07-28 is not registered; it must answer an older one.
+- Notifications are not acknowledged. The optional permission relay
+  (`claude/channel/permission`) forwards tool approvals and is meant for
+  channels that authenticate the *sender*.
+
+## Fixed design points (do not weaken)
+- **A route names a profile and a channel, not a session.**
+  `destination: {kind: session, profile: <profile>, session: <name>}`; the
+  name matches the route-key pattern. A session handle is minted per
+  registration and cannot live in `config.yaml`. Names are per profile: a
+  session of another profile opening the same name neither receives nor
+  displaces anything.
+- **Newest opening wins, within the profile.** Opening a name registers a
+  fresh SPEC-402 session (platform `claude-code`, agent kind
+  `telegram-channel`, capability `telegram-channel:<name>`). An older
+  listener of the same profile on the same name is told it was superseded
+  once its queue is empty, and stops.
+- **The directory records the binding.** The registration stores the
+  opening profile and the channel name in the directory's
+  `channel_binding` table, in the same transaction and out of reach of any
+  MCP tool. `wait` and `close` check it: after a hub restart it, not the
+  caller, decides the session's profile and name, and a handle without a
+  binding is no channel session (close cannot sign out an ordinary one).
+- **Live only, no store** (ADR-006). A message is handed over only while a
+  wait is in flight or ended less than 20 s ago; otherwise delivery fails
+  with "nobody is listening" on the dashboard's recent list and in the hub
+  log. The per-session queue bridges the gap between waits only and holds
+  at most 100 messages.
+- **Receiving needs the send grant.** The listening profile's
+  `telegram.grants` must cover the chat (by id or `@name`) when a message
+  is queued and again when it is handed over. Replies use the existing
+  `telegram_reply`, `telegram_send` and `telegram_edit`, and so the same
+  grant; a grant naming a group's `@name` also covers a reply by the
+  numeric id Telegram reported for that name.
+- **The relay is thin.** `palaia-channel` holds no bot token and no state.
+  It speaks MCP to Claude Code over stdio and to the hub over the profile's
+  ordinary MCP endpoint (the desktop bundle's `HubConnection`, vendored
+  byte-identically), and only translates.
+- **Only an activated channel listens.** The plugin opens the hub channel
+  only when the command that started it names it after `--channels` or
+  `--dangerously-load-development-channels`; Claude Code sends a channel
+  server no signal of its own. Otherwise it offers its tools only.
+- **Target and credentials travel together.** The hub address and the key
+  or sign-in settings come from the environment or from the settings file,
+  never mixed.
+- **No permission relay.** The hub gates by chat, not by sender; any member
+  of a routed group could approve a tool call. The plugin does not declare
+  `claude/channel/permission`.
+
+## Deliverables
+1. `palaia_hub.telegram.models`: `kind: session` with a validated
+   `session` name, refused on other kinds.
+2. `palaia_hub.telegram.channels.SessionChannels`: open, wait (long wait,
+   default 25 s, at most 50 s), close, deliver, and the session list for
+   the dashboard. Each call is authenticated by the SPEC-402 handle and
+   session secret and refused for another profile; after a hub restart a
+   wait re-attaches the still-registered session to its name.
+3. `TelegramService` routes `kind: session` through it; the hub passes the
+   directory in; a session route on a hub without one is a startup warning.
+4. Gateway tools `telegram_channel_open`, `telegram_channel_wait`,
+   `telegram_channel_close` on `telegram: true` profiles, under the
+   `telegram:read` scope.
+5. `v3/clients/channel/`: the `palaia-channel` plugin (Node 18 or later):
+   `plugin.json`, `.mcp.json`, `palaia-channel.mjs` and the vendored
+   proxy. Tools `reply` (split at Telegram's 4096-character limit, the
+   first part threaded) and `edit_message`. Settings from the environment
+   or `~/.claude/channels/palaia/.env`: `PALAIA_HUB_URL`, `PALAIA_TOKEN` or
+   the bundle's OAuth variables, `PALAIA_CHANNEL` (default `claude-code`).
+   Listed in the repository's root `.claude-plugin/marketplace.json`.
+6. Dashboard: the Telegram rule editor offers **A Claude Code session**
+   with a channel-name field; a rule shows who is listening, or that
+   nobody is. English and German catalogs.
+7. Docs: `docs/telegram.md` §11, the site's Telegram page, the Claude Code
+   connect page, and the ADR-006 addendum.
+
+## Acceptance criteria
+- [x] a routed message reaches the listening session; with no listener,
+      a superseded listener or a chat outside the grant it is refused with
+      the reason (`tests/telegram/test_channels.py`)
+- [x] end to end over a real hub and the real plugin as a Node subprocess:
+      handshake with the channel capability, the 2026-07-28 fallback, the
+      notification and its meta, a split reply, a refused chat, and a clean
+      exit that deregisters (`tests/telegram/test_channel_plugin.py`)
+- [x] the vendored proxy is byte-identical to the bundle's; the plugin
+      validates with `claude plugin validate`
+- [ ] a real Claude Code session accepts the channel with the
+      development flag (needs an interactive, signed-in session; not
+      verifiable in CI)
+
+## Non-goals
+Media in either direction; a per-sender allowlist and the permission
+relay (an owner decision, see issue #494); Discord or iMessage bots on the
+hub (their official channel plugins use the same contract, so a hub-side
+connector for them would reuse this destination); Codex or other clients
+(no equivalent push channel is documented for them); a message store.

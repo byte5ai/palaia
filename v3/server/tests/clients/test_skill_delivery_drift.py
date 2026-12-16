@@ -227,7 +227,10 @@ def test_the_plugin_marketplace_is_at_the_repository_root_and_ships_v3_clients()
     relative source from there (Claude Code's marketplace reference)."""
     market = json.loads((REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text("utf-8"))
     plugin = json.loads((V3_ROOT / "clients" / ".claude-plugin" / "plugin.json").read_text("utf-8"))
-    [entry] = market["plugins"]
+    # The skills plugin; the second entry is the Telegram channel plugin
+    # (issue #494, `test_channel_plugin_files.py`).
+    [entry] = [p for p in market["plugins"] if p["name"] == "palaia"]
+    assert [p["name"] for p in market["plugins"]] == ["palaia", "palaia-channel"]
     assert entry["source"] == "./v3/clients"
     assert entry["name"] == plugin["name"] == market["name"] == "palaia"
     shipped = REPO_ROOT / entry["source"] / "skills"

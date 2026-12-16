@@ -14,7 +14,8 @@
 > no hand-editing `config.yaml` (§8). The hub starts one long-poll task per
 > polling bot, mounts the webhook route and gives `telegram: true` profiles
 > the tools. Text messages only — media is recorded as a *reference* and
-> not downloaded.
+> not downloaded. Since issue #494 a chat can also be routed to a running
+> **Claude Code session** (§11).
 
 ## 1. What it does, in one picture
 
@@ -27,9 +28,9 @@
    ┌──────────────────────────────┐
    │  normalise → route → deliver │      routing key: (bot, chat)
    └──────────────────────────────┘
-        │             │           │
-   messenger      vault inbox/   hub event
-   envelope        capture       (→ automations)
+        │             │           │            │
+   messenger      vault inbox/   hub event    Claude Code
+   envelope        capture       (→ automations)  session (§11)
 ```
 
 and back the other way:
@@ -119,12 +120,19 @@ telegram:
       destination:
         kind: event
         label: personal-dm
+    # a second personal chat → the Claude Code session listening as "laptop" (§11)
+    - bot: personal
+      chat: "123456789"
+      destination:
+        kind: session
+        session: laptop
+        profile: default              # the tool set whose session receives
 
   grants:
     # which MCP profile may send, through which bots, to which chats
     - profile: default
-      bots: [support]
-      chats: ["-1001234567890"]
+      bots: [support, personal]
+      chats: ["-1001234567890", "123456789"]
 
   poll_timeout_seconds: 30
 ```
@@ -191,6 +199,7 @@ advances anyway. Dropped is a normal outcome, not an error.
 | `inbox` | A capture in that vault's `inbox/`, for the curator | `vault` |
 | `event` | A `telegram.routed` event on the hub's bus | — (optional `label`) |
 | `agent` | A run of a [palaia agent](../specs/SPEC-704-palaia-agents.md) (SPEC-704), which answers in this chat | `agents` (one or more agent names; with several, a message names its agent with `@name`) |
+| `session` | The Claude Code session of that MCP profile listening on that channel name, live (§11) | `session`, `profile` |
 
 There is no `kind: automation`. Automations fire off hub events, so
 `kind: event` *is* how a Telegram message triggers one.
@@ -217,9 +226,15 @@ why the body opens with who wrote them.
 | `telegram_reply` | Send text threaded under an existing message | `telegram:send` |
 | `telegram_edit` | Replace the text of a message *this profile* sent | `telegram:send` |
 | `telegram_delete` | Delete a message *this profile* sent | `telegram:send` |
+| `telegram_channel_open` | Start listening as a Claude Code session on a channel name (§11) | `telegram:read` |
+| `telegram_channel_wait` | Wait for the next messages routed to that session (§11) | `telegram:read` |
+| `telegram_channel_close` | Stop listening (§11) | `telegram:read` |
 
 There is deliberately **no tool that reads inbound messages** — see
-[ADR-006](../decisions/006-telegram-reading-surface.md).
+[ADR-006](../decisions/006-telegram-reading-surface.md). The three channel
+tools are not one: they hand over only what a `session` route delivers, live,
+to the session the route names, and only for chats the profile may answer
+(§11, and the ADR's addendum).
 
 **Two independent fences, and both must pass.**
 
@@ -391,3 +406,147 @@ new status — owner-only like the rest of `/api/`.
 - **Telegram login** for hub access: out of scope — the hub's own sign-in is
   unchanged.
 - **Group administration**: out of scope, and actively fenced off (§5).
+
+## 11. Talk to a Claude Code session
+
+A route of kind `session` sends a chat's messages into a running Claude Code
+session, and the session answers in the same chat. It uses Claude Code's
+**channels** (research preview): a channel is a small MCP server that Claude
+Code starts as a local process and that pushes messages into the session.
+Claude Code requires that process to run on the same computer, over stdio
+(code.claude.com/docs/en/channels-reference), so the hub cannot be the
+channel itself. The **palaia-channel** plugin in this repository's plugin
+marketplace (`v3/clients/channel`) is that local process: it holds no bot
+token and no state, and only relays between Claude Code and the hub.
+
+```
+ Telegram ─▶ hub: route (bot, chat) → kind: session, profile: default, session: laptop
+                         │  delivered live to default's listener on "laptop"
+                         ▼
+     palaia-channel (local, started by Claude Code)  ─▶  notifications/claude/channel
+                         ▲                                        │
+                         └──── reply / edit_message ◀── Claude ───┘
+                               (→ telegram_send / telegram_reply / telegram_edit,
+                                  checked against the profile's grant)
+```
+
+**Setup.**
+
+1. On the dashboard's **Telegram** screen, add a rule for the chat and pick
+   **A Claude Code session** as its destination. Choose the **tool set**
+   (MCP profile) whose session receives: only a session connected with an
+   access key for that tool set gets the messages. The channel name
+   (default `claude-code`) is what a session listens on; one name per
+   computer or project is a good fit. Each tool set has its own names: a
+   session of another tool set opening the same name neither receives this
+   rule's messages nor displaces the session that does.
+2. Give the profile the plugin uses a send permission for that chat (§5).
+   The same grant is what lets the session *receive* from the chat: a
+   session never sees messages from a chat it could not answer.
+3. Create an access key for a `telegram: true` profile, then write the
+   plugin's settings into `~/.claude/channels/palaia/.env`:
+
+   ```text
+   PALAIA_HUB_URL=https://palaia.example.org/mcp/default/
+   PALAIA_TOKEN=<the access key>
+   PALAIA_CHANNEL=laptop
+   ```
+
+   The hub address and its credentials come from one place: with
+   `PALAIA_HUB_URL` set in the environment, the address, key and sign-in
+   settings in the file are not used, so a key is never sent to a hub it
+   was not saved for; a key in the environment without an address there is
+   refused. `PALAIA_CHANNEL` may come from either, the environment winning.
+   Instead of a key, the plugin can sign in with the same variables as the
+   desktop bundle (`PALAIA_OAUTH`, `PALAIA_ISSUER`, `PALAIA_PROFILE`).
+4. Install the plugin (it needs Node.js 18 or later) from palaia's plugin
+   marketplace, then start Claude Code with it as a channel:
+
+   ```text
+   claude plugin marketplace add byte5ai/palaia
+   claude plugin install palaia-channel@palaia
+   claude --dangerously-load-development-channels plugin:palaia-channel@palaia
+   ```
+
+   Channels that are not on Anthropic's allowlist load only with this flag,
+   only in an interactive session, and Claude Code asks once to confirm.
+
+**For an organisation: allow the plugin instead of the flag.** On claude.ai
+Team and Enterprise plans, and for Console organisations that deploy managed
+settings, an admin can put `palaia-channel` on the organisation's own channel
+allowlist ("Restrict which channel plugins can run",
+code.claude.com/docs/en/channels). Both keys go into Claude Code's
+[managed settings](https://code.claude.com/docs/en/settings), which members
+cannot override:
+
+```json
+{
+  "channelsEnabled": true,
+  "allowedChannelPlugins": [
+    { "marketplace": "palaia", "plugin": "palaia-channel" }
+  ]
+}
+```
+
+- `channelsEnabled` must be `true` for any channel to deliver; on Team and
+  Enterprise an Owner can also switch it on under **Organization settings ›
+  Claude Code › Channels**.
+- `allowedChannelPlugins` *replaces* Anthropic's list. Add the official
+  plugins your members already use (for example
+  `{ "marketplace": "claude-plugins-official", "plugin": "telegram" }`), or
+  they stop registering.
+- `marketplace` is the name in the repository's
+  `.claude-plugin/marketplace.json` (`palaia`), which is the name the plugin
+  is installed under.
+
+Members then start the session without the development flag:
+
+```text
+claude --channels plugin:palaia-channel@palaia
+```
+
+A plugin that is not on the list still starts, but its channel does not
+register, and Claude Code says so at startup. Anthropic documents this
+list for Team, Enterprise and Console admins; on Pro, Max and Ultra plans,
+use the development flag.
+
+The dashboard's rule then says *Listening: &lt;computer&gt;* while the session
+runs, and *Nobody is listening right now* when it does not.
+
+**Only the session started as a channel listens.** An installed plugin
+also runs as an ordinary MCP server in Claude Code sessions started
+without the channel flag. There it offers its tools but does not open the
+channel, so it never takes the name from the session that listens. It tells
+from the command line that started it (`--channels plugin:palaia-channel@…`
+or `--dangerously-load-development-channels plugin:palaia-channel@…`), since
+Claude Code does not tell a channel server whether it registered it.
+
+**What happens on a restart.** Each start of the plugin opens a fresh
+listener on the channel name. The newest one of the same tool set wins: an
+older session still running on the same name is told it was replaced and
+stops listening. When the hub restarts, the plugin reconnects on its own
+and the same session keeps the name. The session directory records which
+tool set opened a channel session and under which name, so after a restart
+no other tool set can take the session over, and `telegram_channel_close`
+cannot sign out a session that is not a channel.
+
+**What it deliberately does not do.**
+
+- **No store.** Delivery is live. A message that arrives while no session
+  listens on the name is not kept: the dashboard's list of recent messages
+  shows it as not delivered, with the reason, and the hub logs a warning.
+  Use an `inbox` or `messenger` route for a chat where nothing may be lost.
+  A message waiting between two of the plugin's calls is handed over only
+  if the tool set may still answer in its chat.
+- **No permission relay.** Claude Code can forward its tool-approval
+  prompts to a channel that vouches for *who* is writing. palaia gates by
+  chat, not by sender — anyone in a routed group could approve — so the
+  plugin does not offer it, and approvals stay in the terminal.
+- **Text only.** Attachments arrive as references, as everywhere in this
+  connector (§10).
+- **Not with `claude -p`** or the Agent SDK: Claude Code ignores channels
+  there.
+
+Treat a chat routed to a session like a terminal: whoever can write in that
+chat can ask the session to act. Route only chats where every member is
+someone you would hand your keyboard to.

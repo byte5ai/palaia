@@ -96,3 +96,29 @@ It is named as follow-up work in issue #411 and is not part of the first cut.
 - **Follow-up created:** the dashboard panel (issue #411's own acceptance
   list) and, if the read case turns out to be real, a message store plus the
   channel-view app this ADR defers.
+
+## Addendum (2026-12-15, issue #494): a Claude Code session as a destination
+
+Issue #494 routes a chat into a running Claude Code session through Claude
+Code's *channels* (research preview, code.claude.com/docs/en/channels). This
+stays inside the decision above: it adds a **fourth destination**
+(`kind: session`), not a reading tool.
+
+- The text still arrives only where a human wrote a rule: the route names
+  the channel, and the session receives it already labelled as a channel
+  message, with the bot, chat and sender as attributes.
+- There is still **no store**. The three tools `telegram_channel_open`,
+  `telegram_channel_wait` and `telegram_channel_close` hand over only what
+  a `session` route delivers while a session listens on that name; a message
+  with no listener is reported as not delivered and kept nowhere. They
+  cannot ask for older messages, another chat or another session's traffic.
+- They are gated twice: by the token's `telegram:read` scope, and by the
+  profile's **send grant** for the chat — a session only receives from chats
+  it may answer, so it never sees traffic it could not act on.
+
+Why the tools exist at all: Claude Code requires a channel to be a local
+process it starts over stdio (code.claude.com/docs/en/channels-reference),
+so the hub cannot push into the session itself. The local `palaia-channel`
+plugin long-waits on `telegram_channel_wait` and turns what it gets into
+channel notifications. The `telegram_channel` name this ADR kept free for a
+channel-view app stays free.

@@ -418,8 +418,10 @@ def test_sdk_reports_the_version_it_was_built_with() -> None:
         # Issue #655: the marketplace sits at the repository's root, where
         # `/plugin marketplace add byte5ai/palaia` reads it.
         V3_ROOT.parent / ".claude-plugin" / "marketplace.json",
+        # Issue #494: the Telegram channel plugin.
+        V3_ROOT / "clients" / "channel" / ".claude-plugin" / "plugin.json",
     ],
-    ids=["plugin.json", "marketplace.json"],
+    ids=["plugin.json", "marketplace.json", "channel-plugin.json"],
 )
 def test_claude_plugin_manifests_carry_this_version(manifest: Path) -> None:
     """Issue #397: `clients/.claude-plugin/*.json` said 0.1.0 and nothing checked.

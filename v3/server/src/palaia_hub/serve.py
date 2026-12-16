@@ -495,6 +495,9 @@ async def build_production_app(
             secret_store,
             messenger=messenger_service,
             vaults=vault_services,
+            # Issue #494: `kind: session` routes and the channel tools
+            # register Claude Code sessions here.
+            directory=directory_service,
         ),
         bot_api,
         owns_api=telegram_api is None,

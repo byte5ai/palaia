@@ -45,6 +45,7 @@ from typing import Any, Protocol
 from ..i18n import define_messages
 from ..messenger.models import MAX_BODY_BYTES
 from .api import BotApi, summary_line
+from .channels import ChannelError, ChannelMessage, SessionChannels, SessionDirectory
 from .models import (
     ALLOWED_UPDATES,
     DEFAULT_RECENT_SIZE,
@@ -62,12 +63,16 @@ from .models import (
     SentMessage,
     TelegramBotConfig,
     TelegramDestination,
+    TelegramGrant,
     TelegramSettings,
     UnknownBotError,
     normalise_chat_ref,
 )
 from .routing import RoutingTable
 from .updates import normalise_update
+
+#: How many chats' public @names :class:`TelegramService` remembers.
+CHAT_NAME_CAPACITY = 1024
 
 logger = logging.getLogger("palaia_hub.telegram.service")
 
@@ -334,6 +339,10 @@ class TelegramService:
             than dropping the traffic quietly.
         vaults: registered vault key → :class:`InboxSink`, backing
             ``kind: inbox`` routes. Same contract.
+        directory: the SPEC-402 session directory, backing ``kind: session``
+            routes and the channel tools (issue #494) through
+            :class:`~palaia_hub.telegram.channels.SessionChannels`. ``None`` —
+            such a route is refused at delivery, like a missing messenger.
         publish: the hub's event hook
             (:data:`palaia_hub.events.schema.HubEventHook`). ``None`` in
             tests and in a hub with no bus; the connector works either way.
@@ -350,6 +359,7 @@ class TelegramService:
         *,
         messenger: MessengerSink | None = None,
         vaults: Mapping[str, InboxSink] | None = None,
+        directory: SessionDirectory | None = None,
         publish: Any = None,
         ledger_capacity: int = DEFAULT_SENT_LEDGER_SIZE,
         now: Any = time.time,
@@ -371,6 +381,17 @@ class TelegramService:
         # only, gone on restart — ADR-006's "no message store" holds.
         self._last_update_at: dict[str, float] = {}
         self._recent: deque[RecentMessage] = deque(maxlen=DEFAULT_RECENT_SIZE)
+        # Issue #494: the Claude Code sessions a `kind: session` route hands
+        # messages to. In memory, like the recent list.
+        self._channels = (
+            SessionChannels(directory, may_receive=self._may_receive, now=now)
+            if directory is not None
+            else None
+        )
+        # Issue #494: the public @name Telegram reported for a chat id, so a
+        # grant written as `@name` covers a reply addressed by the id. Learned
+        # from inbound updates only — Telegram's own word — and bounded.
+        self._chat_names: OrderedDict[tuple[str, int], str] = OrderedDict()
 
     # ---------------------------------------------------------------- config
 
@@ -412,6 +433,13 @@ class TelegramService:
         delivery rather than waiting for the first message to find out.
         """
         return self._messenger is not None
+
+    @property
+    def channels(self) -> SessionChannels | None:
+        """The open Claude Code channels (issue #494), or ``None`` on a hub
+        without a session directory — where a ``kind: session`` route cannot
+        deliver and the channel tools say why."""
+        return self._channels
 
     @property
     def vault_keys(self) -> frozenset[str]:
@@ -550,6 +578,7 @@ class TelegramService:
             return DispatchOutcome(bot=bot_key, detail="update carried no message payload; ignored")
 
         self._emit(EVENT_RECEIVED, message.metadata())
+        self._learn_chat_name(message)
 
         route = self._routes.resolve(message)
         if route is None:
@@ -584,17 +613,23 @@ class TelegramService:
             # can quote what it was handed (a pydantic ValidationError's
             # `input_value=…`), and this detail travels on to the webhook
             # reply and the dashboard's recent list. The log line above has
-            # the whole thing.
+            # the whole thing. The one exception is this connector's own
+            # channel errors (issue #494), whose words are written here and
+            # never carry a message's text — "nobody is listening" is the
+            # line an operator needs to see.
+            failed = f"delivery to {route.destination.describe()} failed"
+            reason = (
+                f"{failed}: {exc}"
+                if isinstance(exc, ChannelError | NotPermittedError)
+                else f"{failed} ({type(exc).__name__}); the hub log has the details"
+            )
             return DispatchOutcome(
                 bot=bot_key,
                 message=message,
                 routed=True,
                 destination=route.destination.describe(),
                 delivered=False,
-                detail=(
-                    f"delivery to {route.destination.describe()} failed "
-                    f"({type(exc).__name__}); the hub log has the details"
-                ),
+                detail=reason,
             )
         return DispatchOutcome(
             bot=bot_key,
@@ -616,6 +651,8 @@ class TelegramService:
                     "this hub runs no palaia agents, so a `kind: agent` route cannot deliver."
                 )
             return await self.agents.on_telegram_message(list(destination.agents or []), message)
+        if destination.kind == "session":
+            return self._dispatch_session(message, destination)
         return self._dispatch_event(message, destination)
 
     def _subject(self, message: InboundMessage) -> str:
@@ -694,6 +731,50 @@ class TelegramService:
         )
         return f"captured into vault {vault_key!r} inbox/"
 
+    def _dispatch_session(self, message: InboundMessage, destination: TelegramDestination) -> str:
+        """Hand the message to the Claude Code session listening on the
+        route's channel name (issue #494) — only if that session's profile
+        may answer in this chat. See :mod:`palaia_hub.telegram.channels`."""
+        if self._channels is None:
+            raise ChannelError(
+                "this hub has no session directory, so a `kind: session` route "
+                "cannot deliver. Fix: route it to kind: messenger, inbox or event."
+            )
+
+        return self._channels.deliver(destination.profile or "", destination.session or "", message)
+
+    def _learn_chat_name(self, message: InboundMessage) -> None:
+        key = (message.bot, message.chat_id)
+        if message.chat_username:
+            self._chat_names[key] = message.chat_username
+            self._chat_names.move_to_end(key)
+            while len(self._chat_names) > CHAT_NAME_CAPACITY:
+                self._chat_names.popitem(last=False)
+        else:
+            self._chat_names.pop(key, None)
+
+    def _grant_allows(self, grant: TelegramGrant, bot: str, chat_ref: str) -> bool:
+        """``grant.allows``, plus a numeric chat id whose public ``@name``
+        Telegram reported and the grant names."""
+        if grant.allows(bot, chat_ref):
+            return True
+        if not chat_ref.lstrip("-").isdigit():
+            return False
+        name = self._chat_names.get((bot, int(chat_ref)))
+        return name is not None and grant.allows(bot, f"@{name}")
+
+    def _may_receive(self, profile: str, message: ChannelMessage) -> bool:
+        """Whether ``profile``'s grant, as it is now, covers ``message``'s
+        chat — by id or by its public ``@name``."""
+        grant = self.settings.grant(profile)
+        if grant is None:
+            return False
+        if grant.allows(message.bot, str(message.chat_id)):
+            return True
+        return bool(message.chat_username) and grant.allows(
+            message.bot, f"@{message.chat_username}"
+        )
+
     def _dispatch_event(self, message: InboundMessage, destination: TelegramDestination) -> str:
         """Put the message on the hub's event bus — **text included**.
 
@@ -727,7 +808,7 @@ class TelegramService:
                 "and chats this profile may address — there is no implicit "
                 "permission for an unlisted profile."
             )
-        if not grant.allows(bot, chat):
+        if not self._grant_allows(grant, bot, chat):
             raise NotPermittedError(
                 f"MCP profile {profile!r} may not send to {chat} through bot "
                 f"{bot!r}. Its grant covers bots {grant.bots} and chats "

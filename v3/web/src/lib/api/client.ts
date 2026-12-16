@@ -1055,7 +1055,8 @@ export interface TelegramBotStatus {
   last_check: TelegramBotCheck | null;
 }
 
-export type TelegramDestinationKind = "messenger" | "inbox" | "event" | "agent";
+export type TelegramDestinationKind =
+  "messenger" | "inbox" | "event" | "agent" | "session";
 
 export type TelegramMessageType =
   "request" | "inform" | "question" | "handoff" | "broadcast";
@@ -1076,6 +1077,11 @@ export interface TelegramDestination {
   /** `agent` (SPEC-704): the palaia agents this chat talks to; with
    * several, a message names one with `@name`. */
   agents?: string[] | null;
+  /** `session` (issue 494): the channel name a Claude Code session listens
+   * under. */
+  session?: string | null;
+  /** Issue 494: the tool set whose Claude Code session receives. */
+  profile?: string | null;
 }
 
 export interface TelegramRoute {
@@ -1083,7 +1089,8 @@ export interface TelegramRoute {
   /** A numeric chat id, a public `@name`, or `*` for every chat. */
   chat: string;
   kind: TelegramDestinationKind;
-  /** `messenger:<to>`, `inbox:<vault>`, `event` or `agent:<names>`. */
+  /** `messenger:<to>`, `inbox:<vault>`, `event`, `agent:<names>` or
+   * `session:<profile>/<name>`. */
   destination: string;
   /** The destination as configured, for the editor. */
   target: TelegramDestination;
@@ -1136,6 +1143,21 @@ export interface TelegramRecentMessage {
   candidates: string[] | null;
 }
 
+/** One open Claude Code channel (issue 494) — `palaia_hub.telegram.channels.
+ * ChannelSessionInfo`. No secret, no message text. */
+export interface TelegramChannelSession {
+  name: string;
+  handle: string;
+  profile: string;
+  host: string;
+  scope: string;
+  opened_at: number;
+  last_seen_at: number;
+  /** Whether a rule naming this channel would deliver right now. */
+  listening: boolean;
+  queued: number;
+}
+
 export interface TelegramStatus {
   bots: TelegramBotStatus[];
   routes: TelegramRoute[];
@@ -1146,6 +1168,10 @@ export interface TelegramStatus {
   vaults: string[];
   /** Whether a messenger rule has a messenger to deliver to. */
   messenger: boolean;
+  /** Whether a session rule has a session directory to deliver through. */
+  session_routing: boolean;
+  /** Open Claude Code channels, newest first. */
+  sessions: TelegramChannelSession[];
   /** Rules and bots the config accepts but this hub cannot serve. */
   warnings: string[];
   /** Whether the editor can save (false only without a config.yaml). */

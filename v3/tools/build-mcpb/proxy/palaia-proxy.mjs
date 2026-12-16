@@ -122,7 +122,7 @@ export function codeChallengeFor(verifier) {
 // shapes — see that module for the exact header names this mirrors).
 // --------------------------------------------------------------------------
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(status, body) {
     super(`hub answered ${status}`);
     this.status = status;
@@ -407,10 +407,32 @@ function startCallbackServer() {
   return { port: listening, code: codePromise };
 }
 
+/** The program and arguments that open `url` in the default browser. Never
+ * through a shell: the address comes from the sign-in server's discovery
+ * document, and a shell would read its `&` (and anything a hostile server
+ * put there) as syntax. On Windows that rules out `cmd /c start`; the URL
+ * protocol handler opens it instead, as Go's pkg/browser does. Only an
+ * http(s) address is opened. */
+export function browserCommand(url, platform = process.platform) {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`refusing to open a ${parsed.protocol} address`);
+  }
+  const href = parsed.href;
+  if (platform === "darwin") return ["open", [href]];
+  if (platform === "win32") return ["rundll32.exe", ["url.dll,FileProtocolHandler", href]];
+  return ["xdg-open", [href]];
+}
+
 function openBrowser(url) {
-  const platform = process.platform;
-  const [cmd, args] = platform === "darwin" ? ["open", [url]] : platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
-  execFile(cmd, args, () => {
+  let command;
+  try {
+    command = browserCommand(url);
+  } catch (err) {
+    log("info", `not opening a browser: ${err.message}`);
+    return;
+  }
+  execFile(command[0], command[1], { shell: false, windowsHide: true }, () => {
     // Best-effort only. A headless install (no display) fails here silently;
     // the authorize URL printed to stderr is the real fallback.
   });
@@ -490,7 +512,7 @@ function saveCredentials(file, credentials) {
  * request — token mode returns a constant header; OAuth mode logs in (or
  * refreshes) lazily, on the first call, and again whenever the cached
  * access token is expired. */
-function buildAuthProvider({ token, oauth, issuer, profile, credentialsFile }) {
+export function buildAuthProvider({ token, oauth, issuer, profile, credentialsFile }) {
   if (token) {
     const header = `Bearer ${token}`;
     return async () => header;

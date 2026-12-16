@@ -187,7 +187,7 @@ export const telegramMessages = defineMessages("telegram", {
     noBotsConfig: "Add one under telegram.bots in config.yaml and restart palaia.",
     rulesTitle: "Where messages go",
     rulesDescription:
-      "A rule sends a bot's messages from a chat to a memory, an agent or an automation.",
+      "A rule sends a bot's messages from a chat to a memory, an agent, an automation or a Claude Code session.",
     addARule: "Add a rule",
     loadingRules: "Loading the rules…",
     noRules: "No rules",
@@ -386,7 +386,7 @@ export const telegramMessages = defineMessages("telegram", {
     noBotsConfig: "Trag einen unter telegram.bots in config.yaml ein und starte palaia neu.",
     rulesTitle: "Wohin Nachrichten gehen",
     rulesDescription:
-      "Eine Regel schickt die Nachrichten eines Bots aus einem Chat an ein Gedächtnis, einen Agenten oder eine Automation.",
+      "Eine Regel schickt die Nachrichten eines Bots aus einem Chat an ein Gedächtnis, einen Agenten, eine Automation oder eine Claude-Code-Sitzung.",
     addARule: "Regel hinzufügen",
     loadingRules: "Die Regeln werden geladen …",
     noRules: "Keine Regeln",
@@ -583,7 +583,7 @@ export const telegramMessages = defineMessages("telegram", {
     noBotsConfig: "Añade uno en telegram.bots de config.yaml y reinicia palaia.",
     rulesTitle: "A dónde van los mensajes",
     rulesDescription:
-      "Una regla envía los mensajes de un bot desde un chat a una memoria, un agente o una automatización.",
+      "Una regla envía los mensajes de un bot desde un chat a una memoria, un agente, una automatización o una sesión de Claude Code.",
     addARule: "Añadir una regla",
     loadingRules: "Cargando las reglas…",
     noRules: "Sin reglas",
@@ -782,7 +782,7 @@ export const telegramMessages = defineMessages("telegram", {
     noBotsConfig: "Ajoutes-en un sous telegram.bots dans config.yaml et redémarre palaia.",
     rulesTitle: "Où vont les messages",
     rulesDescription:
-      "Une règle envoie les messages d'un bot, depuis un chat, vers une mémoire, un agent ou une automatisation.",
+      "Une règle envoie les messages d'un bot, depuis un chat, vers une mémoire, un agent, une automatisation ou une session Claude Code.",
     addARule: "Ajouter une règle",
     loadingRules: "Chargement des règles…",
     noRules: "Aucune règle",
@@ -979,7 +979,7 @@ export const telegramMessages = defineMessages("telegram", {
     noBotsConfig: "Aggiungine uno sotto telegram.bots in config.yaml e riavvia palaia.",
     rulesTitle: "Dove vanno i messaggi",
     rulesDescription:
-      "Una regola manda i messaggi di un bot da una chat a una memoria, a un agente o a un'automazione.",
+      "Una regola manda i messaggi di un bot da una chat a una memoria, a un agente, a un'automazione o a una sessione di Claude Code.",
     addARule: "Aggiungi una regola",
     loadingRules: "Caricamento delle regole…",
     noRules: "Nessuna regola",

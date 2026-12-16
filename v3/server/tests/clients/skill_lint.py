@@ -350,10 +350,28 @@ def lint_plugin_wrapper() -> list[Issue]:
                     f"source {source!r} has no .claude-plugin/plugin.json",
                 )
             )
-        if not (resolved / "skills").is_dir():
-            issues.append(Issue(_MARKET_LABEL, f"source {source!r} carries no skills/"))
-        else:
+        if (resolved / "skills").is_dir():
             shipped_skill_roots.add((resolved / "skills").resolve())
+        elif not (resolved / ".mcp.json").is_file():
+            # Issue #494: a plugin may ship a server instead of skills (the
+            # palaia-channel plugin), but it has to ship something.
+            issues.append(
+                Issue(_MARKET_LABEL, f"source {source!r} carries neither skills/ nor .mcp.json")
+            )
+        if resolved != CLIENTS_ROOT.resolve():
+            nested = resolved / ".claude-plugin" / "plugin.json"
+            try:
+                description = json.loads(nested.read_text(encoding="utf-8")).get("description")
+            except (OSError, json.JSONDecodeError):
+                description = None
+            if isinstance(description, str):
+                for word in find_jargon(description):
+                    issues.append(
+                        Issue(
+                            f"{source}/.claude-plugin/plugin.json",
+                            f"description uses in-house word {word!r}",
+                        )
+                    )
     # Every skill package on disk must actually ship: a plugin loads the
     # `skills/` directory under its source, so a package outside every
     # listed source would pass the format lint and still never reach anyone.

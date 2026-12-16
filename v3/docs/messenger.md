@@ -191,21 +191,17 @@ message's arrival can also reach somewhere other than the next poll:
   and a payload that carries the same metadata as the bus event — no body,
   ever.
 
-- **Claude Code's `claude/channel` capability — not verified here.** Claude
-  Code documents an MCP-server capability that can push an event into an
-  already-open session rather than waiting for it to poll (the research
-  dossier names this as a live precedent for exactly this use case). This
-  hub does not implement it, and this repository does not claim to have
-  exercised it: the pinned `fastmcp` 3.4.7 has no support for declaring it,
-  making it would mean hand-rolling a capability outside any documented,
-  version-pinned surface this project relies on elsewhere, and doing that
-  without being able to verify the exact wire behavior against a real
-  Claude Code session would be worse than not shipping it. The integration
-  path, for whoever picks this up once `fastmcp` (or a raw MCP transport
-  layer alongside it) supports declaring the capability: the messenger's
-  own `message.received` event already carries everything a push needs
-  (§3.7 of `docs/events.md`) — the missing piece is purely the transport
-  announcement, not new domain logic.
+- **Claude Code's `claude/channel` capability — used for Telegram, not for
+  envelopes.** Claude Code's channels push a message into an already-open
+  session. Claude Code only accepts a channel it starts itself as a local
+  process over stdio (code.claude.com/docs/en/channels-reference), so the
+  hub cannot be one; the local `palaia-channel` plugin is
+  ([SPEC-708](../specs/SPEC-708-claude-code-channel.md),
+  [`docs/telegram.md` §11](telegram.md)). Today it delivers what a Telegram
+  `kind: session` route sends. Pushing messenger envelopes through the same
+  plugin is not built: the envelope's `message.received` event already
+  carries what a push would need (§3.7 of `docs/events.md`), and the
+  missing piece is a wait call for envelopes on the plugin's side.
 
 ## 9. See also
 

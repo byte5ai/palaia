@@ -128,6 +128,8 @@ const FULL_STATUS: TelegramStatus = {
   grants: [{ profile: "desk", bots: ["support"], chats: ["*"] }],
   vaults: ["work"],
   messenger: true,
+  session_routing: true,
+  sessions: [],
   warnings: [],
   editable: true,
   recent: [
@@ -184,6 +186,8 @@ const EMPTY_STATUS: TelegramStatus = {
   recent: [],
   vaults: ["work"],
   messenger: true,
+  session_routing: true,
+  sessions: [],
   warnings: [],
   editable: true,
 };
@@ -549,6 +553,88 @@ describe("editing (issue 463)", () => {
           urgency: "normal",
         },
       }),
+    );
+  });
+
+  it("routes a chat to a Claude Code session by its channel name", async () => {
+    const listening = {
+      ...FULL_STATUS,
+      sessions: [
+        {
+          name: "laptop",
+          handle: "h-1",
+          profile: "desk",
+          host: "studio-mac",
+          scope: "repo x",
+          opened_at: NOW - 60,
+          last_seen_at: NOW - 1,
+          listening: true,
+          queued: 0,
+        },
+      ],
+    };
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(listening);
+    const replace = vi
+      .spyOn(api, "replaceTelegramRoute")
+      .mockResolvedValue(listening);
+
+    mount();
+    await screen.findByText("Event for automations");
+    const row = screen.getByText("Event for automations").closest("tr")!;
+    fireEvent.click(row.querySelector("button")!);
+    fireEvent.click(screen.getByRole("radio", { name: "A Claude Code session" }));
+    const name = screen.getByLabelText("Channel name");
+    expect(name).toHaveValue("claude-code");
+    fireEvent.change(name, { target: { value: "laptop" } });
+    // The editor says whether a session is listening on that name.
+    expect(
+      screen.getByText(/Listening now on studio-mac, through the tool set desk/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith("hooked", "@opsroom", {
+        bot: "hooked",
+        chat: "@opsroom",
+        destination: { kind: "session", session: "laptop", profile: "desk" },
+      }),
+    );
+  });
+
+  it("labels a session rule and says when nobody listens on it", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue({
+      ...FULL_STATUS,
+      routes: [
+        {
+          bot: "support",
+          chat: "4242",
+          kind: "session",
+          destination: "session:desk/laptop",
+          target: { kind: "session", session: "laptop", profile: "desk" },
+        },
+      ],
+      // Another tool set's session on the same name does not receive this
+      // rule's messages, so it does not count as listening (review of #1078).
+      sessions: [
+        {
+          name: "laptop",
+          handle: "h-2",
+          profile: "other",
+          host: "elsewhere",
+          scope: "",
+          opened_at: NOW - 60,
+          last_seen_at: NOW - 1,
+          listening: true,
+          queued: 0,
+        },
+      ],
+    });
+
+    mount();
+    const label = await screen.findByText("Claude Code session → laptop (desk)");
+    expect(label).toHaveAttribute(
+      "title",
+      "No Claude Code session is listening on this name right now.",
     );
   });
 
