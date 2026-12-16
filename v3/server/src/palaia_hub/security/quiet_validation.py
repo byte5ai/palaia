@@ -27,8 +27,57 @@ from pydantic import BaseModel
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-#: Said when nothing more specific can be said without quoting the caller.
-GENERIC_DETAIL = "The request does not have the form palaia expects. Nothing was changed."
+from ..i18n import define_messages
+
+#: The 422's sentences, in the dashboard's language (issue 718).
+_T = define_messages(
+    "security.quiet_validation",
+    {
+        "en": {
+            "generic": "The request does not have the form palaia expects. Nothing was changed.",
+            "json_invalid": "The request body is not valid JSON.",
+            "extra_field": "The request has a field palaia does not know.",
+            "missing": "'{field}' is missing.",
+            "wrong_form": "'{field}' does not have the expected form.",
+        },
+        "de": {
+            "generic": (
+                "Die Anfrage hat nicht die Form, die palaia erwartet. Es wurde nichts geändert."
+            ),
+            "json_invalid": "Der Inhalt der Anfrage ist kein gültiges JSON.",
+            "extra_field": "Die Anfrage hat ein Feld, das palaia nicht kennt.",
+            "missing": "'{field}' fehlt.",
+            "wrong_form": "'{field}' hat nicht die erwartete Form.",
+        },
+        "es": {
+            "generic": ("La solicitud no tiene la forma que palaia espera. No se cambió nada."),
+            "json_invalid": "El cuerpo de la solicitud no es JSON válido.",
+            "extra_field": "La solicitud tiene un campo que palaia no conoce.",
+            "missing": "Falta '{field}'.",
+            "wrong_form": "'{field}' no tiene la forma esperada.",
+        },
+        "fr": {
+            "generic": ("La requête n'a pas la forme attendue par palaia. Rien n'a été modifié."),
+            "json_invalid": "Le corps de la requête n'est pas du JSON valide.",
+            "extra_field": "La requête contient un champ que palaia ne connaît pas.",
+            "missing": "'{field}' manque.",
+            "wrong_form": "'{field}' n'a pas la forme attendue.",
+        },
+        "it": {
+            "generic": (
+                "La richiesta non ha la forma che palaia si aspetta. Non è stato cambiato nulla."
+            ),
+            "json_invalid": "Il corpo della richiesta non è un JSON valido.",
+            "extra_field": "La richiesta ha un campo che palaia non conosce.",
+            "missing": "Manca '{field}'.",
+            "wrong_form": "'{field}' non ha la forma attesa.",
+        },
+    },
+)
+
+#: Said when nothing more specific can be said without quoting the caller (in
+#: English; the answer itself is in the request's language).
+GENERIC_DETAIL = _T.text("generic", locale="en")
 
 
 def _declared_fields(route: APIRoute) -> set[str]:
@@ -58,18 +107,18 @@ def describe_errors(errors: Sequence[Any], declared: Iterable[str]) -> str:
         # deeper may be a key the caller chose, so it is never quoted.
         field = next((part for part in loc[1:] if part in known), None)
         if kind == "json_invalid":
-            sentence = "The request body is not valid JSON."
+            sentence = _T("json_invalid")
         elif kind == "extra_forbidden":
-            sentence = "The request has a field palaia does not know."
+            sentence = _T("extra_field")
         elif field is None:
-            sentence = GENERIC_DETAIL
+            sentence = _T("generic")
         elif kind == "missing":
-            sentence = f"'{field}' is missing."
+            sentence = _T("missing", field=field)
         else:
-            sentence = f"'{field}' does not have the expected form."
+            sentence = _T("wrong_form", field=field)
         if sentence not in sentences:
             sentences.append(sentence)
-    return " ".join(sentences) or GENERIC_DETAIL
+    return " ".join(sentences) or _T("generic")
 
 
 class QuietValidationRoute(APIRoute):

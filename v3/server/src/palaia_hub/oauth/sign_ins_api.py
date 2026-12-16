@@ -29,12 +29,50 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..auth.routes import refuse_admin_key_without_owner
+from ..i18n import define_messages
 from .models import SignedInApp
 from .service import AuthorizationServer
 
 SIGN_INS_PATH = "/api/auth/sign-ins"
 SIGN_OUT_PATH = "/api/auth/sign-ins/revoke"
 SIGN_IN_ADMIN_PATH = "/api/auth/sign-ins/admin"
+
+
+#: The Clients screen's refusals, in the dashboard's language (issue 718).
+_T = define_messages(
+    "oauth.sign_ins_api",
+    {
+        "en": {
+            "not_signed_in": (
+                "That app is not signed in to this tool set. Fix: check the list of signed-in apps."
+            ),
+        },
+        "de": {
+            "not_signed_in": (
+                "Diese App ist bei diesem Tool-Set nicht angemeldet. Lösung: prüf die Liste "
+                "der angemeldeten Apps."
+            ),
+        },
+        "es": {
+            "not_signed_in": (
+                "Esa app no ha iniciado sesión en este conjunto de herramientas. Solución: "
+                "revisa la lista de apps con sesión iniciada."
+            ),
+        },
+        "fr": {
+            "not_signed_in": (
+                "Cette app n'est pas connectée à cet ensemble d'outils. Solution : vérifie la "
+                "liste des apps connectées."
+            ),
+        },
+        "it": {
+            "not_signed_in": (
+                "Quell'app non ha effettuato l'accesso a questo set di strumenti. Soluzione: "
+                "controlla l'elenco delle app che hanno effettuato l'accesso."
+            ),
+        },
+    },
+)
 
 
 class SignOutRequest(BaseModel):
@@ -102,8 +140,7 @@ def build_sign_ins_router(server: AuthorizationServer) -> APIRouter:
         if not held:
             raise HTTPException(
                 status_code=404,
-                detail="That app is not signed in to this tool set. Fix: check the list of "
-                "signed-in apps.",
+                detail=_T("not_signed_in"),
             )
         return SignInAdminResult(sign_ins=held, allowed=body.allowed)
 

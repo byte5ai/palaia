@@ -66,6 +66,7 @@ from ..credentials.addresses import (
     system_resolve,
 )
 from ..credentials.paths import canonical_path, is_plain
+from ..i18n import Text, define_messages
 from ..security.bounded_fetch import BoundedResponse, ResponseTooLargeError, send_bounded
 
 #: How long one discovery or registration request may take.
@@ -93,9 +94,513 @@ _INITIALIZE = {
 }
 
 
+_T = define_messages(
+    "upstream_oauth_protocol",
+    {
+        "en": {
+            "what_sign_in_address": "sign-in address",
+            "what_token_address": "token address",
+            "what_registration_address": "registration address",
+            "what_resource_metadata": "resource metadata",
+            "what_authorization_server": "authorization server",
+            "unusable_address": "the {what} {url!r} is not a usable address.",
+            "no_host": "the {what} {url!r} has no host.",
+            "not_https": (
+                "the {what} {url!r} does not use HTTPS. palaia sends sign-in requests over "
+                "HTTPS only."
+            ),
+            "private_endpoint": (
+                "the {what} {url!r} points into a private network; palaia does not send "
+                "sign-in requests there."
+            ),
+            "unreachable_private": (
+                "{url} points into a private network; palaia does not send sign-in requests there."
+            ),
+            "unreachable_timeout": "{url} did not answer in time.",
+            "unreachable_other": "{url} could not be reached ({error}).",
+            "registration_unreachable": "the registration at {issuer}: {reason}",
+            "token_unreachable": "the token address of {issuer}: {reason}",
+            "too_large": "{url} answered with a document that is too large.",
+            "no_json": "{url} did not answer with JSON.",
+            "no_json_object": "{url} did not answer with a JSON object.",
+            "not_protected": "{url} answered with {status} and does not ask for a sign-in.",
+            "other_issuer": (
+                "the sign-in metadata at {issuer} names another issuer; palaia does not use it."
+            ),
+            "no_pkce": (
+                "the authorization server {issuer} does not say it supports PKCE with S256, "
+                "which the MCP specification requires; palaia does not sign in there."
+            ),
+            "no_endpoints": "the authorization server {issuer} names no sign-in or token address.",
+            "discovery_timeout": (
+                "finding out how to sign in to {url} took too long; try again later."
+            ),
+            "no_resource_metadata": (
+                "{url} asks for a sign-in but publishes no OAuth protected resource "
+                "metadata, so palaia cannot find where to sign in."
+            ),
+            "other_resource": (
+                "the resource metadata of {url} describes another server; palaia does not use it."
+            ),
+            "no_authorization_server": (
+                "the resource metadata of {url} names no authorization server."
+            ),
+            "no_server_metadata": (
+                "the authorization server {issuer} publishes no metadata (RFC 8414 or OpenID "
+                "Connect Discovery)."
+            ),
+            "cannot_register": (
+                "the authorization server {issuer} does not let palaia register itself."
+            ),
+            "registration_too_large": (
+                "the registration at {issuer} answered with a document that is too large."
+            ),
+            "registration_refused": (
+                "{issuer} refused palaia's registration ({status}{code}). It may not accept "
+                "the redirect address {redirect}; register palaia there yourself and enter "
+                "its client ID instead."
+            ),
+            "no_client_id": "{issuer} registered palaia without a client ID.",
+            "answer_other_server": (
+                "the sign-in answer came from another authorization server than the one "
+                "palaia sent you to; palaia ignored it. Start the sign-in again."
+            ),
+            "answer_without_iss": (
+                "the sign-in answer does not say it came from {issuer}, which says it always "
+                "does; palaia ignored it. Start the sign-in again."
+            ),
+            "answer_error": "{issuer} did not grant the sign-in ({label}{reason}).",
+            "an_error": "an error",
+            "answer_without_code": "the sign-in answer carries no authorization code.",
+            "token_too_large": (
+                "the token address of {issuer} answered with a document that is too large."
+            ),
+            "token_unavailable": (
+                "the token address of {issuer} answered {status}; try again later."
+            ),
+            "refresh_rejected": (
+                "{issuer} no longer accepts palaia's sign-in{label}. Sign in again."
+            ),
+            "token_refused": "{issuer} refused to issue a token{label}.",
+            "no_access_token": "{issuer} answered without an access token.",
+            "not_bearer": "{issuer} issued a token palaia cannot use (not a bearer token).",
+        },
+        "de": {
+            "what_sign_in_address": "Anmeldeadresse",
+            "what_token_address": "Token-Adresse",
+            "what_registration_address": "Registrierungsadresse",
+            "what_resource_metadata": "Ressourcen-Metadaten",
+            "what_authorization_server": "Autorisierungsserver",
+            "unusable_address": "Die als {what} angegebene Adresse {url!r} ist nicht verwendbar.",
+            "no_host": "Die als {what} angegebene Adresse {url!r} hat keinen Host.",
+            "not_https": (
+                "Die als {what} angegebene Adresse {url!r} nutzt kein HTTPS. palaia schickt "
+                "Anmeldeanfragen nur über HTTPS."
+            ),
+            "private_endpoint": (
+                "Die als {what} angegebene Adresse {url!r} führt in ein privates Netzwerk; "
+                "palaia schickt dorthin keine Anmeldeanfragen."
+            ),
+            "unreachable_private": (
+                "{url} führt in ein privates Netzwerk; palaia schickt dorthin keine "
+                "Anmeldeanfragen."
+            ),
+            "unreachable_timeout": "{url} hat nicht rechtzeitig geantwortet.",
+            "unreachable_other": "{url} war nicht erreichbar ({error}).",
+            "registration_unreachable": "Die Registrierung bei {issuer}: {reason}",
+            "token_unreachable": "Die Token-Adresse von {issuer}: {reason}",
+            "too_large": "{url} hat mit einem zu großen Dokument geantwortet.",
+            "no_json": "{url} hat nicht mit JSON geantwortet.",
+            "no_json_object": "{url} hat nicht mit einem JSON-Objekt geantwortet.",
+            "not_protected": "{url} hat mit {status} geantwortet und verlangt keine Anmeldung.",
+            "other_issuer": (
+                "Die Anmelde-Metadaten bei {issuer} nennen einen anderen Aussteller; palaia "
+                "verwendet sie nicht."
+            ),
+            "no_pkce": (
+                "Der Autorisierungsserver {issuer} sagt nicht, dass er PKCE mit S256 "
+                "unterstützt, was die MCP-Spezifikation verlangt; palaia meldet sich dort "
+                "nicht an."
+            ),
+            "no_endpoints": (
+                "Der Autorisierungsserver {issuer} nennt weder eine Anmelde- noch eine "
+                "Token-Adresse."
+            ),
+            "discovery_timeout": (
+                "Herauszufinden, wie man sich bei {url} anmeldet, hat zu lange gedauert; "
+                "versuch es später noch einmal."
+            ),
+            "no_resource_metadata": (
+                "{url} verlangt eine Anmeldung, veröffentlicht aber keine OAuth-Metadaten "
+                "der geschützten Ressource, deshalb findet palaia den Anmeldeort nicht."
+            ),
+            "other_resource": (
+                "Die Ressourcen-Metadaten von {url} beschreiben einen anderen Server; palaia "
+                "verwendet sie nicht."
+            ),
+            "no_authorization_server": (
+                "Die Ressourcen-Metadaten von {url} nennen keinen Autorisierungsserver."
+            ),
+            "no_server_metadata": (
+                "Der Autorisierungsserver {issuer} veröffentlicht keine Metadaten (RFC 8414 "
+                "oder OpenID Connect Discovery)."
+            ),
+            "cannot_register": (
+                "Der Autorisierungsserver {issuer} lässt palaia sich nicht selbst registrieren."
+            ),
+            "registration_too_large": (
+                "Die Registrierung bei {issuer} hat mit einem zu großen Dokument geantwortet."
+            ),
+            "registration_refused": (
+                "{issuer} hat die Registrierung von palaia abgelehnt ({status}{code}). "
+                "Vielleicht akzeptiert er die Weiterleitungsadresse {redirect} nicht; "
+                "registriere palaia dort selbst und gib stattdessen die Client-ID ein."
+            ),
+            "no_client_id": "{issuer} hat palaia ohne Client-ID registriert.",
+            "answer_other_server": (
+                "Die Anmeldeantwort kam von einem anderen Autorisierungsserver als dem, zu "
+                "dem palaia dich geschickt hat; palaia hat sie ignoriert. Starte die "
+                "Anmeldung noch einmal."
+            ),
+            "answer_without_iss": (
+                "Die Anmeldeantwort sagt nicht, dass sie von {issuer} kommt, obwohl er das "
+                "immer tut; palaia hat sie ignoriert. Starte die Anmeldung noch einmal."
+            ),
+            "answer_error": "{issuer} hat die Anmeldung nicht gewährt ({label}{reason}).",
+            "an_error": "ein Fehler",
+            "answer_without_code": "Die Anmeldeantwort enthält keinen Autorisierungscode.",
+            "token_too_large": (
+                "Die Token-Adresse von {issuer} hat mit einem zu großen Dokument geantwortet."
+            ),
+            "token_unavailable": (
+                "Die Token-Adresse von {issuer} hat mit {status} geantwortet; versuch es "
+                "später noch einmal."
+            ),
+            "refresh_rejected": (
+                "{issuer} akzeptiert die Anmeldung von palaia nicht mehr{label}. Melde dich neu an."
+            ),
+            "token_refused": "{issuer} hat die Ausgabe eines Tokens verweigert{label}.",
+            "no_access_token": "{issuer} hat ohne Zugriffstoken geantwortet.",
+            "not_bearer": (
+                "{issuer} hat ein Token ausgegeben, das palaia nicht verwenden kann (kein "
+                "Bearer-Token)."
+            ),
+        },
+        "es": {
+            "what_sign_in_address": "dirección de inicio de sesión",
+            "what_token_address": "dirección del token",
+            "what_registration_address": "dirección de registro",
+            "what_resource_metadata": "metadatos del recurso",
+            "what_authorization_server": "servidor de autorización",
+            "unusable_address": ("La dirección indicada como {what}, {url!r}, no se puede usar."),
+            "no_host": "La dirección indicada como {what}, {url!r}, no tiene host.",
+            "not_https": (
+                "La dirección indicada como {what}, {url!r}, no usa HTTPS. palaia envía las "
+                "solicitudes de inicio de sesión solo por HTTPS."
+            ),
+            "private_endpoint": (
+                "La dirección indicada como {what}, {url!r}, apunta a una red privada; "
+                "palaia no envía solicitudes de inicio de sesión allí."
+            ),
+            "unreachable_private": (
+                "{url} apunta a una red privada; palaia no envía solicitudes de inicio de "
+                "sesión allí."
+            ),
+            "unreachable_timeout": "{url} no respondió a tiempo.",
+            "unreachable_other": "No se pudo acceder a {url} ({error}).",
+            "registration_unreachable": "El registro en {issuer}: {reason}",
+            "token_unreachable": "La dirección del token de {issuer}: {reason}",
+            "too_large": "{url} respondió con un documento demasiado grande.",
+            "no_json": "{url} no respondió con JSON.",
+            "no_json_object": "{url} no respondió con un objeto JSON.",
+            "not_protected": "{url} respondió con {status} y no pide iniciar sesión.",
+            "other_issuer": (
+                "Los metadatos de inicio de sesión de {issuer} nombran a otro emisor; palaia "
+                "no los usa."
+            ),
+            "no_pkce": (
+                "El servidor de autorización {issuer} no indica que admita PKCE con S256, "
+                "algo que exige la especificación de MCP; palaia no inicia sesión allí."
+            ),
+            "no_endpoints": (
+                "El servidor de autorización {issuer} no nombra ninguna dirección de inicio "
+                "de sesión ni de token."
+            ),
+            "discovery_timeout": (
+                "Averiguar cómo iniciar sesión en {url} tardó demasiado; vuelve a intentarlo "
+                "más tarde."
+            ),
+            "no_resource_metadata": (
+                "{url} pide iniciar sesión, pero no publica metadatos OAuth del recurso "
+                "protegido, así que palaia no encuentra dónde iniciar sesión."
+            ),
+            "other_resource": (
+                "Los metadatos del recurso de {url} describen otro servidor; palaia no los usa."
+            ),
+            "no_authorization_server": (
+                "Los metadatos del recurso de {url} no nombran ningún servidor de autorización."
+            ),
+            "no_server_metadata": (
+                "El servidor de autorización {issuer} no publica metadatos (RFC 8414 u "
+                "OpenID Connect Discovery)."
+            ),
+            "cannot_register": (
+                "El servidor de autorización {issuer} no deja que palaia se registre sola."
+            ),
+            "registration_too_large": (
+                "El registro en {issuer} respondió con un documento demasiado grande."
+            ),
+            "registration_refused": (
+                "{issuer} rechazó el registro de palaia ({status}{code}). Puede que no acepte "
+                "la dirección de redirección {redirect}; registra palaia allí tú mismo e "
+                "introduce en su lugar el ID de cliente."
+            ),
+            "no_client_id": "{issuer} registró palaia sin un ID de cliente.",
+            "answer_other_server": (
+                "La respuesta del inicio de sesión llegó de un servidor de autorización "
+                "distinto de aquel al que palaia te envió; palaia la ignoró. Empieza el "
+                "inicio de sesión de nuevo."
+            ),
+            "answer_without_iss": (
+                "La respuesta del inicio de sesión no indica que venga de {issuer}, que "
+                "siempre lo indica; palaia la ignoró. Empieza el inicio de sesión de nuevo."
+            ),
+            "answer_error": "{issuer} no concedió el inicio de sesión ({label}{reason}).",
+            "an_error": "un error",
+            "answer_without_code": (
+                "La respuesta del inicio de sesión no trae ningún código de autorización."
+            ),
+            "token_too_large": (
+                "La dirección del token de {issuer} respondió con un documento demasiado grande."
+            ),
+            "token_unavailable": (
+                "La dirección del token de {issuer} respondió {status}; vuelve a intentarlo "
+                "más tarde."
+            ),
+            "refresh_rejected": (
+                "{issuer} ya no acepta el inicio de sesión de palaia{label}. Inicia sesión "
+                "de nuevo."
+            ),
+            "token_refused": "{issuer} se negó a emitir un token{label}.",
+            "no_access_token": "{issuer} respondió sin un token de acceso.",
+            "not_bearer": (
+                "{issuer} emitió un token que palaia no puede usar (no es un token bearer)."
+            ),
+        },
+        "fr": {
+            "what_sign_in_address": "adresse de connexion",
+            "what_token_address": "adresse du jeton",
+            "what_registration_address": "adresse d'enregistrement",
+            "what_resource_metadata": "métadonnées de la ressource",
+            "what_authorization_server": "serveur d'autorisation",
+            "unusable_address": "L'adresse indiquée comme {what}, {url!r}, n'est pas utilisable.",
+            "no_host": "L'adresse indiquée comme {what}, {url!r}, n'a pas d'hôte.",
+            "not_https": (
+                "L'adresse indiquée comme {what}, {url!r}, n'utilise pas HTTPS. palaia "
+                "n'envoie les demandes de connexion que par HTTPS."
+            ),
+            "private_endpoint": (
+                "L'adresse indiquée comme {what}, {url!r}, mène à un réseau privé ; palaia "
+                "n'y envoie pas de demandes de connexion."
+            ),
+            "unreachable_private": (
+                "{url} mène à un réseau privé ; palaia n'y envoie pas de demandes de connexion."
+            ),
+            "unreachable_timeout": "{url} n'a pas répondu à temps.",
+            "unreachable_other": "{url} est injoignable ({error}).",
+            "registration_unreachable": "L'enregistrement chez {issuer} : {reason}",
+            "token_unreachable": "L'adresse du jeton de {issuer} : {reason}",
+            "too_large": "{url} a répondu avec un document trop volumineux.",
+            "no_json": "{url} n'a pas répondu en JSON.",
+            "no_json_object": "{url} n'a pas répondu avec un objet JSON.",
+            "not_protected": "{url} a répondu {status} et ne demande pas de connexion.",
+            "other_issuer": (
+                "Les métadonnées de connexion de {issuer} désignent un autre émetteur ; palaia "
+                "ne les utilise pas."
+            ),
+            "no_pkce": (
+                "Le serveur d'autorisation {issuer} n'indique pas qu'il prend en charge PKCE "
+                "avec S256, ce que la spécification MCP exige ; palaia ne s'y connecte pas."
+            ),
+            "no_endpoints": (
+                "Le serveur d'autorisation {issuer} ne donne ni adresse de connexion ni "
+                "adresse de jeton."
+            ),
+            "discovery_timeout": (
+                "Trouver comment se connecter à {url} a pris trop de temps ; réessaie plus tard."
+            ),
+            "no_resource_metadata": (
+                "{url} demande une connexion mais ne publie aucune métadonnée OAuth de la "
+                "ressource protégée, donc palaia ne trouve pas où se connecter."
+            ),
+            "other_resource": (
+                "Les métadonnées de la ressource de {url} décrivent un autre serveur ; palaia "
+                "ne les utilise pas."
+            ),
+            "no_authorization_server": (
+                "Les métadonnées de la ressource de {url} ne désignent aucun serveur "
+                "d'autorisation."
+            ),
+            "no_server_metadata": (
+                "Le serveur d'autorisation {issuer} ne publie aucune métadonnée (RFC 8414 ou "
+                "OpenID Connect Discovery)."
+            ),
+            "cannot_register": (
+                "Le serveur d'autorisation {issuer} ne laisse pas palaia s'enregistrer seul."
+            ),
+            "registration_too_large": (
+                "L'enregistrement chez {issuer} a répondu avec un document trop volumineux."
+            ),
+            "registration_refused": (
+                "{issuer} a refusé l'enregistrement de palaia ({status}{code}). Il n'accepte "
+                "peut-être pas l'adresse de redirection {redirect} ; enregistre palaia toi-même "
+                "là-bas et saisis plutôt son ID client."
+            ),
+            "no_client_id": "{issuer} a enregistré palaia sans ID client.",
+            "answer_other_server": (
+                "La réponse de connexion vient d'un autre serveur d'autorisation que celui "
+                "vers lequel palaia t'a envoyé ; palaia l'a ignorée. Recommence la connexion."
+            ),
+            "answer_without_iss": (
+                "La réponse de connexion n'indique pas qu'elle vient de {issuer}, qui "
+                "l'indique toujours ; palaia l'a ignorée. Recommence la connexion."
+            ),
+            "answer_error": "{issuer} n'a pas accordé la connexion ({label}{reason}).",
+            "an_error": "une erreur",
+            "answer_without_code": "La réponse de connexion ne contient aucun code d'autorisation.",
+            "token_too_large": (
+                "L'adresse du jeton de {issuer} a répondu avec un document trop volumineux."
+            ),
+            "token_unavailable": (
+                "L'adresse du jeton de {issuer} a répondu {status} ; réessaie plus tard."
+            ),
+            "refresh_rejected": (
+                "{issuer} n'accepte plus la connexion de palaia{label}. Reconnecte-toi."
+            ),
+            "token_refused": "{issuer} a refusé d'émettre un jeton{label}.",
+            "no_access_token": "{issuer} a répondu sans jeton d'accès.",
+            "not_bearer": (
+                "{issuer} a émis un jeton que palaia ne peut pas utiliser (ce n'est pas un "
+                "jeton bearer)."
+            ),
+        },
+        "it": {
+            "what_sign_in_address": "indirizzo di accesso",
+            "what_token_address": "indirizzo del token",
+            "what_registration_address": "indirizzo di registrazione",
+            "what_resource_metadata": "metadati della risorsa",
+            "what_authorization_server": "server di autorizzazione",
+            "unusable_address": "L'indirizzo indicato come {what}, {url!r}, non è utilizzabile.",
+            "no_host": "L'indirizzo indicato come {what}, {url!r}, non ha un host.",
+            "not_https": (
+                "L'indirizzo indicato come {what}, {url!r}, non usa HTTPS. palaia invia le "
+                "richieste di accesso solo tramite HTTPS."
+            ),
+            "private_endpoint": (
+                "L'indirizzo indicato come {what}, {url!r}, porta a una rete privata; palaia "
+                "non vi invia richieste di accesso."
+            ),
+            "unreachable_private": (
+                "{url} porta a una rete privata; palaia non vi invia richieste di accesso."
+            ),
+            "unreachable_timeout": "{url} non ha risposto in tempo.",
+            "unreachable_other": "{url} non è raggiungibile ({error}).",
+            "registration_unreachable": "La registrazione presso {issuer}: {reason}",
+            "token_unreachable": "L'indirizzo del token di {issuer}: {reason}",
+            "too_large": "{url} ha risposto con un documento troppo grande.",
+            "no_json": "{url} non ha risposto con JSON.",
+            "no_json_object": "{url} non ha risposto con un oggetto JSON.",
+            "not_protected": "{url} ha risposto con {status} e non chiede un accesso.",
+            "other_issuer": (
+                "I metadati di accesso presso {issuer} indicano un altro emittente; palaia non "
+                "li usa."
+            ),
+            "no_pkce": (
+                "Il server di autorizzazione {issuer} non dichiara di supportare PKCE con "
+                "S256, come richiede la specifica MCP; palaia non vi accede."
+            ),
+            "no_endpoints": (
+                "Il server di autorizzazione {issuer} non indica né un indirizzo di accesso "
+                "né uno del token."
+            ),
+            "discovery_timeout": (
+                "Scoprire come accedere a {url} ha richiesto troppo tempo; riprova più tardi."
+            ),
+            "no_resource_metadata": (
+                "{url} chiede un accesso ma non pubblica metadati OAuth della risorsa "
+                "protetta, quindi palaia non trova dove accedere."
+            ),
+            "other_resource": (
+                "I metadati della risorsa di {url} descrivono un altro server; palaia non li usa."
+            ),
+            "no_authorization_server": (
+                "I metadati della risorsa di {url} non indicano alcun server di autorizzazione."
+            ),
+            "no_server_metadata": (
+                "Il server di autorizzazione {issuer} non pubblica metadati (RFC 8414 o "
+                "OpenID Connect Discovery)."
+            ),
+            "cannot_register": (
+                "Il server di autorizzazione {issuer} non permette a palaia di registrarsi da sola."
+            ),
+            "registration_too_large": (
+                "La registrazione presso {issuer} ha risposto con un documento troppo grande."
+            ),
+            "registration_refused": (
+                "{issuer} ha rifiutato la registrazione di palaia ({status}{code}). Forse non "
+                "accetta l'indirizzo di reindirizzamento {redirect}; registra palaia lì "
+                "tu stesso e inserisci invece il suo ID client."
+            ),
+            "no_client_id": "{issuer} ha registrato palaia senza un ID client.",
+            "answer_other_server": (
+                "La risposta di accesso proviene da un server di autorizzazione diverso da "
+                "quello a cui palaia ti ha mandato; palaia l'ha ignorata. Ricomincia "
+                "l'accesso."
+            ),
+            "answer_without_iss": (
+                "La risposta di accesso non dice di provenire da {issuer}, che lo dice "
+                "sempre; palaia l'ha ignorata. Ricomincia l'accesso."
+            ),
+            "answer_error": "{issuer} non ha concesso l'accesso ({label}{reason}).",
+            "an_error": "un errore",
+            "answer_without_code": (
+                "La risposta di accesso non contiene alcun codice di autorizzazione."
+            ),
+            "token_too_large": (
+                "L'indirizzo del token di {issuer} ha risposto con un documento troppo grande."
+            ),
+            "token_unavailable": (
+                "L'indirizzo del token di {issuer} ha risposto {status}; riprova più tardi."
+            ),
+            "refresh_rejected": (
+                "{issuer} non accetta più l'accesso di palaia{label}. Accedi di nuovo."
+            ),
+            "token_refused": "{issuer} ha rifiutato di emettere un token{label}.",
+            "no_access_token": "{issuer} ha risposto senza un token di accesso.",
+            "not_bearer": (
+                "{issuer} ha emesso un token che palaia non può usare (non è un token bearer)."
+            ),
+        },
+    },
+)
+
+
 class OAuthError(RuntimeError):
     """A step of the sign-in failed. The message is for the owner: plain,
-    naming the server and what to do, never carrying a secret."""
+    naming the server and what to do, never carrying a secret.
+
+    It is a ``str`` or a :class:`~palaia_hub.i18n.Text`; ``str(error)`` puts
+    it into the language current at that moment, :attr:`message` is what
+    to keep when it is shown later (and :meth:`english` for logs).
+    """
+
+    def __init__(self, message: str | Text) -> None:
+        super().__init__(message)
+        self.message = message
+
+    def english(self) -> str:
+        """The message in English, for logs and the agent-facing errors."""
+        return self.message.render("en") if isinstance(self.message, Text) else self.message
 
 
 class NotProtectedError(OAuthError):
@@ -250,10 +755,10 @@ def check_endpoint(url: str, *, resource_url: str, what: str) -> str:
     """
     parts = urlsplit(url)
     if parts.username is not None or parts.password is not None or parts.fragment:
-        raise OAuthError(f"the {what} {url!r} is not a usable address.")
+        raise OAuthError(_T.later("unusable_address", what=_what(what), url=url))
     host = (parts.hostname or "").lower()
     if not host:
-        raise OAuthError(f"the {what} {url!r} has no host.")
+        raise OAuthError(_T.later("no_host", what=_what(what), url=url))
     resource_host = (urlsplit(resource_url).hostname or "").lower()
     local_resource = is_loopback_host(resource_host)
     if parts.scheme == "https":
@@ -261,20 +766,22 @@ def check_endpoint(url: str, *, resource_url: str, what: str) -> str:
     elif parts.scheme == "http" and local_resource and is_loopback_host(host):
         pass
     else:
-        raise OAuthError(
-            f"the {what} {url!r} does not use HTTPS. palaia sends sign-in requests over HTTPS only."
-        )
+        raise OAuthError(_T.later("not_https", what=_what(what), url=url))
     literal = host.strip("[]")
     try:
         ipaddress.ip_address(literal)
     except ValueError:
         return url
     if not may_connect(literal, local_resource=local_resource):
-        raise OAuthError(
-            f"the {what} {url!r} points into a private network; palaia does not send "
-            "sign-in requests there."
-        )
+        raise OAuthError(_T.later("private_endpoint", what=_what(what), url=url))
     return url
+
+
+def _what(what: str) -> str | Text:
+    """The name of an address in :func:`check_endpoint`'s ``what``, in words
+    (a name palaia has no words for stays as given)."""
+    key = "what_" + what.replace("-", "_").replace(" ", "_")
+    return _T.later(key) if key in _T.by_locale["en"] else what
 
 
 def may_connect(address: str, *, local_resource: bool) -> bool:
@@ -479,13 +986,13 @@ def sign_in_client(server_url: str, *, resolve: Resolver = system_resolve) -> ht
     )
 
 
-def _unreachable(url: str, exc: BaseException) -> str:
+def _unreachable(url: str, exc: BaseException) -> Text:
     """Why ``url`` could not be reached, for the owner; never a value."""
     if isinstance(exc.__cause__, PrivateNetworkError) or isinstance(exc, PrivateNetworkError):
-        return f"{url} points into a private network; palaia does not send sign-in requests there."
+        return _T.later("unreachable_private", url=url)
     if isinstance(exc, TimeoutError):
-        return f"{url} did not answer in time."
-    return f"{url} could not be reached ({type(exc).__name__})."
+        return _T.later("unreachable_timeout", url=url)
+    return _T.later("unreachable_other", url=url, error=type(exc).__name__)
 
 
 async def _send(
@@ -558,7 +1065,7 @@ async def _get_json(client: httpx.AsyncClient, url: str) -> dict[str, Any] | Non
             error_body=False,
         )
     except ResponseTooLargeError as exc:
-        raise OAuthError(f"{url} answered with a document that is too large.") from exc
+        raise OAuthError(_T.later("too_large", url=url)) from exc
     except (httpx.HTTPError, TimeoutError) as exc:
         raise OAuthError(_unreachable(url, exc)) from exc
     if response.status_code >= 400:
@@ -566,9 +1073,9 @@ async def _get_json(client: httpx.AsyncClient, url: str) -> dict[str, Any] | Non
     try:
         document = response.json()
     except ValueError as exc:
-        raise OAuthError(f"{url} did not answer with JSON.") from exc
+        raise OAuthError(_T.later("no_json", url=url)) from exc
     if not isinstance(document, dict):
-        raise OAuthError(f"{url} did not answer with a JSON object.")
+        raise OAuthError(_T.later("no_json_object", url=url))
     return document
 
 
@@ -603,9 +1110,7 @@ async def fetch_challenge(client: httpx.AsyncClient, server_url: str) -> Challen
     except (httpx.HTTPError, TimeoutError) as exc:
         raise OAuthError(_unreachable(server_url, exc)) from exc
     if status != 401:
-        raise NotProtectedError(
-            f"{server_url} answered with {status} and does not ask for a sign-in."
-        )
+        raise NotProtectedError(_T.later("not_protected", url=server_url, status=status))
     return parse_challenge(challenges)
 
 
@@ -643,19 +1148,14 @@ def _server_metadata_urls(issuer: str) -> list[str]:
 def _server_metadata(document: dict[str, Any], issuer: str, resource_url: str) -> ServerMetadata:
     if document.get("issuer") != issuer:
         # RFC 8414 section 3.3: identical, or the metadata is not used.
-        raise OAuthError(
-            f"the sign-in metadata at {issuer} names another issuer; palaia does not use it."
-        )
+        raise OAuthError(_T.later("other_issuer", issuer=issuer))
     methods = _str_list(document.get("code_challenge_methods_supported"))
     if methods is None or "S256" not in methods:
-        raise OAuthError(
-            f"the authorization server {issuer} does not say it supports PKCE with S256, "
-            "which the MCP specification requires; palaia does not sign in there."
-        )
+        raise OAuthError(_T.later("no_pkce", issuer=issuer))
     authorization_endpoint = document.get("authorization_endpoint")
     token_endpoint = document.get("token_endpoint")
     if not isinstance(authorization_endpoint, str) or not isinstance(token_endpoint, str):
-        raise OAuthError(f"the authorization server {issuer} names no sign-in or token address.")
+        raise OAuthError(_T.later("no_endpoints", issuer=issuer))
     check_endpoint(authorization_endpoint, resource_url=resource_url, what="sign-in address")
     check_endpoint(token_endpoint, resource_url=resource_url, what="token address")
     registration = document.get("registration_endpoint")
@@ -687,9 +1187,7 @@ async def discover(client: httpx.AsyncClient, server_url: str) -> Discovery:
         async with asyncio.timeout(DISCOVERY_TIMEOUT):
             return await _discover(client, server_url)
     except TimeoutError as exc:
-        raise OAuthError(
-            f"finding out how to sign in to {server_url} took too long; try again later."
-        ) from exc
+        raise OAuthError(_T.later("discovery_timeout", url=server_url)) from exc
 
 
 async def _discover(client: httpx.AsyncClient, server_url: str) -> Discovery:
@@ -708,19 +1206,13 @@ async def _discover(client: httpx.AsyncClient, server_url: str) -> Discovery:
         if resource_document is not None:
             break
     if resource_document is None:
-        raise OAuthError(
-            f"{server_url} asks for a sign-in but publishes no OAuth protected resource "
-            "metadata, so palaia cannot find where to sign in."
-        )
+        raise OAuthError(_T.later("no_resource_metadata", url=server_url))
     resource = resource_document.get("resource")
     if not isinstance(resource, str) or not resource_matches(resource, server_url):
-        raise OAuthError(
-            f"the resource metadata of {server_url} describes another server; palaia does "
-            "not use it."
-        )
+        raise OAuthError(_T.later("other_resource", url=server_url))
     servers = _str_list(resource_document.get("authorization_servers"))
     if not servers:
-        raise OAuthError(f"the resource metadata of {server_url} names no authorization server.")
+        raise OAuthError(_T.later("no_authorization_server", url=server_url))
     issuer = check_endpoint(servers[0], resource_url=server_url, what="authorization server")
     server: ServerMetadata | None = None
     for url in _server_metadata_urls(issuer):
@@ -729,10 +1221,7 @@ async def _discover(client: httpx.AsyncClient, server_url: str) -> Discovery:
             server = _server_metadata(document, issuer, server_url)
             break
     if server is None:
-        raise OAuthError(
-            f"the authorization server {issuer} publishes no metadata (RFC 8414 or OpenID "
-            "Connect Discovery)."
-        )
+        raise OAuthError(_T.later("no_server_metadata", issuer=issuer))
     return Discovery(
         server_url=server_url,
         resource=resource,
@@ -813,9 +1302,7 @@ async def register_client(
 ) -> ClientRegistration:
     """Dynamic Client Registration (RFC 7591) as a public client with PKCE."""
     if server.registration_endpoint is None:
-        raise NeedsClientError(
-            f"the authorization server {server.issuer} does not let palaia register itself."
-        )
+        raise NeedsClientError(_T.later("cannot_register", issuer=server.issuer))
     body = {
         "client_name": client_name,
         "redirect_uris": [redirect_uri],
@@ -830,26 +1317,30 @@ async def register_client(
             client, "POST", server.registration_endpoint, json=body, timeout=REQUEST_TIMEOUT
         )
     except ResponseTooLargeError as exc:
-        raise OAuthError(
-            f"the registration at {server.issuer} answered with a document that is too large."
-        ) from exc
+        raise OAuthError(_T.later("registration_too_large", issuer=server.issuer)) from exc
     except (httpx.HTTPError, TimeoutError) as exc:
         raise OAuthError(
-            f"the registration at {server.issuer}: "
-            + _unreachable(server.registration_endpoint, exc)
+            _T.later(
+                "registration_unreachable",
+                issuer=server.issuer,
+                reason=_unreachable(server.registration_endpoint, exc),
+            )
         ) from exc
     document = _json_object(response)
     if response.status_code not in (200, 201) or document is None:
         code = known_error(document.get("error")) if document else None
         raise OAuthError(
-            f"{server.issuer} refused palaia's registration ({response.status_code}"
-            f"{', ' + code if code else ''}). It may not accept the "
-            f"redirect address {redirect_uri}; register palaia there yourself and enter "
-            "its client ID instead."
+            _T.later(
+                "registration_refused",
+                issuer=server.issuer,
+                status=response.status_code,
+                code=", " + code if code else "",
+                redirect=redirect_uri,
+            )
         )
     client_id = document.get("client_id")
     if not isinstance(client_id, str) or not client_id:
-        raise OAuthError(f"{server.issuer} registered palaia without a client ID.")
+        raise OAuthError(_T.later("no_client_id", issuer=server.issuer))
     secret = document.get("client_secret")
     method = document.get("token_endpoint_auth_method")
     if isinstance(secret, str) and secret:
@@ -933,26 +1424,25 @@ def check_authorization_response(
     iss = params.get("iss")
     if iss is not None:
         if iss != issuer:
-            raise AuthorizationResponseError(
-                "the sign-in answer came from another authorization server than the one "
-                "palaia sent you to; palaia ignored it. Start the sign-in again."
-            )
+            raise AuthorizationResponseError(_T.later("answer_other_server"))
     elif iss_supported:
-        raise AuthorizationResponseError(
-            f"the sign-in answer does not say it came from {issuer}, which says it always "
-            "does; palaia ignored it. Start the sign-in again."
-        )
+        raise AuthorizationResponseError(_T.later("answer_without_iss", issuer=issuer))
     error = params.get("error")
     if error:
         description = (params.get("error_description") or "").strip().splitlines()
         text = description[0][:200] if description else ""
-        label = known_error(error) or "an error"
+        # The server's own words stay as it wrote them.
         raise AuthorizationResponseError(
-            f"{issuer} did not grant the sign-in ({label}{': ' + text if text else ''})."
+            _T.later(
+                "answer_error",
+                issuer=issuer,
+                label=known_error(error) or _T.later("an_error"),
+                reason=": " + text if text else "",
+            )
         )
     code = params.get("code")
     if not code:
-        raise AuthorizationResponseError("the sign-in answer carries no authorization code.")
+        raise AuthorizationResponseError(_T.later("answer_without_code"))
     return code
 
 
@@ -1029,32 +1519,35 @@ async def _token_request(
         )
     except ResponseTooLargeError as exc:
         raise TokenEndpointUnavailableError(
-            f"the token address of {server.issuer} answered with a document that is too large."
+            _T.later("token_too_large", issuer=server.issuer)
         ) from exc
     except (httpx.HTTPError, TimeoutError) as exc:
         raise TokenEndpointUnavailableError(
-            f"the token address of {server.issuer}: " + _unreachable(server.token_endpoint, exc)
+            _T.later(
+                "token_unreachable",
+                issuer=server.issuer,
+                reason=_unreachable(server.token_endpoint, exc),
+            )
         ) from exc
     document = _json_object(response)
     if response.status_code >= 500 or response.status_code == 429:
         raise TokenEndpointUnavailableError(
-            f"the token address of {server.issuer} answered {response.status_code}; try again "
-            "later."
+            _T.later("token_unavailable", issuer=server.issuer, status=response.status_code)
         )
     if response.status_code != 200 or document is None:
         code = known_error(document.get("error")) if document else None
         label = f" ({code})" if code else f" ({response.status_code})"
         if refreshing:
             raise RefreshRejectedError(
-                f"{server.issuer} no longer accepts palaia's sign-in{label}. Sign in again."
+                _T.later("refresh_rejected", issuer=server.issuer, label=label)
             )
-        raise OAuthError(f"{server.issuer} refused to issue a token{label}.")
+        raise OAuthError(_T.later("token_refused", issuer=server.issuer, label=label))
     access = document.get("access_token")
     token_type = document.get("token_type")
     if not isinstance(access, str) or not access:
-        raise OAuthError(f"{server.issuer} answered without an access token.")
+        raise OAuthError(_T.later("no_access_token", issuer=server.issuer))
     if not isinstance(token_type, str) or token_type.lower() != "bearer":
-        raise OAuthError(f"{server.issuer} issued a token palaia cannot use (not a bearer token).")
+        raise OAuthError(_T.later("not_bearer", issuer=server.issuer))
     refresh_token = document.get("refresh_token")
     if not isinstance(refresh_token, str) or not refresh_token:
         # RFC 6749 section 6: a refresh answer without a new refresh token

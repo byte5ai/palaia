@@ -6,21 +6,31 @@ into the same error forever, and the dashboard that could fix it is gone with
 it). Each such decision is recorded here, in plain language with the fix, and
 ``GET /api/setup`` lists them. A problem fixed on a dashboard page names that
 page, so the dashboard links to it (issue #1058).
+
+A problem is recorded at start-up, with no request to take a language from,
+and shown later to whoever asks: palaia's own sentences are recorded as a
+:class:`~palaia_hub.i18n.Text` and put into words in the asking request's
+language (issue 718); a plain ``str`` is shown as it is.
 """
 
 from __future__ import annotations
 
-PROBLEMS: list[str] = []
+from .i18n import Text
 
-#: The dashboard page each problem is fixed on, by its message.
-PROBLEM_PAGES: dict[str, str] = {}
+#: A problem: palaia's own words (a ``Text``), or another program's (``str``).
+Problem = str | Text
+
+PROBLEMS: list[Problem] = []
+
+#: The dashboard page each problem is fixed on.
+PROBLEM_PAGES: dict[Problem, str] = {}
 
 #: Dashboard pages a problem can name.
 CREDENTIALS_PAGE = "/settings/credentials"
 BACKUPS_PAGE = "/settings/backups"
 
 
-def report_problem(message: str, *, page: str | None = None) -> None:
+def report_problem(message: Problem, *, page: str | None = None) -> None:
     """Record a start-up problem (once); ``page`` is where it is fixed."""
     if message not in PROBLEMS:
         PROBLEMS.append(message)
@@ -28,4 +38,11 @@ def report_problem(message: str, *, page: str | None = None) -> None:
         PROBLEM_PAGES[message] = page
 
 
-__all__ = ["BACKUPS_PAGE", "CREDENTIALS_PAGE", "PROBLEMS", "PROBLEM_PAGES", "report_problem"]
+__all__ = [
+    "BACKUPS_PAGE",
+    "CREDENTIALS_PAGE",
+    "PROBLEMS",
+    "PROBLEM_PAGES",
+    "Problem",
+    "report_problem",
+]

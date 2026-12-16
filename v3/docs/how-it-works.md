@@ -182,9 +182,12 @@ ships in `3.0.0-rc17` unless it says it is planned; the full list is in
   marketplace, profile editor, health, and a command palette (Ctrl+K / ⌘K) that
   reaches every page and finds a note in any memory. Three in-chat MCP Apps (hub status, recall
   explorer, review queue) cover the everyday checks without a browser tab.
-- **Setup in German or English.** The page that joins a server to your tailnet and
-  the first-run setup, up to connecting your first AI app, follow the browser's
-  language (English for any other); the rest of the dashboard is in English.
+- **Five languages.** The page that joins a server to your tailnet, the first-run
+  setup, the whole dashboard, the hub's own sign-in and consent pages and the texts
+  the hub sends (errors, start-up problems) follow the browser's language: English,
+  German, Spanish, French or Italian (English for any other). The dashboard sends
+  its language as `Accept-Language`; the hub's texts follow that header (issue
+  #718).
 - **An installer that moves aside for what already runs.**
   `curl -fsSL https://get.palaia.ai | sh` sets up Docker, Tailscale and the hub on a
   new server or one in use. It shares Docker and the server's Tailscale connection

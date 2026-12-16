@@ -43,11 +43,54 @@ from dataclasses import dataclass, field
 
 from ..auth.hashing import hash_secret as hash_password
 from ..auth.hashing import spend_constant_time_miss, verify_secret
+from ..i18n import define_messages
 from .errors import OAuthError
 from .secrets_util import new_secret
 from .store import OAuthStore
 
 logger = logging.getLogger("palaia_hub.oauth.login")
+
+#: The owner-account rules, as the dashboard's first-run setup shows them (issue 718).
+_T = define_messages(
+    "oauth.login",
+    {
+        "en": {
+            "username_missing": "the owner account needs a username.",
+            "password_short": (
+                "the owner password must be at least 12 characters. Fix: use a passphrase, "
+                "or generate one with your password manager."
+            ),
+        },
+        "de": {
+            "username_missing": "Das Besitzerkonto braucht einen Benutzernamen.",
+            "password_short": (
+                "Das Passwort muss mindestens 12 Zeichen lang sein. Lösung: nimm einen ganzen "
+                "Satz als Passwort oder lass deinen Passwort-Manager eines erzeugen."
+            ),
+        },
+        "es": {
+            "username_missing": "La cuenta de propietario necesita un nombre de usuario.",
+            "password_short": (
+                "La contraseña debe tener al menos 12 caracteres. Solución: usa una frase "
+                "como contraseña o genera una con tu gestor de contraseñas."
+            ),
+        },
+        "fr": {
+            "username_missing": "Le compte propriétaire a besoin d'un nom d'utilisateur.",
+            "password_short": (
+                "Le mot de passe doit faire au moins 12 caractères. Solution : utilise une "
+                "phrase de passe, ou génère-en un avec ton gestionnaire de mots de passe."
+            ),
+        },
+        "it": {
+            "username_missing": "L'account proprietario ha bisogno di un nome utente.",
+            "password_short": (
+                "La password deve avere almeno 12 caratteri. Soluzione: usa una frase come "
+                "password, oppure generane una con il tuo gestore di password."
+            ),
+        },
+    },
+)
 
 SESSION_COOKIE = "palaia_oauth_session"
 CSRF_COOKIE = "palaia_oauth_csrf"
@@ -145,13 +188,9 @@ def _check_owner_credentials(username: str, password: str) -> None:
             is the one rule that is never wrong.
     """
     if not username.strip():
-        raise OAuthError("invalid_request", "the owner account needs a username.")
+        raise OAuthError("invalid_request", _T.later("username_missing"))
     if len(password) < 12:
-        raise OAuthError(
-            "invalid_request",
-            "the owner password must be at least 12 characters. Fix: use a "
-            "passphrase, or generate one with your password manager.",
-        )
+        raise OAuthError("invalid_request", _T.later("password_short"))
 
 
 def set_owner_password(store: OAuthStore, username: str, password: str, *, now: int) -> None:

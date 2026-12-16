@@ -29,6 +29,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from ..auth.hashing import hash_secret as hash_password
+from ..i18n import define_messages
 from .cimd import (
     MAX_CLIENT_NAME_CHARS,
     MAX_REDIRECT_URIS,
@@ -44,6 +45,47 @@ from .secrets_util import new_secret
 from .store import OAuthStore
 
 logger = logging.getLogger("palaia_hub.oauth.clients")
+
+#: What a person reads on the authorization error page (issue 718).
+_T = define_messages(
+    "oauth.clients",
+    {
+        "en": {
+            "unknown_client": (
+                "unknown client_id. Fix: register the client (POST /register), or use an "
+                "https client-id metadata document URL as the client_id."
+            ),
+        },
+        "de": {
+            "unknown_client": (
+                "palaia kennt diese client_id nicht. Lösung: registriere den Client "
+                "(POST /register) oder nimm als client_id die https-URL eines "
+                "Client-ID-Metadatendokuments."
+            ),
+        },
+        "es": {
+            "unknown_client": (
+                "palaia no conoce este client_id. Solución: registra el cliente "
+                "(POST /register) o usa como client_id la URL https de un documento de "
+                "metadatos de client-id."
+            ),
+        },
+        "fr": {
+            "unknown_client": (
+                "palaia ne connaît pas ce client_id. Solution : enregistre le client "
+                "(POST /register) ou utilise comme client_id l'URL https d'un document de "
+                "métadonnées client-id."
+            ),
+        },
+        "it": {
+            "unknown_client": (
+                "palaia non conosce questo client_id. Soluzione: registra il client "
+                "(POST /register) oppure usa come client_id l'URL https di un documento di "
+                "metadati client-id."
+            ),
+        },
+    },
+)
 
 #: Prefix on a dynamically registered ``client_id``, so a row's provenance is
 #: readable at a glance in the dashboard and in logs.
@@ -193,11 +235,7 @@ async def resolve_client(
 
     registered = store.get_client(client_id)
     if registered is None:
-        raise OAuthError(
-            "invalid_client",
-            "unknown client_id. Fix: register the client (POST /register), or use "
-            "an https client-id metadata document URL as the client_id.",
-        )
+        raise OAuthError("invalid_client", _T.later("unknown_client"))
     return registered
 
 
