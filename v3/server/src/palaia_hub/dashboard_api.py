@@ -38,11 +38,9 @@ an error — it is not a graph edge until the target note exists.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import errno
 import logging
-import shutil
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -85,7 +83,7 @@ from .vault import (
 )
 from .vault import permalink as pl
 from .vault.links import iter_links
-from .vault.registry import UNDO_CREATE
+from .vault.registry import UNDO_CREATE, creation_intent, mark_creation
 from .vault.watcher import VaultWatcher
 
 # Two starter notes offered by the wizard's "start from a template" switch
@@ -99,14 +97,6 @@ logger = logging.getLogger("palaia_hub.dashboard_api")
 
 async def _async(action: Callable[..., object], *args: object) -> None:
     action(*args)
-
-
-async def _unregister(registry: VaultRegistry, key: str, path: Path, created: bool) -> None:
-    """Undo a registration: the memory leaves ``vaults.yaml``, and its folder
-    goes if this creation made it."""
-    await registry.discard(key)
-    if created and path.is_dir() and not path.is_symlink():
-        await asyncio.to_thread(shutil.rmtree, path)
 
 
 async def _drop_index(indexes: dict[str, VaultIndex], key: str, index: VaultIndex) -> None:
@@ -486,19 +476,29 @@ def build_dashboard_router(
         # the curator and the mounts are one change. Recorded first, so a
         # process end anywhere in between is undone at the next start; a
         # failure or cancellation here undoes every step taken.
-        tx = Transaction(registry.home, f"create the memory {body.key!r}")
+        # Issue #1046: what would refuse the creation is checked before the
+        # journal names it, so an undo never acts on another vault; the
+        # journal and the folder's mark carry this creation's own id.
         try:
-            tx.intent(
-                UNDO_CREATE,
-                {"key": body.key, "path": str(path), "created": not path.exists()},
-            )
+            registry.check_new(body.key, path)
+        except VaultConfigError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        tx = Transaction(registry.home, f"create the memory {body.key!r}")
+        intent = creation_intent(registry.home, body.key, path, tx.id)
+        try:
+            tx.intent(UNDO_CREATE, intent)
         except OSError as exc:
             tx.rollback()
             raise _not_saved(exc) from exc
         undo: list[Callable[[], Awaitable[object]]] = []
         try:
-            created_dir = not path.exists()
+            made_dir = False
             try:
+                mark_creation(registry.home, intent)
+                made_dir = intent["created"] is True
+                # Before the registration: a failure inside it (vaults.yaml
+                # not saved) is undone like any later step.
+                undo.append(lambda: registry.discard_creation(intent, made_dir=made_dir))
                 engine = await registry.create(
                     body.key,
                     path,
@@ -508,7 +508,6 @@ def build_dashboard_router(
                 )
             except VaultConfigError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
-            undo.append(lambda: _unregister(registry, body.key, path, created_dir))
             if body.template:
                 for title, note_body in _TEMPLATE_NOTES:
                     await engine.write_note(f"{pl.slugify(title)}.md", body=note_body, title=title)
