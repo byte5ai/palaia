@@ -15,8 +15,8 @@ surface is absent" (SPEC-305's acceptance criterion) holds — a client sees
 exactly two tools, backed by the profile's *real* tool list rather than a
 second, hand-maintained copy of it.
 
-The matching in :func:`find_tool` is a plain keyword-overlap score, not an
-embedding search — good enough to point at the right tool by name/
+The matching in :func:`find_tool` is a plain keyword-overlap score (see
+:func:`_score`), not an embedding search — good enough to point at the right tool by name/
 description overlap, and it needs no extra dependency, network call, or
 index to keep in sync with the profile's actual tools (which can change at
 runtime, see ``gateway/dynamic.py``). A future SPEC can swap the scoring
@@ -25,6 +25,7 @@ function for something smarter without touching the two tools' contract.
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Any
 
 from fastmcp import FastMCP
@@ -38,21 +39,62 @@ from .config import ProfileConfig
 DEFAULT_FIND_LIMIT = 5
 
 
-def _score(query: str, tool: Tool) -> int:
-    """Plain keyword overlap between ``query`` and a tool's name/description.
+_WORD = re.compile(r"[a-z0-9]+")
 
-    Every query word contributes once per occurrence in the haystack; a
-    query that appears verbatim in the tool's name is boosted heavily, so
-    an exact/near-exact name match (the common case: a client that already
-    half-remembers the tool it wants) always sorts first.
+#: A query word naming a part of the tool's name counts for more than one
+#: its description merely mentions.
+NAME_WORD_SCORE = 3
+DESCRIPTION_WORD_SCORE = 1
+#: The query spells out the tool's whole name, with spaces or as written.
+FULL_NAME_SCORE = 10
+#: Shorter words match only whole words ("to" never finds "tool").
+MIN_PREFIX = 4
+
+
+def _words(text: str) -> list[str]:
+    return _WORD.findall(text.lower())
+
+
+def _matches(word: str, words: set[str]) -> bool:
+    """``word`` is one of ``words``, or the start of one ("setting" finds
+    "settings")."""
+    if word in words:
+        return True
+    return len(word) >= MIN_PREFIX and any(w.startswith(word) for w in words)
+
+
+def _score(query: str, tool: Tool) -> int:
+    """Keyword overlap between ``query`` and a tool's name and description.
+
+    Each distinct query word counts once: more for naming a part of the
+    tool's name than for appearing in its description. How often a
+    description repeats a word does not count, so a long description that
+    mentions "palaia" four times never outranks the tool whose name the
+    query spells out (#1071: ``palaia_status`` fell behind
+    ``work_memory_import_session_apply`` for "palaia status ..."). A query
+    that spells out the whole name (``palaia status``, ``palaia_status``) or
+    a part of it as written (``memory_search``) is boosted heavily, so a
+    client that half-remembers the tool it wants gets it first.
     """
-    words = [w for w in query.lower().split() if w]
-    if not words:
+    query_words = list(dict.fromkeys(_words(query)))
+    if not query_words:
         return 0
-    haystack = f"{tool.name} {tool.description or ''}".lower()
-    score = sum(haystack.count(word) for word in words)
-    if query.strip().lower() in tool.name.lower():
-        score += 10
+    name_words = _words(tool.name)
+    name_set = set(name_words)
+    description_set = set(_words(tool.description or ""))
+    score = 0
+    for word in query_words:
+        if _matches(word, name_set):
+            score += NAME_WORD_SCORE
+        elif _matches(word, description_set):
+            score += DESCRIPTION_WORD_SCORE
+    run = len(name_words)
+    spelled_out = any(
+        query_words[i : i + run] == name_words for i in range(len(query_words) - run + 1)
+    )
+    # Or the query is a part of the name as written ("memory_search").
+    if spelled_out or "_".join(query_words) in "_".join(name_words):
+        score += FULL_NAME_SCORE
     return score
 
 

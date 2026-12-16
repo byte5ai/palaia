@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from ..supervisor.policy import AddonSpec
+from ..supervisor.policy import AddonSpec, JobResult, JobSpec
 from ..supervisor.service import AddonStatus, SupervisorInfo
 
 DEFAULT_CONTROL_DIR = "/run/palaia-addons"
@@ -150,6 +150,24 @@ class SupervisorClient:
 
     async def attach_hub(self) -> None:
         await self._call("POST", "/v1/hub/attach")
+
+    async def remove_job_data(self, key: str) -> None:
+        """Remove an agent's script-step volume (SPEC-704: the agent was deleted)."""
+        await self._call("DELETE", f"/v1/jobs/{key}", timeout=120.0)
+
+    async def stop_job(self, key: str) -> None:
+        """Stop an agent's running script step (SPEC-704: its run ended)."""
+        await self._call("POST", f"/v1/jobs/{key}/stop", timeout=30.0)
+
+    async def run_job(self, key: str, spec: JobSpec) -> JobResult:
+        """Run one agent script step in a one-shot sandboxed container (SPEC-704)."""
+        response = await self._call(
+            "POST",
+            f"/v1/jobs/{key}",
+            body=spec.model_dump(),
+            timeout=spec.timeout_seconds + 300.0,
+        )
+        return JobResult.model_validate(response.json())
 
 
 __all__ = [

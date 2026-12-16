@@ -12,8 +12,30 @@ capability a user would notice.
 
 ## Unreleased
 
+### Agents
+
+- **palaia agents.** Small helpers that run on your palaia server on their
+  own: on a schedule, when something happens, or when someone writes to
+  them in Telegram. Ask your AI app to set one up ("watch this page and
+  tell me in Telegram when it changes"); palaia shows a plain summary
+  first and creates nothing until you confirm. Each agent has its own
+  memory, only the tools you give it, limits on run time, runs, turns,
+  spending and messages per day, and a run journal. An agent can never
+  manage palaia and writes only to the chats you named and the chat that
+  wrote to it. Optional script steps (for example, fetching a page) run
+  in a locked-down container. The new **Agents** page lists them, runs
+  one by hand or as a dry run, and starts new ones from two recipes. An
+  agent's API key goes only to the endpoint it was set up for, its tools
+  answer only its current run, and it sees events only from its own
+  memory. (#794)
+
 ### Add-ons
 
+- **Change an add-on's settings without reinstalling it.** **Settings** on an
+  installed add-on opens its install form with your current choices. Replace
+  or remove a saved key, switch a service on or off. A container add-on
+  restarts with them and keeps its data; if it does not start, palaia puts
+  the previous settings back. AI apps that manage palaia can do the same.
 - **An add-on update cut off halfway always ends with a version that
   runs.** If palaia stopped after removing the old version or before
   starting the new one, the next start brings back the version before, or
@@ -100,6 +122,14 @@ capability a user would notice.
 - **Updating a compose install works on Windows again.** The dashboard
   shows a command for PowerShell next to the usual one: it makes the same
   check before the download, without the `awk` that Windows lacks.
+- **Install palaia from an ordinary Claude chat.** The new palaia setup
+  extension for Claude Desktop (`palaia-setup.mcpb`, attached to each
+  release) lets Claude check your server, start the installer, follow it
+  and give you the setup page's address and code, without a terminal or
+  the Code tab. Your server password stays in your computer's secure
+  storage, a key is used first when you have one, and the extension can
+  run only palaia's check, its installer and a read of the install's log.
+  The install page and the AI-guided setup offer it. (#656)
 - **The Raspberry Pi card image is marked experimental.** It has never been
   started on a real Pi, so the install guide, the setup page and the setup
   assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and

@@ -6,13 +6,21 @@ import {
   HomeIcon,
   MarketplaceIcon,
   SettingsIcon,
+  SparkleIcon,
   VaultsIcon,
 } from "./icons";
 
 export interface NavItemConfig {
   path: string;
   /** The item's name in the shell's catalog (`Shell.messages.ts`). */
-  labelKey: "navOverview" | "navMemories" | "navAiApps" | "navAddOns" | "navAutomations" | "navSettings";
+  labelKey:
+    | "navOverview"
+    | "navMemories"
+    | "navAiApps"
+    | "navAddOns"
+    | "navAutomations"
+    | "navAgents"
+    | "navSettings";
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** Match the path exactly (Overview), not as a prefix. */
   end?: boolean;
@@ -23,8 +31,9 @@ export interface NavItemConfig {
 }
 
 /**
- * Five places, organised around what people do: see whether palaia is
- * fine, find what it remembered, connect AI apps, add tools, automate.
+ * Six places, organised around what people do: see whether palaia is
+ * fine, find what it remembered, connect AI apps, add tools, automate,
+ * and let agents work on their own (SPEC-704).
  * Everything about the server itself is under Settings, at the bottom.
  */
 export const NAV_ITEMS: NavItemConfig[] = [
@@ -33,6 +42,7 @@ export const NAV_ITEMS: NavItemConfig[] = [
   { path: "/apps", labelKey: "navAiApps", icon: ClientsIcon },
   { path: "/add-ons", labelKey: "navAddOns", icon: MarketplaceIcon },
   { path: "/automations", labelKey: "navAutomations", icon: AutomationsIcon },
+  { path: "/agents", labelKey: "navAgents", icon: SparkleIcon },
 ];
 
 export const SETTINGS_ITEM: NavItemConfig = {

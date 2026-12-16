@@ -89,7 +89,7 @@ MAX_MESSAGE_CHARS = 4096
 #: :class:`palaia_hub.telegram.service.SentLedger`.
 DEFAULT_SENT_LEDGER_SIZE = 500
 
-DestinationKind = Literal["messenger", "inbox", "event"]
+DestinationKind = Literal["messenger", "inbox", "event", "agent"]
 
 TransportKind = Literal["polling", "webhook"]
 
@@ -129,6 +129,12 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` is only meaningful for kind: messenger, not {kind!r}",
             "vault_only_inbox": "`vault` is only meaningful for kind: inbox, not {kind!r}",
+            "agent_needs_agents": (
+                "an agent destination needs `agents`: the name of the palaia "
+                "agent (or several, which a message then names with @<name>)."
+            ),
+            "agents_only_agent": "`agents` is only meaningful for kind: agent, not {kind!r}",
+            "agents_twice": "`agents` names an agent twice.",
             "bot_twice": (
                 "telegram bot key {key!r} is configured twice; keys "
                 "address a bot everywhere (routes, grants, tool calls) and "
@@ -182,6 +188,12 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` ist nur für kind: messenger sinnvoll, nicht für {kind!r}.",
             "vault_only_inbox": "`vault` ist nur für kind: inbox sinnvoll, nicht für {kind!r}.",
+            "agent_needs_agents": (
+                "Ein Agent-Ziel braucht `agents`: den Namen des palaia Agenten "
+                "(oder mehrere, von denen eine Nachricht dann einen mit @<name> nennt)."
+            ),
+            "agents_only_agent": "`agents` ist nur für kind: agent sinnvoll, nicht für {kind!r}.",
+            "agents_twice": "`agents` nennt einen Agenten zweimal.",
             "bot_twice": (
                 "Der Telegram-Bot-Schlüssel {key!r} ist doppelt eingerichtet; Schlüssel "
                 "adressieren einen Bot überall (Routen, Freigaben, Tool-Aufrufe) und müssen "
@@ -234,6 +246,12 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` solo tiene sentido para kind: messenger, no para {kind!r}.",
             "vault_only_inbox": "`vault` solo tiene sentido para kind: inbox, no para {kind!r}.",
+            "agent_needs_agents": (
+                "Un destino de agente necesita `agents`: el nombre del agente de "
+                "palaia (o varios, y entonces un mensaje nombra a uno con @<name>)."
+            ),
+            "agents_only_agent": "`agents` solo tiene sentido para kind: agent, no para {kind!r}.",
+            "agents_twice": "`agents` nombra un agente dos veces.",
             "bot_twice": (
                 "La clave de bot de Telegram {key!r} está configurada dos veces; las claves "
                 "direccionan un bot en todas partes (rutas, permisos, llamadas a "
@@ -285,6 +303,12 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` n'a de sens que pour kind: messenger, pas pour {kind!r}.",
             "vault_only_inbox": "`vault` n'a de sens que pour kind: inbox, pas pour {kind!r}.",
+            "agent_needs_agents": (
+                "Une destination agent a besoin de `agents` : le nom de l'agent "
+                "palaia (ou de plusieurs, et un message en nomme alors un avec @<name>)."
+            ),
+            "agents_only_agent": "`agents` n'a de sens que pour kind: agent, pas pour {kind!r}.",
+            "agents_twice": "`agents` nomme un agent deux fois.",
             "bot_twice": (
                 "La clé de bot Telegram {key!r} est configurée deux fois ; les clés "
                 "adressent un bot partout (routes, droits, appels d'outils) et doivent être "
@@ -335,6 +359,12 @@ _T = define_messages(
             ),
             "to_only_messenger": "`to` ha senso solo per kind: messenger, non per {kind!r}.",
             "vault_only_inbox": "`vault` ha senso solo per kind: inbox, non per {kind!r}.",
+            "agent_needs_agents": (
+                "Una destinazione agente ha bisogno di `agents`: il nome dell'agente "
+                "palaia (o di più agenti, e un messaggio ne nomina allora uno con @<name>)."
+            ),
+            "agents_only_agent": "`agents` ha senso solo per kind: agent, non per {kind!r}.",
+            "agents_twice": "`agents` nomina un agente due volte.",
             "bot_twice": (
                 "La chiave del bot Telegram {key!r} è configurata due volte; le chiavi "
                 "indirizzano un bot ovunque (route, permessi, chiamate agli strumenti) e "
@@ -470,6 +500,10 @@ class TelegramDestination(BaseModel):
     #: another's, carried as ``data.label``. ``None`` uses the route's bot
     #: and chat, which is what a single-route hub wants anyway.
     label: str | None = None
+    #: ``agent`` (SPEC-704): the palaia agent(s) a message in this chat
+    #: starts a run of, by name. With more than one, a message names the one
+    #: it is for with ``@<name>``.
+    agents: list[str] | None = None
 
     @model_validator(mode="after")
     def _check_kind_fields(self) -> TelegramDestination:
@@ -481,6 +515,12 @@ class TelegramDestination(BaseModel):
             raise ValueError(_T("to_only_messenger", kind=self.kind))
         if self.kind != "inbox" and self.vault is not None:
             raise ValueError(_T("vault_only_inbox", kind=self.kind))
+        if self.kind == "agent" and not self.agents:
+            raise ValueError(_T("agent_needs_agents"))
+        if self.kind != "agent" and self.agents is not None:
+            raise ValueError(_T("agents_only_agent", kind=self.kind))
+        if self.agents is not None and len(set(self.agents)) != len(self.agents):
+            raise ValueError(_T("agents_twice"))
         return self
 
     def describe(self) -> str:
@@ -489,6 +529,8 @@ class TelegramDestination(BaseModel):
             return f"messenger:{self.to}"
         if self.kind == "inbox":
             return f"inbox:{self.vault}"
+        if self.kind == "agent":
+            return f"agent:{','.join(self.agents or [])}"
         return "event"
 
 

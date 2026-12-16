@@ -195,6 +195,9 @@ function destinationLabel(destination: string | null, t: T): string {
   if (destination.startsWith("inbox:")) {
     return t.destInbox(destination.slice("inbox:".length));
   }
+  if (destination.startsWith("agent:")) {
+    return t.destAgent(destination.slice("agent:".length).split(",").join(", "));
+  }
   return t.destEvent;
 }
 
@@ -610,6 +613,9 @@ function RouteEditor({
     draft.destination.vault ?? vaults[0] ?? "",
   );
   const [eventLabel, setEventLabel] = useState(draft.destination.label ?? "");
+  const [agentNames, setAgentNames] = useState(
+    (draft.destination.agents ?? []).join(", "),
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -623,6 +629,15 @@ function RouteEditor({
       return { kind, to: to.trim(), message_type: messageType, urgency };
     }
     if (kind === "inbox") return { kind, vault };
+    if (kind === "agent") {
+      return {
+        kind,
+        agents: agentNames
+          .split(",")
+          .map((name) => name.trim())
+          .filter(Boolean),
+      };
+    }
     return { kind, label: eventLabel.trim() || null };
   }
 
@@ -654,7 +669,8 @@ function RouteEditor({
   const incomplete =
     !bot ||
     (kind === "messenger" && !to.trim()) ||
-    (kind === "inbox" && !vault);
+    (kind === "inbox" && !vault) ||
+    (kind === "agent" && !agentNames.trim());
 
   return (
     <div className="settings-form">
@@ -690,6 +706,7 @@ function RouteEditor({
             { value: "messenger", label: t.kindMessenger },
             { value: "inbox", label: t.kindInbox },
             { value: "event", label: t.kindEvent },
+            { value: "agent", label: t.kindAgent },
             ]}
           />
         </Field>
@@ -764,6 +781,14 @@ function RouteEditor({
           hint={t.labelHint}
             value={eventLabel}
             onChange={(event) => setEventLabel(event.target.value)}
+          />
+        ) : null}
+        {kind === "agent" ? (
+          <LabeledInput
+            label={t.agentsField}
+            hint={t.agentsHint}
+            value={agentNames}
+            onChange={(event) => setAgentNames(event.target.value)}
           />
         ) : null}
         {error ? <p className="field__error">{error}</p> : null}

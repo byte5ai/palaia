@@ -6,7 +6,10 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/*.test.mjs"
+    "build:setup": "node build.mjs setup",
+    "setup:deps": "npm ci --prefix setup --omit=optional --ignore-scripts --no-audit --no-fund",
+    "test": "node --test test/*.test.mjs",
+    "test:setup": "node --test setup/test/*.test.mjs"
   },
   "devDependencies": {
     "@anthropic-ai/mcpb": "2.1.2"
