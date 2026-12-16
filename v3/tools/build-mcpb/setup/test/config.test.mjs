@@ -11,6 +11,7 @@ const EMPTY = {
   PALAIA_SETUP_KEY_FILE: "${user_config.key_file}",
   PALAIA_SETUP_KEY_PASSPHRASE: "${user_config.key_passphrase}",
   PALAIA_SETUP_PASSWORD: "${user_config.password}",
+  PALAIA_SETUP_ACCEPT_HOST_KEY: "${user_config.accept_host_key}",
 };
 
 test("a field left empty arrives as its placeholder and counts as not set", () => {
@@ -37,4 +38,17 @@ test("a missing or unusable address, user or port is a plain message", () => {
   assert.throws(() => readConfig({ PALAIA_SETUP_HOST: "h.example", PALAIA_SETUP_USER: "root;id" }), ConfigError);
   assert.throws(() => readConfig({ PALAIA_SETUP_HOST: "h.example", PALAIA_SETUP_PORT: "70000" }), ConfigError);
   assert.equal(readConfig({ PALAIA_SETUP_HOST: "h.example", PALAIA_SETUP_PORT: "2222" }).port, 2222);
+});
+
+test("a changed server key is accepted only as a well-formed fingerprint from the settings", () => {
+  const fp = `SHA256:${"a".repeat(43)}`;
+  assert.equal(readConfig({ ...EMPTY, PALAIA_SETUP_HOST: "h.example", PALAIA_SETUP_ACCEPT_HOST_KEY: fp }).acceptHostKey, fp);
+  assert.equal(readConfig({ ...EMPTY, PALAIA_SETUP_HOST: "h.example" }).acceptHostKey, "");
+  for (const bad of ["SHA256:short", `MD5:${"a".repeat(43)}`, `${fp} x`]) {
+    assert.throws(
+      () => readConfig({ ...EMPTY, PALAIA_SETUP_HOST: "h.example", PALAIA_SETUP_ACCEPT_HOST_KEY: bad }),
+      /Accept a changed server key/,
+      bad,
+    );
+  }
 });

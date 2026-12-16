@@ -30,7 +30,8 @@
         "PALAIA_SETUP_PORT": "${user_config.port}",
         "PALAIA_SETUP_KEY_FILE": "${user_config.key_file}",
         "PALAIA_SETUP_KEY_PASSPHRASE": "${user_config.key_passphrase}",
-        "PALAIA_SETUP_PASSWORD": "${user_config.password}"
+        "PALAIA_SETUP_PASSWORD": "${user_config.password}",
+        "PALAIA_SETUP_ACCEPT_HOST_KEY": "${user_config.accept_host_key}"
       }
     }
   },
@@ -97,6 +98,12 @@
       "default": 22,
       "min": 1,
       "max": 65535
+    },
+    "accept_host_key": {
+      "type": "string",
+      "title": "Accept a changed server key (leave empty)",
+      "description": "Only when palaia setup said your server's key changed and you set that server up again yourself: the new key's fingerprint (SHA256:...), after you compared it with the one your server provider shows. Then quit and reopen the Claude app.",
+      "required": false
     }
   }
 }

@@ -78,7 +78,9 @@ As built (`v3/tools/build-mcpb/setup/`):
    agent are tried before the password.
 5. **The server's identity** is checked like OpenSSH's `accept-new`, against
    the extension's own list, else the person's `~/.ssh/known_hosts`; a
-   changed key is refused until its exact fingerprint is confirmed.
+   changed key is refused until the person enters its exact fingerprint in
+   the extension's settings (no tool can accept it); a list that names the
+   server in a way the check cannot use, or cannot be read, stops it.
 6. **Built, signed and checked** by `build.mjs setup` with the same
    `mcpb` CLI and identity as `palaia.mcpb`, plus a check that the packed
    bundle's server starts from its unpacked files and lists its three

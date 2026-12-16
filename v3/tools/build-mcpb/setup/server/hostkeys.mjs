@@ -13,9 +13,16 @@
  *      extension's list, so every later connection must show the same key.
  *
  * A server that shows another key than the one on record is refused, with
- * the new key's fingerprint. Only when that exact fingerprint is passed back
- * (after the person confirmed the server was set up again) does the new key
- * replace the old one, in the extension's list only.
+ * the new key's fingerprint. Only when the person enters that exact
+ * fingerprint in the extension's settings (`accept_host_key`, a field the
+ * model in the chat cannot set) does the new key replace the old one, in the
+ * extension's list only.
+ *
+ * A list that names the server in a way this check cannot use (a
+ * certificate authority, a key type it does not offer, a broken line) or
+ * that cannot be read stops the connection before anything is sent: the
+ * server is not new, so accepting its key as new would skip the person's
+ * own trust decision.
  *
  * When a list knows key types for the server, the connection offers only
  * those types (OpenSSH orders its host key algorithms the same way), so a
@@ -38,9 +45,14 @@ export function keyType(keyBlob) {
   return keyBlob.subarray(4, 4 + len).toString("ascii");
 }
 
-/** The name a known_hosts line uses for this server: host, or [host]:port. */
+/**
+ * The name a known_hosts line uses for this server: host, or [host]:port.
+ * Lowercase, as OpenSSH lowercases the host name before it looks it up (and
+ * before it hashes it for a `|1|` line).
+ */
 export function hostPattern(host, port) {
-  return port === 22 ? host : `[${host}]:${port}`;
+  const name = String(host).toLowerCase();
+  return port === 22 ? name : `[${name}]:${port}`;
 }
 
 function globMatch(pattern, value) {
@@ -71,33 +83,49 @@ function hostsFieldMatches(field, name) {
 }
 
 /**
- * The entries of a known_hosts text that name this server:
- * [{ type, blob (Buffer), revoked }]. Certificate authority lines are left
- * out (the extension does not check host certificates).
+ * What a known_hosts text says about this server: `entries`, the plain keys
+ * that name it ([{ type, blob (Buffer), revoked }]), and `unusable`, a short
+ * reason for each line that names it but that this check cannot use (a
+ * certificate authority, a key type it does not offer, a broken line).
  */
-export function entriesFor(text, host, port) {
+export function scanKnownHosts(text, host, port) {
   const name = hostPattern(host, port);
-  const out = [];
+  const entries = [];
+  const unusable = [];
   for (const line of String(text).split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
     const parts = trimmed.split(/\s+/);
     let marker = "";
     if (parts[0].startsWith("@")) marker = parts.shift();
-    if (marker === "@cert-authority") continue;
     const [hosts, type, b64] = parts;
-    if (!hosts || !type || !b64) continue;
-    if (!hostsFieldMatches(hosts, name)) continue;
-    let blob;
-    try {
-      blob = Buffer.from(b64, "base64");
-    } catch {
+    if (!hosts || !hostsFieldMatches(hosts, name)) continue;
+    if (marker === "@cert-authority") {
+      unusable.push("a certificate authority");
       continue;
     }
-    if (keyType(blob) !== type) continue;
-    out.push({ type, blob, revoked: marker === "@revoked" });
+    if (marker && marker !== "@revoked") {
+      unusable.push(`a line marked ${marker}`);
+      continue;
+    }
+    if (type && !algorithmsFor([type]).length) {
+      // A revoked key of a type the connection never asks for cannot show up.
+      if (marker !== "@revoked") unusable.push(`a key of type ${type}`);
+      continue;
+    }
+    const blob = b64 ? Buffer.from(b64, "base64") : Buffer.alloc(0);
+    if (!type || keyType(blob) !== type) {
+      unusable.push("a line that cannot be read");
+      continue;
+    }
+    entries.push({ type, blob, revoked: marker === "@revoked" });
   }
-  return out;
+  return { entries, unusable };
+}
+
+/** The plain keys of a known_hosts text that name this server. */
+export function entriesFor(text, host, port) {
+  return scanKnownHosts(text, host, port).entries;
 }
 
 /** The host key algorithms to offer for the key types a list knows. */
@@ -114,19 +142,24 @@ export function algorithmsFor(types) {
   return algos;
 }
 
-function readText(file) {
-  try {
-    return fs.readFileSync(file, "utf8");
-  } catch {
-    return "";
-  }
-}
-
 export class HostKeyError extends Error {
   constructor(message, { fingerprint: fp, changed = false } = {}) {
     super(message);
     this.fingerprint = fp;
     this.changed = changed;
+  }
+}
+
+/** A list's text; a list that is not there is empty, one that cannot be read stops the check. */
+function readList(file, what) {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return "";
+    throw new HostKeyError(
+      `${what} (${file}) cannot be read (${(err && err.code) || "error"}), so the extension cannot tell whether ` +
+        "this server is the one on record. Nothing was sent to it. Make the file readable again, then try once more.",
+    );
   }
 }
 
@@ -136,25 +169,43 @@ export class HostKeyError extends Error {
  * what happened, for the tool's answer.
  */
 export class HostKeyCheck {
-  constructor({ host, port, pinFile, userKnownHosts, trustNewKey }) {
+  /**
+   * `acceptKey`: the fingerprint the person entered in the extension's
+   * settings to accept a changed key; never a value from the chat.
+   */
+  constructor({ host, port, pinFile, userKnownHosts, acceptKey }) {
     this.host = host;
     this.port = port;
     this.pinFile = pinFile;
     this.userKnownHosts = userKnownHosts;
-    this.trustNewKey = trustNewKey || "";
+    this.acceptKey = acceptKey || "";
     this.outcome = null;
   }
 
+  /** Throws HostKeyError when a list cannot be read or names the server in a way this check cannot use. */
   plan() {
-    // Only key types the connection can ask for count; a line of another
-    // kind (a security key's, say) neither decides nor blocks.
-    const usable = (e) => algorithmsFor([e.type]).length > 0;
-    const pinned = entriesFor(readText(this.pinFile), this.host, this.port).filter(usable);
-    const known = userKnownHostsEntries(this.userKnownHosts, this.host, this.port).filter(usable);
-    this.source = pinned.length ? "pinned" : known.length ? "known_hosts" : "new";
-    this.entries = pinned.length ? pinned : known;
+    const pinned = scanKnownHosts(readList(this.pinFile, "The extension's list of server keys"), this.host, this.port);
+    const known = { entries: [], unusable: [] };
+    for (const file of this.userKnownHosts || []) {
+      const one = scanKnownHosts(readList(file, "Your SSH known_hosts file"), this.host, this.port);
+      known.entries.push(...one.entries);
+      known.unusable.push(...one.unusable);
+    }
+    const good = (list) => list.entries.filter((e) => !e.revoked);
+    this.source = good(pinned).length ? "pinned" : good(known).length ? "known_hosts" : "new";
+    if (this.source === "new") {
+      const unusable = [...new Set([...pinned.unusable, ...known.unusable])];
+      if (unusable.length) {
+        throw new HostKeyError(
+          `this server is on record, through ${unusable.join(", ")}, which the extension cannot check. ` +
+            "So it cannot tell whether the server is the one on record. Nothing was sent to it. " +
+            "Install from a terminal (or the Claude app's Code tab) instead; there SSH checks the server itself.",
+        );
+      }
+    }
+    this.entries = this.source === "pinned" ? pinned.entries : known.entries;
     // A revoked key stays refused whichever list decides.
-    this.revoked = [...pinned, ...known].filter((e) => e.revoked);
+    this.revoked = [...pinned.entries, ...known.entries].filter((e) => e.revoked);
     const types = [...new Set(this.entries.filter((e) => !e.revoked).map((e) => e.type))];
     return { serverHostKey: types.length ? algorithmsFor(types) : null };
   }
@@ -175,19 +226,22 @@ export class HostKeyCheck {
       this.outcome = { status: this.source === "pinned" ? "known" : "known from your SSH settings", fingerprint: fp };
       return true;
     }
-    if (good.length && this.trustNewKey !== fp) {
+    if (good.length && this.acceptKey !== fp) {
       this.error = new HostKeyError(
         `the server's identity changed: it now shows the key ${fp}, not the one on record. ` +
           "That happens when a server is set up again, but also when someone sits between you and it. " +
-          "Nothing was sent to it. Ask the person whether they set this server up again (reinstalled or rebuilt it); " +
-          `only if they did, call the tool again with trust_new_host_key "${fp}".`,
+          "Nothing was sent to it. This cannot be accepted from the chat. Only if the person set this server up " +
+          "again (reinstalled or rebuilt it): they compare this fingerprint with the one their server provider's " +
+          "console shows (or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server), enter it in the " +
+          "extension's settings under 'Accept a changed server key', save, quit and reopen the Claude app, and ask " +
+          "again.",
         { fingerprint: fp, changed: true },
       );
       return false;
     }
     this.pin(type, blob, { replace: good.length > 0 });
     this.outcome = {
-      status: good.length ? "changed key accepted after confirmation" : "first connection: key remembered",
+      status: good.length ? "changed key accepted from the extension's settings" : "first connection: key remembered",
       fingerprint: fp,
     };
     return true;
@@ -195,7 +249,7 @@ export class HostKeyCheck {
 
   pin(type, blob, { replace = false } = {}) {
     const name = hostPattern(this.host, this.port);
-    const lines = readText(this.pinFile)
+    const lines = readList(this.pinFile, "The extension's list of server keys")
       .split(/\r?\n/)
       .filter((line) => line.trim())
       .filter((line) => !(replace && line.split(/\s+/)[0] === name));
@@ -203,10 +257,4 @@ export class HostKeyCheck {
     fs.mkdirSync(path.dirname(this.pinFile), { recursive: true, mode: 0o700 });
     fs.writeFileSync(this.pinFile, `${lines.join("\n")}\n`, { mode: 0o600 });
   }
-}
-
-function userKnownHostsEntries(files, host, port) {
-  const out = [];
-  for (const file of files || []) out.push(...entriesFor(readText(file), host, port));
-  return out;
 }

@@ -176,6 +176,7 @@ function settings(srv, extra = {}) {
     // What Claude Desktop passes for an optional field left empty.
     PALAIA_SETUP_KEY_FILE: "${user_config.key_file}",
     PALAIA_SETUP_KEY_PASSPHRASE: "${user_config.key_passphrase}",
+    PALAIA_SETUP_ACCEPT_HOST_KEY: "${user_config.accept_host_key}",
     ...extra,
   };
 }
@@ -289,6 +290,9 @@ test("a hostile value or an unknown argument is refused before any connection", 
       ["install_progress", { from: "0; id" }],
       ["install_progress", { tail: "/etc/shadow" }],
       ["check_server", { trust_new_host_key: "SHA256:x; id" }],
+      // A changed server key is accepted only from the settings, never from the chat.
+      ["check_server", { trust_new_host_key: `SHA256:${"A".repeat(43)}` }],
+      ["start_install", { accept_host_key: `SHA256:${"A".repeat(43)}` }],
     ];
     for (const [name, args] of attempts) {
       const res = await ext.call(name, args);
@@ -320,10 +324,10 @@ test("a key is preferred: with a usable key the password is never sent", async (
   }
 });
 
-test("a server that shows another key is refused before the password goes out, until the new key is confirmed", async () => {
+test("a server that shows another key is refused before the password goes out, until the person accepts it in the settings", async () => {
   const first = await startServer();
   const env = settings(first);
-  const ext = startExtension(env);
+  let ext = startExtension(env);
   try {
     assert.equal((await ext.call("check_server")).isError, false);
     await first.close();
@@ -338,14 +342,28 @@ test("a server that shows another key is refused before the password goes out, u
       assert.deepEqual(second.seen.passwords, [], "no password went to the unknown server");
       assert.deepEqual(second.seen.commands, []);
 
-      // Another fingerprint than the one shown does not do.
-      const wrong = await ext.call("check_server", { trust_new_host_key: first.hostFingerprint });
-      assert.equal(wrong.isError, true);
+      // The chat cannot accept it: the tool takes no such argument.
+      const fromChat = await ext.call("check_server", { trust_new_host_key: second.hostFingerprint });
+      assert.equal(fromChat.isError, true);
+      assert.equal((await ext.call("check_server")).isError, true, "still refused");
 
-      const accepted = await ext.call("check_server", { trust_new_host_key: second.hostFingerprint });
+      // The person enters a fingerprint in the settings (the app starts the server again with it):
+      // another one than the server shows does not do.
+      ext.stop();
+      ext = startExtension({ ...env, PALAIA_SETUP_ACCEPT_HOST_KEY: first.hostFingerprint });
+      const wrong = await ext.call("check_server");
+      assert.equal(wrong.isError, true);
+      assert.match(wrong.text, /identity changed/);
+      assert.deepEqual(second.seen.passwords, [], "no password went to the unknown server");
+
+      ext.stop();
+      ext = startExtension({ ...env, PALAIA_SETUP_ACCEPT_HOST_KEY: second.hostFingerprint });
+      const accepted = await ext.call("check_server");
       assert.equal(accepted.isError, false, accepted.text);
-      assert.match(accepted.text, /changed key accepted after confirmation/);
-      // From now on the new key is the one on record.
+      assert.match(accepted.text, /changed key accepted from the extension's settings/);
+      // From now on the new key is the one on record, also once the field is empty again.
+      ext.stop();
+      ext = startExtension(env);
       const again = await ext.call("check_server");
       assert.match(again.text, /server key: known/);
       assertOnlyFixed(second.seen);
@@ -374,6 +392,48 @@ test("a key in the person's own known_hosts decides for a server the extension h
     assert.deepEqual(srv.seen.passwords, []);
   } finally {
     ext.stop();
+    await srv.close();
+  }
+});
+
+test("a server the person's SSH settings vouch for in a way the extension cannot check is not treated as new", async () => {
+  const srv = await startServer();
+  const env = settings(srv);
+  const ca = utils.parseKey(utils.generateKeyPairSync("ed25519").public).getPublicSSH().toString("base64");
+  const known = path.join(env.PALAIA_SETUP_SSH_DIR, "known_hosts");
+  const cases = [
+    [`@cert-authority [127.0.0.1]:${srv.port} ssh-ed25519 ${ca}\n`, /certificate authority/],
+    [`[127.0.0.1]:${srv.port} sk-ssh-ed25519@openssh.com ${ca}\n`, /key of type sk-ssh-ed25519@openssh.com/],
+    [`[127.0.0.1]:${srv.port} ssh-ed25519 not-a-key\n`, /line that cannot be read/],
+  ];
+  try {
+    for (const [text, why] of cases) {
+      fs.writeFileSync(known, text);
+      const ext = startExtension(env);
+      try {
+        const res = await ext.call("check_server");
+        assert.equal(res.isError, true, res.text);
+        assert.match(res.text, why);
+        assert.match(res.text, /Nothing was sent/);
+      } finally {
+        ext.stop();
+      }
+    }
+    // A known_hosts that cannot be read is no empty list either.
+    fs.rmSync(known);
+    fs.mkdirSync(known);
+    const ext = startExtension(env);
+    try {
+      const res = await ext.call("check_server");
+      assert.equal(res.isError, true, res.text);
+      assert.match(res.text, /cannot be read/);
+    } finally {
+      ext.stop();
+    }
+    assert.equal(srv.seen.connections, 0, "no connection was even opened");
+    assert.deepEqual(srv.seen.passwords, []);
+    assert.equal(fs.existsSync(path.join(env.PALAIA_SETUP_STATE_DIR, "known_hosts")), false, "no key was remembered");
+  } finally {
     await srv.close();
   }
 });

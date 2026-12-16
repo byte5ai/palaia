@@ -63,6 +63,16 @@ export function readConfig(env = process.env) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new ConfigError("The SSH port in the extension's settings must be a number from 1 to 65535.");
   }
+  // Set only by the person, in the extension's settings: the model in the
+  // chat has no way to change them, so a changed server key is accepted only
+  // by their hand.
+  const acceptHostKey = value(env, "PALAIA_SETUP_ACCEPT_HOST_KEY");
+  if (acceptHostKey && !/^SHA256:[A-Za-z0-9+/]{43}$/.test(acceptHostKey)) {
+    throw new ConfigError(
+      "'Accept a changed server key' in the extension's settings must be a fingerprint like SHA256:… exactly as the " +
+        "message named it (or empty).",
+    );
+  }
   const stateDir = value(env, "PALAIA_SETUP_STATE_DIR") || defaultStateDir(env);
   const home = os.homedir();
   return {
@@ -74,6 +84,7 @@ export function readConfig(env = process.env) {
     password: value(env, "PALAIA_SETUP_PASSWORD"),
     sshDir: value(env, "PALAIA_SETUP_SSH_DIR") || path.join(home, ".ssh"),
     agent: value(env, "PALAIA_SETUP_AGENT") || value(env, "SSH_AUTH_SOCK"),
+    acceptHostKey,
     stateDir,
     pinFile: path.join(stateDir, "known_hosts"),
   };

@@ -813,12 +813,18 @@ Controls, each with its test (`v3/tools/build-mcpb/setup/test/…`):
    `tools/build-mcpb/setup/server/hostkeys.mjs` follows OpenSSH's `StrictHostKeyChecking=accept-new`,
    the install guide's setting: the extension's own list decides, else the
    person's `~/.ssh/known_hosts` (plain, hashed and `[host]:port` lines,
-   revoked keys refused), else the first key is remembered. Known key types
-   narrow the algorithms the connection offers, so a server cannot dodge
-   the check with another key type. A changed key is refused with its
-   fingerprint, and accepted only when that exact fingerprint comes back
-   after the person confirmed the server was set up again; the tests show
-   the stand-in server with a new key receives no password and no command
+   host names matched without regard to case as OpenSSH does, revoked keys
+   refused), else the first key is remembered. Known key types narrow the
+   algorithms the connection offers, so a server cannot dodge the check
+   with another key type. A server a list names only in a way the check
+   cannot use (a certificate authority, an unsupported key type, a broken
+   line), or a list that cannot be read, stops the connection before it is
+   opened: such a server is not new. A changed key is refused with its
+   fingerprint. The model cannot accept it: no tool takes a key, and only
+   the person can enter the exact fingerprint in the extension's settings
+   (`accept_host_key`), after comparing it with their provider's console.
+   The tests show the stand-in server with a new key receives no password
+   and no command, also when the chat passes the fingerprint back
    (`server.test.mjs`, `hostkeys.test.mjs`).
 4. **Secrets stay out of the chat (S3).** The password and the passphrase
    are `sensitive` settings, which Claude Desktop keeps in the system's

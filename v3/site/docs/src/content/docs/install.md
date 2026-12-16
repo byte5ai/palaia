@@ -358,7 +358,10 @@ command, so it cannot secure a new server either; the AI-guided setup on
 [Get palaia running](/onboarding/) does that from a terminal. On the first
 connection it remembers your server's key; if the server later shows
 another one, it stops before sending your password and tells you its new
-fingerprint, which you confirm only if you set the server up again.
+fingerprint. Claude cannot accept that key for you. Only if you set the
+server up again: compare the fingerprint with the one your server
+provider's console shows, enter it in the extension's settings under
+**Accept a changed server key**, then quit and reopen the Claude app.
 
 Once palaia runs, empty the extension's password field and remove the
 extension in **Settings › Extensions**. The security notes are in the

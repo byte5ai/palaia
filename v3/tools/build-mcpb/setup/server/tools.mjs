@@ -19,32 +19,15 @@ import { readConfig } from "./config.mjs";
 import { blockerFromFacts, parseFacts, parseProgress, stateOf, summarize } from "./progress.mjs";
 import { Connection } from "./remote.mjs";
 
-const FINGERPRINT_RE = /^SHA256:[A-Za-z0-9+/]{43}$/;
-
-const TRUST_FIELD = {
-  type: "string",
-  description:
-    "Only after the server's identity changed and the person confirmed that this server was set up again: the new " +
-    "fingerprint exactly as the error named it (SHA256:…). Never on your own.",
-};
-
 const NAME_FIELD = {
   type: "string",
   description: "palaia's name in the person's private network (Tailscale), e.g. palaia: lowercase letters, digits, dashes.",
 };
 const PORT_FIELD = (what) => ({ type: "integer", minimum: 1, maximum: 65535, description: what });
 
-function takeTrust(args) {
-  const { trust_new_host_key: trust, ...rest } = args || {};
-  if (trust !== undefined && (typeof trust !== "string" || !FINGERPRINT_RE.test(trust))) {
-    throw new OptionError("trust_new_host_key must be a fingerprint like SHA256:… exactly as the error named it.");
-  }
-  return { trust: trust || "", rest };
-}
-
-async function withConnection(trust, deps, work) {
+async function withConnection(deps, work) {
   const config = deps.readConfig();
-  const conn = deps.connect(config, trust);
+  const conn = deps.connect(config);
   await conn.connect();
   try {
     return await work(conn, config);
@@ -70,7 +53,7 @@ function header(conn, config, facts) {
 
 const defaultDeps = {
   readConfig: () => readConfig(),
-  connect: (config, trust) => new Connection(config, { trustNewKey: trust }),
+  connect: (config) => new Connection(config),
   randomBytes: (n) => crypto.randomBytes(n),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
@@ -92,15 +75,14 @@ export function buildTools(overrides = {}) {
         name: NAME_FIELD,
         install_port: PORT_FIELD("Only when the check's options line names PALAIA_INSTALL_PORT: that port."),
         cloud_port: PORT_FIELD("Only when the check's options line names PALAIA_CLOUD_PORT: that port."),
-        trust_new_host_key: TRUST_FIELD,
       },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     async handler(args) {
-      const { trust, rest } = takeTrust(args);
+      const rest = args || {};
       const check = checkCommand(rest);
-      return withConnection(trust, deps, async (conn, config) => {
+      return withConnection(deps, async (conn, config) => {
         const facts = parseFacts((await conn.run(factsCommand(), { timeoutMs: 20000 })).output);
         const lines = header(conn, config, facts);
         const blocker = blockerFromFacts(facts);
@@ -153,16 +135,15 @@ export function buildTools(overrides = {}) {
             "true only after the person agreed to start from scratch: palaia's memories, settings and account are " +
             "deleted after a backup. Never for an update.",
         },
-        trust_new_host_key: TRUST_FIELD,
       },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     async handler(args) {
-      const { trust, rest } = takeTrust(args);
+      const rest = args || {};
       const code = rest.setup_code || newSetupCode(deps.randomBytes);
       const install = installCommand({ ...rest, setup_code: code });
-      return withConnection(trust, deps, async (conn, config) => {
+      return withConnection(deps, async (conn, config) => {
         const facts = parseFacts((await conn.run(factsCommand(), { timeoutMs: 20000 })).output);
         const lines = header(conn, config, facts);
         const blocker = blockerFromFacts(facts);
@@ -210,13 +191,12 @@ export function buildTools(overrides = {}) {
       properties: {
         from: { type: "integer", minimum: 0, description: "The previous answer's next_from; 0 or left out: from the start." },
         wait_seconds: { type: "integer", minimum: 0, maximum: 40, description: "How long to wait for new lines (default 20)." },
-        trust_new_host_key: TRUST_FIELD,
       },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     async handler(args) {
-      const { trust, rest } = takeTrust(args);
+      const rest = args || {};
       for (const key of Object.keys(rest)) {
         if (key !== "from" && key !== "wait_seconds") throw new OptionError(`unknown option: ${key}`);
       }
@@ -224,7 +204,7 @@ export function buildTools(overrides = {}) {
       progressCommand(from); // checks the offset before anything connects
       const wait = rest.wait_seconds === undefined ? 20 : rest.wait_seconds;
       if (!Number.isInteger(wait) || wait < 0 || wait > 40) throw new OptionError("wait_seconds must be 0 to 40.");
-      return withConnection(trust, deps, async (conn, config) => {
+      return withConnection(deps, async (conn, config) => {
         const facts = parseFacts((await conn.run(factsCommand(), { timeoutMs: 20000 })).output);
         const lines = header(conn, config, facts);
         if (facts.admin === "none") throw new Error([...lines, `cannot read the install: ${blockerFromFacts(facts)}`].join("\n"));

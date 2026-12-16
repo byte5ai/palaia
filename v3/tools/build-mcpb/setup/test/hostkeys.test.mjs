@@ -61,6 +61,55 @@ test("certificate authority lines are left out; revoked keys are marked", () => 
   assert.equal(entries[0].revoked, true);
 });
 
+test("the host name is matched without regard to case, in plain and hashed lines alike", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "palaia-setup-hostkeys-"));
+  try {
+    const a = pub();
+    const known = path.join(dir, "known_hosts");
+    // OpenSSH writes the lowercased name; the settings may hold another spelling.
+    fs.writeFileSync(known, `${line(hashed("srv.example.com"), a)}\n${line("[other.example.com]:2222", a)}\n`);
+    for (const [host, port] of [["SRV.Example.COM", 22], ["Other.Example.com", 2222]]) {
+      const check = new HostKeyCheck({ host, port, pinFile: path.join(dir, "pins"), userKnownHosts: [known] });
+      check.plan();
+      assert.equal(check.source, "known_hosts", host);
+      assert.equal(check.verify(pub()), false, `${host}: another key is refused`);
+      assert.match(check.error.message, /identity changed/);
+    }
+    assert.equal(fs.existsSync(path.join(dir, "pins")), false, "nothing was remembered");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a list that names the server in a way the check cannot use, or cannot be read, stops it", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "palaia-setup-hostkeys-"));
+  try {
+    const a = pub();
+    const known = path.join(dir, "known_hosts");
+    const plan = (acceptKey) =>
+      new HostKeyCheck({ host: "host.example", port: 22, pinFile: path.join(dir, "pins"), userKnownHosts: [known], acceptKey }).plan();
+    for (const [text, why] of [
+      [line("host.example", a, "@cert-authority"), /certificate authority/],
+      [`host.example sk-ssh-ed25519@openssh.com ${a.toString("base64")}`, /key of type sk-ssh-ed25519@openssh.com/],
+      ["host.example ssh-ed25519 AAAA", /line that cannot be read/],
+    ]) {
+      fs.writeFileSync(known, `${text}\n`);
+      assert.throws(() => plan(), why);
+      assert.throws(() => plan(fingerprint(a)), why, "a fingerprint in the settings does not skip it");
+    }
+    // A plain key next to them decides as before.
+    fs.writeFileSync(known, `${line("host.example", a, "@cert-authority")}\n${line("host.example", a)}\n`);
+    assert.deepEqual(plan().serverHostKey, ["ssh-ed25519"]);
+    // A list that is not there is empty; one that cannot be read is not.
+    fs.rmSync(known);
+    assert.equal(plan().serverHostKey, null);
+    fs.mkdirSync(known);
+    assert.throws(() => plan(), /cannot be read/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a revoked key is refused even when nothing else names the server", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "palaia-setup-hostkeys-"));
   try {

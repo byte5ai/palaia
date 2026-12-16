@@ -108,9 +108,8 @@ export function loginMethods(config, { agent = "" } = {}) {
  * runs one fixed command; `close()` ends it.
  */
 export class Connection {
-  constructor(config, { trustNewKey = "", readyTimeoutMs = 20000 } = {}) {
+  constructor(config, { readyTimeoutMs = 20000 } = {}) {
     this.config = config;
-    this.trustNewKey = trustNewKey;
     this.readyTimeoutMs = readyTimeoutMs;
     this.client = new Client();
     this.loginUsed = "";
@@ -135,9 +134,14 @@ export class Connection {
       port: config.port,
       pinFile: config.pinFile,
       userKnownHosts: [path.join(config.sshDir, "known_hosts")],
-      trustNewKey: this.trustNewKey,
+      acceptKey: config.acceptHostKey,
     });
-    const { serverHostKey } = check.plan();
+    let serverHostKey;
+    try {
+      ({ serverHostKey } = check.plan());
+    } catch (err) {
+      return Promise.reject(err);
+    }
     let index = 0;
     const tried = [];
     return new Promise((resolve, reject) => {
