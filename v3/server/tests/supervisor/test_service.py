@@ -144,6 +144,27 @@ async def test_a_stopped_add_on_is_started_by_apply(
     assert status.state == "running"
 
 
+async def test_an_apply_cut_off_after_the_create_is_finished_by_the_next(
+    engine: DockerEngine, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1047: the container carries its spec's label from the create on, before
+    it joined the egress network and started; the same spec again completes it."""
+    supervisor = await _supervisor(engine, fake_docker, hub=None)
+    real_connect = engine.connect_network
+
+    async def cut_off(network: str, container: str) -> None:
+        raise RuntimeError("the process ended here")
+
+    monkeypatch.setattr(engine, "connect_network", cut_off)
+    with pytest.raises(RuntimeError):
+        await supervisor.apply("browser", _spec(network=True))
+    assert (await supervisor.status("browser")).state == "created"
+    monkeypatch.setattr(engine, "connect_network", real_connect)
+    status = await supervisor.apply("browser", _spec(network=True))
+    assert status.state == "running"
+    assert status.network is True
+
+
 @pytest.mark.parametrize("kind", ["container", "network", "volume"])
 async def test_it_never_takes_over_objects_it_did_not_create(
     engine: DockerEngine, fake_docker: FakeDocker, kind: str
