@@ -476,6 +476,12 @@ async def test_without_an_owner_session_a_signed_in_add_on_keeps_its_address_and
         refused = await anyone.delete(f"/api/market/installed/{key}")
         assert refused.status_code == 403, refused.text
         assert refused.json()["detail"] == OWNER_ONLY_SIGNED_IN_SERVER_DETAIL
+        # #844: what palaia sends with that sign-in is the owner's to change.
+        refused = await anyone.post(f"/api/market/installed/{key}/settings", json={})
+        assert refused.status_code == 403, refused.text
+        assert refused.json()["detail"] == OWNER_ONLY_SIGNED_IN_SERVER_DETAIL
+        owner = await http.post(f"/api/market/installed/{key}/settings", json={})
+        assert owner.status_code == 200, owner.text
         assert oauth.is_signed_in(key)
         assert (await http.delete(f"/api/market/installed/{key}")).status_code == 204
         assert not oauth.holds_sign_in(key)

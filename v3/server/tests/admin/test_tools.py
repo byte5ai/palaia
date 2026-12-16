@@ -79,6 +79,7 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
     "palaia_addon_install": ({"entry_id": MANUAL_ENTRY}, "preview"),
     # Nothing is installed, so there is no update to describe.
     "palaia_addon_update": ({"upstream_key": "nothing-installed"}, "failed"),
+    "palaia_addon_settings": ({"upstream_key": "nothing-installed"}, "failed"),
     "palaia_addon_remove": ({"upstream_key": "nothing-installed"}, "preview"),
     # Confirm only because of the lock-out: it hides admin tools from the
     # caller's own tool set.
@@ -364,3 +365,41 @@ async def test_the_add_on_update_preview_says_which_settings_carry_over(
     assert "It keeps the settings REGION." in text
     assert "no longer uses API_KEY; palaia deletes them" in text
     assert "keeps TOKEN differently, so palaia refuses this update" in text
+
+
+async def test_the_add_on_settings_preview_names_the_fields_never_a_value(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#844: the preview an AI relays says what changes and that a container
+    restarts; a secret's new value never appears in it."""
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    installed = {
+        "upstream_key": "acme-tool",
+        "name": "Addon Tool",
+        "kind": "container",
+        "config_schema": {
+            "type": "object",
+            "properties": {"region": {"type": "string"}, "api_key": {"type": "secret"}},
+        },
+    }
+    calls: list[str] = []
+
+    async def canned(method: str, template: str, **kwargs: Any) -> RouteResponse:
+        calls.append(f"{method} {template}")
+        return RouteResponse(status=200, body=[installed], content_type="application/json")
+
+    monkeypatch.setattr(toolkit.invoker, "call", canned)
+    result = await toolkit.run_tool(
+        toolkit.specs["palaia_addon_settings"],
+        {"upstream_key": "acme-tool", "config": {"region": "us", "api_key": "sk-new-7781"}},
+    )
+    text = str(result.content)
+    assert "set region" in text
+    assert "store a new value for the secret api_key" in text
+    assert "restarts" in text and "data stays" in text
+    assert "sk-new-7781" not in text
+    # Without confirm nothing was sent to the settings route.
+    assert calls == ["GET /api/market/installed"]
