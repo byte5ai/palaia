@@ -250,3 +250,94 @@ def test_an_archive_planned_plain_is_refused_once_a_password_is_set(tmp_path: Pa
 
     with pytest.raises(BackupError, match="password was set"):
         b"".join(plan.iter_bytes())
+
+
+# ------------------------------------------- folders an earlier restore left
+
+
+def _kept_restore_folder(home: Path, *nested: str) -> Path:
+    """A folder in which an earlier restore kept the hub's files before it
+    (rc16's ``.palaia-restore-old-*``), with a credential and its key."""
+    folder = home.joinpath(".palaia-restore-old-1f2e3d4c", *nested)
+    folder.mkdir(parents=True)
+    (folder / "config.yaml").write_text("mode: locked\n", encoding="utf-8")
+    _add_credential(folder)
+    return folder
+
+
+@pytest.mark.parametrize("nested", [(), (".palaia-restore-old-5a6b7c8d",)])
+def test_a_credential_in_a_kept_restore_folder_refuses_a_plain_archive(
+    tmp_path: Path, nested: tuple[str, ...]
+) -> None:
+    """The hub itself stores no credential and has no backup password; the
+    original files an earlier restore kept in its folder do (issue #1046
+    keeps that folder). A plain archive would carry that secret store and
+    the key that opens it, so none is written. A folder kept inside such a
+    folder (a second failed restore) counts too."""
+    home = _home(tmp_path)
+    SecretStore(home).close()  # the hub's own store: new and empty
+    folder = _kept_restore_folder(home, *nested)
+
+    assert backup_check.encryption_duty(home) == "no-key"
+    with pytest.raises(BackupError, match=folder.name):
+        ArchivePlan(home)
+    with pytest.raises(BackupError, match=folder.name):
+        b"".join(iter_archive_bytes(home))
+    target = tmp_path / "out" / "backup.tar.gz"
+    target.parent.mkdir()
+    with pytest.raises(BackupError, match=folder.name):
+        backup.write_archive_file(home, target, mode=0o600)
+    assert list(target.parent.iterdir()) == []
+
+
+def test_a_kept_restore_folder_goes_into_an_encrypted_archive(tmp_path: Path) -> None:
+    """With a backup password the archive is encrypted and still holds the
+    whole home, the kept folder included."""
+    home = _home(tmp_path)
+    backup_crypto.set_password(home, PASSWORD)
+    folder = _kept_restore_folder(home)
+
+    plan = ArchivePlan(home)
+    assert plan.encrypted
+    assert VALUE.encode() not in b"".join(plan.iter_bytes())
+    assert folder.is_dir()
+
+
+def test_a_kept_restore_folder_without_credentials_keeps_the_plain_archive(
+    tmp_path: Path,
+) -> None:
+    home = _home(tmp_path)
+    folder = home / ".palaia-restore-old-1f2e3d4c"
+    folder.mkdir()
+    SecretStore(folder).close()  # a secret store with its new, empty table
+
+    plan = ArchivePlan(home)
+    assert not plan.encrypted
+    assert f"{folder.name}/{backup_check.SECRETS_DB_NAME}" in _members(b"".join(plan.iter_bytes()))
+
+
+def test_a_sign_in_stored_in_a_kept_restore_folder_after_the_check_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The last check, on the snapshot that would go into the archive,
+    covers the kept folder's secret store as well as the hub's own."""
+    home = _home(tmp_path)
+    folder = home / ".palaia-restore-old-1f2e3d4c"
+    folder.mkdir()
+    SecretStore(folder).close()
+    plan = ArchivePlan(home)
+    assert not plan.encrypted
+    real_snapshot = backup._snapshot_sqlite
+
+    def signed_in_meanwhile(path: Path) -> bytes:
+        if path == folder / backup_check.SECRETS_DB_NAME:
+            store = SecretStore(folder)
+            try:
+                store.put_oauth_record("notes", "https://auth.example", "tokens", VALUE)
+            finally:
+                store.close()
+        return real_snapshot(path)
+
+    monkeypatch.setattr(backup, "_snapshot_sqlite", signed_in_meanwhile)
+    with pytest.raises(BackupError, match="stored while this backup"):
+        b"".join(plan.iter_bytes())
