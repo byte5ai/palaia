@@ -53,6 +53,7 @@ from palaia_hub.vault.parse import ParsedNote, Relation, parse_note
 from . import inbox as inbox_shape
 from .vault_protocol import (
     CaptureResult,
+    ConsolidateRunResult,
     ImportFile,
     ImportReportResult,
     ImportSessionResult,
@@ -363,6 +364,7 @@ class FakeVaultService:
         exported_at: str | None = None,
         destination: Literal["note", "capture"] | None = None,
         options: Mapping[str, str] | None = None,
+        consolidation: str | None = None,
     ) -> ImportReportResult:
         """Not served here: an import is the import core's work over a real
         vault engine (git history, one commit per item), which this fake has
@@ -391,11 +393,17 @@ class FakeVaultService:
     ) -> ImportSessionResult:
         raise VaultServiceError(_NO_IMPORT)
 
-    async def import_session_apply(self, session: str) -> ImportSessionResult:
+    async def import_session_apply(
+        self, session: str, consolidation: str | None = None
+    ) -> ImportSessionResult:
         raise VaultServiceError(_NO_IMPORT)
 
     async def import_status(self, job: str = "") -> ImportStatusResult:
         raise VaultServiceError(_NO_IMPORT)
+
+    async def consolidate_run(self) -> ConsolidateRunResult:
+        """Not served here: consolidation runs over a real vault engine."""
+        raise VaultServiceError("consolidation is not available on this connection.")
 
     # -------------------------------------------------------- recall (SPEC-106)
 

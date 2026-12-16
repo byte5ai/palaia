@@ -5,7 +5,14 @@
  */
 import type { SetupStatus } from "../../lib/api/client";
 
-export type StepId = "goal" | "memory" | "account" | "cloud" | "connect" | "model";
+export type StepId =
+  | "goal"
+  | "memory"
+  | "account"
+  | "cloud"
+  | "connect"
+  | "model"
+  | "consolidation";
 export type StepState = "done" | "skipped" | "attention" | "todo";
 
 /** A step and its state; its name comes from the page's language
@@ -102,7 +109,23 @@ export function stepViews(status: SetupStatus, model: ModelAnswer | null = null)
       state: model.chosen || skipped.has("model") ? "done" : "todo",
     });
   }
+  if (status.consolidation_unanswered !== undefined) {
+    // SPEC-702 "The user decides": whether and when each memory is tidied up
+    // is asked before anything happens. There is no skipping — "Don't tidy
+    // up" is the way to say no — so the step is done only once the hub has
+    // no memory left that nobody answered for.
+    views.push({
+      id: "consolidation",
+      state: status.consolidation_unanswered.length === 0 ? "done" : "todo",
+    });
+  }
   return views;
+}
+
+/** Whether the setup must not be finished yet: a memory's consolidation is
+ * unanswered (the hub refuses `completed: true` then, too). */
+export function consolidationOpen(status: SetupStatus): boolean {
+  return (status.consolidation_unanswered?.length ?? 0) > 0;
 }
 
 /** The first step still to do — or `null` when every step is done or skipped. */

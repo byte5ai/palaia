@@ -81,6 +81,7 @@ Some of the events you can pick, for an automation or a webhook:
 | `inbox.captured` | a note is captured |
 | `curator.capture.needs_review` | palaia needs your review |
 | `curator.run.finished` | palaia finishes sorting notes |
+| `consolidation.run.finished` | palaia finishes tidying up a memory |
 | `doctor.finding` | a problem is found |
 | `client.connected` | an AI app connects for the first time |
 

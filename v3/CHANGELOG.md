@@ -29,6 +29,20 @@ capability a user would notice.
   answer only its current run, and it sees events only from its own
   memory. (#794)
 
+### Memory
+
+- **palaia can tidy up a memory, if you want it to.** It merges duplicate
+  notes, files imported notes where they belong and marks outdated ones as
+  superseded, either as suggestions you approve or fully automatically.
+  Nothing happens until you answer for each memory: setup asks, every
+  import asks before it writes anything (dashboard, your AI or `palaia
+  import`), and Memories › Consolidation changes it any time. Nothing is
+  deleted, notes a person edited stay as they are unless you allow it, and
+  every change is in a journal where you can undo it. The AI model only
+  reads and proposes; palaia checks each proposal and refuses any that
+  would lose a fact, a source or a link. Runs after an import, daily,
+  weekly or by hand (`palaia consolidate`, or ask your AI). (#786)
+
 ### Add-ons
 
 - **Change an add-on's settings without reinstalling it.** **Settings** on an
@@ -51,6 +65,7 @@ capability a user would notice.
 - **Fixed:** an install of an add-on from an address, cut off halfway,
   was never taken back; and the start could take back an install that
   had just finished. (#1047)
+
 ### Your AI apps
 
 - **Ask your AI what palaia can do.** Every AI app connected to a memory can

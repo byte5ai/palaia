@@ -215,6 +215,9 @@ class ModelSessionRunner:
             the request's own token (see the module docstring).
         scopes: the scopes a session token carries, asked per session (the
             vault set can grow while the hub runs).
+        request_scopes: given, the scopes are asked of each request
+            instead, and ``scopes`` is not used: consolidation (SPEC-702)
+            scopes a run's token to the one memory the request names.
         timeout: the session time limit, for the token's lifetime.
         token_name: the name a session token carries (it attributes the
             session's writes in the vault's history).
@@ -236,6 +239,7 @@ class ModelSessionRunner:
         scopes: Callable[[], Sequence[str]],
         timeout: float,
         token_name: str = "curator",
+        request_scopes: Callable[[SessionRequest], Sequence[str]] | None = None,
     ) -> None:
         self.selection = selection
         self.profile = profile
@@ -248,6 +252,7 @@ class ModelSessionRunner:
         self.default_enabled = default_enabled
         self._tokens = tokens
         self._scopes = scopes
+        self._request_scopes = request_scopes
         self._timeout = timeout
         self._token_name = token_name
 
@@ -287,10 +292,13 @@ class ModelSessionRunner:
         token_id: str | None = None
         token = request.token
         if self._tokens is not None:
+            scopes = (
+                self._scopes() if self._request_scopes is None else self._request_scopes(request)
+            )
             token_id, token = self._tokens.issue_ephemeral(
                 self._token_name,
                 self.profile,
-                list(self._scopes()),
+                list(scopes),
                 ttl_seconds=self._timeout + TOKEN_GRACE_SECONDS,
             )
         session = replace(request, endpoint=f"{base}{self.endpoint_path}", token=token)
@@ -320,6 +328,9 @@ def build_curator_model_runner(
     tokens: TokenStore | None,
     scopes: Callable[[], Sequence[str]],
     default_enabled: bool | None = None,
+    profile: str = CURATOR_PROFILE_PATH,
+    token_name: str = "curator",
+    request_scopes: Callable[[SessionRequest], Sequence[str]] | None = None,
 ) -> ModelSessionRunner:
     """The curator's :class:`ModelSessionRunner`, from the hub's config.
 
@@ -330,6 +341,11 @@ def build_curator_model_runner(
         default_enabled: overrides ``curator.enabled`` for the old default
             command — the ``palaia curator run`` command passes ``True``,
             since running it is itself the request.
+        profile / token_name: the gateway profile sessions use and the name
+            their short-lived token carries — consolidation (SPEC-702) passes
+            its own read-only profile.
+        request_scopes: the scopes of a session's token, from its request
+            (:class:`ModelSessionRunner`); omitted, ``scopes`` decides.
     """
     settings = config.curator
     timeout = settings.session_timeout
@@ -343,7 +359,7 @@ def build_curator_model_runner(
         api = ApiSessionRunner(lambda: selection.current.api, key_provider, ledger, timeout=timeout)
     return ModelSessionRunner(
         selection=selection,
-        profile=CURATOR_PROFILE_PATH,
+        profile=profile,
         local_base_url=config.curator_endpoint(),
         helper_base_url=helper_hub_url(),
         helper=HelperSessionRunner(client, chosen_tool, timeout=timeout),
@@ -354,6 +370,8 @@ def build_curator_model_runner(
         tokens=tokens,
         scopes=scopes,
         timeout=timeout,
+        token_name=token_name,
+        request_scopes=request_scopes,
     )
 
 

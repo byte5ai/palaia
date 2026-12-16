@@ -16,7 +16,8 @@ export const onboardingMessages = defineMessages("onboarding", {
     noAnswerTitle: "palaia doesn't answer right now",
     triesAgain: (error: string) => `${error} This page tries again by itself.`,
     needsALook: "palaia needs a look",
-    stillReachable: "Until then, palaia can still be reached from the internet.",
+    stillReachable:
+      "Until then, palaia can still be reached from the internet.",
     continue: "Continue",
     // The steps, as the step list names them.
     stepGoal: "How you'll use palaia",
@@ -25,10 +26,12 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepCloud: "Cloud access",
     stepConnect: "Connect an AI app",
     stepModel: "Tidying up",
+    stepConsolidation: "When to tidy up",
     stepDone: "Done",
     // How you'll use palaia
     goalTitle: "How do you want to use palaia?",
-    goalDescription: "You can change this later in Settings › Access & sign-in.",
+    goalDescription:
+      "You can change this later in Settings › Access & sign-in.",
     goalCloudTitle: "With ChatGPT and Claude",
     goalCloudText:
       "Your AI apps — also the Claude app on your phone or Mac — reach palaia over a secure " +
@@ -44,9 +47,12 @@ export const onboardingMessages = defineMessages("onboarding", {
       "other apps that connect from the internet stop working.",
     // Your first memory
     memoryReadyTitle: "Your memory is ready",
-    memoryReadyOne: (name: string) => `“${name}” is where your AI apps save and find notes.`,
-    memoryReadyMany: (count: number) => `${count} memories are ready for your AI apps.`,
-    keyError: "Use lowercase letters, numbers and dashes, starting with a letter or number.",
+    memoryReadyOne: (name: string) =>
+      `“${name}” is where your AI apps save and find notes.`,
+    memoryReadyMany: (count: number) =>
+      `${count} memories are ready for your AI apps.`,
+    keyError:
+      "Use lowercase letters, numbers and dashes, starting with a letter or number.",
     memoryTitle: "Create your first memory",
     memoryDescription:
       "A memory is a folder of notes your AI apps read and write. You can add more later.",
@@ -54,7 +60,8 @@ export const onboardingMessages = defineMessages("onboarding", {
     nameLabel: "Name",
     nameHint: "Lowercase letters, numbers and dashes, e.g. work.",
     purposeLabel: "What it's for",
-    purposeHint: "AI apps read this to choose the right memory. Leave it empty to add it later.",
+    purposeHint:
+      "AI apps read this to choose the right memory. Leave it empty to add it later.",
     purposePlaceholder: "Projects, decisions and notes",
     moreOptions: "More options",
     folderLabel: "Folder",
@@ -92,7 +99,8 @@ export const onboardingMessages = defineMessages("onboarding", {
       "continue: palaia can't show it again.",
     copy: "Copy",
     passwordCopied: "Password copied.",
-    passwordCopyFailed: "Couldn't copy. Select the password and copy it yourself.",
+    passwordCopyFailed:
+      "Couldn't copy. Select the password and copy it yourself.",
     signInRestartNote: "Turning sign-in on restarts palaia once.",
     // Done
     doneTitle: "You're set up",
@@ -122,7 +130,8 @@ export const onboardingMessages = defineMessages("onboarding", {
     restartByHandText: (command: ReactNode) => (
       <>This palaia can't restart itself here. Run {command} where it runs.</>
     ),
-    restartByHandContinues: "This page continues by itself once palaia is back.",
+    restartByHandContinues:
+      "This page continues by itself once palaia is back.",
   },
   de: {
     documentTitle: "Einrichten · palaia",
@@ -130,7 +139,8 @@ export const onboardingMessages = defineMessages("onboarding", {
     cantReach: "palaia ist nicht erreichbar",
     loading: "Die Einrichtung wird geladen…",
     noAnswerTitle: "palaia antwortet gerade nicht",
-    triesAgain: (error: string) => `${error} Die Seite versucht es von selbst noch einmal.`,
+    triesAgain: (error: string) =>
+      `${error} Die Seite versucht es von selbst noch einmal.`,
     needsALook: "Bei palaia stimmt etwas nicht",
     stillReachable: "Bis dahin ist palaia noch aus dem Internet erreichbar.",
     continue: "Weiter",
@@ -140,9 +150,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepCloud: "Cloud-Zugang",
     stepConnect: "Eine KI-App verbinden",
     stepModel: "Aufräumen",
+    stepConsolidation: "Wann aufräumen",
     stepDone: "Fertig",
     goalTitle: "Wie willst du palaia nutzen?",
-    goalDescription: "Du kannst das später unter Einstellungen › Zugang & Anmeldung ändern.",
+    goalDescription:
+      "Du kannst das später unter Einstellungen › Zugang & Anmeldung ändern.",
     goalCloudTitle: "Mit ChatGPT und Claude",
     goalCloudText:
       "Deine KI-Apps, auch die Claude-App auf deinem Handy oder Mac, erreichen palaia über " +
@@ -159,8 +171,10 @@ export const onboardingMessages = defineMessages("onboarding", {
       "claude.ai und andere Apps, die sich über das Internet verbinden, funktionieren dann " +
       "nicht mehr.",
     memoryReadyTitle: "Dein Gedächtnis ist bereit",
-    memoryReadyOne: (name: string) => `In „${name}“ speichern und finden deine KI-Apps Notizen.`,
-    memoryReadyMany: (count: number) => `${count} Gedächtnisse stehen deinen KI-Apps bereit.`,
+    memoryReadyOne: (name: string) =>
+      `In „${name}“ speichern und finden deine KI-Apps Notizen.`,
+    memoryReadyMany: (count: number) =>
+      `${count} Gedächtnisse stehen deinen KI-Apps bereit.`,
     keyError:
       "Nimm Kleinbuchstaben, Ziffern und Bindestriche, am Anfang einen Buchstaben oder eine " +
       "Ziffer.",
@@ -181,7 +195,8 @@ export const onboardingMessages = defineMessages("onboarding", {
     folderHint: "Lass es leer, dann liegt es in palaias Datenordner.",
     exampleNotes: "Zwei Beispielnotizen anlegen",
     exampleNotesNote: "– du kannst sie jederzeit löschen",
-    history: "Jede Änderung wird mit ihrem Verlauf gespeichert, du kannst sie also rückgängig machen.",
+    history:
+      "Jede Änderung wird mit ihrem Verlauf gespeichert, du kannst sie also rückgängig machen.",
     accountReadyTitle: "Dein Konto ist eingerichtet",
     accountReadyCloud:
       "Damit meldest du dich hier im Dashboard an und wenn sich eine KI-App mit palaia verbindet.",
@@ -211,8 +226,10 @@ export const onboardingMessages = defineMessages("onboarding", {
       "es auf, bevor du weitermachst: palaia kann es dir nicht noch einmal zeigen.",
     copy: "Kopieren",
     passwordCopied: "Passwort kopiert.",
-    passwordCopyFailed: "Kopieren ging nicht. Markier das Passwort und kopier es selbst.",
-    signInRestartNote: "Wenn du die Anmeldung einschaltest, startet palaia einmal neu.",
+    passwordCopyFailed:
+      "Kopieren ging nicht. Markier das Passwort und kopier es selbst.",
+    signInRestartNote:
+      "Wenn du die Anmeldung einschaltest, startet palaia einmal neu.",
     doneTitle: "Alles eingerichtet",
     openPalaia: "palaia öffnen",
     connectAnother: "Weitere KI-App verbinden",
@@ -235,9 +252,13 @@ export const onboardingMessages = defineMessages("onboarding", {
     migratePhrase: "Hol mein altes Gedächtnis nach palaia",
     restartByHandTitle: "Starte palaia auf seinem Server neu",
     restartByHandText: (command: ReactNode) => (
-      <>Dieses palaia kann sich hier nicht selbst neu starten. Führ {command} dort aus, wo es läuft.</>
+      <>
+        Dieses palaia kann sich hier nicht selbst neu starten. Führ {command}{" "}
+        dort aus, wo es läuft.
+      </>
     ),
-    restartByHandContinues: "Die Seite macht von selbst weiter, sobald palaia wieder da ist.",
+    restartByHandContinues:
+      "Die Seite macht von selbst weiter, sobald palaia wieder da ist.",
   },
   es: {
     documentTitle: "Configuración · palaia",
@@ -245,9 +266,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     cantReach: "No se puede acceder a palaia",
     loading: "Cargando la configuración…",
     noAnswerTitle: "palaia no responde ahora mismo",
-    triesAgain: (error: string) => `${error} Esta página lo intenta de nuevo por sí sola.`,
+    triesAgain: (error: string) =>
+      `${error} Esta página lo intenta de nuevo por sí sola.`,
     needsALook: "palaia necesita que le eches un vistazo",
-    stillReachable: "Hasta entonces, palaia sigue siendo accesible desde internet.",
+    stillReachable:
+      "Hasta entonces, palaia sigue siendo accesible desde internet.",
     continue: "Continuar",
     stepGoal: "Cómo usarás palaia",
     stepMemory: "Tu primera memoria",
@@ -255,9 +278,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepCloud: "Acceso en la nube",
     stepConnect: "Conectar una app de IA",
     stepModel: "Ordenar",
+    stepConsolidation: "Cuándo ordenar",
     stepDone: "Listo",
     goalTitle: "¿Cómo quieres usar palaia?",
-    goalDescription: "Puedes cambiarlo más tarde en Ajustes › Acceso e inicio de sesión.",
+    goalDescription:
+      "Puedes cambiarlo más tarde en Ajustes › Acceso e inicio de sesión.",
     goalCloudTitle: "Con ChatGPT y Claude",
     goalCloudText:
       "Tus apps de IA, también la app de Claude en tu móvil o Mac, llegan a palaia por una " +
@@ -272,9 +297,12 @@ export const onboardingMessages = defineMessages("onboarding", {
       "Después solo los dispositivos de tu red o VPN podrán llegar a palaia. ChatGPT, " +
       "claude.ai y otras apps que se conectan desde internet dejan de funcionar.",
     memoryReadyTitle: "Tu memoria está lista",
-    memoryReadyOne: (name: string) => `«${name}» es donde tus apps de IA guardan y encuentran notas.`,
-    memoryReadyMany: (count: number) => `${count} memorias están listas para tus apps de IA.`,
-    keyError: "Usa letras minúsculas, números y guiones, empezando por una letra o un número.",
+    memoryReadyOne: (name: string) =>
+      `«${name}» es donde tus apps de IA guardan y encuentran notas.`,
+    memoryReadyMany: (count: number) =>
+      `${count} memorias están listas para tus apps de IA.`,
+    keyError:
+      "Usa letras minúsculas, números y guiones, empezando por una letra o un número.",
     memoryTitle: "Crea tu primera memoria",
     memoryDescription:
       "Una memoria es una carpeta de notas que tus apps de IA leen y escriben. Puedes añadir más después.",
@@ -290,7 +318,8 @@ export const onboardingMessages = defineMessages("onboarding", {
     folderHint: "Déjalo vacío para que quede en la carpeta de datos de palaia.",
     exampleNotes: "Añadir dos notas de ejemplo",
     exampleNotesNote: "— bórralas cuando quieras",
-    history: "Cada cambio se guarda con su historial, así que puedes deshacerlo.",
+    history:
+      "Cada cambio se guarda con su historial, así que puedes deshacerlo.",
     accountReadyTitle: "Tu cuenta está configurada",
     accountReadyCloud:
       "Con ella inicias sesión en este panel y cuando una app de IA se conecta a palaia.",
@@ -320,8 +349,10 @@ export const onboardingMessages = defineMessages("onboarding", {
       "continuar: palaia no puede mostrarla otra vez.",
     copy: "Copiar",
     passwordCopied: "Contraseña copiada.",
-    passwordCopyFailed: "No se pudo copiar. Selecciona la contraseña y cópiala tú.",
-    signInRestartNote: "Al activar el inicio de sesión, palaia se reinicia una vez.",
+    passwordCopyFailed:
+      "No se pudo copiar. Selecciona la contraseña y cópiala tú.",
+    signInRestartNote:
+      "Al activar el inicio de sesión, palaia se reinicia una vez.",
     doneTitle: "Todo configurado",
     openPalaia: "Abrir palaia",
     connectAnother: "Conectar otra app de IA",
@@ -344,9 +375,13 @@ export const onboardingMessages = defineMessages("onboarding", {
     migratePhrase: "trae mi memoria antigua a palaia",
     restartByHandTitle: "Reinicia palaia en su servidor",
     restartByHandText: (command: ReactNode) => (
-      <>Este palaia no puede reiniciarse solo aquí. Ejecuta {command} donde se ejecuta.</>
+      <>
+        Este palaia no puede reiniciarse solo aquí. Ejecuta {command} donde se
+        ejecuta.
+      </>
     ),
-    restartByHandContinues: "Esta página continúa sola en cuanto palaia vuelve.",
+    restartByHandContinues:
+      "Esta página continúa sola en cuanto palaia vuelve.",
   },
   fr: {
     documentTitle: "Configuration · palaia",
@@ -364,9 +399,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepCloud: "Accès cloud",
     stepConnect: "Connecter une app d'IA",
     stepModel: "Rangement",
+    stepConsolidation: "Quand ranger",
     stepDone: "Terminé",
     goalTitle: "Comment veux-tu utiliser palaia ?",
-    goalDescription: "Tu pourras le changer plus tard dans Réglages › Accès et connexion.",
+    goalDescription:
+      "Tu pourras le changer plus tard dans Réglages › Accès et connexion.",
     goalCloudTitle: "Avec ChatGPT et Claude",
     goalCloudText:
       "Tes apps d'IA, y compris l'app Claude sur ton téléphone ou ton Mac, joignent palaia par " +
@@ -401,10 +438,12 @@ export const onboardingMessages = defineMessages("onboarding", {
     purposePlaceholder: "Projets, décisions et notes",
     moreOptions: "Plus d'options",
     folderLabel: "Dossier",
-    folderHint: "Laisse vide pour la garder dans le dossier de données de palaia.",
+    folderHint:
+      "Laisse vide pour la garder dans le dossier de données de palaia.",
     exampleNotes: "Ajouter deux notes d'exemple",
     exampleNotesNote: "— supprime-les quand tu veux",
-    history: "Chaque modification est enregistrée avec son historique, tu peux donc l'annuler.",
+    history:
+      "Chaque modification est enregistrée avec son historique, tu peux donc l'annuler.",
     accountReadyTitle: "Ton compte est configuré",
     accountReadyCloud:
       "Tu t'en sers pour te connecter à ce tableau de bord et quand une app d'IA se connecte à palaia.",
@@ -434,7 +473,8 @@ export const onboardingMessages = defineMessages("onboarding", {
       "passe ou note-le avant de continuer : palaia ne peut pas le réafficher.",
     copy: "Copier",
     passwordCopied: "Mot de passe copié.",
-    passwordCopyFailed: "Impossible de copier. Sélectionne le mot de passe et copie-le toi-même.",
+    passwordCopyFailed:
+      "Impossible de copier. Sélectionne le mot de passe et copie-le toi-même.",
     signInRestartNote: "Activer la connexion redémarre palaia une fois.",
     doneTitle: "Tout est configuré",
     openPalaia: "Ouvrir palaia",
@@ -458,9 +498,13 @@ export const onboardingMessages = defineMessages("onboarding", {
     migratePhrase: "rapatrie mon ancienne mémoire dans palaia",
     restartByHandTitle: "Redémarre palaia sur son serveur",
     restartByHandText: (command: ReactNode) => (
-      <>Ce palaia ne peut pas se redémarrer lui-même ici. Exécute {command} là où il tourne.</>
+      <>
+        Ce palaia ne peut pas se redémarrer lui-même ici. Exécute {command} là
+        où il tourne.
+      </>
     ),
-    restartByHandContinues: "Cette page continue d'elle-même dès que palaia est de retour.",
+    restartByHandContinues:
+      "Cette page continue d'elle-même dès que palaia est de retour.",
   },
   it: {
     documentTitle: "Configurazione · palaia",
@@ -478,9 +522,11 @@ export const onboardingMessages = defineMessages("onboarding", {
     stepCloud: "Accesso cloud",
     stepConnect: "Collega un'app di AI",
     stepModel: "Riordino",
+    stepConsolidation: "Quando riordinare",
     stepDone: "Fatto",
     goalTitle: "Come vuoi usare palaia?",
-    goalDescription: "Puoi cambiarlo più tardi in Impostazioni › Accesso e login.",
+    goalDescription:
+      "Puoi cambiarlo più tardi in Impostazioni › Accesso e login.",
     goalCloudTitle: "Con ChatGPT e Claude",
     goalCloudText:
       "Le tue app di AI, anche l'app di Claude sul telefono o sul Mac, raggiungono palaia " +
@@ -498,8 +544,10 @@ export const onboardingMessages = defineMessages("onboarding", {
     memoryReadyTitle: "La tua memoria è pronta",
     memoryReadyOne: (name: string) =>
       `«${name}» è dove le tue app di AI salvano e trovano le note.`,
-    memoryReadyMany: (count: number) => `${count} memorie sono pronte per le tue app di AI.`,
-    keyError: "Usa lettere minuscole, numeri e trattini, iniziando con una lettera o un numero.",
+    memoryReadyMany: (count: number) =>
+      `${count} memorie sono pronte per le tue app di AI.`,
+    keyError:
+      "Usa lettere minuscole, numeri e trattini, iniziando con una lettera o un numero.",
     memoryTitle: "Crea la tua prima memoria",
     memoryDescription:
       "Una memoria è una cartella di note che le tue app di AI leggono e scrivono. Potrai aggiungerne altre più tardi.",
@@ -515,7 +563,8 @@ export const onboardingMessages = defineMessages("onboarding", {
     folderHint: "Lascialo vuoto per tenerla nella cartella dati di palaia.",
     exampleNotes: "Aggiungi due note di esempio",
     exampleNotesNote: "— eliminale quando vuoi",
-    history: "Ogni modifica viene salvata con la sua cronologia, così puoi annullarla.",
+    history:
+      "Ogni modifica viene salvata con la sua cronologia, così puoi annullarla.",
     accountReadyTitle: "Il tuo account è configurato",
     accountReadyCloud:
       "Con questo accedi a questa dashboard e quando un'app di AI si collega a palaia.",
@@ -545,7 +594,8 @@ export const onboardingMessages = defineMessages("onboarding", {
       "continuare: palaia non può mostrarla di nuovo.",
     copy: "Copia",
     passwordCopied: "Password copiata.",
-    passwordCopyFailed: "Impossibile copiare. Seleziona la password e copiala tu.",
+    passwordCopyFailed:
+      "Impossibile copiare. Seleziona la password e copiala tu.",
     signInRestartNote: "Attivando l'accesso, palaia si riavvia una volta.",
     doneTitle: "Tutto configurato",
     openPalaia: "Apri palaia",
@@ -569,8 +619,12 @@ export const onboardingMessages = defineMessages("onboarding", {
     migratePhrase: "porta la mia vecchia memoria in palaia",
     restartByHandTitle: "Riavvia palaia sul suo server",
     restartByHandText: (command: ReactNode) => (
-      <>Questo palaia non può riavviarsi da solo qui. Esegui {command} dove gira.</>
+      <>
+        Questo palaia non può riavviarsi da solo qui. Esegui {command} dove
+        gira.
+      </>
     ),
-    restartByHandContinues: "Questa pagina continua da sola appena palaia è di nuovo disponibile.",
+    restartByHandContinues:
+      "Questa pagina continua da sola appena palaia è di nuovo disponibile.",
   },
 });

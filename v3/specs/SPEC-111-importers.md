@@ -243,8 +243,8 @@ anything reads them, and a batch never stored is removed, so an import
 reads exactly the files the job counts. `start()` takes up each job on its
 own: one whose folder cannot be read or cleaned up is logged and put at
 rest, and the hub starts with the others. A job carries
-`consolidation`, the hook for SPEC-702's consolidation question (SPEC-702
-is not implemented; the field stays empty).
+`consolidation`, the user's answer to SPEC-702's consolidation question;
+when the job ends, the hub starts the run it asks for (SPEC-702).
 
 **Transports** (issue #739, #782). Each only loads files and renders the report:
 

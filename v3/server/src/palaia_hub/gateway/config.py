@@ -100,6 +100,22 @@ DEFAULT_GATEWAY_PROFILE = "default"
 #: schema is the one direction that adds no cycle.
 CURATOR_PROFILE_PATH = "curator"
 
+#: The consolidation profile (SPEC-702): read-only tools for the session
+#: that judges one candidate group. Fenced exactly like the curator's. The
+#: dot is outside the profile path charset (:func:`_validate_key`), so no
+#: profile a user names can ever take this path: a hub whose user already
+#: had a profile called ``consolidation`` when this one arrived keeps it
+#: as it was. :class:`ProfileConfig` accepts this one exact value, and the
+#: places that read user profiles (config.yaml, the profile API) refuse it.
+CONSOLIDATION_PROFILE_PATH = "palaia.consolidation"
+
+#: Profiles the hub builds itself for its unattended model sessions. They
+#: carry no external server, messenger, Telegram, credential or admin tool,
+#: no client connects to them, and no editor changes them.
+MODEL_SESSION_PROFILE_PATHS: frozenset[str] = frozenset(
+    {CURATOR_PROFILE_PATH, CONSOLIDATION_PROFILE_PATH}
+)
+
 #: SPEC-704: every palaia agent runs on a profile of its own, named
 #: ``palaia-agent-<name>``. The agent service creates, rebuilds and removes
 #: them from ``agents.yaml``; they are never written to ``config.yaml``, never
@@ -199,6 +215,8 @@ class ProfileConfig(BaseModel):
     @field_validator("path")
     @classmethod
     def _check_path(cls, value: str) -> str:
+        if value == CONSOLIDATION_PROFILE_PATH:
+            return value
         return _validate_key(value, what="profile path")
 
     @model_validator(mode="after")
@@ -213,7 +231,7 @@ class ProfileConfig(BaseModel):
         refuses to mount an upstream onto this path even if a future caller
         ever constructed the profile some other way.
         """
-        if self.path == CURATOR_PROFILE_PATH and self.upstreams:
+        if self.path in MODEL_SESSION_PROFILE_PATHS and self.upstreams:
             raise ValueError(
                 "the curator profile never mounts an external server: it runs a "
                 "model over your own notes, and an outside tool in that session "
@@ -239,7 +257,7 @@ class ProfileConfig(BaseModel):
         instructions into a session whose whole safety argument is that its
         tool surface is fixed and small.
         """
-        if self.path == CURATOR_PROFILE_PATH and self.messenger:
+        if self.path in MODEL_SESSION_PROFILE_PATHS and self.messenger:
             raise ValueError(
                 "the curator profile never carries messenger tools: it runs a model "
                 "over your own notes unattended, and a message channel there is "
@@ -259,7 +277,7 @@ class ProfileConfig(BaseModel):
         operator's own notes must not have an outbound channel to the
         outside world.
         """
-        if self.path == CURATOR_PROFILE_PATH and self.telegram:
+        if self.path in MODEL_SESSION_PROFILE_PATHS and self.telegram:
             raise ValueError(
                 "the curator profile never carries Telegram tools: it runs a model "
                 "over your own notes unattended, and a channel that reaches people "

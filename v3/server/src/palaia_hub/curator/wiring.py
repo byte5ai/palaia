@@ -15,9 +15,11 @@ from pathlib import Path
 
 from fastmcp.server.middleware import Middleware
 
+from ..auth.store import TokenStore
 from ..config import HubConfig
+from ..consolidation.profile import ReadOnlyProfileMiddleware
 from ..events.schema import Envelope
-from ..gateway.config import VaultMountConfig
+from ..gateway.config import CONSOLIDATION_PROFILE_PATH, VaultMountConfig
 from ..stash import StashService, StashStore
 from ..vault import VaultEngine
 from .apply import ProposalApplier
@@ -129,6 +131,11 @@ class CuratorWiring:
                 item.add_vault(
                     mount.key, curator_tool_vaults([mount]), EngineMutationTargets(engine)
                 )
+        # SPEC-702: the consolidation profile's read-only guard learns the
+        # new vault's tool names, and which vault each one reads, the same way.
+        for item in self.profile_middleware.get(CONSOLIDATION_PROFILE_PATH, []):
+            if isinstance(item, ReadOnlyProfileMiddleware):
+                item.add_tool_actions(curator_tool_actions([mount]), curator_tool_vaults([mount]))
 
     def remove_vault(self, key: str) -> None:
         """Stop curating ``key``, live — the inverse of :meth:`add_vault`.
@@ -162,6 +169,7 @@ def build_curator(
     stash_service: StashService | None = None,
     subscribe: SchedulerSubscribe | None = None,
     active: Callable[[], bool] | None = None,
+    token_store: TokenStore | None = None,
 ) -> CuratorWiring:
     """Assemble runners, appliers, the scheduler and the profile guard.
 
@@ -201,6 +209,10 @@ def build_curator(
             which is what lets it build the curator on every start and let
             the dashboard's model choice switch it on and off. Omitted,
             every pass runs.
+        token_store: the hub's token store, where consolidation's run
+            tokens are minted (SPEC-702). The consolidation profile serves
+            only a live run token from it; omitted, that profile serves
+            nothing.
     """
     settings = config.curator
     stash_store: StashStore | None = None
@@ -250,9 +262,19 @@ def build_curator(
         runners=runners,
         appliers=appliers,
         active_captures=active_captures,
-        profile_middleware=curator_profile_middleware(
-            mounts, active_captures=active_captures, engines=engines
-        ),
+        profile_middleware={
+            **curator_profile_middleware(mounts, active_captures=active_captures, engines=engines),
+            # SPEC-702: consolidation sessions judge with read-only tools on
+            # a profile of their own (search, read, list, build_context), for
+            # the memory their run token reads and nobody else.
+            CONSOLIDATION_PROFILE_PATH: [
+                ReadOnlyProfileMiddleware(
+                    curator_tool_actions(mounts),
+                    curator_tool_vaults(mounts),
+                    token_store=token_store,
+                )
+            ],
+        },
         stash_store=stash_store,
         _session_runner=runner,
         _audit=audit,

@@ -73,7 +73,7 @@ bevor irgendwas passiert, was der User vielleicht nicht möchte."
 | `runner` | one of SPEC-701's runners | which model does the judging |
 
 A run can always be started by hand: dashboard button, CLI
-`palaia consolidate <memory>`, MCP tool `<memory>_consolidate_run` (write
+`palaia consolidate <memory>`, MCP tool `<memory>_memory_consolidate_run` (write
 scope), all honouring `mode` (`off`/`unset` refuse with a pointer to the
 setting).
 
@@ -95,7 +95,10 @@ setting).
    groups per run).
 2. **Judge — the model, per group.** The runner (SPEC-701) gets one group,
    read-only MCP tools (`search`, `read`, `list`, `build_context`) on a
-   dedicated consolidation profile, and must answer with one typed plan
+   dedicated consolidation profile (`/mcp/palaia.consolidation`, a path no
+   user profile can take; no OAuth resource; it serves only the live
+   short-lived token the hub mints for the run, which reads the one memory
+   being consolidated), and must answer with one typed plan
    using the existing operations (`merge`, `move`, `retitle`, `append`,
    `replace_body`, `retire`) plus a reason per operation, or with
    `{"action": "leave"}`. It holds **no write tool**; the hub ignores
@@ -163,25 +166,123 @@ proposal (format spec §8) instead of applying.
 6. Docs page (what it does, what it never does, how to undo, what it costs).
 
 ## Acceptance criteria
-- [ ] a fresh memory is `unset`; no consolidation code path writes to it
+- [x] a fresh memory is `unset`; no consolidation code path writes to it
       (test over every trigger)
-- [ ] onboarding cannot be finished without an answer; dashboard import,
+- [x] onboarding cannot be finished without an answer; dashboard import,
       MCP apply and non-interactive CLI import refuse while `unset` and no
       answer is given (table-driven test over the three transports)
-- [ ] check matrix: a plan that drops an observation, a relation or a
+- [x] check matrix: a plan that drops an observation, a relation or a
       source line, breaks a link, deletes, touches a locked, human-edited
       (with `include_human_notes: no`), `inbox/`, `review/`, `meta/` or
       out-of-group note, or exceeds the cap is rejected and changes nothing
-- [ ] the model's session has no write tool (profile test) and its free
+- [x] the model's session has no write tool (profile test) and its free
       text is ignored; only the typed plan is applied
-- [ ] undo restores pre-images and old permalinks; undo after a newer edit
+- [x] undo restores pre-images and old permalinks; undo after a newer edit
       refuses without changing anything
-- [ ] an unchanged memory: a scheduled run makes no model call
-- [ ] e2e with a scripted fake runner: import with duplicates → `auto` run
+- [x] an unchanged memory: a scheduled run makes no model call
+- [x] e2e with a scripted fake runner: import with duplicates → `auto` run
       → merged notes, all facts present, links resolve, journal lists the
       changes → undo → original state
-- [ ] `suggest` mode writes proposals instead of applying (same fixtures)
-- [ ] real-runner smoke test behind an env flag, excluded from CI
+- [x] `suggest` mode writes proposals instead of applying (same fixtures)
+- [x] real-runner smoke test behind an env flag, excluded from CI
+
+## As built (issue #786)
+
+Where the build differs from or settles what is written above:
+
+- **Code.** `palaia_hub/consolidation/`: `models` (settings, plan, journal
+  records), `store` (SQLite `consolidation.db` in the hub's home; a memory
+  without a row is `unset`, so existing memories need no migration),
+  `candidates`, `prompt`, `checks`, `apply` (journal, undo), `service`
+  (runs, triggers, schedule, events), `profile` (the read-only profile's
+  guard), `api` (REST), `wiring` (assembly in `serve.py`), `cli`.
+- **Profile.** The gateway profile `consolidation` sits next to `curator`
+  as a managed model-session profile (`MODEL_SESSION_PROFILE_PATHS`): not
+  editable, not offered to clients. `ReadOnlyProfileMiddleware` lists and
+  allows only `search`, `read`, `list`, `build_context` (fail-closed for
+  every other name); the session token carries read scopes only and the
+  session is started with the same four tools allowed.
+- **Runner.** `runner: null` uses the model from Settings › Model; a tool
+  name (`claude`, `codex`, `agy`, `grok`) runs that AI tool on the palaia
+  server; `api` runs the API configured in Settings › Model, with its key
+  and monthly limit.
+- **Candidates.** Built: exact duplicates, same title or alias, similar
+  content (the index's similar-note search, cosine ≥ 0.92), notes still
+  under `imported/`, broken links. Not built: grouping by `[entity]`
+  observations, folder-vs-`type` contradictions, orphans, and adding linked
+  neighbours to a group (only the changed notes and their similar notes
+  form groups). Groups hold at most 8 notes. A run ends at its change
+  budget, and judges at most as many groups as that budget (one model
+  session each), so a model that leaves every group alone cannot start one
+  session per note of a large import; the rest waits for the next run.
+- **Plan.** The model answers with JSON (`{"action": "plan", "operations":
+  [...]}` or `{"action": "leave"}`); `retire` names its replacement as
+  `replaced_by`. Free text around it is ignored; an answer without a valid
+  plan counts as rejected and the group is left.
+- **Checks.** As listed above; "every fact stays" is checked as the union
+  of observations, relations and `[source]` lines over the group before and
+  after, each with its scope, tags and parenthesized context; a retired
+  note counts as keeping what it carries. In `auto` mode a `replace_body`
+  must also keep every line of the text it replaces (reordered, regrouped
+  and added to is fine): a note of plain prose has no facts to compare, so
+  a rewrite that drops text needs a person's approval (`suggest`). Plan
+  references are resolved once, before the checks, in the engine's order
+  (permalink, path, a title only one group note has); the checks, the
+  proposal and the apply all use that resolved plan. Every link written in
+  the memory that leads to a group note today must lead to it afterwards,
+  resolved the way the vault resolves links (permalink, alias, title, path
+  suffix). A rename keeps the old title as an alias, a move or retire the
+  old path. In `auto` without `include_human_notes`, only a note whose last
+  commit palaia wrote itself (it carries `Palaia-Operation` and not
+  `Origin: human`) counts as a machine's; any other last commit — `Origin:
+  human`, or a person's plain `git commit` in a synced vault — is a
+  person's. Edits made outside palaia are committed as a person's at the
+  start of a run; if that fails, the run changes nothing and the next run
+  tries again. A group with a note whose history cannot be read is not
+  judged and waits for the next run.
+- **Apply.** `retire` reuses the curator's new `supersede` operation
+  (`status: superseded`, `superseded_by`, moved under `archive/`). Commits
+  are attributed to `palaia-consolidation` with the run id as session.
+  Every note of the group must still have the checksum it had when the
+  model judged it, and every write states the checksum it expects; a note
+  changed meanwhile defers the group to the next run. Each operation is
+  journaled with its pre-images before its first write and its progress
+  after each write; an operation a stop interrupted is rolled back when
+  the hub starts again (a note edited since is left, with a
+  `doctor.finding` `consolidation-interrupted`). Undo writes with the
+  checksum the journal recorded, so an edit made while it runs is kept.
+- **Suggest mode** writes one `review/consolidation-<run>-<n>.md` proposal
+  per group in the curator's plan format (a merge becomes `append` plus
+  `supersede`), so the curator's apply pass executes it once approved.
+  Proposals are not undone from the journal; they are decided in the review
+  queue. Each step of a proposal is written from the state the steps before
+  it leave (the simulation the checks ran), and the plan carries
+  `expected` checksums: the curator's apply writes nothing when a note
+  changed after the proposal was made.
+- **Triggers.** Dashboard "Run now", `POST /api/vaults/<m>/consolidation/run`,
+  the MCP tool `<memory>_memory_consolidate_run`, the schedule (checked every
+  minute, each slot once), the end of an import job (its answer, else the
+  memory's `after_import`), and for one-shot MCP import batches 60 seconds
+  after the last batch. `palaia consolidate <memory>` and `palaia import`
+  run outside the hub: they leave a request in the store that the hub's
+  next tick (within a minute) starts. Switching the mode after a run was
+  asked for (also while it waits for an import) stops it before its next
+  group. An import answer given while a run of the memory is going runs
+  after it, in the mode the answer names. A memory created under the name
+  of an earlier one starts unanswered.
+- **Surfaces for the setting.** Dashboard (setup step, import screen,
+  Memories › Consolidation), REST, CLI (`palaia consolidate <m> --mode`,
+  `--runs`, `--undo <run>`, `palaia import --consolidate`). Over MCP a
+  memory's tools take the user's answer with an import (`consolidation`)
+  and start a run; changing the standing setting, listing runs and undo are
+  admin tools (SPEC-703, `hub:admin`): `palaia_memory_consolidation_status`,
+  `_set`, `_run`, `_runs`, `_undo`, `_undo_change`, and
+  `palaia_memory_import` takes `consolidation` too.
+- **Limits.** A model session that reports its usage limit stops the run
+  (`stopped`), the memory shows "paused" until a session runs again, and
+  the unjudged groups wait for the next run. Three failed sessions in a row
+  fail the run; three failed runs in a row raise the `doctor.finding`
+  `consolidation-failing`.
 
 ## Non-goals (this SPEC)
 - Rewriting the wording of single notes for style.

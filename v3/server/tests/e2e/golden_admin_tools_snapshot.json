@@ -2414,6 +2414,226 @@
       "type": "object"
     }
   },
+  "palaia_memory_consolidation_run": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Tidy a memory up now, in its consolidation mode. Runs in the background; refused while its consolidation is off or not set.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "vault": {
+          "description": "The memory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_consolidation_runs": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "A memory's consolidation runs, newest first, each with its changes.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "vault": {
+          "description": "The memory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_consolidation_set": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Set whether, when and with which model palaia tidies a memory up: mode off, suggest (proposals in the review queue) or auto; after_import; a daily or weekly schedule. Replaces the whole setting; only with the user's go.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "after_import": {
+          "default": false,
+          "title": "After Import",
+          "type": "boolean"
+        },
+        "include_human_notes": {
+          "default": false,
+          "title": "Include Human Notes",
+          "type": "boolean"
+        },
+        "max_changes_per_run": {
+          "default": 50,
+          "maximum": 500,
+          "minimum": 1,
+          "title": "Max Changes Per Run",
+          "type": "integer"
+        },
+        "mode": {
+          "default": "unset",
+          "enum": [
+            "unset",
+            "off",
+            "suggest",
+            "auto"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "runner": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Runner"
+        },
+        "schedule": {
+          "additionalProperties": false,
+          "description": "A standing interval, in the hub's own time zone.",
+          "properties": {
+            "kind": {
+              "default": "off",
+              "enum": [
+                "off",
+                "daily",
+                "weekly"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "time": {
+              "default": "03:00",
+              "title": "Time",
+              "type": "string"
+            },
+            "weekday": {
+              "anyOf": [
+                {
+                  "maximum": 6,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Weekday"
+            }
+          },
+          "title": "Schedule",
+          "type": "object"
+        },
+        "vault": {
+          "description": "The memory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_consolidation_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "A memory's consolidation: its setting (whether, when and with which model palaia tidies it up), whether a run is going, and the last run.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "vault": {
+          "description": "The memory.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_consolidation_undo": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Undo every change of one consolidation run. Refused, changing nothing, when a note it changed was edited since.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {
+          "description": "The run's id, from palaia_memory_consolidation_runs.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_memory_consolidation_undo_change": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Undo one change of a consolidation run. Refused, changing nothing, when its note was edited since.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "description": "The change's index in the run (from 0).",
+          "type": "string"
+        },
+        "run_id": {
+          "description": "The run's id, from palaia_memory_consolidation_runs.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "index"
+      ],
+      "type": "object"
+    }
+  },
   "palaia_memory_create": {
     "annotations": {
       "destructiveHint": false,
@@ -2563,6 +2783,15 @@
           "default": false,
           "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
           "type": "boolean"
+        },
+        "consolidation": {
+          "description": "The user's answer whether palaia tidies the memory up after the import (SPEC-702). Ask the user; never answer for them. Required while the memory has no consolidation setting yet.",
+          "enum": [
+            "off",
+            "suggest",
+            "auto"
+          ],
+          "type": "string"
         },
         "destination": {
           "description": "Import as notes (default) or into the memory's inbox.",

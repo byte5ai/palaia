@@ -328,6 +328,20 @@ loop.
 | `agent.run.finished` | `agents` | `agent`, `run`, `trigger`, `outcome` (`ok`), `duration_seconds`, `messages_sent`, `test` | A run finished well |
 | `agent.run.failed` | `agents` | the same, with `outcome` `failed`, `timeout`, `limit` or `skipped`, and `detail` (why, at most 300 characters) | A run failed, ran out of time, hit a model limit, or was skipped because the agent had used up its runs for the day. Three failed runs in a row also raise a `doctor.finding` with `code: agent.failing` |
 
+### 3.15 Consolidation events (SPEC-702, additive)
+
+Emitted by `palaia_hub.consolidation.service.ConsolidationService`, one
+pair per run over one memory. A run that keeps failing also raises a
+`doctor.finding` with the code `consolidation-failing`; a change a stop
+interrupted that cannot be rolled back at the next start (a note was edited
+since) raises one with the code `consolidation-interrupted`.
+
+| Event | Origin | Data | Fired when |
+|---|---|---|---|
+| `consolidation.run.started` | `consolidation` | `vault`, `run` (its id), `trigger` (`manual`, `schedule` or `import`), `mode` (`suggest` or `auto`), `state`, `summary`, `error` | A run starts |
+| `consolidation.run.finished` | `consolidation` | the same, with the final `state` (`finished` or `stopped`) and `summary` (e.g. `2 merged, 1 moved`); an undo carries `undone` (the change numbers) | A run ends, or a run's changes were undone |
+| `consolidation.run.failed` | `consolidation` | the same, `state: failed`, `error` says why | A run could not finish (no model, the model failed three times, a write failed) |
+
 ## 4. Outbound webhooks
 
 Configured per hook: a target `url`, an event-name filter (`["*"]` for

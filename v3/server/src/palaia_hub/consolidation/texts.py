@@ -1,0 +1,336 @@
+"""The texts consolidation writes for a person (issue 718, SPEC-702).
+
+Refusals are raised with ``_T.later(...)``: the dashboard API shows them in
+the language of the request, the CLI, the MCP tools and the logs in English.
+"""
+
+from __future__ import annotations
+
+from palaia_hub.i18n import define_messages
+
+TEXTS = define_messages(
+    "consolidation",
+    {
+        "en": {
+            "no_memory": "there is no memory '{vault}'.",
+            "no_run": "there is no consolidation run '{run}'.",
+            "no_change": "run '{run}' has no change {number}.",
+            "mode_unset": (
+                "mode 'unset' cannot be chosen; it only means nobody answered yet. "
+                "Fix: choose off, suggest or auto."
+            ),
+            "runner_unavailable": (
+                "runner '{runner}' is not available here. Fix: choose one of {options}, "
+                "or none for the model chosen in Settings > Model."
+            ),
+            "bad_answer": "consolidation must be off, suggest or auto, not '{answer}'.",
+            "unanswered": (
+                "the memory '{vault}' has no consolidation setting yet, and an import has to "
+                "ask first. Fix: ask the user whether palaia should tidy this memory up after "
+                "the import — 'off' (no), 'suggest' (proposals to approve) or 'auto' (tidy up "
+                "automatically; nothing is deleted, every change can be undone) — and pass the "
+                "answer as consolidation. Never answer for the user."
+            ),
+            "refused_unset": (
+                "consolidation is not set for the memory '{vault}', so nothing runs. Fix: "
+                "choose 'suggest' or 'auto' in the memory's consolidation settings "
+                "(dashboard: Memories › Consolidation; CLI: palaia consolidate <memory> "
+                "--mode suggest|auto)."
+            ),
+            "refused_off": (
+                "consolidation is off for the memory '{vault}', so nothing runs. Fix: "
+                "choose 'suggest' or 'auto' in the memory's consolidation settings "
+                "(dashboard: Memories › Consolidation; CLI: palaia consolidate <memory> "
+                "--mode suggest|auto)."
+            ),
+            "already_running": (
+                "a consolidation run of '{vault}' is already running. Fix: wait for it to "
+                "finish; its journal shows the result."
+            ),
+            "proposal_not_undoable": (
+                "a proposal is not a change to the memory; reject it in the review queue instead."
+            ),
+            "undo_while_running": (
+                "a consolidation run of this memory is running. Fix: undo once it finished."
+            ),
+            "change_name": "change {number} of consolidation run {run}",
+            "gone": "“{note}” is no longer in this memory.",
+            "edited_after_interruption": (
+                "“{note}” was edited after {change} was interrupted, so it is left as it is."
+            ),
+            "gone_before_undo": (
+                "“{note}” is no longer in this memory, so {change} cannot be undone. "
+                "Nothing was changed."
+            ),
+            "changed_again": (
+                "“{note}” was changed again later by change {number} of consolidation run "
+                "{run}. Undo that change first. Nothing was changed."
+            ),
+            "edited_outside": (
+                "“{note}” was edited after {change} (outside consolidation). Undoing it "
+                "would overwrite that edit, so nothing was changed."
+            ),
+        },
+        "de": {
+            "no_memory": "es gibt kein Gedächtnis namens '{vault}'.",
+            "no_run": "es gibt keinen Aufräumlauf '{run}'.",
+            "no_change": "Lauf '{run}' hat keine Änderung {number}.",
+            "mode_unset": (
+                "'unset' kannst du nicht wählen; es heißt nur, dass noch niemand geantwortet "
+                "hat. Lösung: wähle off, suggest oder auto."
+            ),
+            "runner_unavailable": (
+                "'{runner}' ist hier nicht verfügbar. Lösung: wähle {options} oder nichts für "
+                "das Modell aus Einstellungen > Modell."
+            ),
+            "bad_answer": "Aufräumen muss off, suggest oder auto sein, nicht '{answer}'.",
+            "unanswered": (
+                "für das Gedächtnis '{vault}' ist noch nicht festgelegt, ob palaia aufräumt, "
+                "und ein Import muss das zuerst fragen. Lösung: frag die Person, ob palaia "
+                "dieses Gedächtnis nach dem Import aufräumen soll — 'off' (nein), 'suggest' "
+                "(Vorschläge zum Freigeben) oder 'auto' (automatisch aufräumen; nichts wird "
+                "gelöscht, jede Änderung lässt sich rückgängig machen) — und gib die Antwort "
+                "als consolidation mit. Antworte nie an ihrer Stelle."
+            ),
+            "refused_unset": (
+                "für das Gedächtnis '{vault}' ist Aufräumen nicht festgelegt, also läuft "
+                "nichts. Lösung: wähle 'suggest' oder 'auto' in den Aufräum-Einstellungen "
+                "des Gedächtnisses (Dashboard: Gedächtnisse › Aufräumen; CLI: palaia "
+                "consolidate <memory> --mode suggest|auto)."
+            ),
+            "refused_off": (
+                "für das Gedächtnis '{vault}' ist Aufräumen aus, also läuft nichts. Lösung: "
+                "wähle 'suggest' oder 'auto' in den Aufräum-Einstellungen des Gedächtnisses "
+                "(Dashboard: Gedächtnisse › Aufräumen; CLI: palaia consolidate <memory> "
+                "--mode suggest|auto)."
+            ),
+            "already_running": (
+                "für '{vault}' läuft schon ein Aufräumlauf. Lösung: warte, bis er fertig "
+                "ist; sein Protokoll zeigt das Ergebnis."
+            ),
+            "proposal_not_undoable": (
+                "ein Vorschlag ist keine Änderung am Gedächtnis; lehne ihn stattdessen in der "
+                "Prüfliste ab."
+            ),
+            "undo_while_running": (
+                "für dieses Gedächtnis läuft gerade ein Aufräumlauf. Lösung: mach es "
+                "rückgängig, wenn er fertig ist."
+            ),
+            "change_name": "Änderung {number} von Aufräumlauf {run}",
+            "gone": "„{note}“ ist nicht mehr in diesem Gedächtnis.",
+            "edited_after_interruption": (
+                "„{note}“ wurde bearbeitet, nachdem {change} unterbrochen wurde, und bleibt "
+                "deshalb, wie sie ist."
+            ),
+            "gone_before_undo": (
+                "„{note}“ ist nicht mehr in diesem Gedächtnis, deshalb lässt sich {change} "
+                "nicht rückgängig machen. Nichts wurde geändert."
+            ),
+            "changed_again": (
+                "„{note}“ wurde später noch einmal geändert, von Änderung {number} von "
+                "Aufräumlauf {run}. Mach zuerst diese Änderung rückgängig. Nichts wurde "
+                "geändert."
+            ),
+            "edited_outside": (
+                "„{note}“ wurde nach {change} bearbeitet (nicht vom Aufräumen). Rückgängig "
+                "machen würde diese Bearbeitung überschreiben, deshalb wurde nichts geändert."
+            ),
+        },
+        "es": {
+            "no_memory": "no hay ninguna memoria llamada '{vault}'.",
+            "no_run": "no hay ninguna consolidación '{run}'.",
+            "no_change": "la consolidación '{run}' no tiene el cambio {number}.",
+            "mode_unset": (
+                "no puedes elegir 'unset'; solo significa que nadie ha respondido todavía. "
+                "Solución: elige off, suggest o auto."
+            ),
+            "runner_unavailable": (
+                "'{runner}' no está disponible aquí. Solución: elige {options}, o nada para "
+                "el modelo elegido en Ajustes > Modelo."
+            ),
+            "bad_answer": "la consolidación debe ser off, suggest o auto, no '{answer}'.",
+            "unanswered": (
+                "la memoria '{vault}' aún no tiene ajuste de consolidación, y una importación "
+                "tiene que preguntarlo antes. Solución: pregunta a la persona si palaia debe "
+                "ordenar esta memoria después de la importación — 'off' (no), 'suggest' "
+                "(propuestas para aprobar) o 'auto' (ordenar automáticamente; no se borra "
+                "nada y cada cambio se puede deshacer) — y pasa la respuesta como "
+                "consolidation. Nunca respondas por ella."
+            ),
+            "refused_unset": (
+                "la consolidación no está definida para la memoria '{vault}', así que no se "
+                "ejecuta nada. Solución: elige 'suggest' o 'auto' en los ajustes de "
+                "consolidación de la memoria (panel: Memorias › Consolidación; CLI: palaia "
+                "consolidate <memory> --mode suggest|auto)."
+            ),
+            "refused_off": (
+                "la consolidación está desactivada para la memoria '{vault}', así que no se "
+                "ejecuta nada. Solución: elige 'suggest' o 'auto' en los ajustes de "
+                "consolidación de la memoria (panel: Memorias › Consolidación; CLI: palaia "
+                "consolidate <memory> --mode suggest|auto)."
+            ),
+            "already_running": (
+                "ya hay una consolidación de '{vault}' en marcha. Solución: espera a que "
+                "termine; su registro muestra el resultado."
+            ),
+            "proposal_not_undoable": (
+                "una propuesta no es un cambio en la memoria; recházala en la cola de revisión."
+            ),
+            "undo_while_running": (
+                "hay una consolidación de esta memoria en marcha. Solución: deshaz cuando "
+                "haya terminado."
+            ),
+            "change_name": "el cambio {number} de la consolidación {run}",
+            "gone": "«{note}» ya no está en esta memoria.",
+            "edited_after_interruption": (
+                "«{note}» se editó después de que se interrumpiera {change}, así que se deja "
+                "como está."
+            ),
+            "gone_before_undo": (
+                "«{note}» ya no está en esta memoria, así que no se puede deshacer {change}. "
+                "No se ha cambiado nada."
+            ),
+            "changed_again": (
+                "«{note}» se cambió de nuevo más tarde con el cambio {number} de la "
+                "consolidación {run}. Deshaz primero ese cambio. No se ha cambiado nada."
+            ),
+            "edited_outside": (
+                "«{note}» se editó después de {change} (fuera de la consolidación). "
+                "Deshacerlo sobrescribiría esa edición, así que no se ha cambiado nada."
+            ),
+        },
+        "fr": {
+            "no_memory": "aucune mémoire nommée '{vault}'.",
+            "no_run": "aucune consolidation '{run}'.",
+            "no_change": "la consolidation '{run}' n'a pas de modification {number}.",
+            "mode_unset": (
+                "tu ne peux pas choisir 'unset' ; cela veut seulement dire que personne n'a "
+                "encore répondu. Solution : choisis off, suggest ou auto."
+            ),
+            "runner_unavailable": (
+                "'{runner}' n'est pas disponible ici. Solution : choisis {options}, ou rien "
+                "pour le modèle choisi dans Réglages > Modèle."
+            ),
+            "bad_answer": "la consolidation doit être off, suggest ou auto, pas '{answer}'.",
+            "unanswered": (
+                "la mémoire '{vault}' n'a pas encore de réglage de consolidation, et une "
+                "importation doit d'abord le demander. Solution : demande à la personne si "
+                "palaia doit ranger cette mémoire après l'importation — 'off' (non), "
+                "'suggest' (propositions à approuver) ou 'auto' (ranger automatiquement ; "
+                "rien n'est supprimé, chaque modification peut être annulée) — et transmets "
+                "la réponse comme consolidation. Ne réponds jamais à sa place."
+            ),
+            "refused_unset": (
+                "la consolidation n'est pas définie pour la mémoire '{vault}', donc rien ne "
+                "s'exécute. Solution : choisis 'suggest' ou 'auto' dans les réglages de "
+                "consolidation de la mémoire (tableau de bord : Mémoires › Consolidation ; "
+                "CLI : palaia consolidate <memory> --mode suggest|auto)."
+            ),
+            "refused_off": (
+                "la consolidation est désactivée pour la mémoire '{vault}', donc rien ne "
+                "s'exécute. Solution : choisis 'suggest' ou 'auto' dans les réglages de "
+                "consolidation de la mémoire (tableau de bord : Mémoires › Consolidation ; "
+                "CLI : palaia consolidate <memory> --mode suggest|auto)."
+            ),
+            "already_running": (
+                "une consolidation de '{vault}' est déjà en cours. Solution : attends "
+                "qu'elle se termine ; son journal montre le résultat."
+            ),
+            "proposal_not_undoable": (
+                "une proposition n'est pas une modification de la mémoire ; refuse-la plutôt "
+                "dans la file de revue."
+            ),
+            "undo_while_running": (
+                "une consolidation de cette mémoire est en cours. Solution : annule quand "
+                "elle sera terminée."
+            ),
+            "change_name": "la modification {number} de la consolidation {run}",
+            "gone": "« {note} » n'est plus dans cette mémoire.",
+            "edited_after_interruption": (
+                "« {note} » a été modifiée après l'interruption de {change}, elle est donc "
+                "laissée telle quelle."
+            ),
+            "gone_before_undo": (
+                "« {note} » n'est plus dans cette mémoire, donc {change} ne peut pas être "
+                "annulée. Rien n'a été modifié."
+            ),
+            "changed_again": (
+                "« {note} » a de nouveau été modifiée plus tard par la modification {number} "
+                "de la consolidation {run}. Annule d'abord cette modification. Rien n'a été "
+                "modifié."
+            ),
+            "edited_outside": (
+                "« {note} » a été modifiée après {change} (hors consolidation). L'annuler "
+                "écraserait cette modification, donc rien n'a été modifié."
+            ),
+        },
+        "it": {
+            "no_memory": "nessuna memoria di nome '{vault}'.",
+            "no_run": "nessun consolidamento '{run}'.",
+            "no_change": "il consolidamento '{run}' non ha la modifica {number}.",
+            "mode_unset": (
+                "non puoi scegliere 'unset'; significa solo che nessuno ha ancora risposto. "
+                "Soluzione: scegli off, suggest o auto."
+            ),
+            "runner_unavailable": (
+                "'{runner}' non è disponibile qui. Soluzione: scegli {options}, oppure niente "
+                "per il modello scelto in Impostazioni > Modello."
+            ),
+            "bad_answer": "il consolidamento deve essere off, suggest o auto, non '{answer}'.",
+            "unanswered": (
+                "la memoria '{vault}' non ha ancora un'impostazione di consolidamento, e "
+                "un'importazione deve prima chiederla. Soluzione: chiedi alla persona se "
+                "palaia deve riordinare questa memoria dopo l'importazione — 'off' (no), "
+                "'suggest' (proposte da approvare) o 'auto' (riordinare automaticamente; "
+                "niente viene eliminato, ogni modifica si può annullare) — e passa la "
+                "risposta come consolidation. Non rispondere mai al suo posto."
+            ),
+            "refused_unset": (
+                "il consolidamento non è impostato per la memoria '{vault}', quindi non parte "
+                "nulla. Soluzione: scegli 'suggest' o 'auto' nelle impostazioni di "
+                "consolidamento della memoria (dashboard: Memorie › Consolidamento; CLI: "
+                "palaia consolidate <memory> --mode suggest|auto)."
+            ),
+            "refused_off": (
+                "il consolidamento è disattivato per la memoria '{vault}', quindi non parte "
+                "nulla. Soluzione: scegli 'suggest' o 'auto' nelle impostazioni di "
+                "consolidamento della memoria (dashboard: Memorie › Consolidamento; CLI: "
+                "palaia consolidate <memory> --mode suggest|auto)."
+            ),
+            "already_running": (
+                "un consolidamento di '{vault}' è già in corso. Soluzione: aspetta che "
+                "finisca; il suo registro mostra il risultato."
+            ),
+            "proposal_not_undoable": (
+                "una proposta non è una modifica alla memoria; rifiutala invece nella coda "
+                "di revisione."
+            ),
+            "undo_while_running": (
+                "è in corso un consolidamento di questa memoria. Soluzione: annulla quando è "
+                "finito."
+            ),
+            "change_name": "la modifica {number} del consolidamento {run}",
+            "gone": "«{note}» non è più in questa memoria.",
+            "edited_after_interruption": (
+                "«{note}» è stata modificata dopo che {change} è stata interrotta, quindi "
+                "resta com'è."
+            ),
+            "gone_before_undo": (
+                "«{note}» non è più in questa memoria, quindi {change} non si può annullare. "
+                "Non è stato cambiato nulla."
+            ),
+            "changed_again": (
+                "«{note}» è stata cambiata di nuovo più tardi dalla modifica {number} del "
+                "consolidamento {run}. Annulla prima quella modifica. Non è stato cambiato "
+                "nulla."
+            ),
+            "edited_outside": (
+                "«{note}» è stata modificata dopo {change} (fuori dal consolidamento). "
+                "Annullarla sovrascriverebbe quella modifica, quindi non è stato cambiato "
+                "nulla."
+            ),
+        },
+    },
+)
+
+__all__ = ["TEXTS"]

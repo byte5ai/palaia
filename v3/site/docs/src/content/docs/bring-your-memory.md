@@ -54,6 +54,12 @@ you don't need to know the details below.
   with an earlier palaia, or whose entry under **To file** was filed away
   already, it says only that it is already imported). A page that is twice
   in one export comes in once.
+- **You decide whether it is tidied up afterwards.** Before the import
+  writes anything, you are asked whether palaia should tidy the memory up
+  after it: merge duplicates, file the imported notes where they belong and
+  mark outdated ones as superseded, or suggest that for you to approve, or
+  leave everything as it is. Nothing is deleted, and every change can be
+  undone (see [Tidy up your memory](/tidy-up/)).
 - **Passwords and keys stay with you.** Where a tool needs a key to export,
   you run the export on your own computer; only the exported files reach
   palaia.

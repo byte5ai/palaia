@@ -8,6 +8,7 @@ export const memoriesMessages = defineMessages("memoriesPage", {
     import: "Import",
     browse: "Browse",
     needsReview: "Needs review",
+    consolidation: "Consolidation",
   },
   de: {
     title: "Gedächtnisse",
@@ -15,6 +16,7 @@ export const memoriesMessages = defineMessages("memoriesPage", {
     import: "Importieren",
     browse: "Durchsuchen",
     needsReview: "Zu prüfen",
+    consolidation: "Aufräumen",
   },
   es: {
     title: "Memorias",
@@ -22,6 +24,7 @@ export const memoriesMessages = defineMessages("memoriesPage", {
     import: "Importar",
     browse: "Explorar",
     needsReview: "Por revisar",
+    consolidation: "Consolidación",
   },
   fr: {
     title: "Mémoires",
@@ -29,6 +32,7 @@ export const memoriesMessages = defineMessages("memoriesPage", {
     import: "Importer",
     browse: "Parcourir",
     needsReview: "À vérifier",
+    consolidation: "Consolidation",
   },
   it: {
     title: "Memorie",
@@ -36,5 +40,6 @@ export const memoriesMessages = defineMessages("memoriesPage", {
     import: "Importa",
     browse: "Sfoglia",
     needsReview: "Da controllare",
+    consolidation: "Consolidamento",
   },
 });

@@ -16,6 +16,7 @@ from palaia_hub.gateway.fake_vault import FakeVaultService
 from palaia_hub.gateway.memory_tools import build_vault_server
 from palaia_hub.gateway.vault_protocol import (
     APP_TOOL_ACTIONS,
+    CONSOLIDATE_TOOL_ACTIONS,
     IMPORT_TOOL_ACTIONS,
     INBOX_TOOL_ACTIONS,
     MEMORY_TOOL_ACTIONS,
@@ -54,6 +55,7 @@ async def test_every_action_is_exposed_as_a_tool(server) -> None:  # noqa: ANN00
         | set(RECALL_TOOL_ACTIONS)
         | set(APP_TOOL_ACTIONS)
         | set(IMPORT_TOOL_ACTIONS)
+        | set(CONSOLIDATE_TOOL_ACTIONS)
     )
 
 

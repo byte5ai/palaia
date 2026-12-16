@@ -127,7 +127,7 @@ describe("ToolProfiles screen (SPEC-305)", () => {
 
     mount();
 
-    expect(await screen.findByText("Managed by the curator")).toBeInTheDocument();
+    expect(await screen.findByText("Managed by palaia")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^edit/i })).not.toBeInTheDocument();
   });
 

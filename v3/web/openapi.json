@@ -2791,6 +2791,14 @@
             },
             "type": "object",
             "title": "Problem Pages"
+          },
+          "consolidation_unanswered": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Consolidation Unanswered",
+            "default": []
           }
         },
         "additionalProperties": false,
