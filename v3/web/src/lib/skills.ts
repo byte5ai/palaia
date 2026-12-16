@@ -19,6 +19,62 @@ import memorySource from "../../../clients/skills/palaia-memory/SKILL.md?raw";
 import messengerSource from "../../../clients/skills/palaia-messenger/SKILL.md?raw";
 import migrateSource from "../../../clients/skills/palaia-migrate/SKILL.md?raw";
 
+/**
+ * The texts of this file in English: the one source the entries below and
+ * the docs site read. `skills.messages.ts` holds the same keys in every
+ * language, and its `skillAudience` / `skillSupportIn` turn an entry into
+ * the page's language. Menu and button names inside the Claude apps and
+ * ChatGPT stay as their English interfaces show them.
+ */
+export const SKILL_TEXTS = {
+  audienceMemory:
+    "Start here. Teaches an agent both halves: look things up before it decides, and save what is worth keeping.",
+  audienceCapture:
+    "For a smaller or tightly budgeted agent: saving only, nothing about looking things up.",
+  audienceMessenger:
+    "For an agent working alongside other AI sessions on the same work: register, check in before starting, and reply or decline.",
+  audienceMigrate:
+    "For bringing an old memory over once: where each tool keeps it, how to get it out, and a preview before anything is written.",
+  claudeCodeHeadline: "Install palaia's plugin: it brings every palaia skill in one step.",
+  claudeCodeStep1: "In Claude Code, add palaia's marketplace: /plugin marketplace add byte5ai/palaia",
+  claudeCodeStep2:
+    "Install the plugin: /plugin install palaia@palaia — or run the command below in a terminal.",
+  claudeCodeStep3:
+    "Start a new session; the skills load themselves when a task needs them. After a palaia release, /plugin marketplace update palaia fetches the new versions.",
+  claudeCodeStep4:
+    "Without the plugin: create ~/.claude/skills/<name>/ and save SKILL.md into it, one folder per skill. Or type /mcp__<server>__palaia-memory to load the main one from palaia's memory connection for one session.",
+  claudeAppStep1: "Download the skill's ZIP: Download ZIP next to it on palaia's AI apps page.",
+  claudeAppStep2:
+    "In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the ZIP.",
+  desktopHeadline: "Add it as a skill to your Claude account — Claude Desktop uses it too.",
+  desktopStep3:
+    "Claude Desktop picks it up with the same account — the memory itself still needs the extension.",
+  claudeAiHeadline: "Add it as a skill to your Claude account.",
+  claudeAiStep3:
+    "It then applies to web, desktop, mobile and Cowork — the memory itself still needs the connector.",
+  saveIntoFolder: "Save SKILL.md into a folder named after the skill.",
+  codexHeadline: "Codex reads Agent Skills from its own skills directory.",
+  codexStep2:
+    "Move that folder into the skills directory Codex reads (shared with ChatGPT plugins since July 2026 — your Codex version's docs name the exact path).",
+  codexStep3: "Start a new Codex session and the skill is available.",
+  chatgptHeadline: "Skills and connectors live in one plugin directory, shared with Codex.",
+  chatgptStep2: "Add it to the plugin directory ChatGPT and Codex share.",
+  chatgptStep3:
+    "The memory itself still needs the connector, and saving notes through it depends on your ChatGPT plan.",
+  geminiHeadline: "Gemini CLI supports Agent Skills.",
+  geminiStep2:
+    "Put that folder in the skills directory your Gemini CLI version reads (its docs name the path).",
+  geminiStep3: "Start a new session to pick it up.",
+  grokReason:
+    "Grok connects custom MCP servers but does not load SKILL.md packages, so there is nothing here to install. The memory still works — the tool descriptions carry their own guidance; you just have to ask for it.",
+  lmStudioReason:
+    "LM Studio is an MCP host, not a skill loader — it has no place to put a SKILL.md. The memory still works; put the same guidance in the model's system prompt, or ask for it directly.",
+  genericNote:
+    "If your tool reads SKILL.md folders (about forty do), these files work as they are: one folder per skill, SKILL.md inside it, in whichever directory your tool scans. If it does not, the memory still works without them.",
+  unknownNote: "We have not checked whether this client loads SKILL.md packages.",
+};
+export type SkillTexts = typeof SKILL_TEXTS;
+
 export interface SkillInstall {
   /** One line: how this client takes a skill. */
   headline: string;
@@ -69,22 +125,10 @@ function pkg(source: string, audience: string): SkillPackage {
 }
 
 export const SKILLS: SkillPackage[] = [
-  pkg(
-    memorySource,
-    "Start here. Teaches an agent both halves: look things up before it decides, and save what is worth keeping.",
-  ),
-  pkg(
-    captureSource,
-    "For a smaller or tightly budgeted agent: saving only, nothing about looking things up.",
-  ),
-  pkg(
-    messengerSource,
-    "For an agent working alongside other AI sessions on the same work: register, check in before starting, and reply or decline.",
-  ),
-  pkg(
-    migrateSource,
-    "For bringing an old memory over once: where each tool keeps it, how to get it out, and a preview before anything is written.",
-  ),
+  pkg(memorySource, SKILL_TEXTS.audienceMemory),
+  pkg(captureSource, SKILL_TEXTS.audienceCapture),
+  pkg(messengerSource, SKILL_TEXTS.audienceMessenger),
+  pkg(migrateSource, SKILL_TEXTS.audienceMigrate),
 ];
 
 /** Issue 1053: where the skill files come from, for the docs site's connect
@@ -124,12 +168,12 @@ export function skillBySlug(slug: string): SkillPackage | undefined {
 // `palaia`, carries every skill under `v3/clients/skills/`. Installing it
 // once brings them all and keeps them current with each release.
 const CLAUDE_CODE_PLUGIN: SkillInstall = {
-  headline: "Install palaia's plugin: it brings every palaia skill in one step.",
+  headline: SKILL_TEXTS.claudeCodeHeadline,
   steps: [
-    "In Claude Code, add palaia's marketplace: /plugin marketplace add byte5ai/palaia",
-    "Install the plugin: /plugin install palaia@palaia — or run the command below in a terminal.",
-    "Start a new session; the skills load themselves when a task needs them. After a palaia release, /plugin marketplace update palaia fetches the new versions.",
-    "Without the plugin: create ~/.claude/skills/<name>/ and save SKILL.md into it, one folder per skill. Or type /mcp__<server>__palaia-memory to load the main one from palaia's memory connection for one session.",
+    SKILL_TEXTS.claudeCodeStep1,
+    SKILL_TEXTS.claudeCodeStep2,
+    SKILL_TEXTS.claudeCodeStep3,
+    SKILL_TEXTS.claudeCodeStep4,
   ],
   command: "claude plugin marketplace add byte5ai/palaia && claude plugin install palaia@palaia",
 };
@@ -138,83 +182,58 @@ const CLAUDE_CODE_PLUGIN: SkillInstall = {
 // share one skills setting on the account — there is no folder on disk
 // to save into. Claude Desktop therefore gets these steps, not Claude
 // Code's `~/.claude/skills/` folder (issue 385).
-const CLAUDE_APP_SKILLS_STEPS = [
-  "Download the skill's ZIP: Download ZIP next to it on palaia's AI apps page.",
-  "In claude.ai, open Customize → Skills, click + → Create skill → Upload a skill, and choose the ZIP.",
-];
+const CLAUDE_APP_SKILLS_STEPS = [SKILL_TEXTS.claudeAppStep1, SKILL_TEXTS.claudeAppStep2];
 
 const SKILL_SUPPORT: Record<string, SkillSupport> = {
   "claude-code-cli": { kind: "supported", install: CLAUDE_CODE_PLUGIN },
   "claude-desktop": {
     kind: "supported",
     install: {
-      headline:
-        "Add it as a skill to your Claude account — Claude Desktop uses it too.",
-      steps: [
-        ...CLAUDE_APP_SKILLS_STEPS,
-        "Claude Desktop picks it up with the same account — the memory itself still needs the extension.",
-      ],
+      headline: SKILL_TEXTS.desktopHeadline,
+      steps: [...CLAUDE_APP_SKILLS_STEPS, SKILL_TEXTS.desktopStep3],
       zip: true,
     },
   },
   "claude-ai": {
     kind: "supported",
     install: {
-      headline: "Add it as a skill to your Claude account.",
-      steps: [
-        ...CLAUDE_APP_SKILLS_STEPS,
-        "It then applies to web, desktop, mobile and Cowork — the memory itself still needs the connector.",
-      ],
+      headline: SKILL_TEXTS.claudeAiHeadline,
+      steps: [...CLAUDE_APP_SKILLS_STEPS, SKILL_TEXTS.claudeAiStep3],
       zip: true,
     },
   },
   codex: {
     kind: "supported",
     install: {
-      headline: "Codex reads Agent Skills from its own skills directory.",
-      steps: [
-        "Save SKILL.md into a folder named after the skill.",
-        "Move that folder into the skills directory Codex reads (shared with ChatGPT plugins since July 2026 — your Codex version's docs name the exact path).",
-        "Start a new Codex session and the skill is available.",
-      ],
+      headline: SKILL_TEXTS.codexHeadline,
+      steps: [SKILL_TEXTS.saveIntoFolder, SKILL_TEXTS.codexStep2, SKILL_TEXTS.codexStep3],
     },
   },
   chatgpt: {
     kind: "supported",
     install: {
-      headline:
-        "Skills and connectors live in one plugin directory, shared with Codex.",
-      steps: [
-        "Save SKILL.md into a folder named after the skill.",
-        "Add it to the plugin directory ChatGPT and Codex share.",
-        "The memory itself still needs the connector, and saving notes through it depends on your ChatGPT plan.",
-      ],
+      headline: SKILL_TEXTS.chatgptHeadline,
+      steps: [SKILL_TEXTS.saveIntoFolder, SKILL_TEXTS.chatgptStep2, SKILL_TEXTS.chatgptStep3],
     },
   },
   "gemini-cli": {
     kind: "supported",
     install: {
-      headline: "Gemini CLI supports Agent Skills.",
-      steps: [
-        "Save SKILL.md into a folder named after the skill.",
-        "Put that folder in the skills directory your Gemini CLI version reads (its docs name the path).",
-        "Start a new session to pick it up.",
-      ],
+      headline: SKILL_TEXTS.geminiHeadline,
+      steps: [SKILL_TEXTS.saveIntoFolder, SKILL_TEXTS.geminiStep2, SKILL_TEXTS.geminiStep3],
     },
   },
   grok: {
     kind: "unsupported",
-    reason:
-      "Grok connects custom MCP servers but does not load SKILL.md packages, so there is nothing here to install. The memory still works — the tool descriptions carry their own guidance; you just have to ask for it.",
+    reason: SKILL_TEXTS.grokReason,
   },
   "lm-studio": {
     kind: "unsupported",
-    reason:
-      "LM Studio is an MCP host, not a skill loader — it has no place to put a SKILL.md. The memory still works; put the same guidance in the model's system prompt, or ask for it directly.",
+    reason: SKILL_TEXTS.lmStudioReason,
   },
   generic: {
     kind: "unknown",
-    note: "If your tool reads SKILL.md folders (about forty do), these files work as they are: one folder per skill, SKILL.md inside it, in whichever directory your tool scans. If it does not, the memory still works without them.",
+    note: SKILL_TEXTS.genericNote,
   },
 };
 
@@ -223,7 +242,7 @@ export function skillSupportFor(clientId: string): SkillSupport {
   return (
     SKILL_SUPPORT[clientId] ?? {
       kind: "unknown",
-      note: "We have not checked whether this client loads SKILL.md packages.",
+      note: SKILL_TEXTS.unknownNote,
     }
   );
 }

@@ -17,19 +17,23 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api/client";
 import { saveBlob } from "../lib/download";
 import { describeApiError } from "../lib/errors";
+import { useLocale, useMessages } from "../lib/i18n";
 import type { SkillPackage } from "../lib/skills";
-import { SKILLS, skillSupportFor, skillZipPath } from "../lib/skills";
-import { copyAndTell } from "../lib/useCopy";
+import { SKILLS, skillZipPath } from "../lib/skills";
+import { skillAudience, skillSupportIn } from "../lib/skills.messages";
+import { useCopy } from "../lib/useCopy";
 import { CopyIcon } from "../shell/icons";
 import { Button } from "./Button";
 import { Card, CardBody, CardHeader } from "./Card";
 import { Disclosure } from "./Disclosure";
+import { skillPanelMessages } from "./SkillPanel.messages";
 import { StatusPill } from "./StatusPill";
 import { useToast } from "./Toast";
 
 const RECOMMENDED = "palaia-memory";
 
 function SkillDownload({ skill }: { skill: SkillPackage }) {
+  const t = useMessages(skillPanelMessages);
   // An object URL so the file arrives with a real name; revoked on unmount.
   const href = useMemo(
     () => URL.createObjectURL(new Blob([skill.source], { type: "text/markdown" })),
@@ -38,12 +42,13 @@ function SkillDownload({ skill }: { skill: SkillPackage }) {
   useEffect(() => () => URL.revokeObjectURL(href), [href]);
   return (
     <a className="btn btn--sm" href={href} download="SKILL.md">
-      Download SKILL.md
+      {t.download}
     </a>
   );
 }
 
 function SkillZipDownload({ skill }: { skill: SkillPackage }) {
+  const t = useMessages(skillPanelMessages);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   async function download() {
@@ -59,30 +64,28 @@ function SkillZipDownload({ skill }: { skill: SkillPackage }) {
   }
   return (
     <Button size="sm" onClick={() => void download()} loading={busy}>
-      {busy ? "Downloading…" : "Download ZIP"}
+      {busy ? t.downloadingZip : t.downloadZip}
     </Button>
   );
 }
 
 function SkillActions({ skill, zip }: { skill: SkillPackage; zip: boolean }) {
-  const toast = useToast();
+  const t = useMessages(skillPanelMessages);
+  const copyText = useCopy();
   function copy() {
     // The skill text sits in a closed disclosure: nothing visible to select.
-    void copyAndTell(toast, skill.source, {
-      copied: "Skill copied. Paste it into a file named SKILL.md.",
-      failed: "Couldn't copy. Open the skill text below and copy it yourself.",
-    });
+    void copyText(skill.source, { copied: t.copied, failed: t.copyFailed });
   }
   return (
     <div className="stack stack--3">
       <div className="row row--wrap">
         <Button size="sm" onClick={copy}>
           <CopyIcon className="icon--sm" />
-          Copy the skill
+          {t.copy}
         </Button>
         {zip ? <SkillZipDownload skill={skill} /> : <SkillDownload skill={skill} />}
       </div>
-      <Disclosure summary="Show the skill text">
+      <Disclosure summary={t.showText}>
         <div className="snippet snippet--block">
           <code>{skill.source}</code>
         </div>
@@ -92,7 +95,9 @@ function SkillActions({ skill, zip }: { skill: SkillPackage; zip: boolean }) {
 }
 
 export function SkillPanel({ clientId, clientName }: { clientId: string; clientName: string }) {
-  const support = skillSupportFor(clientId);
+  const t = useMessages(skillPanelMessages);
+  const locale = useLocale();
+  const support = skillSupportIn(clientId, locale);
   const recommended = SKILLS.find((skill) => skill.slug === RECOMMENDED) ?? SKILLS[0]!;
   const others = SKILLS.filter((skill) => skill !== recommended);
   const zip = support.kind === "supported" && support.install.zip === true;
@@ -101,9 +106,9 @@ export function SkillPanel({ clientId, clientName }: { clientId: string; clientN
     return (
       <Card>
         <CardHeader
-          title="Skills"
-          description={`${clientName} can't load a skill.`}
-          actions={<StatusPill tone="neutral">Not available</StatusPill>}
+          title={t.title}
+          description={t.cantLoad(clientName)}
+          actions={<StatusPill tone="neutral">{t.notAvailable}</StatusPill>}
         />
         <CardBody>
           <p className="t-sm t-muted">{support.reason}</p>
@@ -115,11 +120,11 @@ export function SkillPanel({ clientId, clientName }: { clientId: string; clientN
   return (
     <Card>
       <CardHeader
-        title="Recommended: install the palaia skill"
-        description={`Teaches ${clientName} to look things up before answering and to save decisions.`}
+        title={t.recommended}
+        description={t.teaches(clientName)}
       />
       <CardBody className="stack stack--4">
-        <Disclosure summary="Install skill">
+        <Disclosure summary={t.install}>
           {support.kind === "unknown" ? (
             <p>{support.note}</p>
           ) : (
@@ -140,11 +145,11 @@ export function SkillPanel({ clientId, clientName }: { clientId: string; clientN
           <p className="t-strong">{recommended.slug}</p>
           <SkillActions skill={recommended} zip={zip} />
         </Disclosure>
-        <Disclosure summary="More skills">
+        <Disclosure summary={t.moreSkills}>
           {others.map((skill) => (
             <div key={skill.slug} className="stack stack--2">
               <p className="t-strong">{skill.slug}</p>
-              <p>{skill.audience}</p>
+              <p>{skillAudience(skill, locale)}</p>
               <SkillActions skill={skill} zip={zip} />
             </div>
           ))}
