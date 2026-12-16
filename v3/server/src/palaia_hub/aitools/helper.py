@@ -2348,18 +2348,29 @@ def _activated_socket() -> socket.socket | None:
 
 def _bind_socket(path: str) -> socket.socket:
     target = Path(path)
-    with contextlib.suppress(FileNotFoundError):
-        if stat.S_ISSOCK(os.lstat(target).st_mode):
-            os.unlink(target)
+    # Bind under a private name and rename once the socket listens: `bind`
+    # creates the socket file, so binding straight to the target would show
+    # clients a path that refuses connections until `listen` ran (#1040).
+    staging = target.with_name(target.name + ".l")
+    for stale in (target, staging):
+        with contextlib.suppress(FileNotFoundError):
+            if stat.S_ISSOCK(os.lstat(stale).st_mode):
+                os.unlink(stale)
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    old_umask = os.umask(0o177)
     try:
-        sock.bind(str(target))
-    finally:
-        os.umask(old_umask)
-    os.chmod(target, 0o600)
-    # Listening before anyone can see a socket that refuses connections.
-    sock.listen(64)
+        old_umask = os.umask(0o177)
+        try:
+            sock.bind(str(staging))
+        finally:
+            os.umask(old_umask)
+        os.chmod(staging, 0o600)
+        sock.listen(64)
+        os.rename(staging, target)
+    except BaseException:
+        sock.close()
+        with contextlib.suppress(OSError):
+            os.unlink(staging)
+        raise
     return sock
 
 

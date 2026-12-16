@@ -147,7 +147,7 @@ export function ConnectStep({
           onChooseDesktop={() => setPicked("codex")}
         />
       ) : client.kind === "download" ? (
-        <ExtensionDownload client={client} profile={profile} />
+        <ExtensionDownload client={client} profile={profile} signIn={status.sign_in_active} />
       ) : (
         <ConnectPanel
           key={client.id}
@@ -267,9 +267,13 @@ function CloudConnector({
 function ExtensionDownload({
   client,
   profile,
+  signIn,
 }: {
   client: DownloadClient;
   profile: string;
+  /** Issue 1059: with palaia's sign-in on, the extension has no key in it
+   * and signs in in the browser instead (`mcpb/routes.py`). */
+  signIn: boolean;
 }) {
   const t = useMessages(connectStepMessages);
   const locale = useLocale();
@@ -292,8 +296,8 @@ function ExtensionDownload({
       <CardBody className="stack stack--3">
         <ol className="numbered">
           <li>{t.extensionDownload}</li>
-          <li>{t.extensionOpen}</li>
-          <li>{t.extensionInstall}</li>
+          <li>{signIn ? t.extensionOpenSignIn : t.extensionOpen}</li>
+          <li>{signIn ? t.extensionInstallSignIn : t.extensionInstall}</li>
         </ol>
         <p className="t-sm t-muted">{t.extensionWhere}</p>
         <div>

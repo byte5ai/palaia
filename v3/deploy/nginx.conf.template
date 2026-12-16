@@ -18,7 +18,23 @@ events {
 http {
     include /etc/nginx/mime.types;
     default_type application/octet-stream;
-    access_log /dev/stdout;
+
+    # Issue #1044: nginx's default access line ("combined") has the whole
+    # request line, query included, and the return from an outside server's
+    # sign-in (and the hub's own provider sign-in) carries an authorization
+    # code and its state there. The log keeps the path and drops every
+    # query, the referrer's too; otherwise it is "combined".
+    map $request_uri $palaia_log_path {
+        "~^(?<palaia_request_path>[^?]*)" $palaia_request_path;
+    }
+    map $http_referer $palaia_log_referer {
+        "~^(?<palaia_referer_path>[^?]*)" $palaia_referer_path;
+    }
+    log_format palaia_no_query '$remote_addr - $remote_user [$time_local] '
+                               '"$request_method $palaia_log_path $server_protocol" '
+                               '$status $body_bytes_sent "$palaia_log_referer" '
+                               '"$http_user_agent"';
+    access_log /dev/stdout palaia_no_query;
     client_body_temp_path /tmp/nginx/body;
     proxy_temp_path /tmp/nginx/proxy;
     fastcgi_temp_path /tmp/nginx/fastcgi;

@@ -23,6 +23,10 @@
 # for an update request in palaia's data folder and a one-shot service that
 # runs this installer for the requested version (no open port).
 #
+# palaia gets a folder of this server for the backups it can write by itself:
+# /var/lib/palaia/backups/<container name> here, /backups for palaia (a
+# backup target with `path: /backups` in its config.yaml), kept on every run.
+#
 # The install runs on the server on its own: closing the window or SSH
 # session that started it, a dropped connection or a laptop going to sleep
 # does not stop it. This command shows its progress while it runs; the same
@@ -4351,8 +4355,7 @@ server_reasons() {
     elif systemctl is-active --quiet nftables 2>/dev/null; then
         echo "in use: firewall rules are loaded (nftables)"
     else
-        rules="$(foreign_firewall_rules)"
-        [ -z "$rules" ] || echo "in use: firewall rules are in effect that neither ufw, Docker nor Tailscale set (${rules})"
+        foreign_firewall_rules
     fi
     if systemctl is-enabled --quiet netfilter-persistent 2>/dev/null; then
         echo "in use: firewall rules load at every start (netfilter-persistent)"
@@ -4380,16 +4383,19 @@ server_reasons() {
     return 0
 }
 
-# Where the first firewall rule in effect now that none of ufw, Docker or
-# Tailscale set is ("nftables: table inet filter, chain input"), nothing when
-# there is none (#932): rules loaded by hand, or by a service that does not
-# start at boot, hold until the next restart and are someone's firewall all
-# the same. A rule is theirs when it sits in one of their chains (DOCKER*,
-# ts-*, ufw-*, ufw6-*) or Docker's own table, jumps to one, or names one of
-# Docker's bridges; the policy drop Docker gives forwarding and the one ufw
-# gives incoming traffic are theirs too. Reads only: nftables is asked only
-# when its module is loaded (no rules can exist otherwise, and asking would
-# load it), the older iptables only for tables the kernel lists.
+# The `server:` reason for the first firewall rule in effect now that none of
+# ufw, Docker or Tailscale set ("in use: ... (nftables: table inet filter,
+# chain input)"), nothing when there is none (#932): rules loaded by hand, or
+# by a service that does not start at boot, hold until the next restart and
+# are someone's firewall all the same. A rule is theirs when it sits in one of
+# their chains (DOCKER*, ts-*, ufw-*, ufw6-*) or Docker's own table, jumps to
+# one, or names one of Docker's bridges; the policy drop Docker gives
+# forwarding and the one ufw gives incoming traffic are theirs too. Reads
+# only: nftables is asked only when its module is loaded (no rules can exist
+# otherwise, and asking would load it), the older iptables only for tables
+# the kernel lists. Tables the kernel lists whose rules cannot be read, or a
+# list that exists but cannot be read, are "unsure" (#1044): a read error is
+# not an empty firewall.
 foreign_firewall_rules() {
     ufw_on=0
     [ "$(ufw_state)" != active ] || ufw_on=1
@@ -4418,17 +4424,30 @@ foreign_firewall_rules() {
             { print "nftables: table " fam " " tbl ", chain " chain; exit }
         ')"
         if [ -n "$found" ]; then
-            echo "$found"
+            echo "in use: firewall rules are in effect that neither ufw, Docker nor Tailscale set (${found})"
             return 0
         fi
     fi
     for family in ip ip6; do
+        names="$IPT_PROC/${family}_tables_names"
+        # No list: the kernel has no table of the older iptables.
+        [ -e "$names" ] || continue
         # Read, not `-s`: a procfs file reports size 0 whatever it holds.
         # Root may read it only, hence $SUDO.
-        ipt_tables="$({ $SUDO cat "$IPT_PROC/${family}_tables_names" </dev/null 2>/dev/null || true; })"
+        if ! ipt_tables="$($SUDO cat "$names" </dev/null 2>/dev/null)"; then
+            echo "unsure: the kernel's list of ${family}tables tables (${names}) cannot be read"
+            return 0
+        fi
         [ -n "$ipt_tables" ] || continue
-        command -v "${family}tables-legacy-save" >/dev/null 2>&1 || continue
-        found="$({ $SUDO "${family}tables-legacy-save" </dev/null 2>/dev/null || true; } | awk -v ufw="$ufw_on" -v cmd="${family}tables" '
+        if ! command -v "${family}tables-legacy-save" >/dev/null 2>&1; then
+            echo "unsure: the kernel has ${family}tables tables, but ${family}tables-legacy-save is missing to read their rules"
+            return 0
+        fi
+        if ! ipt_rules="$($SUDO "${family}tables-legacy-save" </dev/null 2>/dev/null)"; then
+            echo "unsure: the kernel has ${family}tables tables, but ${family}tables-legacy-save cannot read their rules"
+            return 0
+        fi
+        found="$(printf '%s\n' "$ipt_rules" | awk -v ufw="$ufw_on" -v cmd="${family}tables" '
             /^\*/ { tbl = substr($0, 2); next }
             /^:/ {
                 chain = substr($1, 2)
@@ -4445,7 +4464,7 @@ foreign_firewall_rules() {
             }
         ')"
         if [ -n "$found" ]; then
-            echo "$found"
+            echo "in use: firewall rules are in effect that neither ufw, Docker nor Tailscale set (${found})"
             return 0
         fi
     done
@@ -5843,6 +5862,9 @@ def check_member(tar: tarfile.TarFile, member: tarfile.TarInfo) -> None:
             raise ArchiveDamaged(
                 f"the archive holds {member.name} below {above}, which it holds as a file"
             )
+        # Unpacking the member makes every folder above it (#1049): a file
+        # of that name after it can no longer be unpacked.
+        kinds.setdefault(above, True)
     earlier = kinds.get(name)
     if earlier is not None and earlier != member.isdir():
         raise ArchiveDamaged(f"the archive holds {member.name} as a file and as a folder")
@@ -6606,6 +6628,39 @@ if $DOCKER inspect "${CONTAINER_NAME}" >/dev/null 2>&1; then
     $DOCKER rm -f "${CONTAINER_NAME}" >/dev/null
 fi
 
+# A folder on this server for the backups palaia writes by itself (issue
+# #1057): a `backup.targets` entry in config.yaml with `path: /backups`. The
+# hub gets it as /backups on every run of this installer, and so on every
+# update, which runs it again. One folder per hub (PALAIA_CONTAINER_NAME):
+# `keep_last` deletes every palaia backup file in its folder beyond that
+# number, so two hubs must never share one. It is created only when it is
+# missing, for the hub's user (uid 1000, pinned in the image) alone; one that
+# is there already stays as it is, owner included, since it may be a drive or
+# a network share mounted there. This only makes the folder available:
+# palaia sets up no backup target by itself (config.yaml has none).
+BACKUP_DIR="/var/lib/palaia/backups/${CONTAINER_NAME}"
+BACKUP_MOUNT=""
+prepare_backup_dir() {
+    # Docker's own rule for a container name: a path part, never `..`.
+    case "$CONTAINER_NAME" in
+        [A-Za-z0-9]*) ;;
+        *) return 1 ;;
+    esac
+    case "$CONTAINER_NAME" in
+        *[!A-Za-z0-9_.-]*) return 1 ;;
+    esac
+    if ! $SUDO test -d "$BACKUP_DIR"; then
+        $SUDO mkdir -p "${BACKUP_DIR%/*}" || return 1
+        $SUDO install -d -m 0700 -o 1000 -g 1000 "$BACKUP_DIR" || return 1
+    fi
+    BACKUP_MOUNT="-v ${BACKUP_DIR}:/backups"
+}
+if prepare_backup_dir </dev/null; then
+    log "backup folder: ${BACKUP_DIR} on this server, /backups for palaia."
+else
+    log "WARNING: could not create the backup folder ${BACKUP_DIR}, so palaia starts without it and cannot write backups to /backups. Run this again to retry."
+fi
+
 # Two loopback ports for a tunnel on this server (they are not reachable from
 # outside it): the cloud entry, which answers only the AI-connection routes,
 # and the whole hub, for the explicit "open" mode.
@@ -6641,6 +6696,7 @@ run_hub() {
         $TOOLS_HELPER_ARGS \
         -v "${VOLUME}:/data" \
         -v "${CONTROL_VOLUME}:/run/palaia-addons" \
+        $BACKUP_MOUNT \
         --restart unless-stopped \
         --security-opt no-new-privileges:true \
         --cap-drop ALL \

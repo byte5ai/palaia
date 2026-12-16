@@ -39,8 +39,9 @@ export interface ConfigFile {
   filename: string;
   content: string;
   mimeType: string;
-  /** Issue 1053: the app's own file this one is a complete copy of, for the
-   * docs site, which says where to save it and that it replaces that file. */
+  /** Issue 1053: the app's own file this one is a complete copy of. The docs
+   * site and the dashboard say that saved there, it replaces that file
+   * (`CLIENT_TEXTS.replacesFile`, issue 1059). */
   target?: string;
 }
 
@@ -216,6 +217,14 @@ export const CLIENT_TEXTS = {
         "your memories, unless you change that under Settings › Advanced."
       : `“${path}” in the address is a tool set, not a memory. Settings › Advanced shows which ` +
         "memories it includes.",
+  /** Issue 1059: a downloaded settings file is a complete copy of the
+   * app's own file (`ConfigFile.target`), so saved there it replaces it.
+   * `target` comes formatted for where it is shown (the docs site puts it in
+   * a code span). */
+  replacesFile: (target: string) =>
+    `This is a complete ${target} with only palaia in it. Use it only if that file holds ` +
+    "nothing else yet: saved there, it replaces everything in it. Otherwise add the entry " +
+    "above to the file you have.",
   claudePlanNote: "Every plan (including Free) can add palaia as a custom connector.",
   chatgptPlanNote:
     "For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have " +

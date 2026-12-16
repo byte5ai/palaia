@@ -669,6 +669,8 @@ HUB_ENV = {
     "CONTROL_VOLUME": "palaia_addons_control",
     "HTTP_PUBLISH": "",
     "LOOPBACK_PUBLISH": "-p 127.0.0.1:8420:8420",
+    # Set before every start of the hub (issue #1057); empty: no backup folder.
+    "BACKUP_MOUNT": "",
 }
 
 
