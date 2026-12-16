@@ -683,7 +683,11 @@ pretend otherwise. What it does ship:
     `docker-compose.yml` to the offered tag, a check that `docker compose
     config --images` resolves every palaia image to exactly that tag (a
     variable or a digest pin stops it before the download), then `docker
-    compose pull && docker compose up -d`.
+    compose pull && docker compose up -d`. Windows has neither `sed` nor
+    `awk`, so the guidance also carries `windows_commands`: the same check
+    in PowerShell (5.1 and 7, without `&&`) for a file whose tag the user
+    set by hand, then the download and, only once it worked, the restart.
+    `palaia update` prints that form when it runs on Windows.
   - App stores: the store's name; it updates palaia.
   - `unknown`: the update section of the install guide.
 - **`palaia update`** — the compose helper (deliverable #4): edits

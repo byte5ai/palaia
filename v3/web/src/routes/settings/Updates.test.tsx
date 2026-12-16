@@ -42,6 +42,7 @@ const UP_TO_DATE: UpdateCheckResponse = {
       "palaia doesn't know how it was installed here, so it can't show you the one command for it. The update guide shows the steps for each way to install palaia.",
     commands: [],
     docs_url: "https://palaia.byte5.ai/docs/install/#later-updating",
+    windows_commands: [],
   },
   updater_present: false,
 };
@@ -139,6 +140,7 @@ describe("Settings › Updates", () => {
           "Run this command once on your palaia server. It installs version 9.0.0 and the update button.",
         commands: ["curl -fsSL https://get.palaia.ai | sh"],
         docs_url: "https://palaia.byte5.ai/docs/install/#later-updating",
+        windows_commands: [],
       },
     });
     const writeText = vi.fn(() => Promise.resolve());
@@ -157,6 +159,37 @@ describe("Settings › Updates", () => {
       "href",
       "https://palaia.byte5.ai/docs/install/#later-updating",
     );
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+  });
+
+  it("a compose install shows the command for Windows under its own heading", async () => {
+    const windows =
+      "$p = @(docker compose config --images | Where-Object { $_ -like 'x:*' }); docker compose pull";
+    vi.spyOn(api, "updateStatus").mockResolvedValue({ ...STATUS, deployment: "compose" });
+    vi.spyOn(api, "updateCheck").mockResolvedValue({
+      ...AVAILABLE,
+      deployment: "compose",
+      guidance: {
+        kind: "command",
+        message: "Run this command in the folder with your compose file.",
+        commands: ["sed -i.bak docker-compose.yml && docker compose pull"],
+        docs_url: "https://palaia.byte5.ai/docs/install/#later-updating",
+        windows_commands: [windows],
+      },
+    });
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+
+    mount();
+
+    expect(await screen.findByText("On Windows, in PowerShell:")).toBeInTheDocument();
+    expect(screen.getByText(windows).tagName).toBe("CODE");
+    // One command and its Windows form, not two steps to run one after the other.
+    expect(screen.getByRole("button", { name: "Copy the command" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy step 2" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy the command for Windows" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(windows));
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
   });
 

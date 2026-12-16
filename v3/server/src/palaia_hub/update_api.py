@@ -35,6 +35,9 @@ class UpdateGuidanceOut(BaseModel):
     commands: list[str]
     #: The docs section on updating, for every kind.
     docs_url: str
+    #: What to run in Windows PowerShell instead of ``commands``, where
+    #: those need a Unix shell; empty where ``commands`` run there too.
+    windows_commands: list[str] = []
 
 
 class UpdateCheckOut(BaseModel):
@@ -135,6 +138,7 @@ def _check_out(result: UpdateCheckResult, service: UpdateService) -> UpdateCheck
             message=result.guidance.message,
             commands=list(result.guidance.commands),
             docs_url=result.guidance.docs_url,
+            windows_commands=list(result.guidance.windows_commands),
         ),
         updater_present=service.updater_present(),
     )

@@ -31,6 +31,7 @@ const GUIDANCE: Record<"installer" | "pi" | "docker" | "compose" | "umbrel" | "u
       "Run this command once on your palaia server. It installs version 9.0.0 and the update button. Your data, name, ports and cloud access stay. After that, palaia updates with one click in Settings › Updates.",
     commands: ["curl -fsSL https://get.palaia.ai | sh"],
     docs_url: GUIDE,
+    windows_commands: [],
   },
   pi: {
     kind: "command",
@@ -40,6 +41,7 @@ const GUIDANCE: Record<"installer" | "pi" | "docker" | "compose" | "umbrel" | "u
       "sudo docker pull ghcr.io/byte5ai/palaia:9.0.0 && echo PALAIA_IMAGE=ghcr.io/byte5ai/palaia:9.0.0 | sudo tee /etc/palaia/palaia.env >/dev/null && sudo systemctl restart palaia palaia-addons && sudo systemctl start --no-block palaia-updater-setup",
     ],
     docs_url: GUIDE,
+    windows_commands: [],
   },
   docker: {
     kind: "command",
@@ -50,6 +52,7 @@ const GUIDANCE: Record<"installer" | "pi" | "docker" | "compose" | "umbrel" | "u
       "docker rm -f palaia palaia-addons\ndocker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker ghcr.io/byte5ai/palaia:stable\ndocker run -d --name palaia-addons --entrypoint palaia ghcr.io/byte5ai/palaia:stable supervisor",
     ],
     docs_url: GUIDE,
+    windows_commands: [],
   },
   compose: {
     kind: "command",
@@ -59,6 +62,7 @@ const GUIDANCE: Record<"installer" | "pi" | "docker" | "compose" | "umbrel" | "u
       "sed -i.bak -E 's#(ghcr\\.io/byte5ai/palaia):[A-Za-z0-9_.-]+#\\1:stable#' docker-compose.yml && docker compose pull && docker compose up -d",
     ],
     docs_url: GUIDE,
+    windows_commands: [],
   },
   umbrel: {
     kind: "store",
@@ -66,6 +70,7 @@ const GUIDANCE: Record<"installer" | "pi" | "docker" | "compose" | "umbrel" | "u
       "Umbrel updates palaia for you: open Umbrel, where you installed palaia, and install the update there. Your data stays.",
     commands: [],
     docs_url: GUIDE,
+    windows_commands: [],
   },
   unknown: {
     kind: "link",
@@ -73,6 +78,7 @@ const GUIDANCE: Record<"installer" | "pi" | "docker" | "compose" | "umbrel" | "u
       "palaia doesn't know how it was installed here, so it can't show you the one command for it. The update guide shows the steps for each way to install palaia.",
     commands: [],
     docs_url: GUIDE,
+    windows_commands: [],
   },
 };
 

@@ -771,6 +771,44 @@
         }
       }
     },
+    "/api/connect/skills/{name}.zip": {
+      "get": {
+        "tags": [
+          "connect"
+        ],
+        "summary": "Skill Download",
+        "operationId": "skill_download_api_connect_skills__name__zip_get",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/zip": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/gateway/v1/device/authorize": {
       "post": {
         "summary": "Authorize",
@@ -3272,6 +3310,14 @@
           "docs_url": {
             "type": "string",
             "title": "Docs Url"
+          },
+          "windows_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Windows Commands",
+            "default": []
           }
         },
         "type": "object",

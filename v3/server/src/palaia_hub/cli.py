@@ -21,6 +21,7 @@ import asyncio
 import dataclasses
 import getpass
 import json
+import os
 import sys
 import tempfile
 import zipfile
@@ -102,7 +103,12 @@ from .serve import build_production_app
 from .startup import report_problem
 from .state import StateError
 from .state.startup import recover_home
-from .update import COMPOSE_UPDATE_LINE, compose_update_line
+from .update import (
+    COMPOSE_UPDATE_LINE,
+    COMPOSE_UPDATE_POWERSHELL,
+    compose_update_line,
+    compose_update_powershell,
+)
 from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
 from .vault.atomic import replace_file_bytes
@@ -1130,7 +1136,7 @@ def _update_compose(channel: str | None, file_path: str) -> None:
                 f"palaia: {path} names {', '.join(others)}, so a variable or a digest decides "
                 f"which palaia image runs; nothing was changed. Fix: set every palaia image "
                 f"line to {DEFAULT_IMAGE}:{channel} by hand, then run "
-                f"`{compose_update_line(channel)}` next to it.",
+                f"`{_compose_update_command(channel)}` next to it.",
                 file=sys.stderr,
             )
             raise SystemExit(1)
@@ -1158,7 +1164,21 @@ def _update_compose(channel: str | None, file_path: str) -> None:
     print("version and restarts palaia with it; your data stays:")
     # With a channel, the line first checks that compose resolves the
     # palaia images to it (issue #1049).
-    print(f"  {compose_update_line(channel) if channel is not None else COMPOSE_UPDATE_LINE}")
+    print(f"  {_compose_update_command(channel)}")
+
+
+def _compose_update_command(channel: str | None) -> str:
+    """The line ``palaia update`` prints for compose: on Windows the
+    PowerShell form, which has no ``awk`` and works without ``&&``."""
+    if channel is None:
+        return COMPOSE_UPDATE_POWERSHELL if _on_windows() else COMPOSE_UPDATE_LINE
+    if _on_windows():
+        return compose_update_powershell(channel)
+    return compose_update_line(channel)
+
+
+def _on_windows() -> bool:
+    return os.name == "nt"
 
 
 def _backup(out: str | None) -> Path:
