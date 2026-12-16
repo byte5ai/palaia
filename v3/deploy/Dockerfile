@@ -61,7 +61,7 @@ RUN npm run build
 # ---------------------------------------------------------------------------
 # Stage 2: hub build (uv-managed venv, no dev dependencies)
 # ---------------------------------------------------------------------------
-FROM python:3.12.14-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS hub-build
+FROM python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS hub-build
 COPY --from=ghcr.io/astral-sh/uv:0.8@sha256:1d31be550ff927957472b2a491dc3de1ea9b5c2d319a9cea5b6a48021e2990a6 /uv /uvx /usr/local/bin/
 WORKDIR /src
 # The venv's console-script shebangs and the python symlink embed the path
@@ -120,7 +120,7 @@ FROM node:26-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e961522
 # ---------------------------------------------------------------------------
 # Stage 4: runtime
 # ---------------------------------------------------------------------------
-FROM python:3.12.14-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS runtime
+FROM python:3.15.3-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d AS runtime
 
 # nginx: single public entry point (static dashboard + reverse proxy to the
 # hub's internal port). curl: used by the HEALTHCHECK below. gettext-base:
