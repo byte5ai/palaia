@@ -736,13 +736,12 @@ _PI_IMAGE = DEPLOY_ROOT / "pi-image"
 
 def test_the_pi_path_names_what_the_release_workflows_make() -> None:
     """The Pi image is attached to the release `v3.<version>` (GitHub's
-    "latest" release is a v2 one) under the name build.sh gives it. And the
-    skill's "a release candidate has no working Pi image" holds only while
-    the image's service pulls `:stable`, which exists from the final release
-    on. Since #668 it follows the release's channel, so an rc image pulls a
-    tag that exists; what an rc still lacks is a first boot on real hardware
-    (#443). Until that has passed, the skill offers the image from 3.0.0 on
-    only, and says why."""
+    "latest" release is a v2 one) under the name build.sh gives it. Since
+    #668 the image's service follows the release's channel, so every image
+    pulls a tag that exists; what it still lacks is a first boot on real
+    hardware (#280, #443). Owner decision for 3.0.0: the image ships as
+    experimental, and until that boot test has passed the skill recommends
+    Raspberry Pi OS with Docker and says why."""
     body = _skill_body()
     step1 = body[body.index("## Step 1") : body.index("## Step 2")]
     assert "`palaia-appliance-v<version>.img.xz`" in step1
@@ -756,7 +755,11 @@ def test_the_pi_path_names_what_the_release_workflows_make() -> None:
     assert 'gh release upload "${tag}"' in pi_workflow
     unit = (_PI_IMAGE / "systemd" / "palaia.service").read_text(encoding="utf-8")
     assert "ghcr.io/byte5ai/palaia:@PALAIA_CHANNEL@" in unit
-    assert "release candidate" in step1 and "no boot-tested Pi image" in step1
+    pi = step1[step1.index("**A Raspberry Pi**") : step1.index("**Their own computer**")]
+    assert "**experimental**" in pi and "never been started on a real Pi" in pi
+    # The recommendation comes before the image, and leads to the existing-server path.
+    assert pi.index("Raspberry Pi OS with Docker") < pi.index("palaia-appliance")
+    assert "Step 3" in pi
 
 
 def test_the_own_computer_path_points_at_one_line_desktop_commands() -> None:

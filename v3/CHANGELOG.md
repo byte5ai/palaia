@@ -84,6 +84,10 @@ capability a user would notice.
 
 ### Install and update
 
+- **The Raspberry Pi card image is marked experimental.** It has never been
+  started on a real Pi, so the install guide, the setup page and the setup
+  assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and
+  offer the card image only to try it out.
 - **The compose update line stops before the download** when the compose
   file lets a variable or a pinned digest pick the palaia version, instead
   of restarting the old version and reporting success. `palaia update
