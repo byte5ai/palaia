@@ -13,7 +13,9 @@ Open any AI app connected to palaia and say:
 
 > bring my old memory into palaia
 
-In German, "Hol mein altes Gedächtnis nach palaia" works the same. The AI
+In German, "Hol mein altes Gedächtnis nach palaia" works the same, as do
+"trae mi memoria antigua a palaia", "rapatrie mon ancienne mémoire dans
+palaia" and "porta la mia vecchia memoria in palaia". The AI
 asks which tools held your memory, where it is and which palaia memory it
 should go into, then shows you what would come in before anything is
 written. palaia gives every connected AI the same instructions for this, so

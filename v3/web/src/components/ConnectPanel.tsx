@@ -140,7 +140,7 @@ function StatusLine({
     );
   }
   return (
-    <p className="connect-status" role="status" title={exactTime(connectedAt)}>
+    <p className="connect-status" role="status" title={exactTime(connectedAt, locale)}>
       <StatusPill tone="ok">
         <CheckIcon className="icon--sm" />
         {t.connected}

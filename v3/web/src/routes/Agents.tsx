@@ -45,53 +45,63 @@ import type {
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
-import { count, exactTime, timeAgo } from "../lib/format";
+import { exactTime, timeAgo } from "../lib/format";
+import { useLocale, useMessages } from "../lib/i18n";
 import { AGENT_REFRESH_COALESCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
+import { agentsMessages } from "./Agents.messages";
 
 const MAX_BODY_BYTES = 4096;
 
-const TYPE_LABEL: Record<MessageType, string> = {
-  request: "Request",
-  inform: "Update",
-  question: "Question",
-  handoff: "Handoff",
-  broadcast: "Announcement to everyone",
-};
+type AgentsText = (typeof agentsMessages.byLocale)["en"];
 
-const URGENCY_LABEL: Record<Urgency, string> = {
-  low: "Low",
-  normal: "Normal",
-  high: "High",
-};
+function typeLabels(t: AgentsText): Record<MessageType, string> {
+  return {
+    request: t.typeRequest,
+    inform: t.typeInform,
+    question: t.typeQuestion,
+    handoff: t.typeHandoff,
+    broadcast: t.typeBroadcast,
+  };
+}
 
-const SESSION_STATUS: Record<SessionRecord["status"], { tone: StatusTone; label: string }> = {
-  active: { tone: "ok", label: "Active" },
-  idle: { tone: "neutral", label: "Idle" },
-  stale: { tone: "warn", label: "Inactive" },
-};
+function urgencyLabels(t: AgentsText): Record<Urgency, string> {
+  return { low: t.urgencyLow, normal: t.urgencyNormal, high: t.urgencyHigh };
+}
 
-const MESSAGE_STATE: Record<EnvelopeMetadata["state"], { tone: StatusTone; label: string }> = {
-  pending: { tone: "info", label: "Waiting" },
-  delivered: { tone: "neutral", label: "Delivered" },
-  acked: { tone: "ok", label: "Done" },
-};
+function sessionStatus(t: AgentsText): Record<SessionRecord["status"], { tone: StatusTone; label: string }> {
+  return {
+    active: { tone: "ok", label: t.statusActive },
+    idle: { tone: "neutral", label: t.statusIdle },
+    stale: { tone: "warn", label: t.statusStale },
+  };
+}
+
+function messageState(t: AgentsText): Record<EnvelopeMetadata["state"], { tone: StatusTone; label: string }> {
+  return {
+    pending: { tone: "info", label: t.stateWaiting },
+    delivered: { tone: "neutral", label: t.stateDelivered },
+    acked: { tone: "ok", label: t.stateDone },
+  };
+}
 
 function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
 function SessionRow({ session, onRemoved }: { session: SessionRecord; onRemoved: () => void }) {
+  const t = useMessages(agentsMessages);
+  const locale = useLocale();
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const status = SESSION_STATUS[session.status];
+  const status = sessionStatus(t)[session.status];
   const seen = session.last_seen_at * 1000;
 
   async function remove() {
     setBusy(true);
     try {
       await api.deregisterSession(session.handle);
-      toast.show(`${session.handle} removed from the list.`);
+      toast.show(t.removedToast(session.handle));
       onRemoved();
     } catch (err) {
       toast.show(describeApiError(err));
@@ -111,31 +121,31 @@ function SessionRow({ session, onRemoved }: { session: SessionRecord; onRemoved:
           </span>
         </span>
       </th>
-      <td>{session.scope || <span className="t-muted">No task reported</span>}</td>
+      <td>{session.scope || <span className="t-muted">{t.noTask}</span>}</td>
       <td className="table__secondary t-muted">
-        {session.platform || "Unknown app"}
+        {session.platform || t.unknownApp}
         {session.model ? ` · ${session.model}` : ""}
       </td>
-      <td className="table__secondary t-meta" title={exactTime(seen)}>
-        {timeAgo(seen)}
+      <td className="table__secondary t-meta" title={exactTime(seen, locale)}>
+        {timeAgo(seen, undefined, locale)}
       </td>
       <td className="table__status">
         <StatusPill tone={status.tone}>{status.label}</StatusPill>
       </td>
       <td className="table__action">
         <Button size="sm" variant="destructive" onClick={() => setConfirming(true)} disabled={busy}>
-          Remove
+          {t.remove}
         </Button>
         <ConfirmDialog
           open={confirming}
           onCancel={() => setConfirming(false)}
           onConfirm={() => void remove()}
-          title={`Remove ${session.handle} from the list?`}
-          confirmLabel="Remove session"
+          title={t.removeTitle(session.handle)}
+          confirmLabel={t.removeConfirm}
           destructive
           busy={busy}
         >
-          <p>If the session is still running, it shows up again the next time it checks in.</p>
+          <p>{t.removeText}</p>
         </ConfirmDialog>
       </td>
     </tr>
@@ -143,13 +153,14 @@ function SessionRow({ session, onRemoved }: { session: SessionRecord; onRemoved:
 }
 
 function MessageRow({ flow, onEnded }: { flow: EnvelopeMetadata; onEnded: () => void }) {
+  const t = useMessages(agentsMessages);
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState<string | null>(null);
   const [loadingBody, setLoadingBody] = useState(false);
   const [ending, setEnding] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
-  const state = MESSAGE_STATE[flow.state];
+  const state = messageState(t)[flow.state];
   const bodyId = useId();
 
   async function toggle() {
@@ -161,7 +172,7 @@ function MessageRow({ flow, onEnded }: { flow: EnvelopeMetadata; onEnded: () => 
         const detail = await api.envelopeDetail(flow.id);
         setBody(detail.item.envelope.body);
       } catch {
-        setBody("Couldn't load this message.");
+        setBody(t.bodyLoadFailed);
       } finally {
         setLoadingBody(false);
       }
@@ -173,11 +184,7 @@ function MessageRow({ flow, onEnded }: { flow: EnvelopeMetadata; onEnded: () => 
     try {
       const result = await api.endConversation(flow.id);
       const n = result.expired.length;
-      toast.show(
-        n === 0
-          ? "Nothing in this conversation was still waiting."
-          : `Conversation ended. ${count(n, "unread message", "unread messages")} won't be delivered.`,
-      );
+      toast.show(n === 0 ? t.nothingWaiting : t.ended(n));
       onEnded();
     } catch (err) {
       toast.show(describeApiError(err));
@@ -199,7 +206,7 @@ function MessageRow({ flow, onEnded }: { flow: EnvelopeMetadata; onEnded: () => 
         <span className="listrow__main">
           <span className="listrow__title">{flow.subject}</span>
           <span className="listrow__desc">
-            {flow.from} → {flow.recipient} · {TYPE_LABEL[flow.type]} · {URGENCY_LABEL[flow.urgency]} priority
+            {t.flowMeta(flow.from, flow.recipient, typeLabels(t)[flow.type], urgencyLabels(t)[flow.urgency])}
           </span>
         </span>
         <StatusPill tone={state.tone}>{state.label}</StatusPill>
@@ -209,14 +216,14 @@ function MessageRow({ flow, onEnded }: { flow: EnvelopeMetadata; onEnded: () => 
           {loadingBody ? (
             <Skeleton height={40} />
           ) : (
-            <p className="t-sm t-muted message-body">{body || "No message text — see the linked note."}</p>
+            <p className="t-sm t-muted message-body">{body || t.noBody}</p>
           )}
           {flow.refs.length > 0 ? (
-            <p className="t-sm t-muted">Linked notes: {flow.refs.join(", ")}</p>
+            <p className="t-sm t-muted">{t.linkedNotes(flow.refs.join(", "))}</p>
           ) : null}
           <div className="row">
             <Button size="sm" variant="destructive" onClick={() => setConfirmEnd(true)} disabled={ending}>
-              End conversation
+              {t.endConversation}
             </Button>
           </div>
         </div>
@@ -225,18 +232,19 @@ function MessageRow({ flow, onEnded }: { flow: EnvelopeMetadata; onEnded: () => 
         open={confirmEnd}
         onCancel={() => setConfirmEnd(false)}
         onConfirm={() => void end()}
-        title="End this conversation?"
-        confirmLabel="End conversation"
+        title={t.endTitle}
+        confirmLabel={t.endConversation}
         destructive
         busy={ending}
       >
-        <p>Messages in it that nobody has read yet won&rsquo;t be delivered.</p>
+        <p>{t.endText}</p>
       </ConfirmDialog>
     </div>
   );
 }
 
 function RefPicker({ refs, onChange }: { refs: string[]; onChange: (refs: string[]) => void }) {
+  const t = useMessages(agentsMessages);
   const [vaults, setVaults] = useState<VaultSummary[]>([]);
   const [vaultKey, setVaultKey] = useState("");
   const [query, setQuery] = useState("");
@@ -278,13 +286,14 @@ function RefPicker({ refs, onChange }: { refs: string[]; onChange: (refs: string
   return (
     <div className="stack stack--2">
       <span className="field__label">
-        Link a note<span className="field__optional">Optional</span>
+        {t.linkNote}
+        <span className="field__optional">{t.optional}</span>
       </span>
       <div className="row row--tight">
         {vaults.length > 1 ? (
           <select
             className="input input--short"
-            aria-label="Memory to search"
+            aria-label={t.memoryToSearch}
             value={vaultKey}
             onChange={(event) => setVaultKey(event.target.value)}
           >
@@ -297,8 +306,8 @@ function RefPicker({ refs, onChange }: { refs: string[]; onChange: (refs: string
         ) : null}
         <input
           className="input"
-          aria-label="Search notes to link"
-          placeholder="Search notes to link"
+          aria-label={t.searchToLink}
+          placeholder={t.searchToLink}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -319,7 +328,7 @@ function RefPicker({ refs, onChange }: { refs: string[]; onChange: (refs: string
                 type="button"
                 className="linklike"
                 onClick={() => onChange(refs.filter((r) => r !== ref))}
-                aria-label={`Remove ${ref}`}
+                aria-label={t.removeRef(ref)}
               >
                 ×
               </button>
@@ -342,6 +351,7 @@ function ComposeDialog({
   sessions: SessionRecord[];
   onSent: () => void;
 }) {
+  const t = useMessages(agentsMessages);
   const toast = useToast();
   const typeId = useId();
   const urgencyId = useId();
@@ -370,13 +380,11 @@ function ComposeDialog({
   async function send() {
     setError(null);
     if (!to.trim() || !subject.trim()) {
-      setError("Fill in who this is for and a subject.");
+      setError(t.fillIn);
       return;
     }
     if (overBody) {
-      setError(
-        `The message is ${bodyBytes} bytes; the limit is ${MAX_BODY_BYTES}. Link a note instead of pasting the rest in.`,
-      );
+      setError(t.overLimitError(bodyBytes, MAX_BODY_BYTES));
       return;
     }
     setSending(true);
@@ -390,7 +398,7 @@ function ComposeDialog({
         expects_reply: expectsReply,
         refs: refs.length > 0 ? refs : undefined,
       });
-      toast.show("Message sent.");
+      toast.show(t.sent);
       reset();
       onClose();
       onSent();
@@ -406,24 +414,24 @@ function ComposeDialog({
       open={open}
       onClose={onClose}
       size="form"
-      title="Send a message"
-      description="You send it as yourself, to one session or to all of them."
+      title={t.composeTitle}
+      description={t.composeDescription}
       footer={
         <>
           <Button onClick={onClose} disabled={sending}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button variant="primary" onClick={send} loading={sending}>
-            {sending ? "Sending…" : "Send"}
+            {sending ? t.sending : t.send}
           </Button>
         </>
       }
     >
-      <Field label="To" hint="A session's ID from the list, or * for every session.">
+      <Field label={t.toLabel} hint={t.toHint}>
         <input
           className="input"
           list="session-handles"
-          placeholder="abc123handle, or *"
+          placeholder={t.toPlaceholder}
           value={to}
           onChange={(event) => setTo(event.target.value)}
         />
@@ -431,32 +439,32 @@ function ComposeDialog({
           {sessions.map((session) => (
             <option key={session.handle} value={session.handle} />
           ))}
-          <option value="*">Every session</option>
+          <option value="*">{t.everySession}</option>
         </datalist>
       </Field>
       <div className="row row--wrap row--top">
-        <Field label="Type" controlId={typeId}>
+        <Field label={t.typeLabel} controlId={typeId}>
           <select
             id={typeId}
             className="input"
             value={type}
             onChange={(event) => setType(event.target.value as MessageType)}
           >
-            {Object.entries(TYPE_LABEL).map(([value, label]) => (
+            {Object.entries(typeLabels(t)).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
             ))}
           </select>
         </Field>
-        <Field label="Priority" controlId={urgencyId}>
+        <Field label={t.priorityLabel} controlId={urgencyId}>
           <select
             id={urgencyId}
             className="input"
             value={urgency}
             onChange={(event) => setUrgency(event.target.value as Urgency)}
           >
-            {Object.entries(URGENCY_LABEL).map(([value, label]) => (
+            {Object.entries(urgencyLabels(t)).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
@@ -464,7 +472,7 @@ function ComposeDialog({
           </select>
         </Field>
       </div>
-      <Field label="Subject">
+      <Field label={t.subjectLabel}>
         <input
           className="input"
           maxLength={200}
@@ -473,16 +481,16 @@ function ComposeDialog({
         />
       </Field>
       <Field
-        label="Message"
-        hint={overBody ? undefined : `${bodyBytes} of ${MAX_BODY_BYTES} bytes`}
-        error={overBody ? `${bodyBytes} of ${MAX_BODY_BYTES} bytes — over the limit.` : undefined}
+        label={t.messageLabel}
+        hint={overBody ? undefined : t.bytesOf(bodyBytes, MAX_BODY_BYTES)}
+        error={overBody ? t.bytesOver(bodyBytes, MAX_BODY_BYTES) : undefined}
       >
         <textarea className="input" rows={4} value={body} onChange={(event) => setBody(event.target.value)} />
       </Field>
       <RefPicker refs={refs} onChange={setRefs} />
       <label className="checkrow">
         <input type="checkbox" checked={expectsReply} onChange={(event) => setExpectsReply(event.target.checked)} />
-        <span>Needs a reply</span>
+        <span>{t.needsReply}</span>
       </label>
       {error ? (
         <p className="field__error" role="alert">
@@ -494,6 +502,7 @@ function ComposeDialog({
 }
 
 export function Agents() {
+  const t = useMessages(agentsMessages);
   const stream = useOutletContext<EventStreamState>();
   const [sessions, setSessions] = useState<SessionRecord[] | null>(null);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
@@ -531,52 +540,49 @@ export function Agents() {
   return (
     <section className="stack">
       <div className="sessions-intro">
-        <p>AI sessions that registered with palaia, and messages between them.</p>
+        <p>{t.intro}</p>
         <div className="row row--wrap">
-          {!hasSessions ? <span className="t-sm t-muted">No session to send to</span> : null}
+          {!hasSessions ? <span className="t-sm t-muted">{t.noSessionToSend}</span> : null}
           <Button onClick={() => setComposing(true)} disabled={!hasSessions}>
-            Send a message
+            {t.sendMessage}
           </Button>
         </div>
       </div>
 
       <Card>
         <CardHeader
-          title="Sessions"
-          description={sessions && sessions.length > 0 ? count(sessions.length, "session", "sessions") : undefined}
+          title={t.sessionsTitle}
+          description={sessions && sessions.length > 0 ? t.sessionsCount(sessions.length) : undefined}
         />
         {sessionsError && sessions === null ? (
           <div className="card__body">
-            <ErrorState title="Couldn't load live sessions" details={sessionsError} onRetry={refresh} />
+            <ErrorState title={t.sessionsLoadFailed} details={sessionsError} onRetry={refresh} />
           </div>
         ) : sessions === null ? (
           <div className="card__body">
-            <LoadingState label="Loading live sessions…" lines={2} />
+            <LoadingState label={t.sessionsLoading} lines={2} />
           </div>
         ) : sessions.length === 0 ? (
-          <InlineEmpty>
-            No live sessions. Sessions appear when an app with the palaia-messenger skill starts
-            working.
-          </InlineEmpty>
+          <InlineEmpty>{t.noSessions}</InlineEmpty>
         ) : (
           <div className="table-wrap">
             <table className="table table--flush">
-              <caption className="sr-only">Live sessions</caption>
+              <caption className="sr-only">{t.liveSessions}</caption>
               <thead>
                 <tr>
-                  <th scope="col">Session</th>
-                  <th scope="col">Working on</th>
+                  <th scope="col">{t.colSession}</th>
+                  <th scope="col">{t.colWorking}</th>
                   <th scope="col" className="table__secondary">
-                    App
+                    {t.colApp}
                   </th>
                   <th scope="col" className="table__secondary">
-                    Last seen
+                    {t.colLastSeen}
                   </th>
                   <th scope="col" className="table__status">
-                    Status
+                    {t.colStatus}
                   </th>
                   <th scope="col">
-                    <span className="sr-only">Action</span>
+                    <span className="sr-only">{t.colAction}</span>
                   </th>
                 </tr>
               </thead>
@@ -591,17 +597,17 @@ export function Agents() {
       </Card>
 
       <Card>
-        <CardHeader title="Messages" />
+        <CardHeader title={t.messagesTitle} />
         {flowsError && flows === null ? (
           <div className="card__body">
-            <ErrorState title="Couldn't load messages" details={flowsError} onRetry={refresh} />
+            <ErrorState title={t.messagesLoadFailed} details={flowsError} onRetry={refresh} />
           </div>
         ) : flows === null ? (
           <div className="card__body">
-            <LoadingState label="Loading messages…" lines={2} />
+            <LoadingState label={t.messagesLoading} lines={2} />
           </div>
         ) : flows.length === 0 ? (
-          <InlineEmpty>No messages yet. Messages between sessions appear here.</InlineEmpty>
+          <InlineEmpty>{t.noMessages}</InlineEmpty>
         ) : (
           <div className="list">
             {flows.map((flow) => (

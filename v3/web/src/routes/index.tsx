@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { createBrowserRouter, type RouteObject } from "react-router-dom";
 
 import { AppShell, type PageHandle } from "../shell/AppShell";
+import { type PageTitleKey, pageTitlesMessages } from "../shell/PageTitles.messages";
 import { Home } from "./Home";
 import {
   About,
@@ -51,9 +52,9 @@ export const REDIRECTS: Record<string, string> = {
 };
 
 /** Every page renders its own `PageHeader` (title, one line, its primary
- * action); the handle's title names the browser tab. */
-function page(title: string): { handle: PageHandle } {
-  return { handle: { title, ownHeader: true } };
+ * action); the handle's title names the browser tab (in the page's language: `titleKey`). */
+function page(titleKey: PageTitleKey): { handle: PageHandle } {
+  return { handle: { title: pageTitlesMessages.byLocale.en[titleKey], titleKey, ownHeader: true } };
 }
 
 /** The route table — exported so tests can mount it in a memory router. */
@@ -80,11 +81,11 @@ export const routes: RouteObject[] = [
         // matches — renders its message *inside* the shell (issue 379).
         errorElement: <RouteError />,
         children: [
-          { index: true, element: <Home />, ...page("Overview") },
+          { index: true, element: <Home />, ...page("overview") },
           {
             path: "memories",
             element: <Memories />,
-            ...page("Memories"),
+            ...page("memories"),
             children: [
               { index: true, element: <Explorer /> },
               { path: "review", element: <ReviewQueue /> },
@@ -96,12 +97,12 @@ export const routes: RouteObject[] = [
             // browser's language and the Memories tabs do not yet.
             path: "memories/import",
             element: <ImportMemories />,
-            ...page("Import memory"),
+            ...page("importMemory"),
           },
           {
             path: "apps",
             element: <AiApps />,
-            ...page("AI apps"),
+            ...page("aiApps"),
             children: [
               { index: true, element: <Clients /> },
               { path: "sessions", element: <Agents /> },
@@ -110,13 +111,13 @@ export const routes: RouteObject[] = [
           {
             path: "add-ons",
             element: <Marketplace />,
-            ...page("Add-ons"),
+            ...page("addOns"),
           },
           {
             // Issue 493: an add-on's screen (the managed browser's sign-in view).
             path: "add-ons/:key/screen",
             element: <AddonScreen />,
-            ...page("Add-on screen"),
+            ...page("addOnScreen"),
           },
           {
             // SPEC-705: where a device's sign-in link points. Outside
@@ -124,73 +125,73 @@ export const routes: RouteObject[] = [
             // lists only its areas.
             path: "devices/confirm",
             element: <DeviceConfirm />,
-            ...page("Sign in a device"),
+            ...page("signInDevice"),
           },
           {
             path: "automations",
             element: <Automations />,
-            ...page("Automations"),
+            ...page("automations"),
           },
           {
             path: "settings",
             element: <SettingsLayout />,
             children: [
-              { index: true, element: <SettingsHub />, ...page("Settings") },
+              { index: true, element: <SettingsHub />, ...page("settings") },
               {
                 path: "access",
                 element: <Exposure />,
-                ...page("Access & sign-in"),
+                ...page("access"),
               },
               {
                 path: "devices",
                 element: <Devices />,
-                ...page("Devices"),
+                ...page("devices"),
               },
               {
                 path: "backups",
                 element: <Backups />,
-                ...page("Backups"),
+                ...page("backups"),
               },
               {
                 path: "telegram",
                 element: <Telegram />,
-                ...page("Telegram"),
+                ...page("telegram"),
               },
               {
                 // SPEC-705: API keys agents use without seeing them.
                 path: "credentials",
                 element: <Credentials />,
-                ...page("Credentials"),
+                ...page("credentials"),
               },
               {
                 path: "ai-tools",
                 element: <AiTools />,
-                ...page("AI tools"),
+                ...page("aiTools"),
               },
               {
                 path: "model",
                 element: <Model />,
-                ...page("Model"),
+                ...page("model"),
               },
               {
                 path: "advanced",
                 element: <ToolProfiles />,
-                ...page("Advanced"),
+                ...page("advanced"),
               },
               {
                 path: "activity",
                 element: <Activity />,
-                ...page("Activity"),
+                ...page("activity"),
               },
               {
                 path: "updates",
                 element: <Updates />,
-                ...page("Updates"),
+                ...page("updates"),
               },
               {
                 path: "about",
                 element: <About />,
-                ...page("About"),
+                ...page("about"),
               },
             ],
           },
@@ -198,7 +199,7 @@ export const routes: RouteObject[] = [
             path: from.slice(1),
             element: <Redirect to={to} />,
           })),
-          { path: "*", element: <NotFound />, ...page("Page not found") },
+          { path: "*", element: <NotFound />, ...page("notFound") },
         ],
       },
     ],
