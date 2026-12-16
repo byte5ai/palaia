@@ -851,6 +851,13 @@ export interface InstalledAddon {
   settings: Record<string, "plain" | "secret">;
   /** SPEC-706: the sign-in of an add-on that uses one. */
   sign_in?: UpstreamSignIn | null;
+  /** Issue 844: the settings form of the installed version; `null` when the
+   * hub does not know it (an older install whose listing changed). */
+  config_schema?: MarketConfigSchema | null;
+  /** The plain settings' current values, by field name. Never a secret. */
+  config?: Record<string, string>;
+  /** The secret fields that hold a saved value, by field name. */
+  secrets_set?: string[];
 }
 
 /** A one-time ticket that opens one WebSocket under `/api/` (issue 493). */
@@ -2235,6 +2242,16 @@ export const api = {
     postJson<InstalledAddon>(
       `/api/market/installed/${seg(upstreamKey)}/update`,
       { consent_token: consentToken },
+    ),
+  /** Issue 844: new settings for an installed add-on, without a reinstall.
+   * A secret left empty keeps its saved value; `clear` removes values. */
+  changeAddonSettings: (
+    upstreamKey: string,
+    body: { config: Record<string, string | number | boolean>; clear: string[] },
+  ) =>
+    postJson<InstalledAddon>(
+      `/api/market/installed/${seg(upstreamKey)}/settings`,
+      body,
     ),
   uninstallAddon: (upstreamKey: string) =>
     deleteRequest(`/api/market/installed/${seg(upstreamKey)}`),

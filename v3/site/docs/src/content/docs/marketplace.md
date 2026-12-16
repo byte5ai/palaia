@@ -46,6 +46,32 @@ needs. Anything you'd normally call a secret is stored separately and
 encrypted. palaia hands it only to that tool, or to the service the tool
 connects to, and never shows it to you or to your AI apps again.
 
+## Changing a tool's settings
+
+You never need to remove a tool to change what you entered for it. On the
+**Installed** tab, click **Settings** on the tool: the same form as at
+install opens, filled in with your current choices. A key or password shows
+only that one is saved, never its value. Leave its field empty to keep it,
+type a new one to replace it, or tick **Remove the saved value**. Then click
+**Save settings**.
+
+- A tool that runs in its own container restarts with the new settings and
+  keeps its stored data: a portfolio, the browser's sign-ins.
+- A tool that connects to an address uses the new settings from its next
+  request on.
+- If the tool does not start with the new settings, palaia starts it again
+  with the previous ones and says why. A restart or a power cut in the
+  middle never leaves a mix of old and new: palaia finishes or undoes the
+  change when it starts again.
+- A key you replaced or removed is deleted once the new settings are in
+  place.
+
+An AI app you allowed to [manage palaia](/manage-palaia/) can do the same,
+for example "Switch off Alpha Vantage in the Finance add-on". It tells you
+what would change before it does it. Enter keys in the dashboard rather than
+in a chat. The settings of a tool you are signed in to
+can only be changed by you, in the dashboard.
+
 ## Tools you sign in to
 
 Some tools on the internet take no key: you sign in to them with your
@@ -117,8 +143,9 @@ update notice; whoever runs it updates it at that address.
 
 The confirmation shows the access the new version gets and lists which of
 your settings it keeps, which it no longer uses (palaia deletes them) and
-which it would keep differently; in that last case you reinstall the tool
-instead. For an add-on that runs in its own container, the confirmation also
+which it would keep differently. A setting the new version keeps
+differently (a key that became a plain setting, for example) cannot be
+carried over: in that one case, remove the tool and install it again. For an add-on that runs in its own container, the confirmation also
 shows the new version. Before the update the add-on gets ten seconds to save
 what it is doing, and if the new version does not start, palaia starts the
 previous one again with exactly the rights, ports and settings you approved
@@ -138,7 +165,8 @@ something up, fill in a form or read a page behind your login. Find it under
 
 - **Which websites.** The install form asks which websites the browser may
   open: all websites (the default), or only the ones you list, such as
-  `example.com, mail.example.org` (each includes its subdomains). With a
+  `example.com, mail.example.org` (each includes its subdomains). You can
+  change it later under **Settings** on the installed add-on. With a
   list, the browser itself refuses every other website, also when a page
   tries to send data elsewhere, and that holds for you on its screen too.
   Websites that load pictures or sign-ins from other domains need those
@@ -177,8 +205,9 @@ under **Add-ons › Browse** and install it like any other add-on.
   need your own account (EODHD, Massive, Alpha Vantage, CoinTracking) or take
   an optional key (CoinMarketCap, CoinGecko, OpenFIGI) have a field for it:
   you enter the key once, palaia stores it encrypted, and never shows it
-  back. Each field says which terms of the service apply; most allow personal
-  use only.
+  back. To switch a service on or off or replace a key later, open
+  **Settings** on the installed add-on; your portfolio stays. Each field says
+  which terms of the service apply; most allow personal use only.
 - **Which tools your AI sees.** Market data, portfolio and watchlist tools
   can each be switched off to keep the tool list short.
 - **Your portfolio stays on your server.** It lives in the add-on's own

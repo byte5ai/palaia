@@ -818,7 +818,9 @@ def test_dependency_audits_report_into_the_job_summary() -> None:
         for s in workflow["jobs"]["dependency-audit"]["steps"]
         if "advisories" in s.get("name", "")
     ]
-    assert len(audits) == 4
+    # Python runtime and all, the dashboard, the bundle tooling, and the
+    # setup extension's runtime (issue #656).
+    assert len(audits) == 5
     for step in audits:
         assert step["continue-on-error"] is True, "reporting, not gating — by design"
         assert "report-audit.sh" in step["run"]

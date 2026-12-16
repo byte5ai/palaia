@@ -77,6 +77,12 @@ SECRETS_DB_NAME = "secrets.sqlite3"
 CREDENTIAL_VALUES_TABLE = "credential_values"
 UPSTREAM_OAUTH_TABLE = "upstream_oauth"
 
+#: The start of the name of every private folder ``palaia restore`` makes in
+#: the folder it restores into (:mod:`palaia_hub.restore` uses this one).
+#: One that an earlier restore left there can hold the hub files from before
+#: that restore, credential stores and their key included.
+RESTORE_FOLDER_PREFIX = ".palaia-restore-"
+
 AGE_HEADER = b"age-encryption.org/v1\n"
 
 BLOCK = 512
@@ -450,17 +456,51 @@ def _holds_rows(path: Path, table: str) -> bool:
         return True
 
 
-def credentials_stored(home: Path) -> bool:
-    """Whether the hub at ``home`` stores a credential: its shape in the
-    credential store or its value in the secret store (SPEC-705), or a
-    sign-in to an outside server with its tokens or client secret
-    (SPEC-706). Once one exists every archive must be encrypted, key file
-    or not."""
+def _stores_credentials(folder: Path) -> bool:
     return (
-        _holds_rows(home / SECRETS_DB_NAME, CREDENTIAL_VALUES_TABLE)
-        or _holds_rows(home / SECRETS_DB_NAME, UPSTREAM_OAUTH_TABLE)
-        or _holds_rows(home / CREDENTIALS_DB_NAME, CREDENTIALS_TABLE)
+        _holds_rows(folder / SECRETS_DB_NAME, CREDENTIAL_VALUES_TABLE)
+        or _holds_rows(folder / SECRETS_DB_NAME, UPSTREAM_OAUTH_TABLE)
+        or _holds_rows(folder / CREDENTIALS_DB_NAME, CREDENTIALS_TABLE)
     )
+
+
+def credential_holders(home: Path) -> list[Path]:
+    """The folders that put a credential into an archive of ``home``:
+    ``home`` itself, and every folder an earlier restore left in it
+    (:data:`RESTORE_FOLDER_PREFIX`) that holds one. A restore moves aside
+    everything in its target, the folders an earlier one left included, so
+    these are looked for inside each other too. A folder that cannot be
+    listed counts as holding one."""
+    holders = [home] if _stores_credentials(home) else []
+    pending = [home]
+    while pending:
+        parent = pending.pop(0)
+        try:
+            children = sorted(parent.iterdir()) if parent.is_dir() else []
+        except OSError:
+            if parent not in holders:
+                holders.append(parent)
+            continue
+        for child in children:
+            if (
+                child.name.startswith(RESTORE_FOLDER_PREFIX)
+                and not child.is_symlink()
+                and child.is_dir()
+            ):
+                if _stores_credentials(child):
+                    holders.append(child)
+                pending.append(child)
+    return holders
+
+
+def credentials_stored(home: Path) -> bool:
+    """Whether an archive of the hub at ``home`` would carry a credential:
+    its shape in the credential store or its value in the secret store
+    (SPEC-705), or a sign-in to an outside server with its tokens or client
+    secret (SPEC-706), in the hub itself or in a folder an earlier restore
+    left in it (:func:`credential_holders`). Once one exists every archive
+    must be encrypted, key file or not."""
+    return bool(credential_holders(home))
 
 
 def encryption_duty(home: Path) -> str:

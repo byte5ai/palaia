@@ -31,6 +31,11 @@ capability a user would notice.
 
 ### Add-ons
 
+- **Change an add-on's settings without reinstalling it.** **Settings** on an
+  installed add-on opens its install form with your current choices. Replace
+  or remove a saved key, switch a service on or off. A container add-on
+  restarts with them and keeps its data; if it does not start, palaia puts
+  the previous settings back. AI apps that manage palaia can do the same.
 - **An add-on update cut off halfway always ends with a version that
   runs.** If palaia stopped after removing the old version or before
   starting the new one, the next start brings back the version before, or
@@ -67,7 +72,9 @@ capability a user would notice.
   saved leaves nothing behind, and trying again works. (#1046)
 - **A restore keeps the files an earlier restore set aside.** palaia no
   longer deletes the `.palaia-restore-old-*` folder in which rc16 kept your
-  original files after a failed restore; it says it is there. (#1046)
+  original files after a failed restore; it says it is there. Backups
+  include that folder, so when it holds keys for other services, palaia
+  writes a backup only with a backup password. (#1046)
 - **Two device programs started at once no longer mix up the device
   CA.** (#1046)
 
@@ -112,6 +119,14 @@ capability a user would notice.
 
 ### Install and update
 
+- **Install palaia from an ordinary Claude chat.** The new palaia setup
+  extension for Claude Desktop (`palaia-setup.mcpb`, attached to each
+  release) lets Claude check your server, start the installer, follow it
+  and give you the setup page's address and code, without a terminal or
+  the Code tab. Your server password stays in your computer's secure
+  storage, a key is used first when you have one, and the extension can
+  run only palaia's check, its installer and a read of the install's log.
+  The install page and the AI-guided setup offer it. (#656)
 - **The Raspberry Pi card image is marked experimental.** It has never been
   started on a real Pi, so the install guide, the setup page and the setup
   assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and

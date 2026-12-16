@@ -48,7 +48,7 @@ from ..hooks.routes import SetEnabledRequest as HookEnabledRequest
 from ..import_api import ImportJobIn
 from ..importers.jobs import MAX_CHUNK_BYTES
 from ..market.api import SOURCES as MARKET_SOURCES
-from ..market.install import InstallRequest
+from ..market.install import InstallRequest, SettingsRequest
 from ..market.models import ManualEntryCreate
 from ..messenger_api import SendAsOwnerRequest
 from ..modes.api import SelfTestRequest, TunnelRequest
@@ -1029,6 +1029,39 @@ def connections_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 CONSENT = RouteRef("POST", "/api/market/entry/{entry_id:path}/consent")
 INSTALL = RouteRef("POST", "/api/market/entry/{entry_id:path}/install")
 ADDON_UPDATE = RouteRef("POST", "/api/market/installed/{upstream_key}/update")
+ADDON_SETTINGS = RouteRef("POST", "/api/market/installed/{upstream_key}/settings")
+
+
+def _describe_settings_request(addon: dict[str, Any], arguments: dict[str, Any]) -> str:
+    """What a settings change does (#844) — field names only, never a value."""
+    schema = addon.get("config_schema") or {}
+    properties = schema.get("properties") or {}
+    secret = {
+        name
+        for name, prop in properties.items()
+        if isinstance(prop, dict) and prop.get("type") == "secret"
+    }
+    config = arguments.get("config") or {}
+    new = sorted(n for n, v in config.items() if v not in (None, "") and n not in secret)
+    keys = sorted(n for n, v in config.items() if v not in (None, "") and n in secret)
+    gone = sorted(
+        {
+            *arguments.get("clear", []),
+            *(n for n, v in config.items() if v in (None, "") and n not in secret),
+        }
+    )
+    parts = []
+    if new:
+        parts.append(f"set {', '.join(new)}")
+    if keys:
+        parts.append(f"store a new value for the secret {', '.join(keys)}")
+    if gone:
+        parts.append(f"remove {', '.join(gone)}")
+    what = "; ".join(parts) or "change nothing"
+    restart = (
+        " It restarts with them; its stored data stays." if addon.get("kind") == "container" else ""
+    )
+    return f"change the settings of the add-on {_quoted(addon.get('name'))}: {what}.{restart}"
 
 
 def _describe_plan(plan: dict[str, Any]) -> str:
@@ -1158,6 +1191,10 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             json_body={"consent_token": token},
         )
 
+    async def preview_settings(context: CallContext, arguments: dict[str, Any]) -> str:
+        addon = await installed_entry(context, arguments["upstream_key"])
+        return _describe_settings_request(addon, arguments)
+
     async def list_addons(context: CallContext, arguments: dict[str, Any]) -> Any:
         return {
             "installed": await context.route("GET", "/api/market/installed"),
@@ -1252,6 +1289,21 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             routes=(CONSENT, ADDON_UPDATE),
             confirm="always",
             preview=preview_update,
+        ),
+        route_tool(
+            "palaia_addon_settings",
+            "add-ons",
+            "Change an installed add-on's settings without reinstalling it, such as a new API "
+            "key: the fields of its settings form (config_schema in palaia_addons_list). A "
+            "secret left empty keeps its value. A container add-on restarts with them and "
+            "keeps its data.",
+            ADDON_SETTINGS.method,
+            ADDON_SETTINGS.path,
+            body=SettingsRequest,
+            params={"upstream_key": "The installed add-on's key."},
+            confirm="always",
+            preview=preview_settings,
+            secret_args=("config",),
         ),
         route_tool(
             "palaia_addon_remove",

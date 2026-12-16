@@ -143,6 +143,7 @@ lifecycle without also having to parse the generic upstream events.
 |---|---|---|---|
 | `addon.installed` | `market` | `entry_id`, `upstream_key`, `kind`, `name` | `POST /api/market/entry/{id}/install` succeeds. |
 | `addon.updated` | `market` | `entry_id`, `upstream_key`, `installed_ref` | `POST /api/market/installed/{key}/update` succeeds (containers only — see the SPEC's non-goals: no auto-update). |
+| `addon.settings_changed` | `market` | `entry_id`, `upstream_key`, `settings` (the changed field names, never a value) | `POST /api/market/installed/{key}/settings` changes an installed add-on's settings (#844). |
 | `addon.uninstalled` | `market` | `entry_id`, `upstream_key` | `DELETE /api/market/installed/{key}` removes an installed add-on. |
 | `addon.update_available` | `market` | `entry_id`, `upstream_key`, `installed_ref`, `available_ref` | The curated index refreshes (`market.index.updated`) and an installed container's recorded image no longer matches the entry's current one — the dashboard badge this SPEC's deliverable #4 asks for. |
 
