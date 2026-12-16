@@ -7,6 +7,7 @@ import {
   SKILLS,
   skillBySlug,
   skillSupportFor,
+  skillZipPath,
 } from "./skills";
 
 // Every skill package on disk, so "every shipped package" is checked against
@@ -121,5 +122,31 @@ describe("where each Claude client reads skills from (issue 385)", () => {
       "Customize → Skills",
     );
     expect(cli.install.steps.join(" ")).toContain("~/.claude/skills");
+  });
+});
+
+describe("how each Claude client gets the skill without hand work (issues 655, 1074)", () => {
+  it("installs Claude Code's skills from palaia's plugin marketplace", () => {
+    const cli = skillSupportFor("claude-code-cli");
+    if (cli.kind !== "supported") throw new Error("expected support");
+    expect(cli.install.steps.join(" ")).toContain("/plugin marketplace add byte5ai/palaia");
+    expect(cli.install.steps.join(" ")).toContain("/plugin install palaia@palaia");
+    expect(cli.install.command).toBe(
+      "claude plugin marketplace add byte5ai/palaia && claude plugin install palaia@palaia",
+    );
+    expect(cli.install.zip).toBeFalsy();
+  });
+
+  it("gives the Claude apps a ZIP and never asks to zip by hand", () => {
+    for (const id of ["claude-ai", "claude-desktop"]) {
+      const app = skillSupportFor(id);
+      if (app.kind !== "supported") throw new Error("expected support");
+      expect(app.install.zip).toBe(true);
+      expect(app.install.steps.join(" ")).not.toMatch(/zip its folder/i);
+    }
+  });
+
+  it("points at the hub's ZIP route for a skill", () => {
+    expect(skillZipPath("palaia-memory")).toBe("/api/connect/skills/palaia-memory.zip");
   });
 });

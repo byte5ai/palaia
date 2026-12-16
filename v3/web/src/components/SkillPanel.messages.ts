@@ -4,6 +4,8 @@ import { defineMessages } from "../lib/i18n";
 export const skillPanelMessages = defineMessages("skillPanel", {
   en: {
     download: "Download SKILL.md",
+    downloadZip: "Download ZIP",
+    downloadingZip: "Downloading…",
     copy: "Copy the skill",
     showText: "Show the skill text",
     copied: "Skill copied. Paste it into a file named SKILL.md.",
@@ -19,6 +21,8 @@ export const skillPanelMessages = defineMessages("skillPanel", {
   },
   de: {
     download: "SKILL.md herunterladen",
+    downloadZip: "ZIP herunterladen",
+    downloadingZip: "Wird heruntergeladen…",
     copy: "Skill kopieren",
     showText: "Skill-Text anzeigen",
     copied: "Skill kopiert. Füg ihn in eine Datei namens SKILL.md ein.",
@@ -35,6 +39,8 @@ export const skillPanelMessages = defineMessages("skillPanel", {
   },
   es: {
     download: "Descargar SKILL.md",
+    downloadZip: "Descargar ZIP",
+    downloadingZip: "Descargando…",
     copy: "Copiar la skill",
     showText: "Mostrar el texto de la skill",
     copied: "Skill copiada. Pégala en un archivo llamado SKILL.md.",
@@ -51,6 +57,8 @@ export const skillPanelMessages = defineMessages("skillPanel", {
   },
   fr: {
     download: "Télécharger SKILL.md",
+    downloadZip: "Télécharger le ZIP",
+    downloadingZip: "Téléchargement…",
     copy: "Copier la skill",
     showText: "Afficher le texte de la skill",
     copied: "Skill copiée. Colle-la dans un fichier nommé SKILL.md.",
@@ -67,6 +75,8 @@ export const skillPanelMessages = defineMessages("skillPanel", {
   },
   it: {
     download: "Scarica SKILL.md",
+    downloadZip: "Scarica ZIP",
+    downloadingZip: "Download in corso…",
     copy: "Copia la skill",
     showText: "Mostra il testo della skill",
     copied: "Skill copiata. Incollala in un file chiamato SKILL.md.",
