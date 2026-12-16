@@ -34,17 +34,55 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..admin_session import owner_only_route, require_owner_session
+from ..i18n import define_messages
 from .models import MAX_SIZE_LIMIT_MB, Credential, Grant, GrantKind, Rule
 from .presets import PRESETS
 from .service import CredentialService, plain_error
-from .store import NOT_FOUND_DETAIL, CredentialError, JournalEntry
+from .store import _T as _STORE_T
+from .store import CredentialError, JournalEntry
 
 #: The 403 every route here answers without an owner session.
-OWNER_ONLY_DETAIL = (
-    "Only a signed-in owner can manage credentials, and nobody is signed in to this "
-    "dashboard: without sign-in, anyone on your network could decide who may use your "
-    "keys. Fix: turn on sign-in in Settings › Access & sign-in, then sign in."
+_T = define_messages(
+    "credentials.api",
+    {
+        "en": {
+            "owner_only": "Only a signed-in owner can manage credentials, and nobody "
+            "is signed in to this dashboard: without sign-in, anyone on your network "
+            "could decide who may use your keys. Fix: turn on sign-in in Settings › "
+            "Access & sign-in, then sign in.",
+        },
+        "de": {
+            "owner_only": "Nur ein angemeldeter Eigentümer kann Zugangsdaten "
+            "verwalten, und in diesem Dashboard ist niemand angemeldet: Ohne Anmeldung "
+            "könnte jeder in deinem Netzwerk bestimmen, wer deine Schlüssel nutzen "
+            "darf. Lösung: schalte die Anmeldung unter Einstellungen › Zugang & "
+            "Anmeldung ein und melde dich dann an.",
+        },
+        "es": {
+            "owner_only": "Solo un propietario con sesión iniciada puede gestionar "
+            "credenciales, y nadie ha iniciado sesión en este panel: sin inicio de "
+            "sesión, cualquiera de tu red podría decidir quién usa tus claves. "
+            "Solución: activa el inicio de sesión en Ajustes › Acceso e inicio de "
+            "sesión y luego inicia sesión.",
+        },
+        "fr": {
+            "owner_only": "Seul un propriétaire connecté peut gérer les identifiants, "
+            "et personne n'est connecté à ce tableau de bord : sans connexion, "
+            "n'importe qui sur ton réseau pourrait décider qui peut utiliser tes clés. "
+            "Solution : active la connexion dans Réglages › Accès et connexion, puis "
+            "connecte-toi.",
+        },
+        "it": {
+            "owner_only": "Solo un proprietario che ha effettuato l'accesso può "
+            "gestire le credenziali, e nessuno ha effettuato l'accesso a questo "
+            "dashboard: senza accesso, chiunque nella tua rete potrebbe decidere chi "
+            "usa le tue chiavi. Soluzione: attiva l'accesso in Impostazioni › Accesso "
+            "e autenticazione, poi accedi.",
+        },
+    },
 )
+
+OWNER_ONLY_DETAIL = _T.text("owner_only", locale="en")
 
 _ERROR_STATUS = {
     "not_found": 404,
@@ -316,8 +354,8 @@ def _rules(rules: list[RuleIn]) -> list[Rule]:
 def build_credentials_router(service: CredentialService) -> APIRouter:
     router = APIRouter(
         tags=["credentials"],
-        dependencies=[require_owner_session(OWNER_ONLY_DETAIL)],
-        route_class=owner_only_route(OWNER_ONLY_DETAIL),
+        dependencies=[require_owner_session(_T.later("owner_only"))],
+        route_class=owner_only_route(_T.later("owner_only")),
     )
 
     @router.get("/api/credentials", response_model=CredentialsOverview)
@@ -434,7 +472,7 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
     @router.delete("/api/credentials/{name}", status_code=204)
     async def delete_credential(name: str) -> Response:
         if not await service.delete(name):
-            raise HTTPException(status_code=404, detail=NOT_FOUND_DETAIL)
+            raise HTTPException(status_code=404, detail=_STORE_T("not_found"))
         return Response(status_code=204)
 
     @router.get("/api/credentials/{name}/journal", response_model=list[JournalEntryOut])

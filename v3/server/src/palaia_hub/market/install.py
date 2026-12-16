@@ -96,6 +96,7 @@ from ..gateway.build import GatewayConfigError
 from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
+from ..i18n import define_messages
 from ..startup import report_problem
 from ..state import StateError
 from ..supervisor.policy import AddonSpec
@@ -169,11 +170,699 @@ READY_POLL_SECONDS = 1.0
 RECONCILE_ATTEMPTS = 24
 RECONCILE_RETRY_SECONDS = 5.0
 
-_KIND_LABELS: dict[str, str] = {
-    "skill": "a skill",
-    "mcpb": "a downloadable bundle",
-    "plugin": "a plugin",
+_KIND_LABEL_KEYS: dict[str, str] = {
+    "skill": "kind_skill",
+    "mcpb": "kind_mcpb",
+    "plugin": "kind_plugin",
 }
+
+_T = define_messages(
+    "market_install",
+    {
+        "en": {
+            "consent_invalid": (
+                "This install link is missing, already used, expired, or was "
+                "issued for a different entry. Fix: open the entry again and "
+                "confirm the consent screen before installing."
+            ),
+            "settings_invalid": "the settings are not valid",
+            "config_invalid": (
+                "this add-on's settings cannot be turned into a server configuration: "
+                "{problems}. "
+                "Fix: the entry's config_schema field names must be usable as environment "
+                "variable names (letters, digits, underscores)."
+            ),
+            "secret_name_taken": (
+                "the setting {field_name} of {entry_id!r} would be stored under a name another "
+                "installed add-on already uses. Fix: uninstall that add-on first."
+            ),
+            "unknown_setting": (
+                "{name!r} has no setting called {settings}. "
+                "Fix: send only the settings its form shows."
+            ),
+            "empty_secret": (
+                "the secret setting {key} of {name!r} is empty. "
+                "Fix: enter its value, or leave it out."
+            ),
+            "no_port": (
+                "{name!r} does not say which port its MCP server listens on, "
+                "so palaia cannot connect to it."
+            ),
+            "host_folders": (
+                "{name!r} asks for a folder on this server ({folders}). "
+                "Add-ons get only their own storage; palaia does not share server folders "
+                "with them."
+            ),
+            "no_image": "{name!r} has no image declared to install.",
+            "lookup_failed": "cannot look up {image!r}: {reason}",
+            "cannot_be_started": "{name!r} cannot be started: {reason}",
+            "could_not_start": "{name!r} could not be started: {reason}",
+            "stopped_early": "{name!r} stopped right after starting (exit code {exit_code}).",
+            "not_ready": (
+                "{name!r} did not become ready within {seconds} seconds "
+                "(state: {state}, health: {health})."
+            ),
+            "health_none": "none",
+            "keeps_differently": (
+                "the new version of {name!r} keeps the setting {settings} "
+                "differently. Fix: uninstall it and install it again to enter its settings."
+            ),
+            "remote_source": "a 'remote' entry cannot install from a {source_type!r} source.",
+            "kind_skill": "a skill",
+            "kind_mcpb": "a downloadable bundle",
+            "kind_plugin": "a plugin",
+            "not_installable_here": (
+                "{name!r} is {label} — install it from the connect page instead; "
+                "the marketplace only lists it here."
+            ),
+            "already_installed": "{name!r} is already installed. Uninstall it first, or update it.",
+            "install_changed": (
+                "what {name!r} would install changed since you reviewed it. "
+                "Fix: open the entry again, read the consent screen, and confirm again."
+            ),
+            "secret_in_use": (
+                "another add-on uses the stored setting {settings}. "
+                "Fix: try again once its install or update is through."
+            ),
+            "secret_unreadable": (
+                "the stored secret {name} cannot be read ({error}), so "
+                "palaia could not put it back if the install failed. Nothing was changed. "
+                "Fix: enter that secret again, or delete it, then install again."
+            ),
+            "same_name": (
+                "{name!r} would run under the same name as the installed add-on "
+                "{other!r}. Uninstall that one first."
+            ),
+            "curator_profile": (
+                "the curator profile never mounts an external server: it "
+                "runs a model over your own notes, and an outside tool in "
+                "that session could exfiltrate them."
+            ),
+            "no_profile": "no profile at path {path!r}",
+            "not_installed": "no add-on installed under {key!r}",
+            "only_container": (
+                "only a container add-on can be updated one-click — reconnect a "
+                "remote/stdio server through its own edit form instead."
+            ),
+            "older_palaia": (
+                "{name!r} was installed by an older palaia that ran add-ons "
+                "differently. Uninstall it and install it again."
+            ),
+            "no_longer_listed": "the marketplace no longer lists {entry_id!r} — cannot update.",
+            "update_changed": (
+                "what {name!r} would update to changed since you reviewed it. "
+                "Fix: review the update again and confirm again."
+            ),
+            "setting_gone": (
+                "the stored setting {env} of {name!r} is gone; uninstall it and install it again."
+            ),
+            "rights_unknown": (
+                "palaia cannot tell which rights the running version of {name!r} "
+                "was approved with, so it could not restore it if the update failed. "
+                "Fix: uninstall it and install it again."
+            ),
+            "outcome_restored": "palaia started the previous version again.",
+            "outcome_not_restored": (
+                "palaia could not start the previous version again either; see the add-on's log."
+            ),
+            "cannot_update_now": "cannot update {name!r} now: {reason}",
+            "other_settings": (
+                "{name!r} runs with other settings than palaia has on record "
+                "(a setting was changed after it started), so palaia could not put it back "
+                "exactly if the update failed. Nothing was changed. "
+                "Fix: uninstall it and install it again."
+            ),
+            "cannot_remove_now": "cannot remove {name!r} now: {reason}",
+            "not_saved_install": (
+                "palaia could not save the install ({reason}). Fix: make room on the server's "
+                "disk, then try again."
+            ),
+            "not_saved_update": (
+                "palaia could not save the update ({reason}). Fix: make room on the server's "
+                "disk, then try again."
+            ),
+            "held_back": (
+                "The add-on {name!r} runs a version or settings palaia did not approve, "
+                "so palaia does not connect it. Fix: update it in Add-ons, or uninstall it and "
+                "install it again."
+            ),
+        },
+        "de": {
+            "consent_invalid": (
+                "Dieser Installationslink fehlt, wurde schon benutzt, ist abgelaufen oder "
+                "gehört zu einem anderen Eintrag. Öffne den Eintrag noch einmal und bestätige "
+                "die Zustimmung, bevor du installierst."
+            ),
+            "settings_invalid": "die Einstellungen sind nicht gültig",
+            "config_invalid": (
+                "Die Einstellungen dieses Add-ons lassen sich nicht in eine "
+                "Serverkonfiguration umsetzen: {problems}. Die Feldnamen im config_schema des "
+                "Eintrags müssen als Namen von Umgebungsvariablen taugen (Buchstaben, Ziffern, "
+                "Unterstriche)."
+            ),
+            "secret_name_taken": (
+                "Die Einstellung {field_name} von {entry_id!r} würde unter einem Namen "
+                "gespeichert, den schon ein anderes installiertes Add-on benutzt. Deinstalliere "
+                "zuerst dieses Add-on."
+            ),
+            "unknown_setting": (
+                "{name!r} hat keine Einstellung namens {settings}. Schick nur die "
+                "Einstellungen, die sein Formular zeigt."
+            ),
+            "empty_secret": (
+                "Die geheime Einstellung {key} von {name!r} ist leer. Gib ihren Wert ein "
+                "oder lass sie weg."
+            ),
+            "no_port": (
+                "{name!r} gibt nicht an, auf welchem Port sein MCP-Server lauscht, deshalb "
+                "kann palaia sich nicht damit verbinden."
+            ),
+            "host_folders": (
+                "{name!r} verlangt einen Ordner auf diesem Server ({folders}). Add-ons "
+                "bekommen nur ihren eigenen Speicher; palaia teilt keine Server-Ordner mit ihnen."
+            ),
+            "no_image": "{name!r} gibt kein Image zum Installieren an.",
+            "lookup_failed": "{image!r} lässt sich nicht nachschlagen: {reason}",
+            "cannot_be_started": "{name!r} lässt sich nicht starten: {reason}",
+            "could_not_start": "{name!r} konnte nicht gestartet werden: {reason}",
+            "stopped_early": (
+                "{name!r} hat direkt nach dem Start angehalten (Exit-Code {exit_code})."
+            ),
+            "not_ready": (
+                "{name!r} ist innerhalb von {seconds} Sekunden nicht bereit geworden "
+                "(Status: {state}, Health: {health})."
+            ),
+            "health_none": "keine",
+            "keeps_differently": (
+                "Die neue Version von {name!r} behandelt die Einstellung {settings} anders. "
+                "Deinstalliere das Add-on und installiere es neu, um die Einstellungen "
+                "einzugeben."
+            ),
+            "remote_source": (
+                "Ein „remote“-Eintrag lässt sich nicht aus einer Quelle vom Typ "
+                "{source_type!r} installieren."
+            ),
+            "kind_skill": "ein Skill",
+            "kind_mcpb": "ein herunterladbares Paket",
+            "kind_plugin": "ein Plugin",
+            "not_installable_here": (
+                "{name!r} ist {label} — installiere es stattdessen über die Verbindungsseite; "
+                "der Marktplatz listet es hier nur auf."
+            ),
+            "already_installed": (
+                "{name!r} ist schon installiert. Deinstalliere es zuerst oder aktualisiere es."
+            ),
+            "install_changed": (
+                "Was {name!r} installieren würde, hat sich geändert, seit du es geprüft hast. "
+                "Öffne den Eintrag noch einmal, lies die Zustimmung und bestätige erneut."
+            ),
+            "secret_in_use": (
+                "Ein anderes Add-on benutzt die gespeicherte Einstellung {settings}. "
+                "Versuch es noch einmal, wenn dessen Installation oder Update durch ist."
+            ),
+            "secret_unreadable": (
+                "Das gespeicherte Geheimnis {name} lässt sich nicht lesen ({error}); palaia "
+                "könnte es deshalb nicht zurückspielen, falls die Installation scheitert. "
+                "Es wurde nichts geändert. Gib das Geheimnis noch einmal ein oder lösch es und "
+                "installiere dann erneut."
+            ),
+            "same_name": (
+                "{name!r} würde unter demselben Namen laufen wie das installierte Add-on "
+                "{other!r}. Deinstalliere zuerst jenes."
+            ),
+            "curator_profile": (
+                "Das Kurator-Profil bindet nie einen externen Server ein: Es lässt ein Modell "
+                "über deine eigenen Notizen laufen, und ein externes Tool in dieser Sitzung "
+                "könnte sie abgreifen."
+            ),
+            "no_profile": "Es gibt kein Profil mit dem Pfad {path!r}.",
+            "not_installed": "Unter {key!r} ist kein Add-on installiert.",
+            "only_container": (
+                "Nur ein Container-Add-on lässt sich mit einem Klick aktualisieren — verbinde "
+                "einen Remote-/Stdio-Server stattdessen über sein eigenes Bearbeiten-Formular "
+                "neu."
+            ),
+            "older_palaia": (
+                "{name!r} wurde von einem älteren palaia installiert, das Add-ons anders "
+                "betrieben hat. Deinstalliere es und installiere es neu."
+            ),
+            "no_longer_listed": (
+                "Der Marktplatz listet {entry_id!r} nicht mehr — Update nicht möglich."
+            ),
+            "update_changed": (
+                "Worauf {name!r} aktualisiert würde, hat sich geändert, seit du es geprüft "
+                "hast. Prüf das Update noch einmal und bestätige erneut."
+            ),
+            "setting_gone": (
+                "Die gespeicherte Einstellung {env} von {name!r} ist weg; deinstalliere das "
+                "Add-on und installiere es neu."
+            ),
+            "rights_unknown": (
+                "palaia weiß nicht, mit welchen Rechten die laufende Version von {name!r} "
+                "freigegeben wurde, und könnte sie deshalb nicht wiederherstellen, falls das "
+                "Update scheitert. Deinstalliere das Add-on und installiere es neu."
+            ),
+            "outcome_restored": "palaia hat die vorherige Version wieder gestartet.",
+            "outcome_not_restored": (
+                "palaia konnte die vorherige Version auch nicht wieder starten; sieh im Log "
+                "des Add-ons nach."
+            ),
+            "cannot_update_now": "{name!r} lässt sich gerade nicht aktualisieren: {reason}",
+            "other_settings": (
+                "{name!r} läuft mit anderen Einstellungen, als palaia gespeichert hat (eine "
+                "Einstellung wurde nach dem Start geändert); palaia könnte es deshalb nicht "
+                "genau so wiederherstellen, falls das Update scheitert. Es wurde nichts "
+                "geändert. Deinstalliere das Add-on und installiere es neu."
+            ),
+            "cannot_remove_now": "{name!r} lässt sich gerade nicht entfernen: {reason}",
+            "not_saved_install": (
+                "palaia konnte die Installation nicht speichern ({reason}). Schaffe Platz auf "
+                "der Festplatte des Servers und versuch es noch einmal."
+            ),
+            "not_saved_update": (
+                "palaia konnte das Update nicht speichern ({reason}). Schaffe Platz auf der "
+                "Festplatte des Servers und versuch es noch einmal."
+            ),
+            "held_back": (
+                "Das Add-on {name!r} läuft in einer Version oder mit Einstellungen, die palaia "
+                "nicht freigegeben hat, deshalb verbindet palaia es nicht. Aktualisiere es "
+                "unter Add-ons oder deinstalliere es und installiere es neu."
+            ),
+        },
+        "es": {
+            "consent_invalid": (
+                "Este enlace de instalación falta, ya se usó, ha caducado o se emitió para otra "
+                "entrada. Abre la entrada de nuevo y confirma el consentimiento antes de "
+                "instalar."
+            ),
+            "settings_invalid": "los ajustes no son válidos",
+            "config_invalid": (
+                "Los ajustes de este complemento no se pueden convertir en una configuración "
+                "de servidor: {problems}. Los nombres de campo del config_schema de la entrada "
+                "deben poder usarse como nombres de variables de entorno (letras, dígitos, "
+                "guiones bajos)."
+            ),
+            "secret_name_taken": (
+                "El ajuste {field_name} de {entry_id!r} se guardaría con un nombre que ya usa "
+                "otro complemento instalado. Desinstala primero ese complemento."
+            ),
+            "unknown_setting": (
+                "{name!r} no tiene ningún ajuste llamado {settings}. Envía solo los ajustes "
+                "que muestra su formulario."
+            ),
+            "empty_secret": (
+                "El ajuste secreto {key} de {name!r} está vacío. Introduce su valor o déjalo fuera."
+            ),
+            "no_port": (
+                "{name!r} no indica en qué puerto escucha su servidor MCP, así que palaia no "
+                "puede conectarse."
+            ),
+            "host_folders": (
+                "{name!r} pide una carpeta de este servidor ({folders}). Los complementos "
+                "solo reciben su propio almacenamiento; palaia no comparte carpetas del "
+                "servidor con ellos."
+            ),
+            "no_image": "{name!r} no declara ninguna imagen para instalar.",
+            "lookup_failed": "no se puede consultar {image!r}: {reason}",
+            "cannot_be_started": "{name!r} no se puede iniciar: {reason}",
+            "could_not_start": "{name!r} no se pudo iniciar: {reason}",
+            "stopped_early": (
+                "{name!r} se detuvo justo después de iniciarse (código de salida {exit_code})."
+            ),
+            "not_ready": (
+                "{name!r} no estuvo listo en {seconds} segundos (estado: {state}, salud: {health})."
+            ),
+            "health_none": "ninguna",
+            "keeps_differently": (
+                "La nueva versión de {name!r} guarda el ajuste {settings} de otra forma. "
+                "Desinstálalo e instálalo de nuevo para introducir sus ajustes."
+            ),
+            "remote_source": (
+                "Una entrada «remote» no se puede instalar desde una fuente de tipo "
+                "{source_type!r}."
+            ),
+            "kind_skill": "una skill",
+            "kind_mcpb": "un paquete descargable",
+            "kind_plugin": "un plugin",
+            "not_installable_here": (
+                "{name!r} es {label}: instálalo desde la página de conexión; el mercado solo "
+                "lo muestra aquí."
+            ),
+            "already_installed": (
+                "{name!r} ya está instalado. Desinstálalo primero o actualízalo."
+            ),
+            "install_changed": (
+                "Lo que instalaría {name!r} ha cambiado desde que lo revisaste. Abre la "
+                "entrada de nuevo, lee el consentimiento y confirma otra vez."
+            ),
+            "secret_in_use": (
+                "Otro complemento usa el ajuste guardado {settings}. Vuelve a intentarlo "
+                "cuando termine su instalación o actualización."
+            ),
+            "secret_unreadable": (
+                "El secreto guardado {name} no se puede leer ({error}), así que palaia no "
+                "podría restaurarlo si la instalación fallara. No se cambió nada. Introduce "
+                "ese secreto de nuevo o bórralo, y luego instala otra vez."
+            ),
+            "same_name": (
+                "{name!r} se ejecutaría con el mismo nombre que el complemento instalado "
+                "{other!r}. Desinstala primero ese."
+            ),
+            "curator_profile": (
+                "El perfil de curador nunca monta un servidor externo: ejecuta un modelo sobre "
+                "tus propias notas, y una herramienta externa en esa sesión podría "
+                "exfiltrarlas."
+            ),
+            "no_profile": "No hay ningún perfil en la ruta {path!r}.",
+            "not_installed": "No hay ningún complemento instalado bajo {key!r}.",
+            "only_container": (
+                "Solo un complemento de contenedor se puede actualizar con un clic: vuelve a "
+                "conectar un servidor remote/stdio desde su propio formulario de edición."
+            ),
+            "older_palaia": (
+                "{name!r} lo instaló un palaia anterior que ejecutaba los complementos de otra "
+                "forma. Desinstálalo e instálalo de nuevo."
+            ),
+            "no_longer_listed": "El mercado ya no lista {entry_id!r}: no se puede actualizar.",
+            "update_changed": (
+                "La versión a la que se actualizaría {name!r} ha cambiado desde que la "
+                "revisaste. Revisa la actualización de nuevo y confirma otra vez."
+            ),
+            "setting_gone": (
+                "El ajuste guardado {env} de {name!r} ya no está; desinstálalo e instálalo "
+                "de nuevo."
+            ),
+            "rights_unknown": (
+                "palaia no sabe con qué permisos se aprobó la versión en ejecución de "
+                "{name!r}, así que no podría restaurarla si la actualización fallara. "
+                "Desinstálalo e instálalo de nuevo."
+            ),
+            "outcome_restored": "palaia volvió a iniciar la versión anterior.",
+            "outcome_not_restored": (
+                "palaia tampoco pudo volver a iniciar la versión anterior; mira el registro "
+                "del complemento."
+            ),
+            "cannot_update_now": "{name!r} no se puede actualizar ahora: {reason}",
+            "other_settings": (
+                "{name!r} se ejecuta con otros ajustes que los que palaia tiene registrados "
+                "(un ajuste cambió después del inicio), así que palaia no podría restaurarlo "
+                "exactamente si la actualización fallara. No se cambió nada. Desinstálalo e "
+                "instálalo de nuevo."
+            ),
+            "cannot_remove_now": "{name!r} no se puede quitar ahora: {reason}",
+            "not_saved_install": (
+                "palaia no pudo guardar la instalación ({reason}). Libera espacio en el disco "
+                "del servidor y vuelve a intentarlo."
+            ),
+            "not_saved_update": (
+                "palaia no pudo guardar la actualización ({reason}). Libera espacio en el "
+                "disco del servidor y vuelve a intentarlo."
+            ),
+            "held_back": (
+                "El complemento {name!r} ejecuta una versión o unos ajustes que palaia no "
+                "aprobó, así que palaia no lo conecta. Actualízalo en Complementos o "
+                "desinstálalo e instálalo de nuevo."
+            ),
+        },
+        "fr": {
+            "consent_invalid": (
+                "Ce lien d'installation est absent, déjà utilisé, expiré ou émis pour une autre "
+                "entrée. Rouvre l'entrée et confirme le consentement avant d'installer."
+            ),
+            "settings_invalid": "les réglages ne sont pas valides",
+            "config_invalid": (
+                "Les réglages de ce module ne peuvent pas être convertis en configuration de "
+                "serveur : {problems}. Les noms de champs du config_schema de l'entrée doivent "
+                "pouvoir servir de noms de variables d'environnement (lettres, chiffres, "
+                "tirets bas)."
+            ),
+            "secret_name_taken": (
+                "Le réglage {field_name} de {entry_id!r} serait stocké sous un nom qu'un autre "
+                "module installé utilise déjà. Désinstalle d'abord ce module."
+            ),
+            "unknown_setting": (
+                "{name!r} n'a aucun réglage nommé {settings}. N'envoie que les réglages que "
+                "son formulaire affiche."
+            ),
+            "empty_secret": (
+                "Le réglage secret {key} de {name!r} est vide. Saisis sa valeur ou laisse-le "
+                "de côté."
+            ),
+            "no_port": (
+                "{name!r} n'indique pas sur quel port son serveur MCP écoute, donc palaia ne "
+                "peut pas s'y connecter."
+            ),
+            "host_folders": (
+                "{name!r} demande un dossier sur ce serveur ({folders}). Les modules n'ont que "
+                "leur propre stockage ; palaia ne partage aucun dossier du serveur avec eux."
+            ),
+            "no_image": "{name!r} ne déclare aucune image à installer.",
+            "lookup_failed": "impossible de consulter {image!r} : {reason}",
+            "cannot_be_started": "{name!r} ne peut pas être démarré : {reason}",
+            "could_not_start": "{name!r} n'a pas pu être démarré : {reason}",
+            "stopped_early": (
+                "{name!r} s'est arrêté juste après son démarrage (code de sortie {exit_code})."
+            ),
+            "not_ready": (
+                "{name!r} n'est pas devenu prêt en {seconds} secondes "
+                "(état : {state}, santé : {health})."
+            ),
+            "health_none": "aucune",
+            "keeps_differently": (
+                "La nouvelle version de {name!r} conserve le réglage {settings} autrement. "
+                "Désinstalle-le et réinstalle-le pour saisir ses réglages."
+            ),
+            "remote_source": (
+                "Une entrée « remote » ne peut pas s'installer depuis une source de type "
+                "{source_type!r}."
+            ),
+            "kind_skill": "une skill",
+            "kind_mcpb": "un paquet téléchargeable",
+            "kind_plugin": "un plugin",
+            "not_installable_here": (
+                "{name!r} est {label} : installe-le plutôt depuis la page de connexion ; la "
+                "place de marché ne fait que le lister ici."
+            ),
+            "already_installed": (
+                "{name!r} est déjà installé. Désinstalle-le d'abord ou mets-le à jour."
+            ),
+            "install_changed": (
+                "Ce que {name!r} installerait a changé depuis ta vérification. Rouvre l'entrée, "
+                "lis le consentement et confirme de nouveau."
+            ),
+            "secret_in_use": (
+                "Un autre module utilise le réglage enregistré {settings}. Réessaie quand son "
+                "installation ou sa mise à jour sera terminée."
+            ),
+            "secret_unreadable": (
+                "Le secret enregistré {name} est illisible ({error}), donc palaia ne pourrait "
+                "pas le remettre si l'installation échouait. Rien n'a été modifié. Saisis de "
+                "nouveau ce secret ou supprime-le, puis réinstalle."
+            ),
+            "same_name": (
+                "{name!r} s'exécuterait sous le même nom que le module installé {other!r}. "
+                "Désinstalle d'abord celui-ci."
+            ),
+            "curator_profile": (
+                "Le profil de curateur ne monte jamais de serveur externe : il fait tourner un "
+                "modèle sur tes propres notes, et un outil externe dans cette session pourrait "
+                "les exfiltrer."
+            ),
+            "no_profile": "Aucun profil au chemin {path!r}.",
+            "not_installed": "Aucun module n'est installé sous {key!r}.",
+            "only_container": (
+                "Seul un module en conteneur peut être mis à jour en un clic : reconnecte un "
+                "serveur remote/stdio via son propre formulaire de modification."
+            ),
+            "older_palaia": (
+                "{name!r} a été installé par un palaia plus ancien qui exécutait les modules "
+                "autrement. Désinstalle-le et réinstalle-le."
+            ),
+            "no_longer_listed": (
+                "La place de marché ne liste plus {entry_id!r} : mise à jour impossible."
+            ),
+            "update_changed": (
+                "La version vers laquelle {name!r} serait mis à jour a changé depuis ta "
+                "vérification. Vérifie de nouveau la mise à jour et confirme."
+            ),
+            "setting_gone": (
+                "Le réglage enregistré {env} de {name!r} a disparu ; désinstalle le module et "
+                "réinstalle-le."
+            ),
+            "rights_unknown": (
+                "palaia ne sait pas avec quels droits la version en cours de {name!r} a été "
+                "approuvée, donc il ne pourrait pas la restaurer si la mise à jour échouait. "
+                "Désinstalle-le et réinstalle-le."
+            ),
+            "outcome_restored": "palaia a redémarré la version précédente.",
+            "outcome_not_restored": (
+                "palaia n'a pas pu non plus redémarrer la version précédente ; consulte le "
+                "journal du module."
+            ),
+            "cannot_update_now": "{name!r} ne peut pas être mis à jour maintenant : {reason}",
+            "other_settings": (
+                "{name!r} tourne avec d'autres réglages que ceux enregistrés par palaia (un "
+                "réglage a changé après le démarrage), donc palaia ne pourrait pas le "
+                "restaurer exactement si la mise à jour échouait. Rien n'a été modifié. "
+                "Désinstalle-le et réinstalle-le."
+            ),
+            "cannot_remove_now": "{name!r} ne peut pas être retiré maintenant : {reason}",
+            "not_saved_install": (
+                "palaia n'a pas pu enregistrer l'installation ({reason}). Libère de la place "
+                "sur le disque du serveur, puis réessaie."
+            ),
+            "not_saved_update": (
+                "palaia n'a pas pu enregistrer la mise à jour ({reason}). Libère de la place "
+                "sur le disque du serveur, puis réessaie."
+            ),
+            "held_back": (
+                "Le module {name!r} tourne avec une version ou des réglages que palaia n'a pas "
+                "approuvés, donc palaia ne le connecte pas. Mets-le à jour dans Modules ou "
+                "désinstalle-le et réinstalle-le."
+            ),
+        },
+        "it": {
+            "consent_invalid": (
+                "Questo link di installazione manca, è già stato usato, è scaduto o è stato "
+                "emesso per un'altra voce. Riapri la voce e conferma il consenso prima di "
+                "installare."
+            ),
+            "settings_invalid": "le impostazioni non sono valide",
+            "config_invalid": (
+                "Le impostazioni di questo componente aggiuntivo non possono diventare una "
+                "configurazione del server: {problems}. I nomi dei campi del config_schema "
+                "della voce devono poter essere usati come nomi di variabili d'ambiente "
+                "(lettere, cifre, trattini bassi)."
+            ),
+            "secret_name_taken": (
+                "L'impostazione {field_name} di {entry_id!r} verrebbe salvata con un nome che "
+                "un altro componente aggiuntivo installato usa già. Disinstalla prima quel "
+                "componente."
+            ),
+            "unknown_setting": (
+                "{name!r} non ha nessuna impostazione chiamata {settings}. Invia solo le "
+                "impostazioni che il suo modulo mostra."
+            ),
+            "empty_secret": (
+                "L'impostazione segreta {key} di {name!r} è vuota. Inserisci il suo valore "
+                "oppure lasciala fuori."
+            ),
+            "no_port": (
+                "{name!r} non indica su quale porta ascolta il suo server MCP, quindi palaia "
+                "non può collegarsi."
+            ),
+            "host_folders": (
+                "{name!r} chiede una cartella su questo server ({folders}). I componenti "
+                "aggiuntivi ricevono solo il proprio spazio; palaia non condivide cartelle del "
+                "server con loro."
+            ),
+            "no_image": "{name!r} non dichiara nessuna immagine da installare.",
+            "lookup_failed": "impossibile consultare {image!r}: {reason}",
+            "cannot_be_started": "{name!r} non può essere avviato: {reason}",
+            "could_not_start": "{name!r} non è stato possibile avviarlo: {reason}",
+            "stopped_early": (
+                "{name!r} si è fermato subito dopo l'avvio (codice di uscita {exit_code})."
+            ),
+            "not_ready": (
+                "{name!r} non è diventato pronto entro {seconds} secondi "
+                "(stato: {state}, salute: {health})."
+            ),
+            "health_none": "nessuna",
+            "keeps_differently": (
+                "La nuova versione di {name!r} conserva l'impostazione {settings} in modo "
+                "diverso. Disinstallalo e installalo di nuovo per inserire le sue impostazioni."
+            ),
+            "remote_source": (
+                "Una voce «remote» non può essere installata da una fonte di tipo {source_type!r}."
+            ),
+            "kind_skill": "una skill",
+            "kind_mcpb": "un pacchetto scaricabile",
+            "kind_plugin": "un plugin",
+            "not_installable_here": (
+                "{name!r} è {label}: installalo invece dalla pagina di collegamento; il "
+                "marketplace lo elenca solo qui."
+            ),
+            "already_installed": (
+                "{name!r} è già installato. Disinstallalo prima oppure aggiornalo."
+            ),
+            "install_changed": (
+                "Ciò che {name!r} installerebbe è cambiato da quando l'hai controllato. Riapri "
+                "la voce, leggi il consenso e conferma di nuovo."
+            ),
+            "secret_in_use": (
+                "Un altro componente aggiuntivo usa l'impostazione salvata {settings}. Riprova "
+                "quando la sua installazione o il suo aggiornamento sarà finito."
+            ),
+            "secret_unreadable": (
+                "Il segreto salvato {name} non può essere letto ({error}), quindi palaia non "
+                "potrebbe ripristinarlo se l'installazione fallisse. Non è stato cambiato "
+                "nulla. Inserisci di nuovo quel segreto oppure eliminalo, poi installa di "
+                "nuovo."
+            ),
+            "same_name": (
+                "{name!r} verrebbe eseguito con lo stesso nome del componente installato "
+                "{other!r}. Disinstalla prima quello."
+            ),
+            "curator_profile": (
+                "Il profilo curatore non monta mai un server esterno: esegue un modello sulle "
+                "tue note, e uno strumento esterno in quella sessione potrebbe "
+                "esfiltrarle."
+            ),
+            "no_profile": "Nessun profilo al percorso {path!r}.",
+            "not_installed": "Nessun componente aggiuntivo installato con {key!r}.",
+            "only_container": (
+                "Solo un componente aggiuntivo in container si aggiorna con un clic: ricollega "
+                "un server remote/stdio dal suo modulo di modifica."
+            ),
+            "older_palaia": (
+                "{name!r} è stato installato da un palaia più vecchio che eseguiva i "
+                "componenti aggiuntivi in modo diverso. Disinstallalo e installalo di nuovo."
+            ),
+            "no_longer_listed": (
+                "Il marketplace non elenca più {entry_id!r}: impossibile aggiornare."
+            ),
+            "update_changed": (
+                "La versione a cui si aggiornerebbe {name!r} è cambiata da quando l'hai "
+                "controllata. Controlla di nuovo l'aggiornamento e conferma."
+            ),
+            "setting_gone": (
+                "L'impostazione salvata {env} di {name!r} non c'è più; disinstallalo e "
+                "installalo di nuovo."
+            ),
+            "rights_unknown": (
+                "palaia non sa con quali permessi sia stata approvata la versione in "
+                "esecuzione di {name!r}, quindi non potrebbe ripristinarla se "
+                "l'aggiornamento fallisse. Disinstallalo e installalo di nuovo."
+            ),
+            "outcome_restored": "palaia ha riavviato la versione precedente.",
+            "outcome_not_restored": (
+                "palaia non è riuscito nemmeno a riavviare la versione precedente; guarda il "
+                "log del componente."
+            ),
+            "cannot_update_now": "{name!r} non può essere aggiornato ora: {reason}",
+            "other_settings": (
+                "{name!r} è in esecuzione con impostazioni diverse da quelle registrate da "
+                "palaia (un'impostazione è cambiata dopo l'avvio), quindi palaia non potrebbe "
+                "ripristinarlo esattamente se l'aggiornamento fallisse. Non è stato cambiato "
+                "nulla. Disinstallalo e installalo di nuovo."
+            ),
+            "cannot_remove_now": "{name!r} non può essere rimosso ora: {reason}",
+            "not_saved_install": (
+                "palaia non è riuscito a salvare l'installazione ({reason}). Libera spazio sul "
+                "disco del server, poi riprova."
+            ),
+            "not_saved_update": (
+                "palaia non è riuscito a salvare l'aggiornamento ({reason}). Libera spazio sul "
+                "disco del server, poi riprova."
+            ),
+            "held_back": (
+                "Il componente aggiuntivo {name!r} esegue una versione o impostazioni che "
+                "palaia non ha approvato, quindi palaia non lo collega. Aggiornalo in "
+                "Componenti aggiuntivi oppure disinstallalo e installalo di nuovo."
+            ),
+        },
+    },
+)
 
 
 class MarketInstallError(RuntimeError):
@@ -212,7 +901,7 @@ def _problems(exc: Exception) -> str:
     for error in exc.errors(include_url=False, include_input=False, include_context=False):
         where = ".".join(str(part) for part in error["loc"])
         parts.append(f"{where}: {error['msg']}" if where else error["msg"])
-    return "; ".join(parts) or "the settings are not valid"
+    return "; ".join(parts) or _T("settings_invalid")
 
 
 def _upstream_config(**fields: Any) -> UpstreamConfig:
@@ -224,12 +913,7 @@ def _upstream_config(**fields: Any) -> UpstreamConfig:
     try:
         return UpstreamConfig(**fields)
     except ValidationError as exc:
-        raise MarketInstallError(
-            "this add-on's settings cannot be turned into a server configuration: "
-            f"{_problems(exc)}. "
-            "Fix: the entry's config_schema field names must be usable as environment "
-            "variable names (letters, digits, underscores)."
-        ) from exc
+        raise MarketInstallError(_T("config_invalid", problems=_problems(exc))) from exc
 
 
 def _reads_the_internet(entry: MarketEntry) -> bool:
@@ -281,11 +965,7 @@ class ConsentStore:
             or entry.expires_at < time.time()
             or entry.entry_id != entry_id
         ):
-            raise MarketInstallError(
-                "This install link is missing, already used, expired, or was "
-                "issued for a different entry. Fix: open the entry again and "
-                "confirm the consent screen before installing."
-            )
+            raise MarketInstallError(_T("consent_invalid"))
         return entry.plan_hash
 
 
@@ -325,10 +1005,7 @@ def _free_secret_name(entry_id: str, field_name: str, taken: frozenset[str]) -> 
     for name in (_secret_name(entry_id, field_name), _distinct_secret_name(entry_id, field_name)):
         if name not in taken:
             return name
-    raise MarketInstallError(
-        f"the setting {field_name} of {entry_id!r} would be stored under a name another "
-        "installed add-on already uses. Fix: uninstall that add-on first."
-    )
+    raise MarketInstallError(_T("secret_name_taken", field_name=field_name, entry_id=entry_id))
 
 
 FieldClass = Literal["secret", "path", "plain"]
@@ -367,8 +1044,7 @@ def _split_config(
     undeclared = sorted(key for key in config if key not in classes)
     if undeclared:
         raise MarketInstallError(
-            f"{entry.name!r} has no setting called {', '.join(undeclared)}. "
-            "Fix: send only the settings its form shows."
+            _T("unknown_setting", name=entry.name, settings=", ".join(undeclared))
         )
     plain: dict[str, str] = {}
     secret: dict[str, str] = {}
@@ -378,10 +1054,7 @@ def _split_config(
         kept_as = classes[key]
         if kept_as == "secret":
             if not raw:
-                raise MarketInstallError(
-                    f"the secret setting {key} of {entry.name!r} is empty. "
-                    "Fix: enter its value, or leave it out."
-                )
+                raise MarketInstallError(_T("empty_secret", key=key, name=entry.name))
             secret[key] = raw
         elif kept_as == "path":
             mounts[key] = raw
@@ -468,10 +1141,7 @@ def _plan_http(
 
 def _container_runtime_of(entry: MarketEntry) -> ContainerRuntime:
     if entry.container is None:
-        raise MarketInstallError(
-            f"{entry.name!r} does not say which port its MCP server listens on, "
-            "so palaia cannot connect to it."
-        )
+        raise MarketInstallError(_T("no_port", name=entry.name))
     return entry.container
 
 
@@ -484,11 +1154,7 @@ def _refuse_host_folders(entry: MarketEntry) -> None:
         if isinstance(prop, dict) and prop.get("format") == "path"
     )
     if folders:
-        raise MarketInstallError(
-            f"{entry.name!r} asks for a folder on this server ({', '.join(folders)}). "
-            "Add-ons get only their own storage; palaia does not share server folders "
-            "with them."
-        )
+        raise MarketInstallError(_T("host_folders", name=entry.name, folders=", ".join(folders)))
 
 
 def _addon_key(upstream_key: str) -> str:
@@ -514,11 +1180,11 @@ def _addon_key(upstream_key: str) -> str:
 async def _pin_image(entry: MarketEntry, runtime: AddonRuntime) -> str:
     image = entry.source.value
     if not image:
-        raise MarketInstallError(f"{entry.name!r} has no image declared to install.")
+        raise MarketInstallError(_T("no_image", name=entry.name))
     try:
         return await runtime.resolve(image)
     except (SupervisorUnavailable, SupervisorRequestError) as exc:
-        raise MarketInstallError(f"cannot look up {image!r}: {exc}") from exc
+        raise MarketInstallError(_T("lookup_failed", image=image, reason=exc)) from exc
 
 
 def _approved_of(entry: MarketEntry) -> ApprovedContainer:
@@ -551,7 +1217,7 @@ def _addon_spec(
             writable_root=approved.writable_root,
         )
     except ValidationError as exc:
-        raise MarketInstallError(f"{name!r} cannot be started: {_problems(exc)}") from exc
+        raise MarketInstallError(_T("cannot_be_started", name=name, reason=_problems(exc))) from exc
 
 
 async def _start_and_wait(
@@ -561,13 +1227,11 @@ async def _start_and_wait(
     try:
         status = await runtime.apply(addon_key, spec)
     except (SupervisorUnavailable, SupervisorRequestError) as exc:
-        raise MarketInstallError(f"{name!r} could not be started: {exc}") from exc
+        raise MarketInstallError(_T("could_not_start", name=name, reason=exc)) from exc
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while True:
         if status.state in {"exited", "dead"}:
-            raise MarketInstallError(
-                f"{name!r} stopped right after starting (exit code {status.exit_code})."
-            )
+            raise MarketInstallError(_T("stopped_early", name=name, exit_code=status.exit_code))
         ready = (
             status.state == "running"
             and status.address is not None
@@ -577,14 +1241,19 @@ async def _start_and_wait(
             return status
         if time.monotonic() >= deadline:
             raise MarketInstallError(
-                f"{name!r} did not become ready within {READY_TIMEOUT_SECONDS:.0f} seconds "
-                f"(state: {status.state}, health: {status.health or 'none'})."
+                _T(
+                    "not_ready",
+                    name=name,
+                    seconds=f"{READY_TIMEOUT_SECONDS:.0f}",
+                    state=status.state,
+                    health=status.health or _T("health_none"),
+                )
             )
         await asyncio.sleep(READY_POLL_SECONDS)
         try:
             status = await runtime.status(addon_key)
         except (SupervisorUnavailable, SupervisorRequestError) as exc:
-            raise MarketInstallError(f"{name!r} could not be started: {exc}") from exc
+            raise MarketInstallError(_T("could_not_start", name=name, reason=exc)) from exc
 
 
 def _addon_url(status: AddonStatus, approved: ApprovedContainer) -> str:
@@ -705,8 +1374,7 @@ def _carried_settings(record: InstalledAddonRecord, entry: MarketEntry) -> Carri
     )
     if changed:
         raise MarketInstallError(
-            f"the new version of {record.name!r} keeps the setting {', '.join(changed)} "
-            "differently. Fix: uninstall it and install it again to enter its settings."
+            _T("keeps_differently", name=record.name, settings=", ".join(changed))
         )
     dropped = [name for env, name in record.secret_env.items() if env not in secret]
     return CarriedSettings(plain_env=plain, secret_env=secret, dropped_secrets=dropped)
@@ -903,10 +1571,7 @@ _STORAGE_ERRORS = (OSError, sqlite3.Error, StateError)
 def _not_saved(exc: BaseException, what: str) -> str:
     """The owner's message for a write that failed (a full disk, mostly)."""
     reason = (exc.strerror if isinstance(exc, OSError) else None) or str(exc) or type(exc).__name__
-    return (
-        f"palaia could not save the {what} ({reason}). Fix: make room on the server's "
-        "disk, then try again."
-    )
+    return _T(f"not_saved_{what}", reason=reason)
 
 
 class InstallService:
@@ -994,14 +1659,10 @@ class InstallService:
             _refuse_host_folders(entry)
             return _preview(entry, "container", image=await _pin_image(entry, self.runtime))
         if entry.kind == "remote":
-            raise MarketInstallError(
-                f"a 'remote' entry cannot install from a {entry.source.type!r} source."
-            )
-        label = _KIND_LABELS.get(entry.kind, entry.kind)
-        raise MarketInstallError(
-            f"{entry.name!r} is {label} — install it from the connect page instead; "
-            "the marketplace only lists it here."
-        )
+            raise MarketInstallError(_T("remote_source", source_type=entry.source.type))
+        label_key = _KIND_LABEL_KEYS.get(entry.kind)
+        label = _T(label_key) if label_key is not None else entry.kind
+        raise MarketInstallError(_T("not_installable_here", name=entry.name, label=label))
 
     async def preview(self, entry_id: str) -> PlanPreview:
         entry = await self.market_service.get_entry(entry_id)
@@ -1041,7 +1702,7 @@ class InstallService:
         if key in self.upstream_service.configs or self.installed_store.get(key) is not None:
             raise HTTPException(
                 status_code=400,
-                detail=f"{entry.name!r} is already installed. Uninstall it first, or update it.",
+                detail=_T("already_installed", name=entry.name),
             )
         display_name = request.display_name or entry.name
         # Issue #351: a bad profile path used to surface only after the
@@ -1062,8 +1723,7 @@ class InstallService:
         if preview.plan_hash != consented_hash:
             raise HTTPException(
                 status_code=409,
-                detail=f"what {entry.name!r} would install changed since you reviewed it. "
-                "Fix: open the entry again, read the consent screen, and confirm again.",
+                detail=_T("install_changed", name=entry.name),
             )
         try:
             plan = _plan(
@@ -1238,8 +1898,7 @@ class InstallService:
         if clash:
             raise HTTPException(
                 status_code=409,
-                detail=f"another add-on uses the stored setting {', '.join(clash)}. "
-                "Fix: try again once its install or update is through.",
+                detail=_T("secret_in_use", settings=", ".join(clash)),
             )
         for name in names:
             self._claimed[name] = key
@@ -1262,9 +1921,7 @@ class InstallService:
                 previous[name] = self.secret_store.get(name)
             except Exception as exc:  # noqa: BLE001 - any read error: the value is unknown
                 raise MarketInstallError(
-                    f"the stored secret {name} cannot be read ({exc.__class__.__name__}), so "
-                    "palaia could not put it back if the install failed. Nothing was changed. "
-                    "Fix: enter that secret again, or delete it, then install again."
+                    _T("secret_unreadable", name=name, error=exc.__class__.__name__)
                 ) from exc
         return previous
 
@@ -1306,8 +1963,7 @@ class InstallService:
             if other.addon_key == addon_key and other.upstream_key != key:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"{name!r} would run under the same name as the installed add-on "
-                    f"{other.name!r}. Uninstall that one first.",
+                    detail=_T("same_name", name=name, other=other.name),
                 )
         provisional = UpstreamConfig(
             key=key, kind="http", display_name=display_name, url="http://addon.invalid/mcp"
@@ -1324,14 +1980,10 @@ class InstallService:
             if path == CURATOR_PROFILE_PATH:
                 raise HTTPException(
                     status_code=400,
-                    detail=(
-                        "the curator profile never mounts an external server: it "
-                        "runs a model over your own notes, and an outside tool in "
-                        "that session could exfiltrate them."
-                    ),
+                    detail=_T("curator_profile"),
                 )
             if not any(p.path == path for p in self.dynamic_gateway.config.profiles):
-                raise HTTPException(status_code=404, detail=f"no profile at path {path!r}")
+                raise HTTPException(status_code=404, detail=_T("no_profile", path=path))
 
     async def _remove_addon(self, plan: InstallPlan, *, keep_data: bool) -> None:
         """Remove a container add-on whose install did not complete, and its
@@ -1363,7 +2015,7 @@ class InstallService:
                 (p for p in self.dynamic_gateway.config.profiles if p.path == path), None
             )
             if current is None:  # pragma: no cover - _check_profiles ran first
-                raise HTTPException(status_code=404, detail=f"no profile at path {path!r}")
+                raise HTTPException(status_code=404, detail=_T("no_profile", path=path))
             if key in current.upstreams:
                 continue
             # Issue #324: only the upstream list changes; every other profile
@@ -1386,7 +2038,7 @@ class InstallService:
         sign_in: SignInStateOut | None = None
         try:
             status = self.upstream_service.status(record.upstream_key)
-            up, detail = status.up, status.detail
+            up, detail = status.up, status.localized_detail
             oauth = self.upstream_service.oauth
             if self.upstream_service.config(record.upstream_key).oauth is not None and oauth:
                 sign_in = state_out(record.upstream_key, oauth.state(record.upstream_key))
@@ -1479,26 +2131,22 @@ class InstallService:
     async def _update_locked(self, upstream_key: str, request: UpdateRequest) -> InstalledAddonOut:
         record = self.installed_store.get(upstream_key)
         if record is None:
-            raise HTTPException(
-                status_code=404, detail=f"no add-on installed under {upstream_key!r}"
-            )
+            raise HTTPException(status_code=404, detail=_T("not_installed", key=upstream_key))
         if record.kind != "container":
             raise HTTPException(
                 status_code=400,
-                detail="only a container add-on can be updated one-click — reconnect a "
-                "remote/stdio server through its own edit form instead.",
+                detail=_T("only_container"),
             )
         if record.addon_key is None or record.image is None:
             raise HTTPException(
                 status_code=400,
-                detail=f"{record.name!r} was installed by an older palaia that ran add-ons "
-                "differently. Uninstall it and install it again.",
+                detail=_T("older_palaia", name=record.name),
             )
         entry = await self.market_service.get_entry(record.entry_id)
         if entry is None:
             raise HTTPException(
                 status_code=404,
-                detail=f"the marketplace no longer lists {record.entry_id!r} — cannot update.",
+                detail=_T("no_longer_listed", entry_id=record.entry_id),
             )
         try:
             consented_hash = self.consent.consume(request.consent_token, record.entry_id)
@@ -1508,8 +2156,7 @@ class InstallService:
         if preview.kind != "container" or preview.plan_hash != consented_hash:
             raise HTTPException(
                 status_code=409,
-                detail=f"what {entry.name!r} would update to changed since you reviewed it. "
-                "Fix: review the update again and confirm again.",
+                detail=_T("update_changed", name=entry.name),
             )
         assert preview.image is not None
         try:
@@ -1521,10 +2168,7 @@ class InstallService:
             for env_name, secret_name in record.secret_env.items():
                 value = self.secret_store.get(secret_name)
                 if value is None:
-                    raise MarketInstallError(
-                        f"the stored setting {env_name} of {record.name!r} is gone; "
-                        "uninstall it and install it again."
-                    )
+                    raise MarketInstallError(_T("setting_gone", env=env_name, name=record.name))
                 old_secrets[env_name] = value
         except (MarketInstallError, SecretStoreError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1534,9 +2178,7 @@ class InstallService:
         if old_approved is None:
             raise HTTPException(
                 status_code=409,
-                detail=f"palaia cannot tell which rights the running version of {record.name!r} "
-                "was approved with, so it could not restore it if the update failed. "
-                "Fix: uninstall it and install it again.",
+                detail=_T("rights_unknown", name=record.name),
             )
         try:
             carried = _carried_settings(record, entry)
@@ -1606,12 +2248,7 @@ class InstallService:
             )
             if isinstance(exc, asyncio.CancelledError) or not isinstance(exc, Exception):
                 raise
-            outcome = (
-                "palaia started the previous version again."
-                if restored
-                else "palaia could not start the previous version again either; "
-                "see the add-on's log."
-            )
+            outcome = _T("outcome_restored" if restored else "outcome_not_restored")
             if isinstance(exc, MarketInstallError):
                 raise HTTPException(status_code=400, detail=f"{exc} {outcome}") from exc
             reason = (
@@ -1643,17 +2280,14 @@ class InstallService:
             status = await self.runtime.status(record.addon_key)
         except (SupervisorUnavailable, SupervisorRequestError) as exc:
             raise HTTPException(
-                status_code=503, detail=f"cannot update {record.name!r} now: {exc}"
+                status_code=503, detail=_T("cannot_update_now", name=record.name, reason=exc)
             ) from exc
         if status.state == "missing":
             return  # nothing runs: the rollback starts the recorded version
         if status.image != record.image or status.spec != previous.fingerprint():
             raise HTTPException(
                 status_code=409,
-                detail=f"{record.name!r} runs with other settings than palaia has on record "
-                "(a setting was changed after it started), so palaia could not put it back "
-                "exactly if the update failed. Nothing was changed. "
-                "Fix: uninstall it and install it again.",
+                detail=_T("other_settings", name=record.name),
             )
 
     async def _undo_update(
@@ -1776,9 +2410,7 @@ class InstallService:
     async def _uninstall_locked(self, upstream_key: str) -> None:
         record = self.installed_store.get(upstream_key)
         if record is None:
-            raise HTTPException(
-                status_code=404, detail=f"no add-on installed under {upstream_key!r}"
-            )
+            raise HTTPException(status_code=404, detail=_T("not_installed", key=upstream_key))
         if record.addon_key is not None:
             # The container goes first: an add-on palaia forgot but that
             # still runs would be invisible to the owner.
@@ -1786,7 +2418,8 @@ class InstallService:
                 await self.runtime.remove(record.addon_key)
             except (SupervisorUnavailable, SupervisorRequestError) as exc:
                 raise HTTPException(
-                    status_code=503, detail=f"cannot remove {record.name!r} now: {exc}"
+                    status_code=503,
+                    detail=_T("cannot_remove_now", name=record.name, reason=exc),
                 ) from exc
         # The keys the install stored go with it: a later install of an
         # entry under the same name starts from nothing.
@@ -1949,12 +2582,8 @@ class InstallService:
 
     async def _hold_back(self, record: InstalledAddonRecord) -> None:
         """Keep an add-on whose container is not the approved one disconnected."""
-        message = (
-            f"The add-on {record.name!r} runs a version or settings palaia did not approve, "
-            "so palaia does not connect it. Fix: update it in Add-ons, or uninstall it and "
-            "install it again."
-        )
-        logger.error("%s", message)
+        message = _T.later("held_back", name=record.name)
+        logger.error("%s", message.render("en"))
         report_problem(message)
         try:
             current = self.upstream_service.config(record.upstream_key)

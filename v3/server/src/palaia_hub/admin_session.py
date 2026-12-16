@@ -81,6 +81,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.routing import APIRoute
 from starlette.responses import Response
 
+from .i18n import Text, define_messages
 from .oauth.keys import OAUTH_DIR_NAME
 from .oauth.login import CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE
 from .oauth.store import DATABASE_FILE
@@ -94,6 +95,63 @@ Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
 Send = Callable[[dict[str, Any]], Awaitable[None]]
 ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
+
+#: The gate's refusals, in the dashboard's language (issue 718).
+_T = define_messages(
+    "admin_session",
+    {
+        "en": {
+            "sign_in_needed": (
+                "Please sign in to continue. This page needs the owner to be signed in on "
+                "this device."
+            ),
+            "not_from_dashboard": (
+                "This request could not be confirmed as coming from the dashboard. Please "
+                "reload the page and try again."
+            ),
+        },
+        "de": {
+            "sign_in_needed": (
+                "Bitte melde dich an, um weiterzumachen. Für diese Seite muss das "
+                "Besitzerkonto auf diesem Gerät angemeldet sein."
+            ),
+            "not_from_dashboard": (
+                "Es ließ sich nicht bestätigen, dass diese Anfrage vom Dashboard kommt. Lade "
+                "die Seite neu und versuch es noch einmal."
+            ),
+        },
+        "es": {
+            "sign_in_needed": (
+                "Inicia sesión para continuar. Esta página necesita que el propietario haya "
+                "iniciado sesión en este dispositivo."
+            ),
+            "not_from_dashboard": (
+                "No se pudo confirmar que esta solicitud venga del panel. Recarga la página y "
+                "vuelve a intentarlo."
+            ),
+        },
+        "fr": {
+            "sign_in_needed": (
+                "Connecte-toi pour continuer. Cette page demande que le propriétaire soit "
+                "connecté sur cet appareil."
+            ),
+            "not_from_dashboard": (
+                "Impossible de confirmer que cette requête vient du tableau de bord. Recharge "
+                "la page et réessaie."
+            ),
+        },
+        "it": {
+            "sign_in_needed": (
+                "Accedi per continuare. Questa pagina richiede che il proprietario abbia "
+                "effettuato l'accesso su questo dispositivo."
+            ),
+            "not_from_dashboard": (
+                "Non è stato possibile confermare che questa richiesta venga dalla dashboard. "
+                "Ricarica la pagina e riprova."
+            ),
+        },
+    },
+)
 
 #: The header the dashboard echoes its CSRF cookie in, re-exported from
 #: :mod:`palaia_hub.oauth.login` — which owns the whole double-submit
@@ -337,10 +395,7 @@ class AdminSessionMiddleware:
             await self._deny(
                 send,
                 status=401,
-                detail=(
-                    "Please sign in to continue. This page needs the owner to be "
-                    "signed in on this device."
-                ),
+                detail=_T("sign_in_needed"),
             )
             return
 
@@ -348,10 +403,7 @@ class AdminSessionMiddleware:
             await self._deny(
                 send,
                 status=403,
-                detail=(
-                    "This request could not be confirmed as coming from the "
-                    "dashboard. Please reload the page and try again."
-                ),
+                detail=_T("not_from_dashboard"),
             )
             return
 
@@ -393,7 +445,7 @@ def session_owner(scope: Mapping[str, Any]) -> str | None:
     return owner if isinstance(owner, str) and owner else None
 
 
-def require_owner_session(detail: str) -> Any:
+def require_owner_session(detail: str | Text) -> Any:
     """A route dependency: refuse with 403 and ``detail`` unless an owner is signed in.
 
     For the routes that hand out or change what decides who may act as the
@@ -404,7 +456,9 @@ def require_owner_session(detail: str) -> Any:
     dashboard" stops short of them, and so does the first-start window, in
     which the gate lets every caller through because no account exists yet.
 
-    ``detail`` says why, in the dashboard's words, and how to turn sign-in on.
+    ``detail`` says why, in the dashboard's words, and how to turn sign-in on:
+    a :class:`~palaia_hub.i18n.Text` is put into words in the language of
+    the request it refuses (issue 718).
 
     A dependency alone answers too late for a body that is not JSON at all:
     FastAPI parses the body before it solves any dependency, so an anonymous
@@ -419,7 +473,7 @@ def require_owner_session(detail: str) -> Any:
     return Depends(_owner)
 
 
-def owner_only_route(detail: str) -> type[APIRoute]:
+def owner_only_route(detail: str | Text) -> type[APIRoute]:
     """A route class that refuses without an owner session before anything else.
 
     :class:`~palaia_hub.security.quiet_validation.QuietValidationRoute`
@@ -444,8 +498,9 @@ def owner_only_route(detail: str) -> type[APIRoute]:
     return OwnerOnlyRoute
 
 
-def refuse_without_owner(request: Request, detail: str) -> str:
-    """The signed-in owner of ``request``, or a 403 with ``detail``.
+def refuse_without_owner(request: Request, detail: str | Text) -> str:
+    """The signed-in owner of ``request``, or a 403 with ``detail`` (a
+    :class:`~palaia_hub.i18n.Text` in the request's language).
 
     :func:`require_owner_session` for a route whose *input* decides whether it
     needs the owner: a key that may manage palaia (``hub:admin``, SPEC-703)
@@ -455,7 +510,9 @@ def refuse_without_owner(request: Request, detail: str) -> str:
     """
     owner = session_owner(request.scope)
     if owner is None:
-        raise HTTPException(status_code=403, detail=detail, headers={"cache-control": "no-store"})
+        raise HTTPException(
+            status_code=403, detail=str(detail), headers={"cache-control": "no-store"}
+        )
     return owner
 
 

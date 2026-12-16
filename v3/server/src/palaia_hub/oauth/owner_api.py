@@ -47,6 +47,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..i18n import define_messages
 from .errors import OAuthError
 from .keys import now_seconds
 from .login import (
@@ -64,6 +65,43 @@ logger = logging.getLogger("palaia_hub.oauth.owner_api")
 
 OWNER_PATH = "/api/auth/owner"
 
+#: The first-run setup's refusals, in the dashboard's language (issue 718).
+_T = define_messages(
+    "oauth.owner_api",
+    {
+        "en": {
+            "owner_exists": (
+                "this hub already has an owner account. Fix: to change its password, run "
+                "`palaia oauth set-password` where the hub runs."
+            ),
+        },
+        "de": {
+            "owner_exists": (
+                "Dieser hub hat schon ein Besitzerkonto. Lösung: um sein Passwort zu ändern, "
+                "führ `palaia oauth set-password` dort aus, wo der hub läuft."
+            ),
+        },
+        "es": {
+            "owner_exists": (
+                "Este hub ya tiene una cuenta de propietario. Solución: para cambiar su "
+                "contraseña, ejecuta `palaia oauth set-password` donde se ejecuta el hub."
+            ),
+        },
+        "fr": {
+            "owner_exists": (
+                "Ce hub a déjà un compte propriétaire. Solution : pour changer son mot de "
+                "passe, lance `palaia oauth set-password` là où tourne le hub."
+            ),
+        },
+        "it": {
+            "owner_exists": (
+                "Questo hub ha già un account proprietario. Soluzione: per cambiarne la "
+                "password, esegui `palaia oauth set-password` dove gira l'hub."
+            ),
+        },
+    },
+)
+
 
 class OwnerAccountState(BaseModel):
     """Whether the hub has an owner account. Deliberately nothing more."""
@@ -76,8 +114,7 @@ class OwnerAccountState(BaseModel):
 def _already_has_owner() -> HTTPException:
     return HTTPException(
         status_code=409,
-        detail="this hub already has an owner account. Fix: to change its "
-        "password, run `palaia oauth set-password` where the hub runs.",
+        detail=_T("owner_exists"),
     )
 
 
@@ -149,7 +186,7 @@ def build_owner_router(
         except OwnerExistsError as exc:
             raise _already_has_owner() from exc
         except OAuthError as exc:
-            raise HTTPException(status_code=400, detail=exc.description) from exc
+            raise HTTPException(status_code=400, detail=exc.human()) from exc
         max_age = max(0, expires_at - server.now())
         response.set_cookie(
             SESSION_COOKIE,

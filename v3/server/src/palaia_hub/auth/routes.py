@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..i18n import define_messages
 from .models import CreatedToken, TokenInfo
 from .scopes import (
     HUB_ADMIN_SCOPE,
@@ -61,17 +62,96 @@ if TYPE_CHECKING:
     from ..gateway.dynamic import DynamicGateway
 
 
+#: The token routes' refusals, in the dashboard's language (issue 718).
+_T = define_messages(
+    "auth.routes",
+    {
+        "en": {
+            "owner_only_admin_key": (
+                "Only a signed-in owner can let an app manage palaia: such a key can change "
+                "every setting. Fix: sign in to the dashboard, or turn on sign-in in "
+                "Settings \u203a Access & sign-in."
+            ),
+            "no_usage": "This hub does not count memory use.",
+            "token_not_found": "no token with id {id!r}. Fix: check the id with list_tokens().",
+            "token_revoked": "token {id!r} is revoked. Fix: create a new token for that app.",
+        },
+        "de": {
+            "owner_only_admin_key": (
+                "Nur ein angemeldetes Besitzerkonto kann einer App erlauben, palaia zu "
+                "verwalten: Ein solcher Schlüssel kann jede Einstellung ändern. Lösung: melde "
+                "dich im Dashboard an oder schalte die Anmeldung unter Einstellungen \u203a "
+                "Zugang & Anmeldung ein."
+            ),
+            "no_usage": "Dieser hub zählt nicht, wie Gedächtnisse genutzt werden.",
+            "token_not_found": (
+                "Es gibt keinen Schlüssel mit der ID {id!r}. Lösung: lade die Liste der "
+                "Schlüssel neu."
+            ),
+            "token_revoked": (
+                "Der Schlüssel {id!r} ist widerrufen und lässt sich nicht mehr ändern. Lösung: "
+                "erstell einen neuen Schlüssel für diese App."
+            ),
+        },
+        "es": {
+            "owner_only_admin_key": (
+                "Solo un propietario con sesión iniciada puede dejar que una app gestione "
+                "palaia: una clave así puede cambiar cualquier ajuste. Solución: inicia "
+                "sesión en el panel o activa el inicio de sesión en Ajustes \u203a Acceso e "
+                "inicio de sesión."
+            ),
+            "no_usage": "Este hub no cuenta el uso de la memoria.",
+            "token_not_found": (
+                "No hay ninguna clave con el id {id!r}. Solución: vuelve a cargar la lista de "
+                "claves."
+            ),
+            "token_revoked": (
+                "La clave {id!r} está revocada, así que no se puede cambiar. Solución: crea una "
+                "clave nueva para esa app."
+            ),
+        },
+        "fr": {
+            "owner_only_admin_key": (
+                "Seul un propriétaire connecté peut laisser une app gérer palaia : une telle "
+                "clé peut changer chaque réglage. Solution : connecte-toi au tableau de bord, "
+                "ou active la connexion dans Réglages \u203a Accès et connexion."
+            ),
+            "no_usage": "Ce hub ne compte pas l'utilisation de la mémoire.",
+            "token_not_found": (
+                "Il n'y a pas de clé avec l'id {id!r}. Solution : recharge la liste des clés."
+            ),
+            "token_revoked": (
+                "La clé {id!r} est révoquée, elle ne peut donc plus être modifiée. Solution : "
+                "crée une nouvelle clé pour cette app."
+            ),
+        },
+        "it": {
+            "owner_only_admin_key": (
+                "Solo un proprietario che ha effettuato l'accesso può lasciare che un'app "
+                "gestisca palaia: una chiave così può cambiare ogni impostazione. Soluzione: "
+                "accedi alla dashboard, oppure attiva l'accesso in Impostazioni \u203a "
+                "Accesso."
+            ),
+            "no_usage": "Questo hub non conta l'uso della memoria.",
+            "token_not_found": (
+                "Non c'è nessuna chiave con l'id {id!r}. Soluzione: ricarica l'elenco delle chiavi."
+            ),
+            "token_revoked": (
+                "La chiave {id!r} è revocata, quindi non si può più cambiare. Soluzione: crea "
+                "una nuova chiave per quell'app."
+            ),
+        },
+    },
+)
+
 #: The refusal of a key that may manage palaia without a signed-in owner.
 #: Such a key changes every setting and starts every action the dashboard has
 #: (SPEC-703), so handing one out is the owner's decision in every mode: the
 #: ``locked`` posture "everyone on the private network may use the dashboard"
 #: stops short of it, and so does the first-start window, in which the admin
 #: session gate lets every caller through because no owner account exists.
-OWNER_ONLY_ADMIN_KEY_DETAIL = (
-    "Only a signed-in owner can let an app manage palaia: such a key can change "
-    "every setting. Fix: sign in to the dashboard, or turn on sign-in in "
-    "Settings › Access & sign-in."
-)
+#: In English here; the refusal itself is in the request's language.
+OWNER_ONLY_ADMIN_KEY_DETAIL = _T.text("owner_only_admin_key", locale="en")
 
 
 def refuse_admin_key_without_owner(request: Request) -> None:
@@ -80,7 +160,7 @@ def refuse_admin_key_without_owner(request: Request) -> None:
     # imports this one.
     from ..admin_session import refuse_without_owner
 
-    refuse_without_owner(request, OWNER_ONLY_ADMIN_KEY_DETAIL)
+    refuse_without_owner(request, _T.later("owner_only_admin_key"))
 
 
 class CreateTokenRequest(BaseModel):
@@ -209,7 +289,7 @@ def build_auth_router(
         """How much each client looked up and saved in its memory (issue
         #524). 404 on a hub that does not count."""
         if usage is None:
-            raise HTTPException(status_code=404, detail="This hub does not count memory use.")
+            raise HTTPException(status_code=404, detail=_T("no_usage"))
         tokens = {info.id: info for info in store.list_tokens()}
         out: list[ClientUsageOut] = []
         for entry in usage.summary(days=days):
@@ -243,16 +323,16 @@ def build_auth_router(
         try:
             return store.set_hub_admin(token_id, body.allowed)
         except TokenRevokedError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
+            raise HTTPException(status_code=409, detail=_T("token_revoked", id=token_id)) from exc
         except TokenError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=404, detail=_T("token_not_found", id=token_id)) from exc
 
     @router.delete("/{token_id}", response_model=TokenInfo)
     async def revoke_token(token_id: str) -> TokenInfo:
         try:
             return store.revoke(token_id)
         except TokenError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise HTTPException(status_code=404, detail=_T("token_not_found", id=token_id)) from exc
 
     return router
 

@@ -62,6 +62,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..i18n import define_messages
 from ..modes.cloud_entry import is_cloud_entry
 from ..modes.patch import replace_config_section
 from ..security.cross_site import WEBSOCKET_REFUSED_CODE
@@ -375,6 +376,191 @@ def render_model_section(settings: ModelSettings) -> str:
     return body or "  choice: none\n"
 
 
+_T = define_messages(
+    "aitools_api",
+    {
+        "en": {
+            "unknown_tool": "palaia knows no AI tool {tool!r}; it knows {known}.",
+            "install_nothing": "The install produced nothing.",
+            "sign_out_nothing": "Signing out ended without a result.",
+            "sign_out_timeout": "Signing out did not finish. Try again in a moment.",
+            "tool_not_installed": (
+                "{label} is not installed on this palaia server. Install it in "
+                "Settings > AI tools first."
+            ),
+            "tool_sign_in_unknown": (
+                "palaia couldn't check whether {label} is signed in just now. Choose "
+                "Check again in Settings > AI tools, then pick it once it shows as signed in."
+            ),
+            "tool_signed_out": (
+                "{label} is not signed in on this palaia server. Sign in to it in "
+                "Settings > AI tools first."
+            ),
+            "cannot_confine_reason": (
+                "{label} cannot be confined on this server, so palaia does not use it: {reason}"
+            ),
+            "cannot_confine": (
+                "{label} cannot be confined on this server, so palaia does not use it."
+            ),
+            "checking": (
+                "palaia is still checking that {label} can be confined. Try again in a minute."
+            ),
+            "api_model_missing": "Name the model to use on this endpoint (model.api.model).",
+            "api_key_missing": (
+                "No API key for {label} is stored yet. Enter the key first; palaia "
+                "keeps it in its encrypted secret store."
+            ),
+        },
+        "de": {
+            "unknown_tool": "palaia kennt kein KI-Tool {tool!r}; es kennt {known}.",
+            "install_nothing": "Die Installation hat nichts ergeben.",
+            "sign_out_nothing": "Das Abmelden ist ohne Ergebnis zu Ende gegangen.",
+            "sign_out_timeout": (
+                "Das Abmelden ist nicht fertig geworden. Versuch es gleich noch einmal."
+            ),
+            "tool_not_installed": (
+                "{label} ist auf diesem palaia-Server nicht installiert. Installiere es "
+                "zuerst unter Einstellungen > KI-Tools."
+            ),
+            "tool_sign_in_unknown": (
+                "palaia konnte gerade nicht prüfen, ob {label} angemeldet ist. Wähl unter "
+                "Einstellungen > KI-Tools „Erneut prüfen“ und such es erst aus, wenn es als "
+                "angemeldet angezeigt wird."
+            ),
+            "tool_signed_out": (
+                "{label} ist auf diesem palaia-Server nicht angemeldet. Melde es zuerst unter "
+                "Einstellungen > KI-Tools an."
+            ),
+            "cannot_confine_reason": (
+                "{label} lässt sich auf diesem Server nicht abschotten, deshalb nutzt palaia "
+                "es nicht: {reason}"
+            ),
+            "cannot_confine": (
+                "{label} lässt sich auf diesem Server nicht abschotten, deshalb nutzt palaia "
+                "es nicht."
+            ),
+            "checking": (
+                "palaia prüft noch, ob sich {label} abschotten lässt. Versuch es in einer "
+                "Minute noch einmal."
+            ),
+            "api_model_missing": (
+                "Gib das Modell an, das an diesem Endpunkt genutzt werden soll (model.api.model)."
+            ),
+            "api_key_missing": (
+                "Für {label} ist noch kein API-Schlüssel gespeichert. Gib zuerst den "
+                "Schlüssel ein; palaia bewahrt ihn in seinem verschlüsselten Geheimnisspeicher "
+                "auf."
+            ),
+        },
+        "es": {
+            "unknown_tool": "palaia no conoce ninguna herramienta de IA {tool!r}; conoce {known}.",
+            "install_nothing": "La instalación no produjo nada.",
+            "sign_out_nothing": "Cerrar sesión terminó sin resultado.",
+            "sign_out_timeout": "Cerrar sesión no terminó. Vuelve a intentarlo en un momento.",
+            "tool_not_installed": (
+                "{label} no está instalado en este servidor de palaia. Instálalo primero en "
+                "Ajustes > Herramientas de IA."
+            ),
+            "tool_sign_in_unknown": (
+                "palaia no pudo comprobar ahora si {label} tiene la sesión iniciada. Elige "
+                "Comprobar de nuevo en Ajustes > Herramientas de IA y selecciónalo cuando "
+                "aparezca con la sesión iniciada."
+            ),
+            "tool_signed_out": (
+                "{label} no tiene la sesión iniciada en este servidor de palaia. Inicia "
+                "sesión primero en Ajustes > Herramientas de IA."
+            ),
+            "cannot_confine_reason": (
+                "{label} no se puede aislar en este servidor, así que palaia no lo usa: {reason}"
+            ),
+            "cannot_confine": (
+                "{label} no se puede aislar en este servidor, así que palaia no lo usa."
+            ),
+            "checking": (
+                "palaia aún está comprobando si {label} se puede aislar. Vuelve a intentarlo "
+                "en un minuto."
+            ),
+            "api_model_missing": "Indica el modelo que usar en este endpoint (model.api.model).",
+            "api_key_missing": (
+                "Aún no hay guardada ninguna clave de API para {label}. Introduce primero la "
+                "clave; palaia la guarda en su almacén de secretos cifrado."
+            ),
+        },
+        "fr": {
+            "unknown_tool": "palaia ne connaît aucun outil d'IA {tool!r} ; il connaît {known}.",
+            "install_nothing": "L'installation n'a rien produit.",
+            "sign_out_nothing": "La déconnexion s'est terminée sans résultat.",
+            "sign_out_timeout": "La déconnexion ne s'est pas terminée. Réessaie dans un instant.",
+            "tool_not_installed": (
+                "{label} n'est pas installé sur ce serveur palaia. Installe-le d'abord dans "
+                "Réglages > Outils d'IA."
+            ),
+            "tool_sign_in_unknown": (
+                "palaia n'a pas pu vérifier à l'instant si {label} est connecté. Choisis "
+                "Revérifier dans Réglages > Outils d'IA, puis sélectionne-le quand il "
+                "s'affiche comme connecté."
+            ),
+            "tool_signed_out": (
+                "{label} n'est pas connecté sur ce serveur palaia. Connecte-le d'abord dans "
+                "Réglages > Outils d'IA."
+            ),
+            "cannot_confine_reason": (
+                "{label} ne peut pas être confiné sur ce serveur, donc palaia ne l'utilise "
+                "pas : {reason}"
+            ),
+            "cannot_confine": (
+                "{label} ne peut pas être confiné sur ce serveur, donc palaia ne l'utilise pas."
+            ),
+            "checking": (
+                "palaia vérifie encore que {label} peut être confiné. Réessaie dans une minute."
+            ),
+            "api_model_missing": (
+                "Indique le modèle à utiliser sur ce point d'accès (model.api.model)."
+            ),
+            "api_key_missing": (
+                "Aucune clé d'API pour {label} n'est encore enregistrée. Saisis d'abord la "
+                "clé ; palaia la garde dans son stockage de secrets chiffré."
+            ),
+        },
+        "it": {
+            "unknown_tool": "palaia non conosce nessuno strumento di AI {tool!r}; conosce {known}.",
+            "install_nothing": "L'installazione non ha prodotto nulla.",
+            "sign_out_nothing": "La disconnessione è terminata senza risultato.",
+            "sign_out_timeout": "La disconnessione non è terminata. Riprova tra poco.",
+            "tool_not_installed": (
+                "{label} non è installato su questo server palaia. Installalo prima in "
+                "Impostazioni > Strumenti di AI."
+            ),
+            "tool_sign_in_unknown": (
+                "palaia non è riuscito a controllare ora se {label} ha effettuato l'accesso. "
+                "Scegli Controlla di nuovo in Impostazioni > Strumenti di AI, poi selezionalo "
+                "quando risulta con l'accesso effettuato."
+            ),
+            "tool_signed_out": (
+                "{label} non ha effettuato l'accesso su questo server palaia. Accedi prima in "
+                "Impostazioni > Strumenti di AI."
+            ),
+            "cannot_confine_reason": (
+                "{label} non può essere confinato su questo server, quindi palaia non lo "
+                "usa: {reason}"
+            ),
+            "cannot_confine": (
+                "{label} non può essere confinato su questo server, quindi palaia non lo usa."
+            ),
+            "checking": (
+                "palaia sta ancora controllando se {label} può essere confinato. Riprova tra "
+                "un minuto."
+            ),
+            "api_model_missing": "Indica il modello da usare su questo endpoint (model.api.model).",
+            "api_key_missing": (
+                "Non è ancora salvata nessuna chiave API per {label}. Inserisci prima la "
+                "chiave; palaia la conserva nel suo archivio dei segreti cifrato."
+            ),
+        },
+    },
+)
+
+
 class RouteFailure(Exception):
     """A refusal this surface answers as ``{"detail", "code"}`` (module docstring)."""
 
@@ -418,9 +604,7 @@ def _plain_errors[**P](handler: Callable[P, Awaitable[Any]]) -> Callable[P, Awai
 def _check_tool(tool: str) -> ToolName:
     if tool not in TOOL_NAMES:
         raise RouteFailure(
-            404,
-            "unknown_tool",
-            f"palaia knows no AI tool {tool!r}; it knows {', '.join(TOOL_NAMES)}.",
+            404, "unknown_tool", _T("unknown_tool", tool=tool, known=", ".join(TOOL_NAMES))
         )
     return tool
 
@@ -494,7 +678,7 @@ def build_ai_tools_router(
         try:
             first = await anext(frames)
         except StopAsyncIteration as exc:  # pragma: no cover - the client never ends empty
-            raise RouteFailure(502, "helper_protocol", "The install produced nothing.") from exc
+            raise RouteFailure(502, "helper_protocol", _T("install_nothing")) from exc
         except (HelperUnavailable, HelperError, HelperProtocolError) as exc:
             raise _helper_failure(exc) from exc
 
@@ -585,15 +769,13 @@ def build_ai_tools_router(
                     if isinstance(frame, ExitFrame):
                         code = frame.code
         except TimeoutError as exc:
-            raise RouteFailure(
-                504, "sign_out_timeout", "Signing out did not finish. Try again in a moment."
-            ) from exc
+            raise RouteFailure(504, "sign_out_timeout", _T("sign_out_timeout")) from exc
         except (HelperError, HelperProtocolError) as exc:
             raise _helper_failure(exc) from exc
         finally:
             await session.aclose()
         if code is None:  # pragma: no cover - frames() ends only at an exit
-            raise RouteFailure(502, "helper_protocol", "Signing out ended without a result.")
+            raise RouteFailure(502, "helper_protocol", _T("sign_out_nothing"))
         return SignOutOut(ok=code == 0, code=code)
 
     @router.websocket("/api/ai-tools/{tool}/terminal")
@@ -696,49 +878,40 @@ def build_ai_tools_router(
             raise RouteFailure(
                 409,
                 "tool_not_installed",
-                f"{label} is not installed on this palaia server. Install it in "
-                "Settings > AI tools first.",
+                _T("tool_not_installed", label=label),
             )
         if row.signed_in is None:
             raise RouteFailure(
                 409,
                 "tool_sign_in_unknown",
-                f"palaia couldn't check whether {label} is signed in just now. Choose "
-                "Check again in Settings > AI tools, then pick it once it shows as signed in.",
+                _T("tool_sign_in_unknown", label=label),
             )
         if not row.signed_in:
             raise RouteFailure(
                 409,
                 "tool_signed_out",
-                f"{label} is not signed in on this palaia server. Sign in to it in "
-                "Settings > AI tools first.",
+                _T("tool_signed_out", label=label),
             )
         if row.confinement != "passed":
-            detail = (
-                f"{label} cannot be confined on this server, so palaia does not use it"
-                + (f": {row.confinement_reason}" if row.confinement_reason else ".")
-                if row.confinement == "failed"
-                else f"palaia is still checking that {label} can be confined. Try again in "
-                "a minute."
-            )
+            if row.confinement != "failed":
+                detail = _T("checking", label=label)
+            elif row.confinement_reason:
+                detail = _T("cannot_confine_reason", label=label, reason=row.confinement_reason)
+            else:
+                detail = _T("cannot_confine", label=label)
             code = "tool_cannot_confine" if row.confinement == "failed" else "tool_checking"
             raise RouteFailure(409, code, detail)
 
     def _refuse_api(settings: ApiModelSettings) -> None:
         if settings.provider == "openai_compatible" and not resolve_model(settings):
-            raise RouteFailure(
-                422,
-                "api_model_missing",
-                "Name the model to use on this endpoint (model.api.model).",
-            )
+            raise RouteFailure(422, "api_model_missing", _T("api_model_missing"))
         name = api_key_secret_name(settings.provider)
         if name not in _key_names():
             label = PROVIDERS[settings.provider].label
             raise RouteFailure(
                 409,
                 "api_key_missing",
-                f"No API key for {label} is stored yet. Enter the key first; palaia "
-                "keeps it in its encrypted secret store.",
+                _T("api_key_missing", label=label),
             )
 
     @router.get("/api/model", response_model=ModelView)

@@ -97,6 +97,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any
 
+from ..i18n import define_messages
 from ..security.client_ip import client_ip_for_scope
 from ..security.cookies import request_cookies
 
@@ -104,6 +105,20 @@ Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
 Send = Callable[[dict[str, Any]], Awaitable[None]]
 ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
+
+#: The refusal, in the language the request asks for (issue 718).
+_T = define_messages(
+    "modes.rate_limit",
+    {
+        "en": {"too_many": "Too many failed attempts on this endpoint. Please wait and try again."},
+        "de": {
+            "too_many": "Zu viele fehlgeschlagene Versuche. Warte kurz und versuch es noch einmal."
+        },
+        "es": {"too_many": "Demasiados intentos fallidos. Espera un poco y vuelve a intentarlo."},
+        "fr": {"too_many": "Trop de tentatives échouées. Attends un peu et réessaie."},
+        "it": {"too_many": "Troppi tentativi non riusciti. Aspetta un po' e riprova."},
+    },
+)
 
 #: The endpoints this SPEC's acceptance criterion means by "auth
 #: endpoints": every one is reachable with no prior credential (a token
@@ -352,7 +367,7 @@ class AuthRateLimitMiddleware:
         body = json.dumps(
             {
                 "error": "rate_limited",
-                "detail": "Too many failed attempts on this endpoint. Please wait and try again.",
+                "detail": _T("too_many"),
             }
         ).encode("utf-8")
         await send(

@@ -39,8 +39,35 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ..i18n import define_messages
 from ..security.files import harden_sqlite_database
 from .models import StashEntry, StashError
+
+_T = define_messages(
+    "stash.store",
+    {
+        "en": {
+            "too_big": "value for {namespace}/{key} is {size} bytes, over the "
+            "{limit}-byte per-entry limit",
+        },
+        "de": {
+            "too_big": "Der Wert für {namespace}/{key} ist {size} Bytes groß, über dem "
+            "Limit von {limit} Bytes pro Eintrag.",
+        },
+        "es": {
+            "too_big": "El valor de {namespace}/{key} ocupa {size} bytes, por encima "
+            "del límite de {limit} bytes por entrada.",
+        },
+        "fr": {
+            "too_big": "La valeur de {namespace}/{key} fait {size} octets, au-delà de "
+            "la limite de {limit} octets par entrée.",
+        },
+        "it": {
+            "too_big": "Il valore di {namespace}/{key} è di {size} byte, oltre il "
+            "limite di {limit} byte per voce.",
+        },
+    },
+)
 
 #: Default per-entry size limit (bytes of the JSON-encoded value).
 DEFAULT_ENTRY_LIMIT_BYTES = 256 * 1024
@@ -187,8 +214,13 @@ class StashStore:
         size_bytes = len(encoded.encode("utf-8"))
         if size_bytes > self.entry_limit_bytes:
             raise StashError(
-                f"value for {namespace}/{key} is {size_bytes} bytes, over the "
-                f"{self.entry_limit_bytes}-byte per-entry limit"
+                _T(
+                    "too_big",
+                    namespace=namespace,
+                    key=key,
+                    size=size_bytes,
+                    limit=self.entry_limit_bytes,
+                )
             )
         # No pre-check against `total_budget_bytes` here: eviction (below)
         # frees whatever it can and the entry being written is never a
