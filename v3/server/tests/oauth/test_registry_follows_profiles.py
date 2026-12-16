@@ -46,6 +46,7 @@ from fastmcp import Client
 from signed_in_owner import SignedInOwner
 
 from palaia_hub.config import load_config
+from palaia_hub.gateway.config import CONSOLIDATION_PROFILE_PATH
 from palaia_hub.gateway.dynamic import DynamicGateway
 from palaia_hub.gateway.generations import FILE_NAME, ProfileGenerations
 from palaia_hub.oauth import AuthorizationServer, pkce
@@ -392,8 +393,12 @@ async def test_the_first_memory_can_be_signed_in_to_without_a_restart(tmp_path: 
             assert created.status_code in (200, 201), created.text
         assert "default" in server.resources.profiles
         assert {"vault:work:read", "vault:work:write"} <= set(server.grantable_scopes()["default"])
+        # Every profile but consolidation's (SPEC-702), which serves only the
+        # hub's own runs and is no resource of the sign-in server.
         assert set(server.resources.profiles) == {
-            p.path for p in built.dynamic_gateway.config.profiles
+            p.path
+            for p in built.dynamic_gateway.config.profiles
+            if p.path != CONSOLIDATION_PROFILE_PATH
         }
         issued = _sign_in(built, server, "default")
         assert await _tools(built, "default", issued.access_token)
@@ -479,7 +484,10 @@ async def test_a_restart_reads_the_same_tool_sets_the_running_hub_served(tmp_pat
         running = set(server.resources.profiles)
     async with _hub(tmp_path, None) as (built, server):
         assert set(server.resources.profiles) == running
-        assert {p.path for p in built.dynamic_gateway.config.profiles} == running
+        assert {p.path for p in built.dynamic_gateway.config.profiles} == {
+            *running,
+            CONSOLIDATION_PROFILE_PATH,
+        }
         assert await _tools(built, "third", _sign_in(built, server, "third").access_token)
 
 

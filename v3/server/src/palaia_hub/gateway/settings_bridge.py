@@ -32,7 +32,12 @@ from ..config import GatewayProfileSettings, GatewaySettings, GatewayVaultSettin
 from ..modes.patch import config_lock, config_with_section, replace_config_section
 from ..state import StateDamaged, Transaction
 from ..upstream.models import UpstreamConfig
-from .config import MODEL_SESSION_PROFILE_PATHS, ProfileConfig, VaultMountConfig
+from .config import (
+    CONSOLIDATION_PROFILE_PATH,
+    MODEL_SESSION_PROFILE_PATHS,
+    ProfileConfig,
+    VaultMountConfig,
+)
 
 logger = logging.getLogger("palaia_hub.gateway.settings_bridge")
 
@@ -151,7 +156,9 @@ def resolve_profiles(
             server* key not in ``gateway.upstreams``. Unlike a vault, an
             upstream has no wizard-driven "not created yet" story — there
             is no asynchronous flow that will register it later — so an
-            unknown upstream key stays a hard, loud config error.
+            unknown upstream key stays a hard, loud config error. Also
+            raised for a profile that takes the path of palaia's own
+            consolidation profile.
     """
     if settings is None or not settings.profiles:
         if not vault_keys:
@@ -162,6 +169,14 @@ def resolve_profiles(
     known_upstreams = {u.key for u in settings.upstreams}
     resolved: list[ProfileConfig] = []
     for profile in settings.profiles:
+        if profile.path == CONSOLIDATION_PROFILE_PATH:
+            # The hub's own consolidation profile (SPEC-702): no user
+            # profile may take its path, or it would collide with it.
+            raise GatewaySettingsError(
+                f"config.yaml: gateway.profiles[path={profile.path!r}] uses the path of "
+                "palaia's own consolidation profile. Fix: give this profile another path "
+                "(lowercase letters, digits, '-', '_')."
+            )
         pending = [v for v in profile.vaults if v not in known]
         if pending and not include_pending:
             logger.info(

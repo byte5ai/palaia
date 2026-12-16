@@ -38,6 +38,7 @@ from palaia_hub.consolidation.service import ConsolidationService
 from palaia_hub.consolidation.store import ConsolidationStore
 from palaia_hub.curator.models import SessionResult
 from palaia_hub.curator.session import SessionRequest, SubprocessSessionRunner
+from palaia_hub.gateway.config import CONSOLIDATION_PROFILE_PATH
 from palaia_hub.vault import VaultEngine
 
 ENV_FLAG = "PALAIA_CONSOLIDATION_SMOKE"
@@ -58,11 +59,12 @@ def _free_port() -> int:
 
 
 @pytest.fixture
-def running_hub(tmp_path: Path) -> Iterator[tuple[str, Path]]:
+def running_hub(tmp_path: Path) -> Iterator[tuple[str, Path, str]]:
     root = tmp_path / "work"
     port = _free_port()
+    token_file = tmp_path / "run-token"
     process = subprocess.Popen(  # noqa: S603 - fixed argv, test-only
-        [sys.executable, str(_HUB_SCRIPT), str(root), str(port)],
+        [sys.executable, str(_HUB_SCRIPT), str(root), str(port), str(token_file)],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
     )
@@ -78,7 +80,7 @@ def running_hub(tmp_path: Path) -> Iterator[tuple[str, Path]]:
                 time.sleep(0.2)
         else:  # pragma: no cover - startup failure
             raise RuntimeError("the smoke-test hub did not start")
-        yield base, root
+        yield base, root, token_file.read_text(encoding="utf-8")
     finally:
         process.terminate()
         process.wait(timeout=10)
@@ -113,23 +115,24 @@ def seeded(tmp_path: Path) -> Path:
 
 
 class _AtEndpoint:
-    def __init__(self, runner: SubprocessSessionRunner, endpoint: str) -> None:
+    def __init__(self, runner: SubprocessSessionRunner, endpoint: str, token: str) -> None:
         self._runner = runner
         self._endpoint = endpoint
+        self._token = token
 
     async def run(self, request: SessionRequest) -> SessionResult:
-        return await self._runner.run(replace(request, endpoint=self._endpoint))
+        return await self._runner.run(replace(request, endpoint=self._endpoint, token=self._token))
 
 
 @pytest.mark.anyio
 async def test_a_real_model_judges_one_group(
     seeded: Path,
     claude_model_sandbox: ClaudeSandbox,
-    running_hub: tuple[str, Path],
+    running_hub: tuple[str, Path, str],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    base, root = running_hub
+    base, root, token = running_hub
     for name in dropped_variables(os.environ):
         monkeypatch.delenv(name)
     engine = VaultEngine(root, name="work")
@@ -142,7 +145,8 @@ async def test_a_real_model_judges_one_group(
             timeout=settings.session_timeout,
             env=claude_model_sandbox.overrides(),
         ),
-        f"{base}/mcp/consolidation",
+        f"{base}/mcp/{CONSOLIDATION_PROFILE_PATH}",
+        token,
     )
 
     async def engine_for(_name: str) -> VaultEngine:

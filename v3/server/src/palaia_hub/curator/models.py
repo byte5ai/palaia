@@ -254,6 +254,10 @@ class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     operations: list[PlanOperation] = Field(default_factory=list)
+    #: ``{note: checksum}`` as the notes were when the proposal was made
+    #: (consolidation writes it, SPEC-702). A note changed since is never
+    #: written with a plan made for its older text: nothing is applied.
+    expected: dict[str, str] = Field(default_factory=dict)
 
     def targets(self) -> list[str]:
         """Every note this plan touches, in first-mention order, deduplicated."""

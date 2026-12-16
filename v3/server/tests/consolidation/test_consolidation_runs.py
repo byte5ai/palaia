@@ -6,13 +6,16 @@ the read-only profile the model works through."""
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from auth._asgi_mcp_client import mcp_client_transport
 from consolidation_support import make_service, permalink_of
 from fastmcp import Client, FastMCP
 
+from palaia_hub.auth.store import TokenStore
 from palaia_hub.consolidation import cli as consolidation_cli
 from palaia_hub.consolidation.apply import UndoRefused
 from palaia_hub.consolidation.models import ConsolidationSettings, Schedule
@@ -24,9 +27,9 @@ from palaia_hub.consolidation.profile import (
 from palaia_hub.consolidation.service import due_slot
 from palaia_hub.consolidation.store import ConsolidationStore
 from palaia_hub.curator.models import SessionResult
-from palaia_hub.curator.profile import curator_tool_actions
+from palaia_hub.curator.profile import curator_tool_actions, curator_tool_vaults
 from palaia_hub.curator.session import SessionRequest
-from palaia_hub.gateway.config import VaultMountConfig
+from palaia_hub.gateway.config import CONSOLIDATION_PROFILE_PATH, VaultMountConfig
 from palaia_hub.gateway.memory_tools import build_vault_server
 from palaia_hub.gateway.wiring import EngineVaultService
 from palaia_hub.vault import VaultEngine
@@ -296,19 +299,29 @@ async def test_runs_that_keep_failing_raise_a_doctor_finding(
 # ------------------------------------------------------------- profile
 
 
-async def test_the_models_profile_has_no_write_tool(engine: VaultEngine) -> None:
-    # Mounted the way the gateway mounts a vault: under its namespace.
+async def test_the_models_profile_has_no_write_tool(engine: VaultEngine, tmp_path: Path) -> None:
+    # Mounted the way the gateway mounts a vault: under its namespace, and
+    # reached the way a run reaches it: over HTTP with its run token.
     mount = VaultMountConfig(key="work", name="work", purpose="A palaia memory vault.")
     server = FastMCP("consolidation")
     server.mount(build_vault_server(mount, EngineVaultService(engine)), namespace=mount.namespace)
     actions = curator_tool_actions([mount])
-    server.add_middleware(ReadOnlyProfileMiddleware(actions))
+    tokens = TokenStore(tmp_path)
+    server.add_middleware(
+        ReadOnlyProfileMiddleware(actions, curator_tool_vaults([mount]), token_store=tokens)
+    )
+    _id, token = tokens.issue_ephemeral(
+        "consolidation", CONSOLIDATION_PROFILE_PATH, ["vault:work:read"], ttl_seconds=60
+    )
+    app = server.http_app(path="/mcp")
 
-    async with Client(server) as client:
-        listed = {tool.name for tool in await client.list_tools()}
-        refused = await client.call_tool_mcp(
-            f"{mount.namespace}_write", {"title": "x", "folder": "notes", "content": "y"}
-        )
+    async with app.router.lifespan_context(app):
+        transport = mcp_client_transport(app, "http://testserver/mcp", token=token)
+        async with Client(transport) as client:
+            listed = {tool.name for tool in await client.list_tools()}
+            refused = await client.call_tool_mcp(
+                f"{mount.namespace}_write", {"title": "x", "folder": "notes", "content": "y"}
+            )
     assert {actions[name] for name in listed} == set(CONSOLIDATION_TOOL_ACTIONS)
     assert refused.isError
     assert "notes/x.md" not in engine.catalog

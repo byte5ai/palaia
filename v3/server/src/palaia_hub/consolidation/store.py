@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS changes (
     idx INTEGER NOT NULL,
     data TEXT NOT NULL,
     undone_at TEXT,
+    pending INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (run_id, idx)
 );
 CREATE TABLE IF NOT EXISTS touched (
@@ -204,16 +205,61 @@ class ConsolidationStore:
     def add_change(self, vault: str, change: ChangeRecord) -> None:
         with self._lock:
             self._conn.execute(
-                "INSERT INTO changes (run_id, idx, data, undone_at) VALUES (?, ?, ?, NULL)",
-                (change.run_id, change.index, change.model_dump_json(exclude={"undone_at"})),
+                "INSERT INTO changes (run_id, idx, data, undone_at, pending) "
+                "VALUES (?, ?, ?, NULL, ?)",
+                (
+                    change.run_id,
+                    change.index,
+                    change.model_dump_json(exclude={"undone_at"}),
+                    int(change.pending),
+                ),
             )
-            for touched in change.touched:
-                self._conn.execute(
-                    "INSERT INTO touched (vault, permalink, run_id, idx, created_at) "
-                    "VALUES (?, ?, ?, ?, ?)",
-                    (vault, touched.permalink, change.run_id, change.index, change.created_at),
-                )
+            self._insert_touched(vault, change)
             self._conn.commit()
+
+    def update_change(self, vault: str, change: ChangeRecord) -> None:
+        """Rewrite a journaled change (a pending one records its progress)."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE changes SET data = ?, pending = ? WHERE run_id = ? AND idx = ?",
+                (
+                    change.model_dump_json(exclude={"undone_at"}),
+                    int(change.pending),
+                    change.run_id,
+                    change.index,
+                ),
+            )
+            self._conn.execute(
+                "DELETE FROM touched WHERE run_id = ? AND idx = ?", (change.run_id, change.index)
+            )
+            self._insert_touched(vault, change)
+            self._conn.commit()
+
+    def _insert_touched(self, vault: str, change: ChangeRecord) -> None:
+        for touched in change.touched:
+            self._conn.execute(
+                "INSERT INTO touched (vault, permalink, run_id, idx, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (vault, touched.permalink, change.run_id, change.index, change.created_at),
+            )
+
+    def pending_changes(self) -> list[tuple[str, ChangeRecord]]:
+        """``(vault, change)`` for every change a stop left half-done."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT r.vault, c.data, c.undone_at FROM changes c JOIN runs r "
+                "ON r.id = c.run_id WHERE c.pending = 1 AND c.undone_at IS NULL "
+                "ORDER BY c.run_id, c.idx DESC"
+            ).fetchall()
+        return [
+            (
+                row["vault"],
+                ChangeRecord.model_validate_json(row["data"]).model_copy(
+                    update={"undone_at": row["undone_at"]}
+                ),
+            )
+            for row in rows
+        ]
 
     def changes(self, run_id: str) -> list[ChangeRecord]:
         with self._lock:
@@ -319,9 +365,11 @@ class ConsolidationStore:
             self._conn.commit()
 
     def forget_vault(self, vault: str) -> None:
-        """Drop what only mattered while ``vault`` was served (not the journal)."""
+        """Drop what belongs to ``vault`` while it is served — its settings
+        included, so a new memory of the same name starts unanswered (the
+        journal of past runs stays)."""
         with self._lock:
-            for table in ("seen", "left_groups", "state"):
+            for table in ("settings", "seen", "left_groups", "state"):
                 self._conn.execute(f"DELETE FROM {table} WHERE vault = ?", (vault,))  # noqa: S608
             self._conn.commit()
 

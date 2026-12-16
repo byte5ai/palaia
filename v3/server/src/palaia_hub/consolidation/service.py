@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import json
 import logging
 import secrets
@@ -37,14 +38,19 @@ from typing import Any
 from ..curator.models import SessionResult
 from ..curator.session import SessionRequest, SessionRunner
 from ..vault import Note, VaultEngine, VaultError
-from .apply import ApplyFailed, PlanApplier, UndoRefused, attribution, now_iso
+from ..vault.links import iter_links
+from .apply import ApplyFailed, GroupChanged, PlanApplier, UndoRefused, attribution, now_iso
 from .candidates import Similar, body_hash, find_candidates
 from .checks import (
+    CatalogName,
     PlanRejected,
     SimNote,
+    apply_sim,
     check_plan,
     is_reserved,
+    plan_resolver,
     protections,
+    resolve_plan,
 )
 from .models import (
     CandidateGroup,
@@ -245,6 +251,10 @@ class ConsolidationService:
             "last_run": runs[0].model_dump() if runs else None,
         }
 
+    def forget(self, vault: str) -> None:
+        """A memory of this name is created anew: it starts unanswered."""
+        self.store.forget_vault(vault)
+
     def is_running(self, vault: str) -> bool:
         task = self._running.get(vault)
         return task is not None and not task.done()
@@ -279,7 +289,7 @@ class ConsolidationService:
         settings = self._check_runnable(vault, mode)
         run = self._new_run(vault, trigger, mode or settings.mode, settings)
         self.store.save_run(run)
-        self._running[vault] = asyncio.create_task(self._run_guarded(run))
+        self._running[vault] = asyncio.create_task(self._run_guarded(run, settings.mode))
         return run
 
     async def run(self, vault: str, trigger: Trigger, *, mode: str | None = None) -> RunRecord:
@@ -308,10 +318,10 @@ class ConsolidationService:
             model=label,
         )
 
-    async def _run_guarded(self, run: RunRecord) -> RunRecord:
+    async def _run_guarded(self, run: RunRecord, baseline: str) -> RunRecord:
         self._emit("consolidation.run.started", _event(run))
         try:
-            await self._run(run)
+            await self._run(run, baseline)
         except asyncio.CancelledError:
             run.state = "stopped"
             run.error = "the palaia server stopped during this run"
@@ -358,11 +368,22 @@ class ConsolidationService:
             await asyncio.sleep(self._poll)
             waited += self._poll
 
-    async def _run(self, run: RunRecord) -> None:
+    async def _run(self, run: RunRecord, baseline: str) -> None:
+        """One run. ``baseline`` is the memory's mode when the run was asked
+        for: a change of it from then on (also while the run waits for an
+        import) stops the run before its next group."""
         vault = run.vault
         await self._wait_for_imports(vault)
         engine = await self._engine_for(vault)
         settings = self.store.settings(vault)
+        if settings.mode != baseline:
+            run.state = "stopped"
+            run.error = f"the memory's consolidation was switched to {settings.mode}"
+            return
+        # Edits made outside palaia (an editor, a sync) are committed first,
+        # as a person's: the protection of human-edited notes sees them.
+        with contextlib.suppress(VaultError):
+            await engine.commit_external_changes()
         scan = await find_candidates(
             engine,
             self.store.seen(vault),
@@ -381,19 +402,29 @@ class ConsolidationService:
         unprocessed: set[str] = set()
         session_failures = 0
         index = 0
+        # One model session per group, so the groups a run judges are capped
+        # like its changes: a model that leaves every group alone cannot
+        # start a session per note of a large import. The rest waits.
+        sessions_left = settings.max_changes_per_run
+        links, catalog = await _link_inputs(engine)
         for position, group in enumerate(scan.groups):
             current = self.store.settings(vault)
             stop_reason = None
-            if current.mode != settings.mode:
+            if current.mode != baseline:
                 # Switched while the run went on (to off, or to the other
                 # mode): stop here; the next run follows the new setting.
                 stop_reason = f"the memory's consolidation was switched to {current.mode}"
             elif budget <= 0:
                 stop_reason = "the run reached its cap of changes; the rest waits for the next run"
+            elif sessions_left <= 0:
+                stop_reason = (
+                    "the run judged as many groups as its cap of changes; the rest waits for "
+                    "the next run"
+                )
             if stop_reason is not None:
                 for rest in scan.groups[position:]:
                     unprocessed.update(note.path for note in rest.notes)
-                if budget > 0:
+                if current.mode != baseline:
                     run.state = "stopped"
                     run.error = stop_reason
                 break
@@ -401,6 +432,7 @@ class ConsolidationService:
             if notes is None:
                 unprocessed.update(note.path for note in group.notes)
                 continue  # changed since the scan: looked at next run
+            sessions_left -= 1
             session = await self._judge(
                 runner, run, position, vault, purpose, group, notes, folders
             )
@@ -444,6 +476,7 @@ class ConsolidationService:
             sim, others = _simulation_inputs(engine, notes)
             human_last = await _human_last(engine, notes)
             try:
+                plan = resolve_plan(plan, sim)
                 check_plan(
                     plan,
                     sim,
@@ -456,14 +489,24 @@ class ConsolidationService:
                     else protections(sim, human_last=(), include_human_notes=True),
                     other_names=others,
                     budget=budget,
+                    keep_every_line=run.mode == "auto",
+                    links=links,
+                    catalog=catalog,
                 )
             except PlanRejected as exc:
                 self._leave(run, group, f"plan rejected: {exc}", rejected=True)
                 continue
-            resolve = _plan_resolver(notes)
+            expected = {(note.permalink or note.path): note.checksum for note in notes}
             if run.mode == "auto":
                 try:
-                    changes = await applier.apply(run.id, plan, resolve, first_index=index)
+                    changes = await applier.apply(
+                        run.id, plan, expected=expected, first_index=index
+                    )
+                except GroupChanged as exc:
+                    # Changed while the model judged it: judged again next run.
+                    unprocessed.update(note.path for note in group.notes)
+                    logger.info("consolidation %s: group changed, deferred: %s", run.id, exc)
+                    continue
                 except ApplyFailed as exc:
                     unprocessed.update(note.path for note in group.notes)
                     run.counts.rejected += 1
@@ -473,8 +516,17 @@ class ConsolidationService:
                     run.counts.add(change.op)
                 index += len(changes)
                 budget -= len(changes)
+                # Only the group's notes changed: refresh their names and
+                # the links they carry now (a merge brings the source's).
+                catalog = _catalog_names(engine)
+                for note in notes:
+                    with contextlib.suppress(VaultError):
+                        changed = await engine.read_note(note.permalink or note.path)
+                        links = sorted(
+                            {*links, *(li.target for li in iter_links(changed.body) if li.target)}
+                        )
             else:
-                change = await self._propose(engine, run, index, plan, notes, resolve)
+                change = await self._propose(engine, run, index, plan, sim, expected)
                 run.counts.add("proposal")
                 index += 1
                 budget -= len(plan.operations)
@@ -547,61 +599,60 @@ class ConsolidationService:
         run: RunRecord,
         index: int,
         plan: ConsolidationPlan,
-        notes: Sequence[Note],
-        resolve: Callable[[str], str],
+        sim: Mapping[str, SimNote],
+        expected: Mapping[str, str],
     ) -> ChangeRecord:
         """``suggest`` mode: a ``review/`` proposal the curator's apply runs
-        once a person approves it (format spec §8)."""
-        by_permalink = {note.permalink or note.path: note for note in notes}
+        once a person approves it (format spec §8).
+
+        Each step is written from the state the steps before it leave —
+        the same simulation the checks ran — so a merge into a note that
+        an earlier merge already grew carries what that merge brought. The
+        proposal records the checksum each note had, and the curator's
+        apply writes nothing if one changed since."""
+        state = {
+            key: dataclasses.replace(
+                note, aliases=list(note.aliases), frontmatter=dict(note.frontmatter)
+            )
+            for key, note in sim.items()
+        }
+        resolve = plan_resolver(sim)
         operations: list[dict[str, Any]] = []
         lines: list[str] = []
         for op in plan.operations:
             if isinstance(op, MergeOp):
-                source = by_permalink[resolve(op.source)]
-                target = by_permalink[resolve(op.target)]
+                source, target = state[op.source], state[op.target]
                 merged = merged_body(target.body, source.body, source.title)
                 if merged != target.body:
                     operations.append(
                         {
                             "op": "append",
-                            "target": resolve(op.target),
+                            "target": op.target,
                             "text": merged[len(target.body.rstrip()) :].strip("\n"),
                         }
                     )
-                operations.append(
-                    {"op": "supersede", "target": resolve(op.source), "by": resolve(op.target)}
-                )
+                operations.append({"op": "supersede", "target": op.source, "by": op.target})
                 lines.append(f"- Merge “{source.title}” into “{target.title}”: {op.reason}")
             elif isinstance(op, RetireOp):
-                operations.append(
-                    {"op": "supersede", "target": resolve(op.target), "by": resolve(op.replaced_by)}
-                )
-                lines.append(
-                    f"- Mark {resolve(op.target)} superseded by "
-                    f"{resolve(op.replaced_by)}: {op.reason}"
-                )
+                operations.append({"op": "supersede", "target": op.target, "by": op.replaced_by})
+                lines.append(f"- Mark {op.target} superseded by {op.replaced_by}: {op.reason}")
             elif isinstance(op, MoveOp):
                 folder = (
                     moved_path("x.md", op.folder).rsplit("/", 1)[0] if op.folder.strip("/") else ""
                 )
-                operations.append({"op": "move", "target": resolve(op.target), "folder": folder})
-                lines.append(
-                    f"- Move {resolve(op.target)} to {folder or 'the top folder'}: {op.reason}"
-                )
+                operations.append({"op": "move", "target": op.target, "folder": folder})
+                lines.append(f"- Move {op.target} to {folder or 'the top folder'}: {op.reason}")
             elif isinstance(op, RetitleOp):
-                operations.append(
-                    {"op": "retitle", "target": resolve(op.target), "title": op.title.strip()}
-                )
-                lines.append(f"- Retitle {resolve(op.target)} to “{op.title.strip()}”: {op.reason}")
+                operations.append({"op": "retitle", "target": op.target, "title": op.title.strip()})
+                lines.append(f"- Retitle {op.target} to “{op.title.strip()}”: {op.reason}")
             elif isinstance(op, ReplaceBodyOp):
-                operations.append(
-                    {"op": "replace_body", "target": resolve(op.target), "body": op.body}
-                )
-                lines.append(f"- Rewrite {resolve(op.target)}: {op.reason}")
+                operations.append({"op": "replace_body", "target": op.target, "body": op.body})
+                lines.append(f"- Rewrite {op.target}: {op.reason}")
             else:
-                operations.append({"op": "append", "target": resolve(op.target), "text": op.text})
-                lines.append(f"- Add to {resolve(op.target)}: {op.reason}")
-        targets = sorted({resolve(ref) for op in plan.operations for ref in _refs(op)})
+                operations.append({"op": "append", "target": op.target, "text": op.text})
+                lines.append(f"- Add to {op.target}: {op.reason}")
+            apply_sim(state, resolve, op)
+        targets = sorted({ref for op in plan.operations for ref in _refs(op)})
         title = f"Consolidation proposal {run.id} #{index + 1}"
         body = "\n".join(
             [
@@ -612,7 +663,11 @@ class ConsolidationService:
                 *lines,
                 "",
                 "```json plan",
-                json.dumps({"operations": operations}, indent=2, ensure_ascii=False),
+                json.dumps(
+                    {"operations": operations, "expected": dict(expected)},
+                    indent=2,
+                    ensure_ascii=False,
+                ),
                 "```",
                 "",
             ]
@@ -733,6 +788,11 @@ class ConsolidationService:
             mode = settings.mode if settings.after_import and settings.runs else None
         if mode is None:
             return None
+        if self.is_running(vault):
+            # A run is already going (or waiting for this very import): the
+            # answer waits for it, and runs after it with the mode it names.
+            self.store.set_state(vault, AFTER_IMPORT_STATE, answer or "")
+            return None
         try:
             return await self.start(vault, "import", mode=mode)
         except ConsolidationRefused as exc:
@@ -766,7 +826,45 @@ class ConsolidationService:
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
 
+    async def recover_interrupted(self) -> list[str]:
+        """Roll back operations a stop interrupted half-way (their journal
+        entry is still pending). Returns what could not be rolled back."""
+        problems: list[str] = []
+        for vault, change in self.store.pending_changes():
+            try:
+                engine = await self._engine_for(vault)
+            except LookupError:
+                continue
+            try:
+                await PlanApplier(engine, self.store).recover(change)
+                logger.info(
+                    "consolidation: rolled back interrupted change %d of %s",
+                    change.index + 1,
+                    change.run_id,
+                )
+            except (UndoRefused, VaultError) as exc:
+                problem = (
+                    f"Change {change.index + 1} of consolidation run {change.run_id} was "
+                    f"interrupted and could not be rolled back: {exc}"
+                )
+                problems.append(problem)
+                logger.warning("consolidation: %s", problem)
+                self._emit(
+                    "doctor.finding",
+                    {
+                        "vault": vault,
+                        "code": "consolidation-interrupted",
+                        "severity": "warning",
+                        "message": problem,
+                    },
+                )
+        return problems
+
     async def _schedule_loop(self) -> None:
+        try:
+            await self.recover_interrupted()
+        except Exception:  # noqa: BLE001 - recovery must not stop the schedule
+            logger.exception("consolidation: recovering interrupted changes failed")
         while True:
             try:
                 await self.tick()
@@ -919,34 +1017,38 @@ async def _human_last(engine: VaultEngine, notes: Sequence[Note]) -> set[str]:
     """Group notes whose last commit came from a person (``Origin: human``)."""
     human: set[str] = set()
     for note in notes:
+        key = note.permalink or note.path
         try:
-            history = await engine.history(note.permalink or note.path, limit=1)
+            history = await engine.history(key, limit=1)
         except VaultError:
+            human.add(key)  # unknown origin: treated as a person's
             continue
-        if history and history[0].trailers.get("origin", "").lower() == "human":
-            human.add(note.permalink or note.path)
+        if not history:
+            human.add(key)
+            continue
+        if history[0].trailers.get("origin", "").lower() == "human":
+            human.add(key)
     return human
 
 
-def _plan_resolver(notes: Sequence[Note]) -> Callable[[str], str]:
-    table: dict[str, str] = {}
-    for note in notes:
-        permalink = note.permalink or note.path
-        stem = note.path[:-3] if note.path.endswith(".md") else note.path
-        for key in (permalink, permalink.lower(), note.path, stem, note.title):
-            table.setdefault(key, permalink)
+def _catalog_names(engine: VaultEngine) -> list[CatalogName]:
+    return [
+        CatalogName(path, entry.permalink, entry.title, tuple(entry.aliases))
+        for path, entry in engine.catalog.items()
+        if entry.permalink is not None
+    ]
 
-    def resolve(reference: str) -> str:
-        cleaned = reference.strip()
-        if cleaned.startswith("memory://"):
-            cleaned = cleaned[len("memory://") :]
-        cleaned = cleaned.strip("[]").strip()
-        found = table.get(cleaned) or table.get(cleaned.lower())
-        if found is None:
-            raise ValueError(f"{reference!r} is not a note of this group")
-        return found
 
-    return resolve
+async def _link_inputs(engine: VaultEngine) -> tuple[list[str], list[CatalogName]]:
+    """Every link target written in the memory, and its notes' names."""
+    links: set[str] = set()
+    for path in list(engine.catalog):
+        try:
+            note = await engine.read_note(path)
+        except VaultError:
+            continue
+        links.update(link.target for link in iter_links(note.body) if link.target)
+    return sorted(links), _catalog_names(engine)
 
 
 __all__ = [

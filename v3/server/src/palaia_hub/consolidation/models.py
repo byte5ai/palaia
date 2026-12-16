@@ -306,6 +306,10 @@ class ChangeRecord(BaseModel):
     touched: list[TouchedNote] = Field(default_factory=list)
     created_at: str = ""
     undone_at: str | None = None
+    #: Written before the operation's first write, with every pre-image;
+    #: cleared once the operation finished. A change still pending after a
+    #: stop is rolled back at the next start (SPEC-702 "Journal and undo").
+    pending: bool = False
 
     @property
     def undone(self) -> bool:

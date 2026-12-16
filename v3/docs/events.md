@@ -315,7 +315,9 @@ refusals or unusual volume.
 
 Emitted by `palaia_hub.consolidation.service.ConsolidationService`, one
 pair per run over one memory. A run that keeps failing also raises a
-`doctor.finding` with the code `consolidation-failing`.
+`doctor.finding` with the code `consolidation-failing`; a change a stop
+interrupted that cannot be rolled back at the next start (a note was edited
+since) raises one with the code `consolidation-interrupted`.
 
 | Event | Origin | Data | Fired when |
 |---|---|---|---|

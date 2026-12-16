@@ -101,8 +101,13 @@ DEFAULT_GATEWAY_PROFILE = "default"
 CURATOR_PROFILE_PATH = "curator"
 
 #: The consolidation profile (SPEC-702): read-only tools for the session
-#: that judges one candidate group. Fenced exactly like the curator's.
-CONSOLIDATION_PROFILE_PATH = "consolidation"
+#: that judges one candidate group. Fenced exactly like the curator's. The
+#: dot is outside the profile path charset (:func:`_validate_key`), so no
+#: profile a user names can ever take this path: a hub whose user already
+#: had a profile called ``consolidation`` when this one arrived keeps it
+#: as it was. :class:`ProfileConfig` accepts this one exact value, and the
+#: places that read user profiles (config.yaml, the profile API) refuse it.
+CONSOLIDATION_PROFILE_PATH = "palaia.consolidation"
 
 #: Profiles the hub builds itself for its unattended model sessions. They
 #: carry no external server, messenger, Telegram, credential or admin tool,
@@ -200,6 +205,8 @@ class ProfileConfig(BaseModel):
     @field_validator("path")
     @classmethod
     def _check_path(cls, value: str) -> str:
+        if value == CONSOLIDATION_PROFILE_PATH:
+            return value
         return _validate_key(value, what="profile path")
 
     @model_validator(mode="after")

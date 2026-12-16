@@ -530,6 +530,10 @@ def build_dashboard_router(
                 undo.append(lambda: _drop_watcher(watchers, body.key, watcher))
                 watchers[body.key] = watcher
 
+            if consolidation is not None:
+                # SPEC-702: a new memory starts unanswered, also when an
+                # earlier memory of the same name had its own answer.
+                consolidation.forget(body.key)
             if dynamic_gateway is not None:
                 # The same caller lookup the vaults mounted at startup got,
                 # so a memory created later attributes its writes too.

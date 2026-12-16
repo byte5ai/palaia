@@ -67,6 +67,7 @@ from .doctor import (
     render_report,
 )
 from .gateway.config import (
+    CONSOLIDATION_PROFILE_PATH,
     DEFAULT_GATEWAY_PROFILE,
     ProfileConfig,
     VaultMountConfig,
@@ -612,6 +613,9 @@ def _gateway_profiles_for_oauth(
     why this never lets a live token do anything the real mount does not
     also allow.
 
+    The consolidation profile (SPEC-702) is left out: only the hub's own
+    runs use it, with tokens it mints per run.
+
     Falls back to the deprecated ``oauth.profiles`` list only when nothing
     resolves from the gateway's own shape at all (no ``gateway:`` section
     *and* no vault registered yet, pending or real) — "an old config still
@@ -628,6 +632,9 @@ def _gateway_profiles_for_oauth(
     except GatewaySettingsError as exc:
         print(f"palaia: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    # SPEC-702: the consolidation profile serves only the hub's own runs,
+    # with tokens the hub mints per run; no AI app signs in to it.
+    profiles = [p for p in profiles if p.path != CONSOLIDATION_PROFILE_PATH]
     if not profiles and config.oauth.profiles:
         profiles = [ProfileConfig(path=legacy) for legacy in config.oauth.profiles]
     return profiles

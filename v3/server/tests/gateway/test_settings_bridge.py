@@ -13,7 +13,7 @@ from palaia_hub.config import (
     GatewayVaultSettings,
     HubConfig,
 )
-from palaia_hub.gateway.config import ProfileConfig, VaultMountConfig
+from palaia_hub.gateway.config import CONSOLIDATION_PROFILE_PATH, ProfileConfig, VaultMountConfig
 from palaia_hub.gateway.settings_bridge import (
     GatewaySettingsError,
     apply_vault_overrides,
@@ -152,7 +152,7 @@ def test_resolve_full_gateway_profiles_adds_curator_profile(config: HubConfig) -
     profiles = resolve_full_gateway_profiles(config, ["work"], default_profile="default")
 
     paths = {p.path for p in profiles}
-    assert paths == {"default", "curator", "consolidation"}
+    assert paths == {"default", "curator", CONSOLIDATION_PROFILE_PATH}
 
 
 def test_resolve_full_gateway_profiles_no_curator_profile_without_vaults() -> None:

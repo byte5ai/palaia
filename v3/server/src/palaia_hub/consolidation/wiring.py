@@ -3,9 +3,10 @@
 :func:`palaia_hub.serve.build_production_app` calls
 :func:`build_consolidation` once: the store under the hub's home, one model
 runner per choice (the hub's own choice from Settings > Model, or the AI
-tool or API a memory names), the read-only ``consolidation`` gateway
-profile, the vault indexes for similar notes, and the import jobs, whose
-end starts a run when the memory asks for one.
+tool or API a memory names), the read-only consolidation gateway profile
+(a run's token reads the one memory it consolidates), the vault indexes
+for similar notes, and the import jobs, whose end starts a run when the
+memory asks for one.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from ..auth import TokenStore
 from ..auth.scopes import vault_scope
 from ..config import HubConfig
 from ..curator.profile import curator_tool_actions
-from ..curator.session import MCP_SERVER_NAME, SessionRunner
+from ..curator.session import MCP_SERVER_NAME, SessionRequest, SessionRunner
 from ..gateway.config import CONSOLIDATION_PROFILE_PATH, VaultMountConfig
 from ..gateway.settings_bridge import apply_vault_overrides
 from ..importers.jobs import ImportJob, ImportJobManager
@@ -100,6 +101,16 @@ class _DerivedSelection(ModelSelection):
         return runner_settings(self._base.current, self._runner)
 
 
+def run_scopes(request: SessionRequest) -> list[str]:
+    """The scopes of a run's token: read, and only the memory it consolidates.
+
+    The model judges, plain code writes (SPEC-702); and a group never needs
+    another memory's notes, so the session cannot carry them into a plan.
+    The consolidation profile serves a run nothing beyond these scopes.
+    """
+    return [vault_scope(request.vault, "read")]
+
+
 def build_consolidation(
     config: HubConfig,
     *,
@@ -119,8 +130,8 @@ def build_consolidation(
     """The hub's :class:`ConsolidationService` (module docstring)."""
 
     def scopes() -> list[str]:
-        # Read only: the model judges, plain code writes (SPEC-702).
-        return [vault_scope(key, "read") for key in sorted(vault_names())]
+        # Never asked: every run token is scoped by `run_scopes` below.
+        return []
 
     runners: dict[str | None, ModelSessionRunner] = {}
 
@@ -134,6 +145,7 @@ def build_consolidation(
                 ledger=ledger,
                 tokens=tokens,
                 scopes=scopes,
+                request_scopes=run_scopes,
                 profile=CONSOLIDATION_PROFILE_PATH,
                 token_name="consolidation",
             )
@@ -214,5 +226,6 @@ __all__ = [
     "build_consolidation",
     "connect_import_jobs",
     "model_label",
+    "run_scopes",
     "runner_settings",
 ]

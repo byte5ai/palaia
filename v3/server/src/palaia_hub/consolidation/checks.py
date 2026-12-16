@@ -23,7 +23,7 @@ is dropped whole — all or nothing per group:
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from ..vault.parse import parse_note
@@ -93,31 +93,71 @@ def is_locked(frontmatter: Mapping[str, object]) -> bool:
     return str(frontmatter.get(LOCK_KEY) or "").strip().lower() == LOCK_VALUE
 
 
-def _resolver(notes: Mapping[str, SimNote]) -> dict[str, str]:
-    """Plan references the model may use → permalink: permalink, path, title."""
-    refs: dict[str, str] = {}
+def plan_resolver(notes: Mapping[str, SimNote]) -> Callable[[str], str]:
+    """The one way a plan reference becomes a group note's permalink.
+
+    The engine's order (format spec §3.2): exact permalink, then the note's
+    path (with or without ``.md``), then its title — a title only when
+    exactly one note of the group has it. Check, proposal and apply all use
+    the plan this resolves (:func:`resolve_plan`), so a name can never mean
+    one note to the check and another to the write.
+    """
+    by_permalink: dict[str, str] = {}
+    by_path: dict[str, str] = {}
+    by_title: dict[str, set[str]] = {}
     for permalink, note in notes.items():
-        refs[permalink] = permalink
-        refs[permalink.lower()] = permalink
-        refs[note.path] = permalink
+        by_permalink[permalink] = permalink
+        by_permalink.setdefault(permalink.lower(), permalink)
         stem = note.path[:-3] if note.path.endswith(".md") else note.path
-        refs[stem] = permalink
-        refs.setdefault(note.title, permalink)
-    return refs
+        by_path[note.path] = permalink
+        by_path[stem] = permalink
+        by_path.setdefault(note.path.lower(), permalink)
+        by_path.setdefault(stem.lower(), permalink)
+        by_title.setdefault(note.title.strip().lower(), set()).add(permalink)
 
-
-def _resolve(refs: Mapping[str, str], reference: str) -> str:
-    cleaned = reference.strip()
-    if cleaned.startswith("memory://"):
-        cleaned = cleaned[len("memory://") :]
-    cleaned = cleaned.strip("[]").strip()
-    found = refs.get(cleaned) or refs.get(cleaned.lower())
-    if found is None:
+    def resolve(reference: str) -> str:
+        cleaned = reference.strip()
+        if cleaned.startswith("memory://"):
+            cleaned = cleaned[len("memory://") :]
+        cleaned = cleaned.strip("[]").strip()
+        for table in (by_permalink, by_path):
+            found = table.get(cleaned) or table.get(cleaned.lower())
+            if found is not None:
+                return found
+        titled = by_title.get(cleaned.lower(), set())
+        if len(titled) == 1:
+            return next(iter(titled))
+        if len(titled) > 1:
+            raise PlanRejected(
+                f"the plan names {reference!r}, a title {len(titled)} notes of this group share; "
+                "a plan has to name such notes by permalink"
+            )
         raise PlanRejected(
             f"the plan names {reference!r}, which is not one of this group's notes; a "
             "consolidation plan may only touch the notes it was given"
         )
-    return found
+
+    return resolve
+
+
+_REF_FIELDS = ("source", "target", "replaced_by")
+
+
+def resolve_plan(plan: ConsolidationPlan, notes: Mapping[str, SimNote]) -> ConsolidationPlan:
+    """``plan`` with every note reference replaced by its permalink."""
+    resolve = plan_resolver(notes)
+    operations: list[PlanOperation] = []
+    for number, operation in enumerate(plan.operations, start=1):
+        update: dict[str, str] = {}
+        try:
+            for name in _REF_FIELDS:
+                value = getattr(operation, name, None)
+                if isinstance(value, str):
+                    update[name] = resolve(value)
+        except PlanRejected as exc:
+            raise PlanRejected(f"operation {number} ({operation.op}): {exc}") from exc
+        operations.append(operation.model_copy(update=update))
+    return plan.model_copy(update={"operations": operations})
 
 
 def simulate(notes: Mapping[str, SimNote], plan: ConsolidationPlan) -> dict[str, SimNote]:
@@ -128,10 +168,10 @@ def simulate(notes: Mapping[str, SimNote], plan: ConsolidationPlan) -> dict[str,
         )
         for key, note in notes.items()
     }
-    refs = _resolver(notes)
+    resolve = plan_resolver(notes)
     for number, operation in enumerate(plan.operations, start=1):
         try:
-            _apply_sim(state, refs, operation)
+            apply_sim(state, resolve, operation)
         except PlanRejected as exc:
             raise PlanRejected(f"operation {number} ({operation.op}): {exc}") from exc
     return state
@@ -144,23 +184,24 @@ def _live(state: Mapping[str, SimNote], permalink: str) -> SimNote:
     return note
 
 
-def _apply_sim(state: dict[str, SimNote], refs: Mapping[str, str], op: PlanOperation) -> None:
+def apply_sim(state: dict[str, SimNote], resolve: Callable[[str], str], op: PlanOperation) -> None:
+    """Play one operation on ``state`` (the same helpers apply uses)."""
     if isinstance(op, MergeOp):
-        source = _live(state, _resolve(refs, op.source))
-        target = _live(state, _resolve(refs, op.target))
+        source = _live(state, resolve(op.source))
+        target = _live(state, resolve(op.target))
         if source.permalink == target.permalink:
             raise PlanRejected("a note cannot be merged into itself")
         target.body = merged_body(target.body, source.body, source.title)
         target.touched = True
         _retire(source, target.permalink)
     elif isinstance(op, RetireOp):
-        note = _live(state, _resolve(refs, op.target))
-        replacement = _live(state, _resolve(refs, op.replaced_by))
+        note = _live(state, resolve(op.target))
+        replacement = _live(state, resolve(op.replaced_by))
         if replacement.permalink == note.permalink:
             raise PlanRejected("a note cannot replace itself")
         _retire(note, replacement.permalink)
     elif isinstance(op, MoveOp):
-        note = _live(state, _resolve(refs, op.target))
+        note = _live(state, resolve(op.target))
         new_path = moved_path(note.path, op.folder)
         if is_reserved(new_path):
             raise PlanRejected(
@@ -174,7 +215,7 @@ def _apply_sim(state: dict[str, SimNote], refs: Mapping[str, str], op: PlanOpera
             note.path = new_path
             note.touched = True
     elif isinstance(op, RetitleOp):
-        note = _live(state, _resolve(refs, op.target))
+        note = _live(state, resolve(op.target))
         title = op.title.strip()
         if not title or len(title) > 200 or "\n" in title:
             raise PlanRejected("a new title must be one line of 1 to 200 characters")
@@ -182,13 +223,13 @@ def _apply_sim(state: dict[str, SimNote], refs: Mapping[str, str], op: PlanOpera
         note.title = title
         note.touched = True
     elif isinstance(op, AppendOp):
-        note = _live(state, _resolve(refs, op.target))
+        note = _live(state, resolve(op.target))
         if not op.text.strip():
             raise PlanRejected("append needs text")
         note.body = appended_body(note.body, op.text)
         note.touched = True
     elif isinstance(op, ReplaceBodyOp):
-        note = _live(state, _resolve(refs, op.target))
+        note = _live(state, resolve(op.target))
         note.body = op.body
         note.touched = True
 
@@ -208,15 +249,30 @@ def _retire(note: SimNote, replacement: str) -> None:
 # --------------------------------------------------------------------- checks
 
 
+def _norm(text: str | None) -> str:
+    return " ".join((text or "").split()).lower()
+
+
 def _facts(path: str, body: str) -> set[str]:
-    """Observations (``[source]`` lines included) and relations of ``body``."""
+    """Observations (``[source]`` lines included) and relations of ``body``,
+    each with everything that qualifies it: scope, tags and the
+    parenthesized context — "(only in tests)" is part of the fact."""
     parsed = parse_note(body, path)
     facts: set[str] = set()
     for observation in parsed.observations:
-        facts.add(f"[{observation.category.strip().lower()}] {' '.join(observation.text.split())}")
+        facts.add(
+            f"[{_norm(observation.category)}]"
+            f"{'@' + _norm(observation.scope) if observation.scope else ''} "
+            f"{_norm(observation.text)} #{' #'.join(sorted(map(_norm, observation.tags)))} "
+            f"({_norm(observation.context)})"
+        )
     for relation in parsed.relations:
-        facts.add(f"{relation.type.strip().lower()} -> {relation.target.strip().lower()}")
+        facts.add(f"{_norm(relation.type)} -> {_norm(relation.target)} ({_norm(relation.context)})")
     return facts
+
+
+def _lines(body: str) -> set[str]:
+    return {_norm(line) for line in body.splitlines() if line.strip()}
 
 
 def check_plan(
@@ -226,6 +282,9 @@ def check_plan(
     protected: Mapping[str, str],
     other_names: Iterable[tuple[str, str]],
     budget: int,
+    keep_every_line: bool = True,
+    links: Iterable[str] = (),
+    catalog: Iterable[CatalogName] = (),
 ) -> dict[str, SimNote]:
     """Every check of SPEC-702 step 3; returns the post-state, or raises.
 
@@ -237,12 +296,23 @@ def check_plan(
         other_names: ``(name, permalink)`` for every *other* note of the
             memory — what links outside the group resolve by.
         budget: how many more changes this run may make.
+        keep_every_line: a rewrite must keep every line of the text it
+            replaces (reordered, regrouped and added to is fine). ``True``
+            for changes palaia applies on its own: a note that is prose, not
+            observations, has no facts to compare, so "every fact stays"
+            would let a rewrite empty it. ``False`` for proposals a person
+            approves, where the facts (with their context) must stay.
+        links: every link target written in the memory (``[[...]]``), so a
+            link that leads to a group note now still leads to it after.
+        catalog: every note of the memory, for resolving those links the
+            way the vault does.
 
     Raises:
         PlanRejected: with the first reason found.
     """
     if not plan.operations:
         raise PlanRejected("the plan has no operations")
+    plan = resolve_plan(plan, notes)
     if len(plan.operations) > budget:
         raise PlanRejected(
             f"the plan has {len(plan.operations)} operations, more than the {budget} this "
@@ -268,8 +338,21 @@ def check_plan(
             f"{len(lost)} observation(s), relation(s) or source line(s) would be lost, e.g. "
             f"{lost[0]!r}"
         )
+    if keep_every_line:
+        rewritten = {op.target for op in plan.operations if isinstance(op, ReplaceBodyOp)}
+        for permalink in sorted(rewritten):
+            if permalink not in notes:
+                continue
+            missing = sorted(_lines(notes[permalink].body) - _lines(after[permalink].body))
+            if missing:
+                raise PlanRejected(
+                    f"rewriting {permalink!r} would drop {len(missing)} line(s), e.g. "
+                    f"{missing[0]!r}; palaia rewrites a note on its own only when every line "
+                    "stays (a rewrite that drops text needs a person's approval: suggest mode)"
+                )
 
     _check_names(notes, after, other_names)
+    _check_links(notes, after, links, catalog)
     return after
 
 
@@ -305,6 +388,103 @@ def _check_names(
             )
 
 
+@dataclass(frozen=True, slots=True)
+class CatalogName:
+    """What a note can be linked by: one catalog entry of the memory."""
+
+    path: str
+    permalink: str
+    title: str
+    aliases: tuple[str, ...] = ()
+
+
+_AMBIGUOUS = "\x00ambiguous"
+
+
+def resolve_link(target: str, entries: Iterable[CatalogName]) -> str | None:
+    """The permalink ``target`` leads to, the way the vault resolves it.
+
+    The engine's order (:meth:`palaia_hub.vault.engine.VaultEngine.resolve`):
+    exact permalink, alias, unique title, unique path suffix. ``None`` when
+    nothing matches; a marker when it is ambiguous.
+    """
+    candidate = target.strip()
+    if candidate.startswith("memory://"):
+        candidate = candidate[len("memory://") :]
+    candidate = candidate.lstrip("/")
+    if not candidate:
+        return None
+    items = list(entries)
+    for entry in items:
+        if entry.permalink == candidate:
+            return entry.permalink
+    lowered = candidate.lower()
+    for entry in items:
+        if lowered in (alias.lower() for alias in entry.aliases):
+            return entry.permalink
+    titled = [entry.permalink for entry in items if entry.title.lower() == lowered]
+    if titled:
+        return titled[0] if len(titled) == 1 else _AMBIGUOUS
+    normalized = candidate if candidate.endswith(".md") else candidate + ".md"
+    matches = [
+        entry.permalink
+        for entry in items
+        if entry.path == normalized or entry.path.endswith("/" + normalized)
+    ]
+    if not matches:
+        return None
+    return matches[0] if len(matches) == 1 else _AMBIGUOUS
+
+
+def _link_keys(note: SimNote) -> set[str]:
+    filename = note.path.rsplit("/", 1)[-1]
+    return {
+        note.permalink.lower(),
+        note.title.lower(),
+        (filename[:-3] if filename.endswith(".md") else filename).lower(),
+        *(alias.lower() for alias in note.aliases),
+    }
+
+
+def _check_links(
+    before: Mapping[str, SimNote],
+    after: Mapping[str, SimNote],
+    links: Iterable[str],
+    catalog: Iterable[CatalogName],
+) -> None:
+    """Every link that leads to a group note today still leads to it."""
+    keys: set[str] = set()
+    for note in before.values():
+        keys |= _link_keys(note)
+    relevant = set()
+    for link in links:
+        lowered = link.strip().lower()
+        last = lowered.rsplit("/", 1)[-1]
+        if lowered in keys or (last[:-3] if last.endswith(".md") else last) in keys:
+            relevant.add(link)
+    if not relevant:
+        return
+    others = [entry for entry in catalog if entry.permalink not in before]
+
+    def names(notes: Mapping[str, SimNote]) -> list[CatalogName]:
+        return [
+            *others,
+            *(CatalogName(n.path, n.permalink, n.title, tuple(n.aliases)) for n in notes.values()),
+        ]
+
+    old_names, new_names = names(before), names(after)
+    for link in sorted(relevant):
+        owner = resolve_link(link, old_names)
+        if owner is None or owner not in before:
+            continue
+        now = resolve_link(link, new_names)
+        if now != owner:
+            where = "nowhere" if now is None else ("several notes" if now == _AMBIGUOUS else now)
+            raise PlanRejected(
+                f"the link [[{link}]] leads to {owner} today and would lead to {where}"
+            )
+
+
 def protections(
     notes: Mapping[str, SimNote],
     *,
@@ -324,13 +504,18 @@ def protections(
 
 
 __all__ = [
+    "CatalogName",
     "LOCK_KEY",
     "LOCK_VALUE",
     "PlanRejected",
     "SimNote",
+    "apply_sim",
     "check_plan",
     "is_locked",
     "is_reserved",
+    "plan_resolver",
     "protections",
+    "resolve_link",
+    "resolve_plan",
     "simulate",
 ]

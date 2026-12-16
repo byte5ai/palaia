@@ -27,13 +27,13 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import ValidationError
 
-from ..vault import ENGINE, Attribution, Note, VaultEngine, VaultError
+from ..vault import ENGINE, Attribution, ChecksumConflictError, Note, VaultEngine, VaultError
 from .audit import CuratorAudit
 from .models import (
     AppendOp,
@@ -147,6 +147,8 @@ async def supersede_note(
     replacement: str,
     *,
     attribution: Attribution = ENGINE,
+    expected_checksum: str | None = None,
+    on_step: Callable[[], Awaitable[object]] | None = None,
 ) -> None:
     """Archive ``reference`` as superseded by ``replacement`` (never a delete).
 
@@ -154,8 +156,16 @@ async def supersede_note(
     old path as an alias, and gets ``status: superseded``,
     ``superseded_by`` and a ``- superseded_by [[replacement]]`` line — so a
     link to it still resolves, and leads on to what replaced it.
+
+    ``expected_checksum`` (when given) is the text the caller decided on:
+    a note changed since is not superseded (:class:`ChecksumConflictError`).
+    ``on_step`` runs after each write, so a caller can journal progress.
     """
     note = await engine.read_note(reference)
+    if expected_checksum is not None and note.checksum != expected_checksum:
+        raise ChecksumConflictError(
+            f"{reference!r} changed since it was checked; it is not superseded."
+        )
     line = f"- superseded_by [[{replacement}]]"
     body = note.body if line in note.body.splitlines() else f"{note.body.rstrip()}\n\n{line}\n"
     frontmatter: dict[str, Any] = {
@@ -171,6 +181,8 @@ async def supersede_note(
         attribution=attribution,
         summary=f"supersede {note.permalink or note.path} by {replacement}",
     )
+    if on_step is not None:
+        await on_step()
     if not note.path.startswith(ARCHIVE_PREFIX):
         await engine.move_note(
             reference,
@@ -178,6 +190,8 @@ async def supersede_note(
             attribution=attribution,
             summary=f"archive {note.permalink or note.path}",
         )
+        if on_step is not None:
+            await on_step()
 
 
 class ProposalApplier:
@@ -186,6 +200,9 @@ class ProposalApplier:
     def __init__(self, engine: VaultEngine, *, audit: CuratorAudit | None = None) -> None:
         self._engine = engine
         self._audit = audit or CuratorAudit()
+        #: ``{reference: checksum}`` the current proposal may still write
+        #: over (its ``expected``, then what its own steps wrote).
+        self._known: dict[str, str] = {}
 
     async def approved_proposals(self) -> list[Note]:
         """``review/`` notes with ``type: proposal`` and ``status: approved``."""
@@ -234,6 +251,24 @@ class ProposalApplier:
                 ),
             )
 
+        self._known = {}
+        for reference, checksum in plan.expected.items():
+            try:
+                current = await self._engine.read_note(reference)
+            except VaultError:
+                current = None
+            if current is None or current.checksum != checksum:
+                return await self._finish(
+                    proposal,
+                    "apply-failed",
+                    reason=(
+                        f"{reference} changed after this proposal was made, so nothing was "
+                        "applied: the proposal was written for its older text"
+                    ),
+                    operations=len(plan.operations),
+                )
+            self._known[current.permalink or reference] = checksum
+            self._known[reference] = checksum
         try:
             await self._append_pre_images(proposal, plan)
         except VaultError as exc:
@@ -248,6 +283,7 @@ class ProposalApplier:
         for operation in plan.operations:
             try:
                 await self._execute(operation)
+                await self._remember(operation)
             except (VaultError, ValueError) as exc:
                 logger.warning("curator apply: %s failed on %s: %s", permalink, operation.op, exc)
                 return await self._finish(
@@ -286,12 +322,12 @@ class ProposalApplier:
         if isinstance(operation, AppendOp):
             await self._append(operation.target, operation.text)
         elif isinstance(operation, ReplaceBodyOp):
-            note = await self._engine.read_note(operation.target)
+            note = await self._read(operation.target)
             await self._engine.edit_note(
                 operation.target, body=operation.body, expected_checksum=note.checksum
             )
         elif isinstance(operation, RetitleOp):
-            note = await self._engine.read_note(operation.target)
+            note = await self._read(operation.target)
             await self._engine.edit_note(
                 operation.target,
                 title=operation.title,
@@ -299,7 +335,7 @@ class ProposalApplier:
                 expected_checksum=note.checksum,
             )
         elif isinstance(operation, MoveOp):
-            note = await self._engine.read_note(operation.target)
+            note = await self._read(operation.target)
             filename = note.path.rsplit("/", 1)[-1]
             folder = operation.folder.strip("/")
             new_path = f"{folder}/{filename}" if folder else filename
@@ -311,19 +347,48 @@ class ProposalApplier:
                 )
             await self._engine.move_note(operation.target, new_path)
         elif isinstance(operation, SupersedeOp):
-            await supersede_note(self._engine, operation.target, operation.by)
+            note = await self._read(operation.target)
+            await supersede_note(
+                self._engine, operation.target, operation.by, expected_checksum=note.checksum
+            )
         elif isinstance(operation, RetireOp):
             await self._engine.delete_note(operation.target)
         elif isinstance(operation, MergeOp):
-            source = await self._engine.read_note(operation.source)
+            source = await self._read(operation.source)
             await self._append(
                 operation.target,
                 f"\n## Merged from {source.title}\n\n{source.body.strip()}",
             )
             await self._engine.delete_note(operation.source)
 
-    async def _append(self, reference: str, text: str) -> None:
+    async def _read(self, reference: str) -> Note:
+        """Read a note the plan writes; refuse one changed behind its back."""
         note = await self._engine.read_note(reference)
+        expected = self._known.get(reference) or self._known.get(note.permalink or "")
+        if expected is not None and note.checksum != expected:
+            raise ChecksumConflictError(
+                f"{reference} changed after this proposal was made; it is not written"
+            )
+        return note
+
+    async def _remember(self, operation: PlanOperation) -> None:
+        """After a step: what it wrote is what the next step may write over."""
+        if not self._known:
+            return
+        refs = [getattr(operation, name, None) for name in ("source", "target")]
+        for reference in refs:
+            if not isinstance(reference, str):
+                continue
+            try:
+                note = await self._engine.read_note(reference)
+            except VaultError:
+                continue
+            self._known[reference] = note.checksum
+            if note.permalink:
+                self._known[note.permalink] = note.checksum
+
+    async def _append(self, reference: str, text: str) -> None:
+        note = await self._read(reference)
         body = f"{note.body.rstrip(chr(10))}\n{text}\n"
         await self._engine.edit_note(reference, body=body, expected_checksum=note.checksum)
 

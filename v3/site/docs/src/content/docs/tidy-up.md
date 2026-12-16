@@ -44,7 +44,9 @@ For each group, an AI model judges what to do. It can propose to:
 - **move** a note into the folder where it belongs,
 - **rename** a note,
 - **add** a missing line to a note,
-- **rewrite** a note's text, as long as every fact, link and source stays,
+- **rewrite** a note's text, as long as every fact, link and source stays;
+  on its own palaia only reorders and adds, a rewrite that drops text is
+  always a suggestion for you to approve,
 - **mark a note as superseded** by a newer one.
 
 The model only reads; it cannot write anything. palaia checks every
@@ -66,8 +68,13 @@ notes changes.
 - **It doesn't touch quick entries that wait to be filed.** Entries under
   **To file** are filed by palaia's background process, see
   [Your memory](/memory/).
-- **It makes at most 50 changes per run** (you can set from 1 to 500). The
-  rest waits for the next run.
+- **It makes at most 50 changes per run** (you can set from 1 to 500), and
+  asks the model about at most that many groups. The rest waits for the
+  next run.
+- **It never writes over a newer edit.** If you or one of your apps change
+  a note while palaia looks at it, palaia leaves the note and looks again
+  next time. A suggestion you approve later is not applied if one of its
+  notes changed in the meantime.
 
 ## The journal and undo
 

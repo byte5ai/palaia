@@ -63,7 +63,12 @@ from .events import EventBus, publish_from_hook
 from .events.schema import HubEventHook
 from .gateway import DynamicGateway, VaultService
 from .gateway.api import revoke_ended_connection
-from .gateway.config import DEFAULT_GATEWAY_PROFILE, GatewayConfig, VaultMountConfig
+from .gateway.config import (
+    CONSOLIDATION_PROFILE_PATH,
+    DEFAULT_GATEWAY_PROFILE,
+    GatewayConfig,
+    VaultMountConfig,
+)
 from .gateway.generations import ProfileGenerations
 from .gateway.settings_bridge import (
     apply_vault_overrides,
@@ -470,6 +475,9 @@ async def build_production_app(
         subscribe=event_bus.on,
         session_runner=model_runner,
         active=model_runner.active,
+        # SPEC-702: the consolidation profile's guard admits only a live run
+        # token minted here, whether or not the hub checks MCP tokens.
+        token_store=token_store,
     )
     # SPEC-702: consolidation — the model judges groups of notes over the
     # read-only `consolidation` profile, plain code checks and writes. Idle
@@ -545,12 +553,21 @@ async def build_production_app(
     # one hook, called on a JWT's first successful verify this process.
     on_oauth_verified = oauth_client_connected_hook(event_bus) if oauth_server is not None else None
     token_verifiers = build_profile_auth(
-        [p.path for p in profiles],
+        [p.path for p in profiles if p.path != CONSOLIDATION_PROFILE_PATH],
         key=oauth_server.key if oauth_server is not None else None,
         resources=oauth_server.resources if oauth_server is not None else None,
         token_store=token_store if config.auth_enabled else None,
         on_oauth_verified=on_oauth_verified,
     )
+    # SPEC-702: the consolidation profile is no OAuth resource and serves only
+    # the short-lived token of a run, so it checks this hub's tokens and
+    # nothing else, in every mode — also with `auth_enabled: false`. Its own
+    # guard (`ReadOnlyProfileMiddleware`) then admits only a live run token.
+    consolidation_auth = build_profile_auth([CONSOLIDATION_PROFILE_PATH], token_store=token_store)[
+        CONSOLIDATION_PROFILE_PATH
+    ]
+    if any(p.path == CONSOLIDATION_PROFILE_PATH for p in profiles):
+        token_verifiers[CONSOLIDATION_PROFILE_PATH] = consolidation_auth
 
     # Issue #313: the six hub-wide mounts (`/mcp/stash|directory|messenger|
     # hub|market|team`) get one shared verifier built from the same
@@ -579,6 +596,8 @@ async def build_production_app(
         path (`oauth_profiles` below), so an AI app can sign in to it
         without a restart; the check is pinned to the path's audience
         whether or not it is served yet."""
+        if path == CONSOLIDATION_PROFILE_PATH:
+            return consolidation_auth
         return build_profile_auth(
             [path],
             key=oauth_server.key if oauth_server is not None else None,

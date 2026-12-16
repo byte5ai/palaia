@@ -420,7 +420,7 @@ function ProfileRow({
         <th scope="row">
           <span className="row row--wrap row--tight">
             {profile.label ?? profile.path}
-            {profile.managed ? <StatusPill tone="info">Managed by the curator</StatusPill> : null}
+            {profile.managed ? <StatusPill tone="info">Managed by palaia</StatusPill> : null}
           </span>
         </th>
         <td>{profile.vaults.length === 0 ? "None" : profile.vaults.join(", ")}</td>
