@@ -89,10 +89,43 @@ async function mcpb(args, options = {}) {
   if (stderr.trim()) process.stderr.write(stderr);
 }
 
+/**
+ * Issue #1074: the usage skill the hub serves as an MCP prompt, declared in
+ * the manifest with the same text — `v3/clients/skills/palaia-memory/SKILL.md`
+ * without its frontmatter, as `palaia_hub.client_skills` reads it (the
+ * hub's own personalized download does the same, `mcpb/builder.py`'s
+ * `with_usage_skill`). `null` when this directory was copied out of the
+ * repository without the skills.
+ */
+export function usageSkillPrompt(skillsDir = path.join(HERE, "..", "..", "clients", "skills")) {
+  let source;
+  try {
+    source = readFileSync(path.join(skillsDir, "palaia-memory", "SKILL.md"), "utf8");
+  } catch {
+    return null;
+  }
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(source);
+  if (!match) return null;
+  const field = (key) =>
+    (match[1].split(/\r?\n/).find((line) => line.startsWith(`${key}:`)) ?? "").slice(key.length + 1).trim();
+  return { name: field("name") || "palaia-memory", description: field("description"), text: `${match[2].trim()}\n` };
+}
+
+export function stagedManifest(template, version, prompt = usageSkillPrompt()) {
+  const manifest = { ...template, version };
+  if (prompt) {
+    manifest.prompts = [prompt];
+    manifest.prompts_generated = true;
+  }
+  return manifest;
+}
+
 async function stageBundle(version) {
   const stagingDir = await fs.mkdtemp(path.join(os.tmpdir(), "palaia-mcpb-"));
-  const template = JSON.parse(await fs.readFile(path.join(HERE, "manifest.template.json"), "utf8"));
-  template.version = version;
+  const template = stagedManifest(
+    JSON.parse(await fs.readFile(path.join(HERE, "manifest.template.json"), "utf8")),
+    version,
+  );
   await fs.writeFile(path.join(stagingDir, "manifest.json"), `${JSON.stringify(template, null, 2)}\n`);
   await fs.mkdir(path.join(stagingDir, "proxy"), { recursive: true });
   await fs.copyFile(

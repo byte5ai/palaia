@@ -1,5 +1,15 @@
 # palaia Raspberry Pi appliance image
 
+> **Experimental in 3.0.0.** The image is built and checked with every
+> release, but it has never been started on a real Raspberry Pi
+> ([#280](https://github.com/byte5ai/palaia/issues/280),
+> [#443](https://github.com/byte5ai/palaia/issues/443)). Until the boot test
+> in [`BOOT-TEST.md`](BOOT-TEST.md) has passed on real hardware, the
+> recommended way onto a Pi is 64-bit Raspberry Pi OS with Docker and
+> palaia's Docker command
+> ([Install it › The one command](../../site/docs/src/content/docs/install.md#the-one-command)),
+> as on any other Linux machine. Use this image only to try it out.
+
 SPEC-603 (`v3/specs/SPEC-603-pi-appliance-image.md`), the buildable half of
 [#280](https://github.com/byte5ai/palaia/issues/280): take a Pi, flash one
 image, boot, open the browser. No terminal.
@@ -97,6 +107,13 @@ Raspberry Pi OS Lite.
   the helper as: it runs as the system user `palaia-tools` (home
   `/var/lib/palaia-tools/home`), never as root. Tools installed and signed
   in to from the dashboard land in that home.
+- **The backup folder** (issue #1057): `palaia.service` mounts
+  `/var/lib/palaia/backups/palaia` as `/backups`, the same folder the
+  installer gives the hub, for a backup target with `path: /backups`. Its
+  `ExecStartPre` creates it before every start when it is missing (uid
+  1000, mode `0700`) and leaves one that exists as it is, so a drive
+  mounted there keeps its owner. See "Backup folder" in
+  [`../README.md`](../README.md).
 - **SSH off by default** — the base image's own default, left untouched
   and asserted by CI (see [Verification](#verification)). To enable it:
   flash the image, then before first boot, use Raspberry Pi Imager's own

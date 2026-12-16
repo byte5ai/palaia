@@ -1,5 +1,5 @@
 /**
- * Issue 704: the dashboard's languages. The language comes from the
+ * Issues 704, 718: the dashboard's languages. The language comes from the
  * browser's own list with English as the fallback, the provider decides for
  * everything inside it, and every catalog (`*.messages.ts(x)`) has every key
  * in every language — this file fails on a key one language lacks, also for
@@ -32,9 +32,12 @@ describe("choosing the language", () => {
     [["DE-ch"], "de"],
     [["de_AT"], "de"],
     [["en-GB", "de"], "en"],
+    [["es-MX", "en"], "es"],
+    [["fr-CH", "de"], "fr"],
+    [["it"], "it"],
     // A language the dashboard does not speak is passed over, not a stop.
-    [["fr-FR", "fr", "de"], "de"],
-    [["fr-FR", "es"], "en"],
+    [["pt-BR", "nl", "it-IT", "de"], "it"],
+    [["pt-PT", "ja"], "en"],
     [[], "en"],
     [["", "  "], "en"],
   ])("%j → %s", (preferred, expected) => {
@@ -67,6 +70,9 @@ describe("choosing the language", () => {
 const probeMessages = defineMessages("i18n-test-probe", {
   en: { hello: "Hello", count: (n: number) => `${n} notes` },
   de: { hello: "Hallo", count: (n: number) => `${n} Notizen` },
+  es: { hello: "Hola", count: (n: number) => `${n} notas` },
+  fr: { hello: "Bonjour", count: (n: number) => `${n} notes` },
+  it: { hello: "Ciao", count: (n: number) => `${n} note` },
 });
 
 function Probe() {
@@ -147,7 +153,11 @@ describe("every catalog", () => {
     for (const { namespace, byLocale } of catalogs) {
       const english = byLocale.en;
       for (const locale of LOCALES) {
-        const catalog = byLocale[locale];
+        const catalog = byLocale[locale] as Catalog | undefined;
+        if (!catalog) {
+          problems.push(`${namespace}: no ${locale} at all`);
+          continue;
+        }
         const missing = Object.keys(english).filter((key) => !(key in catalog));
         const extra = Object.keys(catalog).filter((key) => !(key in english));
         for (const key of missing) problems.push(`${namespace}.${key}: missing in ${locale}`);

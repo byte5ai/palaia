@@ -315,6 +315,25 @@ def test_release_notes_exist_for_this_version() -> None:
     )
 
 
+def test_final_release_notes_call_the_pi_image_experimental() -> None:
+    """Owner decision for 3.0.0: the Raspberry Pi card image ships as
+    experimental, since it has never been started on real hardware (#280,
+    #443), and the notes recommend Raspberry Pi OS with Docker until a
+    hardware boot test has passed (RELEASING.md §3). Release candidates'
+    notes are published already; the final release's must say it."""
+    version = _read_version_file()
+    if "-" in version:
+        pytest.skip(f"VERSION {version!r} is a pre-release; RELEASING.md §3 asks it of 3.0.0")
+    notes = (V3_ROOT / "docs" / "release-notes" / f"{version}.md").read_text(encoding="utf-8")
+    paragraphs = [p for p in notes.split("\n\n") if "Raspberry Pi" in p]
+    assert any("experimental" in p.lower() for p in paragraphs), (
+        "the release notes must say the Raspberry Pi card image is experimental"
+    )
+    assert any("Raspberry Pi OS" in p and "Docker" in p for p in paragraphs), (
+        "the release notes must recommend Raspberry Pi OS with Docker on a Pi"
+    )
+
+
 #: Wording that is true only while v3 has no final release. Allowed (not
 #: required) while VERSION is a pre-release; refused once it is not.
 _PRERELEASE_ONLY_WORDING = (
@@ -392,12 +411,21 @@ def test_sdk_reports_the_version_it_was_built_with() -> None:
     assert _pep440(palaia_addon_sdk.__version__) == _pep440(_read_version_file())
 
 
-@pytest.mark.parametrize("manifest", ["plugin.json", "marketplace.json"])
-def test_claude_plugin_manifests_carry_this_version(manifest: str) -> None:
-    """Issue #397: `clients/.claude-plugin/*.json` said 0.1.0 and nothing checked."""
-    data = json.loads(
-        (V3_ROOT / "clients" / ".claude-plugin" / manifest).read_text(encoding="utf-8")
-    )
+@pytest.mark.parametrize(
+    "manifest",
+    [
+        V3_ROOT / "clients" / ".claude-plugin" / "plugin.json",
+        # Issue #655: the marketplace sits at the repository's root, where
+        # `/plugin marketplace add byte5ai/palaia` reads it.
+        V3_ROOT.parent / ".claude-plugin" / "marketplace.json",
+    ],
+    ids=["plugin.json", "marketplace.json"],
+)
+def test_claude_plugin_manifests_carry_this_version(manifest: Path) -> None:
+    """Issue #397: `clients/.claude-plugin/*.json` said 0.1.0 and nothing checked.
+    Claude Code offers an installed plugin an update only when its version
+    changes, so the plugin moves with every release (issue #655)."""
+    data = json.loads(manifest.read_text(encoding="utf-8"))
     version = data["version"] if "version" in data else data["metadata"]["version"]
     assert version == _read_version_file(), f"{manifest} must carry v3/VERSION"
     text = json.dumps(data)

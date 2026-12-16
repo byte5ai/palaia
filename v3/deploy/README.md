@@ -227,6 +227,24 @@ through the container's front door; otherwise it prints the hub's last log lines
 The hub is reachable from your own devices on the tailnet and nowhere else;
 with cloud access on, the internet sees the AI connection only.
 
+**Backup folder** (issue #1057). The installer and the Pi image give the hub
+a folder of the server for the backups it writes by itself:
+`/var/lib/palaia/backups/<container name>` (`…/palaia` by default, always on
+the Pi), mounted as `/backups`. A backup target with `path: /backups` in
+`config.yaml` then works with `keep_last` as on Compose. palaia configures no
+target by itself (`config.yaml` has none by default, see
+`server/src/palaia_hub/config.py`); the folder is only there to be used. It is
+created when missing, owned by uid 1000 (the hub's user) with mode `0700`; one
+that exists stays as it is, owner included, so a drive or network share
+mounted there is never changed. One folder per container name, because
+`keep_last` deletes every palaia backup file in its folder beyond that number.
+The installer mounts it on every run, so the update button (which runs the
+installer of the new release) brings it to existing installs; it starts the
+hub without it, with a warning, if the folder cannot be created. On the Pi,
+`palaia.service` creates it before every start (`ExecStartPre`); Pi images of
+`3.0.0-rc17` and older lack it, since their updates change only the image, not
+the unit.
+
 **Securing a new server** (issue #823). Whoever sets palaia up on a server that
 ran nothing before relies on palaia for its safety. The check's `server:` line
 says whether a server is new: only SSH and the system's own services; no

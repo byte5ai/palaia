@@ -37,8 +37,9 @@ import { api, ApiError } from "../lib/api/client";
 import { buildFeed } from "../lib/activityFeed";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
-import { count, exactTime, spokenDuration, timeAgo } from "../lib/format";
+import { exactTime, spokenDuration, timeAgo } from "../lib/format";
 import { hubHealth } from "../lib/health";
+import { type Locale, messagesFor, useLocale, useMessages } from "../lib/i18n";
 import { nextPollDelay, POLL_INITIAL_MS } from "../lib/polling";
 import {
   ClientsIcon,
@@ -49,14 +50,18 @@ import {
   VaultsIcon,
   WarningIcon,
 } from "../shell/icons";
+import { homeMessages } from "./Home.messages";
 
 /** Issue 1058: the start-up problems used to show only on the setup page,
  * which nothing links to once setup is done. Each one names the page that
  * fixes it, when there is one; this is the button to it. */
-const PROBLEM_PAGE_LABELS: Record<string, string> = {
-  "/settings/credentials": "Open Credentials",
-  "/settings/backups": "Open Backups",
-};
+type HomeText = (typeof homeMessages.byLocale)["en"];
+
+function problemPageLabel(page: string, t: HomeText): string {
+  if (page === "/settings/credentials") return t.openCredentials;
+  if (page === "/settings/backups") return t.openBackups;
+  return t.open;
+}
 
 /** Issue 612: two different things. `notes` are in the full-text index and
  * can be found by their words right away; `ready`/`pending`/`failed` count
@@ -139,23 +144,28 @@ function writeFlag(key: string): void {
   }
 }
 
-function lastBackup(state: BackupState): { tone: "ok" | "warn" | "neutral" | "error"; line: string } {
-  if (state === undefined) return { tone: "neutral", line: "Loading…" };
+function lastBackup(
+  state: BackupState,
+  locale: Locale,
+): { tone: "ok" | "warn" | "neutral" | "error"; line: string } {
+  const t = messagesFor(homeMessages, locale);
+  if (state === undefined) return { tone: "neutral", line: t.loading };
   if (state === "needs-sign-in") {
-    return { tone: "warn", line: "Turn on dashboard sign-in to download backups." };
+    return { tone: "warn", line: t.backupSignIn };
   }
-  if (state === null) return { tone: "neutral", line: "Download a copy of your memories and settings." };
+  if (state === null) return { tone: "neutral", line: t.backupDownload };
   const runs = state.targets
     .map((target) => target.last_run)
     .filter((run): run is NonNullable<typeof run> => Boolean(run));
   if (runs.length === 0) {
     return state.targets.length > 0
-      ? { tone: "neutral", line: "No backup written yet." }
-      : { tone: "neutral", line: "No automatic backups. Download one any time." };
+      ? { tone: "neutral", line: t.backupNone }
+      : { tone: "neutral", line: t.backupNoAuto };
   }
   const newest = runs.reduce((a, b) => (a.finished_at > b.finished_at ? a : b));
-  if (!newest.ok) return { tone: "error", line: `Last automatic backup failed ${timeAgo(newest.finished_at * 1000)}.` };
-  return { tone: "ok", line: `Last backup ${timeAgo(newest.finished_at * 1000)}.` };
+  const ago = timeAgo(newest.finished_at * 1000, undefined, locale);
+  if (!newest.ok) return { tone: "error", line: t.backupFailed(ago) };
+  return { tone: "ok", line: t.backupLast(ago) };
 }
 
 function VerdictIcon({ tone }: { tone: "ok" | "warn" | "error" | "info" | "neutral" }) {
@@ -167,7 +177,10 @@ function VerdictIcon({ tone }: { tone: "ok" | "warn" | "error" | "info" | "neutr
   );
 }
 
+
 export function Home() {
+  const t = useMessages(homeMessages);
+  const locale = useLocale();
   const stream = useOutletContext<EventStreamState>();
   const [attempt, setAttempt] = useState(0);
   const [vaults, setVaults] = useState<VaultSummary[] | null>(null);
@@ -185,8 +198,8 @@ export function Home() {
   const [celebrationSeen, setCelebrationSeen] = useState(() => readFlag(CELEBRATION_KEY));
   const [toolsMoved, setToolsMoved] = useState<AiToolsMoved | null>(null);
   const [toolsMovedSeen, setToolsMovedSeen] = useState(() => readValue(TOOLS_MOVED_KEY));
-  const feed = buildFeed(stream.recentChanges, loadedChanges);
-  const health = hubHealth(stream);
+  const feed = buildFeed(stream.recentChanges, loadedChanges, undefined, locale);
+  const health = hubHealth(stream, locale);
 
   useEffect(() => {
     let cancelled = false;
@@ -342,48 +355,48 @@ export function Home() {
   if (unreachable) {
     verdict = {
       tone: "error",
-      title: "Can't reach palaia",
-      text: "Check that palaia is still running and that you opened the address shown at install. This page reconnects by itself.",
+      title: t.unreachableTitle,
+      text: t.unreachableText,
     };
   } else if (vaultsError) {
     verdict = {
       tone: "error",
-      title: "Couldn't load your memories",
-      text: `palaia answered with an error. ${vaultsError}`,
+      title: t.loadErrorTitle,
+      text: t.loadErrorText(vaultsError),
     };
     primary = (
       <Button variant="primary" onClick={() => setAttempt((n) => n + 1)}>
-        Try again
+        {t.tryAgain}
       </Button>
     );
   } else if (vaults === null) {
-    verdict = { tone: "neutral", title: "Connecting to palaia…" };
+    verdict = { tone: "neutral", title: t.connecting };
   } else if (!hasVaults) {
     verdict = {
       tone: "info",
-      title: "Finish setting up palaia",
-      text: "Create a memory so your AI apps have somewhere to save.",
+      title: t.finishTitle,
+      text: t.finishText,
     };
     primary = (
       <LinkButton variant="primary" to="/onboarding">
-        Continue setup
+        {t.continueSetup}
       </LinkButton>
     );
   } else if (health.tone === "warn" || health.tone === "error") {
     verdict = {
       tone: health.tone,
-      title: "palaia needs attention",
-      text: "Part of palaia reports a problem. Restarting palaia often fixes it.",
+      title: t.attentionTitle,
+      text: t.attentionText,
     };
   } else if (health.tone === "neutral") {
-    verdict = { tone: "neutral", title: "Connecting to palaia…" };
+    verdict = { tone: "neutral", title: t.connecting };
   } else {
-    verdict = { tone: "ok", title: "palaia is running" };
+    verdict = { tone: "ok", title: t.running };
     if (tokens !== null && !anyConnected) {
-      verdict.text = "Connect an AI app so it can start saving to your memories.";
+      verdict.text = t.connectText;
       primary = (
         <LinkButton variant="primary" to="/apps">
-          Connect an AI app
+          {t.connectApp}
         </LinkButton>
       );
     }
@@ -393,11 +406,11 @@ export function Home() {
     ([, status]) => status !== "ok",
   );
   const showCelebration = Boolean(funnel?.time_to_first_memory_display) && !celebrationSeen;
-  const backup = lastBackup(backups);
+  const backup = lastBackup(backups, locale);
 
   return (
     <div className="stack">
-      <PageHeader title="Overview" />
+      <PageHeader title={t.pageTitle} />
 
       <section className="verdict" aria-labelledby="verdict-title">
         <div className="verdict__main">
@@ -410,35 +423,35 @@ export function Home() {
             {verdict.tone === "ok" && vaults ? (
               <div className="verdict__pills">
                 <StatusPill tone="neutral" dot={false}>
-                  {count(vaults.length, "memory", "memories")} · {count(totalNotes, "note", "notes")}
+                  {t.memoriesAndNotes(vaults.length, totalNotes)}
                 </StatusPill>
                 {tokens !== null ? (
                   <StatusPill tone={anyConnected ? "ok" : "neutral"}>
                     {connected.length > 0
-                      ? `${count(connected.length, "AI app", "AI apps")} connected`
+                      ? t.appsConnected(connected.length)
                       : signedInApp
-                        ? "AI app connected"
-                        : "No AI app connected yet"}
+                        ? t.appConnected
+                        : t.noAppYet}
                   </StatusPill>
                 ) : null}
                 {toFile ? (
-                  <StatusPill tone="info" title="Captured notes waiting to be sorted">
-                    {count(toFile, "note", "notes")} to file
+                  <StatusPill tone="info" title={t.toFileTitle}>
+                    {t.notesToFile(toFile)}
                   </StatusPill>
                 ) : null}
                 {index && indexBuilding ? (
                   <StatusPill
                     tone="info"
-                    title={`Your ${count(index.notes, "note", "notes")} can be found by their words now. The search index adds finding them by meaning; it is still being built.`}
+                    title={t.indexTitle(index.notes)}
                   >
-                    Search works · search index {indexPercent(index)}% built
+                    {t.indexPill(indexPercent(index))}
                   </StatusPill>
                 ) : null}
               </div>
             ) : null}
             {problemComponents.length > 0 && (verdict.tone === "warn" || verdict.tone === "error") ? (
               <div className="verdict__details">
-                <Disclosure summary="Details">
+                <Disclosure summary={t.details}>
                   <ul>
                     {problemComponents.map(([name, status]) => (
                       <li key={name}>
@@ -454,7 +467,7 @@ export function Home() {
         {primary ? <div className="verdict__aside">{primary}</div> : null}
       </section>
 
-      {vaults === null && !vaultsError && !unreachable ? <LoadingState label="Loading your overview…" /> : null}
+      {vaults === null && !vaultsError && !unreachable ? <LoadingState label={t.loadingOverview} /> : null}
 
       {setup?.restart_required ? <RestartCallout supported={setup.restart_supported} /> : null}
 
@@ -467,11 +480,11 @@ export function Home() {
                 key={problem}
                 tone="warn"
                 role="status"
-                title="palaia found this while starting"
+                title={t.startUpProblem}
                 actions={
                   page ? (
                     <LinkButton size="sm" variant="primary" to={page}>
-                      {PROBLEM_PAGE_LABELS[page] ?? "Open"}
+                      {problemPageLabel(page, t)}
                     </LinkButton>
                   ) : undefined
                 }
@@ -487,11 +500,11 @@ export function Home() {
         <div data-testid="ai-tools-moved">
           <Callout
             tone="warn"
-            title="Sign in to your AI tools again"
+            title={t.movedTitle}
             actions={
               <>
                 <LinkButton size="sm" variant="primary" to="/settings/ai-tools">
-                  Open AI tools
+                  {t.movedOpen}
                 </LinkButton>
                 <Button
                   size="sm"
@@ -502,17 +515,17 @@ export function Home() {
                     setToolsMovedSeen(signature);
                   }}
                 >
-                  Dismiss
+                  {t.dismiss}
                 </Button>
               </>
             }
           >
-            Since this server was secured, palaia runs the AI tools as its own user, no longer as{" "}
-            {toolsMoved.from_user}. Their sign-ins stayed with {toolsMoved.from_user}. Check{" "}
-            {new Intl.ListFormat("en", { type: "conjunction" }).format(
-              toolsMoved.tools.map((tool) => TOOL_LABELS[tool] ?? tool),
-            )}{" "}
-            under Settings › AI tools, and install or sign in again where it asks.
+            {t.movedText(
+              toolsMoved.from_user,
+              new Intl.ListFormat(locale, { type: "conjunction" }).format(
+                toolsMoved.tools.map((tool) => TOOL_LABELS[tool] ?? tool),
+              ),
+            )}
           </Callout>
         </div>
       ) : null}
@@ -521,7 +534,7 @@ export function Home() {
         <div data-testid="first-memory-celebration">
           <Callout
             tone="ok"
-            title={`First note saved — setup took ${spokenDuration(funnel?.time_to_first_memory_display ?? "")}.`}
+            title={t.celebrationTitle(spokenDuration(funnel?.time_to_first_memory_display ?? "", locale))}
             actions={
               <Button
                 size="sm"
@@ -531,11 +544,11 @@ export function Home() {
                   setCelebrationSeen(true);
                 }}
               >
-                Dismiss
+                {t.dismiss}
               </Button>
             }
           >
-            Measured from install to an AI app's first saved note. The time stays on this server.
+            {t.celebrationText}
           </Callout>
         </div>
       ) : null}
@@ -544,11 +557,11 @@ export function Home() {
         <div className="overview-cards">
           <Card>
             <CardHeader
-              title="Memories"
+              title={t.cardMemories}
               actions={
                 toFile ? (
-                  <StatusPill tone="info" title="Captured notes waiting to be sorted">
-                    {toFile} to file
+                  <StatusPill tone="info" title={t.toFileTitle}>
+                    {t.toFile(toFile)}
                   </StatusPill>
                 ) : undefined
               }
@@ -558,37 +571,37 @@ export function Home() {
                 key={vault.key}
                 icon={<VaultsIcon className="icon" />}
                 title={vault.key}
-                description={count(vault.note_count, "note", "notes")}
+                description={t.notesCount(vault.note_count)}
               />
             ))}
             <div className="card__foot">
-              <Link to="/memories">Open Memories</Link>
+              <Link to="/memories">{t.openMemories}</Link>
             </div>
           </Card>
 
           <Card>
             <CardHeader
-              title="AI apps"
+              title={t.cardApps}
               actions={
                 tokens !== null ? (
                   <span className="t-meta">
-                    {signedInApp ? "Connected" : `${connected.length} connected`}
+                    {signedInApp ? t.connectedWord : t.nConnected(connected.length)}
                   </span>
                 ) : undefined
               }
             />
             {tokens === null ? (
-              <InlineEmpty>Loading…</InlineEmpty>
+              <InlineEmpty>{t.loading}</InlineEmpty>
             ) : activeTokens.length === 0 && !signedInApp ? (
-              <InlineEmpty>No AI app connected yet.</InlineEmpty>
+              <InlineEmpty>{t.noAppConnected}</InlineEmpty>
             ) : (
               <>
                 {signedInApp ? (
                   <ListRow
                     icon={<ClientsIcon className="icon" />}
-                    title="Apps that sign in"
-                    description="Connected with your palaia account"
-                    trailing={<StatusPill tone="ok">Connected</StatusPill>}
+                    title={t.appsThatSignIn}
+                    description={t.withAccount}
+                    trailing={<StatusPill tone="ok">{t.connectedWord}</StatusPill>}
                   />
                 ) : null}
                 {activeTokens.slice(0, 3).map((token) => (
@@ -598,16 +611,16 @@ export function Home() {
                     title={token.name}
                     description={
                       token.last_used_at ? (
-                        <span title={exactTime(token.last_used_at)}>
-                          Last request {timeAgo(token.last_used_at)}
+                        <span title={exactTime(token.last_used_at, locale)}>
+                          {t.lastRequest(timeAgo(token.last_used_at, undefined, locale))}
                         </span>
                       ) : undefined
                     }
                     trailing={
                       token.last_used_at ? (
-                        <StatusPill tone="ok">Connected</StatusPill>
+                        <StatusPill tone="ok">{t.connectedWord}</StatusPill>
                       ) : (
-                        <StatusPill tone="info">Waiting for first use</StatusPill>
+                        <StatusPill tone="info">{t.waitingFirstUse}</StatusPill>
                       )
                     }
                   />
@@ -615,26 +628,26 @@ export function Home() {
               </>
             )}
             <div className="card__foot">
-              <Link to="/apps">Open AI apps</Link>
+              <Link to="/apps">{t.openApps}</Link>
             </div>
           </Card>
 
           <Card>
             <CardHeader
-              title="Backup"
+              title={t.cardBackup}
               actions={
                 backup.tone === "ok" ? (
-                  <StatusPill tone="ok">Backed up</StatusPill>
+                  <StatusPill tone="ok">{t.backedUp}</StatusPill>
                 ) : backup.tone === "error" ? (
-                  <StatusPill tone="error">Failed</StatusPill>
+                  <StatusPill tone="error">{t.failed}</StatusPill>
                 ) : backup.tone === "warn" ? (
-                  <StatusPill tone="warn">Needs sign-in</StatusPill>
+                  <StatusPill tone="warn">{t.needsSignIn}</StatusPill>
                 ) : undefined
               }
             />
             <InlineEmpty>{backup.line}</InlineEmpty>
             <div className="card__foot">
-              <Link to="/settings/backups">Open Backups</Link>
+              <Link to="/settings/backups">{t.openBackups}</Link>
             </div>
           </Card>
         </div>
@@ -645,19 +658,19 @@ export function Home() {
       {unreachable || vaultsError ? null : (
         <Card>
           <CardHeader
-            title="Activity"
+            title={t.activity}
             actions={
               stream.connection === "open" ? (
-                <StatusPill tone="ok" title="New and changed notes appear here as they happen">
-                  Live
+                <StatusPill tone="ok" title={t.liveTitle}>
+                  {t.live}
                 </StatusPill>
               ) : undefined
             }
           />
           {feed.length === 0 ? (
-            <InlineEmpty>No activity yet. New and changed notes appear here.</InlineEmpty>
+            <InlineEmpty>{t.noActivity}</InlineEmpty>
           ) : (
-            <ul className="feed" aria-label="Recent activity">
+            <ul className="feed" aria-label={t.recentActivity}>
               {feed.map((item) => (
                 <li className="feed__item" key={item.key}>
                   <span className="feed__mark" aria-hidden="true">
@@ -665,11 +678,18 @@ export function Home() {
                   </span>
                   <div className="grow">
                     <p className="feed__text">
-                      {item.actor ? `${item.actor} ${item.verb.toLowerCase()}` : item.verb}{" "}
-                      <strong>{item.title}</strong>
+                      {item.actor ? (
+                        <>
+                          {item.actor} {item.verbWithActor} <strong>{item.title}</strong>
+                        </>
+                      ) : (
+                        <>
+                          {item.verb} <strong>{item.title}</strong>
+                        </>
+                      )}
                     </p>
                     <p className="feed__meta t-meta">
-                      {[item.vault, item.at !== null ? timeAgo(item.at) : null].filter(Boolean).join(" · ")}
+                      {[item.vault, item.at !== null ? timeAgo(item.at, undefined, locale) : null].filter(Boolean).join(" · ")}
                     </p>
                   </div>
                 </li>
