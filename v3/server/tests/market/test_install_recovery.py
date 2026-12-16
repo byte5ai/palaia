@@ -266,7 +266,7 @@ async def test_a_record_without_fingerprint_does_not_connect_other_settings(
     async with _running(restarted):
         await _reconciled(restarted)
         assert restarted.upstream_service.config(KEY).enabled is False
-        assert any("did not approve" in p for p in PROBLEMS)
+        assert any("did not approve" in str(p) for p in PROBLEMS)
         # Its screen stays closed too.
         with pytest.raises(ScreenUnavailable, match="did not approve"):
             await _service(restarted).screen_url(KEY)
@@ -340,7 +340,7 @@ async def test_a_damaged_list_of_installed_add_ons_stops_only_the_marketplace(
     PROBLEMS.clear()
     restarted = await _restart(tmp_path, fake)
     async with _running(restarted) as http:
-        assert any("damaged" in p for p in PROBLEMS)
+        assert any("damaged" in str(p) for p in PROBLEMS)
         listed = await http.get("/api/market/installed")
         assert listed.status_code == 503
         assert "damaged" in listed.json()["detail"]
