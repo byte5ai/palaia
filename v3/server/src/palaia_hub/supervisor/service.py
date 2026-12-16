@@ -19,6 +19,7 @@ container: it reaches add-ons by address exactly like a host-network hub.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import secrets
 from collections import defaultdict
@@ -385,6 +386,19 @@ class AddonSupervisor:
                 errors=errors[-JOB_MAX_OUTPUT:],
                 timed_out=timed_out,
             )
+
+    async def stop_job(self, key: str) -> None:
+        """Stop ``key``'s running job containers now (SPEC-704: the run that
+        started them ended). Never waits for the job's lock: the job holding
+        it is the one being stopped; :meth:`run_job` then reads and removes
+        the container as usual."""
+        check_key(key)
+        for item in await self.engine.list_containers(label=f"{JOB_LABEL}={key}"):
+            labels = item.get("Labels") or {}
+            if labels.get(JOB_LABEL) != key or not is_managed(labels):
+                continue
+            with contextlib.suppress(DockerAPIError):
+                await self.engine.stop_container(str(item["Id"]), seconds=1)
 
     async def remove_job_data(self, key: str) -> None:
         """Remove a job owner's volume (its agent was deleted)."""

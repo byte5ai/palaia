@@ -76,7 +76,6 @@ def test_the_defaults_are_narrow() -> None:
     agent = spec()
     assert agent.tools.telegram is False
     assert agent.tools.stash is False
-    assert agent.tools.messenger is False
     assert agent.tools.addons == []
     assert agent.steps == []
     assert agent.reports_to.telegram == []
@@ -131,7 +130,7 @@ def test_an_agent_never_gets_hub_admin_and_only_its_tools() -> None:
     assert profile.vaults == ["watch"]
     assert profile.telegram is True
     assert profile.stash is False
-    assert profile.messenger is False
+    assert profile.messenger is False  # no run-bound messenger identity yet (#1086)
     assert profile.upstreams == ["browser"]
     scopes = agent_scopes(agent)
     assert "hub:admin" not in scopes

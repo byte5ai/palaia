@@ -23,6 +23,7 @@ from palaia_hub.agents.models import AgentDefinition, AgentSpec
 from palaia_hub.agents.runtime import RunGuardMiddleware
 from palaia_hub.agents.service import AgentService
 from palaia_hub.agents.store import AgentJournal, AgentStore
+from palaia_hub.aitools.model_settings import ModelSettings
 from palaia_hub.auth.store import TokenStore
 from palaia_hub.curator.models import SessionResult
 from palaia_hub.curator.session import SessionRequest
@@ -44,6 +45,11 @@ class FakeProfileHost:
     mounted: dict[str, ProfileConfig] = field(default_factory=dict)
     guards: dict[str, RunGuardMiddleware] = field(default_factory=dict)
     removed: list[str] = field(default_factory=list)
+    #: Profiles of the person's own (config.yaml).
+    own: set[str] = field(default_factory=set)
+
+    def user_profile_exists(self, path: str) -> bool:
+        return path in self.own
 
     def vault_keys(self) -> set[str]:
         return set(self.vaults)
@@ -93,6 +99,10 @@ class FakeJobs:
     specs: list[tuple[str, JobSpec]] = field(default_factory=list)
     resolved: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
+    stopped: list[str] = field(default_factory=list)
+    #: When set, a step runs until :meth:`stop_job` (a container that would
+    #: otherwise keep going).
+    block: asyncio.Event | None = None
 
     async def resolve(self, image: str) -> str:
         self.resolved.append(image)
@@ -100,12 +110,20 @@ class FakeJobs:
 
     async def run_job(self, key: str, spec: JobSpec) -> JobResult:
         self.specs.append((key, spec))
+        if self.block is not None:
+            await self.block.wait()
+            return JobResult(exit_code=137, output="", timed_out=False)
         if self.results:
             return self.results.pop(0)
         return JobResult(exit_code=0, output="step output")
 
     async def remove_job_data(self, key: str) -> None:
         self.removed.append(key)
+
+    async def stop_job(self, key: str) -> None:
+        self.stopped.append(key)
+        if self.block is not None:
+            self.block.set()
 
 
 class Clock:
@@ -126,6 +144,8 @@ class Harness:
     tokens: TokenStore
     events: list[tuple[str, dict[str, Any]]]
     notes: list[tuple[str, str]]
+    #: What Settings › Model says; tests change ``hub_model[0]``.
+    hub_model: list[ModelSettings]
 
 
 @pytest.fixture
@@ -137,6 +157,7 @@ async def harness(tmp_path: Path) -> AsyncIterator[Harness]:
     tokens = TokenStore(home=tmp_path)
     events: list[tuple[str, dict[str, Any]]] = []
     notes: list[tuple[str, str]] = []
+    hub_model = [ModelSettings.model_validate({"choice": "tool", "tool": "claude"})]
     journal = AgentJournal(tmp_path / "agents" / "journal.sqlite3")
     service = AgentService(
         AgentStore(tmp_path / "agents"),
@@ -149,10 +170,11 @@ async def harness(tmp_path: Path) -> AsyncIterator[Harness]:
         jobs=jobs,
         publish=lambda event, data: events.append((event, data)),
         notify=lambda title, body: notes.append((title, body)),
+        hub_model=lambda: hub_model[0],
         clock=clock,
     )
     try:
-        yield Harness(service, host, runner, jobs, clock, tokens, events, notes)
+        yield Harness(service, host, runner, jobs, clock, tokens, events, notes, hub_model)
     finally:
         await service.aclose()
         journal.close()

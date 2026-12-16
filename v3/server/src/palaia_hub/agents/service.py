@@ -33,8 +33,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Protocol
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+from fastmcp.server.dependencies import get_access_token
+
+from ..aitools.providers import provider_info, resolve_base_url
 from ..auth.store import TokenStore
 from ..automations.conditions import ConditionError, evaluate, validate_condition
 from ..curator.session import SessionRequest
@@ -42,8 +46,15 @@ from ..events.schema import Envelope
 from ..gateway.config import ProfileConfig
 from ..telegram.models import InboundMessage
 from .cron import CronSchedule, parse_timezone
-from .model import RunnerFactory, agent_ledger_usage, effective_model
+from .model import (
+    RunnerFactory,
+    agent_ledger_usage,
+    effective_model,
+    endpoint_problem,
+    turns_problem,
+)
 from .models import (
+    DEFAULT_TURNS,
     LOOP_GUARD_PREFIX,
     NEVER_TRIGGERS,
     AgentDefinition,
@@ -52,7 +63,7 @@ from .models import (
     RunRecord,
     TriggerKind,
 )
-from .profile import agent_name_for, agent_profile_config, agent_profile_path, agent_scopes
+from .profile import agent_profile_config, agent_profile_path, agent_scopes
 from .prompt import RunTrigger, UntrustedInput, build_prompt
 from .runtime import ActiveRuns, AgentTelegramFence, AskingChat, RunContext, RunGuardMiddleware
 from .steps import JobRuntime, StepError, job_key, pin_images, run_steps
@@ -69,6 +80,19 @@ GRACE_SECONDS = 15.0
 SCHEDULER_TICK_SECONDS = 30.0
 #: Event data handed to a run, at most.
 MAX_EVENT_CHARS = 4000
+#: Telegram messages gathered for one waiting run, at most, and their total
+#: size: a busy chat keeps only its newest (the oldest are left out, and the
+#: run is told so).
+MAX_WAITING_MESSAGES = 20
+MAX_WAITING_CHARS = 16000
+#: Runs waiting behind a running one, at most (one per chat that wrote, plus
+#: one for every other trigger); a trigger beyond is refused, said plainly.
+MAX_WAITING_RUNS = 10
+#: A run's token is named this plus the agent's name; it is also the actor
+#: of what the run writes (:func:`palaia_hub.auth.attribution.client_attribution`).
+RUN_TOKEN_PREFIX = "agent "
+#: Seconds to wait for the supervisor to confirm a stopped script step.
+STEP_STOP_SECONDS = 30.0
 
 Publish = Callable[[str, dict[str, Any]], None]
 Notify = Callable[[str, str], object]
@@ -80,6 +104,8 @@ class ProfileHost(Protocol):
     def vault_keys(self) -> set[str]: ...
 
     def addon_keys(self) -> set[str]: ...
+
+    def user_profile_exists(self, path: str) -> bool: ...
 
     async def upsert(self, profile: ProfileConfig, guard: RunGuardMiddleware) -> None: ...
 
@@ -95,6 +121,8 @@ class _Pending:
     reply_hint: str = ""
     test: bool = False
     done: asyncio.Future[TestOutcome] | None = None
+    #: Messages from this chat left out because too many arrived meanwhile.
+    dropped: int = 0
 
 
 @dataclass
@@ -110,7 +138,7 @@ class _Queue:
     task: asyncio.Task[None] | None = None
 
 
-TriggerState = Literal["started", "queued", "collapsed", "disabled"]
+TriggerState = Literal["started", "queued", "collapsed", "disabled", "full"]
 
 _MENTION = re.compile(r"@([a-z0-9][a-z0-9-]{0,31})\b", re.IGNORECASE)
 
@@ -142,8 +170,10 @@ class AgentService:
         self.store = store
         self.journal = journal
         self.runs = ActiveRuns()
+        #: The profiles this service mounted (and so owns).
+        self._mounted: set[str] = set()
         self.fence = AgentTelegramFence(
-            self.runs, journal, is_agent_profile=lambda p: agent_name_for(p) is not None
+            self.runs, journal, is_agent_profile=lambda p: p in self._mounted
         )
         self._profiles = profiles
         self._runner_factory = runner_factory
@@ -192,6 +222,7 @@ class AgentService:
         await self._profiles.upsert(
             agent_profile_config(agent), RunGuardMiddleware(path, self.runs, self.fence)
         )
+        self._mounted.add(path)
 
     # --------------------------------------------------------- definitions
 
@@ -222,6 +253,19 @@ class AgentService:
         if not create and existing is None:
             raise AgentNotFound(f"there is no agent {name!r}.")
         self._check_references(spec)
+        path = agent_profile_path(name)
+        if self._profiles.user_profile_exists(path):
+            raise AgentError(
+                f"a profile of your own is already called {path!r}, which is the profile an "
+                f"agent named {name!r} would use. Fix: choose another name for the agent, or "
+                "rename that profile."
+            )
+        hub = self._current_hub_model()
+        problem = endpoint_problem(spec.model, hub) or turns_problem(
+            spec, spec.model if spec.model is not None else hub
+        )
+        if problem:
+            raise AgentError(problem)
         try:
             steps = await pin_images(spec.steps, self._jobs)
         except StepError as exc:
@@ -279,6 +323,7 @@ class AgentService:
             self.store.delete(name)
             with contextlib.suppress(KeyError):
                 await self._profiles.remove(agent_profile_path(name))
+            self._mounted.discard(agent_profile_path(name))
             self.journal.forget(name)
             self._queues.pop(name, None)
         self._emit("agent.deleted", {"agent": name})
@@ -340,9 +385,12 @@ class AgentService:
                 "that subscription's own limits)."
             )
         elif model.api is not None:
+            endpoint = resolve_base_url(model.api)
+            host = urlsplit(endpoint).netloc or endpoint
             lines.append(
-                f"Model: the {model.api.provider} API with the stored key, at most "
-                f"${agent.limits.monthly_budget_usd:.2f} a month for this agent."
+                f"Model: the {provider_info(model.api.provider).label} API at {host} with the "
+                f"stored key, at most ${agent.limits.monthly_budget_usd:.2f} a month for this "
+                "agent."
             )
         when: list[str] = []
         tz = agent.timezone or "the server's time zone"
@@ -365,8 +413,6 @@ class AgentService:
             tools.append("the stash")
         if agent.tools.telegram:
             tools.append("Telegram")
-        if agent.tools.messenger:
-            tools.append("the messenger")
         tools += [f"the add-on {key!r}" for key in agent.tools.addons]
         lines.append("Tools: " + ", ".join(tools) + ". Nothing else; it can never manage palaia.")
         for step in agent.steps:
@@ -389,9 +435,15 @@ class AgentService:
             "own."
         )
         limits = agent.limits
+        turns = (
+            f"{limits.max_turns} model turns per run"
+            if limits.max_turns is not None
+            else f"{DEFAULT_TURNS} model turns per run where the model allows such a limit "
+            "(Claude Code, Grok, an API key; otherwise only the run time)"
+        )
         lines.append(
             f"Limits: {limits.max_run_seconds}s per run, {limits.max_runs_per_day} runs a day, "
-            f"{limits.max_turns} model turns per run."
+            f"{turns}."
         )
         return "\n".join(lines)
 
@@ -404,7 +456,6 @@ class AgentService:
                 "stash": "a small key/value store for state between runs",
                 "telegram": "telegram_send / telegram_reply, only to reports_to chats and the "
                 "chat that wrote to it",
-                "messenger": "messages to other AI sessions connected to palaia",
             },
             "telegram_chats_routed": [
                 {"bot": bot, "chat": chat, "agents": agents}
@@ -443,11 +494,17 @@ class AgentService:
                 )
                 if same_chat:
                     waiting.inputs.extend(pending.inputs)
+                    waiting.dropped += _trim_waiting(waiting.inputs)
                     waiting.asking = pending.asking
                     waiting.reply_hint = pending.reply_hint
                     return "collapsed"
                 if pending.kind != "message" and waiting.kind != "message":
                     return "collapsed"
+            if len(queue.pending) >= MAX_WAITING_RUNS:
+                logger.warning(
+                    "agents: %r has %d runs waiting; one more was refused", name, len(queue.pending)
+                )
+                return "full"
             queue.pending.append(pending)
             return "queued"
         queue.running = True
@@ -523,11 +580,18 @@ class AgentService:
         event = envelope.event
         if event.startswith(LOOP_GUARD_PREFIX) or event in NEVER_TRIGGERS:
             return
+        caused_by = self._causing_agent(envelope)
         for agent in self.store.list():
             if not agent.enabled:
                 continue
-            # A run's own doings (its memory writes) never start it again.
-            if self.runs.get(agent_profile_path(agent.name)) is not None:
+            # What an agent's own run caused (its memory writes, its stash,
+            # its messages, its failure finding) never starts it again;
+            # anything else does, also during a run (it then waits once).
+            if caused_by == agent.name:
+                continue
+            # A memory's events reach only an agent given that memory: the
+            # agent sees no more of other memories than its tools could.
+            if envelope.vault is not None and envelope.vault != agent.tools.memory:
                 continue
             for trig in agent.triggers.events:
                 if trig.event not in (event, "*") or not evaluate(trig.condition, envelope):
@@ -545,6 +609,30 @@ class AgentService:
                 with contextlib.suppress(RuntimeError):
                     asyncio.get_running_loop().create_task(self.trigger(agent.name, pending))
                 break
+
+    def _causing_agent(self, envelope: Envelope) -> str | None:
+        """The agent whose run caused ``envelope``, if one did.
+
+        Events are published while the tool call that caused them runs, so
+        the call's access token names the run; a memory change also names
+        it as its actor; a failure finding names the agent.
+        """
+        token = None
+        with contextlib.suppress(Exception):
+            token = get_access_token()
+        if token is not None:
+            for profile in list(self._mounted):
+                run = self.runs.get(profile)
+                if run is not None and run.token_id == token.client_id:
+                    return run.agent.name
+        actor = envelope.data.get("actor") if isinstance(envelope.data, dict) else None
+        if isinstance(actor, str) and actor.startswith(RUN_TOKEN_PREFIX):
+            return actor[len(RUN_TOKEN_PREFIX) :]
+        if envelope.event == "doctor.finding" and isinstance(envelope.data, dict):
+            agent = envelope.data.get("agent")
+            if isinstance(agent, str):
+                return agent
+        return None
 
     # ----------------------------------------------------------- schedule
 
@@ -659,20 +747,34 @@ class AgentService:
     async def _pipeline(
         self, agent: AgentDefinition, pending: _Pending, context: RunContext
     ) -> tuple[RunOutcome, str]:
+        hub = self._current_hub_model()
+        model = agent.model if agent.model is not None else hub
+        problem = endpoint_problem(agent.model, hub) or turns_problem(agent, model)
+        if problem:
+            return "failed", problem
         inputs = list(pending.inputs)
-        for step_name, output in await run_steps(agent, self._jobs):
+        deadline = time.monotonic() + agent.limits.max_run_seconds
+        for step_name, output in await run_steps(agent, self._jobs, deadline=deadline):
             inputs.append(UntrustedInput(f"script step {step_name}", output))
+        hint = pending.reply_hint
+        if pending.dropped:
+            hint = (
+                f"{pending.dropped} earlier message(s) from this chat arrived while you were "
+                "busy and were left out; only the newest are below. " + hint
+            ).strip()
         trigger = RunTrigger(
-            kind=pending.kind, detail=pending.detail, inputs=inputs, reply_hint=pending.reply_hint
+            kind=pending.kind, detail=pending.detail, inputs=inputs, reply_hint=hint
         )
         prompt = build_prompt(agent, trigger, dry_run=pending.test)
         profile = agent_profile_path(agent.name)
         token_id, token = self._tokens.issue_ephemeral(
-            f"agent {agent.name}",
+            f"{RUN_TOKEN_PREFIX}{agent.name}",
             profile,
             agent_scopes(agent),
             ttl_seconds=agent.limits.max_run_seconds + GRACE_SECONDS + 60,
         )
+        # The run guard answers only this token on the agent's profile.
+        context.token_id = token_id
         try:
             request = SessionRequest(
                 vault=agent.tools.memory or "",
@@ -683,6 +785,7 @@ class AgentService:
             )
             result = await self._runner_factory(agent).run(request)
         finally:
+            context.token_id = None
             self._tokens.revoke_ephemeral(token_id)
         said = (result.stdout or "").strip()
         if result.exit_code == 0:
@@ -693,6 +796,14 @@ class AgentService:
         if result.limit_hit:
             return "limit", reason
         return "failed", reason
+
+    def _current_hub_model(self) -> Any:
+        if self._hub_model is None:
+            return None
+        try:
+            return self._hub_model()
+        except Exception:  # noqa: BLE001 - no settings: judged as none
+            return None
 
     def _after_run(self, agent: AgentDefinition, record: RunRecord) -> None:
         data = {
@@ -738,6 +849,17 @@ class AgentService:
     def runs_of(self, name: str, *, limit: int = 50, before: int | None = None) -> list[RunRecord]:
         self.store.require(name)
         return self.journal.runs(name, limit=limit, before=before)
+
+
+def _trim_waiting(inputs: list[UntrustedInput]) -> int:
+    """Drop the oldest of ``inputs`` past the waiting caps; how many went."""
+    dropped = 0
+    while len(inputs) > 1 and (
+        len(inputs) > MAX_WAITING_MESSAGES or sum(len(i.text) for i in inputs) > MAX_WAITING_CHARS
+    ):
+        inputs.pop(0)
+        dropped += 1
+    return dropped
 
 
 def routes_to_agents(settings: Any) -> list[tuple[str, str, list[str]]]:

@@ -4,8 +4,9 @@
   Runs of one agent never overlap (:mod:`palaia_hub.agents.service`), so a
   profile has at most one.
 - :class:`RunGuardMiddleware` sits on every agent profile: outside a run the
-  profile answers no tool call at all, during one it records which tools
-  were called, and in a dry run it keeps Telegram messages for the caller
+  profile answers no tool call at all, during one it answers only the run's
+  own short-lived token (never a lasting key for the same profile), records
+  which tools were called, and in a dry run it keeps Telegram messages for the caller
   instead of sending them.
 - :class:`AgentTelegramFence` is the Telegram connector's
   :class:`~palaia_hub.telegram.service.OutboundFence` for agent profiles:
@@ -20,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import mcp.types as mt
+from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import ToolResult
 
@@ -49,6 +51,9 @@ class RunContext:
     day: str
     test: bool = False
     asking: AskingChat | None = None
+    #: The id of the run's own short-lived token, once issued: the only
+    #: token the agent's profile answers during the run.
+    token_id: str | None = None
     tools_called: list[str] = field(default_factory=list)
     messages_sent: int = 0
     proactive_messages: int = 0
@@ -104,6 +109,11 @@ class RunGuardMiddleware(Middleware):
             return _refusal(
                 "This agent is not running, so its tools answer nothing. Its runs use a "
                 "short-lived token of their own."
+            )
+        caller = get_access_token()
+        if run.token_id is None or caller is None or caller.client_id != run.token_id:
+            return _refusal(
+                "This agent's tools answer only the short-lived token of its current run."
             )
         name = context.message.name
         run.tools_called.append(name)

@@ -28,6 +28,9 @@ NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 LOOP_GUARD_PREFIX = "agent."
 NEVER_TRIGGERS = frozenset({"health"})
 
+#: Model turns per run when ``limits.max_turns`` is not set.
+DEFAULT_TURNS = 30
+
 #: Script steps: how much source, how many steps, how long each may run.
 MAX_SCRIPT_CHARS = 8000
 MAX_STEPS = 3
@@ -71,7 +74,8 @@ class AgentTools(BaseModel):
     #: ``telegram_send``/``telegram_reply``, limited to ``reports_to`` and
     #: the chat that wrote to it.
     telegram: bool = False
-    messenger: bool = False
+    # No messenger: an agent has no messenger handle of its own yet (a
+    # run-bound identity), so it could not send there (issue #1086).
     #: Installed add-ons and connected servers (e.g. the managed browser), by key.
     addons: list[str] = Field(default_factory=list)
 
@@ -153,7 +157,10 @@ class AgentLimits(BaseModel):
 
     max_run_seconds: int = Field(default=300, ge=30, le=3600)
     max_runs_per_day: int = Field(default=24, ge=1, le=1000)
-    max_turns: int = Field(default=30, ge=1, le=200)
+    #: Model turns per run. Only AI tools that enforce such a limit (Claude
+    #: Code, Grok) and API keys accept it; ``None``: their default
+    #: (:data:`DEFAULT_TURNS`), and for the others only the run time bounds a run.
+    max_turns: int | None = Field(default=None, ge=1, le=200)
     #: For API-key models: this agent's own monthly budget, in US dollars.
     monthly_budget_usd: float = Field(default=5.0, ge=0.0, le=10000.0)
     #: Messages it may send per day on its own (answers to a chat that
@@ -255,6 +262,7 @@ class RunRecord(BaseModel):
 
 
 __all__ = [
+    "DEFAULT_TURNS",
     "LOOP_GUARD_PREFIX",
     "MAX_SCRIPT_CHARS",
     "MAX_STEPS",

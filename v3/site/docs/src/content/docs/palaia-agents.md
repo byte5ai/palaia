@@ -35,23 +35,28 @@ An agent has:
 - **A purpose and instructions**, in your words. They are what it does on
   every run.
 - **A model.** Leave it empty to use the one chosen in **Settings ›
-  Model**, or give it its own: an AI tool on the server or an API key.
+  Model**, or give it its own: an AI tool on the server or an API key. An
+  API key is used only with the endpoint it was set up for in Settings ›
+  Model; the summary names the address the key goes to.
 - **Its memory.** It keeps its notes and its own state there ("last page
   seen", "already reported"), so the next run knows what the last one did.
   It may change everything in that memory, so give it a memory of its own.
 - **When it runs**: a schedule (`0 7 * * *` is every day at 7:00, in the
   server's time zone or the one you name), an event (a note was written in
-  a certain folder, say), a Telegram message, or by hand.
-- **Tools**: its memory; optionally the scratchpad, Telegram, messages to
-  other AI sessions, and add-ons you installed (the managed browser, for
-  instance). Nothing else.
+  a certain folder, say; memory events come only from its own memory), a
+  Telegram message, or by hand.
+- **Tools**: its memory; optionally the scratchpad, Telegram, and add-ons
+  you installed (the managed browser, for instance). Nothing else.
 - **An optional script step**: a few lines of Python that run first, for
   example to fetch a web page. See [Script steps](#script-steps).
 - **Where it may speak up on its own** (`reports_to`): Telegram chats you
   name, and the dashboard's notifications.
 - **Limits**: how long one run may take, how many runs a day, how many
-  model turns a run, how much it may spend a month on an API key, and how
-  many messages a day it may send on its own.
+  model turns a run (only with Claude Code, Grok or an API key, which can
+  hold such a limit; with Codex or Antigravity the run time is the bound),
+  how much it may spend a month on an API key, and how many messages a day
+  it may send on its own. A script step gets no more than what is left of
+  the run's time, and stops when the run does.
 
 ## What an agent can never do
 
@@ -59,8 +64,9 @@ An agent has:
   settings, create tokens, install add-ons, read secrets or change other
   agents, whatever a web page or a message tells it.
 - **Use tools you did not give it.** Its runs use a short-lived key that
-  only opens its own tool set, and that key ends with the run. Outside a
-  run its tools answer nothing.
+  only opens its own tool set, and that key ends with the run. Its tools
+  answer only that key: outside a run nothing, and during a run no other
+  key made for the same tool set.
 - **Write anywhere in Telegram.** It may send only to the chats in its
   `reports_to`, and answer the chat that wrote to it. Messages it sends on
   its own are capped per day (5 unless you set otherwise).
@@ -70,7 +76,8 @@ An agent has:
 - **Run forever or spend without limit.** Every run stops at its time
   limit; runs per day, model turns and monthly spending are capped too.
 - **Start itself again.** An agent's own runs never trigger agents, and
-  what it writes during a run does not start it again.
+  what it writes during a run does not start it again. A change someone
+  else makes meanwhile still counts: that run follows once this one ends.
 
 ## Talking to an agent in Telegram
 

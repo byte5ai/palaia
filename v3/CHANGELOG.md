@@ -24,7 +24,10 @@ capability a user would notice.
   manage palaia and writes only to the chats you named and the chat that
   wrote to it. Optional script steps (for example, fetching a page) run
   in a locked-down container. The new **Agents** page lists them, runs
-  one by hand or as a dry run, and starts new ones from two recipes. (#794)
+  one by hand or as a dry run, and starts new ones from two recipes. An
+  agent's API key goes only to the endpoint it was set up for, its tools
+  answer only its current run, and it sees events only from its own
+  memory. (#794)
 
 ### Add-ons
 

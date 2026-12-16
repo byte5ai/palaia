@@ -155,6 +155,10 @@ class SupervisorClient:
         """Remove an agent's script-step volume (SPEC-704: the agent was deleted)."""
         await self._call("DELETE", f"/v1/jobs/{key}", timeout=120.0)
 
+    async def stop_job(self, key: str) -> None:
+        """Stop an agent's running script step (SPEC-704: its run ended)."""
+        await self._call("POST", f"/v1/jobs/{key}/stop", timeout=30.0)
+
     async def run_job(self, key: str, spec: JobSpec) -> JobResult:
         """Run one agent script step in a one-shot sandboxed container (SPEC-704)."""
         response = await self._call(

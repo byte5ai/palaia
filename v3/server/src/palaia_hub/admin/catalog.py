@@ -1933,7 +1933,7 @@ def agents_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "agents",
             (
                 "Set up a palaia agent: instructions and a model, the palaia tools it may use "
-                "(its own memory; stash, Telegram, messenger and add-ons such as the browser "
+                "(its own memory; stash, Telegram and add-ons such as the browser "
                 "only when named), triggers (cron-style schedules, events), optional Python "
                 "script steps run in a sandbox, the Telegram chats it may report to, and its "
                 "limits. Without confirm it changes nothing and answers with a plain summary: "

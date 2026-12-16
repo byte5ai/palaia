@@ -158,27 +158,50 @@ the dashboard (more via spec change).
   limit); the run itself follows the curator's bounded-session pattern
   (`SessionRequest`, one short-lived token per run, revoked after it).
 - **Profiles**: `palaia-agent-<name>`, mounted at start from `agents.yaml`,
-  never written to `config.yaml`. They are token-checked even on a hub whose
-  other profiles are open, are not served to OAuth sign-ins, carry no admin
-  tools, and cannot be edited as tool sets, given Telegram grants or have
-  servers mounted by hand. A guard middleware refuses every tool call
-  outside a run of that agent, records the tools a run calls, and in a dry
-  run keeps `telegram_send`/`telegram_reply` for the caller and refuses
+  never written to `config.yaml`. Which profiles are an agent's is what the
+  agent service registered with the gateway, not the prefix: a person's
+  own profile with such a name (possible before 3.0.0) stays theirs, and an
+  agent whose profile would take that name is refused. Agent profiles are
+  token-checked even on a hub whose other profiles are open, are not served
+  to OAuth sign-ins, carry no admin tools, and cannot be edited as tool
+  sets, given Telegram grants or have servers mounted by hand. A guard
+  middleware answers only the current run's own short-lived token (outside
+  a run nothing, during a run no other key for the same profile), records
+  the tools a run calls, and in a dry run keeps
+  `telegram_send`/`telegram_reply` for the caller and refuses
   `telegram_edit`/`telegram_delete`. A dry run's memory writes are kept.
+- **Model**: an agent's own API model uses the provider's stored key only
+  with the endpoint that key belongs to (the one set in Settings › Model for
+  that provider, else the provider's own API); another `base_url` is refused
+  when saving and fails the run if Settings › Model changed since. The
+  summary names the address. `limits.max_turns` is optional: set, it is
+  accepted only for models that enforce it (Claude Code, Grok, API keys)
+  and refused for Codex and Antigravity; unset, those that can use 30.
+- **Tools**: memory, stash, Telegram and add-ons. No messenger: an agent has
+  no messenger identity of its own yet (#1086).
 - **Telegram fence**: the connector asks the agent service instead of a
   grant for agent profiles: `reports_to` chats (counted against
   `max_proactive_messages_per_day`) and the asking chat (not counted).
 - **Script steps**: the add-on supervisor gained a job API
-  (`POST /v1/jobs/{key}`, `DELETE /v1/jobs/{key}` for the data) that runs
+  (`POST /v1/jobs/{key}`, `POST /v1/jobs/{key}/stop`, `DELETE /v1/jobs/{key}`
+  for the data) that runs
   one Python script in a one-shot container with ADR-008's posture (no
   privilege, all capabilities dropped, read-only root, 256 MB, 64 processes,
   no host path, only the agent's own volume at `/data`, no port). The
   script arrives in an environment variable and runs with `python3 -I`.
   The image (default `python:3.13-alpine`) is pinned to a digest when the
-  agent is saved. At most three steps of 8000 characters, 5–600 s each.
+  agent is saved. At most three steps of 8000 characters, 5–600 s each,
+  and never more than what is left of the run's time; a run that ends
+  while a step runs (time up, hub stopping, agent deleted) stops that
+  step's container before the run is journaled.
 - **Queue and schedule**: one queue per agent; a running agent keeps one
   waiting non-message run, later ones collapse into it; messages from the
-  same chat merge into the waiting run. Schedules are measured from the
+  same chat merge into the waiting run, which keeps the newest 20 (16,000
+  characters at most), answers the newest and is told how many were left
+  out; at most 10 runs wait. An event an agent's own run caused (its token,
+  its memory writes, its failure finding) never starts it; any other
+  matching event does, also during a run. Memory events reach only an
+  agent given that memory. Schedules are measured from the
   last firing (persisted), so missed slots fire once. A dry run is refused
   while the agent runs.
 - **Failures**: a failed, timed-out, limited or skipped run posts a
@@ -192,6 +215,6 @@ the dashboard (more via spec change).
   shown before creating. Changing an existing agent is done over MCP or
   REST. The Telegram rule editor offers "A palaia agent".
 - **Not built in 3.0.0**: a messenger handle per agent (deliverable 3's
-  second half); memory as a folder inside a shared vault (the agent gets a
+  second half, #1086); memory as a folder inside a shared vault (the agent gets a
   whole vault); script steps that call palaia over MCP; the AI-tool and
   browser smoke run.

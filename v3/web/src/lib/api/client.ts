@@ -576,7 +576,8 @@ export interface AgentScriptStep {
 export interface AgentLimits {
   max_run_seconds: number;
   max_runs_per_day: number;
-  max_turns: number;
+  /** `null`: the default where the model allows a turn limit. */
+  max_turns: number | null;
   monthly_budget_usd: number;
   max_proactive_messages_per_day: number;
 }
@@ -590,7 +591,6 @@ export interface AgentSpecIn {
     memory?: string | null;
     stash?: boolean;
     telegram?: boolean;
-    messenger?: boolean;
     addons?: string[];
   };
   triggers?: {
@@ -613,7 +613,6 @@ export interface AgentDefinition {
     memory: string | null;
     stash: boolean;
     telegram: boolean;
-    messenger: boolean;
     addons: string[];
   };
   triggers: {

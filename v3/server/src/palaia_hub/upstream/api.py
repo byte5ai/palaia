@@ -36,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..config import HubConfig, config_file_path
 from ..events import EventBus, publish_event
 from ..gateway.build import GatewayConfigError
-from ..gateway.config import CURATOR_PROFILE_PATH, is_agent_profile
+from ..gateway.config import CURATOR_PROFILE_PATH
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from .models import UpstreamConfig, UpstreamConflictError
@@ -332,7 +332,7 @@ def build_upstreams_router(
     async def _mount_on(key: str, profile_paths: list[str]) -> None:
         """Add ``key`` to each named profile's ``upstreams`` list, live."""
         for path in profile_paths:
-            if is_agent_profile(path):
+            if dynamic_gateway.is_agent_profile(path):
                 raise HTTPException(
                     status_code=400,
                     detail=(

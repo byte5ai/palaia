@@ -312,8 +312,10 @@ async def test_a_disabled_agent_does_not_run_on_its_own(harness: Harness) -> Non
 # ------------------------------------------------------------------- events
 
 
-def _envelope(event: str, data: dict[str, object] | None = None) -> Envelope:
-    return Envelope(event=event, data=dict(data or {}), origin="test", vault="work")
+def _envelope(
+    event: str, data: dict[str, object] | None = None, *, vault: str | None = "watch"
+) -> Envelope:
+    return Envelope(event=event, data=dict(data or {}), origin="test", vault=vault)
 
 
 async def test_event_triggers_match_conditions_and_never_loop(harness: Harness) -> None:
@@ -344,7 +346,9 @@ async def test_a_runs_own_memory_writes_do_not_start_it_again(harness: Harness) 
     service = harness.service
 
     async def model(request: SessionRequest) -> SessionResult:
-        service.on_event(_envelope("memory.written", {"folder": "leads"}))
+        # What the event bridge publishes for the run's write: the run's
+        # token named the writer (palaia_hub.auth.attribution).
+        service.on_event(_envelope("memory.written", {"folder": "leads", "actor": "agent watcher"}))
         return SessionResult(exit_code=0)
 
     harness.runner.behaviour = model

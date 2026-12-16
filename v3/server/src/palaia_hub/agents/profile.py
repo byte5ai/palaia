@@ -1,8 +1,8 @@
 """Each agent's own gateway profile (SPEC-704 "tools").
 
 An agent's tools are a gateway profile (SPEC-301) named
-``palaia-agent-<name>``: its memory, and the stash, Telegram, messenger and
-add-ons it was given — nothing else, and never the admin tools (Safety 1;
+``palaia-agent-<name>``: its memory, and the stash, Telegram and add-ons
+it was given — nothing else, and never the admin tools (Safety 1;
 :func:`palaia_hub.gateway.build._build_profile_server` refuses to mount
 them on such a path). The agent service keeps these profiles in step with
 ``agents.yaml``; they are never written to ``config.yaml``.
@@ -15,7 +15,7 @@ include ``hub:admin``.
 from __future__ import annotations
 
 from ..auth.scopes import HUB_ADMIN_SCOPE
-from ..gateway.config import AGENT_PROFILE_PREFIX, ProfileConfig, is_agent_profile, profile_scopes
+from ..gateway.config import AGENT_PROFILE_PREFIX, ProfileConfig, profile_scopes
 from .models import AgentDefinition
 
 
@@ -24,8 +24,13 @@ def agent_profile_path(name: str) -> str:
 
 
 def agent_name_for(profile: str) -> str | None:
-    """The agent a profile path belongs to, or ``None``."""
-    return profile[len(AGENT_PROFILE_PREFIX) :] if is_agent_profile(profile) else None
+    """The agent a profile path would belong to, by its name, or ``None``.
+
+    Only a name: whether an agent owns the profile is what the agent service
+    mounted (a person's own profile may carry the prefix too)."""
+    return (
+        profile[len(AGENT_PROFILE_PREFIX) :] if profile.startswith(AGENT_PROFILE_PREFIX) else None
+    )
 
 
 def agent_profile_config(agent: AgentDefinition) -> ProfileConfig:
@@ -35,7 +40,6 @@ def agent_profile_config(agent: AgentDefinition) -> ProfileConfig:
         label=f"Agent {agent.name}",
         vaults=[tools.memory] if tools.memory else [],
         stash=tools.stash,
-        messenger=tools.messenger,
         telegram=tools.telegram,
         upstreams=list(tools.addons),
     )

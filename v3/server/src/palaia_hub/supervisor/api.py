@@ -115,6 +115,11 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
         """SPEC-704: one agent script step, run to its end in a one-shot container."""
         return await supervisor.run_job(key, spec)
 
+    @app.post("/v1/jobs/{key}/stop", dependencies=guard, status_code=204)
+    async def stop_job(key: str) -> None:
+        """SPEC-704: the agent run ended; its running script step stops now."""
+        await supervisor.stop_job(key)
+
     @app.delete("/v1/jobs/{key}", dependencies=guard, status_code=204)
     async def remove_job_data(key: str) -> None:
         """SPEC-704: an agent was deleted; its script steps' volume goes too."""

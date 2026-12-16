@@ -20,11 +20,12 @@ from pathlib import Path
 
 from ..aitools.api_runner import ApiSessionRunner, KeyProvider
 from ..aitools.client import HelperClient
-from ..aitools.model_settings import ApiModelSettings, ModelSettings, ToolName
+from ..aitools.model_settings import ApiModelSettings, ModelSettings, ProviderName, ToolName
+from ..aitools.providers import PROVIDERS, provider_info, resolve_base_url
 from ..aitools.runner import HelperSessionRunner, ModelSelection, ModelSessionRunner
 from ..aitools.spending import MonthUsage, SpendingLedger
 from ..curator.session import SessionRunner, SubprocessSessionRunner
-from .models import AgentDefinition
+from .models import DEFAULT_TURNS, AgentDefinition, AgentSpec
 from .profile import agent_profile_path
 
 RunnerFactory = Callable[[AgentDefinition], SessionRunner]
@@ -71,6 +72,55 @@ def effective_model(agent: AgentDefinition, hub: ModelSettings) -> ModelSettings
     return agent.model if agent.model is not None else hub
 
 
+#: The AI tools on the server whose runs stop after ``max_turns`` model turns
+#: (:mod:`palaia_hub.aitools.helper` passes ``--max-turns`` to these only).
+TURN_LIMITED_TOOLS: frozenset[ToolName] = frozenset({"claude", "grok"})
+
+
+def turns_problem(agent: AgentSpec, model: ModelSettings | None) -> str | None:
+    """Why ``agent``'s ``limits.max_turns`` cannot hold on ``model``, if it cannot."""
+    if agent.limits.max_turns is None or model is None or model.choice != "tool":
+        return None
+    if model.tool in TURN_LIMITED_TOOLS:
+        return None
+    return (
+        f"the AI tool {model.tool} cannot be held to limits.max_turns, so an agent that "
+        "sets it does not run on it. Fix: leave limits.max_turns out (the run time still "
+        "bounds every run), or choose Claude Code, Grok or an API key."
+    )
+
+
+def bound_endpoint(provider: ProviderName, hub: ModelSettings | None) -> str:
+    """The endpoint the key stored for ``provider`` belongs to: the one set in
+    Settings › Model for that provider, else the provider's own API."""
+    if hub is not None and hub.choice == "api" and hub.api is not None:
+        if hub.api.provider == provider:
+            return resolve_base_url(hub.api)
+    return (PROVIDERS[provider].default_base_url or "").rstrip("/")
+
+
+def endpoint_problem(model: ModelSettings | None, hub: ModelSettings | None) -> str | None:
+    """Why ``model`` (an agent's own) may not use the stored key, if it may not.
+
+    A provider's key is stored once and belongs to the endpoint it was set
+    up for; an agent definition cannot send it anywhere else.
+    """
+    if model is None or model.choice != "api" or model.api is None:
+        return None
+    api = model.api
+    actual = resolve_base_url(api)
+    expected = bound_endpoint(api.provider, hub)
+    if expected and actual == expected:
+        return None
+    label = provider_info(api.provider).label
+    where = expected or "no endpoint yet (set one in Settings › Model)"
+    return (
+        f"the agent would send the {label} key stored in palaia to {actual or 'no address'}, "
+        f"but that key belongs to {where}. Fix: leave model.api.base_url out, or set this "
+        f"endpoint for {label} in Settings › Model first."
+    )
+
+
 def build_runner_factory(
     *,
     selection: ModelSelection,
@@ -109,7 +159,7 @@ def build_runner_factory(
                 key_provider,
                 ledger,
                 timeout=float(limits.max_run_seconds),
-                max_turns=limits.max_turns,
+                max_turns=limits.max_turns or DEFAULT_TURNS,
             )
         return ModelSessionRunner(
             selection=ModelSelection(model),
@@ -117,7 +167,10 @@ def build_runner_factory(
             local_base_url=local_base_url,
             helper_base_url=helper_base_url,
             helper=HelperSessionRunner(
-                client, tool, timeout=float(limits.max_run_seconds), max_turns=limits.max_turns
+                client,
+                tool,
+                timeout=float(limits.max_run_seconds),
+                max_turns=limits.max_turns or DEFAULT_TURNS,
             ),
             api=api,
             # Never used: an agent has no "old default" command and no
@@ -143,6 +196,10 @@ __all__ = [
     "AgentLedger",
     "RunnerFactory",
     "agent_ledger_usage",
+    "TURN_LIMITED_TOOLS",
+    "bound_endpoint",
     "build_runner_factory",
     "effective_model",
+    "endpoint_problem",
+    "turns_problem",
 ]

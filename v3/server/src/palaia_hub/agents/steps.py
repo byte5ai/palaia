@@ -14,10 +14,19 @@ The image is pinned to a digest when the agent is saved (ADR-008 Decision
 
 from __future__ import annotations
 
+import asyncio
+import logging
+import math
+import time
 from typing import Protocol
 
 from ..supervisor.policy import PINNED_IMAGE_PATTERN, JobResult, JobSpec
 from .models import AgentDefinition, ScriptStep
+
+logger = logging.getLogger("palaia_hub.agents")
+
+#: Seconds to wait for the supervisor to confirm a stopped step.
+STOP_CONFIRM_SECONDS = 30.0
 
 #: The image a step without one runs in: the official Python image.
 DEFAULT_SCRIPT_IMAGE = "python:3.13-alpine"
@@ -31,6 +40,8 @@ class JobRuntime(Protocol):
     async def run_job(self, key: str, spec: JobSpec) -> JobResult: ...
 
     async def remove_job_data(self, key: str) -> None: ...
+
+    async def stop_job(self, key: str) -> None: ...
 
 
 class StepError(RuntimeError):
@@ -64,8 +75,16 @@ async def pin_images(steps: list[ScriptStep], runtime: JobRuntime | None) -> lis
     return pinned
 
 
-async def run_steps(agent: AgentDefinition, runtime: JobRuntime | None) -> list[tuple[str, str]]:
+async def run_steps(
+    agent: AgentDefinition, runtime: JobRuntime | None, *, deadline: float | None = None
+) -> list[tuple[str, str]]:
     """Run ``agent``'s steps in order; ``[(step name, its output)]``.
+
+    ``deadline`` (``time.monotonic()``) is when the run's time is up: a
+    step gets no more than what is left of it, and the supervisor stops the
+    container then. A run stopped while a step runs (its time is up, the
+    hub stops, the agent is deleted) stops that step's container before it
+    ends, so nothing of the run keeps working after it was journaled.
 
     Raises:
         StepError: a step could not start, timed out or exited non-zero.
@@ -77,21 +96,33 @@ async def run_steps(agent: AgentDefinition, runtime: JobRuntime | None) -> list[
             "this agent has script steps, but this palaia has no add-on supervisor to run them in."
         )
     outputs: list[tuple[str, str]] = []
+    key = job_key(agent.name)
     for step in agent.steps:
+        seconds = step.timeout_seconds
+        if deadline is not None:
+            left = math.floor(deadline - time.monotonic())
+            if left < 1:
+                raise StepError(
+                    f"script step {step.name!r} did not start: the run's time "
+                    f"({agent.limits.max_run_seconds}s) was used up."
+                )
+            seconds = min(seconds, left)
         spec = JobSpec(
             image=step.image or "",
             script=step.script,
             network=step.network,
-            timeout_seconds=step.timeout_seconds,
+            timeout_seconds=seconds,
         )
         try:
-            result = await runtime.run_job(job_key(agent.name), spec)
+            result = await runtime.run_job(key, spec)
+        except asyncio.CancelledError:
+            await _stop(runtime, key)
+            raise
         except Exception as exc:  # noqa: BLE001 - unavailable, refused: said plainly
             raise StepError(f"script step {step.name!r} could not run: {exc}") from exc
         if result.timed_out:
             raise StepError(
-                f"script step {step.name!r} ran longer than {step.timeout_seconds}s and was "
-                "stopped."
+                f"script step {step.name!r} ran longer than {seconds}s and was stopped."
             )
         if result.exit_code != 0:
             tail = (result.errors or result.output).strip()[-500:]
@@ -100,6 +131,21 @@ async def run_steps(agent: AgentDefinition, runtime: JobRuntime | None) -> list[
             )
         outputs.append((step.name, result.output))
     return outputs
+
+
+async def _stop(runtime: JobRuntime, key: str) -> None:
+    """Stop ``key``'s running step and wait for the supervisor to confirm it,
+    even while the run itself is being cancelled."""
+    stop = asyncio.ensure_future(runtime.stop_job(key))
+    try:
+        await asyncio.wait_for(asyncio.shield(stop), STOP_CONFIRM_SECONDS)
+    except (TimeoutError, asyncio.CancelledError):
+        logger.warning("agents: the supervisor did not confirm stopping %s in time", key)
+    except Exception:  # noqa: BLE001 - the run still ends; said in the log
+        logger.exception("agents: could not stop the script step of %s", key)
+    finally:
+        if not stop.done():
+            stop.add_done_callback(lambda task: task.cancelled() or task.exception())
 
 
 __all__ = [

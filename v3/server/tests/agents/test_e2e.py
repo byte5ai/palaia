@@ -21,6 +21,7 @@ Acceptance (SPEC-704):
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 import sys
@@ -39,6 +40,7 @@ from telegram.conftest import BOT_A_TOKEN, FakeBotApi, message_update
 
 from palaia_hub.agents.models import AgentSpec
 from palaia_hub.agents.service import AgentService
+from palaia_hub.agents.store import AgentError
 from palaia_hub.config import load_config
 from palaia_hub.curator.models import SessionResult
 from palaia_hub.curator.session import SessionRequest
@@ -217,8 +219,10 @@ class Model:
 # ----------------------------------------------------------------- the hub
 
 
-@pytest.fixture
-async def hub(tmp_path: Path) -> AsyncIterator[tuple[ProductionApp, FakeBotApi]]:
+@contextlib.asynccontextmanager
+async def _running_hub(
+    tmp_path: Path, own_profiles: str = ""
+) -> AsyncIterator[tuple[ProductionApp, FakeBotApi]]:
     registry = VaultRegistry(tmp_path)
     await registry.create("work", tmp_path / "vaults" / "work", purpose="Work notes.")
     await registry.create("watch", tmp_path / "vaults" / "watch", purpose="The watcher's notes.")
@@ -227,8 +231,7 @@ async def hub(tmp_path: Path) -> AsyncIterator[tuple[ProductionApp, FakeBotApi]]
         "gateway:\n"
         "  profiles:\n"
         "    - path: default\n"
-        "      vaults: [work]\n"
-        "telegram:\n"
+        "      vaults: [work]\n" + own_profiles + "telegram:\n"
         "  bots:\n"
         "    - key: ops\n"
         "      token_secret: telegram_ops\n"
@@ -254,6 +257,12 @@ async def hub(tmp_path: Path) -> AsyncIterator[tuple[ProductionApp, FakeBotApi]]
             store = getattr(built, attribute)
             if store is not None:
                 store.close()
+
+
+@pytest.fixture
+async def hub(tmp_path: Path) -> AsyncIterator[tuple[ProductionApp, FakeBotApi]]:
+    async with _running_hub(tmp_path) as running:
+        yield running
 
 
 def _service(production: ProductionApp) -> AgentService:
@@ -438,3 +447,106 @@ async def test_outside_a_run_the_agent_profile_answers_nothing(
         assert edited.status_code == 400
         deleted = await http.delete("/api/gateway/profiles/palaia-agent-watcher")
         assert deleted.status_code == 400
+
+
+async def test_during_a_run_only_the_runs_own_token_reaches_the_agents_tools(
+    hub: tuple[ProductionApp, FakeBotApi],
+) -> None:
+    """A lasting key someone made for the agent's profile gets nothing done
+    while the agent runs either, not even in the chat that asked."""
+    production, api = hub
+    service = _service(production)
+    seen: dict[str, Any] = {}
+
+    async def model(request: SessionRequest) -> SessionResult:
+        own = mcp_client_transport(production.app, AGENT_URL, token=request.token)
+        async with Client(own) as client:
+            mine = await client.call_tool("watch_memory_list", {}, raise_on_error=False)
+            seen["own_ok"] = not mine.is_error
+        other = mcp_client_transport(production.app, AGENT_URL, token=stray.token)
+        async with Client(other) as client:
+            for name, arguments in (
+                ("watch_memory_write", {"title": "x", "body": "y"}),
+                ("telegram_send", {"bot": "ops", "chat": str(ASKING_CHAT), "text": "hi"}),
+            ):
+                result = await client.call_tool(name, arguments, raise_on_error=False)
+                seen[name] = (result.is_error, str(result.content))
+        return SessionResult(exit_code=0, stdout="done")
+
+    service._runner_factory = lambda agent: _Scripted(model)  # noqa: SLF001 - the test seam
+    await service.create(
+        "watcher",
+        AgentSpec.model_validate(
+            {"purpose": "p", "instructions": "i", "tools": {"memory": "watch", "telegram": True}}
+        ),
+    )
+    stray = production.token_store.create(
+        "stray", "palaia-agent-watcher", ["vault:watch:read", "vault:watch:write", "telegram:send"]
+    )
+    telegram = production.telegram
+    assert telegram is not None
+    await telegram.service.handle_update(
+        "ops", message_update(60, chat_id=ASKING_CHAT, text="hello", message_id=78)
+    )
+    await _finished(service, 1)
+    assert seen["own_ok"] is True
+    for name in ("watch_memory_write", "telegram_send"):
+        refused, text = seen[name]
+        assert refused, name
+        assert "short-lived token of its current run" in text
+    assert api.sent == []
+
+
+async def test_a_profile_of_ones_own_named_like_an_agents_stays_ones_own(
+    tmp_path: Path,
+) -> None:
+    """rc17 allowed any profile path: one called palaia-agent-news stays a
+    person's profile (saved, editable, with the admin tools for an admin
+    key), and no agent takes it over."""
+    own = "    - path: palaia-agent-news\n      vaults: [work]\n"
+    async with _running_hub(tmp_path, own) as (production, _api):
+        service = _service(production)
+        with pytest.raises(AgentError, match="already called 'palaia-agent-news'"):
+            await service.create(
+                "news", AgentSpec.model_validate({"purpose": "p", "instructions": "i"})
+            )
+        await service.create(
+            "watcher",
+            AgentSpec.model_validate(
+                {"purpose": "p", "instructions": "i", "tools": {"memory": "watch"}}
+            ),
+        )
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=production.app), base_url=BASE
+        ) as http:
+            profiles = {p["path"]: p for p in (await http.get("/api/gateway/profiles")).json()}
+            assert profiles["palaia-agent-news"]["managed"] is False
+            assert profiles["palaia-agent-watcher"]["managed"] is True
+            # Saving another profile writes config.yaml: the own one stays,
+            # the agent's never lands there.
+            saved = await http.patch("/api/gateway/profiles/default", json={"stash": True})
+            assert saved.status_code == 200, saved.text
+            edited = await http.patch(
+                "/api/gateway/profiles/palaia-agent-news", json={"stash": True}
+            )
+            assert edited.status_code == 200, edited.text
+        written = (tmp_path / "config.yaml").read_text(encoding="utf-8")
+        assert "palaia-agent-news" in written
+        assert "palaia-agent-watcher" not in written
+        admin = production.token_store.create(
+            "admin", "palaia-agent-news", ["vault:work:read", "hub:admin"]
+        )
+        transport = mcp_client_transport(
+            production.app, f"{BASE}/mcp/palaia-agent-news/", token=admin.token
+        )
+        async with Client(transport) as client:
+            names = {tool.name for tool in await client.list_tools()}
+        assert "palaia_status" in names
+
+
+@dataclass
+class _Scripted:
+    behaviour: Any
+
+    async def run(self, request: SessionRequest) -> SessionResult:
+        return await self.behaviour(request)

@@ -31,25 +31,48 @@ class GatewayProfileHost:
     def addon_keys(self) -> set[str]:
         return {upstream.key for upstream in self._gateway.config.upstreams}
 
+    def user_profile_exists(self, path: str) -> bool:
+        """A profile of the person's own (config.yaml) already uses ``path``."""
+        return not self._gateway.is_agent_profile(path) and any(
+            p.path == path for p in self._gateway.config.profiles
+        )
+
     async def upsert(self, profile: ProfileConfig, guard: RunGuardMiddleware) -> None:
+        if self.user_profile_exists(profile.path):
+            raise ValueError(
+                f"a profile of your own is already called {profile.path!r}; an agent's "
+                "profile never replaces it"
+            )
+        # Marked before the first build, so it never carries the admin tools.
+        was_marked = self._gateway.is_agent_profile(profile.path)
+        self._gateway.mark_agent_profile(profile.path, True)
         self._gateway.set_profile_middleware(profile.path, [guard])
         verifier: Any = build_profile_auth([profile.path], token_store=self._tokens).get(
             profile.path
         )
-        await self._gateway.upsert_profile(
-            profile.path,
-            profile.vaults,
-            label=profile.label,
-            stash=profile.stash,
-            messenger=profile.messenger,
-            telegram=profile.telegram,
-            upstreams=profile.upstreams,
-            auth=verifier,
-        )
+        try:
+            await self._gateway.upsert_profile(
+                profile.path,
+                profile.vaults,
+                label=profile.label,
+                stash=profile.stash,
+                messenger=profile.messenger,
+                telegram=profile.telegram,
+                upstreams=profile.upstreams,
+                auth=verifier,
+            )
+        except BaseException:
+            if not was_marked:
+                self._gateway.set_profile_middleware(profile.path, [])
+                self._gateway.mark_agent_profile(profile.path, False)
+            raise
 
     async def remove(self, path: str) -> None:
+        if not self._gateway.is_agent_profile(path):
+            return
         await self._gateway.remove_profile(path)
         self._gateway.set_profile_middleware(path, [])
+        self._gateway.mark_agent_profile(path, False)
 
 
 def agents_home(home: Path) -> Path:

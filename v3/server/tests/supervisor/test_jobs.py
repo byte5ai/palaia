@@ -9,6 +9,8 @@ fake Docker Engine and checks what was actually sent and what is left over.
 from __future__ import annotations
 
 import asyncio
+import collections
+import contextlib
 from typing import Any
 
 import pytest
@@ -221,3 +223,41 @@ async def test_job_data_is_removed_and_foreign_volumes_are_left_alone(
     with pytest.raises(PolicyError):
         await supervisor.run_job("agent-other", _job())
     assert job_volume_name("agent-other") in fake_docker.volumes
+
+
+@pytest.mark.anyio
+async def test_stopping_a_job_stops_its_running_container_and_no_other(
+    engine: DockerEngine, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SPEC-704: an agent run that ends while its script step runs stops it
+    (the run's time was up, the hub stopped, the agent was deleted)."""
+    stopped: dict[str, asyncio.Event] = collections.defaultdict(asyncio.Event)
+    real_stop = engine.stop_container
+
+    async def wait_for_stop(container_id: str, *, timeout: float) -> int:
+        await stopped[container_id].wait()
+        return 137
+
+    async def stop(container_id: str, *, seconds: int = 10) -> None:
+        await real_stop(container_id, seconds=seconds)
+        stopped[container_id].set()
+
+    monkeypatch.setattr(engine, "wait_container", wait_for_stop)
+    monkeypatch.setattr(engine, "stop_container", stop)
+    supervisor = await _supervisor(engine)
+    other = asyncio.create_task(supervisor.run_job("agent-other", _job(timeout_seconds=600)))
+    job = asyncio.create_task(supervisor.run_job(KEY, _job(timeout_seconds=600)))
+    while len([n for n in fake_docker.containers if n.startswith("palaia-job-")]) < 2:
+        await asyncio.sleep(0.01)
+    other_name = next(n for n in fake_docker.containers if "agent-other" in n)
+
+    await supervisor.stop_job(KEY)
+
+    result = await asyncio.wait_for(job, 5)
+    assert result.exit_code == 137
+    assert not [n for n in fake_docker.containers if n.startswith(f"palaia-job-{KEY}-")]
+    # The other agent's step is untouched.
+    assert fake_docker.containers[other_name]["State"]["Running"] is True
+    other.cancel()
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await other
