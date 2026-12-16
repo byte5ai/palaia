@@ -1,4 +1,4 @@
-"""Marketplace install and update under the SPEC-707 harness (#994).
+"""Marketplace install and update under the SPEC-707 harness (#994, #1047).
 
 Every disk step of an install and an update — the install record (its
 pending change and its commit), the add-on's secrets, ``config.yaml`` — and
@@ -60,10 +60,23 @@ KEY = "acme-tool"
 @dataclass
 class _Supervisor(FakeSupervisor):
     """The fake supervisor, with each request that changes a container a
-    step the harness can fail or cut off."""
+    step the harness can fail or cut off. An apply has the real one's steps
+    (#1047): the old container is removed, the new one created (labelled
+    with its spec from then on), then started."""
 
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
         faults.point("supervisor-apply")
+        current = self.running.get(key)
+        if current is None or current.fingerprint() != spec.fingerprint():
+            if current is not None:
+                faults.point("supervisor-remove-old")
+                self.running.pop(key)
+                self.created.discard(key)
+            faults.point("supervisor-create")
+            self.running[key] = spec
+            self.created.add(key)
+            self.volumes.add(key)
+        faults.point("supervisor-start")
         return await super().apply(key, spec)
 
     async def remove(self, key: str, *, keep_data: bool = False) -> None:
@@ -184,7 +197,9 @@ class _Hubs:
                     upstream = configs[KEY] if KEY in configs else None
                     return (
                         kept,
-                        None if running is None else (running.image, running.fingerprint()),
+                        None
+                        if running is None
+                        else (running.image, running.fingerprint(), KEY in fake.created),
                         tuple(sorted(_market_secrets(production).items())),
                         None if upstream is None else (upstream.url, upstream.enabled),
                         KEY in _config_upstreams(home),
@@ -224,10 +239,11 @@ def test_an_install_is_all_or_nothing_at_every_step(
     assert matrix.before == (None, None, (), None, False)
     record, running, secrets, upstream, mounted = matrix.after
     assert record is not None and record[0].endswith(DIGEST_1) and record[2] is False
-    assert running is not None and running[0] == record[0] and running[1] == record[1]
+    assert running == (record[0], record[1], False)
     assert SECRET in dict(secrets).values()
     assert upstream is not None and upstream[1] is True and mounted
-    assert {"supervisor-apply", "db-write", "publish", "commit"} <= _steps(matrix)
+    assert {"supervisor-apply", "supervisor-create", "supervisor-start"} <= _steps(matrix)
+    assert {"db-write", "publish", "commit"} <= _steps(matrix)
 
 
 def test_an_update_is_all_or_nothing_at_every_step(
@@ -245,8 +261,12 @@ def test_an_update_is_all_or_nothing_at_every_step(
     old, new = matrix.before, matrix.after
     assert old[0] is not None and old[0][0].endswith(DIGEST_1)
     assert new[0] is not None and new[0][0].endswith(DIGEST_2) and new[0][2] is False
-    # The container that runs is the recorded one, before and after.
+    # The container that runs is the recorded one, before and after, and
+    # it runs: one only created is never taken for a finished update (#1047).
     for state in (old, new):
-        assert state[1] == (state[0][0], state[0][1])
+        assert state[1] == (state[0][0], state[0][1], False)
     assert old[3] != new[3] and new[3] is not None and "/v2" in new[3][0]
+    # The steps between the old container's removal and the new one's start
+    # are cut off too (#1047).
+    assert {"supervisor-remove-old", "supervisor-create", "supervisor-start"} <= _steps(matrix)
     assert {"supervisor-apply", "publish", "commit"} <= _steps(matrix)

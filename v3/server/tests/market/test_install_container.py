@@ -54,6 +54,9 @@ class FakeSupervisor:
     volumes: set[str] = field(default_factory=set)
     #: ``remove(keep_data=...)`` as asked, per call.
     kept: list[bool] = field(default_factory=list)
+    #: Add-ons whose container was created and never started (an apply cut
+    #: off in between, #1047).
+    created: set[str] = field(default_factory=set)
 
     def _check(self) -> None:
         if not self.available:
@@ -77,6 +80,16 @@ class FakeSupervisor:
             return AddonStatus(key=key, state="missing")
         if self.exits or spec.image in self.broken:
             return AddonStatus(key=key, state="exited", exit_code=1, web_port=spec.web_port)
+        if key in self.created:
+            return AddonStatus(
+                key=key,
+                state="created",
+                port=spec.port,
+                web_port=spec.web_port,
+                image=spec.image,
+                network=spec.network,
+                spec=spec.fingerprint(),
+            )
         return AddonStatus(
             key=key,
             state="running",
@@ -92,6 +105,7 @@ class FakeSupervisor:
         self._check()
         self.applied.append((key, spec))
         self.running[key] = spec
+        self.created.discard(key)
         self.volumes.add(key)
         return self._status(key)
 
@@ -104,6 +118,7 @@ class FakeSupervisor:
         self.removed.append(key)
         self.kept.append(keep_data)
         self.running.pop(key, None)
+        self.created.discard(key)
         if not keep_data:
             self.volumes.discard(key)
 
