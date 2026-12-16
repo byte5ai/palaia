@@ -109,6 +109,16 @@ def _until(client: TestClient, job_id: str, *states: str) -> dict[str, Any]:
     raise AssertionError(f"job {job_id} never reached {states}: {job}")
 
 
+def _bell(client: TestClient) -> list[str]:
+    titles: list[str] = []
+    for _ in range(400):
+        titles = [entry["title"] for entry in client.get("/api/notifications").json()]
+        if titles:
+            return titles
+        time.sleep(0.02)
+    return titles
+
+
 def _notes(client: TestClient) -> list[str]:
     return sorted(note["permalink"] for note in client.get("/api/vaults/work/notes").json())
 
@@ -148,8 +158,9 @@ def test_upload_preview_apply_and_the_job_stays_visible(tmp_path: Path) -> None:
         created = job["counts"]["created"]
         assert created == job["preview_counts"]["created"]
         assert len(_notes(client)) == created
-        bell = client.get("/api/notifications").json()
-        assert [entry["title"] for entry in bell] == ["Import finished"]
+        # The bell entry comes after the job is stored as done and its staged
+        # files are gone, so it can trail the state the poll above saw.
+        assert _bell(client) == ["Import finished"]
 
     # The browser was closed and the hub restarted: the job and its report
     # are still there.
