@@ -40,18 +40,297 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..i18n import define_messages
 from .model_settings import TOOL_NAMES, ToolName
 
 #: The environment variable naming the helper's socket inside the container.
 SOCKET_ENV = "PALAIA_TOOLS_SOCKET"
 
-#: What the dashboard shows when this hub has no helper to talk to.
-NO_HELPER_REASON = (
-    "No AI tools helper is installed for this palaia server, so palaia cannot use "
-    "AI tools on it. The helper comes with the palaia installer (get-palaia.sh) and "
-    "the Raspberry Pi image; Docker Compose and app-store installs have none. Use an "
-    "API key instead, or reinstall palaia with its installer to use your AI tools."
+_T = define_messages(
+    "aitools_client",
+    {
+        "en": {
+            "no_helper": (
+                "No AI tools helper is installed for this palaia server, so palaia cannot use "
+                "AI tools on it. The helper comes with the palaia installer (get-palaia.sh) and "
+                "the Raspberry Pi image; Docker Compose and app-store installs have none. Use an "
+                "API key instead, or reinstall palaia with its installer to use your AI tools."
+            ),
+            "helper_bad_request": (
+                "palaia and its helper on the server do not understand each other. Update "
+                "palaia with its installer so both are the same version."
+            ),
+            "helper_not_confined": (
+                "palaia cannot keep this tool confined on this server, so it does not use it. "
+                "Settings › AI tools shows why."
+            ),
+            "helper_busy": (
+                "palaia is already installing, signing in to or running this tool. Wait until "
+                "that finishes, then try again."
+            ),
+            "helper_not_found": "This tool is not installed on the server.",
+            "helper_unsupported": (
+                "This tool has no sign-out command; sign out inside the tool itself."
+            ),
+            "helper_start_failed": "The tool could not be started on the server.",
+            "helper_output_limit": (
+                "The sign-in printed far more than a sign-in does, so palaia stopped it. "
+                "Start the sign-in again."
+            ),
+            "helper_internal": (
+                "The helper on the server ran into an error. Check again in a moment."
+            ),
+            "unknown_helper_error": (
+                "The helper on the server refused this request. Check again in a moment; if it "
+                "keeps happening, update palaia with its installer."
+            ),
+            "protocol_error": (
+                "palaia's helper on the server answered something palaia does not understand. "
+                "Update palaia with its installer so both are the same version."
+            ),
+            "not_answering": (
+                "The AI tools helper on this palaia server is not answering. Fix: on the "
+                "server, run `sudo systemctl restart palaia-tools.socket`, or reinstall "
+                "palaia with its installer."
+            ),
+            "too_slow": (
+                "The AI tools helper did not answer in time. Fix: try again; if it keeps "
+                "happening, restart it on the server with `sudo systemctl restart "
+                "palaia-tools.service`."
+            ),
+            "closed": "The AI tools helper closed the connection.",
+            "install_timeout": "The install did not finish within 30 minutes and was stopped.",
+        },
+        "de": {
+            "no_helper": (
+                "Für diesen palaia-Server ist kein KI-Werkzeug-Helfer installiert, deshalb kann "
+                "palaia KI-Werkzeuge darauf nicht nutzen. Der Helfer gehört zum palaia-Installer "
+                "(get-palaia.sh) und zum Raspberry-Pi-Image; Docker Compose und App-Store-"
+                "Installationen haben keinen. Nimm stattdessen einen API-Schlüssel oder "
+                "installiere palaia mit dem Installer neu, um deine KI-Werkzeuge zu nutzen."
+            ),
+            "helper_bad_request": (
+                "palaia und sein Helfer auf dem Server verstehen sich nicht. Aktualisiere "
+                "palaia mit dem Installer, damit beide dieselbe Version haben."
+            ),
+            "helper_not_confined": (
+                "palaia kann dieses Tool auf diesem Server nicht abgeschottet halten und "
+                "nutzt es deshalb nicht. Unter Einstellungen › KI-Werkzeuge steht der Grund."
+            ),
+            "helper_busy": (
+                "palaia installiert dieses Tool gerade, meldet sich dort an oder führt es "
+                "aus. Warte, bis das fertig ist, und versuch es dann noch einmal."
+            ),
+            "helper_not_found": "Dieses Tool ist auf dem Server nicht installiert.",
+            "helper_unsupported": (
+                "Dieses Tool hat keinen Abmelde-Befehl; melde dich im Tool selbst ab."
+            ),
+            "helper_start_failed": "Das Tool konnte auf dem Server nicht gestartet werden.",
+            "helper_output_limit": (
+                "Die Anmeldung hat weit mehr ausgegeben, als eine Anmeldung sollte, deshalb "
+                "hat palaia sie gestoppt. Starte die Anmeldung neu."
+            ),
+            "helper_internal": (
+                "Der Helfer auf dem Server hat einen Fehler gemeldet. Prüf es gleich noch einmal."
+            ),
+            "unknown_helper_error": (
+                "Der Helfer auf dem Server hat diese Anfrage abgelehnt. Prüf es gleich noch "
+                "einmal; wenn es so bleibt, aktualisiere palaia mit dem Installer."
+            ),
+            "protocol_error": (
+                "Der Helfer von palaia auf dem Server hat etwas geantwortet, das palaia nicht "
+                "versteht. Aktualisiere palaia mit dem Installer, damit beide dieselbe "
+                "Version haben."
+            ),
+            "not_answering": (
+                "Der KI-Werkzeug-Helfer auf diesem palaia-Server antwortet nicht. Führe auf dem "
+                "Server `sudo systemctl restart palaia-tools.socket` aus oder installiere "
+                "palaia mit dem Installer neu."
+            ),
+            "too_slow": (
+                "Der KI-Werkzeug-Helfer hat nicht rechtzeitig geantwortet. Versuch es noch "
+                "einmal; wenn es so bleibt, starte ihn auf dem Server mit `sudo systemctl "
+                "restart palaia-tools.service` neu."
+            ),
+            "closed": "Der KI-Werkzeug-Helfer hat die Verbindung geschlossen.",
+            "install_timeout": (
+                "Die Installation wurde nicht innerhalb von 30 Minuten fertig und wurde gestoppt."
+            ),
+        },
+        "es": {
+            "no_helper": (
+                "Este servidor de palaia no tiene instalado el ayudante de herramientas de IA, "
+                "así que palaia no puede usar herramientas de IA en él. El ayudante viene con "
+                "el instalador de palaia (get-palaia.sh) y con la imagen de Raspberry Pi; las "
+                "instalaciones con Docker Compose o desde tiendas de apps no lo tienen. Usa "
+                "una clave de API o reinstala palaia con su instalador para usar tus "
+                "herramientas de IA."
+            ),
+            "helper_bad_request": (
+                "palaia y su ayudante en el servidor no se entienden. Actualiza palaia con su "
+                "instalador para que ambos tengan la misma versión."
+            ),
+            "helper_not_confined": (
+                "palaia no puede mantener esta herramienta aislada en este servidor, así que "
+                "no la usa. Ajustes › Herramientas de IA muestra el motivo."
+            ),
+            "helper_busy": (
+                "palaia ya está instalando, iniciando sesión o ejecutando esta herramienta. "
+                "Espera a que termine y vuelve a intentarlo."
+            ),
+            "helper_not_found": "Esta herramienta no está instalada en el servidor.",
+            "helper_unsupported": (
+                "Esta herramienta no tiene comando para cerrar sesión; ciérrala en la propia "
+                "herramienta."
+            ),
+            "helper_start_failed": "No se pudo iniciar la herramienta en el servidor.",
+            "helper_output_limit": (
+                "El inicio de sesión imprimió mucho más de lo normal, así que palaia lo "
+                "detuvo. Empieza el inicio de sesión de nuevo."
+            ),
+            "helper_internal": (
+                "El ayudante del servidor encontró un error. Vuelve a comprobarlo en un momento."
+            ),
+            "unknown_helper_error": (
+                "El ayudante del servidor rechazó esta petición. Vuelve a comprobarlo en un "
+                "momento; si sigue pasando, actualiza palaia con su instalador."
+            ),
+            "protocol_error": (
+                "El ayudante de palaia en el servidor respondió algo que palaia no entiende. "
+                "Actualiza palaia con su instalador para que ambos tengan la misma versión."
+            ),
+            "not_answering": (
+                "El ayudante de herramientas de IA de este servidor de palaia no responde. En "
+                "el servidor, ejecuta `sudo systemctl restart palaia-tools.socket` o reinstala "
+                "palaia con su instalador."
+            ),
+            "too_slow": (
+                "El ayudante de herramientas de IA no respondió a tiempo. Vuelve a intentarlo; "
+                "si sigue pasando, reinícialo en el servidor con `sudo systemctl restart "
+                "palaia-tools.service`."
+            ),
+            "closed": "El ayudante de herramientas de IA cerró la conexión.",
+            "install_timeout": "La instalación no terminó en 30 minutos y se detuvo.",
+        },
+        "fr": {
+            "no_helper": (
+                "Aucun assistant d'outils d'IA n'est installé pour ce serveur palaia, donc "
+                "palaia ne peut pas y utiliser d'outils d'IA. L'assistant est fourni avec "
+                "l'installateur de palaia (get-palaia.sh) et l'image Raspberry Pi ; les "
+                "installations Docker Compose et via une boutique d'applications n'en ont "
+                "pas. Utilise plutôt une clé d'API, ou réinstalle palaia avec son installateur "
+                "pour utiliser tes outils d'IA."
+            ),
+            "helper_bad_request": (
+                "palaia et son assistant sur le serveur ne se comprennent pas. Mets palaia à "
+                "jour avec son installateur pour que les deux aient la même version."
+            ),
+            "helper_not_confined": (
+                "palaia ne peut pas garder cet outil confiné sur ce serveur, donc il ne "
+                "l'utilise pas. Réglages › Outils d'IA en donne la raison."
+            ),
+            "helper_busy": (
+                "palaia est déjà en train d'installer cet outil, de s'y connecter ou de "
+                "l'exécuter. Attends que ce soit fini, puis réessaie."
+            ),
+            "helper_not_found": "Cet outil n'est pas installé sur le serveur.",
+            "helper_unsupported": (
+                "Cet outil n'a pas de commande de déconnexion ; déconnecte-toi dans l'outil "
+                "lui-même."
+            ),
+            "helper_start_failed": "L'outil n'a pas pu être démarré sur le serveur.",
+            "helper_output_limit": (
+                "La connexion a affiché bien plus qu'une connexion ne le fait, donc palaia "
+                "l'a arrêtée. Relance la connexion."
+            ),
+            "helper_internal": (
+                "L'assistant sur le serveur a rencontré une erreur. Revérifie dans un instant."
+            ),
+            "unknown_helper_error": (
+                "L'assistant sur le serveur a refusé cette demande. Revérifie dans un instant ; "
+                "si cela continue, mets palaia à jour avec son installateur."
+            ),
+            "protocol_error": (
+                "L'assistant de palaia sur le serveur a répondu quelque chose que palaia ne "
+                "comprend pas. Mets palaia à jour avec son installateur pour que les deux "
+                "aient la même version."
+            ),
+            "not_answering": (
+                "L'assistant d'outils d'IA de ce serveur palaia ne répond pas. Sur le "
+                "serveur, lance `sudo systemctl restart palaia-tools.socket`, ou réinstalle "
+                "palaia avec son installateur."
+            ),
+            "too_slow": (
+                "L'assistant d'outils d'IA n'a pas répondu à temps. Réessaie ; si cela "
+                "continue, redémarre-le sur le serveur avec `sudo systemctl restart "
+                "palaia-tools.service`."
+            ),
+            "closed": "L'assistant d'outils d'IA a fermé la connexion.",
+            "install_timeout": (
+                "L'installation ne s'est pas terminée en 30 minutes et a été arrêtée."
+            ),
+        },
+        "it": {
+            "no_helper": (
+                "Per questo server palaia non è installato l'helper degli strumenti di AI, "
+                "quindi palaia non può usarvi strumenti di AI. L'helper arriva con "
+                "l'installer di palaia (get-palaia.sh) e con l'immagine Raspberry Pi; le "
+                "installazioni con Docker Compose o da app store non lo hanno. Usa invece una "
+                "chiave API, oppure reinstalla palaia con il suo installer per usare i tuoi "
+                "strumenti di AI."
+            ),
+            "helper_bad_request": (
+                "palaia e il suo helper sul server non si capiscono. Aggiorna palaia con il "
+                "suo installer, così entrambi hanno la stessa versione."
+            ),
+            "helper_not_confined": (
+                "palaia non riesce a tenere confinato questo strumento su questo server, "
+                "quindi non lo usa. Impostazioni › Strumenti di AI ne mostra il motivo."
+            ),
+            "helper_busy": (
+                "palaia sta già installando, accedendo a o eseguendo questo strumento. "
+                "Aspetta che finisca, poi riprova."
+            ),
+            "helper_not_found": "Questo strumento non è installato sul server.",
+            "helper_unsupported": (
+                "Questo strumento non ha un comando di disconnessione; disconnettiti dallo "
+                "strumento stesso."
+            ),
+            "helper_start_failed": "Non è stato possibile avviare lo strumento sul server.",
+            "helper_output_limit": (
+                "L'accesso ha stampato molto più di quanto faccia un accesso, quindi palaia "
+                "lo ha fermato. Riavvia l'accesso."
+            ),
+            "helper_internal": "L'helper sul server ha incontrato un errore. Ricontrolla tra poco.",
+            "unknown_helper_error": (
+                "L'helper sul server ha rifiutato questa richiesta. Ricontrolla tra poco; se "
+                "continua, aggiorna palaia con il suo installer."
+            ),
+            "protocol_error": (
+                "L'helper di palaia sul server ha risposto qualcosa che palaia non capisce. "
+                "Aggiorna palaia con il suo installer, così entrambi hanno la stessa versione."
+            ),
+            "not_answering": (
+                "L'helper degli strumenti di AI su questo server palaia non risponde. Sul "
+                "server esegui `sudo systemctl restart palaia-tools.socket`, oppure "
+                "reinstalla palaia con il suo installer."
+            ),
+            "too_slow": (
+                "L'helper degli strumenti di AI non ha risposto in tempo. Riprova; se "
+                "continua, riavvialo sul server con `sudo systemctl restart "
+                "palaia-tools.service`."
+            ),
+            "closed": "L'helper degli strumenti di AI ha chiuso la connessione.",
+            "install_timeout": (
+                "L'installazione non è terminata entro 30 minuti ed è stata fermata."
+            ),
+        },
+    },
 )
+
+#: What the dashboard shows when this hub has no helper to talk to (English;
+#: :meth:`HelperClient.unavailable_reason` answers in the request's language).
+NO_HELPER_REASON = _T.text("no_helper", locale="en")
 
 #: Seconds to wait for the socket to accept a connection.
 CONNECT_TIMEOUT = 5.0
@@ -106,39 +385,24 @@ class HelperProtocolError(RuntimeError):
 #: dashboard and the curator show it: plain words, what to do. The helper's
 #: own message is for its journal; it names internals and is not shown.
 HELPER_ERROR_MESSAGES: dict[str, str] = {
-    "bad_request": (
-        "palaia and its helper on the server do not understand each other. Update "
-        "palaia with its installer so both are the same version."
-    ),
-    "not_confined": (
-        "palaia cannot keep this tool confined on this server, so it does not use it. "
-        "Settings > AI tools shows why."
-    ),
-    "busy": (
-        "palaia is already installing, signing in to or running this tool. Wait until "
-        "that finishes, then try again."
-    ),
-    "not_found": "This tool is not installed on the server.",
-    "unsupported": "This tool has no sign-out command; sign out inside the tool itself.",
-    "start_failed": "The tool could not be started on the server.",
-    "output_limit": (
-        "The sign-in printed far more than a sign-in does, so palaia stopped it. "
-        "Start the sign-in again."
-    ),
-    "internal": "The helper on the server ran into an error. Check again in a moment.",
+    code: _T.text(f"helper_{code}", locale="en")
+    for code in (
+        "bad_request",
+        "not_confined",
+        "busy",
+        "not_found",
+        "unsupported",
+        "start_failed",
+        "output_limit",
+        "internal",
+    )
 }
 
 #: For a code this hub does not know (a newer helper, say).
-UNKNOWN_HELPER_ERROR = (
-    "The helper on the server refused this request. Check again in a moment; if it "
-    "keeps happening, update palaia with its installer."
-)
+UNKNOWN_HELPER_ERROR = _T.text("unknown_helper_error", locale="en")
 
 #: For a frame that is not this protocol.
-PROTOCOL_ERROR_MESSAGE = (
-    "palaia's helper on the server answered something palaia does not understand. "
-    "Update palaia with its installer so both are the same version."
-)
+PROTOCOL_ERROR_MESSAGE = _T.text("protocol_error", locale="en")
 
 #: The HTTP status each helper code maps to: 409 for "not now / not in this
 #: state", 502 for a helper that failed or speaks another version.
@@ -171,14 +435,12 @@ class HelperFailure:
 def describe_failure(exc: BaseException) -> HelperFailure:
     """The plain, user-facing form of a helper exception (never raises)."""
     if isinstance(exc, HelperUnavailable):
-        return HelperFailure(503, "helper_unavailable", str(exc) or NO_HELPER_REASON)
+        return HelperFailure(503, "helper_unavailable", str(exc) or _T("no_helper"))
     if isinstance(exc, HelperError):
         if exc.code in HELPER_ERROR_MESSAGES:
-            return HelperFailure(
-                _HELPER_ERROR_STATUS[exc.code], exc.code, HELPER_ERROR_MESSAGES[exc.code]
-            )
-        return HelperFailure(502, "helper_error", UNKNOWN_HELPER_ERROR)
-    return HelperFailure(502, "helper_protocol", PROTOCOL_ERROR_MESSAGE)
+            return HelperFailure(_HELPER_ERROR_STATUS[exc.code], exc.code, _T(f"helper_{exc.code}"))
+        return HelperFailure(502, "helper_error", _T("unknown_helper_error"))
+    return HelperFailure(502, "helper_protocol", _T("protocol_error"))
 
 
 # --------------------------------------------------------------------- frames
@@ -435,30 +697,26 @@ class HelperClient:
         connecting; :meth:`detect` reports that case.
         """
         if self.socket_path is None:
-            return NO_HELPER_REASON
+            return _T("no_helper")
         try:
             mode = self.socket_path.stat().st_mode
         except OSError:
-            return NO_HELPER_REASON
+            return _T("no_helper")
         if not stat.S_ISSOCK(mode):
-            return NO_HELPER_REASON
+            return _T("no_helper")
         return None
 
     async def _connect(self) -> _Connection:
         reason = self.unavailable_reason()
         if reason is not None or self.socket_path is None:
-            raise HelperUnavailable(reason or NO_HELPER_REASON)
+            raise HelperUnavailable(reason or _T("no_helper"))
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_unix_connection(str(self.socket_path), limit=MAX_FRAME_BYTES),
                 timeout=self._connect_timeout,
             )
         except (TimeoutError, OSError) as exc:
-            raise HelperUnavailable(
-                "The AI tools helper on this palaia server is not answering. Fix: on the "
-                "server, run `sudo systemctl restart palaia-tools.socket`, or reinstall "
-                "palaia with its installer."
-            ) from exc
+            raise HelperUnavailable(_T("not_answering")) from exc
         return _Connection(reader, writer)
 
     async def _single(self, request: dict[str, Any], *, timeout: float) -> dict[str, Any]:
@@ -469,13 +727,9 @@ class HelperClient:
             try:
                 payload = await asyncio.wait_for(connection.receive(), timeout=timeout)
             except TimeoutError as exc:
-                raise HelperUnavailable(
-                    "The AI tools helper did not answer in time. Fix: try again; if it keeps "
-                    "happening, restart it on the server with `sudo systemctl restart "
-                    "palaia-tools.service`."
-                ) from exc
+                raise HelperUnavailable(_T("too_slow")) from exc
             except (OSError, ConnectionError) as exc:
-                raise HelperUnavailable("The AI tools helper closed the connection.") from exc
+                raise HelperUnavailable(_T("closed")) from exc
         finally:
             await connection.close()
         if payload is None:
@@ -540,9 +794,7 @@ class HelperClient:
                         connection.receive(), timeout=max(0.0, deadline - loop.time())
                     )
                 except TimeoutError as exc:
-                    raise HelperUnavailable(
-                        "The install did not finish within 30 minutes and was stopped."
-                    ) from exc
+                    raise HelperUnavailable(_T("install_timeout")) from exc
                 if payload is None:
                     raise HelperProtocolError(
                         "the AI tools helper ended the install without an exit"
@@ -570,7 +822,7 @@ class HelperClient:
             await connection.send(request)
         except (OSError, ConnectionError) as exc:
             await connection.close()
-            raise HelperUnavailable("The AI tools helper closed the connection.") from exc
+            raise HelperUnavailable(_T("closed")) from exc
         return LoginSession(connection)
 
 

@@ -96,6 +96,7 @@ from ..auth.policy import AuthPolicyError, check_gateway_auth_policy
 from ..auth.usage import ClientUsageStore
 from ..credentials.service import CredentialService
 from ..directory.service import DirectoryService
+from ..i18n import define_messages
 from ..messenger.service import MessengerService
 from ..stash.service import StashService
 from ..state import Transaction
@@ -216,6 +217,172 @@ class OAuthProfiles(Protocol):
 #: as one part of a change (SPEC-707): the caller that owns the file
 #: passes it, so the file changes together with everything else.
 PersistGateway = Callable[[Transaction, GatewayConfig], None]
+
+
+_T = define_messages(
+    "gateway_dynamic",
+    {
+        "en": {
+            "vault_mounted": "vault key {key!r} is already mounted at this gateway",
+            "prefix_taken": (
+                "vault {key!r} would use the tool prefix {prefix!r}, which the connected "
+                "external server {server!r} ({name}) already uses. Fix: name the vault "
+                "differently, or give that server another namespace."
+            ),
+            "profile_needs_vaults": (
+                "cannot mount profile {path!r}: vault key(s) {missing} are not mounted at "
+                "this gateway. Fix: create the vault first."
+            ),
+            "profile_exists": (
+                "a profile at path {path!r} already exists. Fix: PATCH it instead, or choose "
+                "a different path."
+            ),
+            "profile_needs_servers": (
+                "cannot mount profile {path!r}: no external server is configured under "
+                "{missing}. Fix: connect the server first."
+            ),
+            "no_profile": (
+                "no profile at path {path!r}. Fix: create the profile first, then connect the "
+                "external server to it."
+            ),
+            "identity_vault_unknown": (
+                "cannot update vault identity: {key!r} is not mounted at this gateway."
+            ),
+            "remove_vault_unknown": (
+                "cannot remove vault {key!r}: it is not mounted at this gateway."
+            ),
+        },
+        "de": {
+            "vault_mounted": (
+                "Der Gedächtnis-Schlüssel {key!r} ist an diesem Gateway schon eingebunden."
+            ),
+            "prefix_taken": (
+                "Das Gedächtnis {key!r} würde das Tool-Präfix {prefix!r} nutzen, das der "
+                "verbundene externe Server {server!r} ({name}) schon nutzt. Lösung: Nenn das "
+                "Gedächtnis anders oder gib dem Server einen anderen Namensraum."
+            ),
+            "profile_needs_vaults": (
+                "Das Profil {path!r} lässt sich nicht einbinden: Die Gedächtnis-Schlüssel "
+                "{missing} sind an diesem Gateway nicht eingebunden. Lösung: Leg zuerst das "
+                "Gedächtnis an."
+            ),
+            "profile_exists": (
+                "Unter dem Pfad {path!r} gibt es schon ein Profil. Lösung: Ändere es per "
+                "PATCH oder wähl einen anderen Pfad."
+            ),
+            "profile_needs_servers": (
+                "Das Profil {path!r} lässt sich nicht einbinden: Unter {missing} ist kein "
+                "externer Server eingerichtet. Lösung: Verbinde zuerst den Server."
+            ),
+            "no_profile": (
+                "Unter dem Pfad {path!r} gibt es kein Profil. Lösung: Leg zuerst das Profil "
+                "an und verbinde dann den externen Server damit."
+            ),
+            "identity_vault_unknown": (
+                "Die Identität des Gedächtnisses lässt sich nicht ändern: {key!r} ist an "
+                "diesem Gateway nicht eingebunden."
+            ),
+            "remove_vault_unknown": (
+                "Das Gedächtnis {key!r} lässt sich nicht entfernen: Es ist an diesem Gateway "
+                "nicht eingebunden."
+            ),
+        },
+        "es": {
+            "vault_mounted": "La clave de memoria {key!r} ya está montada en este gateway.",
+            "prefix_taken": (
+                "La memoria {key!r} usaría el prefijo de herramientas {prefix!r}, que el "
+                "servidor externo conectado {server!r} ({name}) ya usa. Solución: ponle otro "
+                "nombre a la memoria o dale otro espacio de nombres a ese servidor."
+            ),
+            "profile_needs_vaults": (
+                "No se puede montar el perfil {path!r}: las claves de memoria {missing} no "
+                "están montadas en este gateway. Solución: crea primero la memoria."
+            ),
+            "profile_exists": (
+                "Ya existe un perfil en la ruta {path!r}. Solución: modifícalo con PATCH o "
+                "elige otra ruta."
+            ),
+            "profile_needs_servers": (
+                "No se puede montar el perfil {path!r}: no hay ningún servidor externo "
+                "configurado bajo {missing}. Solución: conecta primero el servidor."
+            ),
+            "no_profile": (
+                "No hay ningún perfil en la ruta {path!r}. Solución: crea primero el perfil y "
+                "conecta después el servidor externo a él."
+            ),
+            "identity_vault_unknown": (
+                "No se puede cambiar la identidad de la memoria: {key!r} no está montada en "
+                "este gateway."
+            ),
+            "remove_vault_unknown": (
+                "No se puede quitar la memoria {key!r}: no está montada en este gateway."
+            ),
+        },
+        "fr": {
+            "vault_mounted": "La clé de mémoire {key!r} est déjà montée sur cette passerelle.",
+            "prefix_taken": (
+                "La mémoire {key!r} utiliserait le préfixe d'outils {prefix!r}, que le serveur "
+                "externe connecté {server!r} ({name}) utilise déjà. Solution : donne un autre "
+                "nom à la mémoire ou un autre espace de noms à ce serveur."
+            ),
+            "profile_needs_vaults": (
+                "Impossible de monter le profil {path!r} : les clés de mémoire {missing} ne "
+                "sont pas montées sur cette passerelle. Solution : crée d'abord la mémoire."
+            ),
+            "profile_exists": (
+                "Un profil existe déjà au chemin {path!r}. Solution : modifie-le avec PATCH ou "
+                "choisis un autre chemin."
+            ),
+            "profile_needs_servers": (
+                "Impossible de monter le profil {path!r} : aucun serveur externe n'est "
+                "configuré sous {missing}. Solution : connecte d'abord le serveur."
+            ),
+            "no_profile": (
+                "Aucun profil au chemin {path!r}. Solution : crée d'abord le profil, puis "
+                "connecte-lui le serveur externe."
+            ),
+            "identity_vault_unknown": (
+                "Impossible de modifier l'identité de la mémoire : {key!r} n'est pas montée "
+                "sur cette passerelle."
+            ),
+            "remove_vault_unknown": (
+                "Impossible de retirer la mémoire {key!r} : elle n'est pas montée sur cette "
+                "passerelle."
+            ),
+        },
+        "it": {
+            "vault_mounted": "La chiave di memoria {key!r} è già montata su questo gateway.",
+            "prefix_taken": (
+                "La memoria {key!r} userebbe il prefisso degli strumenti {prefix!r}, che il "
+                "server esterno collegato {server!r} ({name}) usa già. Soluzione: dai un altro "
+                "nome alla memoria o un altro spazio dei nomi a quel server."
+            ),
+            "profile_needs_vaults": (
+                "Impossibile montare il profilo {path!r}: le chiavi di memoria {missing} non "
+                "sono montate su questo gateway. Soluzione: crea prima la memoria."
+            ),
+            "profile_exists": (
+                "Esiste già un profilo al percorso {path!r}. Soluzione: modificalo con PATCH "
+                "oppure scegli un altro percorso."
+            ),
+            "profile_needs_servers": (
+                "Impossibile montare il profilo {path!r}: nessun server esterno è "
+                "configurato con {missing}. Soluzione: collega prima il server."
+            ),
+            "no_profile": (
+                "Nessun profilo al percorso {path!r}. Soluzione: crea prima il profilo, poi "
+                "collegagli il server esterno."
+            ),
+            "identity_vault_unknown": (
+                "Impossibile modificare l'identità della memoria: {key!r} non è montata su "
+                "questo gateway."
+            ),
+            "remove_vault_unknown": (
+                "Impossibile rimuovere la memoria {key!r}: non è montata su questo gateway."
+            ),
+        },
+    },
+)
 
 
 class ProfileExistsError(GatewayConfigError):
@@ -359,6 +526,8 @@ class DynamicGateway:
         self._token_verifiers: dict[str, TokenVerifier] = dict(token_verifiers or {})
         self._auth_provider_factory = auth_provider_factory
         self._profile_middleware: dict[str, Sequence[Middleware]] = dict(profile_middleware or {})
+        #: SPEC-704: the profiles palaia agents own (:meth:`mark_agent_profile`).
+        self._agent_profiles: set[str] = set()
         #: The stash, directory, messenger and Telegram tool servers, built
         #: once and mounted into every rebuild (issue #850: a rebuild must
         #: not hand FastMCP new tool functions — see ``ToolServers``).
@@ -388,6 +557,35 @@ class DynamicGateway:
         #: Generations swapped out or unmounted while a request was still in
         #: flight against them; each closes itself when idle (issue #352).
         self._retired: set[_Generation] = set()
+
+    def mark_agent_profile(self, path: str, owned: bool) -> None:
+        """Say whether profile ``path`` belongs to a palaia agent (SPEC-704).
+
+        Ownership is what the agent service registered, never the path's
+        spelling: a person's own profile that happens to be called
+        ``palaia-agent-…`` stays theirs (saved to ``config.yaml``, editable,
+        with the admin tools where its token allows them).
+        """
+        if owned:
+            self._agent_profiles.add(path)
+        else:
+            self._agent_profiles.discard(path)
+
+    def is_agent_profile(self, path: str) -> bool:
+        """Whether ``path`` is a palaia agent's own profile (SPEC-704)."""
+        return path in self._agent_profiles
+
+    def set_profile_middleware(self, path: str, middleware: Sequence[Middleware]) -> None:
+        """Attach ``middleware`` to every future build of profile ``path``.
+
+        SPEC-704: a palaia agent's profile carries its run guard. Set before
+        the profile is first mounted (:meth:`upsert_profile`), so no build of
+        it is ever served without the guard.
+        """
+        if middleware:
+            self._profile_middleware[path] = list(middleware)
+        else:
+            self._profile_middleware.pop(path, None)
 
     def use_state_root(self, home: Path) -> None:
         """Keep change journals in ``home`` when no home was given (the
@@ -444,9 +642,7 @@ class DynamicGateway:
         """
         async with self._lock:
             if vault.key in self._vault_services:
-                raise GatewayConfigError(
-                    f"vault key {vault.key!r} is already mounted at this gateway"
-                )
+                raise GatewayConfigError(_T.later("vault_mounted", key=vault.key))
             # SPEC-302 deliverable #5, the other direction: a *vault* created
             # at runtime must not silently shadow an already-connected
             # external server's tool prefix either. `model_copy` below does
@@ -454,11 +650,13 @@ class DynamicGateway:
             clashing = [u for u in self._config.upstreams if u.mount_namespace == vault.namespace]
             if clashing:
                 raise GatewayConfigError(
-                    f"vault {vault.key!r} would use the tool prefix "
-                    f"{vault.namespace!r}, which the connected external server "
-                    f"{clashing[0].key!r} ({clashing[0].display_name}) already "
-                    "uses. Fix: name the vault differently, or give that server "
-                    "another namespace."
+                    _T.later(
+                        "prefix_taken",
+                        key=vault.key,
+                        prefix=vault.namespace,
+                        server=clashing[0].key,
+                        name=clashing[0].display_name,
+                    )
                 )
             # SPEC-504 first-run funnel audit fix: a profile path never
             # mounted before has no verifier yet; ask the factory once per
@@ -555,7 +753,9 @@ class DynamicGateway:
         config.yaml reserved for memories not created yet (#273) — nothing
         it carried before and no longer does (#1001).
         """
-        if self._oauth_profiles is None:
+        if self._oauth_profiles is None or self.is_agent_profile(profile.path):
+            # SPEC-704: an agent's profile is reached only with the
+            # short-lived token of one of its runs; no app signs in to it.
             return
         mounted = {v.key for v in self._config.vaults}
         before = self._oauth_profiles.grantable_scopes().get(profile.path, ())
@@ -668,17 +868,13 @@ class DynamicGateway:
             missing = [k for k in vault_keys if k not in self._vault_services]
             if missing:
                 raise GatewayConfigError(
-                    f"cannot mount profile {path!r}: vault key(s) {missing} are not "
-                    "mounted at this gateway. Fix: create the vault first."
+                    _T.later("profile_needs_vaults", path=path, missing=missing)
                 )
             profiles_by_path = {p.path: p for p in self._config.profiles}
             if create and path in profiles_by_path:
                 # #991: checked under the lock the whole change holds, so two
                 # creations of one path cannot both pass it.
-                raise ProfileExistsError(
-                    f"a profile at path {path!r} already exists. Fix: PATCH it instead, "
-                    "or choose a different path."
-                )
+                raise ProfileExistsError(_T.later("profile_exists", path=path))
             verifiers = dict(self._token_verifiers)
             if auth is not None:
                 verifiers[path] = auth
@@ -696,9 +892,7 @@ class DynamicGateway:
             ]
             if unknown_upstreams:
                 raise GatewayConfigError(
-                    f"cannot mount profile {path!r}: no external server is "
-                    f"configured under {unknown_upstreams}. Fix: connect the "
-                    "server first."
+                    _T.later("profile_needs_servers", path=path, missing=unknown_upstreams)
                 )
             is_new = path not in profiles_by_path
             new_profile = ProfileConfig(
@@ -754,10 +948,7 @@ class DynamicGateway:
         """
         current = next((p for p in self._config.profiles if p.path == path), None)
         if current is None:
-            raise GatewayConfigError(
-                f"no profile at path {path!r}. Fix: create the profile first, then "
-                "connect the external server to it."
-            )
+            raise GatewayConfigError(_T.later("no_profile", path=path))
         await self.upsert_profile(
             path,
             list(current.vaults),
@@ -844,9 +1035,7 @@ class DynamicGateway:
         """
         async with self._lock:
             if vault.key not in self._vault_services:
-                raise GatewayConfigError(
-                    f"cannot update vault identity: {vault.key!r} is not mounted at this gateway."
-                )
+                raise GatewayConfigError(_T.later("identity_vault_unknown", key=vault.key))
             self._config = self._config.model_copy(
                 update={"vaults": [vault if v.key == vault.key else v for v in self._config.vaults]}
             )
@@ -874,9 +1063,7 @@ class DynamicGateway:
         """
         async with self._lock:
             if key not in self._vault_services:
-                raise GatewayConfigError(
-                    f"cannot remove vault {key!r}: it is not mounted at this gateway."
-                )
+                raise GatewayConfigError(_T.later("remove_vault_unknown", key=key))
             affected: list[ProfileConfig] = []
             profiles: list[ProfileConfig] = []
             for profile in self._config.profiles:
@@ -1097,7 +1284,9 @@ class DynamicGateway:
             upstream_mounts=upstream_mounts,
             vault_services=vault_services,
             client_usage=self._client_usage,
-            admin_server=self._admin_server,
+            # SPEC-704: an agent never manages palaia, so its profile carries
+            # no admin tool at all, whatever its token says.
+            admin_server=None if self.is_agent_profile(profile.path) else self._admin_server,
         )
         # Belt and braces for issue #315: whatever `_build_profile_server`
         # returned (a semantic-routing router included) is what gets served,

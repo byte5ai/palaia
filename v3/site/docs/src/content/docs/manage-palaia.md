@@ -29,8 +29,8 @@ is listed [below](#only-you-in-the-dashboard)):
   lasting one, decide on review proposals, import notes.
 - **Connections** — list connected apps, create an access key, revoke one,
   and allow or take back this very permission for another app.
-- **Add-ons and tools** — install, update, switch on or off and remove
-  add-ons, change tool sets, connect outside servers, store secrets.
+- **Add-ons and tools** — install, update, change the settings of, switch on
+  or off and remove add-ons, change tool sets, connect outside servers, store secrets.
 - **AI tools and model** — install an AI tool on your server, sign it in
   to your account (the app hands you the link and the code), sign it out,
   and choose which model files and tidies up your memories. See
@@ -66,7 +66,8 @@ them yourself in the dashboard:
 
 Some changes are hard to undo or interrupt palaia for a moment, for
 example: installing an update, restarting, changing who can reach palaia,
-installing, updating or removing an add-on, installing or signing out an AI
+installing, updating or removing an add-on or changing its settings,
+installing or signing out an AI
 tool, switching to a paid API key, closing a memory, importing notes,
 stopping a git copy, revoking a connection, deleting a tool set, a secret,
 an automation or a webhook, removing a Telegram bot, rule or sending
@@ -91,7 +92,7 @@ Pick one of three places:
 - **When you create an access key** under **AI apps**, open **More
   options** and tick *Let … manage palaia*.
 - **Later**, under **AI apps › Manage palaia**: every connected app is
-  listed with **Allow** or **Take back**.
+  listed with its last request and **Allow** or **Take back**.
 
 Allowing an app needs you signed in to the dashboard, in every mode (taking
 the permission back does not): on a

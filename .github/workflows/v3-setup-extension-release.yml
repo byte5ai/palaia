@@ -1,0 +1,93 @@
+name: v3 setup extension release
+
+# Issue #656: builds the palaia setup extension for Claude Desktop
+# (`palaia-setup.mcpb`, from v3/tools/build-mcpb/setup) and attaches it, with
+# its SHA-256 file, to the GitHub release of a v3 tag. The docs' install page
+# and the install guide send people to that release for it.
+#
+# The build is the batch's (`npm run build:setup`): validate, pack and sign
+# with the official `mcpb` CLI, then check the packed file (the unpacked
+# manifest validates, the signature block is there, the bundled server starts
+# and lists its three tools). The extension's own tests run first.
+#
+# v3-cut-release.yml creates the release and then dispatches this workflow
+# on the new tag: a tag created with the Actions token does not fire the
+# `push: tags:` trigger below (#341). The trigger stays for a tag pushed by
+# hand. Manual dispatch on a tag re-attaches the files (recovery).
+on:
+  workflow_dispatch: {}
+  push:
+    tags: ['v3.*']
+
+permissions:
+  contents: write # attach the release assets
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: v3/tools/build-mcpb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: 'npm'
+          cache-dependency-path: |
+            v3/tools/build-mcpb/package-lock.json
+            v3/tools/build-mcpb/setup/package-lock.json
+
+      - name: Version from the tag (must equal v3/VERSION)
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(cat ../../VERSION)"
+          if [[ "${GITHUB_REF}" == refs/tags/v3.* ]]; then
+            tag_version="${GITHUB_REF#refs/tags/v3.}"
+            if [[ "${tag_version}" != "${version}" ]]; then
+              echo "tag says ${tag_version}, v3/VERSION says ${version}" >&2
+              exit 1
+            fi
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: npm ci
+        run: npm ci
+
+      - name: setup extension tests
+        run: |
+          npm run setup:deps
+          npm run test:setup
+
+      - name: build, sign and check palaia-setup.mcpb
+        run: |
+          set -euo pipefail
+          npm run build:setup
+          (cd dist && sha256sum palaia-setup.mcpb > palaia-setup.mcpb.sha256)
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: palaia-setup-mcpb-${{ steps.version.outputs.version }}
+          path: |
+            v3/tools/build-mcpb/dist/palaia-setup.mcpb
+            v3/tools/build-mcpb/dist/palaia-setup.mcpb.sha256
+          retention-days: 14
+
+      - name: Attach to the GitHub release of this tag
+        if: startsWith(github.ref, 'refs/tags/v3.')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if ! gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "::error::No GitHub release exists for ${tag}. v3-cut-release.yml creates it before it dispatches this workflow; after a tag pushed by hand, create the release and re-run this workflow on ${tag}."
+            exit 1
+          fi
+          gh release upload "${tag}" dist/palaia-setup.mcpb dist/palaia-setup.mcpb.sha256 \
+            --repo "${GITHUB_REPOSITORY}" --clobber

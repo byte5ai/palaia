@@ -13,6 +13,7 @@ advisory lands.
 | Python, dev | `[project.optional-dependencies] dev` | Floors, resolved by the same lockfile | |
 | Node, dashboard | `v3/web/package.json` + `package-lock.json` | The lockfile is the pin; CI installs with `npm ci` | Only `react`, `react-dom` and `react-router-dom` reach the built dashboard; everything else is build and test tooling |
 | Node, extension tooling | `v3/tools/build-mcpb/package-lock.json` | Same | **Shipped in the runtime image** (issue #594): the image runs the `mcpb` CLI from this tree to build and sign each Claude Desktop extension download, so its whole tree counts as runtime, devDependency or not |
+| Node, setup extension | `v3/tools/build-mcpb/setup/package-lock.json` | **Exact** (`ssh2` 1.17.0), installed with `npm ci --omit=optional --ignore-scripts` | **Shipped to people's computers** inside `palaia-setup.mcpb` (issue #656): `ssh2` and its four packages are the extension's whole runtime; no native part and no install script runs |
 | Node, docs site | `v3/site/docs/package-lock.json` | Same | Static site; nothing from here is in the image or served by a hub |
 | Container base | `v3/deploy/Dockerfile` | `python:3.12-slim`, `node:26-slim` | Rebuilt on every release, so a base-image fix arrives with the next image |
 
@@ -30,6 +31,7 @@ machine.
 | Python advisories | `pip-audit` against the exported lockfile, once for what the image installs (`--package palaia --extra embeddings --extra mdns`, no dev groups) and once for the whole workspace | CI batch run (advisory job); an empty runtime export fails the run |
 | Node advisories, dashboard | `npm audit` in `v3/web` | CI batch run (advisory job) |
 | Node advisories, extension tooling | `npm audit` in `v3/tools/build-mcpb` | CI batch run (advisory job) |
+| Node advisories, setup extension | `npm audit --omit=optional` in `v3/tools/build-mcpb/setup` | CI batch run (advisory job) |
 | Node advisories, docs site | `npm audit` in `v3/site/docs` | By hand, at each dependency sweep (not in the CI advisory job yet) |
 
 The batch run is `v3-ci-batch.yml`, dispatched on `main` after a series of
@@ -296,5 +298,6 @@ uv run --with pip-audit pip-audit --no-deps --disable-pip -r /tmp/runtime-reqs.t
 
 cd web && npm ci && npm audit
 cd ../tools/build-mcpb && npm ci && npm audit
+cd setup && npm ci --omit=optional --ignore-scripts && npm audit --omit=optional && cd ..
 cd ../../site/docs && npm ci && npm audit
 ```

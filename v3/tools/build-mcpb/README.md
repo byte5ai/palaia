@@ -26,12 +26,38 @@ re-sign one bundle per `/api/connect/mcpb` download. See that package's
 docstring for how a packaged (non-editable) install locates this
 directory.
 
+## The setup extension (`setup/`, issue #656)
+
+A second bundle, `dist/palaia-setup.mcpb`: a Claude Desktop extension that
+installs palaia on the person's Linux server from an ordinary chat, over
+SSH. It is not personalized by the hub; `v3-setup-extension-release.yml`
+attaches it to each v3 release.
+
+- `setup/server/commands.mjs` — the only commands it ever sends (palaia's
+  check, palaia's installer line, two reads). Its security boundary; read
+  its docstring first.
+- `setup/server/remote.mjs` — the SSH connection (`ssh2`, the bundle's one
+  dependency, pinned in `setup/package-lock.json`); `hostkeys.mjs` — the
+  server's identity check; `tools.mjs` — the three tools; `mcp.mjs` — a
+  small stdio MCP server; `config.mjs` — the settings Claude Desktop passes.
+- `setup/manifest.template.json` — its manifest; password and key
+  passphrase are `sensitive` settings.
+- `setup/test/` — `node --test`, against ssh2's SSH server in the test
+  process: only the fixed commands arrive, hostile arguments never connect,
+  a key goes before the password, a changed host key gets nothing.
+
+The threat model is `v3/docs/security/threat-model.md` §7.9.
+
 ## Local setup
 
 ```sh
 npm ci        # installs @anthropic-ai/mcpb as a devDependency
 npm test      # the proxy's own unit + local-integration tests
 npm run build # dist/palaia.mcpb — validated, packed, self-signed
+
+npm run setup:deps   # the setup extension's ssh2, from its lockfile
+npm run test:setup   # its tests
+npm run build:setup  # dist/palaia-setup.mcpb — validated, packed, signed, checked
 ```
 
 The real end-to-end proof (a real Node subprocess running this exact

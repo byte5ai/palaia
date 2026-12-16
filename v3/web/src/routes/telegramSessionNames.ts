@@ -4,6 +4,10 @@ import type { TelegramChannelSession } from "../lib/api/client";
 
 const PREFIX = "session:";
 
+/** The channel name the palaia-channel plugin listens under unless
+ * PALAIA_CHANNEL says otherwise: a key, not language. */
+export const DEFAULT_CHANNEL = "claude-code";
+
 export interface SessionTarget {
   profile: string;
   name: string;

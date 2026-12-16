@@ -69,6 +69,7 @@ from palaia_hub.vault import (
 )
 from palaia_hub.vault import permalink as pl
 
+from ..i18n import define_messages
 from . import inbox as inbox_shape
 from .vault_protocol import (
     IMPORT_SESSION_REPORT_LINES,
@@ -98,6 +99,50 @@ if TYPE_CHECKING:  # the import core uses this package's `inbox`: no runtime imp
     from palaia_hub.importers.jobs import ImportJob, ImportJobManager
 
 logger = logging.getLogger("palaia_hub.gateway.wiring")
+
+# The review decision is the one place here a person reads a text (the
+# dashboard's "Needs review" page); the memory tools' errors are for agents
+# and stay English.
+_T = define_messages(
+    "gateway_wiring",
+    {
+        "en": {
+            "not_a_proposal": "{permalink!r} is not a review proposal",
+            "not_awaiting_review": (
+                "proposal {permalink!r} is not awaiting review "
+                "(status: {status!r}, expected 'proposed')"
+            ),
+        },
+        "de": {
+            "not_a_proposal": "{permalink!r} ist kein Vorschlag zur Prüfung.",
+            "not_awaiting_review": (
+                "Der Vorschlag {permalink!r} wartet nicht auf eine Prüfung (Status: "
+                "{status!r}, erwartet: 'proposed')."
+            ),
+        },
+        "es": {
+            "not_a_proposal": "{permalink!r} no es una propuesta de revisión.",
+            "not_awaiting_review": (
+                "La propuesta {permalink!r} no está pendiente de revisión (estado: "
+                "{status!r}, se esperaba 'proposed')."
+            ),
+        },
+        "fr": {
+            "not_a_proposal": "{permalink!r} n'est pas une proposition à vérifier.",
+            "not_awaiting_review": (
+                "La proposition {permalink!r} n'attend pas de vérification (statut : "
+                "{status!r}, attendu : 'proposed')."
+            ),
+        },
+        "it": {
+            "not_a_proposal": "{permalink!r} non è una proposta da rivedere.",
+            "not_awaiting_review": (
+                "La proposta {permalink!r} non è in attesa di revisione (stato: "
+                "{status!r}, previsto: 'proposed')."
+            ),
+        },
+    },
+)
 
 # Every caller-facing engine failure this adapter might see, translated to
 # VaultServiceError (see vault_protocol.VaultService's docstring: tool
@@ -871,12 +916,11 @@ class EngineVaultService:
         except _ENGINE_CALLER_ERRORS as exc:
             raise VaultServiceError(str(exc)) from exc
         if str(current.frontmatter.get("type", "note")) != "proposal":
-            raise VaultServiceError(f"{permalink!r} is not a review proposal")
+            raise VaultServiceError(_T("not_a_proposal", permalink=permalink))
         current_status = str(current.frontmatter.get("status") or "")
         if current_status != "proposed":
             raise VaultServiceError(
-                f"proposal {permalink!r} is not awaiting review "
-                f"(status: {current_status!r}, expected 'proposed')"
+                _T("not_awaiting_review", permalink=permalink, status=current_status)
             )
         try:
             result = await self._engine.edit_note(

@@ -233,13 +233,23 @@ jobs:
         with:
           node-version: '26'
           cache: 'npm'
-          cache-dependency-path: v3/tools/build-mcpb/package-lock.json
+          cache-dependency-path: |
+            v3/tools/build-mcpb/package-lock.json
+            v3/tools/build-mcpb/setup/package-lock.json
 
       - name: npm ci
         run: npm ci
 
       - name: proxy unit tests
         run: npm test
+
+      # Issue #656: the setup extension's own tests, its command boundary
+      # included, against ssh2's SSH server in the test process.
+      - name: setup extension dependencies
+        run: npm run setup:deps
+
+      - name: setup extension tests
+        run: npm run test:setup
 
   web:
     # Lint, typecheck and unit tests. The production build runs in

@@ -8,7 +8,11 @@ import { Field, LabeledInput } from "../components";
 import type { TelegramChannelSession } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
 import { telegramSessionMessages } from "./TelegramSession.messages";
-import { listeningOn, type SessionTarget } from "./telegramSessionNames";
+import {
+  DEFAULT_CHANNEL,
+  listeningOn,
+  type SessionTarget,
+} from "./telegramSessionNames";
 
 export function SessionDestinationLabel({
   target,
@@ -79,7 +83,7 @@ export function SessionFields({
         label={t.nameLabel}
         hint={`${t.nameHint} ${state}`}
         value={name}
-        placeholder="claude-code"
+        placeholder={DEFAULT_CHANNEL}
         onChange={(event) => onNameChange(event.target.value)}
       />
     </>

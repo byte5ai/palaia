@@ -1,14 +1,13 @@
 import { defineMessages } from "../lib/i18n";
 
 /** Issue 494: the Telegram screen's texts for routing a chat to a Claude
- * Code session. Its own catalog so the rest of the screen can adopt one
- * without touching these. */
+ * Code session, kept apart from the screen's `telegramMessages`. */
 export const telegramSessionMessages = defineMessages("telegramSession", {
   en: {
     option: "A Claude Code session",
     profileLabel: "Tool set",
     profileHint:
-      "Only a Claude Code session connected with an access key for this tool set gets the messages. It answers in the same chat, so the tool set needs permission to send there (Who can send).",
+      "Only a Claude Code session connected with an access key for this tool set gets the messages. It answers in the same chat, so the tool set needs permission to send there (see Who can send).",
     noProfiles: "No tool set may send yet. Add one under Who can send first.",
     nameLabel: "Channel name",
     nameHint:
@@ -30,9 +29,9 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
     option: "Eine Claude-Code-Sitzung",
     profileLabel: "Werkzeug-Set",
     profileHint:
-      "Nur eine Claude-Code-Sitzung, die mit einem Zugriffsschlüssel für dieses Werkzeug-Set verbunden ist, bekommt die Nachrichten. Sie antwortet im selben Chat, deshalb braucht das Werkzeug-Set die Erlaubnis, dorthin zu senden (Who can send).",
+      "Nur eine Claude-Code-Sitzung, die mit einem Zugriffsschlüssel für dieses Werkzeug-Set verbunden ist, bekommt die Nachrichten. Sie antwortet im selben Chat, deshalb braucht das Werkzeug-Set die Erlaubnis, dorthin zu senden (siehe „Wer senden darf“).",
     noProfiles:
-      "Noch darf kein Werkzeug-Set senden. Füg zuerst eines unter „Who can send“ hinzu.",
+      "Noch darf kein Werkzeug-Set senden. Füg zuerst eines unter „Wer senden darf“ hinzu.",
     nameLabel: "Kanalname",
     nameHint:
       "Der Name, unter dem eine Claude-Code-Sitzung zuhört: PALAIA_CHANNEL im Plugin palaia-channel. Die neueste Sitzung dieses Werkzeug-Sets mit diesem Namen bekommt die Nachrichten.",
@@ -53,9 +52,9 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
     option: "Una sesión de Claude Code",
     profileLabel: "Conjunto de herramientas",
     profileHint:
-      "Solo recibe los mensajes una sesión de Claude Code conectada con una clave de acceso para este conjunto de herramientas. Responde en el mismo chat, así que el conjunto necesita permiso para enviar allí (Who can send).",
+      "Solo recibe los mensajes una sesión de Claude Code conectada con una clave de acceso para este conjunto de herramientas. Responde en el mismo chat, así que el conjunto necesita permiso para enviar allí (véase «Quién puede enviar»).",
     noProfiles:
-      "Todavía ningún conjunto de herramientas puede enviar. Añade uno primero en «Who can send».",
+      "Todavía ningún conjunto de herramientas puede enviar. Añade uno primero en «Quién puede enviar».",
     nameLabel: "Nombre del canal",
     nameHint:
       "El nombre con el que escucha una sesión de Claude Code: PALAIA_CHANNEL en el plugin palaia-channel. Recibe los mensajes la sesión más reciente de este conjunto con este nombre.",
@@ -76,9 +75,9 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
     option: "Une session Claude Code",
     profileLabel: "Ensemble d’outils",
     profileHint:
-      "Seule une session Claude Code connectée avec une clé d’accès pour cet ensemble d’outils reçoit les messages. Elle répond dans le même chat, donc l’ensemble doit avoir le droit d’y envoyer (Who can send).",
+      "Seule une session Claude Code connectée avec une clé d’accès pour cet ensemble d’outils reçoit les messages. Elle répond dans le même chat, donc l’ensemble doit avoir le droit d’y envoyer (voir « Qui peut envoyer »).",
     noProfiles:
-      "Aucun ensemble d’outils ne peut encore envoyer. Ajoutez-en d’abord un sous « Who can send ».",
+      "Aucun ensemble d’outils ne peut encore envoyer. Ajoutez-en d’abord un sous « Qui peut envoyer ».",
     nameLabel: "Nom du canal",
     nameHint:
       "Le nom sous lequel une session Claude Code écoute : PALAIA_CHANNEL dans le plugin palaia-channel. La session la plus récente de cet ensemble portant ce nom reçoit les messages.",
@@ -99,9 +98,9 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
     option: "Una sessione di Claude Code",
     profileLabel: "Set di strumenti",
     profileHint:
-      "Ricevono i messaggi solo le sessioni di Claude Code collegate con una chiave di accesso per questo set di strumenti. La sessione risponde nella stessa chat, quindi il set deve poter inviare lì (Who can send).",
+      "Ricevono i messaggi solo le sessioni di Claude Code collegate con una chiave di accesso per questo set di strumenti. La sessione risponde nella stessa chat, quindi il set deve poter inviare lì (vedi «Chi può inviare»).",
     noProfiles:
-      "Nessun set di strumenti può ancora inviare. Aggiungine prima uno in «Who can send».",
+      "Nessun set di strumenti può ancora inviare. Aggiungine prima uno in «Chi può inviare».",
     nameLabel: "Nome del canale",
     nameHint:
       "Il nome con cui ascolta una sessione di Claude Code: PALAIA_CHANNEL nel plugin palaia-channel. Riceve i messaggi la sessione più recente di questo set con questo nome.",

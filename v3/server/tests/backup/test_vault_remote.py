@@ -23,6 +23,7 @@ from palaia_hub import vault_remote
 from palaia_hub.app import create_app
 from palaia_hub.backup_schedule import BackupLedger, BackupScheduler
 from palaia_hub.config import HubConfig
+from palaia_hub.startup import PROBLEM_PAGES, PROBLEMS
 from palaia_hub.upstream.secrets import SecretStore
 from palaia_hub.vault import VaultRegistry
 from palaia_hub.vault_remote import (
@@ -45,6 +46,14 @@ from palaia_hub.vault_remote_api import (
 
 URL = "https://git.example.test/owner/notes.git"
 TOKEN = "ghp_this-is-the-secret-token-1234567890"
+
+
+@pytest.fixture(autouse=True)
+def _forget_start_up_problems() -> Iterator[None]:
+    """The start-up problems these tests record are global: leave none behind."""
+    yield
+    PROBLEMS.clear()
+    PROBLEM_PAGES.clear()
 
 
 def _git(cwd: Path, *args: str) -> str:

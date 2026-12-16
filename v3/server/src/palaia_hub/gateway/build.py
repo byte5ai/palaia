@@ -49,6 +49,7 @@ from ..auth.usage import ClientUsageStore, UsageMiddleware, memory_tool_actions
 from ..credentials.service import CredentialService
 from ..credentials.tools import build_credentials_server
 from ..directory.service import DirectoryService
+from ..i18n import Text
 from ..messenger.service import MessengerService
 from ..stash.service import StashService
 from ..telegram.service import TelegramService
@@ -135,7 +136,15 @@ class GatewayConfigError(ValueError):
     for structurally invalid config): this is raised for a config that is
     structurally valid but references a vault key with no corresponding
     entry in the ``vault_services`` mapping passed to ``build_gateway``.
+
+    The message is a ``str`` or a :class:`~palaia_hub.i18n.Text`; ``str(error)``
+    puts it into the language current at that moment (English outside a
+    request), :attr:`message` is what to keep to show later.
     """
+
+    def __init__(self, message: str | Text) -> None:
+        super().__init__(message)
+        self.message = message
 
 
 @dataclass
@@ -447,6 +456,8 @@ def _build_profile_server(
     # one carries its own auth check (`palaia_hub.admin.guard`), so a
     # connection without `hub:admin` neither lists nor calls them; mounted
     # before `hidden_tools`, so the owner can still hide some per profile.
+    # SPEC-704: nor on a palaia agent's: the dynamic gateway passes no
+    # admin server for a profile an agent owns (`DynamicGateway.is_agent_profile`).
     if admin_server is not None and profile.path != CURATOR_PROFILE_PATH:
         server.mount(admin_server)
     if profile.hidden_tools:

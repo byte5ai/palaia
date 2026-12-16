@@ -35,12 +35,18 @@ from typing import Any
 from fastapi import FastAPI
 
 from .admin import AdminToolkit
+from .agents import AgentJournal, AgentService, AgentStore
+from .agents.model import build_runner_factory
+from .agents.service import routes_to_agents
+from .agents.store import JOURNAL_RELATIVE_PATH as AGENT_JOURNAL_RELATIVE_PATH
+from .agents.wiring import GatewayProfileHost, agents_home
 from .aitools.api import build_ai_tools_router
 from .aitools.client import HelperClient
 from .aitools.runner import (
     ModelSelection,
     ModelSessionRunner,
     build_curator_model_runner,
+    helper_hub_url,
     runner_override,
 )
 from .aitools.spending import SpendingLedger
@@ -78,6 +84,7 @@ from .market import (
     ManualEntryStore,
     MarketService,
 )
+from .market.supervisor_client import SupervisorClient
 from .messenger.refs import build_vault_ref_validator
 from .messenger.service import MessengerService
 from .messenger.store import MessengerStore
@@ -176,6 +183,8 @@ class ProductionApp:
     #: The admin tools (SPEC-703): mounted into every profile, bound to
     #: ``app``; its journal is closed by the app's own lifespan.
     admin_toolkit: AdminToolkit | None = None
+    #: SPEC-704: palaia agents; started and stopped by the app's own lifespan.
+    agent_service: AgentService | None = None
     #: The update channel, check and update button (SPEC-501 amendment
     #: 2026-12-09) — the one instance the dashboard routes use, also on
     #: ``app.state.update_service`` for the admin tools over MCP (SPEC-703).
@@ -513,12 +522,16 @@ async def build_production_app(
     # the same way `token_store.on_verified` is wired in `app.create_app`:
     # one hook, called on a JWT's first successful verify this process.
     on_oauth_verified = oauth_client_connected_hook(event_bus) if oauth_server is not None else None
+    # Issue #589: every admitted request of a signed-in app, for the AI apps
+    # page's "last request" (written at most once a minute per app).
+    on_oauth_used = oauth_server.client_use.note if oauth_server is not None else None
     token_verifiers = build_profile_auth(
         [p.path for p in profiles],
         key=oauth_server.key if oauth_server is not None else None,
         resources=oauth_server.resources if oauth_server is not None else None,
         token_store=token_store if config.auth_enabled else None,
         on_oauth_verified=on_oauth_verified,
+        on_oauth_used=on_oauth_used,
     )
 
     # Issue #313: the six hub-wide mounts (`/mcp/stash|directory|messenger|
@@ -532,6 +545,7 @@ async def build_production_app(
         resources=oauth_server.resources if oauth_server is not None else None,
         token_store=token_store if config.auth_enabled else None,
         on_oauth_verified=on_oauth_verified,
+        on_oauth_used=on_oauth_used,
     )
 
     def _auth_provider_for(path: str) -> Any | None:
@@ -554,6 +568,7 @@ async def build_production_app(
             resources=oauth_server.resources if oauth_server is not None else None,
             token_store=token_store if config.auth_enabled else None,
             on_oauth_verified=on_oauth_verified,
+            on_oauth_used=on_oauth_used,
         ).get(path)
 
     # SPEC-703: the admin tools, mounted into every profile (each tool checks
@@ -621,6 +636,41 @@ async def build_production_app(
     upstream_monitor = UpstreamHealthMonitor(
         upstream_service, on_change=dynamic_gateway.refresh_upstreams
     )
+
+    # SPEC-704: palaia agents. Each runs on a profile of its own on this
+    # gateway, through the same model runners as the curator, with a
+    # short-lived token per run; Telegram messages routed to an agent start
+    # a run, and its sends go through the agent's own fence.
+    def _publish_agent_event(event: str, data: dict[str, Any]) -> None:
+        publish_from_hook(event_bus, event, data, origin="agents")
+
+    agent_service = AgentService(
+        AgentStore(stash_home),
+        AgentJournal(stash_home / AGENT_JOURNAL_RELATIVE_PATH),
+        profiles=GatewayProfileHost(dynamic_gateway, token_store),
+        runner_factory=build_runner_factory(
+            selection=model_selection,
+            client=helper_client,
+            key_provider=secret_store.get,
+            hub_ledger=model_ledger,
+            agents_home=agents_home(stash_home),
+            local_base_url=config.curator_endpoint(),
+            helper_base_url=helper_hub_url(),
+        ),
+        tokens=token_store,
+        local_base_url=config.curator_endpoint(),
+        agents_home=agents_home(stash_home),
+        jobs=SupervisorClient(),
+        publish=_publish_agent_event,
+        notify=lambda title, body: notification_store.create(
+            title=title, body=body, source="agents"
+        ),
+        hub_model=lambda: model_selection.current,
+        telegram_routes=lambda: routes_to_agents(telegram_runtime.service.settings),
+    )
+    telegram_runtime.service.agents = agent_service
+    telegram_runtime.service.fence = agent_service.fence
+    event_bus.on(agent_service.on_event)
 
     # SPEC-304: marketplace install/lifecycle flows, on top of the same
     # dynamic_gateway/upstream_service/secret_store the SPEC-302 upstream
@@ -690,6 +740,7 @@ async def build_production_app(
         admin_toolkit=admin_toolkit,
         update_service=update_service,
         credential_service=credential_service,
+        agent_service=agent_service,
     )
     return ProductionApp(
         app=app,
@@ -713,6 +764,7 @@ async def build_production_app(
         admin_toolkit=admin_toolkit,
         update_service=update_service,
         credential_service=credential_service,
+        agent_service=agent_service,
     )
 
 

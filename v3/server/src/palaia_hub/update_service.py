@@ -53,6 +53,7 @@ import httpx
 
 from . import __version__
 from .config import HubConfig, config_file_path
+from .i18n import define_messages
 from .modes.patch import patch_config_values
 from .update import (
     DEFAULT_IMAGE,
@@ -91,6 +92,66 @@ _RUN_STATES: frozenset[str] = frozenset(("running", "done", "failed", "rejected"
 _MAX_HOST_FILE_BYTES = 256 * 1024
 #: How many of the updater's last log lines are passed on.
 _MAX_LOG_LINES = 200
+
+
+_T = define_messages(
+    "update_service",
+    {
+        "en": {
+            "no_updater": "This install has no update button yet, so palaia cannot "
+            "update itself here. Run the command Settings › Updates shows instead.",
+            "not_offered": "Version {version} is not the update this hub offers. {offered}",
+            "on_offer": "The update on offer is {latest}.",
+            "check_first": "Check for updates first.",
+            "requested": "An update has already been requested and is not finished yet.",
+            "running": "An update is running right now.",
+        },
+        "de": {
+            "no_updater": "Diese Installation hat noch keinen Update-Knopf, deshalb "
+            "kann sich palaia hier nicht selbst aktualisieren. Führ stattdessen den "
+            "Befehl aus, den Einstellungen › Updates zeigt.",
+            "not_offered": "Version {version} ist nicht das Update, das dieser Hub "
+            "anbietet. {offered}",
+            "on_offer": "Angeboten wird das Update {latest}.",
+            "check_first": "Such zuerst nach Updates.",
+            "requested": "Ein Update wurde schon angefordert und ist noch nicht fertig.",
+            "running": "Gerade läuft ein Update.",
+        },
+        "es": {
+            "no_updater": "Esta instalación aún no tiene botón de actualización, así "
+            "que palaia no puede actualizarse aquí. Ejecuta en su lugar el comando que "
+            "muestra Ajustes › Actualizaciones.",
+            "not_offered": "La versión {version} no es la actualización que ofrece "
+            "este hub. {offered}",
+            "on_offer": "La actualización disponible es {latest}.",
+            "check_first": "Busca primero actualizaciones.",
+            "requested": "Ya se solicitó una actualización y todavía no ha terminado.",
+            "running": "Ahora mismo se está ejecutando una actualización.",
+        },
+        "fr": {
+            "no_updater": "Cette installation n'a pas encore de bouton de mise à jour, "
+            "palaia ne peut donc pas se mettre à jour ici. Exécute plutôt la commande "
+            "que montre Réglages › Mises à jour.",
+            "not_offered": "La version {version} n'est pas la mise à jour que ce hub "
+            "propose. {offered}",
+            "on_offer": "La mise à jour proposée est {latest}.",
+            "check_first": "Recherche d'abord les mises à jour.",
+            "requested": "Une mise à jour a déjà été demandée et n'est pas encore terminée.",
+            "running": "Une mise à jour est en cours.",
+        },
+        "it": {
+            "no_updater": "Questa installazione non ha ancora un pulsante di "
+            "aggiornamento, quindi palaia non può aggiornarsi da sola qui. Esegui "
+            "invece il comando mostrato in Impostazioni › Aggiornamenti.",
+            "not_offered": "La versione {version} non è l'aggiornamento offerto da "
+            "questo hub. {offered}",
+            "on_offer": "L'aggiornamento disponibile è {latest}.",
+            "check_first": "Cerca prima gli aggiornamenti.",
+            "requested": "Un aggiornamento è già stato richiesto e non è ancora finito.",
+            "running": "In questo momento è in corso un aggiornamento.",
+        },
+    },
+)
 
 
 class UpdateInstallError(RuntimeError):
@@ -361,10 +422,7 @@ class UpdateService:
         update runs.
         """
         if not self.updater_present():
-            raise NoUpdaterError(
-                "This install has no update button yet, so palaia cannot update itself "
-                "here. Run the command Settings › Updates shows instead."
-            )
+            raise NoUpdaterError(_T("no_updater"))
         with self._lock:
             last = self._last_check
             if (
@@ -375,20 +433,16 @@ class UpdateService:
                 or last.latest_version != version
             ):
                 offered = (
-                    f"The update on offer is {last.latest_version}."
+                    _T("on_offer", latest=last.latest_version)
                     if last is not None and last.state == "update_available"
-                    else "Check for updates first."
+                    else _T("check_first")
                 )
-                raise VersionNotAvailableError(
-                    f"Version {version} is not the update this hub offers. {offered}"
-                )
+                raise VersionNotAvailableError(_T("not_offered", version=version, offered=offered))
             if self.pending_request() is not None:
-                raise UpdateAlreadyRunningError(
-                    "An update has already been requested and is not finished yet."
-                )
+                raise UpdateAlreadyRunningError(_T("requested"))
             current = self.status()
             if current is not None and current["state"] == "running":
-                raise UpdateAlreadyRunningError("An update is running right now.")
+                raise UpdateAlreadyRunningError(_T("running"))
             request_id = str(uuid.uuid4())
             request = {
                 "action": "update",

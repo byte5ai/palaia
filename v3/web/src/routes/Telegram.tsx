@@ -71,16 +71,17 @@ import type {
 import { api, ApiError } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
-import { formatAge } from "../lib/format";
-import { DEFAULT_LOCALE, messagesFor, useMessages } from "../lib/i18n";
+import { timeAgo } from "../lib/format";
+import { type Locale, messagesFor, useLocale, useMessages } from "../lib/i18n";
 import {
   AGENT_REFRESH_COALESCE_MS,
   useDebouncedValue,
 } from "../lib/useDebouncedValue";
+import { telegramMessages } from "./Telegram.messages";
 import "./settings.css";
 import { SessionDestinationLabel, SessionFields } from "./TelegramSession";
 import { telegramSessionMessages } from "./TelegramSession.messages";
-import { sessionTarget } from "./telegramSessionNames";
+import { DEFAULT_CHANNEL, sessionTarget } from "./telegramSessionNames";
 
 /** The connector's own guide — there is no docs-site page for it yet. */
 const SETUP_GUIDE_URL =
@@ -89,13 +90,14 @@ const SETUP_GUIDE_URL =
 /** The routing wildcard: every chat the bot receives from. */
 const EVERY = "*";
 
-function ago(seconds: number): string {
-  if (Date.now() / 1000 - seconds < 5) return "just now";
-  return formatAge(new Date(seconds * 1000).toISOString());
+type T = (typeof telegramMessages)["byLocale"]["en"];
+
+function ago(seconds: number, locale: Locale): string {
+  return timeAgo(seconds * 1000, Date.now(), locale);
 }
 
-function exactly(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleString();
+function exactly(seconds: number, locale: Locale): string {
+  return new Date(seconds * 1000).toLocaleString(locale);
 }
 
 /** A save's failure in one line. A refused edit carries the hub's own
@@ -128,20 +130,20 @@ interface BotState {
 /** One badge per bot, from what the hub reports. A live poll failure
  * outranks everything; a failed check counts until a poll succeeds after
  * it. */
-function botState(bot: TelegramBotStatus): BotState {
+function botState(bot: TelegramBotStatus, t: T): BotState {
   if (!bot.enabled) {
     return {
       variant: "warn",
-      label: "Disabled",
-      title: "Switched off; its rules are kept.",
+      label: t.stateDisabled,
+      title: t.stateDisabledTitle,
       error: null,
     };
   }
   if (!bot.token_stored) {
     return {
       variant: "risk",
-      label: "Token missing",
-      title: "palaia holds no bot token for this bot yet.",
+      label: t.stateTokenMissing,
+      title: t.stateTokenMissingTitle,
       error: null,
     };
   }
@@ -150,8 +152,8 @@ function botState(bot: TelegramBotStatus): BotState {
   if (polling && polling.consecutive_failures > 0) {
     return {
       variant: "risk",
-      label: "Failing",
-      title: `${polling.consecutive_failures} failed attempts in a row — palaia keeps retrying.`,
+      label: t.stateFailing,
+      title: t.stateFailingTitle(polling.consecutive_failures),
       error: polling.last_error,
     };
   }
@@ -162,62 +164,69 @@ function botState(bot: TelegramBotStatus): BotState {
   if (check && !check.ok && !pollAfterCheck) {
     return {
       variant: "risk",
-      label: "Failing",
-      title: "The last connection check failed.",
+      label: t.stateFailing,
+      title: t.stateCheckFailedTitle,
       error: check.error,
     };
   }
   if (polling?.last_ok_at != null || check?.ok) {
     return {
       variant: "ok",
-      label: "Connected",
-      title: "Telegram answered this bot recently.",
+      label: t.stateConnected,
+      title: t.stateConnectedTitle,
       error: null,
     };
   }
   return {
     variant: "warn",
-    label: "Not checked yet",
-    title: "Nothing has reached Telegram for this bot since palaia started.",
+    label: t.stateNotChecked,
+    title: t.stateNotCheckedTitle,
     error: null,
   };
 }
 
-function receiveTitle(bot: TelegramBotStatus): string {
-  return bot.transport === "webhook"
-    ? "Telegram delivers this bot's messages to palaia's public address."
-    : "palaia asks Telegram for this bot's messages, so it works behind a firewall.";
+function receiveTitle(bot: TelegramBotStatus, t: T): string {
+  return bot.transport === "webhook" ? t.receiveWebhook : t.receivePolling;
 }
 
 /** A route's destination in plain words — the hub's own `describe()` is
- * `messenger:<to>`, `inbox:<vault>`, `session:<profile>/<name>` or `event`. */
-function destinationLabel(destination: string | null): string {
-  if (!destination) return "nowhere";
+ * `messenger:<to>`, `inbox:<vault>`, `event`, `agent:<names>` or
+ * `session:<profile>/<name>`. */
+function destinationLabel(
+  destination: string | null,
+  t: T,
+  locale: Locale,
+): string {
+  if (!destination) return t.destNowhere;
   const target = sessionTarget(destination);
   if (target !== null) {
-    return messagesFor(telegramSessionMessages, DEFAULT_LOCALE).destination(
+    return messagesFor(telegramSessionMessages, locale).destination(
       target.name,
       target.profile,
     );
   }
   if (destination.startsWith("messenger:")) {
-    return `Messenger → ${destination.slice("messenger:".length)}`;
+    return t.destMessenger(destination.slice("messenger:".length));
   }
   if (destination.startsWith("inbox:")) {
-    return `To file in ${destination.slice("inbox:".length)}`;
+    return t.destInbox(destination.slice("inbox:".length));
   }
-  return "Event for automations";
+  if (destination.startsWith("agent:")) {
+    return t.destAgent(destination.slice("agent:".length).split(",").join(", "));
+  }
+  return t.destEvent;
 }
 
-function destinationTitle(destination: string | null): string | undefined {
-  if (destination === "event") {
-    return "Sent to palaia's event stream, text included — automations can react to it.";
-  }
+function destinationTitle(
+  destination: string | null,
+  t: T,
+): string | undefined {
+  if (destination === "event") return t.destEventTitle;
   return undefined;
 }
 
-function chatLabel(chat: string): string {
-  return chat === EVERY ? "every chat" : chat;
+function chatLabel(chat: string, t: T): string {
+  return chat === EVERY ? t.everyChat : chat;
 }
 
 /** Remove, in two steps — the second one says what it does. */
@@ -230,6 +239,7 @@ function RemoveControl({
   confirmLabel: string;
   onConfirm: () => Promise<void>;
 }) {
+  const t = useMessages(telegramMessages);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   if (!confirming) {
@@ -247,7 +257,7 @@ function RemoveControl({
         onClick={() => setConfirming(false)}
         disabled={busy}
       >
-        Keep it
+        {t.keepIt}
       </Button>
       <Button
         variant="destructive"
@@ -285,6 +295,7 @@ function BotEditor({
   onSaved: (status: TelegramStatus) => void;
   onCancel: () => void;
 }) {
+  const t = useMessages(telegramMessages);
   const toast = useToast();
   const [key, setKey] = useState(bot?.key ?? "");
   const [label, setLabel] = useState(bot?.configured_label ?? "");
@@ -318,20 +329,25 @@ function BotEditor({
               enabled,
             });
       const saved = status.bots.find((b) => b.key === (bot?.key ?? cleanKey));
-      const stored: string[] = [];
+      let tokenStored = false;
+      let secretStored = false;
       if (saved && token.trim()) {
         await api.storeSecret(saved.token_secret, token.trim());
-        stored.push("token");
+        tokenStored = true;
       }
       if (saved?.webhook_secret && echo.trim()) {
         await api.storeSecret(saved.webhook_secret, echo.trim());
-        stored.push("delivery secret");
+        secretStored = true;
       }
-      if (stored.length > 0) status = await api.telegramStatus();
+      if (tokenStored || secretStored) status = await api.telegramStatus();
       toast.show(
-        stored.length > 0
-          ? `Saved, and the ${stored.join(" and ")} stored. Check the connection to confirm Telegram accepts it.`
-          : "Saved. palaia uses it now.",
+        tokenStored && secretStored
+          ? t.savedWithBoth
+          : tokenStored
+            ? t.savedWithToken
+            : secretStored
+              ? t.savedWithSecret
+              : t.savedPlain,
       );
       onSaved(status);
     } catch (err) {
@@ -345,73 +361,70 @@ function BotEditor({
     <div className="settings-form">
       {bot === null ? (
         <LabeledInput
-          label="Name"
-          placeholder="support"
-          hint="Lowercase letters, digits, - or _. Rules use it to pick this bot. Can't be changed later."
+          label={t.botNameLabel}
+          placeholder={t.botNamePlaceholder}
+          hint={t.botNameHint}
           value={key}
           onChange={(event) => setKey(event.target.value)}
           invalid={keyTaken}
-          error={keyTaken ? "A bot with this name already exists." : undefined}
+          error={keyTaken ? t.botNameTaken : undefined}
         />
       ) : null}
       <LabeledInput
-        label="Display name"
+        label={t.displayNameLabel}
         optional
         placeholder={cleanKey || bot?.key}
-        hint="Only shown here."
+        hint={t.displayNameHint}
         value={label}
         onChange={(event) => setLabel(event.target.value)}
       />
       <Field
-        label="How messages reach palaia"
+        label={t.transportLabel}
         hint={
           transport === "polling"
-            ? "palaia asks Telegram for new messages. Works behind a firewall and in Private mode."
-            : "Telegram delivers each message to palaia's public address. Needs Cloud or Public mode."
+            ? t.transportPollingHint
+            : t.transportWebhookHint
         }
       >
         <Segmented<TelegramTransport>
-          ariaLabel="How messages reach palaia"
+          ariaLabel={t.transportLabel}
           value={transport}
           onChange={setTransport}
           options={[
-            { value: "polling", label: "palaia fetches them" },
-            { value: "webhook", label: "Telegram sends them" },
+            { value: "polling", label: t.transportPollingOption },
+            { value: "webhook", label: t.transportWebhookOption },
           ]}
         />
       </Field>
       {bot !== null ? (
         <SwitchRow
-          label="Switched on"
-          consequence="Switched off, the bot receives and sends nothing; its rules are kept."
+          label={t.switchedOn}
+          consequence={t.switchedOnConsequence}
           checked={enabled}
           onChange={setEnabled}
         />
       ) : null}
       <LabeledInput
-        label="Bot token"
+        label={t.tokenLabel}
         type="password"
         autoComplete="off"
-        placeholder={
-          bot?.token_stored ? "Stored — type a new one to replace it" : ""
-        }
-        hint={`From @BotFather. palaia stores it encrypted${
-          bot ? ` as ${bot.token_secret}` : ""
-        }, never in config.yaml.${bot?.token_stored ? " Leave empty to keep the stored one." : ""}`}
+        placeholder={bot?.token_stored ? t.tokenStoredPlaceholder : ""}
+        hint={t.tokenHint(
+          bot ? bot.token_secret : null,
+          bot?.token_stored === true,
+        )}
         value={token}
         onChange={(event) => setToken(event.target.value)}
       />
       {transport === "webhook" ? (
         <LabeledInput
-          label="Delivery secret"
+          label={t.deliverySecretLabel}
           type="password"
           autoComplete="off"
           placeholder={
-            bot?.webhook_secret_stored
-              ? "Stored — type a new one to replace it"
-              : ""
+            bot?.webhook_secret_stored ? t.tokenStoredPlaceholder : ""
           }
-          hint="A random value Telegram sends with every message, so palaia can tell it apart from anyone else. Use the same value as secret_token when you point the bot at palaia (setWebhook)."
+          hint={t.deliverySecretHint}
           value={echo}
           onChange={(event) => setEcho(event.target.value)}
         />
@@ -424,10 +437,10 @@ function BotEditor({
           disabled={saving || (bot === null && (!cleanKey || keyTaken))}
           loading={saving}
         >
-          {saving ? "Saving…" : bot === null ? "Add bot" : "Save"}
+          {saving ? t.saving : bot === null ? t.addBotSubmit : t.save}
         </Button>
         <Button onClick={onCancel} disabled={saving}>
-          Cancel
+          {t.cancel}
         </Button>
       </div>
     </div>
@@ -449,9 +462,11 @@ function BotRow({
   onChecked: (bot: TelegramBotStatus) => void;
   onSaved: (status: TelegramStatus) => void;
 }) {
+  const t = useMessages(telegramMessages);
+  const locale = useLocale();
   const toast = useToast();
   const [checking, setChecking] = useState(false);
-  const state = botState(bot);
+  const state = botState(bot, t);
   const check = bot.last_check;
 
   async function runCheck() {
@@ -468,7 +483,7 @@ function BotRow({
   async function remove() {
     try {
       onSaved(await api.deleteTelegramBot(bot.key));
-      toast.show(`${bot.label} removed.`);
+      toast.show(t.botRemoved(bot.label));
     } catch (err) {
       toast.show(explain(err));
     }
@@ -479,40 +494,38 @@ function BotRow({
       <div className="listrow settings-row--top">
         <div className="listrow__main">
           <div className="listrow__title">{bot.label}</div>
-          <div className="listrow__meta t-mono" title={receiveTitle(bot)}>
+          <div className="listrow__meta t-mono" title={receiveTitle(bot, t)}>
             {bot.key}
           </div>
           <div className="listrow__meta">
             {bot.last_update_at != null ? (
-              <span title={exactly(bot.last_update_at)}>
-                Last message received {ago(bot.last_update_at)}
+              <span title={exactly(bot.last_update_at, locale)}>
+                {t.lastReceived(ago(bot.last_update_at, locale))}
               </span>
             ) : (
-              "No message received since palaia started"
+              t.noneReceived
             )}
           </div>
           {bot.enabled && !bot.token_stored ? (
             <div className="listrow__meta t-muted">
-              {editable
-                ? "Edit the bot to store its token, then check the connection."
-                : "Store this bot's token on the server, then check again."}
+              {editable ? t.editToStoreToken : t.storeTokenOnServer}
             </div>
           ) : null}
           {bot.webhook_secret_stored === false ? (
-            <div className="listrow__meta t-muted">
-              Can't receive yet: the delivery secret Telegram sends with each
-              message isn't stored in palaia.
-            </div>
+            <div className="listrow__meta t-muted">{t.cantReceiveYet}</div>
           ) : null}
           {state.error ? (
             <div className="listrow__meta t-muted">{state.error}</div>
           ) : null}
           {check?.ok ? (
-            <div className="listrow__meta" title={exactly(check.checked_at)}>
-              Checked {ago(check.checked_at)}
-              {check.username
-                ? ` — Telegram knows it as @${check.username}`
-                : ""}
+            <div
+              className="listrow__meta"
+              title={exactly(check.checked_at, locale)}
+            >
+              {t.checkedAt(
+                ago(check.checked_at, locale),
+                check.username ?? null,
+              )}
             </div>
           ) : null}
         </div>
@@ -522,18 +535,18 @@ function BotRow({
           </span>
           {bot.enabled ? (
             <Button size="sm" onClick={runCheck} disabled={checking}>
-              {checking ? "Checking…" : "Check connection"}
+              {checking ? t.checking : t.checkConnection}
             </Button>
           ) : null}
           {editable && !editing ? (
             <Button size="sm" onClick={() => onEdit(bot.key)}>
-              Edit
+              {t.edit}
             </Button>
           ) : null}
           {editable ? (
             <RemoveControl
-              label="Remove"
-              confirmLabel="Yes, remove the bot"
+              label={t.remove}
+              confirmLabel={t.removeBotConfirm}
               onConfirm={remove}
             />
           ) : null}
@@ -565,19 +578,19 @@ interface RouteDraft {
   destination: TelegramDestination;
 }
 
-const MESSAGE_TYPE_LABEL: Record<TelegramMessageType, string> = {
-  inform: "For information",
-  request: "A request",
-  question: "A question",
-  handoff: "A handoff",
-  broadcast: "A broadcast",
-};
+function messageTypeLabels(t: T): Record<TelegramMessageType, string> {
+  return {
+    inform: t.typeInform,
+    request: t.typeRequest,
+    question: t.typeQuestion,
+    handoff: t.typeHandoff,
+    broadcast: t.typeBroadcast,
+  };
+}
 
-const URGENCY_LABEL: Record<TelegramUrgency, string> = {
-  low: "Low",
-  normal: "Normal",
-  high: "High",
-};
+function urgencyLabels(t: T): Record<TelegramUrgency, string> {
+  return { low: t.urgencyLow, normal: t.urgencyNormal, high: t.urgencyHigh };
+}
 
 function RouteEditor({
   draft,
@@ -601,6 +614,7 @@ function RouteEditor({
   onSaved: (status: TelegramStatus) => void;
   onCancel: () => void;
 }) {
+  const t = useMessages(telegramMessages);
   const sessionOption = useMessages(telegramSessionMessages).option;
   const toast = useToast();
   const botId = useId();
@@ -623,8 +637,11 @@ function RouteEditor({
     draft.destination.vault ?? vaults[0] ?? "",
   );
   const [eventLabel, setEventLabel] = useState(draft.destination.label ?? "");
+  const [agentNames, setAgentNames] = useState(
+    (draft.destination.agents ?? []).join(", "),
+  );
   const [channel, setChannel] = useState(
-    draft.destination.session ?? "claude-code",
+    draft.destination.session ?? DEFAULT_CHANNEL,
   );
   const [channelProfile, setChannelProfile] = useState(
     draft.destination.profile ?? grantedProfiles[0] ?? "",
@@ -642,6 +659,15 @@ function RouteEditor({
       return { kind, to: to.trim(), message_type: messageType, urgency };
     }
     if (kind === "inbox") return { kind, vault };
+    if (kind === "agent") {
+      return {
+        kind,
+        agents: agentNames
+          .split(",")
+          .map((name) => name.trim())
+          .filter(Boolean),
+      };
+    }
     if (kind === "session") {
       return { kind, session: channel.trim(), profile: channelProfile };
     }
@@ -664,7 +690,7 @@ function RouteEditor({
             body,
           )
         : await api.createTelegramRoute(body);
-      toast.show("Rule saved — the next message follows it.");
+      toast.show(t.ruleSaved);
       onSaved(status);
     } catch (err) {
       setError(explain(err));
@@ -677,12 +703,13 @@ function RouteEditor({
     !bot ||
     (kind === "messenger" && !to.trim()) ||
     (kind === "inbox" && !vault) ||
+    (kind === "agent" && !agentNames.trim()) ||
     (kind === "session" && (!channel.trim() || !channelProfile));
 
   return (
     <div className="settings-form">
         <div className="row row--wrap settings-row--top">
-          <Field label="Bot" controlId={botId}>
+        <Field label={t.botField} controlId={botId}>
             <select
               id={botId}
               className="input"
@@ -697,40 +724,37 @@ function RouteEditor({
             </select>
           </Field>
           <LabeledInput
-            label="Chat"
-            hint="A numeric chat id (e.g. -1001234567890), a public @name, or * for every chat this bot hears from that no other rule claims."
+          label={t.chatField}
+          hint={t.chatHint}
             value={chat}
             placeholder={EVERY}
             onChange={(event) => setChat(event.target.value)}
           />
         </div>
-        <Field label="Where its messages go">
+      <Field label={t.whereGo}>
           <Segmented<TelegramDestinationKind>
-            ariaLabel="Where its messages go"
+          ariaLabel={t.whereGo}
             value={kind}
             onChange={setKind}
             options={[
-              { value: "messenger", label: "An agent's inbox" },
-              { value: "inbox", label: "A memory, to file" },
-              { value: "event", label: "An event for automations" },
-              { value: "session", label: sessionOption },
+            { value: "messenger", label: t.kindMessenger },
+            { value: "inbox", label: t.kindInbox },
+            { value: "event", label: t.kindEvent },
+            { value: "agent", label: t.kindAgent },
+            { value: "session", label: sessionOption },
             ]}
           />
         </Field>
         {kind === "messenger" ? (
           <>
             <LabeledInput
-              label="To"
-              hint={
-                messenger
-                  ? "The agent's handle, or * for everyone — relayed as you, the owner."
-                  : "palaia runs without its messenger here, so this rule can't deliver."
-              }
+            label={t.toField}
+            hint={messenger ? t.toHintMessenger : t.toHintNoMessenger}
               value={to}
               onChange={(event) => setTo(event.target.value)}
             />
             <div className="row row--wrap">
-              <Field label="Type" controlId={typeId}>
+            <Field label={t.typeField} controlId={typeId}>
                 <select
                   id={typeId}
                   className="input"
@@ -739,14 +763,14 @@ function RouteEditor({
                     setMessageType(event.target.value as TelegramMessageType)
                   }
                 >
-                  {Object.entries(MESSAGE_TYPE_LABEL).map(([value, text]) => (
+                {Object.entries(messageTypeLabels(t)).map(([value, text]) => (
                     <option key={value} value={value}>
                       {text}
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field label="Priority" controlId={urgencyId}>
+            <Field label={t.priorityField} controlId={urgencyId}>
                 <select
                   id={urgencyId}
                   className="input"
@@ -755,7 +779,7 @@ function RouteEditor({
                     setUrgency(event.target.value as TelegramUrgency)
                   }
                 >
-                  {Object.entries(URGENCY_LABEL).map(([value, text]) => (
+                {Object.entries(urgencyLabels(t)).map(([value, text]) => (
                     <option key={value} value={value}>
                       {text}
                     </option>
@@ -766,15 +790,9 @@ function RouteEditor({
           </>
         ) : null}
         {kind === "inbox" ? (
-          <Field
-            label="Memory"
-            controlId={vaultId}
-            hint="The message lands in the memory as a note to file."
-          >
+        <Field label={t.memoryField} controlId={vaultId} hint={t.memoryHint}>
             {vaultChoices.length === 0 ? (
-              <span className="t-sm t-muted">
-                There is no memory yet. Create one first.
-              </span>
+            <span className="t-sm t-muted">{t.noMemoryYet}</span>
             ) : (
               <select
                 id={vaultId}
@@ -804,11 +822,19 @@ function RouteEditor({
         ) : null}
         {kind === "event" ? (
           <LabeledInput
-            label="Label"
+          label={t.labelField}
             optional
-            hint="Tells this rule's events apart, so an automation can react to just these. The event carries the message text."
+          hint={t.labelHint}
             value={eventLabel}
             onChange={(event) => setEventLabel(event.target.value)}
+          />
+        ) : null}
+        {kind === "agent" ? (
+          <LabeledInput
+            label={t.agentsField}
+            hint={t.agentsHint}
+            value={agentNames}
+            onChange={(event) => setAgentNames(event.target.value)}
           />
         ) : null}
         {error ? <p className="field__error">{error}</p> : null}
@@ -819,10 +845,10 @@ function RouteEditor({
             disabled={saving || incomplete}
             loading={saving}
           >
-            {saving ? "Saving…" : "Save rule"}
+          {saving ? t.saving : t.saveRule}
           </Button>
           <Button onClick={onCancel} disabled={saving}>
-            Cancel
+          {t.cancel}
           </Button>
         </div>
     </div>
@@ -848,33 +874,35 @@ function RoutesTable({
   onEdit: (route: TelegramRoute) => void;
   onSaved: (status: TelegramStatus) => void;
 }) {
+  const t = useMessages(telegramMessages);
+  const locale = useLocale();
   const toast = useToast();
   const columns: Column<RouteRow>[] = [
     {
       key: "bot",
-      header: "Bot",
+      header: t.colBot,
       render: (route) => labels.get(route.bot) ?? route.bot,
     },
     {
       key: "chat",
-      header: "Chat",
+      header: t.colChat,
       render: (route) =>
         route.chat === EVERY ? (
-          "every chat"
+          t.everyChat
         ) : (
           <span className="t-mono">{route.chat}</span>
         ),
     },
     {
       key: "destination",
-      header: "Goes to",
+      header: t.colGoesTo,
       render: (route) => {
         const target = sessionTarget(route.destination);
         return target !== null ? (
           <SessionDestinationLabel target={target} sessions={sessions} />
         ) : (
-          <span title={destinationTitle(route.destination)}>
-            {destinationLabel(route.destination)}
+          <span title={destinationTitle(route.destination, t)}>
+            {destinationLabel(route.destination, t, locale)}
           </span>
         );
       },
@@ -887,15 +915,15 @@ function RoutesTable({
       render: (route) => (
         <span className="row row--wrap">
           <Button size="sm" onClick={() => onEdit(route)}>
-            Edit
+            {t.edit}
           </Button>
           <RemoveControl
-            label="Remove"
-            confirmLabel="Yes, remove the rule"
+            label={t.remove}
+            confirmLabel={t.removeRuleConfirm}
             onConfirm={async () => {
               try {
                 onSaved(await api.deleteTelegramRoute(route.bot, route.chat));
-                toast.show("Rule removed.");
+                toast.show(t.ruleRemoved);
               } catch (err) {
                 toast.show(explain(err));
               }
@@ -907,7 +935,7 @@ function RoutesTable({
   }
   return (
     <Table
-      caption="Where each bot's messages go"
+      caption={t.tableCaption}
       columns={columns}
       rows={routes.map((route) => ({
         ...route,
@@ -941,6 +969,7 @@ function GrantEditor({
   onSaved: (status: TelegramStatus) => void;
   onCancel: () => void;
 }) {
+  const t = useMessages(telegramMessages);
   const toast = useToast();
   const profileId = useId();
   const grantedKey = granted.join("\n");
@@ -986,7 +1015,7 @@ function GrantEditor({
         bots: everyBot ? [EVERY] : [...chosen],
         chats: parseList(chats),
       });
-      toast.show("Saved. The tool set's next message follows it.");
+      toast.show(t.grantSaved);
       onSaved(status);
     } catch (err) {
       setError(explain(err));
@@ -998,25 +1027,19 @@ function GrantEditor({
   return (
     <div className="settings-form">
         {grant ? (
-          <p className="t-sm">
-            Tool set <span className="t-mono">{grant.profile}</span>
-          </p>
+        <p className="t-sm">{t.toolSetNamed(grant.profile)}</p>
         ) : (
           <Field
-            label="Tool set"
+          label={t.toolSetField}
             controlId={profileId}
             hint={
-              selected && !selected.telegram
-                ? "This tool set doesn't include the Telegram tools yet. Switch them on in Settings › Advanced, or it has nothing to send with."
-                : "AI apps on this tool set can send only where this says."
+            selected && !selected.telegram ? t.toolSetNoTelegram : t.toolSetHint
             }
           >
             {profiles === null ? (
-              <span className="t-sm t-muted">Loading…</span>
+            <span className="t-sm t-muted">{t.loadingShort}</span>
             ) : profiles.length === 0 ? (
-              <span className="t-sm t-muted">
-                Every tool set can already send.
-              </span>
+            <span className="t-sm t-muted">{t.everyToolSetCan}</span>
             ) : (
               <select
                 id={profileId}
@@ -1035,8 +1058,8 @@ function GrantEditor({
         )}
         <div className="stack stack--2">
           <SwitchRow
-            label="Through every bot"
-            consequence="Including bots added later."
+          label={t.throughEveryBot}
+          consequence={t.throughEveryBotConsequence}
             checked={everyBot}
             onChange={setEveryBot}
           />
@@ -1060,16 +1083,14 @@ function GrantEditor({
                 </label>
               ))}
               {chosen.size === 0 ? (
-                <span className="t-sm t-muted">
-                  No bot chosen: this tool set can send nothing.
-                </span>
+              <span className="t-sm t-muted">{t.noBotChosen}</span>
               ) : null}
             </div>
           )}
         </div>
         <LabeledInput
-          label="To these chats"
-          hint="* for every chat, or chat ids and @names separated by commas. Leave empty for none."
+        label={t.toTheseChats}
+        hint={t.toTheseChatsHint}
           value={chats}
           onChange={(event) => setChats(event.target.value)}
         />
@@ -1081,10 +1102,10 @@ function GrantEditor({
             disabled={saving || !profile}
             loading={saving}
           >
-            {saving ? "Saving…" : "Save"}
+          {saving ? t.saving : t.save}
           </Button>
           <Button onClick={onCancel} disabled={saving}>
-            Cancel
+          {t.cancel}
           </Button>
         </div>
     </div>
@@ -1110,6 +1131,7 @@ function GrantRow({
   onEdit: () => void;
   onSaved: (status: TelegramStatus) => void;
 }) {
+  const t = useMessages(telegramMessages);
   const toast = useToast();
   const bots = grant.bots.includes(EVERY)
     ? grant.bots
@@ -1119,22 +1141,24 @@ function GrantRow({
       <div className="listrow__main">
         <div className="listrow__title">{grant.profile}</div>
         <div className="listrow__meta">
-          Through {listLabel(bots, "every bot", "no bot")}, to{" "}
-          {listLabel(grant.chats, "every chat", "no chat")}
+          {t.throughTo(
+            listLabel(bots, t.listEveryBot, t.listNoBot),
+            listLabel(grant.chats, t.everyChat, t.listNoChat),
+          )}
         </div>
       </div>
       {editable ? (
         <div className="listrow__trail row row--wrap">
           <Button size="sm" onClick={onEdit}>
-            Edit
+            {t.edit}
           </Button>
           <RemoveControl
-            label="Remove"
-            confirmLabel="Yes, stop it sending"
+            label={t.remove}
+            confirmLabel={t.stopSendingConfirm}
             onConfirm={async () => {
               try {
                 onSaved(await api.deleteTelegramGrant(grant.profile));
-                toast.show(`${grant.profile} can no longer send.`);
+                toast.show(t.grantRemoved(grant.profile));
               } catch (err) {
                 toast.show(explain(err));
               }
@@ -1159,6 +1183,8 @@ function RecentRow({
   editable: boolean;
   onCreateRule: (bot: string, chat: string) => void;
 }) {
+  const t = useMessages(telegramMessages);
+  const locale = useLocale();
   const chat = entry.chat_username
     ? `@${entry.chat_username}`
     : String(entry.chat_id);
@@ -1167,32 +1193,32 @@ function RecentRow({
       <div>
         <div className="listrow__title">
           {labels.get(entry.bot) ?? entry.bot} ·{" "}
-          <span className="t-mono" title={`Chat type: ${entry.chat_type}`}>
+          <span className="t-mono" title={t.chatType(entry.chat_type)}>
             {chat}
           </span>
         </div>
         <div className="listrow__meta">
-          <span title={exactly(entry.at)}>{ago(entry.at)}</span> ·{" "}
-          {entry.text_chars} characters
+          <span title={exactly(entry.at, locale)}>{ago(entry.at, locale)}</span>{" "}
+          · {t.characters(entry.text_chars)}
         </div>
       </div>
       {entry.delivered ? (
         <p className="t-sm t-muted">
-          <Dot variant="ok" /> Delivered to{" "}
-          <span title={destinationTitle(entry.destination)}>
-            {destinationLabel(entry.destination)}
-          </span>
+          <Dot variant="ok" />{" "}
+          {t.deliveredTo(
+            <span title={destinationTitle(entry.destination, t)}>
+              {destinationLabel(entry.destination, t, locale)}
+            </span>,
+          )}
         </p>
       ) : entry.routed ? (
         <p className="t-sm t-muted">
-          <Dot variant="risk" /> Not delivered — {entry.detail}
+          <Dot variant="risk" /> {t.notDelivered(entry.detail ?? "")}
         </p>
       ) : (
         <div className="stack stack--2">
           <p className="t-sm t-muted">
-            <Dot variant="warn" /> No rule matched. A rule for any of these
-            chats would catch the next one
-            {editable ? " — pick one to write it:" : ":"}
+            <Dot variant="warn" /> {t.noRuleMatched(editable)}
           </p>
           <div className="row row--wrap">
             {(entry.candidates ?? []).map((key) =>
@@ -1200,7 +1226,7 @@ function RecentRow({
                 <Button
                   key={key}
                   size="sm"
-                  title={`Create a rule for ${chatLabel(key)}`}
+                  title={t.createRuleFor(chatLabel(key, t))}
                   onClick={() => onCreateRule(entry.bot, key)}
                 >
                   <Chip mono>{key}</Chip>
@@ -1221,6 +1247,7 @@ function RecentRow({
 // ---------------------------------------------------------------- screen
 
 export function Telegram() {
+  const t = useMessages(telegramMessages);
   const stream = useOutletContext<EventStreamState>();
   const [status, setStatus] = useState<TelegramStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1287,11 +1314,11 @@ export function Telegram() {
   const header = (
     <PageHeader
       title="Telegram"
-      description="Let AI apps read and send Telegram messages through your bots."
-      back={{ to: "/settings", label: "Settings" }}
+      description={t.pageDescription}
+      back={{ to: "/settings", label: t.backToSettings }}
       actions={
         <a className="btn" href={SETUP_GUIDE_URL} target="_blank" rel="noreferrer">
-          Setup guide
+          {t.setupGuide}
         </a>
       }
     />
@@ -1304,13 +1331,13 @@ export function Telegram() {
       {header}
 
       {error ? (
-        <Callout tone="error" title="Couldn't load your Telegram setup" role="alert">
+        <Callout tone="error" title={t.loadErrorTitle} role="alert">
           {error}
         </Callout>
       ) : null}
 
       {status && status.warnings.length > 0 ? (
-        <Callout tone="warn" title="palaia can't serve everything this setup asks for">
+        <Callout tone="warn" title={t.warningsTitle}>
           {status.warnings.map((warning) => (
             <p key={warning}>{warning}</p>
           ))}
@@ -1318,19 +1345,18 @@ export function Telegram() {
       ) : null}
 
       {status && !editable ? (
-        <Callout tone="info" title="Changes are made in config.yaml on the server">
-          This palaia runs without a config.yaml it can write, so the lists below only show what
-          it runs.
+        <Callout tone="info" title={t.readOnlyTitle}>
+          {t.readOnlyText}
         </Callout>
       ) : null}
 
       <Card>
         <CardHeader
-          title="Bots"
+          title={t.botsTitle}
           actions={
             editable && editingBot !== "" ? (
               <Button size="sm" onClick={() => setEditingBot("")}>
-                Add a bot
+                {t.addABot}
               </Button>
             ) : undefined
           }
@@ -1348,15 +1374,12 @@ export function Telegram() {
         ) : null}
         {loading ? (
           <div className="settings-body">
-            <LoadingState label="Loading your bots…" lines={2} />
+            <LoadingState label={t.loadingBots} lines={2} />
           </div>
         ) : status === null ? null : bots.length === 0 ? (
           editingBot === "" ? null : (
             <InlineEmpty>
-              No bots yet.{" "}
-              {editable
-                ? "Create one with @BotFather in Telegram, then add it here."
-                : "Add one under telegram.bots in config.yaml and restart palaia."}
+              {t.noBotsYet} {editable ? t.noBotsCreate : t.noBotsConfig}
             </InlineEmpty>
           )
         ) : (
@@ -1376,12 +1399,12 @@ export function Telegram() {
 
       <Card id="telegram-rules">
         <CardHeader
-          title="Where messages go"
-          description="A rule sends a bot's messages from a chat to a memory, an agent, an automation or a Claude Code session."
+          title={t.rulesTitle}
+          description={t.rulesDescription}
           actions={
             editable && bots.length > 0 && routeDraft === null ? (
               <Button size="sm" onClick={() => startRule(bots[0].key, EVERY)}>
-                Add a rule
+                {t.addARule}
               </Button>
             ) : undefined
           }
@@ -1405,17 +1428,13 @@ export function Telegram() {
         ) : null}
         {loading ? (
           <div className="settings-body">
-            <LoadingState label="Loading the rules…" lines={2} />
+            <LoadingState label={t.loadingRules} lines={2} />
           </div>
         ) : status === null ? null : status.routes.length === 0 ? (
           <ListRow
-            title="No rules"
-            description={
-              editable
-                ? "Incoming messages are dropped. Add a rule, or write one from a message under Recent messages."
-                : "Incoming messages are dropped. Rules are set under telegram.routes in config.yaml."
-            }
-            trailing={<StatusPill tone="warn">Messages dropped</StatusPill>}
+            title={t.noRules}
+            description={editable ? t.noRulesEditable : t.noRulesReadOnly}
+            trailing={<StatusPill tone="warn">{t.messagesDropped}</StatusPill>}
           />
         ) : (
           <RoutesTable
@@ -1438,12 +1457,12 @@ export function Telegram() {
 
       <Card>
         <CardHeader
-          title="Who can send"
-          description="Choose which tool sets may send messages. None can by default; the curator never can."
+          title={t.whoTitle}
+          description={t.whoDescription}
           actions={
             editable && editingGrant === null ? (
               <Button size="sm" onClick={() => setEditingGrant("")}>
-                Let a tool set send
+                {t.letToolSetSend}
               </Button>
             ) : undefined
           }
@@ -1462,11 +1481,11 @@ export function Telegram() {
         ) : null}
         {loading ? (
           <div className="settings-body">
-            <LoadingState label="Loading who can send…" lines={2} />
+            <LoadingState label={t.loadingWho} lines={2} />
           </div>
         ) : status === null ? null : status.grants.length === 0 ? (
           editingGrant === "" ? null : (
-            <InlineEmpty>No tool set can send yet. Messages still arrive.</InlineEmpty>
+            <InlineEmpty>{t.noToolSetSends}</InlineEmpty>
           )
         ) : (
           status.grants.map((grant) =>
@@ -1497,13 +1516,13 @@ export function Telegram() {
       </Card>
 
       <Card>
-        <CardHeader title="Recent messages" description="Newest first. Updates by itself." />
+        <CardHeader title={t.recentTitle} description={t.recentDescription} />
         {loading ? (
           <div className="settings-body">
-            <LoadingState label="Loading recent messages…" lines={2} />
+            <LoadingState label={t.loadingRecent} lines={2} />
           </div>
         ) : status === null ? null : status.recent.length === 0 ? (
-          <InlineEmpty>No messages yet. Send one to a bot to see where it goes.</InlineEmpty>
+          <InlineEmpty>{t.noRecent}</InlineEmpty>
         ) : (
           status.recent.map((entry, index) => (
             <RecentRow
@@ -1516,11 +1535,8 @@ export function Telegram() {
           ))
         )}
         <div className="settings-body">
-          <Disclosure summary="What palaia stores">
-            <p>
-              Which chat a message came from and where it went — never what it said. The list of
-              recent messages starts over when palaia restarts.
-            </p>
+          <Disclosure summary={t.whatStores}>
+            <p>{t.whatStoresText}</p>
           </Disclosure>
         </div>
       </Card>

@@ -34,7 +34,18 @@ from __future__ import annotations
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
+
+from ..i18n import Text, define_messages
 
 #: A bot's hub-side key: what ``config.yaml`` files it under, what a routing
 #: rule names, and what an agent passes to ``telegram_send``. Never the bot's
@@ -78,7 +89,7 @@ MAX_MESSAGE_CHARS = 4096
 #: :class:`palaia_hub.telegram.service.SentLedger`.
 DEFAULT_SENT_LEDGER_SIZE = 500
 
-DestinationKind = Literal["messenger", "inbox", "event", "session"]
+DestinationKind = Literal["messenger", "inbox", "event", "agent", "session"]
 
 #: A ``kind: session`` destination's channel name (issue #494): the stable
 #: name a Claude Code session opens its channel under, so a route survives
@@ -88,6 +99,391 @@ DestinationKind = Literal["messenger", "inbox", "event", "session"]
 SESSION_NAME_RE = _KEY_RE
 
 TransportKind = Literal["polling", "webhook"]
+
+
+# What the dashboard's Telegram editor shows when it refuses a setting. Read
+# from ``config.yaml`` at start-up the same checks speak English.
+_T = define_messages(
+    "telegram_models",
+    {
+        "en": {
+            "bad_chat_ref": (
+                "{ref!r} is not a usable chat reference. Fix: use the numeric chat id "
+                "(e.g. -1001234567890 — the dashboard and the telegram.message.dropped "
+                "event both print it), a public @name, or {wildcard!r} for every "
+                "chat this bot receives from."
+            ),
+            "bad_bot_key": (
+                "telegram bot key {key!r} must be 1-64 characters of "
+                "lowercase letters, digits, '_' or '-', starting with a letter "
+                "or digit"
+            ),
+            "webhook_needs_secret": (
+                "telegram bot {key!r} uses webhook transport but names no "
+                "webhook_secret. Fix: store a random value in the secret store "
+                "(PUT /api/secrets/<name>), name it here, and pass the same "
+                "value as secret_token when you call Telegram's setWebhook — "
+                "without it the endpoint accepts an update from anyone who "
+                "guesses the bot key."
+            ),
+            "messenger_needs_to": (
+                "a messenger destination needs `to`: the handle (or broadcast "
+                "query) the envelope is addressed to."
+            ),
+            "inbox_needs_vault": (
+                "an inbox destination needs `vault`: which registered vault's "
+                "inbox/ the capture lands in."
+            ),
+            "to_only_messenger": "`to` is only meaningful for kind: messenger, not {kind!r}",
+            "vault_only_inbox": "`vault` is only meaningful for kind: inbox, not {kind!r}",
+            "agent_needs_agents": (
+                "an agent destination needs `agents`: the name of the palaia "
+                "agent (or several, which a message then names with @<name>)."
+            ),
+            "agents_only_agent": "`agents` is only meaningful for kind: agent, not {kind!r}",
+            "agents_twice": "`agents` names an agent twice.",
+            "session_needs_name": (
+                "a session destination needs `session`: the channel name a Claude "
+                "Code session listens under (PALAIA_CHANNEL in the palaia-channel plugin)."
+            ),
+            "bad_session_name": (
+                "session channel name {name!r} must be 1-64 characters of lowercase "
+                "letters, digits, '_' or '-', starting with a letter or digit"
+            ),
+            "session_needs_profile": (
+                "a session destination needs `profile`: the MCP profile (tool set) whose "
+                "Claude Code session receives — the profile of the access key the "
+                "palaia-channel plugin uses."
+            ),
+            "session_only_session": "`session` is only meaningful for kind: session, not {kind!r}",
+            "profile_only_session": "`profile` is only meaningful for kind: session, not {kind!r}",
+            "bot_twice": (
+                "telegram bot key {key!r} is configured twice; keys "
+                "address a bot everywhere (routes, grants, tool calls) and "
+                "must be unique"
+            ),
+            "route_twice": (
+                "telegram route {bot}/{chat} is configured "
+                "twice; one (bot, chat) has exactly one destination — put "
+                "the second one on a different chat, or fan out from the "
+                "destination instead"
+            ),
+            "route_unknown_bot": (
+                "telegram route for {bot}/{chat} names bot "
+                "{bot!r}, which is not configured under telegram.bots "
+                "(configured: {configured}). Fix: add the bot, or "
+                "remove the route — as written, nothing would ever match it."
+            ),
+            "grant_unknown_bot": (
+                "telegram grant for profile {profile!r} names bot(s) "
+                "{unknown}, which are not configured under telegram.bots "
+                "(configured: {configured})."
+            ),
+            "none": "none",
+        },
+        "de": {
+            "bad_chat_ref": (
+                "{ref!r} ist keine verwendbare Chat-Angabe. Lösung: Nimm die numerische "
+                "Chat-ID (z. B. -1001234567890 — das Dashboard und das Ereignis "
+                "telegram.message.dropped zeigen sie an), einen öffentlichen @Namen oder "
+                "{wildcard!r} für jeden Chat, von dem dieser Bot empfängt."
+            ),
+            "bad_bot_key": (
+                "Der Telegram-Bot-Schlüssel {key!r} muss aus 1–64 Zeichen bestehen: "
+                "Kleinbuchstaben, Ziffern, '_' oder '-', beginnend mit einem Buchstaben oder "
+                "einer Ziffer."
+            ),
+            "webhook_needs_secret": (
+                "Der Telegram-Bot {key!r} nutzt den Webhook-Transport, nennt aber kein "
+                "webhook_secret. Lösung: Leg einen Zufallswert im Geheimnisspeicher ab "
+                "(PUT /api/secrets/<name>), nenn ihn hier und gib denselben Wert als "
+                "secret_token an, wenn du setWebhook von Telegram aufrufst — ohne ihn nimmt "
+                "der Endpunkt eine Aktualisierung von jedem an, der den Bot-Schlüssel errät."
+            ),
+            "messenger_needs_to": (
+                "Ein Messenger-Ziel braucht `to`: das Handle (oder die Abfrage der "
+                "Rundmeldung), an das die Nachricht adressiert ist."
+            ),
+            "inbox_needs_vault": (
+                "Ein Inbox-Ziel braucht `vault`: in die inbox/ welches registrierten "
+                "Gedächtnisses die Aufnahme kommt."
+            ),
+            "to_only_messenger": "`to` ist nur für kind: messenger sinnvoll, nicht für {kind!r}.",
+            "vault_only_inbox": "`vault` ist nur für kind: inbox sinnvoll, nicht für {kind!r}.",
+            "agent_needs_agents": (
+                "Ein Agent-Ziel braucht `agents`: den Namen des palaia Agenten "
+                "(oder mehrere, von denen eine Nachricht dann einen mit @<name> nennt)."
+            ),
+            "agents_only_agent": "`agents` ist nur für kind: agent sinnvoll, nicht für {kind!r}.",
+            "agents_twice": "`agents` nennt einen Agenten zweimal.",
+            "session_needs_name": (
+                "Ein session-Ziel braucht `session`: den Kanalnamen, unter dem eine "
+                "Claude-Code-Sitzung zuhört (PALAIA_CHANNEL im Plugin palaia-channel)."
+            ),
+            "bad_session_name": (
+                "Der Kanalname {name!r} muss 1 bis 64 Zeichen aus Kleinbuchstaben, "
+                "Ziffern, '_' oder '-' haben und mit einem Buchstaben oder einer Ziffer beginnen."
+            ),
+            "session_needs_profile": (
+                "Ein session-Ziel braucht `profile`: das MCP-Profil (Werkzeug-Set), dessen "
+                "Claude-Code-Sitzung empfängt — das Profil des Zugriffsschlüssels, den das "
+                "Plugin palaia-channel nutzt."
+            ),
+            "session_only_session": (
+                "`session` ist nur für kind: session sinnvoll, nicht für {kind!r}."
+            ),
+            "profile_only_session": (
+                "`profile` ist nur für kind: session sinnvoll, nicht für {kind!r}."
+            ),
+            "bot_twice": (
+                "Der Telegram-Bot-Schlüssel {key!r} ist doppelt eingerichtet; Schlüssel "
+                "adressieren einen Bot überall (Routen, Freigaben, Tool-Aufrufe) und müssen "
+                "eindeutig sein."
+            ),
+            "route_twice": (
+                "Die Telegram-Route {bot}/{chat} ist doppelt eingerichtet; ein (Bot, Chat) "
+                "hat genau ein Ziel — leg die zweite auf einen anderen Chat oder verteil "
+                "stattdessen vom Ziel aus weiter."
+            ),
+            "route_unknown_bot": (
+                "Die Telegram-Route für {bot}/{chat} nennt den Bot {bot!r}, der unter "
+                "telegram.bots nicht eingerichtet ist (eingerichtet: {configured}). Lösung: "
+                "Füg den Bot hinzu oder entferne die Route — so, wie sie steht, würde nie "
+                "etwas auf sie passen."
+            ),
+            "grant_unknown_bot": (
+                "Die Telegram-Freigabe für das Profil {profile!r} nennt die Bots {unknown}, "
+                "die unter telegram.bots nicht eingerichtet sind (eingerichtet: "
+                "{configured})."
+            ),
+            "none": "keine",
+        },
+        "es": {
+            "bad_chat_ref": (
+                "{ref!r} no es una referencia de chat válida. Solución: usa el id numérico "
+                "del chat (p. ej. -1001234567890; el panel y el evento "
+                "telegram.message.dropped lo muestran), un @nombre público, o {wildcard!r} "
+                "para todos los chats de los que recibe este bot."
+            ),
+            "bad_bot_key": (
+                "La clave del bot de Telegram {key!r} debe tener de 1 a 64 caracteres: "
+                "minúsculas, dígitos, '_' o '-', empezando por una letra o un dígito."
+            ),
+            "webhook_needs_secret": (
+                "El bot de Telegram {key!r} usa el transporte webhook pero no nombra ningún "
+                "webhook_secret. Solución: guarda un valor aleatorio en el almacén de "
+                "secretos (PUT /api/secrets/<nombre>), nómbralo aquí y pasa el mismo valor "
+                "como secret_token cuando llames a setWebhook de Telegram; sin él, el "
+                "endpoint acepta una actualización de cualquiera que adivine la clave del "
+                "bot."
+            ),
+            "messenger_needs_to": (
+                "Un destino de mensajero necesita `to`: el handle (o la consulta de difusión) "
+                "al que se dirige el sobre."
+            ),
+            "inbox_needs_vault": (
+                "Un destino de bandeja necesita `vault`: en la inbox/ de qué memoria "
+                "registrada se guarda la captura."
+            ),
+            "to_only_messenger": "`to` solo tiene sentido para kind: messenger, no para {kind!r}.",
+            "vault_only_inbox": "`vault` solo tiene sentido para kind: inbox, no para {kind!r}.",
+            "agent_needs_agents": (
+                "Un destino de agente necesita `agents`: el nombre del agente de "
+                "palaia (o varios, y entonces un mensaje nombra a uno con @<name>)."
+            ),
+            "agents_only_agent": "`agents` solo tiene sentido para kind: agent, no para {kind!r}.",
+            "agents_twice": "`agents` nombra un agente dos veces.",
+            "session_needs_name": (
+                "Un destino session necesita `session`: el nombre del canal con el que "
+                "escucha una sesión de Claude Code (PALAIA_CHANNEL en el plugin palaia-channel)."
+            ),
+            "bad_session_name": (
+                "El nombre de canal {name!r} debe tener de 1 a 64 caracteres entre letras "
+                "minúsculas, dígitos, '_' o '-', y empezar por una letra o un dígito."
+            ),
+            "session_needs_profile": (
+                "Un destino session necesita `profile`: el perfil MCP (conjunto de "
+                "herramientas) cuya sesión de Claude Code recibe — el perfil de la clave "
+                "de acceso que usa el plugin palaia-channel."
+            ),
+            "session_only_session": (
+                "`session` solo tiene sentido para kind: session, no para {kind!r}."
+            ),
+            "profile_only_session": (
+                "`profile` solo tiene sentido para kind: session, no para {kind!r}."
+            ),
+            "bot_twice": (
+                "La clave de bot de Telegram {key!r} está configurada dos veces; las claves "
+                "direccionan un bot en todas partes (rutas, permisos, llamadas a "
+                "herramientas) y deben ser únicas."
+            ),
+            "route_twice": (
+                "La ruta de Telegram {bot}/{chat} está configurada dos veces; un (bot, chat) "
+                "tiene exactamente un destino: pon la segunda en otro chat, o reparte desde "
+                "el destino."
+            ),
+            "route_unknown_bot": (
+                "La ruta de Telegram para {bot}/{chat} nombra el bot {bot!r}, que no está "
+                "configurado en telegram.bots (configurados: {configured}). Solución: añade "
+                "el bot o quita la ruta; tal como está, nada coincidiría nunca con ella."
+            ),
+            "grant_unknown_bot": (
+                "El permiso de Telegram para el perfil {profile!r} nombra los bots "
+                "{unknown}, que no están configurados en telegram.bots (configurados: "
+                "{configured})."
+            ),
+            "none": "ninguno",
+        },
+        "fr": {
+            "bad_chat_ref": (
+                "{ref!r} n'est pas une référence de conversation utilisable. Solution : "
+                "utilise l'id numérique de la conversation (p. ex. -1001234567890 — le "
+                "tableau de bord et l'événement telegram.message.dropped l'affichent), un "
+                "@nom public, ou {wildcard!r} pour toutes les conversations dont ce bot "
+                "reçoit."
+            ),
+            "bad_bot_key": (
+                "La clé de bot Telegram {key!r} doit faire de 1 à 64 caractères : minuscules, "
+                "chiffres, '_' ou '-', en commençant par une lettre ou un chiffre."
+            ),
+            "webhook_needs_secret": (
+                "Le bot Telegram {key!r} utilise le transport webhook mais ne nomme aucun "
+                "webhook_secret. Solution : stocke une valeur aléatoire dans le stock de "
+                "secrets (PUT /api/secrets/<nom>), nomme-la ici et donne la même valeur comme "
+                "secret_token quand tu appelles setWebhook de Telegram — sans elle, "
+                "l'endpoint accepte une mise à jour de n'importe qui devinant la clé du bot."
+            ),
+            "messenger_needs_to": (
+                "Une destination de messagerie a besoin de `to` : le handle (ou la requête de "
+                "diffusion) auquel l'enveloppe est adressée."
+            ),
+            "inbox_needs_vault": (
+                "Une destination de boîte a besoin de `vault` : dans l'inbox/ de quelle "
+                "mémoire enregistrée la capture arrive."
+            ),
+            "to_only_messenger": "`to` n'a de sens que pour kind: messenger, pas pour {kind!r}.",
+            "vault_only_inbox": "`vault` n'a de sens que pour kind: inbox, pas pour {kind!r}.",
+            "agent_needs_agents": (
+                "Une destination agent a besoin de `agents` : le nom de l'agent "
+                "palaia (ou de plusieurs, et un message en nomme alors un avec @<name>)."
+            ),
+            "agents_only_agent": "`agents` n'a de sens que pour kind: agent, pas pour {kind!r}.",
+            "agents_twice": "`agents` nomme un agent deux fois.",
+            "session_needs_name": (
+                "Une destination session a besoin de `session` : le nom du canal sous "
+                "lequel une session Claude Code écoute (PALAIA_CHANNEL dans le plugin "
+                "palaia-channel)."
+            ),
+            "bad_session_name": (
+                "Le nom de canal {name!r} doit compter 1 à 64 caractères parmi lettres "
+                "minuscules, chiffres, '_' ou '-', et commencer par une lettre ou un chiffre."
+            ),
+            "session_needs_profile": (
+                "Une destination session a besoin de `profile` : le profil MCP (ensemble "
+                "d'outils) dont la session Claude Code reçoit — le profil de la clé d'accès "
+                "qu'utilise le plugin palaia-channel."
+            ),
+            "session_only_session": (
+                "`session` n'a de sens que pour kind: session, pas pour {kind!r}."
+            ),
+            "profile_only_session": (
+                "`profile` n'a de sens que pour kind: session, pas pour {kind!r}."
+            ),
+            "bot_twice": (
+                "La clé de bot Telegram {key!r} est configurée deux fois ; les clés "
+                "adressent un bot partout (routes, droits, appels d'outils) et doivent être "
+                "uniques."
+            ),
+            "route_twice": (
+                "La route Telegram {bot}/{chat} est configurée deux fois ; un (bot, "
+                "conversation) a exactement une destination — mets la seconde sur une autre "
+                "conversation, ou répartis plutôt depuis la destination."
+            ),
+            "route_unknown_bot": (
+                "La route Telegram pour {bot}/{chat} nomme le bot {bot!r}, qui n'est pas "
+                "configuré sous telegram.bots (configurés : {configured}). Solution : ajoute "
+                "le bot ou retire la route — telle qu'elle est écrite, rien ne lui "
+                "correspondrait jamais."
+            ),
+            "grant_unknown_bot": (
+                "Le droit Telegram du profil {profile!r} nomme les bots {unknown}, qui ne "
+                "sont pas configurés sous telegram.bots (configurés : {configured})."
+            ),
+            "none": "aucun",
+        },
+        "it": {
+            "bad_chat_ref": (
+                "{ref!r} non è un riferimento di chat utilizzabile. Soluzione: usa l'id "
+                "numerico della chat (es. -1001234567890: lo mostrano il dashboard e "
+                "l'evento telegram.message.dropped), un @nome pubblico, oppure {wildcard!r} "
+                "per ogni chat da cui questo bot riceve."
+            ),
+            "bad_bot_key": (
+                "La chiave del bot Telegram {key!r} deve avere da 1 a 64 caratteri: "
+                "minuscole, cifre, '_' o '-', iniziando con una lettera o una cifra."
+            ),
+            "webhook_needs_secret": (
+                "Il bot Telegram {key!r} usa il trasporto webhook ma non indica alcun "
+                "webhook_secret. Soluzione: salva un valore casuale nell'archivio dei "
+                "segreti (PUT /api/secrets/<nome>), indicalo qui e passa lo stesso valore "
+                "come secret_token quando chiami setWebhook di Telegram: senza, l'endpoint "
+                "accetta un aggiornamento da chiunque indovini la chiave del bot."
+            ),
+            "messenger_needs_to": (
+                "Una destinazione messenger ha bisogno di `to`: l'handle (o la query "
+                "dell'annuncio a tutti) a cui è indirizzata la busta."
+            ),
+            "inbox_needs_vault": (
+                "Una destinazione inbox ha bisogno di `vault`: nella inbox/ di quale memoria "
+                "registrata finisce la cattura."
+            ),
+            "to_only_messenger": "`to` ha senso solo per kind: messenger, non per {kind!r}.",
+            "vault_only_inbox": "`vault` ha senso solo per kind: inbox, non per {kind!r}.",
+            "agent_needs_agents": (
+                "Una destinazione agente ha bisogno di `agents`: il nome dell'agente "
+                "palaia (o di più agenti, e un messaggio ne nomina allora uno con @<name>)."
+            ),
+            "agents_only_agent": "`agents` ha senso solo per kind: agent, non per {kind!r}.",
+            "agents_twice": "`agents` nomina un agente due volte.",
+            "session_needs_name": (
+                "Una destinazione session richiede `session`: il nome del canale con cui "
+                "ascolta una sessione di Claude Code (PALAIA_CHANNEL nel plugin palaia-channel)."
+            ),
+            "bad_session_name": (
+                "Il nome del canale {name!r} deve avere da 1 a 64 caratteri tra lettere "
+                "minuscole, cifre, '_' o '-', e iniziare con una lettera o una cifra."
+            ),
+            "session_needs_profile": (
+                "Una destinazione session richiede `profile`: il profilo MCP (set di "
+                "strumenti) la cui sessione di Claude Code riceve — il profilo della chiave "
+                "di accesso usata dal plugin palaia-channel."
+            ),
+            "session_only_session": "`session` ha senso solo per kind: session, non per {kind!r}.",
+            "profile_only_session": "`profile` ha senso solo per kind: session, non per {kind!r}.",
+            "bot_twice": (
+                "La chiave del bot Telegram {key!r} è configurata due volte; le chiavi "
+                "indirizzano un bot ovunque (route, permessi, chiamate agli strumenti) e "
+                "devono essere uniche."
+            ),
+            "route_twice": (
+                "La route Telegram {bot}/{chat} è configurata due volte; un (bot, chat) ha "
+                "esattamente una destinazione: metti la seconda su un'altra chat, oppure "
+                "smista dalla destinazione."
+            ),
+            "route_unknown_bot": (
+                "La route Telegram per {bot}/{chat} indica il bot {bot!r}, che non è "
+                "configurato in telegram.bots (configurati: {configured}). Soluzione: "
+                "aggiungi il bot o rimuovi la route: così com'è scritta, nulla "
+                "corrisponderebbe mai."
+            ),
+            "grant_unknown_bot": (
+                "Il permesso Telegram per il profilo {profile!r} indica i bot {unknown}, che "
+                "non sono configurati in telegram.bots (configurati: {configured})."
+            ),
+            "none": "nessuno",
+        },
+    },
+)
 
 
 class TelegramConfigError(ValueError):
@@ -122,12 +518,7 @@ def normalise_chat_ref(ref: str) -> str:
     lowered = text.lower()
     if _USERNAME_RE.match(lowered):
         return lowered
-    raise TelegramConfigError(
-        f"{ref!r} is not a usable chat reference. Fix: use the numeric chat id "
-        f"(e.g. -1001234567890 — the dashboard and the telegram.message.dropped "
-        f"event both print it), a public @name, or {CHAT_WILDCARD!r} for every "
-        "chat this bot receives from."
-    )
+    raise TelegramConfigError(_T("bad_chat_ref", ref=ref, wildcard=CHAT_WILDCARD))
 
 
 class TelegramBotConfig(BaseModel):
@@ -164,32 +555,21 @@ class TelegramBotConfig(BaseModel):
     @classmethod
     def _check_key(cls, value: str) -> str:
         if not _KEY_RE.match(value):
-            raise ValueError(
-                f"telegram bot key {value!r} must be 1-64 characters of "
-                "lowercase letters, digits, '_' or '-', starting with a letter "
-                "or digit"
-            )
+            raise ValueError(_T("bad_bot_key", key=value))
         return value
 
     @model_validator(mode="after")
     def _check_webhook_secret(self) -> TelegramBotConfig:
         if self.transport == "webhook" and not (self.webhook_secret or "").strip():
-            raise ValueError(
-                f"telegram bot {self.key!r} uses webhook transport but names no "
-                "webhook_secret. Fix: store a random value in the secret store "
-                "(PUT /api/secrets/<name>), name it here, and pass the same "
-                "value as secret_token when you call Telegram's setWebhook — "
-                "without it the endpoint accepts an update from anyone who "
-                "guesses the bot key."
-            )
+            raise ValueError(_T("webhook_needs_secret", key=self.key))
         return self
 
 
 class TelegramDestination(BaseModel):
     """Where a routed message lands: one of the hub's existing surfaces.
 
-    Four kinds. There is no ``kind: automation``, because an automation
-    trigger already *is* one of these: automations fire off the hub's event
+    Three kinds, and no fourth, because the issue's fourth ("an automation
+    trigger") already *is* one of these: automations fire off the hub's event
     bus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so
     ``kind: event`` is how a Telegram message triggers an automation. Stated
     here rather than discovered by an operator who wrote ``kind: automation``
@@ -219,57 +599,50 @@ class TelegramDestination(BaseModel):
     #: another's, carried as ``data.label``. ``None`` uses the route's bot
     #: and chat, which is what a single-route hub wants anyway.
     label: str | None = None
-    #: ``session``: the channel name a Claude Code session listens under
-    #: (``PALAIA_CHANNEL`` in the palaia-channel plugin). The newest live
-    #: session of :attr:`profile` that opened this name receives the message.
+    #: ``agent`` (SPEC-704): the palaia agent(s) a message in this chat
+    #: starts a run of, by name. With more than one, a message names the one
+    #: it is for with ``@<name>``.
+    agents: list[str] | None = None
+    #: ``session`` (issue #494): the channel name a Claude Code session
+    #: listens under (``PALAIA_CHANNEL`` in the palaia-channel plugin). The
+    #: newest live session of :attr:`profile` that opened this name receives
+    #: the message.
     session: str | None = None
-    #: ``session``: the MCP profile whose sessions may receive (issue #494).
-    #: A session of any other profile never does, whatever name it opens.
+    #: ``session``: the MCP profile whose sessions may receive. A session of
+    #: any other profile never does, whatever name it opens.
     profile: str | None = None
 
     @model_validator(mode="after")
     def _check_kind_fields(self) -> TelegramDestination:
         if self.kind == "messenger" and not (self.to or "").strip():
-            raise ValueError(
-                "a messenger destination needs `to`: the handle (or broadcast "
-                "query) the envelope is addressed to."
-            )
+            raise ValueError(_T("messenger_needs_to"))
         if self.kind == "inbox" and not (self.vault or "").strip():
-            raise ValueError(
-                "an inbox destination needs `vault`: which registered vault's "
-                "inbox/ the capture lands in."
-            )
+            raise ValueError(_T("inbox_needs_vault"))
         if self.kind == "session":
             name = (self.session or "").strip()
             if not name:
-                raise ValueError(
-                    "a session destination needs `session`: the channel name a "
-                    "Claude Code session listens under (PALAIA_CHANNEL in the "
-                    "palaia-channel plugin)."
-                )
+                raise ValueError(_T("session_needs_name"))
             if not SESSION_NAME_RE.match(name):
-                raise ValueError(
-                    f"session channel name {name!r} must be 1-64 characters of "
-                    "lowercase letters, digits, '_' or '-', starting with a letter "
-                    "or digit"
-                )
+                raise ValueError(_T("bad_session_name", name=name))
             self.session = name
             profile = (self.profile or "").strip()
             if not profile:
-                raise ValueError(
-                    "a session destination needs `profile`: the MCP profile (tool "
-                    "set) whose Claude Code session receives — the profile of the "
-                    "access key the palaia-channel plugin uses."
-                )
+                raise ValueError(_T("session_needs_profile"))
             self.profile = profile
         if self.kind != "session" and self.session is not None:
-            raise ValueError(f"`session` is only meaningful for kind: session, not {self.kind!r}")
+            raise ValueError(_T("session_only_session", kind=self.kind))
         if self.kind != "session" and self.profile is not None:
-            raise ValueError(f"`profile` is only meaningful for kind: session, not {self.kind!r}")
+            raise ValueError(_T("profile_only_session", kind=self.kind))
         if self.kind != "messenger" and self.to is not None:
-            raise ValueError(f"`to` is only meaningful for kind: messenger, not {self.kind!r}")
+            raise ValueError(_T("to_only_messenger", kind=self.kind))
         if self.kind != "inbox" and self.vault is not None:
-            raise ValueError(f"`vault` is only meaningful for kind: inbox, not {self.kind!r}")
+            raise ValueError(_T("vault_only_inbox", kind=self.kind))
+        if self.kind == "agent" and not self.agents:
+            raise ValueError(_T("agent_needs_agents"))
+        if self.kind != "agent" and self.agents is not None:
+            raise ValueError(_T("agents_only_agent", kind=self.kind))
+        if self.agents is not None and len(set(self.agents)) != len(self.agents):
+            raise ValueError(_T("agents_twice"))
         return self
 
     def describe(self) -> str:
@@ -278,6 +651,8 @@ class TelegramDestination(BaseModel):
             return f"messenger:{self.to}"
         if self.kind == "inbox":
             return f"inbox:{self.vault}"
+        if self.kind == "agent":
+            return f"agent:{','.join(self.agents or [])}"
         if self.kind == "session":
             return f"session:{self.profile}/{self.session}"
         return "event"
@@ -369,11 +744,7 @@ class TelegramSettings(BaseModel):
         seen: set[str] = set()
         for bot in self.bots:
             if bot.key in seen:
-                raise ValueError(
-                    f"telegram bot key {bot.key!r} is configured twice; keys "
-                    "address a bot everywhere (routes, grants, tool calls) and "
-                    "must be unique"
-                )
+                raise ValueError(_T("bot_twice", key=bot.key))
             seen.add(bot.key)
         return self
 
@@ -383,12 +754,7 @@ class TelegramSettings(BaseModel):
         for route in self.routes:
             key = (route.bot, route.chat)
             if key in seen:
-                raise ValueError(
-                    f"telegram route {route.bot}/{route.chat} is configured "
-                    "twice; one (bot, chat) has exactly one destination — put "
-                    "the second one on a different chat, or fan out from the "
-                    "destination instead"
-                )
+                raise ValueError(_T("route_twice", bot=route.bot, chat=route.chat))
             seen.add(key)
         return self
 
@@ -422,18 +788,23 @@ class TelegramSettings(BaseModel):
         for route in self.routes:
             if route.bot not in keys:
                 raise TelegramConfigError(
-                    f"telegram route for {route.bot}/{route.chat} names bot "
-                    f"{route.bot!r}, which is not configured under telegram.bots "
-                    f"(configured: {sorted(keys) or 'none'}). Fix: add the bot, or "
-                    "remove the route — as written, nothing would ever match it."
+                    _T(
+                        "route_unknown_bot",
+                        bot=route.bot,
+                        chat=route.chat,
+                        configured=sorted(keys) or _T("none"),
+                    )
                 )
         for grant in self.grants:
             unknown = [b for b in grant.bots if b != CHAT_WILDCARD and b not in keys]
             if unknown:
                 raise TelegramConfigError(
-                    f"telegram grant for profile {grant.profile!r} names bot(s) "
-                    f"{unknown}, which are not configured under telegram.bots "
-                    f"(configured: {sorted(keys) or 'none'})."
+                    _T(
+                        "grant_unknown_bot",
+                        profile=grant.profile,
+                        unknown=unknown,
+                        configured=sorted(keys) or _T("none"),
+                    )
                 )
 
 
@@ -683,14 +1054,34 @@ class BotCheck(BaseModel):
     username: str | None = None
     checked_at: float
     #: Why it failed, token-scrubbed and cut short. ``None`` when ``ok``.
+    #: English as stored; what the dashboard gets is in the language of the
+    #: request (see :meth:`failed`).
     error: str | None = None
+    _error_text: Text | None = PrivateAttr(default=None)
+
+    @classmethod
+    def failed(cls, *, checked_at: float, error: str, text: Text | None = None) -> BotCheck:
+        """A failed check. ``text``: palaia's own words for it, kept to be put
+        into the reader's language when shown (``error`` is its English)."""
+        check = cls(ok=False, checked_at=checked_at, error=error)
+        check._error_text = text
+        return check
+
+    @model_serializer(mode="wrap")
+    def _in_the_readers_language(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        data: dict[str, object] = handler(self)
+        if self._error_text is not None and data.get("error") is not None:
+            data["error"] = str(self._error_text)
+        return data
 
 
 # -- errors -------------------------------------------------------------------
 
 
 class TelegramError(Exception):
-    """Base for every caller-facing connector failure.
+    """Base for every caller-facing connector failure. Its message is a
+    ``str`` or a :class:`~palaia_hub.i18n.Text` (:attr:`message`) the dashboard
+    puts into the reader's language when it shows it.
 
     Turned into a ``ToolResult(is_error=True, ...)`` by
     :mod:`palaia_hub.gateway.telegram_tools` and never allowed to escape as
@@ -699,6 +1090,11 @@ class TelegramError(Exception):
     fix, and **none of them ever carries a token**: see
     :mod:`palaia_hub.telegram.api`.
     """
+
+    @property
+    def message(self) -> str | Text:
+        first = self.args[0] if self.args else ""
+        return first if isinstance(first, str | Text) else str(self)
 
 
 class UnknownBotError(TelegramError):

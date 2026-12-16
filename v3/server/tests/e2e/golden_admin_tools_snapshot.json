@@ -111,6 +111,48 @@
       "type": "object"
     }
   },
+  "palaia_addon_settings": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change an installed add-on's settings without reinstalling it, such as a new API key: the fields of its settings form (config_schema in palaia_addons_list). A secret left empty keeps its value. A container add-on restarts with them and keeps its data.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "clear": {
+          "description": "Field names whose value is removed, a stored secret included.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Clear",
+          "type": "array"
+        },
+        "config": {
+          "additionalProperties": true,
+          "description": "New values, by field name. A secret left empty keeps its stored value; a plain setting sent empty is removed.",
+          "title": "Config",
+          "type": "object"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "upstream_key": {
+          "description": "The installed add-on's key.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "upstream_key"
+      ],
+      "type": "object"
+    }
+  },
   "palaia_addon_update": {
     "annotations": {
       "destructiveHint": true,
@@ -167,6 +209,1102 @@
       "title": null
     },
     "description": "The installed add-ons (MCP servers palaia runs or connects to): running or not, update available, tool sets.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_agent_create": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Set up a palaia agent: instructions and a model, the palaia tools it may use (its own memory; stash, Telegram and add-ons such as the browser only when named), triggers (cron-style schedules, events), optional Python script steps run in a sandbox, the Telegram chats it may report to, and its limits. Without confirm it changes nothing and answers with a plain summary: show it to the user and ask before calling again with confirm: true. To let people talk to it on Telegram, route a chat to it with palaia_telegram_route_add (destination kind 'agent').",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "instructions": {
+          "maxLength": 20000,
+          "minLength": 1,
+          "title": "Instructions",
+          "type": "string"
+        },
+        "limits": {
+          "additionalProperties": false,
+          "description": "Cost is bounded (Safety 5): always run time, runs and turns.",
+          "properties": {
+            "max_proactive_messages_per_day": {
+              "default": 5,
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Max Proactive Messages Per Day",
+              "type": "integer"
+            },
+            "max_run_seconds": {
+              "default": 300,
+              "maximum": 3600,
+              "minimum": 30,
+              "title": "Max Run Seconds",
+              "type": "integer"
+            },
+            "max_runs_per_day": {
+              "default": 24,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Max Runs Per Day",
+              "type": "integer"
+            },
+            "max_turns": {
+              "anyOf": [
+                {
+                  "maximum": 200,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Turns"
+            },
+            "monthly_budget_usd": {
+              "default": 5.0,
+              "maximum": 10000.0,
+              "minimum": 0.0,
+              "title": "Monthly Budget Usd",
+              "type": "number"
+            }
+          },
+          "title": "AgentLimits",
+          "type": "object"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "Which model the hub's background sessions use (SPEC-701).",
+              "properties": {
+                "api": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "An API provider, its model and the monthly spending limit.",
+                      "properties": {
+                        "base_url": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Base Url"
+                        },
+                        "model": {
+                          "default": "",
+                          "title": "Model",
+                          "type": "string"
+                        },
+                        "monthly_limit_usd": {
+                          "default": 10.0,
+                          "maximum": 100000.0,
+                          "minimum": 0.0,
+                          "title": "Monthly Limit Usd",
+                          "type": "number"
+                        },
+                        "price_input_per_mtok": {
+                          "anyOf": [
+                            {
+                              "minimum": 0.0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Price Input Per Mtok"
+                        },
+                        "price_output_per_mtok": {
+                          "anyOf": [
+                            {
+                              "minimum": 0.0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Price Output Per Mtok"
+                        },
+                        "provider": {
+                          "default": "anthropic",
+                          "enum": [
+                            "anthropic",
+                            "openai",
+                            "gemini",
+                            "xai",
+                            "openai_compatible"
+                          ],
+                          "title": "Provider",
+                          "type": "string"
+                        }
+                      },
+                      "title": "ApiModelSettings",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "choice": {
+                  "default": "none",
+                  "enum": [
+                    "none",
+                    "tool",
+                    "api"
+                  ],
+                  "title": "Choice",
+                  "type": "string"
+                },
+                "tool": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "agy",
+                        "grok"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Tool"
+                }
+              },
+              "title": "ModelSettings",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "1-32 lowercase letters, digits or '-' (e.g. 'tender-watch').",
+          "title": "Name",
+          "type": "string"
+        },
+        "purpose": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Purpose",
+          "type": "string"
+        },
+        "reports_to": {
+          "additionalProperties": false,
+          "description": "Where the agent may speak up on its own (Safety 4).",
+          "properties": {
+            "dashboard": {
+              "default": true,
+              "title": "Dashboard",
+              "type": "boolean"
+            },
+            "telegram": {
+              "items": {
+                "additionalProperties": false,
+                "description": "One Telegram chat, reached through one of the hub's bots.",
+                "properties": {
+                  "bot": {
+                    "title": "Bot",
+                    "type": "string"
+                  },
+                  "chat": {
+                    "title": "Chat",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "bot",
+                  "chat"
+                ],
+                "title": "TelegramChat",
+                "type": "object"
+              },
+              "title": "Telegram",
+              "type": "array"
+            }
+          },
+          "title": "ReportsTo",
+          "type": "object"
+        },
+        "steps": {
+          "items": {
+            "additionalProperties": false,
+            "description": "Deterministic work before the model step, in a sandboxed container.",
+            "properties": {
+              "image": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Image"
+              },
+              "name": {
+                "maxLength": 40,
+                "minLength": 1,
+                "title": "Name",
+                "type": "string"
+              },
+              "network": {
+                "default": false,
+                "title": "Network",
+                "type": "boolean"
+              },
+              "script": {
+                "maxLength": 8000,
+                "minLength": 1,
+                "title": "Script",
+                "type": "string"
+              },
+              "timeout_seconds": {
+                "default": 60,
+                "maximum": 600,
+                "minimum": 5,
+                "title": "Timeout Seconds",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "script"
+            ],
+            "title": "ScriptStep",
+            "type": "object"
+          },
+          "maxItems": 3,
+          "title": "Steps",
+          "type": "array"
+        },
+        "timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timezone"
+        },
+        "tools": {
+          "additionalProperties": false,
+          "description": "The palaia tools an agent may use. Narrow by default (Safety 3).",
+          "properties": {
+            "addons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Addons",
+              "type": "array"
+            },
+            "memory": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Memory"
+            },
+            "stash": {
+              "default": false,
+              "title": "Stash",
+              "type": "boolean"
+            },
+            "telegram": {
+              "default": false,
+              "title": "Telegram",
+              "type": "boolean"
+            }
+          },
+          "title": "AgentTools",
+          "type": "object"
+        },
+        "triggers": {
+          "additionalProperties": false,
+          "description": "When it runs. A Telegram chat routed to the agent (``kind: agent``)\nand a click or MCP call (manual) start runs too.",
+          "properties": {
+            "events": {
+              "items": {
+                "additionalProperties": false,
+                "description": "Run when a hub event happens (SPEC-201) and its condition holds (SPEC-307).",
+                "properties": {
+                  "condition": {
+                    "items": {
+                      "additionalProperties": false,
+                      "description": "One ``field <op> value`` clause.\n\n``field`` is either one of :data:`ConditionField` or a ``data.<key>``\npath reaching into the envelope's ``data`` object \u2014 validated as a\nstring here (not a stricter ``Literal``) precisely because ``<key>`` is\nopen-ended; :mod:`.conditions` is what actually enforces the grammar.",
+                      "properties": {
+                        "field": {
+                          "title": "Field",
+                          "type": "string"
+                        },
+                        "op": {
+                          "enum": [
+                            "equals",
+                            "contains",
+                            "prefix"
+                          ],
+                          "title": "Op",
+                          "type": "string"
+                        },
+                        "value": {
+                          "title": "Value",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "op",
+                        "value"
+                      ],
+                      "title": "ConditionClause",
+                      "type": "object"
+                    },
+                    "title": "Condition",
+                    "type": "array"
+                  },
+                  "event": {
+                    "title": "Event",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "event"
+                ],
+                "title": "EventTrigger",
+                "type": "object"
+              },
+              "title": "Events",
+              "type": "array"
+            },
+            "schedule": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Schedule",
+              "type": "array"
+            }
+          },
+          "title": "AgentTriggers",
+          "type": "object"
+        }
+      },
+      "required": [
+        "purpose",
+        "instructions",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_delete": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Delete a palaia agent and its run journal. Its memory stays.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The agent's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_enable": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Switch a palaia agent on or off (off: no trigger starts it).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The agent's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_get": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "One palaia agent: its definition, a plain summary, its last and next run.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The agent's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_run": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Start a palaia agent now (it queues when a run is going on).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The agent's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_runs": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "A palaia agent's run journal, newest first: trigger, duration, tools called, messages sent, outcome, cost for API-key models.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "before": {
+          "description": "the last run id seen",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "limit": {
+          "default": 20,
+          "maximum": 200,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "name": {
+          "description": "The agent's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_test": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "One dry run of a palaia agent, optionally with a message as if someone had written it. It uses its tools for real (its memory included), but the Telegram messages it would send come back to you instead of going out.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "anyOf": [
+            {
+              "maxLength": 4000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
+        "name": {
+          "description": "The agent's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_update": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change a palaia agent; fields left out keep their value. Without confirm it answers with the summary of the changed agent and changes nothing.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Enabled"
+        },
+        "instructions": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instructions"
+        },
+        "limits": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "Cost is bounded (Safety 5): always run time, runs and turns.",
+              "properties": {
+                "max_proactive_messages_per_day": {
+                  "default": 5,
+                  "maximum": 100,
+                  "minimum": 0,
+                  "title": "Max Proactive Messages Per Day",
+                  "type": "integer"
+                },
+                "max_run_seconds": {
+                  "default": 300,
+                  "maximum": 3600,
+                  "minimum": 30,
+                  "title": "Max Run Seconds",
+                  "type": "integer"
+                },
+                "max_runs_per_day": {
+                  "default": 24,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Runs Per Day",
+                  "type": "integer"
+                },
+                "max_turns": {
+                  "anyOf": [
+                    {
+                      "maximum": 200,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Max Turns"
+                },
+                "monthly_budget_usd": {
+                  "default": 5.0,
+                  "maximum": 10000.0,
+                  "minimum": 0.0,
+                  "title": "Monthly Budget Usd",
+                  "type": "number"
+                }
+              },
+              "title": "AgentLimits",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "model": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "Which model the hub's background sessions use (SPEC-701).",
+              "properties": {
+                "api": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "An API provider, its model and the monthly spending limit.",
+                      "properties": {
+                        "base_url": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Base Url"
+                        },
+                        "model": {
+                          "default": "",
+                          "title": "Model",
+                          "type": "string"
+                        },
+                        "monthly_limit_usd": {
+                          "default": 10.0,
+                          "maximum": 100000.0,
+                          "minimum": 0.0,
+                          "title": "Monthly Limit Usd",
+                          "type": "number"
+                        },
+                        "price_input_per_mtok": {
+                          "anyOf": [
+                            {
+                              "minimum": 0.0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Price Input Per Mtok"
+                        },
+                        "price_output_per_mtok": {
+                          "anyOf": [
+                            {
+                              "minimum": 0.0,
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Price Output Per Mtok"
+                        },
+                        "provider": {
+                          "default": "anthropic",
+                          "enum": [
+                            "anthropic",
+                            "openai",
+                            "gemini",
+                            "xai",
+                            "openai_compatible"
+                          ],
+                          "title": "Provider",
+                          "type": "string"
+                        }
+                      },
+                      "title": "ApiModelSettings",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "choice": {
+                  "default": "none",
+                  "enum": [
+                    "none",
+                    "tool",
+                    "api"
+                  ],
+                  "title": "Choice",
+                  "type": "string"
+                },
+                "tool": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "claude",
+                        "codex",
+                        "agy",
+                        "grok"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Tool"
+                }
+              },
+              "title": "ModelSettings",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "name": {
+          "description": "The agent's name.",
+          "type": "string"
+        },
+        "purpose": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Purpose"
+        },
+        "reports_to": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "Where the agent may speak up on its own (Safety 4).",
+              "properties": {
+                "dashboard": {
+                  "default": true,
+                  "title": "Dashboard",
+                  "type": "boolean"
+                },
+                "telegram": {
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "One Telegram chat, reached through one of the hub's bots.",
+                    "properties": {
+                      "bot": {
+                        "title": "Bot",
+                        "type": "string"
+                      },
+                      "chat": {
+                        "title": "Chat",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "bot",
+                      "chat"
+                    ],
+                    "title": "TelegramChat",
+                    "type": "object"
+                  },
+                  "title": "Telegram",
+                  "type": "array"
+                }
+              },
+              "title": "ReportsTo",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": false,
+                "description": "Deterministic work before the model step, in a sandboxed container.",
+                "properties": {
+                  "image": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "title": "Image"
+                  },
+                  "name": {
+                    "maxLength": 40,
+                    "minLength": 1,
+                    "title": "Name",
+                    "type": "string"
+                  },
+                  "network": {
+                    "default": false,
+                    "title": "Network",
+                    "type": "boolean"
+                  },
+                  "script": {
+                    "maxLength": 8000,
+                    "minLength": 1,
+                    "title": "Script",
+                    "type": "string"
+                  },
+                  "timeout_seconds": {
+                    "default": 60,
+                    "maximum": 600,
+                    "minimum": 5,
+                    "title": "Timeout Seconds",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "name",
+                  "script"
+                ],
+                "title": "ScriptStep",
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Steps"
+        },
+        "timezone": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timezone"
+        },
+        "tools": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "The palaia tools an agent may use. Narrow by default (Safety 3).",
+              "properties": {
+                "addons": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Addons",
+                  "type": "array"
+                },
+                "memory": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Memory"
+                },
+                "stash": {
+                  "default": false,
+                  "title": "Stash",
+                  "type": "boolean"
+                },
+                "telegram": {
+                  "default": false,
+                  "title": "Telegram",
+                  "type": "boolean"
+                }
+              },
+              "title": "AgentTools",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "triggers": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "description": "When it runs. A Telegram chat routed to the agent (``kind: agent``)\nand a click or MCP call (manual) start runs too.",
+              "properties": {
+                "events": {
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "Run when a hub event happens (SPEC-201) and its condition holds (SPEC-307).",
+                    "properties": {
+                      "condition": {
+                        "items": {
+                          "additionalProperties": false,
+                          "description": "One ``field <op> value`` clause.\n\n``field`` is either one of :data:`ConditionField` or a ``data.<key>``\npath reaching into the envelope's ``data`` object \u2014 validated as a\nstring here (not a stricter ``Literal``) precisely because ``<key>`` is\nopen-ended; :mod:`.conditions` is what actually enforces the grammar.",
+                          "properties": {
+                            "field": {
+                              "title": "Field",
+                              "type": "string"
+                            },
+                            "op": {
+                              "enum": [
+                                "equals",
+                                "contains",
+                                "prefix"
+                              ],
+                              "title": "Op",
+                              "type": "string"
+                            },
+                            "value": {
+                              "title": "Value",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "field",
+                            "op",
+                            "value"
+                          ],
+                          "title": "ConditionClause",
+                          "type": "object"
+                        },
+                        "title": "Condition",
+                        "type": "array"
+                      },
+                      "event": {
+                        "title": "Event",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "event"
+                    ],
+                    "title": "EventTrigger",
+                    "type": "object"
+                  },
+                  "title": "Events",
+                  "type": "array"
+                },
+                "schedule": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Schedule",
+                  "type": "array"
+                }
+              },
+              "title": "AgentTriggers",
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agents_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The palaia agents on this server: what each does, when it runs, its last run and its next one.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {},
@@ -3167,11 +4305,27 @@
           "additionalProperties": false,
           "description": "Where a routed message lands: one of the hub's existing surfaces.\n\nThree kinds, and no fourth, because the issue's fourth (\"an automation\ntrigger\") already *is* one of these: automations fire off the hub's event\nbus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so\n``kind: event`` is how a Telegram message triggers an automation. Stated\nhere rather than discovered by an operator who wrote ``kind: automation``\nand got a validation error with no hint.",
           "properties": {
+            "agents": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Agents"
+            },
             "kind": {
               "enum": [
                 "messenger",
                 "inbox",
-                "event"
+                "event",
+                "agent"
               ],
               "title": "Kind",
               "type": "string"
@@ -3307,11 +4461,27 @@
           "additionalProperties": false,
           "description": "Where a routed message lands: one of the hub's existing surfaces.\n\nThree kinds, and no fourth, because the issue's fourth (\"an automation\ntrigger\") already *is* one of these: automations fire off the hub's event\nbus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so\n``kind: event`` is how a Telegram message triggers an automation. Stated\nhere rather than discovered by an operator who wrote ``kind: automation``\nand got a validation error with no hint.",
           "properties": {
+            "agents": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Agents"
+            },
             "kind": {
               "enum": [
                 "messenger",
                 "inbox",
-                "event"
+                "event",
+                "agent"
               ],
               "title": "Kind",
               "type": "string"
@@ -3786,6 +4956,21 @@
       "title": null
     },
     "description": "The tool sets (profiles) AI apps connect to: which memories, built-in tools and outside servers each carries, and each memory's tool names.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_tools_available": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "What an agent can be given: the memories, installed add-ons and connected servers, the built-in tools and the Telegram chats routed to agents. Call it before palaia_agent_create.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {},

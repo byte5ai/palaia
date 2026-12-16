@@ -1,7 +1,7 @@
 /**
  * Add-ons (SPEC-304, redesigned for issues 570 and 571): tools installed once in
- * palaia that every connected AI app can use. In English and German
- * (`Marketplace.messages.ts`).
+ * palaia that every connected AI app can use. Its texts are in
+ * `Marketplace.messages.ts`.
  *
  * Two tabs, kept in the address: **Installed** (the default — what runs,
  * what has an update) and **Browse** (SPEC-303's merged list: palaia's
@@ -16,6 +16,10 @@
  * consent token) and, for `remote`/`container` entries, a form generated
  * from the entry's `config_schema`. A `skill`/`mcpb`/`plugin` entry is set
  * up in the AI app itself, so this page only lists it and hands off.
+ *
+ * An installed add-on's settings change in place (issue 844): its
+ * "Settings" action opens the same form, filled with its plain values; a
+ * secret shows only that a value is saved, and is replaced or removed.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -54,8 +58,7 @@ import type {
 import { api, ApiError } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
-import { browserLocale, useMessages } from "../lib/i18n";
-import { LocaleProvider } from "../lib/LocaleProvider";
+import { useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import { MarketplaceIcon, SearchIcon } from "../shell/icons";
 import { SignInControls, SignInDialog } from "./AddonSignIn";
@@ -388,6 +391,90 @@ function compareSettings(
   return change;
 }
 
+/** The form's values for an installed add-on's plain settings, which the hub
+ * keeps as text: a switch from "True"/"False", a number from its digits. */
+function formValuesOf(addon: InstalledAddon): ConfigFormValues {
+  const values: ConfigFormValues = {};
+  const properties = addon.config_schema?.properties ?? {};
+  for (const [key, raw] of Object.entries(addon.config ?? {})) {
+    const prop = properties[key];
+    if (prop?.type === "boolean") values[key] = raw.toLowerCase() === "true";
+    else if (prop?.type === "number" && raw !== "" && !Number.isNaN(Number(raw)))
+      values[key] = Number(raw);
+    else values[key] = raw;
+  }
+  return values;
+}
+
+/** Issue 844: change an installed add-on's settings without reinstalling it. */
+function SettingsDialog({
+  addon,
+  onCancel,
+  onSaved,
+}: {
+  addon: InstalledAddon;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const t = useMessages(marketplaceMessages);
+  const toast = useToast();
+  const [values, setValues] = useState<ConfigFormValues>(() => formValuesOf(addon));
+  const [cleared, setCleared] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const schema = addon.config_schema ?? null;
+  const stored = addon.secrets_set ?? [];
+  // A saved secret left empty counts as filled in, unless it is being removed.
+  const filled: ConfigFormValues = { ...values };
+  for (const key of stored) {
+    if (!cleared.includes(key) && !filled[key]) filled[key] = "saved";
+  }
+  const missing = missingRequiredFields(schema, filled);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      await api.changeAddonSettings(addon.upstream_key, { config: values, clear: cleared });
+      toast.show(t.settingsSavedToast(addon.name));
+      onSaved();
+    } catch (err) {
+      setError(describeApiError(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open
+      onCancel={onCancel}
+      onConfirm={() => void save()}
+      title={t.settingsTitle(addon.name)}
+      confirmLabel={t.settingsSave}
+      busy={saving}
+      confirmDisabled={missing.length > 0}
+    >
+      <div className="stack stack--3" data-testid="addon-settings">
+        <p>{addon.kind === "container" ? t.settingsRestarts : t.settingsReconnects}</p>
+        <ConfigSchemaForm
+          schema={schema}
+          values={values}
+          onChange={setValues}
+          storedSecrets={stored}
+          cleared={cleared}
+          onClearedChange={setCleared}
+        />
+        {error ? (
+          <p className="field__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </ConfirmDialog>
+  );
+}
+
 function InstalledRow({
   addon,
   onChanged,
@@ -401,6 +488,8 @@ function InstalledRow({
   const toast = useToast();
   const [busy, setBusy] = useState<"update" | "remove" | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const hasSettings = Object.keys(addon.config_schema?.properties ?? {}).length > 0;
   // ADR-008: the new version runs only after the owner saw it and agreed.
   const [pendingUpdate, setPendingUpdate] = useState<{
     token: string;
@@ -482,6 +571,11 @@ function InstalledRow({
                 {t.openScreen}
               </LinkButton>
             ) : null}
+            {hasSettings ? (
+              <Button size="sm" onClick={() => setEditing(true)} disabled={busy !== null}>
+                {t.settings}
+              </Button>
+            ) : null}
             {addon.update_available ? (
               <Button
                 size="sm"
@@ -539,6 +633,16 @@ function InstalledRow({
           </div>
         ) : null}
       </ConfirmDialog>
+      {editing ? (
+        <SettingsDialog
+          addon={addon}
+          onCancel={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            onChanged();
+          }}
+        />
+      ) : null}
       <ConfirmDialog
         open={confirming}
         onCancel={() => setConfirming(false)}
@@ -816,15 +920,6 @@ function BrowseView({
 }
 
 export function Marketplace() {
-  const [locale] = useState(() => browserLocale());
-  return (
-    <LocaleProvider locale={locale}>
-      <AddOns />
-    </LocaleProvider>
-  );
-}
-
-function AddOns() {
   const t = useMessages(marketplaceMessages);
   const [params, setParams] = useSearchParams();
   const installId = params.get("install");

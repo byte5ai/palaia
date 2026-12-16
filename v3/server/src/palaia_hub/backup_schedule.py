@@ -75,12 +75,39 @@ from typing import TYPE_CHECKING, Any
 
 from .backup_targets import BackupRun, BackupTarget, BackupTargetError, run_target
 from .events.schema import HubEventHook
+from .i18n import define_messages
 from .vault.atomic import atomic_write_bytes
 
 if TYPE_CHECKING:
     from .vault_remote import VaultRemotes
 
 logger = logging.getLogger("palaia_hub.backup_schedule")
+
+_T = define_messages(
+    "backup_schedule",
+    {
+        "en": {
+            "busy": "a backup to {name!r} is already being written by this hub. Wait for it "
+            "to finish — it is the backup you asked for."
+        },
+        "de": {
+            "busy": "Dieser Hub schreibt gerade schon ein Backup nach {name!r}. Warte, bis es "
+            "fertig ist — es ist das Backup, das du angefordert hast."
+        },
+        "es": {
+            "busy": "Este hub ya está escribiendo una copia de seguridad en {name!r}. Espera "
+            "a que termine: es la copia que pediste."
+        },
+        "fr": {
+            "busy": "Ce hub écrit déjà une sauvegarde vers {name!r}. Attends qu'elle soit "
+            "terminée : c'est la sauvegarde que tu as demandée."
+        },
+        "it": {
+            "busy": "Questo hub sta già scrivendo un backup su {name!r}. Aspetta che finisca: "
+            "è il backup che hai richiesto."
+        },
+    },
+)
 
 #: The file in the hub home this module remembers runs in. Written with
 #: :func:`palaia_hub.vault.atomic.atomic_write_bytes` (a ``0600`` temp file
@@ -230,10 +257,7 @@ class BackupLedger:
         target = self._targets[name]
         lock = self._run_locks[name]
         if not lock.acquire(blocking=False):
-            raise BackupTargetBusyError(
-                f"a backup to {name!r} is already being written by this hub. Wait for it "
-                f"to finish — it is the backup you asked for."
-            )
+            raise BackupTargetBusyError(_T("busy", name=name))
         try:
             try:
                 run = run_target(target, self._home, publish=self._publish, trigger=trigger)

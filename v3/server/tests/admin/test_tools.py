@@ -42,6 +42,8 @@ DRY_RUNS = frozenset(
         ("POST", "/api/vaults/{vault_key}/import/jobs"),
         ("PUT", "/api/import/jobs/{job_id}/upload"),
         ("POST", "/api/import/jobs/{job_id}/preview"),
+        # SPEC-704: the summary a palaia_agent_create/update preview shows.
+        ("POST", "/api/agents/_preview"),
     }
 )
 APP_CLIENT = "https://app.example.test/client.json"
@@ -79,6 +81,7 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
     "palaia_addon_install": ({"entry_id": MANUAL_ENTRY}, "preview"),
     # Nothing is installed, so there is no update to describe.
     "palaia_addon_update": ({"upstream_key": "nothing-installed"}, "failed"),
+    "palaia_addon_settings": ({"upstream_key": "nothing-installed"}, "failed"),
     "palaia_addon_remove": ({"upstream_key": "nothing-installed"}, "preview"),
     # Confirm only because of the lock-out: it hides admin tools from the
     # caller's own tool set.
@@ -98,6 +101,18 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
     # version to describe; the offered case is test_admin_e2e's update test.
     "palaia_update_install": ({}, "failed"),
     "palaia_ai_tool_install": ({"tool": "codex"}, "preview"),
+    # Created on confirm, so the update and delete after it find the agent.
+    "palaia_agent_create": (
+        {
+            "name": "watcher",
+            "purpose": "Watch a page.",
+            "instructions": "Look and remember.",
+            "tools": {"memory": "work"},
+        },
+        "preview",
+    ),
+    "palaia_agent_update": ({"name": "watcher", "purpose": "Watch two pages."}, "preview"),
+    "palaia_agent_delete": ({"name": "watcher"}, "preview"),
     "palaia_ai_tool_sign_out": ({"tool": "codex"}, "preview"),
     # Confirm only for an API key: it is billed per use.
     "palaia_model_set": (
@@ -364,3 +379,41 @@ async def test_the_add_on_update_preview_says_which_settings_carry_over(
     assert "It keeps the settings REGION." in text
     assert "no longer uses API_KEY; palaia deletes them" in text
     assert "keeps TOKEN differently, so palaia refuses this update" in text
+
+
+async def test_the_add_on_settings_preview_names_the_fields_never_a_value(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#844: the preview an AI relays says what changes and that a container
+    restarts; a secret's new value never appears in it."""
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    installed = {
+        "upstream_key": "acme-tool",
+        "name": "Addon Tool",
+        "kind": "container",
+        "config_schema": {
+            "type": "object",
+            "properties": {"region": {"type": "string"}, "api_key": {"type": "secret"}},
+        },
+    }
+    calls: list[str] = []
+
+    async def canned(method: str, template: str, **kwargs: Any) -> RouteResponse:
+        calls.append(f"{method} {template}")
+        return RouteResponse(status=200, body=[installed], content_type="application/json")
+
+    monkeypatch.setattr(toolkit.invoker, "call", canned)
+    result = await toolkit.run_tool(
+        toolkit.specs["palaia_addon_settings"],
+        {"upstream_key": "acme-tool", "config": {"region": "us", "api_key": "sk-new-7781"}},
+    )
+    text = str(result.content)
+    assert "set region" in text
+    assert "store a new value for the secret api_key" in text
+    assert "restarts" in text and "data stays" in text
+    assert "sk-new-7781" not in text
+    # Without confirm nothing was sent to the settings route.
+    assert calls == ["GET /api/market/installed"]

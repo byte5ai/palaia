@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from ..upstream.models import UpstreamConfig, check_namespace_conflicts
+from ..upstream.models import UpstreamConfig, check_namespace_conflicts, claimed_by_vault
 from .vault_protocol import MEMORY_TOOL_ACTIONS
 
 # MCP profile path segments and vault keys share the tool-name charset
@@ -99,6 +99,16 @@ DEFAULT_GATEWAY_PROFILE = "default"
 #: mounted on it at all — SPEC-302 deliverable #6). Importing it from the
 #: schema is the one direction that adds no cycle.
 CURATOR_PROFILE_PATH = "curator"
+
+#: SPEC-704: every palaia agent runs on a profile of its own, named
+#: ``palaia-agent-<name>``. The agent service creates, rebuilds and removes
+#: them from ``agents.yaml``; they are never written to ``config.yaml``, never
+#: edited in the profile editor, never offered to an AI app's sign-in and
+#: never carry the admin tools (an agent never manages palaia). Which
+#: profiles an agent owns is what the agent service registered
+#: (:meth:`palaia_hub.gateway.dynamic.DynamicGateway.is_agent_profile`), not
+#: the prefix: a person's own profile may carry it too.
+AGENT_PROFILE_PREFIX = "palaia-agent-"
 
 
 class ProfileConfig(BaseModel):
@@ -338,7 +348,7 @@ class GatewayConfig(BaseModel):
         # mounted last win.
         check_namespace_conflicts(
             self.upstreams,
-            reserved={v.namespace: f"vault {v.key!r}" for v in self.vaults},
+            reserved={v.namespace: claimed_by_vault(v.key) for v in self.vaults},
         )
         return self
 

@@ -142,6 +142,16 @@ CREATE TABLE IF NOT EXISTS login_sessions (
     expires_at   INTEGER NOT NULL
 );
 
+-- Issue #589: when a signed-in app last made a request, per resource. Not
+-- written on every request: :class:`palaia_hub.oauth.usage.ClientUseRecorder`
+-- writes a row at most once a minute per app and resource.
+CREATE TABLE IF NOT EXISTS client_use (
+    client_id    TEXT NOT NULL,
+    audience     TEXT NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    PRIMARY KEY (client_id, audience)
+);
+
 CREATE TABLE IF NOT EXISTS idp_states (
     state_hash TEXT PRIMARY KEY,
     provider   TEXT NOT NULL,
@@ -375,6 +385,20 @@ class OAuthStore:
     def delete_client(self, client_id: str) -> None:
         with self._write() as conn:
             conn.execute("DELETE FROM clients WHERE client_id = ?", (client_id,))
+            conn.execute("DELETE FROM client_use WHERE client_id = ?", (client_id,))
+
+    # ------------------------------------------------------------ client use
+
+    def record_client_use(self, client_id: str, audience: str, at: int) -> None:
+        """Note that ``client_id`` made a request to ``audience`` at ``at``
+        (issue #589). A time older than the one stored never replaces it."""
+        with self._write() as conn:
+            conn.execute(
+                "INSERT INTO client_use(client_id, audience, last_used_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(client_id, audience) DO UPDATE SET "
+                "last_used_at = MAX(last_used_at, excluded.last_used_at)",
+                (client_id, audience, at),
+            )
 
     # ---------------------------------------------------------------- grants
 
@@ -410,7 +434,7 @@ class OAuthStore:
             ).fetchone()
         return int(row["n"])
 
-    def live_sign_ins(self, now: int) -> list[tuple[str, str, str, int]]:
+    def live_sign_ins(self, now: int) -> list[tuple[str, str, str, int, int | None]]:
         """Every app that is signed in right now, per resource it signed in for.
 
         Issue #703: the dashboard's "Waiting for Claude Code … → Connected"
@@ -421,15 +445,19 @@ class OAuthStore:
         was revoked, or ran out, is not listed. Grants come only from the
         code flow, which machine clients cannot use, so none of theirs appear.
 
-        Returns ``(client_id, client_name, audience, signed_in_at)`` rows,
-        ``signed_in_at`` being the newest such grant's creation (the moment
-        the app exchanged its code, right after the person clicked Allow).
+        Returns ``(client_id, client_name, audience, signed_in_at,
+        last_used_at)`` rows, ``signed_in_at`` being the newest such grant's
+        creation (the moment the app exchanged its code, right after the
+        person clicked Allow) and ``last_used_at`` the app's last recorded
+        request to that resource (issue #589; ``None`` before its first).
         """
         with self._lock:
             rows = self._db.execute(
                 "SELECT g.client_id, c.client_name, g.audience, "
-                "MAX(g.created_at) AS signed_in_at "
+                "MAX(g.created_at) AS signed_in_at, u.last_used_at "
                 "FROM grants g JOIN clients c ON c.client_id = g.client_id "
+                "LEFT JOIN client_use u "
+                "  ON u.client_id = g.client_id AND u.audience = g.audience "
                 "WHERE g.revoked_at IS NULL AND EXISTS ("
                 "  SELECT 1 FROM refresh_tokens r WHERE r.grant_id = g.grant_id "
                 "  AND r.revoked_at IS NULL AND r.expires_at > ?"
@@ -442,6 +470,7 @@ class OAuthStore:
                 str(row["client_name"]),
                 str(row["audience"]),
                 int(row["signed_in_at"]),
+                None if row["last_used_at"] is None else int(row["last_used_at"]),
             )
             for row in rows
         ]
@@ -493,6 +522,8 @@ class OAuthStore:
             conn.execute(
                 "DELETE FROM clients WHERE pinned_audience = ? AND is_machine = 1", (audience,)
             )
+            # #589: a profile created later under the same path starts unused.
+            conn.execute("DELETE FROM client_use WHERE audience = ?", (audience,))
             grant_ids = [
                 str(row["grant_id"])
                 for row in conn.execute(
@@ -934,6 +965,7 @@ class OAuthStore:
                 conn.execute("DELETE FROM clients WHERE client_id = ?", (client_id,))
                 conn.execute("DELETE FROM grants WHERE client_id = ?", (client_id,))
                 conn.execute("DELETE FROM refresh_tokens WHERE client_id = ?", (client_id,))
+                conn.execute("DELETE FROM client_use WHERE client_id = ?", (client_id,))
                 pruned.append(client_id)
             machines = conn.execute(
                 "SELECT COUNT(*) AS n FROM clients WHERE is_machine = 1"

@@ -61,6 +61,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ..gateway.config import CURATOR_PROFILE_PATH
+from ..i18n import define_messages
 from ..modes.patch import replace_config_section
 from ..upstream.secrets import SecretStoreError, validate_secret_name
 from .channels import ChannelSessionInfo
@@ -423,7 +424,7 @@ def build_telegram_dashboard_router(
         for index, bot in enumerate(bots):
             if bot["key"] == key:
                 return index
-        raise HTTPException(status_code=404, detail=f"no Telegram bot is configured as {key!r}")
+        raise HTTPException(status_code=404, detail=_T("no_bot", key=key))
 
     def _route_key(bot: str, chat: str) -> tuple[str, str]:
         try:
@@ -436,9 +437,7 @@ def build_telegram_dashboard_router(
         for index, route in enumerate(routes):
             if (route["bot"], route["chat"]) == wanted:
                 return index
-        raise HTTPException(
-            status_code=404, detail=f"no Telegram rule is configured for {bot}/{chat}"
-        )
+        raise HTTPException(status_code=404, detail=_T("no_rule", bot=bot, chat=chat))
 
     # ------------------------------------------------------------------ bots
 
@@ -450,8 +449,7 @@ def build_telegram_dashboard_router(
             if any(bot["key"] == body.key for bot in edited["bots"]):
                 raise HTTPException(
                     status_code=409,
-                    detail=f"a Telegram bot is already configured as {body.key!r}. "
-                    "Fix: edit that one, or choose another key.",
+                    detail=_T("bot_exists", key=body.key),
                 )
             webhook_secret = body.webhook_secret
             if body.transport == "webhook" and not webhook_secret:
@@ -505,14 +503,12 @@ def build_telegram_dashboard_router(
             if rules or grants:
                 named = []
                 if rules:
-                    named.append(f"rule(s) {', '.join(rules)}")
+                    named.append(_T("used_rules", rules=", ".join(rules)))
                 if grants:
-                    named.append(f"the grant(s) of profile(s) {', '.join(grants)}")
+                    named.append(_T("used_grants", profiles=", ".join(grants)))
                 raise HTTPException(
                     status_code=409,
-                    detail=f"Telegram bot {key!r} is still used by {' and '.join(named)}. "
-                    "Fix: remove those first — or switch the bot off instead, which "
-                    "keeps them.",
+                    detail=_T("bot_in_use", key=key, named=_T("used_and").join(named)),
                 )
             del edited["bots"][index]
             return await _save(edited, subject="bot", action="deleted", key=key)
@@ -528,8 +524,7 @@ def build_telegram_dashboard_router(
             if any((r["bot"], r["chat"]) == (body.bot, body.chat) for r in edited["routes"]):
                 raise HTTPException(
                     status_code=409,
-                    detail=f"a rule for {body.bot}/{body.chat} already exists; one chat "
-                    "has one destination. Fix: edit that rule instead.",
+                    detail=_T("rule_exists_one_chat", bot=body.bot, chat=body.chat),
                 )
             edited["routes"].append(body.model_dump(mode="json"))
             return await _save(
@@ -550,8 +545,7 @@ def build_telegram_dashboard_router(
             if clash:
                 raise HTTPException(
                     status_code=409,
-                    detail=f"a rule for {body.bot}/{body.chat} already exists. "
-                    "Fix: edit or remove that rule first.",
+                    detail=_T("rule_exists", bot=body.bot, chat=body.chat),
                 )
             edited["routes"][index] = body.model_dump(mode="json")
             return await _save(
@@ -584,11 +578,16 @@ def build_telegram_dashboard_router(
         ahead of the profile, the same pre-declaration ``gateway:`` allows
         for a vault.
         """
+        if service.fence is not None and service.fence.covers(profile):
+            raise HTTPException(
+                status_code=400,
+                detail="a palaia agent sends only to the chats in its reports_to and the chat "
+                "that wrote to it; it takes no grant. Fix: change the agent's reports_to.",
+            )
         if profile == CURATOR_PROFILE_PATH:
             raise HTTPException(
                 status_code=400,
-                detail="the curator profile can never send to Telegram, so it "
-                "takes no grant. Fix: grant a profile your agents connect with.",
+                detail=_T("curator_no_telegram"),
             )
         async with lock:
             edited = _dump()
@@ -609,13 +608,157 @@ def build_telegram_dashboard_router(
             edited = _dump()
             kept = [g for g in edited["grants"] if g["profile"] != profile]
             if len(kept) == len(edited["grants"]):
-                raise HTTPException(
-                    status_code=404, detail=f"profile {profile!r} has no Telegram grant"
-                )
+                raise HTTPException(status_code=404, detail=_T("no_grant", profile=profile))
             edited["grants"] = kept
             return await _save(edited, subject="grant", action="deleted", key=profile)
 
     return router
+
+
+_T = define_messages(
+    "telegram_dashboard_api",
+    {
+        "en": {
+            "no_bot": "no Telegram bot is configured as {key!r}",
+            "no_rule": "no Telegram rule is configured for {bot}/{chat}",
+            "bot_exists": (
+                "a Telegram bot is already configured as {key!r}. "
+                "Fix: edit that one, or choose another key."
+            ),
+            "used_rules": "rule(s) {rules}",
+            "used_grants": "the grant(s) of profile(s) {profiles}",
+            "used_and": " and ",
+            "bot_in_use": (
+                "Telegram bot {key!r} is still used by {named}. "
+                "Fix: remove those first — or switch the bot off instead, which "
+                "keeps them."
+            ),
+            "rule_exists_one_chat": (
+                "a rule for {bot}/{chat} already exists; one chat "
+                "has one destination. Fix: edit that rule instead."
+            ),
+            "rule_exists": (
+                "a rule for {bot}/{chat} already exists. Fix: edit or remove that rule first."
+            ),
+            "curator_no_telegram": (
+                "the curator profile can never send to Telegram, so it "
+                "takes no grant. Fix: grant a profile your agents connect with."
+            ),
+            "no_grant": "profile {profile!r} has no Telegram grant",
+        },
+        "de": {
+            "no_bot": "Es ist kein Telegram-Bot als {key!r} eingerichtet.",
+            "no_rule": "Für {bot}/{chat} ist keine Telegram-Regel eingerichtet.",
+            "bot_exists": (
+                "Ein Telegram-Bot ist schon als {key!r} eingerichtet. Ändere diesen oder wähl "
+                "einen anderen Schlüssel."
+            ),
+            "used_rules": "die Regel(n) {rules}",
+            "used_grants": "die Freigabe(n) des Profils bzw. der Profile {profiles}",
+            "used_and": " und ",
+            "bot_in_use": (
+                "Der Telegram-Bot {key!r} wird noch von {named} verwendet. Entferne diese "
+                "zuerst — oder schalte den Bot stattdessen aus, dann bleiben sie erhalten."
+            ),
+            "rule_exists_one_chat": (
+                "Für {bot}/{chat} gibt es schon eine Regel; ein Chat hat genau ein Ziel. "
+                "Ändere stattdessen diese Regel."
+            ),
+            "rule_exists": (
+                "Für {bot}/{chat} gibt es schon eine Regel. Ändere oder entferne zuerst diese "
+                "Regel."
+            ),
+            "curator_no_telegram": (
+                "Das Kurator-Profil kann nie an Telegram senden, deshalb bekommt es keine "
+                "Freigabe. Gib stattdessen ein Profil frei, mit dem sich deine Agenten "
+                "verbinden."
+            ),
+            "no_grant": "Das Profil {profile!r} hat keine Telegram-Freigabe.",
+        },
+        "es": {
+            "no_bot": "No hay ningún bot de Telegram configurado como {key!r}.",
+            "no_rule": "No hay ninguna regla de Telegram configurada para {bot}/{chat}.",
+            "bot_exists": (
+                "Ya hay un bot de Telegram configurado como {key!r}. Edita ese o elige otra clave."
+            ),
+            "used_rules": "la(s) regla(s) {rules}",
+            "used_grants": "el/los permiso(s) del/de los perfil(es) {profiles}",
+            "used_and": " y ",
+            "bot_in_use": (
+                "El bot de Telegram {key!r} aún lo usan {named}. Quita eso primero, o apaga "
+                "el bot en su lugar, que lo conserva."
+            ),
+            "rule_exists_one_chat": (
+                "Ya existe una regla para {bot}/{chat}; un chat tiene un solo destino. Edita "
+                "esa regla en su lugar."
+            ),
+            "rule_exists": (
+                "Ya existe una regla para {bot}/{chat}. Edita o quita primero esa regla."
+            ),
+            "curator_no_telegram": (
+                "El perfil de curador nunca puede enviar a Telegram, así que no admite "
+                "permisos. Da el permiso a un perfil con el que se conecten tus agentes."
+            ),
+            "no_grant": "El perfil {profile!r} no tiene ningún permiso de Telegram.",
+        },
+        "fr": {
+            "no_bot": "Aucun bot Telegram n'est configuré sous {key!r}.",
+            "no_rule": "Aucune règle Telegram n'est configurée pour {bot}/{chat}.",
+            "bot_exists": (
+                "Un bot Telegram est déjà configuré sous {key!r}. Modifie celui-là ou choisis "
+                "une autre clé."
+            ),
+            "used_rules": "la ou les règles {rules}",
+            "used_grants": "l'autorisation ou les autorisations du ou des profils {profiles}",
+            "used_and": " et ",
+            "bot_in_use": (
+                "Le bot Telegram {key!r} est encore utilisé par {named}. Retire d'abord "
+                "ceux-ci, ou désactive plutôt le bot, ce qui les conserve."
+            ),
+            "rule_exists_one_chat": (
+                "Une règle pour {bot}/{chat} existe déjà ; une conversation n'a qu'une "
+                "destination. Modifie plutôt cette règle."
+            ),
+            "rule_exists": (
+                "Une règle pour {bot}/{chat} existe déjà. Modifie ou retire d'abord cette règle."
+            ),
+            "curator_no_telegram": (
+                "Le profil de curateur ne peut jamais envoyer vers Telegram, donc il n'a pas "
+                "d'autorisation. Autorise plutôt un profil avec lequel tes agents se "
+                "connectent."
+            ),
+            "no_grant": "Le profil {profile!r} n'a aucune autorisation Telegram.",
+        },
+        "it": {
+            "no_bot": "Nessun bot Telegram è configurato come {key!r}.",
+            "no_rule": "Nessuna regola Telegram è configurata per {bot}/{chat}.",
+            "bot_exists": (
+                "Un bot Telegram è già configurato come {key!r}. Modifica quello oppure "
+                "scegli un'altra chiave."
+            ),
+            "used_rules": "la o le regole {rules}",
+            "used_grants": "l'autorizzazione o le autorizzazioni del o dei profili {profiles}",
+            "used_and": " e ",
+            "bot_in_use": (
+                "Il bot Telegram {key!r} è ancora usato da {named}. Rimuovi prima quelli "
+                "oppure spegni invece il bot, che li conserva."
+            ),
+            "rule_exists_one_chat": (
+                "Esiste già una regola per {bot}/{chat}; una chat ha una sola destinazione. "
+                "Modifica invece quella regola."
+            ),
+            "rule_exists": (
+                "Esiste già una regola per {bot}/{chat}. Modifica o rimuovi prima quella regola."
+            ),
+            "curator_no_telegram": (
+                "Il profilo curatore non può mai inviare a Telegram, quindi non ha "
+                "autorizzazioni. Autorizza invece un profilo con cui si collegano i tuoi "
+                "agenti."
+            ),
+            "no_grant": "Il profilo {profile!r} non ha nessuna autorizzazione Telegram.",
+        },
+    },
+)
 
 
 def _one_line(exc: Exception) -> str:

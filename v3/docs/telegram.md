@@ -198,10 +198,17 @@ advances anyway. Dropped is a normal outcome, not an error.
 | `messenger` | A [messenger](messenger.md) envelope, sent **as the owner** to `to` | `to` |
 | `inbox` | A capture in that vault's `inbox/`, for the curator | `vault` |
 | `event` | A `telegram.routed` event on the hub's bus | — (optional `label`) |
-| `session` | The Claude Code session listening on that channel name, live (§11) | `session` |
+| `agent` | A run of a [palaia agent](../specs/SPEC-704-palaia-agents.md) (SPEC-704), which answers in this chat | `agents` (one or more agent names; with several, a message names its agent with `@name`) |
+| `session` | The Claude Code session of that MCP profile listening on that channel name, live (§11) | `session`, `profile` |
 
 There is no `kind: automation`. Automations fire off hub events, so
 `kind: event` *is* how a Telegram message triggers one.
+
+An `agent` route also widens that agent's outbound rule for the run it
+starts: the agent may answer the chat that wrote to it, in addition to its
+own `reports_to` chats. Agent profiles never need, and cannot get, an
+outbound grant: `palaia_hub.agents.runtime.AgentTelegramFence` decides for
+them (see `site/docs/src/content/docs/palaia-agents.md`).
 
 Why "as the owner" for a messenger route: the person who typed the message
 is the hub's owner or someone talking to them, and neither has a session

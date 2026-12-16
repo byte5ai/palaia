@@ -23,6 +23,7 @@ from typing import Any
 import yaml
 
 from ..config import palaia_home
+from ..i18n import define_messages
 from ..security.files import harden_directory, harden_file
 from ..vault.atomic import atomic_write_text
 from .models import CreatedHook, HookInfo, HookRecord
@@ -35,6 +36,46 @@ _HEADER = (
     "# palaia outbound webhooks — see v3/docs/events.md for the event schema.\n"
     "# 'secret' signs every delivery (HMAC-SHA256); never share it or commit\n"
     "# this file to a public repo.\n"
+)
+
+
+_T = define_messages(
+    "hooks.store",
+    {
+        "en": {
+            "bad_url": "hook url {url!r} must be an absolute http(s) URL. Fix: pass a "
+            "full URL such as 'https://example.com/hooks/palaia'.",
+            "no_hook": "no hook with id {hook_id!r}. Fix: check the id with list_info().",
+        },
+        "de": {
+            "bad_url": "Die Hook-URL {url!r} muss eine absolute http(s)-URL sein. "
+            "Lösung: gib eine vollständige URL an, etwa "
+            "'https://example.com/hooks/palaia'.",
+            "no_hook": "Es gibt keinen Hook mit der ID {hook_id!r}. Lösung: prüf die "
+            "ID mit list_info().",
+        },
+        "es": {
+            "bad_url": "La URL del hook {url!r} debe ser una URL http(s) absoluta. "
+            "Solución: indica una URL completa, como "
+            "'https://example.com/hooks/palaia'.",
+            "no_hook": "No hay ningún hook con el id {hook_id!r}. Solución: comprueba "
+            "el id con list_info().",
+        },
+        "fr": {
+            "bad_url": "L'URL du hook {url!r} doit être une URL http(s) absolue. "
+            "Solution : indique une URL complète, comme "
+            "'https://example.com/hooks/palaia'.",
+            "no_hook": "Aucun hook n'a l'identifiant {hook_id!r}. Solution : vérifie "
+            "l'identifiant avec list_info().",
+        },
+        "it": {
+            "bad_url": "L'URL dell'hook {url!r} deve essere un URL http(s) assoluto. "
+            "Soluzione: indica un URL completo, come "
+            "'https://example.com/hooks/palaia'.",
+            "no_hook": "Nessun hook ha l'id {hook_id!r}. Soluzione: controlla l'id con "
+            "list_info().",
+        },
+    },
 )
 
 
@@ -120,10 +161,7 @@ class HookStore:
     def create(self, url: str, events: Sequence[str] | None = None) -> CreatedHook:
         """Register a new webhook; returns its info plus the plaintext secret once."""
         if not url or not (url.startswith("http://") or url.startswith("https://")):
-            raise HookError(
-                f"hook url {url!r} must be an absolute http(s) URL. "
-                f"Fix: pass a full URL such as 'https://example.com/hooks/palaia'."
-            )
+            raise HookError(_T("bad_url", url=url))
         hook_id = secrets.token_urlsafe(9)
         secret = secrets.token_urlsafe(32)
         record = HookRecord(
@@ -142,7 +180,7 @@ class HookStore:
     def set_enabled(self, hook_id: str, enabled: bool) -> HookInfo:
         record = self._records.get(hook_id)
         if record is None:
-            raise HookError(f"no hook with id {hook_id!r}. Fix: check the id with list_info().")
+            raise HookError(_T("no_hook", hook_id=hook_id))
         updated = record.model_copy(update={"enabled": enabled})
         self._records[hook_id] = updated
         self._save()
@@ -151,7 +189,7 @@ class HookStore:
 
     def delete(self, hook_id: str) -> None:
         if self._records.pop(hook_id, None) is None:
-            raise HookError(f"no hook with id {hook_id!r}. Fix: check the id with list_info().")
+            raise HookError(_T("no_hook", hook_id=hook_id))
         self._save()
         logger.info("deleted hook %s", hook_id)
 

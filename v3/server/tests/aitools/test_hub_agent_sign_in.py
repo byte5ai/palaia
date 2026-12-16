@@ -123,7 +123,7 @@ def test_grok_build_signs_in_from_the_dashboard_only(client: TestClient, fake: F
     answer = client.post("/api/ai-tools/grok/agent-sign-in", json={})
     assert answer.status_code == 409
     assert answer.json()["code"] == "unsupported"
-    assert "Settings > AI tools" in answer.json()["detail"]
+    assert "Settings › AI tools" in answer.json()["detail"]
     assert "login" not in fake.ops()
 
 

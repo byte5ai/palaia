@@ -12,8 +12,30 @@ capability a user would notice.
 
 ## Unreleased
 
+### Agents
+
+- **palaia agents.** Small helpers that run on your palaia server on their
+  own: on a schedule, when something happens, or when someone writes to
+  them in Telegram. Ask your AI app to set one up ("watch this page and
+  tell me in Telegram when it changes"); palaia shows a plain summary
+  first and creates nothing until you confirm. Each agent has its own
+  memory, only the tools you give it, limits on run time, runs, turns,
+  spending and messages per day, and a run journal. An agent can never
+  manage palaia and writes only to the chats you named and the chat that
+  wrote to it. Optional script steps (for example, fetching a page) run
+  in a locked-down container. The new **Agents** page lists them, runs
+  one by hand or as a dry run, and starts new ones from two recipes. An
+  agent's API key goes only to the endpoint it was set up for, its tools
+  answer only its current run, and it sees events only from its own
+  memory. (#794)
+
 ### Add-ons
 
+- **Change an add-on's settings without reinstalling it.** **Settings** on an
+  installed add-on opens its install form with your current choices. Replace
+  or remove a saved key, switch a service on or off. A container add-on
+  restarts with them and keeps its data; if it does not start, palaia puts
+  the previous settings back. AI apps that manage palaia can do the same.
 - **An add-on update cut off halfway always ends with a version that
   runs.** If palaia stopped after removing the old version or before
   starting the new one, the next start brings back the version before, or
@@ -50,9 +72,21 @@ capability a user would notice.
   saved leaves nothing behind, and trying again works. (#1046)
 - **A restore keeps the files an earlier restore set aside.** palaia no
   longer deletes the `.palaia-restore-old-*` folder in which rc16 kept your
-  original files after a failed restore; it says it is there. (#1046)
+  original files after a failed restore; it says it is there. Backups
+  include that folder, so when it holds keys for other services, palaia
+  writes a backup only with a backup password. (#1046)
 - **Two device programs started at once no longer mix up the device
   CA.** (#1046)
+
+### Languages
+
+- **palaia speaks English, German, Spanish, French and Italian.** The whole
+  dashboard, the setup page, palaia's own sign-in and consent pages and the
+  messages palaia sends (errors, start-up problems, the cloud check) follow
+  your browser's language, in the same plain words as the website; any
+  other language gets English. The sentence for bringing an old memory in
+  works in all five. (#718)
+
 ### Backups
 
 - **A backup folder on the server for installer and Raspberry Pi installs.**
@@ -61,6 +95,7 @@ capability a user would notice.
   on the server, `path: /backups` in `config.yaml`, with `keep_last` as on
   Compose. It stays through updates; an installer install gets it with its
   next update, a Pi with a newer image.
+
 ### Add-ons
 
 - **Signing in to tools holds up in more cases.** Add-ons offers Sign out
@@ -84,6 +119,18 @@ capability a user would notice.
 
 ### Install and update
 
+- **Install palaia from an ordinary Claude chat.** The new palaia setup
+  extension for Claude Desktop (`palaia-setup.mcpb`, attached to each
+  release) lets Claude check your server, start the installer, follow it
+  and give you the setup page's address and code, without a terminal or
+  the Code tab. Your server password stays in your computer's secure
+  storage, a key is used first when you have one, and the extension can
+  run only palaia's check, its installer and a read of the install's log.
+  The install page and the AI-guided setup offer it. (#656)
+- **The Raspberry Pi card image is marked experimental.** It has never been
+  started on a real Pi, so the install guide, the setup page and the setup
+  assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and
+  offer the card image only to try it out.
 - **The compose update line stops before the download** when the compose
   file lets a variable or a pinned digest pick the palaia version, instead
   of restarting the old version and reporting success. `palaia update
@@ -111,6 +158,11 @@ capability a user would notice.
 
 ### AI apps
 
+- **See when each AI app last used palaia.** AI apps › Manage palaia now
+  shows every connection's last request — apps that sign in with your
+  palaia account (Claude, ChatGPT, Claude Code) as well as access keys — and
+  Claude Code's row says it too. The time is kept across restarts and in
+  backups. (#589)
 - **The Claude Desktop steps match the extension you get.** With palaia's
   sign-in on, the AI apps page and the setup no longer promise an access key:
   the extension signs in in the browser instead.
@@ -140,6 +192,7 @@ capability a user would notice.
   When the Claude Desktop extension opens palaia's sign-in page on Windows,
   it hands the address straight to the browser, so nothing in it can run
   as a command. (#1078)
+
 ### Setup
 
 - **A password window on Windows without Git Bash.** When the install guide

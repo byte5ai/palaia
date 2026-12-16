@@ -32,6 +32,7 @@ from .admin_session import (
     sign_in_required,
     sign_in_url_for,
 )
+from .agents import AgentService, build_agents_router
 from .auth import TokenRecord, TokenStore, build_auth_router, check_gateway_auth_policy
 from .auth.attribution import client_attribution
 from .auth.policy import check_hub_mount_auth_policy
@@ -79,6 +80,7 @@ from .gateway.mounts import mount_mcp
 from .gateway.stash_tools import build_stash_gateway
 from .gateway.wiring import EngineVaultService
 from .hooks import OUTBOX_RELATIVE_PATH, HookDispatcher, HookOutbox, HookStore, build_hooks_router
+from .i18n import LocaleMiddleware
 from .import_api import build_import_router
 from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
@@ -198,6 +200,7 @@ def create_app(
     admin_toolkit: AdminToolkit | None = None,
     update_service: UpdateService | None = None,
     credential_service: CredentialService | None = None,
+    agent_service: AgentService | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
 
@@ -522,6 +525,7 @@ def create_app(
             key=oauth_server.key if oauth_server is not None else None,
             resources=oauth_server.resources if oauth_server is not None else None,
             token_store=token_store if config.auth_enabled else None,
+            on_oauth_used=oauth_server.client_use.note if oauth_server is not None else None,
         )
 
     hub_status_asgi_app = None
@@ -739,6 +743,9 @@ def create_app(
         # whose Telegram is unreachable still starts instantly.
         if telegram_runtime is not None:
             await telegram_runtime.start()
+        # SPEC-704: after the gateway, which mounts each agent's profile.
+        if agent_service is not None:
+            await agent_service.start()
         # Issue #438: last, so the first pass (itself delayed past start-up)
         # never competes with anything above for the event loop.
         if backup_scheduler is not None:
@@ -780,6 +787,11 @@ def create_app(
             if import_jobs is not None:
                 await import_jobs.aclose()
             await stop_background_tasks(tasks)
+            # SPEC-704: no run outlives the gateway, the token store or the
+            # Telegram connector it uses.
+            if agent_service is not None:
+                await agent_service.aclose()
+                agent_service.journal.close()
             if curator is not None:
                 await curator.aclose()
             # Stop probing before the gateway goes away, then reap every
@@ -903,6 +915,9 @@ def create_app(
     # above generate themselves, which are exactly the responses an attacker
     # sees most of.
     app.add_middleware(SecurityHeadersMiddleware)
+    # Issue 718: every request is served in the language it asks for, so
+    # the texts the middlewares above write follow it too. Outermost.
+    app.add_middleware(LocaleMiddleware)
     # Every MCP surface is an `McpMount` (issue #705): `/mcp/<name>` answers
     # exactly like `/mcp/<name>/`, with no redirect a client might not follow.
     if gateway is not None:
@@ -1292,6 +1307,10 @@ def create_app(
     # Before the dashboard mount, like every backend route.
     for router in extra_routers:
         app.include_router(router)
+
+    # SPEC-704: palaia agents.
+    if agent_service is not None:
+        app.include_router(build_agents_router(agent_service))
 
     # SPEC-703: the admin journal for Settings › Activity, and the admin
     # tools bound to this app's own routes — last, so they see every route

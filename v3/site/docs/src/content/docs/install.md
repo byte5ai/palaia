@@ -99,10 +99,11 @@ browser at the same address, it continues at the first step that is still
 open. See [Connect your AI](/connect/) for
 every app.
 
-Setup shows German or English, whichever your browser prefers (English for
-any other language). So do **Add-ons**, importing memories, the update
-notice and the Settings pages **Devices**, **Model**, **Updates** and
-**AI tools**; the rest of the dashboard is in English for now.
+palaia speaks English, German, Spanish, French and Italian: the setup
+page, setup, the whole dashboard and palaia's own sign-in pages follow the
+language your browser prefers, English for any other language. To see
+palaia in another of these languages, put it first in your browser's
+language settings and reload the page.
 
 Installing on a Linux server instead? [Get palaia running](/onboarding/)
 has the one command that also sets up Docker and Tailscale.
@@ -111,15 +112,20 @@ below says what it changes there, and its options.
 
 ## Raspberry Pi
 
-On a Raspberry Pi 4 or 5 you need no terminal and no Docker of your own:
-every [palaia release](https://github.com/byte5ai/palaia/releases) comes
-with a card image, `palaia-appliance-v<version>.img.xz`.
+**Recommended:** on a Raspberry Pi 4 or 5, install 64-bit Raspberry Pi OS
+with Docker and run [the one command](#the-one-command), as on any other
+Linux machine.
 
-> **Not tested on a real Pi yet:** the image is built and checked with
-> every release, but has not yet been started on real hardware
+> **The card image is experimental.** Every
+> [palaia release](https://github.com/byte5ai/palaia/releases) comes with
+> a card image, `palaia-appliance-v<version>.img.xz`, that needs no
+> terminal and no Docker of your own. It is built and checked with every
+> release, but it has never been started on a real Pi
 > ([#280](https://github.com/byte5ai/palaia/issues/280)). Until it has,
-> 64-bit Raspberry Pi OS with Docker installed and
-> [the one command](#the-one-command) is the safer way.
+> use it only to try it out, and keep the way above for a palaia you rely
+> on.
+
+To try the image:
 
 1. Download the image from the release.
 2. Write it to a microSD card or USB SSD with
@@ -211,7 +217,8 @@ palaia running](/onboarding/) secures the server the same way by default;
 When the server is not on your tailnet yet, the installer opens the same
 one-time setup page as a new cloud server, at
 `http://<server-address>:8420/`, and prints its address and code. That
-page shows German or English, whichever your browser prefers.
+page speaks English, German, Spanish, French or Italian, whichever your
+browser prefers.
 
 ### Check first
 
@@ -313,6 +320,59 @@ with a backup password set it must be encrypted. If any of that fails,
 nothing is deleted and palaia keeps running. To bring that data back
 later, see
 [Back up & restore](/backup-restore/#restore).
+
+### From a Claude chat: the setup extension
+
+With Claude Desktop on a Mac or Windows computer, Claude can install
+palaia on your server from an ordinary chat, without a terminal and
+without the Code tab. A small extension, **palaia setup**, gives it the
+three steps it needs: check the server, start the installer, and follow
+the install until the setup page's address and code show.
+
+You need a Linux server you can log in to as `root` (most providers give
+you root), or as a user who may use `sudo` without typing a password, and
+a free [Tailscale](https://tailscale.com/) account with the Tailscale app
+on the device you will open palaia from.
+
+1. Download `palaia-setup.mcpb` from the newest v3 release on
+   [palaia's releases page](https://github.com/byte5ai/palaia/releases)
+   (under **Assets**).
+2. Double-click the file. Claude Desktop shows the extension and asks you
+   to install it (or: **Settings › Extensions › Advanced settings ›
+   Install Extension…**).
+3. In the extension's settings, enter your server's address, the user name
+   your provider gave you, and the server password your provider showed
+   or emailed you. If you log in with an SSH key, leave the password
+   empty: your usual key (`~/.ssh/id_ed25519`, `id_ecdsa` or `id_rsa`) and
+   a running SSH agent are tried first, and **SSH key** picks another key
+   file. The password and a key's passphrase stay in your computer's
+   secure storage (Keychain on a Mac, Credential Manager on Windows); they
+   never go into a chat.
+4. In a new chat, ask Claude: "Set palaia up on my server." It checks the
+   server first, which changes nothing, tells you what it found and asks
+   before anything changes. Then it starts the installer and gives you the
+   setup page's address and code; the page continues as in
+   [A new server](#a-new-server) and [Get palaia running](/onboarding/).
+
+To update palaia later, ask Claude the same way: the extension runs the
+installer again, which keeps your data.
+
+**What the extension can do, and what it cannot.** It runs exactly three
+fixed commands on your server: palaia's check (`PALAIA_CHECK=1`),
+palaia's installer line (the one above, with the options the check
+names), and a read of the installer's log. It cannot run any other
+command, so it cannot secure a new server either; the AI-guided setup on
+[Get palaia running](/onboarding/) does that from a terminal. On the first
+connection it remembers your server's key; if the server later shows
+another one, it stops before sending your password and tells you its new
+fingerprint. Claude cannot accept that key for you. Only if you set the
+server up again: compare the fingerprint with the one your server
+provider's console shows, enter it in the extension's settings under
+**Accept a changed server key**, then quit and reopen the Claude app.
+
+Once palaia runs, empty the extension's password field and remove the
+extension in **Settings › Extensions**. The security notes are in the
+[threat model](https://github.com/byte5ai/palaia/blob/main/v3/docs/security/threat-model.md#79-the-setup-extension-issue-656).
 
 ## Finding it on your network: `palaia.local`
 

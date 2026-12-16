@@ -79,6 +79,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from ..i18n import Text, define_messages
 from ..security.files import (
     DIR_MODE,
     FILE_MODE,
@@ -124,12 +125,219 @@ CREDENTIAL_VALUES_TABLE = "credential_values"
 UPSTREAM_OAUTH_TABLE = "upstream_oauth"
 
 
+_T = define_messages(
+    "upstream_secrets",
+    {
+        "en": {
+            "bad_name": (
+                "{name!r} is not a usable secret name. Use 1-128 characters from "
+                "letters, digits, '.', '_' or '-', starting with a letter or digit."
+            ),
+            "bad_key_file": (
+                "{path} does not contain a usable encryption key. Fix: move the "
+                "file aside and re-enter your upstream secrets — palaia will "
+                "generate a new key. (Every stored secret becomes unreadable, "
+                "which is why the file is never overwritten automatically.)"
+            ),
+            "secret_empty": (
+                "secret {name!r} would be empty. Fix: send the actual value, or "
+                "delete the secret instead of blanking it."
+            ),
+            "what_secret": "secret {name!r}",
+            "what_push_token": "a vault's git push access token",
+            "what_credential_value": "value {field!r} of credential {credential!r}",
+            "what_sign_in_record": "the {record} of the sign-in to {upstream!r}",
+            "cannot_decrypt": (
+                "{what} cannot be decrypted with the current {key}. Fix: re-enter it "
+                "(the key changed, or the database was copied without its key)."
+            ),
+            "held": (
+                "{name!r} may be the access token of a vault's git push. Only a signed-in "
+                "owner changes it, on the Backups screen, until they said what it is."
+            ),
+            "token_empty": "the access token would be empty.",
+            "credential_needs_name": "a credential's values need its name.",
+            "credential_no_value": "credential {credential!r} would have no value.",
+            "credential_value_empty": (
+                "value {field!r} of credential {credential!r} would be empty."
+            ),
+            "record_incomplete": "a sign-in record needs its server, issuer, kind and value.",
+        },
+        "de": {
+            "bad_name": (
+                "{name!r} ist kein verwendbarer Geheimnisname. Nimm 1–128 Zeichen aus "
+                "Buchstaben, Ziffern, „.“, „_“ oder „-“, beginnend mit einem Buchstaben "
+                "oder einer Ziffer."
+            ),
+            "bad_key_file": (
+                "{path} enthält keinen verwendbaren Schlüssel. Lösung: Leg die Datei beiseite "
+                "und gib deine Upstream-Geheimnisse neu ein — palaia erzeugt einen neuen "
+                "Schlüssel. (Jedes gespeicherte Geheimnis wird dadurch unlesbar; deshalb wird "
+                "die Datei nie automatisch überschrieben.)"
+            ),
+            "secret_empty": (
+                "Das Geheimnis {name!r} wäre leer. Lösung: Schick den eigentlichen Wert oder "
+                "lösch das Geheimnis, statt es zu leeren."
+            ),
+            "what_secret": "Das Geheimnis {name!r}",
+            "what_push_token": "Das Zugriffstoken für den Git-Push eines Gedächtnisses",
+            "what_credential_value": "Der Wert {field!r} der Zugangsdaten {credential!r}",
+            "what_sign_in_record": "Der Eintrag „{record}“ der Anmeldung bei {upstream!r}",
+            "cannot_decrypt": (
+                "{what} lässt sich mit dem aktuellen Schlüssel ({key}) nicht entschlüsseln. "
+                "Lösung: Gib die Angabe neu ein (der Schlüssel hat sich geändert, oder die "
+                "Datenbank wurde ohne ihren Schlüssel kopiert)."
+            ),
+            "held": (
+                "{name!r} könnte das Zugriffstoken für den Git-Push eines Gedächtnisses sein. "
+                "Nur ein angemeldeter Besitzer ändert es, im Bereich Backups, bis er gesagt "
+                "hat, was es ist."
+            ),
+            "token_empty": "Das Zugriffstoken wäre leer.",
+            "credential_needs_name": "Die Werte von Zugangsdaten brauchen ihren Namen.",
+            "credential_no_value": "Die Zugangsdaten {credential!r} hätten keinen Wert.",
+            "credential_value_empty": (
+                "Der Wert {field!r} der Zugangsdaten {credential!r} wäre leer."
+            ),
+            "record_incomplete": ("Ein Anmeldeeintrag braucht Server, Aussteller, Art und Wert."),
+        },
+        "es": {
+            "bad_name": (
+                "{name!r} no es un nombre de secreto válido. Usa de 1 a 128 caracteres entre "
+                "letras, dígitos, '.', '_' o '-', empezando por una letra o un dígito."
+            ),
+            "bad_key_file": (
+                "{path} no contiene una clave de cifrado válida. Solución: aparta el archivo y "
+                "vuelve a introducir tus secretos upstream; palaia generará una clave nueva. "
+                "(Todos los secretos guardados dejan de poder leerse, por eso el archivo nunca "
+                "se sobrescribe automáticamente.)"
+            ),
+            "secret_empty": (
+                "El secreto {name!r} quedaría vacío. Solución: envía el valor real o elimina "
+                "el secreto en lugar de vaciarlo."
+            ),
+            "what_secret": "El secreto {name!r}",
+            "what_push_token": "El token de acceso del push de git de una memoria",
+            "what_credential_value": "El valor {field!r} de la credencial {credential!r}",
+            "what_sign_in_record": "El registro «{record}» del inicio de sesión en {upstream!r}",
+            "cannot_decrypt": (
+                "{what} no se puede descifrar con la clave actual ({key}). Solución: vuelve a "
+                "introducirlo (la clave cambió, o la base de datos se copió sin su clave)."
+            ),
+            "held": (
+                "{name!r} podría ser el token de acceso del push de git de una memoria. Solo "
+                "un propietario con sesión iniciada lo cambia, en la pantalla Copias de "
+                "seguridad, hasta que diga qué es."
+            ),
+            "token_empty": "El token de acceso quedaría vacío.",
+            "credential_needs_name": "Los valores de una credencial necesitan su nombre.",
+            "credential_no_value": "La credencial {credential!r} no tendría ningún valor.",
+            "credential_value_empty": (
+                "El valor {field!r} de la credencial {credential!r} quedaría vacío."
+            ),
+            "record_incomplete": (
+                "Un registro de inicio de sesión necesita su servidor, emisor, tipo y valor."
+            ),
+        },
+        "fr": {
+            "bad_name": (
+                "{name!r} n'est pas un nom de secret utilisable. Utilise de 1 à 128 caractères "
+                "parmi lettres, chiffres, « . », « _ » ou « - », en commençant par une lettre "
+                "ou un chiffre."
+            ),
+            "bad_key_file": (
+                "{path} ne contient pas de clé de chiffrement utilisable. Solution : mets le "
+                "fichier de côté et ressaisis tes secrets upstream ; palaia générera une "
+                "nouvelle clé. (Tous les secrets enregistrés deviennent illisibles, c'est "
+                "pourquoi le fichier n'est jamais écrasé automatiquement.)"
+            ),
+            "secret_empty": (
+                "Le secret {name!r} serait vide. Solution : envoie la vraie valeur, ou "
+                "supprime le secret au lieu de le vider."
+            ),
+            "what_secret": "le secret {name!r}",
+            "what_push_token": "le jeton d'accès du push git d'une mémoire",
+            "what_credential_value": "la valeur {field!r} de l'identifiant {credential!r}",
+            "what_sign_in_record": "l'entrée « {record} » de la connexion à {upstream!r}",
+            "cannot_decrypt": (
+                "Impossible de déchiffrer {what} avec la clé actuelle ({key}). Solution : "
+                "refais la saisie (la clé a changé, ou la base de données a été copiée sans "
+                "sa clé)."
+            ),
+            "held": (
+                "{name!r} est peut-être le jeton d'accès du push git d'une mémoire. Seul un "
+                "propriétaire connecté le modifie, sur l'écran Sauvegardes, tant qu'il n'a pas "
+                "dit ce que c'est."
+            ),
+            "token_empty": "Le jeton d'accès serait vide.",
+            "credential_needs_name": "Les valeurs d'un identifiant ont besoin de son nom.",
+            "credential_no_value": "L'identifiant {credential!r} n'aurait aucune valeur.",
+            "credential_value_empty": (
+                "La valeur {field!r} de l'identifiant {credential!r} serait vide."
+            ),
+            "record_incomplete": (
+                "Une entrée de connexion a besoin de son serveur, de son émetteur, de son "
+                "type et de sa valeur."
+            ),
+        },
+        "it": {
+            "bad_name": (
+                "{name!r} non è un nome di segreto utilizzabile. Usa da 1 a 128 caratteri tra "
+                "lettere, cifre, '.', '_' o '-', iniziando con una lettera o una cifra."
+            ),
+            "bad_key_file": (
+                "{path} non contiene una chiave di cifratura utilizzabile. Soluzione: sposta "
+                "il file e reinserisci i tuoi segreti upstream; palaia genererà una nuova "
+                "chiave. (Ogni segreto salvato diventa illeggibile, per questo il file non "
+                "viene mai sovrascritto automaticamente.)"
+            ),
+            "secret_empty": (
+                "Il segreto {name!r} sarebbe vuoto. Soluzione: invia il valore vero oppure "
+                "elimina il segreto invece di svuotarlo."
+            ),
+            "what_secret": "il segreto {name!r}",
+            "what_push_token": "il token di accesso del push git di una memoria",
+            "what_credential_value": "il valore {field!r} della credenziale {credential!r}",
+            "what_sign_in_record": "la voce «{record}» dell'accesso a {upstream!r}",
+            "cannot_decrypt": (
+                "Impossibile decifrare {what} con la chiave attuale ({key}). Soluzione: "
+                "rifai l'inserimento (la chiave è cambiata, o il database è stato copiato "
+                "senza la sua chiave)."
+            ),
+            "held": (
+                "{name!r} potrebbe essere il token di accesso del push git di una memoria. "
+                "Solo un proprietario con l'accesso eseguito lo modifica, nella schermata "
+                "Backup, finché non ha detto di cosa si tratta."
+            ),
+            "token_empty": "Il token di accesso sarebbe vuoto.",
+            "credential_needs_name": "I valori di una credenziale hanno bisogno del suo nome.",
+            "credential_no_value": "La credenziale {credential!r} non avrebbe alcun valore.",
+            "credential_value_empty": (
+                "Il valore {field!r} della credenziale {credential!r} sarebbe vuoto."
+            ),
+            "record_incomplete": (
+                "Una voce di accesso ha bisogno di server, emittente, tipo e valore."
+            ),
+        },
+    },
+)
+
+
 class SecretStoreError(RuntimeError):
     """A secret could not be stored or read back.
 
     Its message names the secret by *name* and says what went wrong — never
-    the value, never the ciphertext.
+    the value, never the ciphertext. ``str(error)`` puts it into the language
+    current at that moment; :attr:`message` is what to keep to show later.
     """
+
+    def __init__(self, message: str | Text) -> None:
+        super().__init__(message)
+        self.message = message
+
+    def english(self) -> str:
+        """The message in English, for logs."""
+        return self.message.render("en") if isinstance(self.message, Text) else self.message
 
 
 def validate_secret_name(name: str) -> str:
@@ -140,10 +348,7 @@ def validate_secret_name(name: str) -> str:
             outside ``[A-Za-z0-9._-]``.
     """
     if not _NAME_RE.match(name):
-        raise SecretStoreError(
-            f"{name!r} is not a usable secret name. Use 1-128 characters from "
-            "letters, digits, '.', '_' or '-', starting with a letter or digit."
-        )
+        raise SecretStoreError(_T.later("bad_name", name=name))
     return name
 
 
@@ -190,12 +395,7 @@ def load_or_create_key(home: Path) -> bytes:
         try:
             Fernet(material)
         except (ValueError, TypeError) as exc:
-            raise SecretStoreError(
-                f"{path} does not contain a usable encryption key. Fix: move the "
-                "file aside and re-enter your upstream secrets — palaia will "
-                "generate a new key. (Every stored secret becomes unreadable, "
-                "which is why the file is never overwritten automatically.)"
-            ) from exc
+            raise SecretStoreError(_T.later("bad_key_file", path=str(path))) from exc
         return material
     material = Fernet.generate_key()
     if not atomic_create_bytes(path, material):
@@ -361,10 +561,7 @@ class SecretStore:
         validate_secret_name(name)
         self._refuse_held(name, owner_only)
         if not value:
-            raise SecretStoreError(
-                f"secret {name!r} would be empty. Fix: send the actual value, or "
-                "delete the secret instead of blanking it."
-            )
+            raise SecretStoreError(_T.later("secret_empty", name=name))
         now = time.time()
         ciphertext = self._fernet.encrypt(value.encode("utf-8"))
         faults.point("db-write", self._path)
@@ -409,16 +606,14 @@ class SecretStore:
             ).fetchone()
         if row is None:
             return None
-        return self._decrypt(row[0], f"secret {name!r}")
+        return self._decrypt(row[0], _T.later("what_secret", name=name))
 
-    def _decrypt(self, ciphertext: bytes, what: str) -> str:
+    def _decrypt(self, ciphertext: bytes, what: Text) -> str:
         try:
             return self._fernet.decrypt(ciphertext).decode("utf-8")
         except InvalidToken as exc:
             raise SecretStoreError(
-                f"{what} cannot be decrypted with the current "
-                f"{SECRETS_KEY_NAME}. Fix: re-enter it (the key changed, or the "
-                "database was copied without its key)."
+                _T.later("cannot_decrypt", what=what, key=SECRETS_KEY_NAME)
             ) from exc
 
     def delete(self, name: str, *, owner_only: bool = False) -> bool:
@@ -453,10 +648,7 @@ class SecretStore:
 
     def _refuse_held(self, name: str, owner_only: bool) -> None:
         if self.is_held(name) and not owner_only:
-            raise SecretStoreError(
-                f"{name!r} may be the access token of a vault's git push. Only a signed-in "
-                "owner changes it, on the Backups screen, until they said what it is."
-            )
+            raise SecretStoreError(_T.later("held", name=name))
 
     # ------------------------------------------------------- push tokens
 
@@ -467,7 +659,7 @@ class SecretStore:
         token its target names until the target names the new one (#987).
         """
         if not value:
-            raise SecretStoreError("the access token would be empty.")
+            raise SecretStoreError(_T.later("token_empty"))
         token_id = secrets.token_hex(12)
         ciphertext = self._fernet.encrypt(value.encode("utf-8"))
         faults.point("db-write", self._path)
@@ -485,7 +677,7 @@ class SecretStore:
             row = self._conn.execute(
                 f"SELECT ciphertext FROM {PUSH_TOKENS_TABLE} WHERE id = ?", (token_id,)
             ).fetchone()
-        return None if row is None else self._decrypt(row[0], "a vault push's access token")
+        return None if row is None else self._decrypt(row[0], _T.later("what_push_token"))
 
     def push_token_ids(self) -> dict[str, str]:
         """Every stored push token's id and vault."""
@@ -537,14 +729,14 @@ class SecretStore:
         all new, never one new and one old half.
         """
         if not credential:
-            raise SecretStoreError("a credential's values need its name.")
+            raise SecretStoreError(_T.later("credential_needs_name"))
         if not values:
-            raise SecretStoreError(f"credential {credential!r} would have no value.")
+            raise SecretStoreError(_T.later("credential_no_value", credential=credential))
         encrypted: list[tuple[str, bytes]] = []
         for field, value in values.items():
             if not isinstance(value, str) or not value:
                 raise SecretStoreError(
-                    f"value {field!r} of credential {credential!r} would be empty."
+                    _T.later("credential_value_empty", field=field, credential=credential)
                 )
             encrypted.append((field, self._fernet.encrypt(value.encode("utf-8"))))
         now = time.time()
@@ -580,7 +772,10 @@ class SecretStore:
         if not fields or any(field not in stored for field in fields):
             return None
         return {
-            field: self._decrypt(stored[field], f"value {field!r} of credential {credential!r}")
+            field: self._decrypt(
+                stored[field],
+                _T.later("what_credential_value", field=field, credential=credential),
+            )
             for field in fields
         }
 
@@ -614,7 +809,7 @@ class SecretStore:
         like every other secret; nothing here logs it.
         """
         if not upstream or not issuer or not record or not value:
-            raise SecretStoreError("a sign-in record needs its server, issuer, kind and value.")
+            raise SecretStoreError(_T.later("record_incomplete"))
         ciphertext = self._fernet.encrypt(value.encode("utf-8"))
         now = time.time()
         with self._lock, self._conn:
@@ -635,7 +830,7 @@ class SecretStore:
         the ``record`` rows of every other issuer are removed in the same
         transaction, so a failed write leaves the old ones in place."""
         if not upstream or not issuer or not record or not value:
-            raise SecretStoreError("a sign-in record needs its server, issuer, kind and value.")
+            raise SecretStoreError(_T.later("record_incomplete"))
         ciphertext = self._fernet.encrypt(value.encode("utf-8"))
         now = time.time()
         with self._lock, self._conn:
@@ -666,7 +861,9 @@ class SecretStore:
             ).fetchone()
         if row is None:
             return None
-        return self._decrypt(row[0], f"the {record} of the sign-in to {upstream!r}")
+        return self._decrypt(
+            row[0], _T.later("what_sign_in_record", record=record, upstream=upstream)
+        )
 
     def oauth_issuers(self, upstream: str, record: str) -> list[tuple[str, float]]:
         """``(issuer, updated_at)`` of every ``record`` kept for ``upstream``,

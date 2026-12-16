@@ -13,18 +13,27 @@ import errno
 import json
 import os
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from palaia_hub.startup import PROBLEM_PAGES
+from palaia_hub.startup import PROBLEM_PAGES, PROBLEMS
 from palaia_hub.state.harness import Scenario, run_matrix
 from palaia_hub.upstream.secrets import SecretStore
 from palaia_hub.vault_remote import REMOTES_FILENAME, VaultRemoteError, VaultRemotes
 
 URL = "https://git.example.test/owner/notes.git"
 OTHER = "https://git.example.test/owner/other.git"
+
+
+@pytest.fixture(autouse=True)
+def _forget_start_up_problems() -> Iterator[None]:
+    """The start-up problems these tests record are global: leave none behind."""
+    yield
+    PROBLEMS.clear()
+    PROBLEM_PAGES.clear()
 
 
 def _vault(tmp_path: Path) -> Path:
@@ -161,7 +170,7 @@ def test_a_secret_both_name_is_held_until_the_owner_decides(tmp_path: Path, use_
         assert listed["legacy_secret"] == "vault-remote.work"
         # Issue #1058: the start-up message links to Backups.
         assert "/settings/backups" in {
-            page for message, page in PROBLEM_PAGES.items() if "'vault-remote.work'" in message
+            page for message, page in PROBLEM_PAGES.items() if "'vault-remote.work'" in str(message)
         }
         remotes.decide_legacy_secret("work", use_for=use_for)
         remote = remotes.get("work")

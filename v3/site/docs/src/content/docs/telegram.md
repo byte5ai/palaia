@@ -19,6 +19,8 @@ chat (or for "every chat of this bot") you choose where its messages go:
 - **into one of your memories**, as a note waiting to be filed,
 - **as an event**, which can start one of your
   [automations](/automations/),
+- **to a [palaia agent](/palaia-agents/)**, which runs and answers in
+  that chat,
 - **to a Claude Code session** that is running right now, which can answer
   in the same chat (see below).
 

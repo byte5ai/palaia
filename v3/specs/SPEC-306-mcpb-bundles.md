@@ -41,7 +41,64 @@ user one artifact" treatment for the other config-file clients.
    transport) through the proxy against a live hub round-trips
    initialize/tools/call (this is the same proof shape SPEC-002 used).
 
+## Amendment 2026-12-15: the setup extension (issue #656)
+
+Owner decision for 3.0.0: a second bundle, `palaia-setup.mcpb`, installs
+palaia on the person's server from Claude Desktop's ordinary chat, where
+the install guide's SSH steps have no shell to run in. Scope: the install,
+and running the installer again for an update; no other server
+administration (securing a new server stays the guide's terminal path).
+As built (`v3/tools/build-mcpb/setup/`):
+
+1. **A stdio MCP server in Node** (`server/index.mjs`, a small JSON-RPC
+   loop in `server/mcp.mjs`, no MCP SDK) with one bundled dependency,
+   `ssh2` (exact pin, installed with `npm ci --omit=optional
+   --ignore-scripts`: no native part, no install script), because Claude
+   Desktop ships Node but no SSH client the bundle could rely on, and a
+   password must not be handed to another program.
+2. **Three tools.** `check_server` logs in and runs a read of the facts
+   (system, distribution, root or password-free sudo, curl, systemd) and
+   palaia's check (`PALAIA_CHECK=1`). `start_install` runs palaia's
+   installer line with checked options (palaia's name, cloud on/off, the
+   two ports the check may name, a setup code the extension makes, a fresh
+   start only on the person's yes) and returns once the installer's own
+   launcher says the install runs on its own (issue #646), with the setup
+   code. `install_progress` reads the installer's state (`/run/palaia-install.pid`,
+   `.status`), its key lines (the setup page's `Open` and `Code`, `done`,
+   errors, warnings, a Tailscale approval link) and its log from a byte
+   offset, waiting up to 40 seconds for news.
+3. **Fixed commands only** (`server/commands.mjs`): those four texts, with
+   option values limited to letters, digits and dashes; the SSH layer runs
+   only command objects that module built. No terminal, shell, environment
+   or forwarding request is ever made.
+4. **Settings** (`user_config`): server address (required), user name
+   (default root), SSH port (default 22), an optional key file, and the
+   password and key passphrase as `sensitive` fields, which Claude Desktop
+   keeps in the system's secure storage. The person's usual keys and SSH
+   agent are tried before the password.
+5. **The server's identity** is checked like OpenSSH's `accept-new`, against
+   the extension's own list, else the person's `~/.ssh/known_hosts`; a
+   changed key is refused until the person enters its exact fingerprint in
+   the extension's settings (no tool can accept it); a list that names the
+   server in a way the check cannot use, or cannot be read, stops it.
+6. **Built, signed and checked** by `build.mjs setup` with the same
+   `mcpb` CLI and identity as `palaia.mcpb`, plus a check that the packed
+   bundle's server starts from its unpacked files and lists its three
+   tools; the CI batch runs it, and `v3-setup-extension-release.yml`
+   (dispatched by `v3-cut-release.yml`) attaches the bundle and its
+   `.sha256` to each v3 release.
+7. **Offered** from the docs' install page ("From a Claude chat: the setup
+   extension") and from the install guide's Step 3, for the Claude app's
+   chat ahead of the Code tab. Threat model: `docs/security/threat-model.md`
+   §7.9.
+
 ## Acceptance criteria
+- [x] amendment 2026-12-15: the setup extension's tests run the real
+      server over stdio against an SSH server that records every request:
+      only the four fixed command shapes and `exec` requests arrive, hostile
+      arguments are refused before any connection, a key is used before the
+      password, and a changed host key gets neither password nor command
+      (`setup/test/*.test.mjs`)
 - [ ] stdio e2e through the real proxy against a real hub: tools listed and
       a memory tool called successfully
 - [ ] packed bundle validates against the MCPB manifest schema; CI job

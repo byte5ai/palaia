@@ -42,6 +42,7 @@ from collections import OrderedDict, deque
 from collections.abc import Mapping
 from typing import Any, Protocol
 
+from ..i18n import define_messages
 from ..messenger.models import MAX_BODY_BYTES
 from .api import BotApi, summary_line
 from .channels import ChannelError, ChannelMessage, SessionChannels, SessionDirectory
@@ -125,6 +126,81 @@ _RECENT_METADATA_KEYS = (
 )
 
 
+_T = define_messages(
+    "telegram_service",
+    {
+        "en": {
+            "unknown_bot": (
+                "no Telegram bot named {key!r} is available. Fix: use one of "
+                "{available} — the bot key is the hub's "
+                "own name for it (telegram.bots[].key in config.yaml), not the "
+                "bot's Telegram username."
+            ),
+            "none_configured": "(none configured)",
+            "token_missing": (
+                "Telegram bot {key!r} names the secret "
+                "{secret!r}, and the secret store holds nothing under "
+                "that name. Fix: store the bot token with "
+                "`PUT /api/secrets/{secret}`. The token never goes in "
+                "config.yaml."
+            ),
+        },
+        "de": {
+            "unknown_bot": (
+                "Es ist kein Telegram-Bot namens {key!r} verfügbar. Nimm einen von "
+                "{available} — der Bot-Schlüssel ist der hub-eigene Name für den Bot "
+                "(telegram.bots[].key in der config.yaml), nicht sein Telegram-Benutzername."
+            ),
+            "none_configured": "(keiner eingerichtet)",
+            "token_missing": (
+                "Der Telegram-Bot {key!r} nennt das Geheimnis {secret!r}, aber der "
+                "Geheimnisspeicher enthält unter diesem Namen nichts. Speichere das Bot-Token "
+                "mit `PUT /api/secrets/{secret}`. Das Token kommt nie in die config.yaml."
+            ),
+        },
+        "es": {
+            "unknown_bot": (
+                "No hay ningún bot de Telegram llamado {key!r} disponible. Usa uno de "
+                "{available}: la clave del bot es el nombre que le da el hub "
+                "(telegram.bots[].key en config.yaml), no su nombre de usuario de Telegram."
+            ),
+            "none_configured": "(ninguno configurado)",
+            "token_missing": (
+                "El bot de Telegram {key!r} nombra el secreto {secret!r}, pero el almacén de "
+                "secretos no guarda nada con ese nombre. Guarda el token del bot con "
+                "`PUT /api/secrets/{secret}`. El token nunca va en config.yaml."
+            ),
+        },
+        "fr": {
+            "unknown_bot": (
+                "Aucun bot Telegram nommé {key!r} n'est disponible. Utilise l'un de "
+                "{available} : la clé du bot est le nom que le hub lui donne "
+                "(telegram.bots[].key dans config.yaml), pas son nom d'utilisateur Telegram."
+            ),
+            "none_configured": "(aucun configuré)",
+            "token_missing": (
+                "Le bot Telegram {key!r} nomme le secret {secret!r}, mais le stockage de "
+                "secrets ne contient rien sous ce nom. Enregistre le jeton du bot avec "
+                "`PUT /api/secrets/{secret}`. Le jeton ne va jamais dans config.yaml."
+            ),
+        },
+        "it": {
+            "unknown_bot": (
+                "Nessun bot Telegram chiamato {key!r} è disponibile. Usa uno tra {available}: "
+                "la chiave del bot è il nome che l'hub gli dà (telegram.bots[].key in "
+                "config.yaml), non il suo nome utente Telegram."
+            ),
+            "none_configured": "(nessuno configurato)",
+            "token_missing": (
+                "Il bot Telegram {key!r} indica il segreto {secret!r}, ma l'archivio dei "
+                "segreti non contiene nulla con quel nome. Salva il token del bot con "
+                "`PUT /api/secrets/{secret}`. Il token non va mai in config.yaml."
+            ),
+        },
+    },
+)
+
+
 class SecretReader(Protocol):
     """The one method the connector needs of the encrypted secret store.
 
@@ -175,6 +251,31 @@ class InboxSink(Protocol):
         content: str,
         source: str | None = None,
     ) -> Any: ...
+
+
+class AgentSink(Protocol):
+    """Where a ``kind: agent`` route delivers (SPEC-704): the agent service."""
+
+    async def on_telegram_message(self, agents: list[str], message: InboundMessage) -> str: ...
+
+
+class OutboundFence(Protocol):
+    """Decides outbound sends for the profiles it covers, instead of a grant.
+
+    SPEC-704: a palaia agent's profile may send only to its ``reports_to``
+    chats and the chat that wrote to it, within a daily cap — rules of the
+    agent's run, which no static grant can express.
+    """
+
+    def covers(self, profile: str) -> bool: ...
+
+    def check(self, profile: str, bot: str, chat: str) -> None:
+        """Raise :class:`NotPermittedError` when ``profile`` may not send there."""
+
+    def sent(self, profile: str, bot: str, chat: str) -> None:
+        """Count one message ``profile`` sent there."""
+
+    def chats(self, profile: str) -> list[ChatInfo]: ...
 
 
 class SentLedger:
@@ -269,6 +370,10 @@ class TelegramService:
         self._messenger = messenger
         self._vaults = dict(vaults or {})
         self.publish = publish
+        #: SPEC-704: ``kind: agent`` routes deliver here; set by the hub.
+        self.agents: AgentSink | None = None
+        #: SPEC-704: decides sends for agent profiles instead of a grant.
+        self.fence: OutboundFence | None = None
         self._routes = RoutingTable(settings.routes)
         self._ledger = SentLedger(ledger_capacity)
         self._now = now
@@ -364,10 +469,7 @@ class TelegramService:
         if bot is None or not bot.enabled:
             available = sorted(b.key for b in self.enabled_bots())
             raise UnknownBotError(
-                f"no Telegram bot named {key!r} is available. Fix: use one of "
-                f"{available or ['(none configured)']} — the bot key is the hub's "
-                "own name for it (telegram.bots[].key in config.yaml), not the "
-                "bot's Telegram username."
+                _T("unknown_bot", key=key, available=available or [_T("none_configured")])
             )
         return bot
 
@@ -376,11 +478,7 @@ class TelegramService:
         value = (self._secrets.get(bot.token_secret) or "").strip()
         if not value:
             raise MissingSecretError(
-                f"Telegram bot {bot.key!r} names the secret "
-                f"{bot.token_secret!r}, and the secret store holds nothing under "
-                "that name. Fix: store the bot token with "
-                f"`PUT /api/secrets/{bot.token_secret}`. The token never goes in "
-                "config.yaml."
+                _T.later("token_missing", key=bot.key, secret=bot.token_secret)
             )
         return value
 
@@ -547,6 +645,12 @@ class TelegramService:
             return await self._dispatch_messenger(message, destination)
         if destination.kind == "inbox":
             return await self._dispatch_inbox(message, destination)
+        if destination.kind == "agent":
+            if self.agents is None:
+                raise RuntimeError(
+                    "this hub runs no palaia agents, so a `kind: agent` route cannot deliver."
+                )
+            return await self.agents.on_telegram_message(list(destination.agents or []), message)
         if destination.kind == "session":
             return self._dispatch_session(message, destination)
         return self._dispatch_event(message, destination)
@@ -693,6 +797,9 @@ class TelegramService:
     # -------------------------------------------------------------- outbound
 
     def _check_grant(self, profile: str, bot: str, chat: str) -> None:
+        if self.fence is not None and self.fence.covers(profile):
+            self.fence.check(profile, bot, chat)
+            return
         grant = self.settings.grant(profile)
         if grant is None:
             raise NotPermittedError(
@@ -748,6 +855,8 @@ class TelegramService:
             token, chat_id=chat_ref, text=body, reply_to_message_id=reply_to_message_id
         )
         sent = _sent_from(bot, raw, chat_ref, reply_to_message_id, len(body))
+        if self.fence is not None and self.fence.covers(profile):
+            self.fence.sent(profile, bot, chat_ref)
         self._ledger.record(
             bot=bot,
             chat_id=sent.chat_id,
@@ -852,6 +961,8 @@ class TelegramService:
         method, and what an agent actually needs to know is what the *hub*
         permits, which is a hub-side fact.
         """
+        if self.fence is not None and self.fence.covers(profile):
+            return self.fence.chats(profile)
         grant = self.settings.grant(profile)
         rows: list[ChatInfo] = []
         seen: set[tuple[str, str]] = set()

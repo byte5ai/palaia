@@ -80,7 +80,12 @@ no dates filled in before the release.
       others unless an operator configures a published index
       (`market.index_url` + `market.public_key`) — palaia publishes none
       for 3.0.0 (issue #409; the owner steps to change that are in
-      `v3/tools/README.md`). Its first line is
+      `v3/tools/README.md`). It also says plainly that the Raspberry Pi
+      card image is experimental — it has never been started on real
+      hardware (#280, #443) — and recommends 64-bit Raspberry Pi OS with
+      Docker on a Pi until a hardware boot test has passed (owner decision
+      2026-12-15; `test_final_release_notes_call_the_pi_image_experimental`
+      fails without it). Its first line is
       `# <release title>`; the cut workflow publishes the rest as the
       GitHub release body (§3 below), and fails without the file.
       `server/tests/test_version_drift.py` fails first, on the checkout,
@@ -131,14 +136,17 @@ no dates filled in before the release.
       tag-parsing strips exactly `refs/tags/v3.` and keeps the rest, so
       the tag really is `v3.` + `v3/VERSION`'s content), publishes the
       GitHub release from `v3/docs/release-notes/<version>.md` (which must
-      exist — write it first), and dispatches three builds on the tag:
+      exist — write it first), and dispatches four builds on the tag:
       `v3-release.yml` (the hub container image), `v3-pi-image.yml` (the
       Raspberry Pi appliance image, attached to the release as
-      `.img.xz` + `.sha256`) and `v3-device-release.yml` (the `palaia`
+      `.img.xz` + `.sha256`), `v3-device-release.yml` (the `palaia`
       device program, SPEC-705: `palaia_<version>_<os>_<arch>[.exe]` for
       linux/darwin/windows × amd64/arm64 plus `palaia_<version>_checksums.txt`,
       attached to the release; the hub's device install scripts download
-      exactly these). None would run on its own — a tag created
+      exactly these) and `v3-setup-extension-release.yml` (the setup
+      extension for Claude Desktop, issue #656: `palaia-setup.mcpb` and its
+      `.sha256`, attached to the release; the docs' install page and the
+      install guide send people there for it). None would run on its own — a tag created
       by the workflow's token does not fire their `push: tags:` triggers.
       This is the step that actually publishes — nothing before it does.
       (A plain `git tag v3.3.0.0 && git push origin v3.3.0.0` by someone
@@ -167,6 +175,11 @@ no dates filled in before the release.
       Without them, "Add a device" in the dashboard cannot install anything
       for this version. A failed run is safe to re-run on the tag
       (`workflow_dispatch`, ref = the tag); it replaces the files.
+- [ ] Watch `v3-setup-extension-release.yml`'s run: when it is green, the
+      release carries `palaia-setup.mcpb` and `palaia-setup.mcpb.sha256`.
+      Without them, the install page's "From a Claude chat" path has nothing
+      to download for this version. A failed run is safe to re-run on the
+      tag (`workflow_dispatch`, ref = the tag); it replaces the files.
 - [ ] Watch `v3-pi-image.yml`'s run too (it takes longer — a real OS image
       is built twice for the reproducibility check): when it is green, the
       release carries `palaia-appliance-*.img.xz` and its `.sha256`, which

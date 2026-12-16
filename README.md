@@ -143,7 +143,7 @@ dashboard shows the commands that install it, ready to copy.
 | You have… | Do this |
 |---|---|
 | A Synology NAS | Paste one file into Container Manager, no terminal: [step-by-step guide](v3/site/docs/src/content/docs/install-synology.md) |
-| A Raspberry Pi | The command above works on 64-bit Raspberry Pi OS with Docker. A ready-to-flash card image is [in progress](v3/deploy/pi-image/) |
+| A Raspberry Pi | The command above works on 64-bit Raspberry Pi OS with Docker, the recommended way. A ready-to-flash [card image](v3/deploy/pi-image/) comes with every release, but it is experimental: it has never been started on a real Pi |
 | A rented server (Hetzner, DigitalOcean, AWS, …) | Paste [`cloud-init.yaml`](v3/deploy/cloud-init.yaml) into your provider's user-data field. It installs everything, secures the new server and keeps the hub off the open internet |
 | A Linux server you already use | Over SSH, run `curl -fsSL https://get.palaia.ai \| sh`. It shares Docker and Tailscale and leaves your other services running; `PALAIA_CHECK=1` before `sh` only shows what it would change ([details](v3/site/docs/src/content/docs/install.md#on-a-server-that-already-runs-other-things)) |
 | Umbrel, CasaOS, Runtipi, TrueNAS SCALE | [Packages are ready](v3/deploy/stores/); until they are in the official catalogs, use the command above |
