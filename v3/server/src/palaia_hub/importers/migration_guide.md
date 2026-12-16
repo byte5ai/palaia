@@ -3,7 +3,9 @@
 For an AI assistant connected to palaia. Follow it when the user wants to
 move, import or bring along a memory or notes from another tool or app
 (`bring my old memory into palaia`, `Hol mein altes Gedächtnis nach palaia`,
-`import my ChatGPT memory`) or names one of the sources below.
+`trae mi memoria antigua a palaia`, `rapatrie mon ancienne mémoire dans palaia`,
+`porta la mia vecchia memoria in palaia`, `import my ChatGPT memory`) or names
+one of the sources below.
 
 ## Rules
 

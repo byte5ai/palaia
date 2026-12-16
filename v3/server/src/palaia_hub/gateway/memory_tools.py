@@ -382,30 +382,52 @@ def _note_text(verb: str, note: NoteRecord) -> str:
 
 
 def vault_identity_block(vault: VaultMountConfig) -> str:
-    """The IDENTITY line + short workflow guide for one vault.
+    """The IDENTITY line for one vault: its name and purpose.
 
     Used both for that vault's own tool server's ``instructions`` (a client
     that connects to the vault server directly — e.g. in tests — sees this)
-    and, concatenated across every vault a profile mounts, for that
-    profile's own ``instructions`` (what a real client connecting to
-    ``/mcp/<profile>`` actually receives at ``initialize`` — ``mount()``
-    does not propagate a mounted server's ``instructions`` to its parent,
-    so the profile builder in ``build.py`` composes this explicitly rather
-    than leaving real clients with no IDENTITY line at all).
+    and, once per vault a profile mounts, for that profile's own
+    ``instructions`` (what a real client connecting to ``/mcp/<profile>``
+    actually receives at ``initialize`` — ``mount()`` does not propagate a
+    mounted server's ``instructions`` to its parent, so the profile builder
+    in ``build.py`` composes this explicitly rather than leaving real
+    clients with no IDENTITY line at all). How to use a memory is the same
+    for every vault, so it comes once per profile:
+    :func:`memory_habits_block`.
     """
-    identity = f"IDENTITY: this is the {vault.name!r} memory vault. {vault.purpose}"
+    return f"IDENTITY: this is the {vault.name!r} memory vault. {vault.purpose}"
+
+
+#: Issue #1061: the habits the ``palaia-memory`` skill teaches, for every
+#: connected agent, also one without the skill installed. The skill's "In
+#: short" section says the same, line for line
+#: (``tests/gateway/test_server_instructions.py`` keeps the two in step).
+MEMORY_HABITS: tuple[str, ...] = (
+    "Before you answer about the person's own work (their projects, conventions, a name "
+    "you cannot place), recall what memory knows; build_context picks up where an "
+    "earlier session left off.",
+    "Something you learned this session (a decision with its reason, a convention, a "
+    "correction, a detail that was costly to find out) goes in with capture in the same "
+    "turn, without asking first; palaia files it. Not the chat itself, and nothing you "
+    "can look up in seconds.",
+    "Write or edit a note only when the person asks for one: search first, and edit the "
+    "note that matches instead of writing a second one.",
+    "Already in memory and unchanged: save nothing. Now wrong: capture the correction "
+    "and say what it replaces.",
+    "Use the memory whose purpose covers the subject, save to exactly one, and never copy "
+    "a note into another memory.",
+    "When you cannot place a name or tell which memory something belongs in, look it up, "
+    "then ask the person rather than guess.",
+)
+
+
+def memory_habits_block() -> str:
+    """How to use palaia's memory (issue #1061), once per set of instructions:
+    the habits, then where the whole workflow is."""
+    lines = "\n".join(f"- {habit}" for habit in MEMORY_HABITS)
     return (
-        f"{identity}\n"
-        "Something YOU learned this session (a decision, a preference, a "
-        "correction, a fact worth keeping) goes in with capture, right away — "
-        "no search, no placement decision; the curator files it. When the "
-        "USER asks for a note, search first — check whether it already "
-        "exists before creating a new one. Use recall to get what this vault "
-        "knows about a topic (ranked, with shared values resolved) and "
-        "build_context to pick up where a previous session left off. Use "
-        "recent_activity to catch up on what changed since you last looked. "
-        "Read the ai_assistant_guide resource for the full tool-by-tool "
-        "workflow."
+        f"HABITS:\n{lines}\n"
+        "Read the ai_assistant_guide resource for the full tool-by-tool workflow."
     )
 
 
@@ -423,16 +445,19 @@ def migration_pointer(vaults: Sequence[VaultMountConfig]) -> str:
     """The server-instructions paragraph that sends a migration request to
     the guide (issue #744), once per profile whatever its vault count.
 
-    Names the request in the words a user says it, in English and German
-    (the sentence the setup skill and the dashboard tell people to say,
-    issue #745), so an agent with no skill installed still finds the guide.
+    Names the request in the words a user says it, in each language of the
+    dashboard (the sentence the setup skill and the dashboard tell people to
+    say, issues #745, #718), so an agent with no skill installed still finds
+    the guide.
     """
     example = compose_tool_name(vaults[0].namespace, IMPORT_GUIDE_TOOL) if vaults else ""
     return (
         "MIGRATION: when the user wants to bring, import, migrate or move a "
         "memory or notes from another tool or app into palaia (for example "
         '"bring my old memory into palaia", "Hol mein altes Gedächtnis nach '
-        'palaia", "import my ChatGPT memory", "move my Obsidian notes over"), '
+        'palaia", "trae mi memoria antigua a palaia", "rapatrie mon ancienne '
+        'mémoire dans palaia", "porta la mia vecchia memoria in palaia", '
+        '"import my ChatGPT memory", "move my Obsidian notes over"), '
         f"first call the {IMPORT_GUIDE_TOOL} tool of the memory it should go "
         f"into (e.g. {example}) and follow it; the {MIGRATION_GUIDE_RESOURCE} "
         "resource holds the same text. It says what to ask, where each tool "
@@ -516,7 +541,10 @@ def build_vault_server(
     purpose = vault.purpose
     server = FastMCP(
         name=f"palaia-vault-{vault.key}",
-        instructions=f"{vault_identity_block(vault)}\n\n{migration_pointer([vault])}",
+        instructions=(
+            f"{vault_identity_block(vault)}\n\n{memory_habits_block()}\n\n"
+            f"{migration_pointer([vault])}"
+        ),
     )
     engine = nudges if nudges is not None else NudgeEngine(session_key=current_session_key)
 
@@ -1417,6 +1445,12 @@ def build_vault_server(
             "what to ask first and how to get each tool's data out (with "
             "`source`, that source's own steps; the migration_guide resource "
             "holds all of it): read it before the first import.\n\n"
+            "## What palaia can do\n"
+            "**about_palaia** on this connection answers from palaia's own docs "
+            "for the running version: without a topic one line per page (memory, "
+            "automations, add-ons, Telegram, backups, ...), with a topic that "
+            "whole page. Use it when the user asks what palaia can do or how a "
+            "feature works.\n\n"
             "## Reading a search result\n"
             "`search` tells you *how* every hit was found, so you can weigh "
             "it: each hit's `matched` lists its retrieval channel(s) — "
@@ -1451,11 +1485,13 @@ def build_vault_server(
 
 __all__ = [
     "IMPORT_GUIDE_TOOL",
+    "MEMORY_HABITS",
     "MIGRATION_GUIDE_RESOURCE",
     "build_vault_server",
     "import_report_text",
     "import_guide_for",
     "migration_guide_for",
+    "memory_habits_block",
     "migration_pointer",
     "vault_identity_block",
 ]

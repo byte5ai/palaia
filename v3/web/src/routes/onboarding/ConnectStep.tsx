@@ -223,7 +223,7 @@ function CloudConnector({
       </Card>
     );
   }
-  const connect = client.oauthConnect?.(status.issuer, profile);
+  const connect = client.oauthConnect?.(status.issuer, profile, ct);
   if (!connect) return null;
   const steps = connectSteps(t)[client.id] ?? [connect.note];
   const copyAddress = (event: MouseEvent<HTMLButtonElement>) =>

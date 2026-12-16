@@ -11,9 +11,12 @@ import { Card, CardHeader } from "../components/Card";
 import { ConfirmDialog } from "../components/Dialog";
 import { useToast } from "../components/Toast";
 import { describeApiError } from "../lib/errors";
+import { useMessages } from "../lib/i18n";
+import { managePalaiaMessages } from "./ManagePalaiaCard.messages";
 import type { ManageableConnection } from "./manageConnections";
 
 export function ManagePalaiaCard({ connections }: { connections: ManageableConnection[] }) {
+  const t = useMessages(managePalaiaMessages);
   const toast = useToast();
   const [asking, setAsking] = useState<ManageableConnection | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -24,11 +27,7 @@ export function ManagePalaiaCard({ connections }: { connections: ManageableConne
     setError(null);
     try {
       await connection.allow(allowed);
-      toast.show(
-        allowed
-          ? `${connection.name} may now manage palaia.`
-          : `${connection.name} can no longer manage palaia.`,
-      );
+      toast.show(allowed ? t.allowedToast(connection.name) : t.takenBackToast(connection.name));
     } catch (err) {
       setError(describeApiError(err));
     } finally {
@@ -40,29 +39,25 @@ export function ManagePalaiaCard({ connections }: { connections: ManageableConne
   return (
     <Card>
       <CardHeader
-        title="Manage palaia"
-        description={
-          "Apps you allow here can change palaia's settings and start its actions — updates, " +
-          "backups, connections — the way this dashboard does. Every call is listed under " +
-          "Settings › Activity."
-        }
+        title={t.title}
+        description={t.description}
       />
       {connections.length === 0 ? (
         <div className="card__body">
-          <p className="t-sm t-muted">No app is connected yet.</p>
+          <p className="t-sm t-muted">{t.noApp}</p>
         </div>
       ) : (
         <div className="table-wrap">
           <table className="table table--flush">
             <thead>
               <tr>
-                <th scope="col">Connection</th>
+                <th scope="col">{t.colConnection}</th>
                 <th scope="col" className="table__secondary">
-                  Tool set
+                  {t.colToolSet}
                 </th>
-                <th scope="col">May manage palaia</th>
+                <th scope="col">{t.colMay}</th>
                 <th scope="col">
-                  <span className="sr-only">Action</span>
+                  <span className="sr-only">{t.colAction}</span>
                 </th>
               </tr>
             </thead>
@@ -71,28 +66,31 @@ export function ManagePalaiaCard({ connections }: { connections: ManageableConne
                 <tr key={connection.key}>
                   <th scope="row">
                     <span className="table__name">{connection.name}</span>
-                    <span className="t-meta"> · {connection.how}</span>
+                    <span className="t-meta">
+                      {" · "}
+                      {connection.kind === "key" ? t.howKey : t.howSignIn}
+                    </span>
                   </th>
                   <td className="table__secondary t-muted">{connection.profile ?? "–"}</td>
-                  <td>{connection.manages ? "Yes" : "No"}</td>
+                  <td>{connection.manages ? t.yes : t.no}</td>
                   <td className="table__action">
                     {connection.manages ? (
                       <Button
                         size="sm"
                         onClick={() => void change(connection, false)}
                         loading={busy === connection.key}
-                        aria-label={`Take back: ${connection.name}`}
+                        aria-label={t.takeBackLabel(connection.name)}
                       >
-                        Take back
+                        {t.takeBack}
                       </Button>
                     ) : (
                       <Button
                         size="sm"
                         onClick={() => setAsking(connection)}
                         disabled={busy !== null}
-                        aria-label={`Allow: ${connection.name}`}
+                        aria-label={t.allowLabel(connection.name)}
                       >
-                        Allow
+                        {t.allow}
                       </Button>
                     )}
                   </td>
@@ -113,19 +111,13 @@ export function ManagePalaiaCard({ connections }: { connections: ManageableConne
         open={asking !== null}
         onCancel={() => setAsking(null)}
         onConfirm={() => asking && void change(asking, true)}
-        title={asking ? `Let ${asking.name} manage palaia?` : ""}
-        confirmLabel="Allow"
+        title={asking ? t.confirmTitle(asking.name) : ""}
+        confirmLabel={t.allow}
         busy={busy !== null}
       >
-        <p>
-          Only allow this for an app you trust like yourself. It could change every setting and
-          start every action this dashboard has, including installing updates and revoking other
-          connections.
-        </p>
-        {asking?.how === "Signed in with your account" ? (
-          <p className="t-sm t-muted">
-            The app gets the permission the next time it renews its sign-in, within 15 minutes.
-          </p>
+        <p>{t.confirmText}</p>
+        {asking?.kind === "signIn" ? (
+          <p className="t-sm t-muted">{t.renewNote}</p>
         ) : null}
       </ConfirmDialog>
     </Card>

@@ -429,10 +429,13 @@ apart from the program.
 - **Docker Compose**: in the folder with your compose file, run the line
   the dashboard shows. It first sets both palaia images in
   `docker-compose.yml` to the tag of the version on offer, keeping the old
-  file as `docker-compose.yml.bak`; for a release:
+  file as `docker-compose.yml.bak`. Then it asks Docker Compose which
+  version it would start, and stops before the download if a variable
+  (`palaia:${PALAIA_TAG}`) or a digest (`@sha256:…`) in the file still
+  picks another one; set those lines yourself then. For a release:
 
   ```bash
-  sed -i.bak -E 's#(ghcr\.io/byte5ai/palaia):[A-Za-z0-9_.-]+#\1:stable#' docker-compose.yml && docker compose pull && docker compose up -d
+  sed -i.bak -E 's#(ghcr\.io/byte5ai/palaia):[A-Za-z0-9_.-]+#\1:stable#' docker-compose.yml && docker compose config --images | awk -v repo=ghcr.io/byte5ai/palaia -v want=ghcr.io/byte5ai/palaia:stable -v msg='palaia: a variable or a digest in the compose file still picks another palaia version. Nothing was downloaded. Set both palaia images to ghcr.io/byte5ai/palaia:stable, then run this again.' 'index($0, repo ":") == 1 || index($0, repo "@") == 1 { n++; if ($0 != want) bad = 1 } END { if (bad || n == 0) { print msg > "/dev/stderr"; exit 1 } }' && docker compose pull && docker compose up -d
   ```
 
   `docker compose pull && docker compose up -d` alone gets the version your

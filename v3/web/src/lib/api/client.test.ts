@@ -77,6 +77,19 @@ describe("the double-submit token", () => {
   });
 });
 
+describe("the page's language (issue 718)", () => {
+  it("goes with every call, so the hub's texts match the page", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["fr-CH", "de"]);
+    await api.listVaults();
+    await api.createVault({ key: "work" });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const call of fetchMock.mock.calls) {
+      expect(headersOf(call)["Accept-Language"]).toBe("fr");
+    }
+  });
+});
+
 describe("a session that expired mid-use", () => {
   it("sends the browser to the sign-in page the hub names, once", async () => {
     const assign = vi.fn();
