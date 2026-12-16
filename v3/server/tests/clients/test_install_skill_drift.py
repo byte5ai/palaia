@@ -1882,8 +1882,10 @@ def _dashboard_places() -> set[str]:
     assert tabs, "settingsAreas.ts"
     places |= {f"Settings › {tab}" for tab in tabs}
     card = (WEB_SRC / "routes" / "ManagePalaiaCard.tsx").read_text(encoding="utf-8")
-    assert 'title="Manage palaia"' in card
-    places.add("AI apps › Manage palaia")
+    assert "title={t.title}" in card
+    manage = _web_catalog(WEB_SRC / "routes" / "ManagePalaiaCard.messages.ts")["en"]["title"]
+    assert manage == "Manage palaia", manage
+    places.add(f"AI apps › {manage}")
     return places
 
 

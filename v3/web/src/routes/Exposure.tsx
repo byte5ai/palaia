@@ -42,14 +42,16 @@ import { nearbyCode } from "../lib/clipboard";
 import { describeApiError } from "../lib/errors";
 import {
   isHubMode,
-  MODE_LABEL,
-  MODE_OUTCOME,
+  modeLabel,
+  modeOutcome,
   notifyModeChanged,
   privateModeChange,
   type HubMode,
 } from "../lib/mode";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
+import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { copyAndTell } from "../lib/useCopy";
+import { exposureMessages } from "./Exposure.messages";
 import { CopyIcon } from "../shell/icons";
 import "./settings.css";
 
@@ -64,58 +66,79 @@ function dashboardSignInWanted(status: ModeStatus): boolean {
   return status.configured_mode === "cloud";
 }
 
+type ExposureTexts = (typeof exposureMessages)["byLocale"]["en"];
+
 /** The self-test's checks, named for the person reading them. */
-const CHECK_LABEL: Record<string, string> = {
-  discovery: "Sign-in details",
-  mcp: "AI connection",
-  admin_private: "Admin stays private",
-  dashboard_private: "Dashboard stays private",
-};
+function checkLabel(t: ExposureTexts, id: string): string {
+  switch (id) {
+    case "discovery":
+      return t.checkDiscovery;
+    case "mcp":
+      return t.checkMcp;
+    case "admin_private":
+      return t.checkAdminPrivate;
+    case "dashboard_private":
+      return t.checkDashboardPrivate;
+    default:
+      return id;
+  }
+}
 
 /** The Public-mode checklist's items, in plain words. Unknown items keep the
  * hub's own wording. */
-const CHECKLIST_COPY: Record<string, { title: string; detail: string }> = {
-  auth_mandatory: {
-    title: "AI apps need a key or sign-in",
-    detail: "No AI app connects without an access key or signing in.",
-  },
-  rate_limited: {
-    title: "Repeated sign-in attempts are slowed down",
-    detail: "Guessing a password or a key gets slower with every attempt.",
-  },
-  tls: {
-    title: "The public address uses https",
-    detail: "Run “Check it from the internet” below to confirm.",
-  },
-  owner_account: {
-    title: "The owner account has its own password",
-    detail: "Nobody can sign in with a default password.",
-  },
-};
+function checklistCopy(
+  t: ExposureTexts,
+  id: string,
+): { title: string; detail: string } | undefined {
+  switch (id) {
+    case "auth_mandatory":
+      return { title: t.itemAuthTitle, detail: t.itemAuthDetail };
+    case "rate_limited":
+      return { title: t.itemRateTitle, detail: t.itemRateDetail };
+    case "tls":
+      return { title: t.itemTlsTitle, detail: t.itemTlsDetail };
+    case "owner_account":
+      return { title: t.itemOwnerTitle, detail: t.itemOwnerDetail };
+    default:
+      return undefined;
+  }
+}
 
 function copyText(
   text: string,
   toast: ReturnType<typeof useToast>,
   what: string,
   button: Element,
+  t: ExposureTexts,
+  locale: Locale,
 ) {
-  void copyAndTell(toast, text, {
-    copied: `${what} copied.`,
-    failed: "Couldn't copy. Select the text and copy it yourself.",
-    select: nearbyCode(button),
-  });
+  void copyAndTell(
+    toast,
+    text,
+    {
+      copied: t.copied(what),
+      failed: t.copyFailed,
+      select: nearbyCode(button),
+    },
+    locale,
+  );
 }
 
-const HEADER = (
-  <PageHeader
-    title="Access & sign-in"
-    description="Who can reach palaia, and who has to sign in."
-    back={{ to: "/settings", label: "Settings" }}
-  />
-);
+function Header() {
+  const t = useMessages(exposureMessages);
+  return (
+    <PageHeader
+      title={t.title}
+      description={t.description}
+      back={{ to: "/settings", label: t.backToSettings }}
+    />
+  );
+}
 
 export function Exposure() {
   const toast = useToast();
+  const t = useMessages(exposureMessages);
+  const locale = useLocale();
   const [status, setStatus] = useState<ModeStatus | null>(null);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [owner, setOwner] = useState<boolean | null>(null);
@@ -164,7 +187,7 @@ export function Exposure() {
         .setupStatus()
         .then(setSetup)
         .catch(() => {});
-      toast.show(next.restart_required ? `${done} Restart palaia to apply it.` : done);
+      toast.show(next.restart_required ? t.restartToApply(done) : done);
       return null;
     } catch (err) {
       return describeApiError(err);
@@ -174,20 +197,20 @@ export function Exposure() {
   if (!status) {
     return (
       <div className="stack narrow">
-        {HEADER}
+        <Header />
         {loadError ? (
           <ErrorState
-            title="Couldn't load how palaia is reached"
+            title={t.loadErrorTitle}
             details={loadError}
             onRetry={() => {
               setLoadError(null);
               setAttempt((n) => n + 1);
             }}
           >
-            palaia didn't answer. It may be restarting.
+            {t.loadErrorBody}
           </ErrorState>
         ) : (
-          <LoadingState label="Loading how palaia is reached…" />
+          <LoadingState label={t.loading} />
         )}
       </div>
     );
@@ -198,19 +221,19 @@ export function Exposure() {
 
   return (
     <div className="stack narrow">
-      {HEADER}
+      <Header />
 
       <Card>
         <div className="settings-summary" data-testid="access-summary">
           <div className="settings-summary__main">
-            <p className="settings-summary__title">{MODE_LABEL[configured]}</p>
-            <p className="t-sm t-muted">{MODE_OUTCOME[configured]}</p>
+            <p className="settings-summary__title">{modeLabel(configured, locale)}</p>
+            <p className="t-sm t-muted">{modeOutcome(configured, locale)}</p>
             <div className="settings-summary__pills">
               <StatusPill tone={dashboardOn ? "ok" : "neutral"}>
-                {dashboardOn ? "Dashboard sign-in on" : "Dashboard sign-in off"}
+                {dashboardOn ? t.dashboardSignInOn : t.dashboardSignInOff}
               </StatusPill>
               <StatusPill tone={status.auth_enabled ? "ok" : "warn"}>
-                {status.auth_enabled ? "AI apps need an access key" : "AI apps connect without a key"}
+                {status.auth_enabled ? t.pillKeyRequired : t.pillNoKey}
               </StatusPill>
             </div>
           </div>
@@ -219,7 +242,7 @@ export function Exposure() {
 
       {status.restart_required ? (
         <RestartCallout supported={setup?.restart_supported ?? false}>
-          <p>Your changes are saved. palaia uses them after a restart.</p>
+          <p>{t.savedRestart}</p>
         </RestartCallout>
       ) : null}
 
@@ -243,6 +266,8 @@ function ModeCard({
   owner: boolean | null;
   onChange: ChangeFn;
 }) {
+  const t = useMessages(exposureMessages);
+  const locale = useLocale();
   const configured = (isHubMode(status.configured_mode) ? status.configured_mode : "locked") as HubMode;
   const [draft, setDraft] = useState<HubMode>(configured);
   const [busy, setBusy] = useState(false);
@@ -266,11 +291,11 @@ function ModeCard({
   return (
     <Card>
       <CardHeader
-        title="Where palaia can be reached"
-        description="Choose where your AI apps connect from. You can change this any time."
+        title={t.modeCardTitle}
+        description={t.modeCardDescription}
       />
       <div className="settings-body">
-        <div className="mode-choice radiocards" role="radiogroup" aria-label="Access mode">
+        <div className="mode-choice radiocards" role="radiogroup" aria-label={t.accessModeLabel}>
           {MODES.map((mode) => (
             <button
               key={mode}
@@ -285,13 +310,13 @@ function ModeCard({
             >
               <span className="radiocard__pick" aria-hidden="true" />
               <span>
-                <span className="radiocard__name">{MODE_LABEL[mode]}</span>
+                <span className="radiocard__name">{modeLabel(mode, locale)}</span>
                 <span className="radiocard__when">
-                  {MODE_OUTCOME[mode]}
+                  {modeOutcome(mode, locale)}
                 </span>
                 {mode === configured ? (
                   <span className="mode-choice__current">
-                    <StatusPill tone="ok">Current</StatusPill>
+                    <StatusPill tone="ok">{t.current}</StatusPill>
                   </span>
                 ) : null}
               </span>
@@ -300,7 +325,7 @@ function ModeCard({
         </div>
 
         {error ? (
-          <Callout tone="error" title="palaia didn't save this" role="alert">
+          <Callout tone="error" title={t.saveFailed} role="alert">
             {error}
           </Callout>
         ) : null}
@@ -308,7 +333,7 @@ function ModeCard({
         {draft === "locked" && configured !== "locked" ? (
           <div className="row row--wrap">
             <Button variant="primary" loading={busy} onClick={() => setConfirmPrivate(true)}>
-              {busy ? "Saving…" : "Switch to Private"}
+              {busy ? t.saving : t.switchToPrivate}
             </Button>
           </div>
         ) : null}
@@ -328,7 +353,7 @@ function ModeCard({
                   public_url: address,
                   ...(tunnel ? { tunnel } : {}),
                 },
-                draft === "cloud" ? "Cloud access saved." : "Public access saved.",
+                draft === "cloud" ? t.cloudSaved : t.publicSaved,
               )
             }
           />
@@ -345,29 +370,15 @@ function ModeCard({
               signInServerOn: status.oauth_enabled,
               origin,
             }),
-            "Private access saved.",
+            t.privateSaved,
           );
         }}
-        title="Switch to Private?"
-        confirmLabel="Switch to Private"
+        title={t.switchPrivateTitle}
+        confirmLabel={t.switchToPrivate}
       >
-        <p>
-          Only devices on your network or VPN can reach palaia afterwards. claude.ai, ChatGPT and
-          other apps that connect from the internet stop working.
-        </p>
-        {keepsSignIn ? (
-          <p>
-            {owner
-              ? "This dashboard keeps asking for the owner account's password."
-              : "Sign-in for this dashboard stays on."}
-          </p>
-        ) : null}
-        {movesSignIn ? (
-          <p>
-            Signing in to palaia moves from {status.oauth_issuer ?? "the public address"} to this
-            dashboard's address, {origin}.
-          </p>
-        ) : null}
+        <p>{t.switchPrivateBody}</p>
+        {keepsSignIn ? <p>{owner ? t.keepsOwnerPassword : t.keepsSignIn}</p> : null}
+        {movesSignIn ? <p>{t.movesSignIn(status.oauth_issuer, origin)}</p> : null}
       </ConfirmDialog>
     </Card>
   );
@@ -396,6 +407,7 @@ function PublicAddressSetup({
   busy: boolean;
   onApply: (address: string, tunnel: "tailscale" | "cloudflared" | "reverse_proxy" | undefined) => void;
 }) {
+  const t = useMessages(exposureMessages);
   const configuredHere = status.configured_mode === mode;
   const [address, setAddress] = useState(status.public_url ?? setup?.cloud_url_hint ?? "");
   const [kind, setKind] = useState<"tailscale" | "cloudflared" | "reverse_proxy">(
@@ -406,7 +418,7 @@ function PublicAddressSetup({
   const trimmed = address.trim().replace(/\/+$/, "");
   const addressError =
     trimmed && !/^https:\/\/[^/\s]+$/.test(trimmed)
-      ? "Use the full https:// address, without a path."
+      ? t.addressError
       : undefined;
   const ready = Boolean(trimmed) && !addressError && (mode === "cloud" || acknowledged);
   const unchanged =
@@ -418,21 +430,19 @@ function PublicAddressSetup({
     <div className="stack stack--4" data-testid={`setup-${mode}`}>
       <div className="stack stack--1">
         <p className="t-strong">
-          {mode === "cloud" ? "Set up a public address" : "Set up a public address for everything"}
+          {mode === "cloud" ? t.setUpAddress : t.setUpAddressEverything}
         </p>
         <p className="t-sm t-muted">
-          {mode === "cloud"
-            ? "AI apps on the internet connect to palaia at a secure https address. That address leads only to palaia's AI connection; this dashboard stays on your private network. Each app signs in with your owner account."
-            : "The address leads to all of palaia, this dashboard included. Everyone who opens it has to sign in with the owner account."}
+          {mode === "cloud" ? t.cloudExplain : t.publicExplain}
         </p>
       </div>
 
       <Field
-        label="Public address"
+        label={t.addressLabel}
         hint={
           setup?.cloud_url_hint && trimmed === setup.cloud_url_hint.replace(/\/+$/, "")
-            ? "Set up during installation."
-            : "The https address your tunnel or proxy gives palaia."
+            ? t.addressHintInstall
+            : t.addressHint
         }
         error={addressError}
       >
@@ -446,7 +456,7 @@ function PublicAddressSetup({
         />
       </Field>
 
-      <Disclosure summary="I don't have a public address yet">
+      <Disclosure summary={t.noAddressYet}>
         <TunnelGuide mode={mode} kind={kind} onKind={setKind} hostname={hostname} />
       </Disclosure>
 
@@ -460,8 +470,7 @@ function PublicAddressSetup({
               onChange={(event) => setAcknowledged(event.target.checked)}
             />
             <span className="t-sm">
-              I understand that this dashboard, my memories and the access keys can be reached
-              from the internet, behind the owner sign-in.
+              {t.acknowledge}
             </span>
           </label>
         </>
@@ -475,16 +484,16 @@ function PublicAddressSetup({
           onClick={() => onApply(trimmed, kind)}
         >
           {busy
-            ? "Saving…"
+            ? t.saving
             : unchanged
               ? mode === "cloud"
-                ? "Cloud is set up"
-                : "Public is set up"
+                ? t.cloudIsSetUp
+                : t.publicIsSetUp
               : mode === "cloud"
-                ? "Switch to Cloud"
-                : "Switch to Public"}
+                ? t.switchToCloud
+                : t.switchToPublic}
         </Button>
-        <span className="t-sm t-muted">palaia restarts once to apply it.</span>
+        <span className="t-sm t-muted">{t.restartsOnce}</span>
       </div>
 
       {configuredHere && status.public_url ? <SelfTest address={status.public_url} /> : null}
@@ -504,6 +513,8 @@ function TunnelGuide({
   hostname: string;
 }) {
   const toast = useToast();
+  const t = useMessages(exposureMessages);
+  const locale = useLocale();
   // The guidance is for the mode being set up, which is not the configured
   // one until it is saved: asked for by name, and shown only for the mode
   // and provider it was asked for. Public's commands point at the whole hub;
@@ -530,31 +541,33 @@ function TunnelGuide({
   return (
     <div className="stack stack--3">
       <Segmented
-        ariaLabel="How the public address is made"
+        ariaLabel={t.howAddressIsMade}
         value={kind}
         onChange={onKind}
         options={[
           { value: "tailscale", label: "Tailscale" },
           { value: "cloudflared", label: "Cloudflare Tunnel" },
-          { value: "reverse_proxy", label: "My own proxy" },
+          { value: "reverse_proxy", label: t.myOwnProxy },
         ]}
       />
       {kind === "reverse_proxy" ? (
-        <p>
-          Point your proxy at port {mode === "cloud" ? "8422" : "8420"} on the server palaia runs
-          on, with an https address in front. Then enter that address above.
-        </p>
+        <p>{t.pointProxy(mode === "cloud" ? "8422" : "8420")}</p>
       ) : guidance ? (
         <>
           <div className="command-list">
-            <span className="command-list__label">Run this on the server palaia runs on:</span>
+            <span className="command-list__label">{t.runOnServer}</span>
             {guidance.commands.map((command) => (
               <div className="snippet" key={command}>
                 <code>{command}</code>
                 {command.startsWith("#") ? null : (
-                  <Button size="sm" onClick={(e) => copyText(command, toast, "Command", e.currentTarget)}>
+                  <Button
+                    size="sm"
+                    onClick={(e) =>
+                      copyText(command, toast, t.whatCommand, e.currentTarget, t, locale)
+                    }
+                  >
                     <CopyIcon className="icon" />
-                    Copy
+                    {t.copy}
                   </Button>
                 )}
               </div>
@@ -562,7 +575,7 @@ function TunnelGuide({
           </div>
           <p>{guidance.note}</p>
           {guidance.config ? (
-            <Disclosure summary="Show configuration">
+            <Disclosure summary={t.showConfiguration}>
               <div className="snippet snippet--block">
                 <code>{guidance.config}</code>
               </div>
@@ -570,11 +583,11 @@ function TunnelGuide({
                 <Button
                   size="sm"
                   onClick={(e) =>
-                    copyText(guidance.config, toast, "Configuration", e.currentTarget)
+                    copyText(guidance.config, toast, t.whatConfiguration, e.currentTarget, t, locale)
                   }
                 >
                   <CopyIcon className="icon" />
-                  Copy configuration
+                  {t.copyConfiguration}
                 </Button>
               </div>
             </Disclosure>
@@ -586,6 +599,7 @@ function TunnelGuide({
 }
 
 function SelfTest({ address }: { address: string }) {
+  const t = useMessages(exposureMessages);
   const [result, setResult] = useState<SelfTestResult | null>(null);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -608,11 +622,11 @@ function SelfTest({ address }: { address: string }) {
     <div className="stack stack--3" data-testid="self-test">
       <div className="row row--wrap">
         <Button onClick={() => void run()} loading={testing}>
-          {testing ? "Checking…" : "Check it from the internet"}
+          {testing ? t.checking : t.checkFromInternet}
         </Button>
         {result ? (
           <StatusPill tone={result.reachable ? "ok" : "error"}>
-            {result.reachable ? "Works" : "Doesn't work yet"}
+            {result.reachable ? t.works : t.doesntWorkYet}
           </StatusPill>
         ) : null}
       </div>
@@ -623,10 +637,10 @@ function SelfTest({ address }: { address: string }) {
             {result.checks.map((check) => (
               <li className="check-list__item" key={check.id}>
                 <StatusPill tone={check.passed ? "ok" : "error"}>
-                  {check.passed ? "Passed" : "Failed"}
+                  {check.passed ? t.passed : t.failed}
                 </StatusPill>
                 <span className="check-list__text">
-                  <span className="check-list__title">{CHECK_LABEL[check.id] ?? check.id}</span>
+                  <span className="check-list__title">{checkLabel(t, check.id)}</span>
                   <span className="check-list__detail">{check.detail}</span>
                 </span>
               </li>
@@ -641,6 +655,7 @@ function SelfTest({ address }: { address: string }) {
 }
 
 function ChecklistBlock() {
+  const t = useMessages(exposureMessages);
   const [items, setItems] = useState<ChecklistItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -664,10 +679,10 @@ function ChecklistBlock() {
 
   return (
     <div className="stack stack--2" data-testid="public-checklist">
-      <p className="t-strong">Before the dashboard goes on the internet</p>
+      <p className="t-strong">{t.checklistTitle}</p>
       {error && !items ? (
         <ErrorState
-          title="Couldn't run the checks"
+          title={t.checksErrorTitle}
           details={error}
           onRetry={() => {
             setError(null);
@@ -675,13 +690,13 @@ function ChecklistBlock() {
           }}
         />
       ) : items === null ? (
-        <LoadingState label="Checking…" lines={2} />
+        <LoadingState label={t.checking} lines={2} />
       ) : (
         <ul className="check-list">
           {shown.map((item) => {
-            const copy = CHECKLIST_COPY[item.id] ?? { title: item.title, detail: item.detail };
+            const copy = checklistCopy(t, item.id) ?? { title: item.title, detail: item.detail };
             const tone: StatusTone = !item.auto ? "neutral" : item.passed ? "ok" : "error";
-            const word = !item.auto ? "Check yourself" : item.passed ? "Done" : "Not yet";
+            const word = !item.auto ? t.wordCheckYourself : item.passed ? t.wordDone : t.wordNotYet;
             return (
               <li className="check-list__item" key={item.id}>
                 <StatusPill tone={tone}>{word}</StatusPill>
@@ -707,6 +722,7 @@ function SignInCard({
   owner: boolean | null;
   onChange: ChangeFn;
 }) {
+  const t = useMessages(exposureMessages);
   const [busy, setBusy] = useState<"keys" | "dashboard" | null>(null);
   const [error, setError] = useState<{ row: "keys" | "dashboard"; text: string } | null>(null);
   const [confirmKeysOff, setConfirmKeysOff] = useState(false);
@@ -736,7 +752,7 @@ function SignInCard({
     void run(
       "dashboard",
       body,
-      on ? "Dashboard sign-in turned on." : "Dashboard sign-in turned off.",
+      on ? t.dashboardTurnedOn : t.dashboardTurnedOff,
     );
   }
 
@@ -751,31 +767,31 @@ function SignInCard({
     dashboardNote = (
       <Callout
         tone="info"
-        title="Create the owner account first"
+        title={t.createOwnerFirst}
         actions={
           <Link className="btn btn--sm" to="/onboarding?step=account">
-            Continue setup
+            {t.continueSetup}
           </Link>
         }
       >
-        The dashboard asks for this account's password once sign-in is on.
+        {t.ownerPasswordNote}
       </Callout>
     );
   }
 
   return (
     <Card>
-      <CardHeader title="Sign-in" />
+      <CardHeader title={t.signInTitle} />
       <ListRow
         setting
         labelId="row-dashboard-sign-in"
-        title="Require sign-in for this dashboard"
+        title={t.dashboardRowTitle}
         description={
           isPublic
-            ? "Always on in Public mode."
+            ? t.dashboardAlwaysOn
             : dashboardOn
-              ? "Anyone who opens the dashboard signs in with the owner account."
-              : "Anyone who can open this address can use the dashboard."
+              ? t.dashboardOnDescription
+              : t.dashboardOffDescription
         }
         trailing={
           <Switch
@@ -790,20 +806,20 @@ function SignInCard({
       <ListRow
         setting
         labelId="row-access-keys"
-        title="AI apps need an access key"
+        title={t.keysRowTitle}
         description={
           status.auth_enabled
-            ? "Each AI app connects with its own key, which you can revoke."
+            ? t.keysOnDescription
             : status.oauth_enabled
-              ? "Access keys don't work; AI apps connect only by signing in."
-              : "Any AI app on your network can read and change your memories."
+              ? t.keysOffOauthDescription
+              : t.keysOffDescription
         }
         trailing={
           <Switch
             checked={status.auth_enabled}
             onChange={(on) => {
               if (on) {
-                void run("keys", { auth_enabled: true }, "Access keys turned on.");
+                void run("keys", { auth_enabled: true }, t.keysTurnedOn);
               } else {
                 setConfirmKeysOff(true);
               }
@@ -815,21 +831,21 @@ function SignInCard({
       />
       {keysNote ? <div className="setting-note">{keysNote}</div> : null}
       <ListRow
-        title="Owner account"
+        title={t.ownerAccount}
         description={
           owner === null
-            ? "palaia couldn't say whether it exists."
+            ? t.ownerUnknown
             : owner
-              ? "Set up. It is the account you sign in to this dashboard with."
-              : "Not set up yet."
+              ? t.ownerSetUpDescription
+              : t.ownerNotSetUp
         }
         trailing={
           owner === false ? (
             <Link className="btn btn--sm" to="/onboarding?step=account">
-              Set up
+              {t.setUp}
             </Link>
           ) : owner ? (
-            <StatusPill tone="ok">Set up</StatusPill>
+            <StatusPill tone="ok">{t.setUp}</StatusPill>
           ) : null
         }
       />
@@ -838,16 +854,14 @@ function SignInCard({
         onCancel={() => setConfirmKeysOff(false)}
         onConfirm={() => {
           setConfirmKeysOff(false);
-          void run("keys", { auth_enabled: false }, "Access keys turned off.");
+          void run("keys", { auth_enabled: false }, t.keysTurnedOff);
         }}
-        title="Let AI apps connect without an access key?"
-        confirmLabel="Turn off access keys"
+        title={t.keysOffTitle}
+        confirmLabel={t.keysOffConfirm}
         destructive
       >
         <p>
-          {status.oauth_enabled
-            ? "The access keys you created stop working. AI apps can then only connect by signing in to palaia."
-            : "Anyone on your network could read and change your memories. The access keys you created stop being checked."}
+          {status.oauth_enabled ? t.keysOffBodyOauth : t.keysOffBody}
         </p>
       </ConfirmDialog>
     </Card>
