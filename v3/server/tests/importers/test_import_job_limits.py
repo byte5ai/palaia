@@ -16,13 +16,13 @@ from __future__ import annotations
 import asyncio
 import io
 import json
-import tracemalloc
 import zipfile
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+from peak_probe import measure_peak
 
 from palaia_hub.importers import ImportOptions, items_from_batch, items_from_directory, sources
 from palaia_hub.importers import jobs as jobs_module
@@ -432,41 +432,66 @@ def _export(source: str, notes: int, size: int) -> dict[str, bytes]:
     return {f"export/{name}": data.encode() for name, data in files.items()}
 
 
-async def _apply_peak(home: Path, notes: int) -> tuple[int, int]:
-    """Upload, then apply a generated Markdown export of ``notes`` notes of
-    64 KiB (the source detected): its size and the peak memory of the apply."""
-    engine = VaultEngine(home / "vault", "work")
+async def _apply_probe(home: str, archive: str) -> Callable[[], Awaitable[dict[str, Any]]]:
+    """Runs in the measuring process (see ``peak_probe``): upload the staged
+    export, then hand back the apply as the part to measure."""
+    engine = VaultEngine(Path(home) / "vault", "work")
     await engine.open(purpose="memory test vault")
+    jobs = _manager(Path(home), engine, lambda _path: 1 << 40, batch_size=8)
+    job = await _upload(jobs, Path(archive).read_bytes(), "auto")
+
+    async def apply() -> dict[str, Any]:
+        await jobs.start_apply(job.id)
+        done = await jobs.wait(job.id, 600)
+        return {"state": done.state, "error": done.error, "counts": done.counts}
+
+    return apply
+
+
+def _apply_peak(home: Path, notes: int) -> tuple[int, int]:
+    """Apply a generated Markdown export of ``notes`` notes of 64 KiB (the
+    source detected), uploaded to a job: its size and the peak memory of the
+    apply, measured in a process of its own."""
     files = _export("auto", notes, 64 * 1024)
     total = sum(len(data) for data in files.values())
-    data = _zip(files)
+    home.mkdir(parents=True)
+    archive = home / "export.zip"
+    archive.write_bytes(_zip(files))
     del files
-    jobs = _manager(home, engine, lambda _path: 1 << 40, batch_size=8)
-    job = await _upload(jobs, data, "auto")
-    del data
-    tracemalloc.start()
-    try:
-        await jobs.start_apply(job.id)
-        job = await jobs.wait(job.id, 600)
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-    assert job.state == "done", job.error
-    assert job.counts is not None and job.counts["created"] == notes, job.counts
+    peak, outcome = measure_peak(_apply_probe, str(home), str(archive))
+    assert outcome["state"] == "done", outcome["error"]
+    assert outcome["counts"] is not None and outcome["counts"]["created"] == notes, outcome
     return total, peak
 
 
-async def test_an_import_job_holds_no_more_memory_for_a_larger_export(tmp_path: Path) -> None:
+def test_an_import_job_holds_no_more_memory_for_a_larger_export(tmp_path: Path) -> None:
     """The review's case: an accepted export must not sit in memory whole
     (it may be gigabytes, and an apply is resumed after a restart). Staged,
     detected, mapped and written, five times the export takes about the
-    same memory (a batch is held whole by design, hence small batches)."""
-    small_total, small_peak = await _apply_peak(tmp_path / "small", 24)
-    large_total, large_peak = await _apply_peak(tmp_path / "large", 120)
+    same memory (a batch is held whole by design, hence small batches).
+    Each apply is measured in its own process, so nothing else running in
+    the test process counts toward the peak."""
+    small_total, small_peak = _apply_peak(tmp_path / "small", 24)
+    large_total, large_peak = _apply_peak(tmp_path / "large", 120)
     grown = large_peak - small_peak
     assert grown < (large_total - small_total) / 8, (
         f"peak {small_peak} -> {large_peak} bytes for {small_total} -> {large_total} bytes"
     )
+
+
+def _map_probe(staged: str, source: str) -> Callable[[], int]:
+    """Runs in the measuring process (see ``peak_probe``): the mapping of a
+    staged export, notes counted and none kept."""
+    sources()  # every source module loaded before the measurement
+
+    def run() -> int:
+        load = items_from_directory(Path(staged) / "export", limits=CLI_LIMITS, lazy=True)
+        chosen, _ = resolve_source(source, load.items)
+        return sum(
+            1 for entry in chosen.map(load.items, ImportOptions()) if isinstance(entry, MappedNote)
+        )
+
+    return run
 
 
 @pytest.mark.parametrize(
@@ -480,7 +505,8 @@ def test_every_kind_of_export_is_read_and_mapped_one_note_at_a_time(
     the whole export first (Notion, Joplin, v2, Basic Memory, OpenViking,
     whose links between memories are planned before the first is written:
     rc16 review, #914) and Logseq, whose block references are indexed
-    before the first page is written (#913)."""
+    before the first page is written (#913). Measured in a process of its
+    own, so no other thread of the test process counts toward the peak."""
     root = tmp_path / "staged"
     files = _export(source, 128, 64 * 1024)
     total = sum(len(data) for data in files.values())
@@ -489,18 +515,8 @@ def test_every_kind_of_export_is_read_and_mapped_one_note_at_a_time(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     del files
-    sources()  # every source module loaded before the measurement
 
-    tracemalloc.start()
-    try:
-        load = items_from_directory(root / "export", limits=CLI_LIMITS, lazy=True)
-        chosen, _ = resolve_source(source, load.items)
-        mapped = sum(
-            1 for entry in chosen.map(load.items, ImportOptions()) if isinstance(entry, MappedNote)
-        )
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
+    peak, mapped = measure_peak(_map_probe, str(root), source)
 
     assert mapped == 128
     assert peak < total / 5, f"peak {peak} bytes for a {total}-byte export"

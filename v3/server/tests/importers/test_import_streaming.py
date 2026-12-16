@@ -14,11 +14,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
-import tracemalloc
 import zipfile
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
+from peak_probe import measure_peak
 
 from palaia_hub.importers import ImportOptions, ImportService
 from palaia_hub.importers.evernote_source import iter_enex
@@ -164,11 +165,37 @@ def test_iter_enex_reads_note_by_note_and_digests_attachments(tmp_path: Path) ->
     assert (resource.size, resource.md5) == (len(data), hashlib.md5(data).hexdigest())
 
 
-@pytest.mark.anyio
-async def test_a_large_enex_imports_with_bounded_memory(tmp_path: Path) -> None:
+async def _large_enex_probe(root: str) -> Callable[[], Awaitable[list[str]]]:
+    """Runs in the measuring process (see ``peak_probe``): the import of the
+    staged ENEX is the part to measure; the outcome of every item goes back."""
+    base = Path(root)
+    export = base / "export"
+    load = items_from_directory(export, limits=CLI_LIMITS)
+    engine = await _engine(base / "vault")
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    async def run() -> list[str]:
+        report = await ImportService(engine_for, limits=CLI_LIMITS).run(
+            load,
+            source="evernote",
+            vault="t",
+            options=ImportOptions(),
+            origin="Big book.enex",
+            dry_run=False,
+            workdir=base / "work",
+        )
+        return [item.outcome for item in report.items]
+
+    return run
+
+
+def test_a_large_enex_imports_with_bounded_memory(tmp_path: Path) -> None:
     """A 40 MB export (2.5x the per-file cap) with 1 MB attachments: the
     import's peak Python allocation stays far below the file's size, and
-    every note lands."""
+    every note lands. Measured in a process of its own, so no other thread
+    of the test process counts toward the peak."""
     export = tmp_path / "export"
     export.mkdir()
     path = export / "Big book.enex"
@@ -179,28 +206,11 @@ async def test_a_large_enex_imports_with_bounded_memory(tmp_path: Path) -> None:
     load = items_from_directory(export, limits=CLI_LIMITS)
     [item] = load.items
     assert item.file == path and item.content == b"" and item.size == size
+    del load
 
-    engine = await _engine(tmp_path / "vault")
+    peak, outcomes = measure_peak(_large_enex_probe, str(tmp_path))
 
-    async def engine_for(_name: str) -> VaultEngine:
-        return engine
-
-    tracemalloc.start()
-    try:
-        report = await ImportService(engine_for, limits=CLI_LIMITS).run(
-            load,
-            source="evernote",
-            vault="t",
-            options=ImportOptions(),
-            origin="Big book.enex",
-            dry_run=False,
-            workdir=tmp_path / "work",
-        )
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
-
-    assert [item.outcome for item in report.items] == ["created"] * 30
+    assert outcomes == ["created"] * 30
     assert peak < size / 4, f"peak {peak} bytes for a {size}-byte file"
 
 

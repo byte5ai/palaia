@@ -11,13 +11,14 @@ import io
 import os
 import stat
 import struct
-import tracemalloc
 import zipfile
 import zlib
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from peak_probe import measure_peak
 
 from palaia_hub.importers import ImportLimitError, ImportLimits, SkippedItem, SourceItem
 from palaia_hub.importers.items import (
@@ -219,11 +220,30 @@ def test_zip_bomb_is_stopped_by_the_caps() -> None:
         items_from_zip(many, limits=SMALL)
 
 
+def _unpack_probe(archive: str) -> Callable[[], tuple[list[str], list[list[str]]]]:
+    """Runs in the measuring process (see ``peak_probe``): the zip is read
+    from its file, the kept paths and the skipped entries go back."""
+    data = Path(archive).read_bytes()
+
+    def run() -> tuple[list[str], list[list[str]]]:
+        load = items_from_zip(data, limits=ROOMY)
+        return (
+            [item.path for item in load.items],
+            [[skip.source_path, skip.reason] for skip in load.skipped],
+        )
+
+    return run
+
+
 @pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
-def test_zip_entries_whose_unpacked_size_cannot_be_bounded_are_not_unpacked(method: int) -> None:
+def test_zip_entries_whose_unpacked_size_cannot_be_bounded_are_not_unpacked(
+    tmp_path: Path, method: int
+) -> None:
     """zipfile inflates a bzip2 or LZMA entry without an output limit and cuts
     it to the declared size only afterwards: a member a few KB long that
-    claims 10 bytes unpacks to gigabytes in memory (rc14 review)."""
+    claims 10 bytes unpacks to gigabytes in memory (rc14 review). Measured in
+    a process of its own, so no other thread of the test process counts
+    toward the peak."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("bomb.md", b"\0" * (16 * 1024 * 1024), compress_type=method)
@@ -238,18 +258,14 @@ def test_zip_entries_whose_unpacked_size_cannot_be_bounded_are_not_unpacked(meth
     struct.pack_into("<I", data, central + 16, crc)
     struct.pack_into("<I", data, central + 24, 10)
 
-    tracemalloc.start()
-    try:
-        load = items_from_zip(bytes(data), limits=ROOMY)
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
+    archive = tmp_path / "bomb.zip"
+    archive.write_bytes(data)
+
+    peak, (kept, skipped) = measure_peak(_unpack_probe, str(archive))
 
     assert peak < 4 * 1024 * 1024
-    assert [item.path for item in load.items] == ["ok.md"]
-    assert [(skip.source_path, skip.reason) for skip in load.skipped] == [
-        ("bomb.md", COMPRESSION_REASON)
-    ]
+    assert kept == ["ok.md"]
+    assert skipped == [["bomb.md", COMPRESSION_REASON]]
 
 
 def test_a_top_level_folder_is_dropped_only_when_it_is_alone_at_the_top() -> None:
