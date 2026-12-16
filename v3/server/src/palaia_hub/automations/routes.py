@@ -13,7 +13,7 @@ from ..i18n import define_messages
 from .dispatcher import ActionError, AutomationDispatcher
 from .models import Action, AutomationInfo, ConditionClause, DeliveryLogEntry
 from .outbox import MAX_PAGE, AutomationOutbox, DeliveryRow
-from .store import AutomationError, AutomationStore
+from .store import AutomationError, AutomationNotFoundError, AutomationStore
 
 
 class CreateAutomationRequest(BaseModel):
@@ -143,7 +143,7 @@ def build_automations_router(
                 condition=body.condition,
             )
         except AutomationError as exc:
-            if "no automation with id" in str(exc):
+            if isinstance(exc, AutomationNotFoundError):
                 raise HTTPException(
                     status_code=404, detail=_T("not_found_fix", automation_id=automation_id)
                 ) from exc

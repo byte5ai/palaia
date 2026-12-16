@@ -485,7 +485,7 @@ class UpstreamService:
         try:
             client = await self._client_for(config)
         except SecretStoreError as exc:
-            return self._replace_status(key, up=False, detail=_one_line(exc), tools=())
+            return self._replace_status(key, up=False, detail=exc.message, tools=())
         except UpstreamCredentialError as exc:
             return self._replace_status(key, up=False, detail=exc.text, tools=())
         try:

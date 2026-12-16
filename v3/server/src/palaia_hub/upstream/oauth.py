@@ -137,6 +137,8 @@ _T = define_messages(
         "en": {
             "not_signed_in": "Not signed in yet.",
             "signed_out": "Signed out.",
+            "expired_no_renewal": "The sign-in expired and the server gave no way to renew it.",
+            "no_longer_accepted": "The server no longer accepts palaia's sign-in. Sign in again.",
             "address_changed": (
                 "The address of this add-on changed, so palaia removed its sign-in. Sign in again."
             ),
@@ -180,6 +182,13 @@ _T = define_messages(
         "de": {
             "not_signed_in": "Noch nicht angemeldet.",
             "signed_out": "Abgemeldet.",
+            "expired_no_renewal": (
+                "Die Anmeldung ist abgelaufen, und der Server bietet keine Möglichkeit, sie "
+                "zu erneuern."
+            ),
+            "no_longer_accepted": (
+                "Der Server akzeptiert die Anmeldung von palaia nicht mehr. Melde dich neu an."
+            ),
             "address_changed": (
                 "Die Adresse dieses Add-ons hat sich geändert, deshalb hat palaia die "
                 "Anmeldung entfernt. Melde dich neu an."
@@ -227,6 +236,12 @@ _T = define_messages(
         "es": {
             "not_signed_in": "Aún no se ha iniciado sesión.",
             "signed_out": "Sesión cerrada.",
+            "expired_no_renewal": (
+                "El inicio de sesión caducó y el servidor no ofrece forma de renovarlo."
+            ),
+            "no_longer_accepted": (
+                "El servidor ya no acepta el inicio de sesión de palaia. Inicia sesión de nuevo."
+            ),
             "address_changed": (
                 "La dirección de este complemento cambió, así que palaia quitó su inicio de "
                 "sesión. Vuelve a iniciar sesión."
@@ -272,6 +287,12 @@ _T = define_messages(
         "fr": {
             "not_signed_in": "Pas encore connecté.",
             "signed_out": "Déconnecté.",
+            "expired_no_renewal": (
+                "La connexion a expiré et le serveur ne donne aucun moyen de la renouveler."
+            ),
+            "no_longer_accepted": (
+                "Le serveur n'accepte plus la connexion de palaia. Reconnecte-toi."
+            ),
             "address_changed": (
                 "L'adresse de ce module a changé, donc palaia a supprimé sa connexion. "
                 "Reconnecte-toi."
@@ -318,6 +339,12 @@ _T = define_messages(
         "it": {
             "not_signed_in": "Non ancora acceduto.",
             "signed_out": "Disconnesso.",
+            "expired_no_renewal": (
+                "L'accesso è scaduto e il server non offre un modo per rinnovarlo."
+            ),
+            "no_longer_accepted": (
+                "Il server non accetta più l'accesso di palaia. Accedi di nuovo."
+            ),
             "address_changed": (
                 "L'indirizzo di questo componente è cambiato, quindi palaia ne ha rimosso "
                 "l'accesso. Accedi di nuovo."
@@ -697,13 +724,13 @@ class UpstreamOAuth:
             data["last_scopes"] = list(scopes)
         self._store.put_oauth_record(key, issuer, CLIENT_RECORD, encode(data))
 
-    def _lost(self, key: str, reason: str) -> None:
+    def _lost(self, key: str, reason: str | Text) -> None:
         """The sign-in of ``key`` no longer works: drop its tokens."""
         self._store.delete_oauth_records(key, record=TOKENS_RECORD)
         self._next_generation(key)
         self._reasons[key] = reason
         self._step_up.pop(key, None)
-        logger.warning("the sign-in to %r needs renewing: %s", key, reason)
+        logger.warning("the sign-in to %r needs renewing: %s", key, _english(reason))
         self._changed(key)
 
     def _changed(self, key: str) -> None:
@@ -1138,7 +1165,7 @@ class UpstreamOAuth:
         generation = self.generation(key)
         registration = self._registration(key, stored.issuer)
         if stored.tokens.refresh_token is None or registration is None:
-            self._lost(key, "The sign-in expired and the server gave no way to renew it.")
+            self._lost(key, _T.later("expired_no_renewal"))
             raise SignInNeededError("the sign-in expired")
         try:
             async with (
@@ -1156,10 +1183,12 @@ class UpstreamOAuth:
                 )
         except RefreshRejectedError as exc:
             if generation == self.generation(key):
-                self._lost(key, str(exc))
-            raise SignInNeededError(str(exc)) from exc
+                self._lost(key, exc.message)
+            raise SignInNeededError(exc.english()) from exc
         except (OAuthError, TimeoutError) as exc:
-            detail = str(exc) or "the token address did not answer in time"
+            detail = (
+                exc.english() if isinstance(exc, OAuthError) else str(exc)
+            ) or "the token address did not answer in time"
             logger.warning("refreshing the sign-in to %r failed for now: %s", key, detail)
             raise SignInUnavailableError(detail) from exc
         if generation != self.generation(key):
@@ -1181,7 +1210,7 @@ class UpstreamOAuth:
         sign-in made since is left alone)."""
         if generation is not None and generation != self.generation(key):
             return
-        self._lost(key, "The server no longer accepts palaia's sign-in. Sign in again.")
+        self._lost(key, _T.later("no_longer_accepted"))
 
     def note_step_up(
         self, key: str, scopes: Sequence[str], *, generation: int | None = None

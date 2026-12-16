@@ -124,7 +124,12 @@ class Messages:
 
     def text(self, key: str, /, *, locale: Locale, **params: object) -> str:
         """The text ``key`` in ``locale`` with ``params`` filled in."""
-        return self.by_locale[locale][key].format(**params)
+        # A ``Text`` inside a text (a reason, a page name) is said in the same language.
+        said = {
+            name: value.render(locale) if isinstance(value, Text) else value
+            for name, value in params.items()
+        }
+        return self.by_locale[locale][key].format(**said)
 
     def __call__(self, key: str, /, **params: object) -> str:
         """The text ``key`` in the language of the request being served."""

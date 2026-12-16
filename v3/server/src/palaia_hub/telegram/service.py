@@ -420,7 +420,9 @@ class TelegramService:
         """This bot's token, for the duration of one call. Never stored."""
         value = (self._secrets.get(bot.token_secret) or "").strip()
         if not value:
-            raise MissingSecretError(_T("token_missing", key=bot.key, secret=bot.token_secret))
+            raise MissingSecretError(
+                _T.later("token_missing", key=bot.key, secret=bot.token_secret)
+            )
         return value
 
     def webhook_secret(self, bot: TelegramBotConfig) -> str:

@@ -62,7 +62,7 @@ _T = define_messages(
             ),
             "helper_not_confined": (
                 "palaia cannot keep this tool confined on this server, so it does not use it. "
-                "Settings > AI tools shows why."
+                "Settings › AI tools shows why."
             ),
             "helper_busy": (
                 "palaia is already installing, signing in to or running this tool. Wait until "
@@ -103,11 +103,11 @@ _T = define_messages(
         },
         "de": {
             "no_helper": (
-                "Für diesen palaia-Server ist kein KI-Tool-Helfer installiert, deshalb kann "
-                "palaia KI-Tools darauf nicht nutzen. Der Helfer gehört zum palaia-Installer "
+                "Für diesen palaia-Server ist kein KI-Werkzeug-Helfer installiert, deshalb kann "
+                "palaia KI-Werkzeuge darauf nicht nutzen. Der Helfer gehört zum palaia-Installer "
                 "(get-palaia.sh) und zum Raspberry-Pi-Image; Docker Compose und App-Store-"
                 "Installationen haben keinen. Nimm stattdessen einen API-Schlüssel oder "
-                "installiere palaia mit dem Installer neu, um deine KI-Tools zu nutzen."
+                "installiere palaia mit dem Installer neu, um deine KI-Werkzeuge zu nutzen."
             ),
             "helper_bad_request": (
                 "palaia und sein Helfer auf dem Server verstehen sich nicht. Aktualisiere "
@@ -115,7 +115,7 @@ _T = define_messages(
             ),
             "helper_not_confined": (
                 "palaia kann dieses Tool auf diesem Server nicht abgeschottet halten und "
-                "nutzt es deshalb nicht. Unter Einstellungen > KI-Tools steht der Grund."
+                "nutzt es deshalb nicht. Unter Einstellungen › KI-Werkzeuge steht der Grund."
             ),
             "helper_busy": (
                 "palaia installiert dieses Tool gerade, meldet sich dort an oder führt es "
@@ -143,16 +143,16 @@ _T = define_messages(
                 "Version haben."
             ),
             "not_answering": (
-                "Der KI-Tool-Helfer auf diesem palaia-Server antwortet nicht. Führe auf dem "
+                "Der KI-Werkzeug-Helfer auf diesem palaia-Server antwortet nicht. Führe auf dem "
                 "Server `sudo systemctl restart palaia-tools.socket` aus oder installiere "
                 "palaia mit dem Installer neu."
             ),
             "too_slow": (
-                "Der KI-Tool-Helfer hat nicht rechtzeitig geantwortet. Versuch es noch "
+                "Der KI-Werkzeug-Helfer hat nicht rechtzeitig geantwortet. Versuch es noch "
                 "einmal; wenn es so bleibt, starte ihn auf dem Server mit `sudo systemctl "
                 "restart palaia-tools.service` neu."
             ),
-            "closed": "Der KI-Tool-Helfer hat die Verbindung geschlossen.",
+            "closed": "Der KI-Werkzeug-Helfer hat die Verbindung geschlossen.",
             "install_timeout": (
                 "Die Installation wurde nicht innerhalb von 30 Minuten fertig und wurde gestoppt."
             ),
@@ -172,7 +172,7 @@ _T = define_messages(
             ),
             "helper_not_confined": (
                 "palaia no puede mantener esta herramienta aislada en este servidor, así que "
-                "no la usa. Ajustes > Herramientas de IA muestra el motivo."
+                "no la usa. Ajustes › Herramientas de IA muestra el motivo."
             ),
             "helper_busy": (
                 "palaia ya está instalando, iniciando sesión o ejecutando esta herramienta. "
@@ -227,7 +227,7 @@ _T = define_messages(
             ),
             "helper_not_confined": (
                 "palaia ne peut pas garder cet outil confiné sur ce serveur, donc il ne "
-                "l'utilise pas. Réglages > Outils d'IA en donne la raison."
+                "l'utilise pas. Réglages › Outils d'IA en donne la raison."
             ),
             "helper_busy": (
                 "palaia est déjà en train d'installer cet outil, de s'y connecter ou de "
@@ -285,7 +285,7 @@ _T = define_messages(
             ),
             "helper_not_confined": (
                 "palaia non riesce a tenere confinato questo strumento su questo server, "
-                "quindi non lo usa. Impostazioni > Strumenti di AI ne mostra il motivo."
+                "quindi non lo usa. Impostazioni › Strumenti di AI ne mostra il motivo."
             ),
             "helper_busy": (
                 "palaia sta già installando, accedendo a o eseguendo questo strumento. "

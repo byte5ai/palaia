@@ -47,6 +47,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import cast
 
+from ..i18n import define_messages
 from ..security.files import harden_sqlite_database
 from .models import (
     DEFAULT_TTL_SECONDS,
@@ -101,6 +102,72 @@ CREATE INDEX IF NOT EXISTS idx_messenger_expires
 CREATE INDEX IF NOT EXISTS idx_messenger_reply_to
     ON messenger_envelopes(reply_to);
 """
+
+
+# The two "not found" answers the dashboard's inbox and thread views show; the
+# store's other errors are for agents and stay English.
+_T = define_messages(
+    "messenger_store",
+    {
+        "en": {
+            "not_in_inbox": (
+                "no envelope {envelope_id!r} in the inbox of {recipient!r}. Fix: "
+                "run messenger_check first — an envelope past its expires_at is "
+                "gone, and an id from another session's inbox is not yours to ack."
+            ),
+            "no_envelope": (
+                "no envelope {envelope_id!r}. Fix: check the id — an envelope "
+                "past its expires_at is deleted, threads included."
+            ),
+        },
+        "de": {
+            "not_in_inbox": (
+                "Im Posteingang von {recipient!r} gibt es keine Nachricht {envelope_id!r}. "
+                "Lösung: Führ zuerst messenger_check aus — eine Nachricht nach ihrem "
+                "expires_at ist weg, und eine ID aus dem Posteingang einer anderen Sitzung "
+                "darfst du nicht quittieren."
+            ),
+            "no_envelope": (
+                "Es gibt keine Nachricht {envelope_id!r}. Lösung: Prüf die ID — eine Nachricht "
+                "nach ihrem expires_at wird gelöscht, samt Verlauf."
+            ),
+        },
+        "es": {
+            "not_in_inbox": (
+                "No hay ningún sobre {envelope_id!r} en la bandeja de {recipient!r}. "
+                "Solución: ejecuta primero messenger_check; un sobre pasado su expires_at ya "
+                "no existe, y un id de la bandeja de otra sesión no puedes confirmarlo."
+            ),
+            "no_envelope": (
+                "No hay ningún sobre {envelope_id!r}. Solución: comprueba el id; un sobre "
+                "pasado su expires_at se elimina, hilos incluidos."
+            ),
+        },
+        "fr": {
+            "not_in_inbox": (
+                "Aucune enveloppe {envelope_id!r} dans la boîte de réception de {recipient!r}. "
+                "Solution : lance d'abord messenger_check — une enveloppe au-delà de son "
+                "expires_at n'existe plus, et un id de la boîte d'une autre session n'est pas "
+                "à toi pour l'acquitter."
+            ),
+            "no_envelope": (
+                "Aucune enveloppe {envelope_id!r}. Solution : vérifie l'id — une enveloppe "
+                "au-delà de son expires_at est supprimée, fils compris."
+            ),
+        },
+        "it": {
+            "not_in_inbox": (
+                "Nessuna busta {envelope_id!r} nella casella di {recipient!r}. Soluzione: "
+                "esegui prima messenger_check: una busta oltre il suo expires_at non c'è più, "
+                "e un id della casella di un'altra sessione non puoi confermarlo."
+            ),
+            "no_envelope": (
+                "Nessuna busta {envelope_id!r}. Soluzione: controlla l'id: una busta oltre il "
+                "suo expires_at viene eliminata, conversazioni incluse."
+            ),
+        },
+    },
+)
 
 
 def _row_to_item(row: sqlite3.Row) -> InboxItem:
@@ -325,9 +392,7 @@ class MessengerStore:
             row = self._row_locked(envelope_id)
             if row is None or row["recipient"] != recipient:
                 raise EnvelopeNotFoundError(
-                    f"no envelope {envelope_id!r} in the inbox of {recipient!r}. Fix: "
-                    "run messenger_check first — an envelope past its expires_at is "
-                    "gone, and an id from another session's inbox is not yours to ack."
+                    _T("not_in_inbox", envelope_id=envelope_id, recipient=recipient)
                 )
             newly_delivered = row["state"] == "pending"
             if row["state"] != "acked":
@@ -372,10 +437,7 @@ class MessengerStore:
         """
         row = self._row_locked(envelope_id)
         if row is None:
-            raise EnvelopeNotFoundError(
-                f"no envelope {envelope_id!r}. Fix: check the id — an envelope "
-                "past its expires_at is deleted, threads included."
-            )
+            raise EnvelopeNotFoundError(_T("no_envelope", envelope_id=envelope_id))
         root = row
         seen_up = {root["id"]}
         for _ in range(MAX_THREAD_DEPTH):

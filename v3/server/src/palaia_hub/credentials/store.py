@@ -30,6 +30,7 @@ from ..i18n import define_messages
 from ..security.files import harden_directory, harden_sqlite_database
 from ..upstream.secrets import SecretStore, SecretStoreError
 from .models import STORED, Credential
+from .presets import field_label
 
 _T = define_messages(
     "credentials.store",
@@ -253,12 +254,14 @@ class CredentialStore:
         keys = [f.key for f in credential.fields]
         missing = [k for k in keys if not isinstance(values.get(k), str) or not values.get(k)]
         if missing:
-            labels = ", ".join(f.label for f in credential.fields if f.key in missing)
+            labels = ", ".join(
+                field_label(credential.preset, f) for f in credential.fields if f.key in missing
+            )
             raise CredentialError("invalid", _T("enter_all", labels=labels))
         if set(values) - set(keys):
             # The unknown names are not repeated: a value pasted into the
             # wrong place arrives as exactly such a name (SPEC-705 "Safety").
-            labels = ", ".join(f.label for f in credential.fields)
+            labels = ", ".join(field_label(credential.preset, f) for f in credential.fields)
             raise CredentialError("invalid", _T("only_these", labels=labels))
         if any(c in values[key] for key in keys for c in "\r\n\0"):
             raise CredentialError("invalid", _T("line_breaks"))

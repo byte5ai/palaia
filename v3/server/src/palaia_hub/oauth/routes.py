@@ -179,7 +179,7 @@ _T = define_messages(
             "consent_unconfirmed": (
                 "Es ließ sich nicht bestätigen, dass diese Antwort von der Freigabeseite in "
                 "deiner eigenen Browsersitzung kommt. Lösung: öffne den Verbindungslink "
-                "aus deinem KI-Tool noch einmal und antworte erneut."
+                "aus deinem KI-Werkzeug noch einmal und antworte erneut."
             ),
             "idp_link_invalid": (
                 "Dieser Anmeldelink ist ungültig. Lösung: fang auf der Anmeldeseite an."
