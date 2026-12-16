@@ -4,8 +4,7 @@ import { useLocation } from "react-router-dom";
 import { Button, LinkButton } from "../components/Button";
 import { Callout } from "../components/Callout";
 import type { UpdateRun } from "../lib/api/client";
-import { browserLocale, useMessages } from "../lib/i18n";
-import { LocaleProvider } from "../lib/LocaleProvider";
+import { useMessages } from "../lib/i18n";
 import {
   failedRunNote,
   progressText,
@@ -50,14 +49,9 @@ function writeDismissedVersion(version: string): void {
  * itself the page is the banner, so it stays away there.
  */
 export function UpdateBanner() {
-  const [locale] = useState(() => browserLocale());
   const { pathname } = useLocation();
   if (pathname.replace(/\/+$/, "") === UPDATES_PATH) return null;
-  return (
-    <LocaleProvider locale={locale}>
-      <UpdateBannerBody />
-    </LocaleProvider>
-  );
+  return <UpdateBannerBody />;
 }
 
 function UpdateBannerBody() {

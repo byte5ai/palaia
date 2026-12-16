@@ -14,11 +14,11 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api/client";
 import { CLIENTS } from "../lib/clients";
 import { describeApiError } from "../lib/errors";
-import { useMessages } from "../lib/i18n";
+import { useLocale, useMessages } from "../lib/i18n";
 import { matchesQuery, NOTE_QUERY_MIN, NOTE_RESULT_LIMIT, notePath } from "../lib/palette";
 import { type ThemeMode, useTheme } from "../lib/theme";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
-import { SETTINGS_AREAS } from "../routes/settings/settingsAreas";
+import { settingsAreas } from "../routes/settings/settingsAreas";
 import {
   AgentsIcon,
   AppearanceIcon,
@@ -62,22 +62,18 @@ const APPEARANCE: {
   { mode: "system", label: "appearanceSystem" },
 ];
 
-/** What Settings areas are called, and also known as (the catalog's
- * `area…` and `kw…` entries), by address. */
-function settingsAreaTexts(t: Shell): Record<string, { label: string; keywords?: string }> {
+/** What the Settings areas are also found by (the catalog's `kw…` entries),
+ * by address. Their names come from `settingsAreas(locale)`. */
+function settingsAreaKeywords(t: Shell): Record<string, string | undefined> {
   return {
-    "/settings": { label: t.areaGeneral, keywords: t.kwSettings },
-    "/settings/access": { label: t.areaAccess, keywords: t.kwAccess },
-    "/settings/devices": { label: t.areaDevices },
-    "/settings/backups": { label: t.areaBackups, keywords: t.kwBackups },
-    "/settings/credentials": { label: t.areaCredentials, keywords: t.kwCredentials },
-    "/settings/telegram": { label: t.areaTelegram, keywords: t.kwTelegram },
-    "/settings/ai-tools": { label: t.areaAiTools },
-    "/settings/model": { label: t.areaModel },
-    "/settings/advanced": { label: t.areaAdvanced, keywords: t.kwAdvanced },
-    "/settings/activity": { label: t.areaActivity },
-    "/settings/updates": { label: t.areaUpdates, keywords: t.kwUpdates },
-    "/settings/about": { label: t.areaAbout, keywords: t.kwAbout },
+    "/settings": t.kwSettings,
+    "/settings/access": t.kwAccess,
+    "/settings/backups": t.kwBackups,
+    "/settings/credentials": t.kwCredentials,
+    "/settings/telegram": t.kwTelegram,
+    "/settings/advanced": t.kwAdvanced,
+    "/settings/updates": t.kwUpdates,
+    "/settings/about": t.kwAbout,
   };
 }
 
@@ -118,6 +114,7 @@ export function CommandPalette({
 
 function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: () => void }) {
   const t = useMessages(shellMessages);
+  const locale = useLocale();
   const navigate = useNavigate();
   const { mode, setMode } = useTheme();
   const listId = useId();
@@ -218,15 +215,14 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
         });
       }
     }
-    const areaTexts = settingsAreaTexts(t);
-    for (const area of SETTINGS_AREAS) {
-      const texts = areaTexts[area.to];
+    const areaKeywords = settingsAreaKeywords(t);
+    for (const area of settingsAreas(locale)) {
       places.push({
         id: `go:${area.to}`,
         group: "goTo",
-        label: area.end ? t.settings : t.settingsArea(texts?.label ?? area.label),
+        label: area.end ? t.settings : t.settingsArea(area.label),
         icon: SettingsIcon,
-        keywords: texts?.keywords,
+        keywords: areaKeywords[area.to],
         primary: area.end,
         run: go(area.to),
       });
@@ -262,7 +258,7 @@ function OpenPalette({ onClose, onSignOut }: { onClose: () => void; onSignOut?: 
       });
     }
     return [...places, ...actions];
-  }, [navigate, mode, setMode, onSignOut, t]);
+  }, [navigate, mode, setMode, onSignOut, t, locale]);
 
   // Results for the text as typed; notes only once their answer is for it.
   const notesCurrent = noteSearch.state !== "idle" && noteSearch.query === text;
