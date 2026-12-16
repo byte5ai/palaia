@@ -6,8 +6,11 @@ import { api, MANAGE_PALAIA_SCOPE } from "../lib/api/client";
 export interface ManageableConnection {
   key: string;
   name: string;
-  how: string;
+  /** How it connects: with an access key or by signing in with the account. */
+  kind: "key" | "signIn";
   profile: string | null;
+  /** Issue 589: its last request, ISO 8601; `null` before the first. */
+  lastUsed: string | null;
   manages: boolean;
   allow: (allowed: boolean) => Promise<void>;
 }
@@ -23,8 +26,9 @@ export function connectionsOf(
     .map((token) => ({
       key: `token:${token.id}`,
       name: token.name,
-      how: "Access key",
+      kind: "key" as const,
       profile: token.profile,
+      lastUsed: token.last_used_at ?? null,
       manages: token.scopes.includes(MANAGE_PALAIA_SCOPE),
       allow: async (allowed: boolean) => {
         onToken(await api.setTokenManagesPalaia(token.id, allowed));
@@ -35,8 +39,9 @@ export function connectionsOf(
     .map((signIn) => ({
       key: `oauth:${signIn.client_id}:${signIn.profile}`,
       name: signIn.client_name,
-      how: "Signed in with your account",
+      kind: "signIn" as const,
       profile: signIn.profile,
+      lastUsed: signIn.last_used_at ?? null,
       manages: Boolean(signIn.manages_palaia),
       allow: async (allowed: boolean) => {
         await api.setSignInManagesPalaia(signIn.client_id, signIn.profile ?? "", allowed);

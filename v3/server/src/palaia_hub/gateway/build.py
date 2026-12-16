@@ -59,10 +59,18 @@ from .apps.review_app import RESOURCE_URI as REVIEW_QUEUE_URI
 from .apps.review_app import render_review_queue_html
 from .config import CURATOR_PROFILE_PATH, GatewayConfig, ProfileConfig
 from .directory_tools import build_directory_server
-from .memory_tools import build_vault_server, migration_pointer, vault_identity_block
+from .help_tool import TOOL_NAME as HELP_TOOL
+from .help_tool import register_about_palaia
+from .memory_tools import (
+    build_vault_server,
+    memory_habits_block,
+    migration_pointer,
+    vault_identity_block,
+)
 from .messenger_tools import build_messenger_server
 from .naming import resolve_tool_names
 from .semantic_routing import build_semantic_routing_server
+from .skill_prompt import register_usage_skill
 from .stash_tools import build_stash_server
 from .status_tool import ProfileServer, register_memory_status
 from .telegram_tools import build_telegram_server
@@ -107,6 +115,15 @@ def upstream_identity_block(config: UpstreamConfig) -> str:
         f"IDENTITY: tools named {config.mount_namespace}_* come from "
         f"{config.display_name} — an outside service, connected by you. palaia "
         "passes their descriptions through unchanged and does not vouch for them."
+    )
+
+
+def help_pointer() -> str:
+    """The server-instructions line that sends "what can palaia do?" to
+    ``about_palaia`` (issue #746), once per profile."""
+    return (
+        f"HELP: when the person asks what palaia can do or how one of its features "
+        f"works, call {HELP_TOOL} (with a topic for that feature's page)."
     )
 
 
@@ -306,9 +323,14 @@ def _build_profile_server(
         (upstream_mounts or {})[key] for key in profile.upstreams if key in (upstream_mounts or {})
     ]
     identity_blocks = [vault_identity_block(v) for v in vault_configs]
-    # Issue #744: one pointer to the migration guide per profile, not one per
-    # vault. Not on the curator's path: its session curates, never imports.
+    # Issue #1061: how to use a memory, once per profile, right after the
+    # IDENTITY lines (a client that cuts long instructions keeps the start);
+    # then where to look up what palaia can do (#746), and the migration
+    # guide (#744). Not on the curator's path: its session curates, never
+    # answers a person, saves what it learned or imports.
     if vault_configs and profile.path != CURATOR_PROFILE_PATH:
+        identity_blocks.append(memory_habits_block())
+        identity_blocks.append(help_pointer())
         identity_blocks.append(migration_pointer(vault_configs))
     identity_blocks += [upstream_identity_block(m.config) for m in mounted_upstreams]
     instructions = "\n\n".join(identity_blocks) if identity_blocks else None
@@ -354,6 +376,11 @@ def _build_profile_server(
     # curator profile, whose middleware would refuse it anyway.
     if vault_configs and profile.path != CURATOR_PROFILE_PATH:
         register_memory_status(server)
+        # Issue #746: palaia's own docs, for "what can palaia do?".
+        register_about_palaia(server)
+        # Issue #1074: the palaia-memory skill as an MCP prompt and resource,
+        # so a connected app has it without a manual install.
+        register_usage_skill(server)
     # `profile.stash` (SPEC-301): mount the stash tool family's five tools
     # (unnamespaced — see gateway/stash_tools.py's module docstring) into
     # *this* profile too, alongside its vaults, so one MCP connection
@@ -432,7 +459,12 @@ def _build_profile_server(
     # this full server. Built last, so the router always reflects every
     # vault/stash/hidden-tool decision already applied above.
     if profile.semantic_routing:
-        return build_semantic_routing_server(profile, server)
+        router = build_semantic_routing_server(profile, server)
+        # The router is what such a profile serves; it lists no tools of its
+        # own, but the skill (#1074) is served on it all the same.
+        if vault_configs and profile.path != CURATOR_PROFILE_PATH:
+            register_usage_skill(router)
+        return router
     return server
 
 
@@ -579,5 +611,6 @@ __all__ = [
     "ToolServers",
     "UpstreamMount",
     "build_gateway",
+    "help_pointer",
     "upstream_identity_block",
 ]

@@ -53,13 +53,18 @@ import type {
   GatewayProfile,
 } from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
+import { formatRelative } from "../lib/format";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
-import { formatRelative } from "../lib/format";
+import { useLocale, useMessages } from "../lib/i18n";
+import { credentialsMessages } from "./Credentials.messages";
 import "./settings.css";
 
 const DOCS_URL = docsUrl("/credentials/");
+/** Example values for the form, not words. */
+const EXAMPLE_NAME = "github";
+const EXAMPLE_ENV = "GITHUB_TOKEN";
 
 function splitList(text: string): string[] {
   return text
@@ -68,27 +73,17 @@ function splitList(text: string): string[] {
     .filter(Boolean);
 }
 
-function credentialState(credential: Credential): { label: string; tone: "ok" | "warn" | "neutral" } {
-  if (!credential.has_value) return { label: "Needs its value", tone: "warn" };
-  if (credential.paused) return { label: "Paused", tone: "neutral" };
-  if (credential.grants.length === 0) return { label: "Nobody may use it", tone: "warn" };
-  return { label: "Ready", tone: "ok" };
-}
+type T = (typeof credentialsMessages)["byLocale"]["en"];
 
-const OUTCOME_TEXT: Record<string, string> = {
-  not_granted: "not allowed for this caller",
-  no_binding: "not an address it may be sent to",
-  ambiguous: "more than one credential fits",
-  rule_blocked: "blocked by a rule",
-  daily_limit: "today's limit is used up",
-  paused: "paused",
-  too_large: "too large",
-  upstream_unreachable: "the service did not answer",
-  upstream_tls: "the service's certificate was not valid",
-  no_value: "no value entered yet",
-  not_found: "no such credential",
-  unauthenticated: "the device is not signed in",
-};
+function credentialState(
+  t: T,
+  credential: Credential,
+): { label: string; tone: "ok" | "warn" | "neutral" } {
+  if (!credential.has_value) return { label: t.stateNeedsValue, tone: "warn" };
+  if (credential.paused) return { label: t.statePaused, tone: "neutral" };
+  if (credential.grants.length === 0) return { label: t.stateNobody, tone: "warn" };
+  return { label: t.stateReady, tone: "ok" };
+}
 
 // ------------------------------------------------------------ create
 
@@ -101,6 +96,7 @@ function CreateCredential({
   onCreated: (credential: Credential) => void;
   onClose: () => void;
 }) {
+  const t = useMessages(credentialsMessages);
   const presets = overview.presets;
   const initial = presets.find((p) => p.id === "bearer") ?? presets[0];
   const [presetId, setPresetId] = useState(initial?.id ?? "");
@@ -149,23 +145,23 @@ function CreateCredential({
       open
       onClose={onClose}
       size="form"
-      title="Add a credential"
-      description="You enter the key itself in the next step. It is never shown again."
+      title={t.addCredential}
+      description={t.addDescription}
       footer={
         <div className="row row--wrap">
           <Button variant="primary" loading={busy} onClick={() => void submit()} disabled={!name.trim() || !hosts.trim()}>
-            Continue
+            {t.continue}
           </Button>
           <Button variant="plain" onClick={onClose}>
-            Cancel
+            {t.cancel}
           </Button>
         </div>
       }
     >
       <div className="settings-form">
-        <Field label="Kind">
+        <Field label={t.kind}>
           <Segmented
-            ariaLabel="Kind of credential"
+            ariaLabel={t.kindAria}
             options={presets.map((p) => ({ value: p.id, label: p.label }))}
             value={presetId}
             onChange={choosePreset}
@@ -173,48 +169,48 @@ function CreateCredential({
         </Field>
         {preset ? <p className="t-sm t-muted">{preset.description}</p> : null}
         <LabeledInput
-          label="Name"
-          placeholder="github"
-          hint="Lowercase letters, digits and -. Agents use it to pick this credential. Can't be changed later."
+          label={t.name}
+          placeholder={EXAMPLE_NAME}
+          hint={t.nameHint}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
         <LabeledInput
-          label="What it is for"
-          placeholder="Create and read GitHub issues"
-          hint="Shown to your AI apps, so they pick the right one."
+          label={t.purpose}
+          placeholder={t.purposeExample}
+          hint={t.purposeHint}
           value={purpose}
           onChange={(event) => setPurpose(event.target.value)}
         />
         <LabeledInput
-          label="Where it may be sent"
+          label={t.hosts}
           placeholder="api.github.com"
-          hint="The exact address of the service, without https://. Several: separate with commas. It is never sent anywhere else."
+          hint={t.hostsHint}
           value={hosts}
           onChange={(event) => setHosts(event.target.value)}
         />
         {preset?.editable_header ? (
           <LabeledInput
-            label="Header name"
-            hint="The header the service expects the key in, as its documentation names it."
+            label={t.headerName}
+            hint={t.headerHint}
             value={header}
             onChange={(event) => setHeader(event.target.value)}
           />
         ) : null}
         {preset?.editable_query_param ? (
           <LabeledInput
-            label="Query parameter name"
-            hint="The name the service expects the key under in the address, as its documentation names it, like api_key in ?api_key=…"
+            label={t.queryParam}
+            hint={t.queryParamAddHint}
             value={queryParam}
             onChange={(event) => setQueryParam(event.target.value)}
           />
         ) : null}
         {preset?.editable_env ? (
           <LabeledInput
-            label="Environment variables"
+            label={t.envVars}
             optional
-            placeholder="GITHUB_TOKEN"
-            hint="Where programs on your devices look for this key. They get a stand-in value; palaia puts the real key in on the way out."
+            placeholder={EXAMPLE_ENV}
+            hint={t.envHint}
             value={env}
             onChange={(event) => setEnv(event.target.value)}
           />
@@ -232,6 +228,8 @@ function ValueForm({ credential, onSaved }: { credential: Credential; onSaved: (
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const t = useMessages(credentialsMessages);
+  const locale = useLocale();
   const complete = credential.fields.every((field) => (values[field.key] ?? "").length > 0);
 
   const save = async () => {
@@ -241,7 +239,7 @@ function ValueForm({ credential, onSaved }: { credential: Credential; onSaved: (
       const saved = await api.setCredentialValue(credential.name, values);
       setValues({});
       onSaved(saved);
-      toast.show(credential.has_value ? "New value saved." : "Value saved.");
+      toast.show(credential.has_value ? t.newValueSaved : t.valueSaved);
     } catch (err) {
       setError(describeApiError(err));
     } finally {
@@ -253,8 +251,8 @@ function ValueForm({ credential, onSaved }: { credential: Credential; onSaved: (
     <div className="settings-form">
       <p className="t-sm t-muted">
         {credential.has_value && credential.value_set_at
-          ? `Entered ${formatRelative(credential.value_set_at)}. It is never shown again; to change it, enter a new one.`
-          : "Not entered yet. Paste it from the service's settings page; it is stored encrypted and never shown again."}
+          ? t.enteredAgo(formatRelative(credential.value_set_at, undefined, locale))
+          : t.notEntered}
       </p>
       {credential.fields.map((field) => (
         <LabeledInput
@@ -270,7 +268,7 @@ function ValueForm({ credential, onSaved }: { credential: Credential; onSaved: (
       {error ? <p className="field__error">{error}</p> : null}
       <div className="settings-form__actions">
         <Button variant="primary" loading={busy} disabled={!complete} onClick={() => void save()}>
-          {credential.has_value ? "Replace value" : "Save value"}
+          {credential.has_value ? t.replaceValue : t.saveValue}
         </Button>
       </div>
     </div>
@@ -339,6 +337,7 @@ function GrantsForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const t = useMessages(credentialsMessages);
 
   const toggle = (id: string, on: boolean) =>
     setChosen((prev) => {
@@ -360,7 +359,7 @@ function GrantsForm({
           : { kind: kind as CredentialGrant["kind"], id };
       });
       onSaved(await api.setCredentialGrants(credential.name, grants));
-      toast.show("Saved who may use it.");
+      toast.show(t.whoSaved);
     } catch (err) {
       setError(describeApiError(err));
     } finally {
@@ -388,15 +387,12 @@ function GrantsForm({
 
   return (
     <div className="settings-form">
-      <p className="t-sm t-muted">
-        Nobody may use a new credential until you choose. Those you pick can use it, but never see
-        it.
-      </p>
-      <Field label="Devices" hint="Computers you signed in to palaia, for scripts and command-line tools.">
+      <p className="t-sm t-muted">{t.nobodyUntilChosen}</p>
+      <Field label={t.devices} hint={t.devicesHint}>
         <div className="stack stack--2">
           {overview.devices.length === 0 ? (
             <InlineEmpty>
-              No device is signed in yet. <Link to="/settings/devices">Add a device</Link>.
+              {t.noDevices(<Link to="/settings/devices">{t.addDevice}</Link>)}
             </InlineEmpty>
           ) : (
             choices(
@@ -406,10 +402,10 @@ function GrantsForm({
           )}
         </div>
       </Field>
-      <Field label="AI app connections" hint="They get two tools: one to see this credential, one to call the service with it.">
+      <Field label={t.connections} hint={t.connectionsHint}>
         <div className="stack stack--2">
           {profiles === null || profiles.length === 0 ? (
-            <InlineEmpty>No AI app connection yet.</InlineEmpty>
+            <InlineEmpty>{t.noConnections}</InlineEmpty>
           ) : (
             choices(
               "profile",
@@ -423,7 +419,7 @@ function GrantsForm({
       {error ? <p className="field__error">{error}</p> : null}
       <div className="settings-form__actions">
         <Button variant="primary" loading={busy} onClick={() => void save()}>
-          Save
+          {t.save}
         </Button>
       </div>
     </div>
@@ -442,6 +438,7 @@ function RulesForm({ credential, onSaved }: { credential: Credential; onSaved: (
   const [error, setError] = useState<string | null>(null);
   const methodId = useId();
   const toast = useToast();
+  const t = useMessages(credentialsMessages);
 
   const current: CredentialRuleInput[] = credential.rules.map((r) => ({
     id: r.id,
@@ -455,26 +452,24 @@ function RulesForm({ credential, onSaved }: { credential: Credential; onSaved: (
     setError(null);
     try {
       onSaved(await api.setCredentialRules(credential.name, rules));
-      toast.show("Rules saved.");
+      toast.show(t.rulesSaved);
     } catch (err) {
       setError(describeApiError(err));
     }
   };
 
   const describe = (rule: Credential["rules"][number]) => {
-    const what = `${rule.method === "*" ? "Any request" : rule.method} to ${rule.path_prefix}`;
-    if (rule.action === "block") return `${what}: blocked`;
-    if (rule.action === "limit") return `${what}: up to ${rule.per_day} a day (${rule.used_today} today)`;
-    return `${what}: allowed`;
+    const what = t.ruleWhat(rule.method, rule.path_prefix);
+    if (rule.action === "block") return t.ruleBlocked(what);
+    if (rule.action === "limit") return t.ruleLimit(what, rule.per_day, rule.used_today);
+    return t.ruleAllowed(what);
   };
 
   return (
     <div className="settings-form">
-      <p className="t-sm t-muted">
-        Without rules, every request to its addresses is allowed. The most specific rule decides.
-      </p>
+      <p className="t-sm t-muted">{t.rulesIntro}</p>
       {credential.rules.length === 0 ? (
-        <InlineEmpty>No rules.</InlineEmpty>
+        <InlineEmpty>{t.noRules}</InlineEmpty>
       ) : (
         <div className="stack stack--2">
           {credential.rules.map((rule) => (
@@ -485,37 +480,37 @@ function RulesForm({ credential, onSaved }: { credential: Credential; onSaved: (
                 variant="plain"
                 onClick={() => void save(current.filter((r) => r.id !== rule.id))}
               >
-                Remove
+                {t.remove}
               </Button>
             </div>
           ))}
         </div>
       )}
       <div className="row row--wrap settings-row--top">
-        <Field label="Request" controlId={methodId}>
+        <Field label={t.request} controlId={methodId}>
           <select id={methodId} className="input" value={method} onChange={(e) => setMethod(e.target.value)}>
             {METHODS.map((m) => (
               <option key={m} value={m}>
-                {m === "*" ? "Any" : m}
+                {m === "*" ? t.anyMethod : m}
               </option>
             ))}
           </select>
         </Field>
-        <LabeledInput label="Path starts with" value={path} onChange={(e) => setPath(e.target.value)} />
+        <LabeledInput label={t.pathStartsWith} value={path} onChange={(e) => setPath(e.target.value)} />
       </div>
       <Segmented
-        ariaLabel="What the rule does"
+        ariaLabel={t.ruleActionAria}
         options={[
-          { value: "block", label: "Block" },
-          { value: "limit", label: "Limit per day" },
-          { value: "allow", label: "Allow" },
+          { value: "block", label: t.actionBlock },
+          { value: "limit", label: t.actionLimit },
+          { value: "allow", label: t.actionAllow },
         ]}
         value={action}
         onChange={setAction}
       />
       {action === "limit" ? (
         <LabeledInput
-          label="Requests per day"
+          label={t.requestsPerDay}
           type="number"
           min={1}
           value={perDay}
@@ -537,7 +532,7 @@ function RulesForm({ credential, onSaved }: { credential: Credential; onSaved: (
             ])
           }
         >
-          Add rule
+          {t.addRule}
         </Button>
       </div>
     </div>
@@ -554,6 +549,7 @@ function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (
   const [purpose, setPurpose] = useState(credential.purpose);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
+  const t = useMessages(credentialsMessages);
 
   const save = async () => {
     setError(null);
@@ -567,7 +563,7 @@ function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (
           query_param: credential.query_param !== null ? queryParam.trim() : undefined,
         }),
       );
-      toast.show("Saved.");
+      toast.show(t.saved);
     } catch (err) {
       setError(describeApiError(err));
     }
@@ -575,39 +571,35 @@ function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (
 
   return (
     <div className="settings-form">
-      <LabeledInput label="What it is for" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+      <LabeledInput label={t.purpose} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
       <LabeledInput
-        label="Where it may be sent"
-        hint="Exact addresses, separated by commas. Only over https."
+        label={t.hosts}
+        hint={t.hostsExactHint}
         value={hosts}
         onChange={(e) => setHosts(e.target.value)}
       />
       <LabeledInput
-        label="Only these paths"
-        hint="/ means every path. For example /v1/ allows only addresses below /v1/."
+        label={t.pathsLabel}
+        hint={t.pathsHint}
         value={paths}
         onChange={(e) => setPaths(e.target.value)}
       />
       <SwitchRow
-        label="The service runs on my own network"
-        consequence={
-          "Off, palaia never sends this key to an address on a private network (your home or " +
-          "office network, a VPN or tailnet), even if the service's name points there. Turn it " +
-          "on only for a service you run yourself."
-        }
+        label={t.ownNetwork}
+        consequence={t.ownNetworkConsequence}
         checked={privateNetwork}
         onChange={setPrivateNetwork}
       />
       {credential.query_param !== null ? (
         <LabeledInput
-          label="Query parameter name"
-          hint="The key goes into this parameter of the address."
+          label={t.queryParam}
+          hint={t.queryParamHint}
           value={queryParam}
           onChange={(e) => setQueryParam(e.target.value)}
         />
       ) : null}
       {credential.env.length > 0 ? (
-        <Field label="Programs read it from" hint="On your devices these hold a stand-in, never the key.">
+        <Field label={t.programsRead} hint={t.programsHint}>
           <ul className="stack stack--1">
             {credential.env.map((e) => (
               <li key={e.name} className="t-mono t-sm">
@@ -619,7 +611,7 @@ function WhereForm({ credential, onSaved }: { credential: Credential; onSaved: (
       ) : null}
       {error ? <p className="field__error">{error}</p> : null}
       <div className="settings-form__actions">
-        <Button onClick={() => void save()}>Save</Button>
+        <Button onClick={() => void save()}>{t.save}</Button>
       </div>
     </div>
   );
@@ -642,6 +634,7 @@ function CredentialDetail({
 }) {
   const [confirming, setConfirming] = useState(false);
   const toast = useToast();
+  const t = useMessages(credentialsMessages);
 
   const setPaused = async (paused: boolean) => {
     try {
@@ -656,7 +649,7 @@ function CredentialDetail({
       await api.deleteCredential(credential.name);
       setConfirming(false);
       onDeleted();
-      toast.show(`Removed ${credential.name}.`);
+      toast.show(t.removed(credential.name));
     } catch (err) {
       toast.show(describeApiError(err));
     }
@@ -665,13 +658,13 @@ function CredentialDetail({
   return (
     <div className="stack">
       <Card>
-        <CardHeader title="The key" description="Write-only: you can replace it, never read it." />
+        <CardHeader title={t.keyTitle} description={t.keyDescription} />
         <div className="settings-body">
           <ValueForm credential={credential} onSaved={onChanged} />
         </div>
       </Card>
       <Card>
-        <CardHeader title="Who may use it" />
+        <CardHeader title={t.whoTitle} />
         <div className="settings-body">
           <GrantsForm
             key={credential.updated_at}
@@ -683,13 +676,13 @@ function CredentialDetail({
         </div>
       </Card>
       <Card>
-        <CardHeader title="Rules" />
+        <CardHeader title={t.rulesTitle} />
         <div className="settings-body">
           <RulesForm credential={credential} onSaved={onChanged} />
         </div>
       </Card>
       <Card>
-        <CardHeader title="Where it goes" />
+        <CardHeader title={t.whereTitle} />
         <div className="settings-body">
           <WhereForm key={credential.updated_at} credential={credential} onSaved={onChanged} />
         </div>
@@ -697,14 +690,14 @@ function CredentialDetail({
       <Card>
         <div className="settings-body stack">
           <SwitchRow
-            label="Paused"
-            consequence="While paused, every request with it is refused. Nothing else changes."
+            label={t.pausedLabel}
+            consequence={t.pausedConsequence}
             checked={credential.paused}
             onChange={(on) => void setPaused(on)}
           />
           <div className="row row--wrap">
             <Button variant="danger" onClick={() => setConfirming(true)}>
-              Remove credential
+              {t.removeCredential}
             </Button>
           </div>
         </div>
@@ -713,12 +706,11 @@ function CredentialDetail({
         open={confirming}
         onCancel={() => setConfirming(false)}
         onConfirm={() => void remove()}
-        title={`Remove ${credential.name}?`}
-        confirmLabel="Remove"
+        title={t.removeTitle(credential.name)}
+        confirmLabel={t.remove}
         destructive
       >
-        Everything that uses it stops working. The key is deleted from palaia; it stays valid at
-        the service until you revoke it there.
+        {t.removeText}
       </ConfirmDialog>
     </div>
   );
@@ -727,17 +719,19 @@ function CredentialDetail({
 // ------------------------------------------------------------ journal
 
 function Journal({ entries }: { entries: CredentialJournalEntry[] }) {
+  const t = useMessages(credentialsMessages);
+  const locale = useLocale();
   const columns: Column<CredentialJournalEntry & { id: string }>[] = [
-    { key: "when", header: "When", render: (e) => formatRelative(e.ts) },
-    { key: "credential", header: "Credential", render: (e) => e.credential || "—" },
+    { key: "when", header: t.colWhen, render: (e) => formatRelative(e.ts, undefined, locale) },
+    { key: "credential", header: t.colCredential, render: (e) => e.credential || "—" },
     {
       key: "who",
-      header: "Who",
-      render: (e) => (e.caller_kind === "device" ? `Device ${e.caller_name}` : e.caller_name),
+      header: t.colWho,
+      render: (e) => (e.caller_kind === "device" ? t.deviceCaller(e.caller_name) : e.caller_name),
     },
     {
       key: "request",
-      header: "Request",
+      header: t.colRequest,
       render: (e) => (
         <span className="t-mono t-sm">
           {e.method} {e.host}
@@ -747,19 +741,19 @@ function Journal({ entries }: { entries: CredentialJournalEntry[] }) {
     },
     {
       key: "result",
-      header: "Result",
+      header: t.colResult,
       render: (e) =>
         e.outcome === "used" ? (
           <Badge variant={e.status !== null && e.status < 400 ? "ok" : "warn"}>{e.status}</Badge>
         ) : (
-          <Badge variant="risk">{OUTCOME_TEXT[e.reason] ?? e.reason}</Badge>
+          <Badge variant="risk">{t.outcome(e.reason)}</Badge>
         ),
     },
   ];
-  if (entries.length === 0) return <InlineEmpty>Nothing used a credential yet.</InlineEmpty>;
+  if (entries.length === 0) return <InlineEmpty>{t.journalEmpty}</InlineEmpty>;
   return (
     <Table
-      caption="Recent uses of your credentials"
+      caption={t.journalCaption}
       columns={columns}
       rows={entries.map((e, index) => ({ ...e, id: `${e.ts}-${index}` }))}
     />
@@ -769,6 +763,7 @@ function Journal({ entries }: { entries: CredentialJournalEntry[] }) {
 // ------------------------------------------------------------ the screen
 
 export function Credentials() {
+  const t = useMessages(credentialsMessages);
   const stream = useOutletContext<EventStreamState | undefined>();
   const [params, setParams] = useSearchParams();
   const [overview, setOverview] = useState<CredentialsOverview | null | undefined>(undefined);
@@ -862,13 +857,13 @@ export function Credentials() {
     return (
       <div className="stack narrow">
         <PageHeader
-          title="Credentials"
-          description="API keys and tokens your AI apps and devices can use without ever seeing them."
+          title={t.title}
+          description={t.description}
         />
         <SignInRequired
           testId="credentials-need-sign-in"
-          title="Credentials need dashboard sign-in"
-          reason="Who may use your API keys is decided here, so palaia only offers this after you sign in. Otherwise anyone on your network could change it."
+          title={t.needsSignInTitle}
+          reason={t.needsSignInReason}
         />
       </div>
     );
@@ -877,38 +872,34 @@ export function Credentials() {
   return (
     <div className="stack narrow">
       <PageHeader
-        title="Credentials"
-        description="API keys and tokens your AI apps and devices can use without ever seeing them."
+        title={t.title}
+        description={t.description}
         actions={
           overview ? (
             <Button variant="primary" onClick={() => setCreating(true)} disabled={!overview.backup_password_set}>
-              Add a credential
+              {t.addCredential}
             </Button>
           ) : null
         }
       />
-      {loadError ? <Callout tone="error" title="Could not load your credentials">{loadError}</Callout> : null}
+      {loadError ? <Callout tone="error" title={t.loadFailed}>{loadError}</Callout> : null}
       {overview && !overview.backup_password_set ? (
         <Callout
           tone="warn"
-          title="Set a backup password first"
+          title={t.backupFirstTitle}
           actions={
             <a className="btn" href={overview.backup_password_url}>
-              Set a backup password
+              {t.backupFirstAction}
             </a>
           }
         >
-          Once palaia keeps credentials, every backup is encrypted with this password, so a copied
-          backup cannot give them away.
+          {t.backupFirstText}
         </Callout>
       ) : null}
       {ungranted.length > 0 ? (
         <div data-testid="credentials-grant-again">
-          <Callout tone="warn" role="status" title="Grant these credentials again">
-            <p>
-              They were granted to AI-app connections that were deleted or created anew since, so
-              those connections cannot use them. Open each one, choose who may use it and save.
-            </p>
+          <Callout tone="warn" role="status" title={t.grantAgainTitle}>
+            <p>{t.grantAgainText}</p>
             <ul>
               {ungranted.map(({ credential, connection }) => (
                 <li key={`${credential} ${connection}`}>
@@ -926,13 +917,12 @@ export function Credentials() {
           {overview.credentials.length === 0 ? (
             <div className="settings-body">
               <InlineEmpty>
-                No credentials yet. Add the API key of a service once, and every AI app and device
-                you allow can use it. <a href={DOCS_URL}>How it works</a>
+                {t.emptyText} <a href={DOCS_URL}>{t.howItWorks}</a>
               </InlineEmpty>
             </div>
           ) : (
             overview.credentials.map((credential) => {
-              const state = credentialState(credential);
+              const state = credentialState(t, credential);
               return (
                 <ListRow
                   key={credential.name}
@@ -962,8 +952,8 @@ export function Credentials() {
       ) : null}
       <Card>
         <CardHeader
-          title="Recent uses"
-          description="Who used which credential, for what. Never what was sent or received."
+          title={t.recentUses}
+          description={t.recentDescription}
         />
         <div className="settings-body">
           <Journal entries={journal} />

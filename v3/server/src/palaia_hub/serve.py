@@ -519,12 +519,16 @@ async def build_production_app(
     # the same way `token_store.on_verified` is wired in `app.create_app`:
     # one hook, called on a JWT's first successful verify this process.
     on_oauth_verified = oauth_client_connected_hook(event_bus) if oauth_server is not None else None
+    # Issue #589: every admitted request of a signed-in app, for the AI apps
+    # page's "last request" (written at most once a minute per app).
+    on_oauth_used = oauth_server.client_use.note if oauth_server is not None else None
     token_verifiers = build_profile_auth(
         [p.path for p in profiles],
         key=oauth_server.key if oauth_server is not None else None,
         resources=oauth_server.resources if oauth_server is not None else None,
         token_store=token_store if config.auth_enabled else None,
         on_oauth_verified=on_oauth_verified,
+        on_oauth_used=on_oauth_used,
     )
 
     # Issue #313: the six hub-wide mounts (`/mcp/stash|directory|messenger|
@@ -538,6 +542,7 @@ async def build_production_app(
         resources=oauth_server.resources if oauth_server is not None else None,
         token_store=token_store if config.auth_enabled else None,
         on_oauth_verified=on_oauth_verified,
+        on_oauth_used=on_oauth_used,
     )
 
     def _auth_provider_for(path: str) -> Any | None:
@@ -560,6 +565,7 @@ async def build_production_app(
             resources=oauth_server.resources if oauth_server is not None else None,
             token_store=token_store if config.auth_enabled else None,
             on_oauth_verified=on_oauth_verified,
+            on_oauth_used=on_oauth_used,
         ).get(path)
 
     # SPEC-703: the admin tools, mounted into every profile (each tool checks

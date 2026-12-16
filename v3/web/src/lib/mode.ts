@@ -11,20 +11,38 @@
 import { useEffect, useState } from "react";
 
 import { api, type ModeChangeRequest } from "./api/client";
+import { type Locale, messagesFor } from "./i18n";
+import { modeMessages } from "./mode.messages";
 
 export type HubMode = "locked" | "cloud" | "open";
 
 const MODES: readonly HubMode[] = ["locked", "cloud", "open"];
 
-/** The name of each mode, everywhere in the dashboard: see `modeLabel.ts`. */
+/** The name of each mode in English: see `modeLabel.ts`. A page shows it
+ * through `modeLabel(mode, locale)`. */
 export { MODE_LABEL } from "./modeLabel";
 
-/** What each mode means for the person choosing it, in one line. */
+const english = modeMessages.byLocale.en;
+
+/** What each mode means for the person choosing it, in one line, in English;
+ * a page shows it through `modeOutcome(mode, locale)`. */
 export const MODE_OUTCOME: Record<HubMode, string> = {
-  locked: "Only devices on your network or VPN. claude.ai and ChatGPT can't connect.",
-  cloud: "AI apps can connect from the internet. The dashboard stays private.",
-  open: "The dashboard is on the internet too. Requires sign-in and the security checklist.",
+  locked: english.outcomeLocked,
+  cloud: english.outcomeCloud,
+  open: english.outcomeOpen,
 };
+
+/** The name of a mode in the page's language. */
+export function modeLabel(mode: HubMode, locale: Locale): string {
+  const t = messagesFor(modeMessages, locale);
+  return { locked: t.labelLocked, cloud: t.labelCloud, open: t.labelOpen }[mode];
+}
+
+/** What a mode means for the person choosing it, in the page's language. */
+export function modeOutcome(mode: HubMode, locale: Locale): string {
+  const t = messagesFor(modeMessages, locale);
+  return { locked: t.outcomeLocked, cloud: t.outcomeCloud, open: t.outcomeOpen }[mode];
+}
 
 export function isHubMode(value: unknown): value is HubMode {
   return typeof value === "string" && (MODES as readonly string[]).includes(value);

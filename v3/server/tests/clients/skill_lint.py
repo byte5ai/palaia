@@ -47,7 +47,11 @@ from palaia_addon_sdk.jargon import find_jargon
 CLIENTS_ROOT = Path(__file__).resolve().parents[3] / "clients"
 SKILLS_ROOT = CLIENTS_ROOT / "skills"
 PLUGIN_MANIFEST = CLIENTS_ROOT / ".claude-plugin" / "plugin.json"
-MARKETPLACE_MANIFEST = CLIENTS_ROOT / ".claude-plugin" / "marketplace.json"
+#: Issue #655: `/plugin marketplace add byte5ai/palaia` reads
+#: `.claude-plugin/marketplace.json` at the repository's root (Claude Code's
+#: marketplace reference; `marketplace add` takes no other path), and every
+#: relative plugin source resolves from that root.
+MARKETPLACE_MANIFEST = CLIENTS_ROOT.parents[1] / ".claude-plugin" / "marketplace.json"
 
 #: Short labels for the two manifests, so an :class:`Issue` reads as a path.
 _PLUGIN_LABEL = ".claude-plugin/plugin.json"
@@ -304,6 +308,14 @@ def lint_plugin_wrapper() -> list[Issue]:
         issues.append(Issue(_MARKET_LABEL, "'plugins' must be a non-empty list"))
         return issues
     shipped_skill_roots: set[Path] = set()
+    # The marketplace root: the folder holding `.claude-plugin/`.
+    market_root = MARKETPLACE_MANIFEST.parent.parent
+    plugin_name = None
+    if PLUGIN_MANIFEST.is_file():
+        try:
+            plugin_name = json.loads(PLUGIN_MANIFEST.read_text(encoding="utf-8")).get("name")
+        except (json.JSONDecodeError, AttributeError):
+            plugin_name = None
     for entry in plugins:
         if not isinstance(entry, dict):
             issues.append(Issue(_MARKET_LABEL, "each plugin must be an object"))
@@ -312,7 +324,22 @@ def lint_plugin_wrapper() -> list[Issue]:
         if not source:
             issues.append(Issue(_MARKET_LABEL, f"plugin {entry.get('name')!r} has no source"))
             continue
-        resolved = (CLIENTS_ROOT / source).resolve()
+        if not source.startswith("./") or ".." in Path(source).parts:
+            issues.append(
+                Issue(_MARKET_LABEL, f"source {source!r} must start with ./ and stay inside")
+            )
+            continue
+        resolved = (market_root / source).resolve()
+        # Claude Code installs by the entry's name and prefixes the skills
+        # with plugin.json's: the two must be the same name.
+        if resolved == CLIENTS_ROOT.resolve() and entry.get("name") != plugin_name:
+            issues.append(
+                Issue(
+                    _MARKET_LABEL,
+                    f"plugin {entry.get('name')!r} must be named like plugin.json"
+                    f" ({plugin_name!r})",
+                )
+            )
         if not (resolved / ".claude-plugin" / "plugin.json").is_file():
             issues.append(
                 Issue(

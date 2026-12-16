@@ -168,6 +168,15 @@ grep -q -- '-v /var/lib/palaia-tools:/palaia-tools:ro' "${PALAIA_UNIT}" \
     || fail "palaia.service does not give the hub the helper's socket folder"
 pass "the helper for the AI tools is installed (palaia-tools.socket enabled, runs as palaia-tools)"
 
+# --- Backup folder (issue #1057) -----------------------------------------------
+# The hub gets a folder of the Pi for the backups it writes by itself, made
+# for its user before every start when it is missing.
+grep -q -- '-v /var/lib/palaia/backups/palaia:/backups' "${PALAIA_UNIT}" \
+    || fail "palaia.service does not give the hub its backup folder (/var/lib/palaia/backups/palaia as /backups)"
+grep -q -- 'install -d -m 0700 -o 1000 -g 1000 /var/lib/palaia/backups/palaia' "${PALAIA_UNIT}" \
+    || fail "palaia.service does not create the backup folder for the hub's user"
+pass "the hub gets its backup folder (/var/lib/palaia/backups/palaia as /backups)"
+
 # --- Update button (issue #783) ----------------------------------------------
 # palaia-updater.path watches host/update-request.json in palaia's data
 # volume and starts palaia-updater.service (python3, no open port);

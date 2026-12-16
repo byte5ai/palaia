@@ -17,7 +17,7 @@ import { DEFAULT_LOCALE, type Locale, messagesFor } from "./i18n";
 
 /** A user-facing message for `err`, always ending in something to try next,
  * in `locale` (issue 704). A server-sent `detail` stays as the hub wrote it:
- * the hub answers in English. */
+ * the hub answers in the language the API client asked for (issue 718). */
 export function describeApiError(err: unknown, locale: Locale = DEFAULT_LOCALE): string {
   const t = messagesFor(errorMessages, locale);
   if (err instanceof ApiError) {

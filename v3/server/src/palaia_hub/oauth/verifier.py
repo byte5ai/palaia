@@ -35,7 +35,7 @@ OAuth on, so trying it first avoids paying an argon2 verify on the hot path.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from fastmcp.server.auth import AccessToken, AuthProvider, MultiAuth, TokenVerifier
@@ -57,6 +57,18 @@ logger = logging.getLogger("palaia_hub.oauth.verifier")
 #: produced. See :class:`_ConnectedJWTVerifier` and
 #: :func:`oauth_client_connected_hook`.
 OnOAuthVerified = Callable[[str, AccessToken], None]
+
+#: Every request whose credential a profile or the hub-wide mounts admitted,
+#: handed its ``AccessToken``: how the hub learns when a signed-in app last
+#: made a request (issue #589,
+#: :class:`palaia_hub.oauth.usage.ClientUseRecorder`, which skips access
+#: keys: they carry no audience). Must not raise.
+OnOAuthUsed = Callable[[AccessToken], Awaitable[None]]
+
+
+async def _report_use(on_used: OnOAuthUsed | None, access: AccessToken | None) -> None:
+    if access is not None and on_used is not None:
+        await on_used(access)
 
 
 class _ConnectedJWTVerifier(JWTVerifier):
@@ -155,6 +167,11 @@ class ProfileAuth(MultiAuth):
     """
 
     _generation: Callable[[], Generation | None] | None = None
+    _on_used: OnOAuthUsed | None = None
+
+    def report_use(self, on_used: OnOAuthUsed | None) -> None:
+        """Hand every admitted request's token to ``on_used`` (issue #589)."""
+        self._on_used = on_used
 
     def _get_resource_url(self, path: str | None = None) -> AnyHttpUrl | None:
         """Ignore ``path``; the resource URL is the configured audience.
@@ -178,9 +195,10 @@ class ProfileAuth(MultiAuth):
 
     async def verify_token(self, token: str) -> AccessToken | None:
         access = await super().verify_token(token)
-        if access is None or self._generation is None:
-            return access
-        return access if admitted(access, self._generation()) else None
+        if access is not None and self._generation is not None:
+            access = access if admitted(access, self._generation()) else None
+        await _report_use(self._on_used, access)
+        return access
 
 
 def admitted(access: AccessToken, generation: Generation | None) -> bool:
@@ -206,6 +224,11 @@ class HubAuth(MultiAuth):
     _generation_of: Callable[[str], Generation | None] | None = None
     _resources: ResourceRegistry | None = None
     _ceiling: Callable[[str], Sequence[str]] | None = None
+    _on_used: OnOAuthUsed | None = None
+
+    def report_use(self, on_used: OnOAuthUsed | None) -> None:
+        """Hand every admitted request's token to ``on_used`` (issue #589)."""
+        self._on_used = on_used
 
     def bind_generations(
         self,
@@ -221,6 +244,11 @@ class HubAuth(MultiAuth):
         self._ceiling = ceiling
 
     async def verify_token(self, token: str) -> AccessToken | None:
+        access = await self._admit(token)
+        await _report_use(self._on_used, access)
+        return access
+
+    async def _admit(self, token: str) -> AccessToken | None:
         access = await super().verify_token(token)
         if access is None or self._generation_of is None or self._resources is None:
             return access
@@ -291,6 +319,7 @@ def build_profile_auth(
     resources: ResourceRegistry | None = None,
     token_store: TokenStore | None = None,
     on_oauth_verified: OnOAuthVerified | None = None,
+    on_oauth_used: OnOAuthUsed | None = None,
 ) -> dict[str, AuthProvider]:
     """One :class:`AuthProvider` per profile path, combining every credential.
 
@@ -308,6 +337,9 @@ def build_profile_auth(
             :func:`oauth_client_connected_hook` for the production wiring
             onto the hub's event bus. Omitted (the default), behavior is
             identical to before this parameter existed.
+        on_oauth_used: given, each profile hands it the token of every
+            request it admits (issue #589) — production passes the sign-in
+            server's ``client_use.note``.
 
     Returns:
         ``{profile path: AuthProvider}`` ready for
@@ -341,11 +373,13 @@ def build_profile_auth(
             if key is not None and resources is not None
             else None
         )
-        providers[profile] = ProfileAuth(
+        provider = ProfileAuth(
             verifiers=verifiers,
             base_url=resources.issuer if resources is not None else None,
             resource_base_url=resource_base_url,
         )
+        provider.report_use(on_oauth_used)
+        providers[profile] = provider
     return providers
 
 
@@ -388,6 +422,7 @@ def build_hub_auth(
     resources: ResourceRegistry | None = None,
     token_store: TokenStore | None = None,
     on_oauth_verified: OnOAuthVerified | None = None,
+    on_oauth_used: OnOAuthUsed | None = None,
 ) -> AuthProvider | None:
     """The one :class:`AuthProvider` every hub-wide MCP mount shares (issue #313).
 
@@ -430,7 +465,9 @@ def build_hub_auth(
         verifiers.append(HubTokenVerifier(token_store))
     if not verifiers:
         return None
-    return HubAuth(verifiers=verifiers)
+    hub_auth = HubAuth(verifiers=verifiers)
+    hub_auth.report_use(on_oauth_used)
+    return hub_auth
 
 
 def summarize_profile_auth(providers: Mapping[str, AuthProvider]) -> list[str]:
@@ -465,6 +502,7 @@ def log_profile_auth(providers: Mapping[str, AuthProvider]) -> None:
 __all__ = [
     "HUB_MOUNT_LABEL",
     "HubAuth",
+    "OnOAuthUsed",
     "OnOAuthVerified",
     "ProfileAuth",
     "build_hub_auth",

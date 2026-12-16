@@ -286,8 +286,8 @@ function DevicesScreen() {
                 key: "signed_in",
                 header: t.colSignedIn,
                 render: (d) => (
-                  <span title={exactTime(d.signed_in_at * 1000)}>
-                    {shortDateTime(d.signed_in_at * 1000)}
+                  <span title={exactTime(d.signed_in_at * 1000, locale)}>
+                    {shortDateTime(d.signed_in_at * 1000, undefined, locale)}
                   </span>
                 ),
               },
@@ -298,7 +298,7 @@ function DevicesScreen() {
                   d.last_used_at === null ? (
                     <span className="t-muted">{t.never}</span>
                   ) : (
-                    <span title={exactTime(d.last_used_at * 1000)}>
+                    <span title={exactTime(d.last_used_at * 1000, locale)}>
                       {timeAgo(d.last_used_at * 1000, now, locale)}
                     </span>
                   ),
@@ -353,6 +353,7 @@ type ConfirmState =
 
 function ConfirmScreen() {
   const t = useMessages(devicesMessages);
+  const locale = useLocale();
   const [params, setParams] = useSearchParams();
   const code = (params.get("code") ?? "").trim();
   const [typed, setTyped] = useState("");
@@ -497,8 +498,8 @@ function ConfirmScreen() {
         <ListRow
           title={t.fieldTime}
           trailing={
-            <span title={exactTime(signIn.requested_at * 1000)}>
-              {shortDateTime(signIn.requested_at * 1000)}
+            <span title={exactTime(signIn.requested_at * 1000, locale)}>
+              {shortDateTime(signIn.requested_at * 1000, undefined, locale)}
             </span>
           }
         />

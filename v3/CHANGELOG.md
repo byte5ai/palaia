@@ -31,6 +31,55 @@ capability a user would notice.
 
 ### Add-ons
 
+- **An add-on update cut off halfway always ends with a version that
+  runs.** If palaia stopped after removing the old version or before
+  starting the new one, the next start brings back the version before, or
+  finishes the new one, and checks that it runs. (#1047)
+- **A failed install cut off while palaia was taking it back is taken
+  back at the next start** instead of leaving the add-on running unknown
+  to palaia. (#1047)
+- **An add-on installed with rc16 is connected only if it runs exactly as
+  you approved it.** Otherwise it stays off, with a message, and its
+  screen stays closed too. (#1047)
+- **A damaged list of installed add-ons no longer stops palaia from
+  starting.** Add-ons says what is wrong; everything else works. (#1047)
+- **Fixed:** an install of an add-on from an address, cut off halfway,
+  was never taken back; and the start could take back an install that
+  had just finished. (#1047)
+### Your AI apps
+
+- **Ask your AI what palaia can do.** Every AI app connected to a memory can
+  now look up palaia's own docs, for the version you run: "what can palaia
+  do with Telegram?" gets the Telegram page, not a guess.
+- **The same memory habits for every app.** Each connected app is now told,
+  in six short lines, to check its memory before answering about your work,
+  save what it learns as it goes, update a note instead of writing a second
+  one, keep each note in one memory, and ask you rather than guess. This is
+  what the palaia-memory skill teaches, for apps without the skill.
+- **A crash or a full disk never leaves half a state on drives without
+  hard links.** palaia's own files, and a backup written to such a drive,
+  appear under their final name only once they are whole; a cut-off backup
+  no longer counts as one and no longer pushes an older one out. (#1046)
+- **Creating a memory is undone only where it happened.** A creation cut
+  off by a crash is undone at the next start without touching another
+  memory of the same name, or the original memory when a backup of the hub
+  is restored into a second folder. A memory whose registry could not be
+  saved leaves nothing behind, and trying again works. (#1046)
+- **A restore keeps the files an earlier restore set aside.** palaia no
+  longer deletes the `.palaia-restore-old-*` folder in which rc16 kept your
+  original files after a failed restore; it says it is there. (#1046)
+- **Two device programs started at once no longer mix up the device
+  CA.** (#1046)
+### Backups
+
+- **A backup folder on the server for installer and Raspberry Pi installs.**
+  palaia installed with the `get.palaia.ai` line or the Pi image now has a
+  folder for the backups it writes by itself: `/var/lib/palaia/backups/palaia`
+  on the server, `path: /backups` in `config.yaml`, with `keep_last` as on
+  Compose. It stays through updates; an installer install gets it with its
+  next update, a Pi with a newer image.
+### Add-ons
+
 - **Signing in to tools holds up in more cases.** Add-ons offers Sign out
   also while a tool asks for more access. If a tool's sign-in moved to
   another service after you opened the sign-in, palaia stops, sends
@@ -52,6 +101,14 @@ capability a user would notice.
 
 ### Install and update
 
+- **The Raspberry Pi card image is marked experimental.** It has never been
+  started on a real Pi, so the install guide, the setup page and the setup
+  assistant now recommend 64-bit Raspberry Pi OS with Docker on a Pi, and
+  offer the card image only to try it out.
+- **The compose update line stops before the download** when the compose
+  file lets a variable or a pinned digest pick the palaia version, instead
+  of restarting the old version and reporting success. `palaia update
+  --channel` refuses such a file. (#1049)
 - **The installer says when it is not sure about firewall rules.** When
   it cannot read older firewall rules, it reports that it is not sure the
   server is new instead of treating it as new. (#1073)
@@ -63,14 +120,41 @@ capability a user would notice.
   and Settings › Credentials lists each credential to grant again. Before,
   only the setup page at `/onboarding` showed them.
 
+### Imports
+
+- **Importing on the dashboard no longer cancels someone else's import.**
+  Choosing another file cancels only an open import this browser tab
+  started, and only once the new one exists. An open import from another
+  window or an AI app stays; the page shows it and lets you cancel it
+  yourself. (#1049)
+- **A JSON file holding just `null`, a number or `true` no longer stops
+  an import's check.** (#1049)
+
 ### AI apps
 
+- **See when each AI app last used palaia.** AI apps › Manage palaia now
+  shows every connection's last request — apps that sign in with your
+  palaia account (Claude, ChatGPT, Claude Code) as well as access keys — and
+  Claude Code's row says it too. The time is kept across restarts and in
+  backups. (#589)
 - **The Claude Desktop steps match the extension you get.** With palaia's
   sign-in on, the AI apps page and the setup no longer promise an access key:
   the extension signs in in the browser instead.
 - **A warning before a settings file replaces yours.** The Gemini CLI and
   LM Studio downloads say that the file replaces the app's whole settings
   file, and to add the entry to your own file if it holds anything else.
+- **Every connected AI app gets palaia's skill without an install.** Each
+  memory connection offers the skill `palaia-memory` as a prompt, and the
+  Claude Desktop extension does too. In Claude Code, type
+  `/mcp__<server>__palaia-memory`. (#1074)
+- **A ZIP for the Claude apps.** For Claude and Claude Desktop, the AI apps
+  page offers **Download ZIP**, the file Claude's skill upload takes; you no
+  longer zip the skill yourself. Each release carries one ZIP per skill.
+  (#1074)
+- **palaia's skills install as a Claude Code plugin.**
+  `/plugin marketplace add byte5ai/palaia`, then
+  `/plugin install palaia@palaia`, brings every palaia skill, the install
+  guide included. (#655)
 ### Setup
 
 - **A password window on Windows without Git Bash.** When the install guide
@@ -96,6 +180,9 @@ capability a user would notice.
 
 ### Backups
 
+- **The backup check refuses an archive that cannot be restored** because
+  it holds a file with the name of a folder it already filled; the
+  installer's fresh start uses the same check. (#1049)
 - **Old push tokens stay locked when the push settings cannot be read.** A
   `vault-remote.*` secret from rc15 stays for the owner only until palaia has
   read what the owner decided about it.

@@ -273,6 +273,14 @@ class AddonSupervisor:
             if existing is not None:
                 labels = (existing.get("Config") or {}).get("Labels") or {}
                 if labels.get(SPEC_LABEL) == fingerprint:
+                    # The label is set when the container is created, before
+                    # it is joined to the egress network and started (#1047):
+                    # an apply cut off in between is finished here.
+                    networks = (existing.get("NetworkSettings") or {}).get("Networks") or {}
+                    if spec.network and EGRESS_NETWORK not in networks:
+                        async with self._egress_lock:
+                            await self._ensure_egress()
+                            await self.engine.connect_network(EGRESS_NETWORK, str(existing["Id"]))
                     if not (existing.get("State") or {}).get("Running"):
                         await self.engine.start_container(str(existing["Id"]))
                     await self._attach_hub_to(network_name(key))

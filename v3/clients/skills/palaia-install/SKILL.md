@@ -55,11 +55,11 @@ Ask this first, in plain words:
   one that already runs other things is fine. Step 2.
 - **A home NAS** — no NAS app store lists palaia yet (Synology, Umbrel, TrueNAS, CasaOS):
   say so and recommend a rented server (Step 2).
-- **A Raspberry Pi** — a release candidate (`v3/VERSION` with a suffix, like 3.0.0-rc10)
-  has no boot-tested Pi image yet: say so and recommend a rented server (Step 2). From 3.0.0
-  on: Raspberry Pi Imager with `palaia-appliance-v<version>.img.xz` from
-  `https://github.com/byte5ai/palaia/releases/tag/v3.<version>`, then Step 5 at
-  http://palaia.local/.
+- **A Raspberry Pi** (4 or 5) — recommend 64-bit Raspberry Pi OS with Docker, then it is a
+  server that exists (Step 2, Step 3). palaia's card image is **experimental**: it has
+  never been started on a real Pi. Say so; only if they still want it: Raspberry Pi Imager
+  with `palaia-appliance-v<version>.img.xz` from
+  `https://github.com/byte5ai/palaia/releases/tag/v3.<version>`, then Step 5 at http://palaia.local/.
 - **Their own computer** — a quick try, private only. Linux: Step 3. Mac or Windows:
   Docker Desktop, then the two Docker Desktop lines of "Quick start" in `v3/deploy/README.md`,
   as it is, in Terminal or PowerShell; then `http://localhost:8420/` and Step 5.
@@ -323,7 +323,7 @@ private; they can ask to secure it any time.
 
 palaia joins the person's own private network (Tailscale), reachable only from their
 devices. The setup page does that in the browser, with no key to copy. It and
-palaia follow their browser's language: on a German page, use each label's "de:" form.
+palaia follow their browser's language: on a German, Spanish, French or Italian page, use each label's "de:", "es:", "fr:" or "it:" form (none given: it reads the same there).
 
 **A browser on their computer.** If you can work one (the Claude app's built-in browser
 or Claude in Chrome; the ChatGPT app's built-in browser or its browser extension), open
@@ -338,15 +338,15 @@ say it is done. Without such a browser, ask what the page shows.
 
 1. They open the address after "Open" (usually `http://<address>:8420/`, the server's
    public address); not there yet: wait a minute and reload, it is still installing.
-2. They type the setup code, click **Connect with Tailscale**
-   (de: **Mit Tailscale verbinden**) and log in.
-3. **Cloud access** (de: **Cloud-Zugang**). For the cloud setup the page continues by
-   itself. If it says **Let ChatGPT and Claude reach palaia**
-   (de: **Lass ChatGPT und Claude palaia erreichen**), their Tailscale network must
-   allow it once: **Allow in Tailscale** (de: **In Tailscale erlauben**), confirm, come
-   back. **Keep it private** (de: **Privat lassen**) skips it. Explain before they
-   choose; it can be turned on later.
-4. The page says "Done" (de: "Fertig"), shows palaia's address (a name, usually
+2. They type the setup code, click **Connect with Tailscale** (de: **Mit Tailscale verbinden**,
+   es: **Conectar con Tailscale**, fr: **Connecter avec Tailscale**, it: **Collega con Tailscale**) and log in.
+3. **Cloud access** (de: **Cloud-Zugang**, es: **Acceso en la nube**, fr: **Accès cloud**, it: **Accesso cloud**).
+   For the cloud setup the page continues by itself. If it says **Let ChatGPT and Claude reach palaia**
+   (de: **Lass ChatGPT und Claude palaia erreichen**, es: **Deja que ChatGPT y Claude lleguen a palaia**, fr: **Laisse ChatGPT et Claude joindre palaia**, it: **Fai raggiungere palaia a ChatGPT e Claude**),
+   their Tailscale network must allow it once: **Allow in Tailscale** (de: **In Tailscale erlauben**, es: **Permitir en Tailscale**, fr: **Autoriser dans Tailscale**, it: **Consenti in Tailscale**),
+   confirm, come back. **Keep it private** (de: **Privat lassen**, es: **Mantenerlo privado**, fr: **Garder privé**, it: **Lascialo privato**)
+   skips it. Explain before they choose; it can be turned on later.
+4. The page says "Done" (de: "Fertig", es: "Listo", fr: "Terminé", it: "Fatto"), shows palaia's address (a name, usually
    http://palaia/; with MagicDNS off, a number and how to turn it on) and closes.
 
 Already on their Tailscale network: no page; for cloud access the installer may
@@ -394,17 +394,17 @@ first sign-in is tied to it); its setup opens by itself and resumes after a relo
 restart or in another browser. Open it yourself where Step 4 says you can; otherwise ask
 what it shows; never read palaia's code to guess. One step at a time, in this order:
 
-1. **How you'll use palaia** (de: **Wie du palaia nutzt**) — their Step 2 choice; cloud
-   is "With ChatGPT and Claude" (de: "Mit ChatGPT und Claude").
-2. **Your first memory** (de: **Dein erstes Gedächtnis**) — *Name* is required
-   (lowercase, e.g. `work`). *What it's for* (de: *Wofür es da ist*) is optional: AI
+1. **How you'll use palaia** (de: **Wie du palaia nutzt**, es: **Cómo usarás palaia**, fr: **Comment tu utiliseras palaia**, it: **Come userai palaia**) — their Step 2 choice; cloud
+   is "With ChatGPT and Claude" (de: "Mit ChatGPT und Claude", es: "Con ChatGPT y Claude", fr: "Avec ChatGPT et Claude", it: "Con ChatGPT e Claude").
+2. **Your first memory** (de: **Dein erstes Gedächtnis**, es: **Tu primera memoria**, fr: **Ta première mémoire**, it: **La tua prima memoria**) — *Name* (es: *Nombre*, fr: *Nom*, it: *Nome*) is required
+   (lowercase, e.g. `work`). *What it's for* (de: *Wofür es da ist*, es: *Para qué sirve*, fr: *À quoi elle sert*, it: *A cosa serve*) is optional: AI
    apps read it to pick the right memory, so ask them; never invent it, empty is fine.
-   *More options* (de: *Weitere Optionen*) can stay as they are.
-3. **Your account** (de: **Dein Konto**) — a username and a password of 12+ characters,
+   *More options* (de: *Weitere Optionen*, es: *Más opciones*, fr: *Plus d'options*, it: *Altre opzioni*) can stay as they are.
+3. **Your account** (de: **Dein Konto**, es: **Tu cuenta**, fr: **Ton compte**, it: **Il tuo account**) — a username and a password of 12+ characters,
    typed by them, never in the chat. Needed for cloud access; optional on a private hub:
-   **Skip** (de: **Überspringen**). Suggest their usual browser for it, whose password
+   **Skip** (de: **Überspringen**, es: **Omitir**, fr: **Passer**, it: **Salta**). Suggest their usual browser for it, whose password
    manager saves a strong password: the same address there resumes at this step.
-4. **Cloud access** (de: **Cloud-Zugang**) — filled in when the setup page turned on
+4. **Cloud access** (de: **Cloud-Zugang**, es: **Acceso en la nube**, fr: **Accès cloud**, it: **Accesso cloud**) — filled in when the setup page turned on
    Funnel. Otherwise, with a shell on the server, run
    `sudo tailscale funnel --bg http://127.0.0.1:8422` and use the `https://` address it
    shows. Without one, they paste the installer line with cloud access on,
@@ -413,16 +413,16 @@ what it shows; never read palaia's code to guess. One step at a time, in this or
    palaia, and the address is filled in after a reload. If it prints a `login.tailscale.com` link they cannot open:
    in Tailscale's admin console, **DNS** → **Enable HTTPS**, then **Access controls** →
    **Add Funnel to policy**, and the line again. Before **Turn on cloud access**
-   (de: **Cloud-Zugang einschalten**) and **Restart palaia**
-   (de: **palaia neu starten**), say palaia restarts once and then asks them to sign in
+   (de: **Cloud-Zugang einschalten**, es: **Activar el acceso en la nube**, fr: **Activer l'accès cloud**, it: **Attiva l'accesso cloud**) and **Restart palaia**
+   (de: **palaia neu starten**, es: **Reiniciar palaia**, fr: **Redémarrer palaia**, it: **Riavvia palaia**), say palaia restarts once and then asks them to sign in
    with the new account — expected. All four checks must pass.
-5. **Connect an AI app** (de: **Eine KI-App verbinden**) — first the one you run in (you
+5. **Connect an AI app** (de: **Eine KI-App verbinden**, es: **Conectar una app de IA**, fr: **Connecter une app d'IA**, it: **Collega un'app di AI**) — first the one you run in (you
    know it; the Claude app is not Claude Code). The Claude app (desktop, phone,
-   claude.ai) uses the prefilled **Add to Claude** (de: **Zu Claude hinzufügen**)
+   claude.ai) uses the prefilled **Add to Claude** (de: **Zu Claude hinzufügen**, es: **Añadir a Claude**, fr: **Ajouter à Claude**, it: **Aggiungi a Claude**)
    button, or the exact address the page shows, copied; never type one. Claude Desktop
    on a private hub has an extension download. Claude Code: its lines go into a
    terminal, for all folders; with cloud access they open a browser sign-in, else they
-   hold a key (never in chat). "Connected" (de: "Verbunden") follows the first request
+   hold a key (never in chat). "Connected" (de: "Verbunden", es: "Conectado", fr: "Connecté", it: "Collegato") follows the first request
    or sign-in.
 
    ChatGPT on their computer: ChatGPT desktop / Codex (private network), its access key in
@@ -450,7 +450,7 @@ Yes, and palaia's tools work in this chat: call the memory's `<ns>_import_guide`
 its `migration_guide` resource, or the palaia-migrate skill) and follow it: a dry run,
 their go, the import. Otherwise (not now, no, an older palaia without that tool): they
 can do it any time, in a new chat, by telling any AI app connected to palaia "bring my
-old memory into palaia" (de: "Hol mein altes Gedächtnis nach palaia"); nothing in the old
+old memory into palaia" (de: "Hol mein altes Gedächtnis nach palaia", es: "trae mi memoria antigua a palaia", fr: "rapatrie mon ancienne mémoire dans palaia", it: "porta la mia vecchia memoria in palaia"); nothing in the old
 tool changes. A failed or unsupported import: say so; setup is finished all the same.
 
 Last, a short tour of what palaia can do, in their language and plain words: per item one
@@ -481,7 +481,7 @@ Name the likely cause in plain words.
 - **Does not open after five minutes** — a provider firewall may block it. Ask them
   to allow the address's port (8420 or the `PALAIA_INSTALL_PORT` used) there for now
   (Hetzner: "Firewalls"), or use a key.
-- **"That code is not right."** (de: **"Dieser Code stimmt nicht."**) — a typo; dashes
+- **"That code is not right."** (de: **"Dieser Code stimmt nicht."**, es: **"Ese código no es correcto."**, fr: **"Ce code n'est pas le bon."**, it: **"Questo codice non è corretto."**) — a typo; dashes
   and case do not matter.
 - **Closed before they finished** — it gives up after 30 minutes without a step on it. Run the
   installer line again; setup file: they restart the server in the provider's

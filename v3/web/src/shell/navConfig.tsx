@@ -12,7 +12,15 @@ import {
 
 export interface NavItemConfig {
   path: string;
-  label: string;
+  /** The item's name in the shell's catalog (`Shell.messages.ts`). */
+  labelKey:
+    | "navOverview"
+    | "navMemories"
+    | "navAiApps"
+    | "navAddOns"
+    | "navAutomations"
+    | "navAgents"
+    | "navSettings";
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   /** Match the path exactly (Overview), not as a prefix. */
   end?: boolean;
@@ -29,16 +37,16 @@ export interface NavItemConfig {
  * Everything about the server itself is under Settings, at the bottom.
  */
 export const NAV_ITEMS: NavItemConfig[] = [
-  { path: "/", label: "Overview", icon: HomeIcon, end: true },
-  { path: "/memories", label: "Memories", icon: VaultsIcon, liveBadge: "vaultChanges" },
-  { path: "/apps", label: "AI apps", icon: ClientsIcon },
-  { path: "/add-ons", label: "Add-ons", icon: MarketplaceIcon },
-  { path: "/automations", label: "Automations", icon: AutomationsIcon },
-  { path: "/agents", label: "Agents", icon: SparkleIcon },
+  { path: "/", labelKey: "navOverview", icon: HomeIcon, end: true },
+  { path: "/memories", labelKey: "navMemories", icon: VaultsIcon, liveBadge: "vaultChanges" },
+  { path: "/apps", labelKey: "navAiApps", icon: ClientsIcon },
+  { path: "/add-ons", labelKey: "navAddOns", icon: MarketplaceIcon },
+  { path: "/automations", labelKey: "navAutomations", icon: AutomationsIcon },
+  { path: "/agents", labelKey: "navAgents", icon: SparkleIcon },
 ];
 
 export const SETTINGS_ITEM: NavItemConfig = {
   path: "/settings",
-  label: "Settings",
+  labelKey: "navSettings",
   icon: SettingsIcon,
 };

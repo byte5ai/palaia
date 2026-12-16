@@ -829,3 +829,99 @@ def test_inspect_sh_checks_the_updater_against_what_build_sh_installs() -> None:
         "palaia-updater-setup.service",
     ]
     assert "/usr/bin/python3" in inspect_sh
+
+
+# ---------------------------------------------------------------------------
+# Issue #1057: the backup folder. palaia.service mounts the same folder the
+# installer gives its hub, as /backups, and makes it for the hub's user
+# before every start when it is missing; one that is there (a drive mounted
+# there, say) keeps its owner and mode.
+# ---------------------------------------------------------------------------
+
+PI_BACKUP_DIR = "/var/lib/palaia/backups/palaia"
+
+
+def test_the_pi_hub_gets_the_installers_backup_folder() -> None:
+    unit = (SYSTEMD_DIR / "palaia.service").read_text(encoding="utf-8")
+    assert f"    -v {PI_BACKUP_DIR}:/backups \\\n" in unit
+    # The same folder the installer mounts for its default container name.
+    installer = (DEPLOY_ROOT / "get-palaia.sh").read_text(encoding="utf-8")
+    assert 'BACKUP_DIR="/var/lib/palaia/backups/${CONTAINER_NAME}"' in installer
+    assert 'CONTAINER_NAME="${PALAIA_CONTAINER_NAME:-palaia}"' in installer
+    assert 'BACKUP_MOUNT="-v ${BACKUP_DIR}:/backups"' in installer
+
+
+def _backup_dir_step() -> str:
+    """palaia.service's ExecStartPre that makes the backup folder."""
+    [step] = [
+        value
+        for value in _values(SYSTEMD_DIR / "palaia.service", "ExecStartPre")
+        if PI_BACKUP_DIR in value
+    ]
+    return step
+
+
+def _run_backup_dir_step(tmp_path: Path, folder: Path) -> list[str]:
+    """Runs that step's shell command against ``folder``, with `install`
+    recording the owner it is asked for (setting it needs root)."""
+    step = _backup_dir_step()
+    prefix = "-/bin/sh -c '"
+    assert step.startswith(prefix) and step.endswith("'"), step
+    command = step[len(prefix) : -1].replace(PI_BACKUP_DIR, str(folder))
+    calls = tmp_path / "calls.log"
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    stub = bindir / "install"
+    stub.write_text(
+        "#!/bin/sh\n"
+        f'echo "install $*" >> "{calls}"\n'
+        'args=""; for a in "$@"; do case "$prev" in -o|-g) ;; *) case "$a" in -o|-g) ;; '
+        '*) args="$args \\"$a\\"" ;; esac ;; esac; prev="$a"; done\n'
+        f'eval "exec {shutil.which("install")} $args"\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    result = subprocess.run(
+        ["/bin/sh", "-c", command],
+        env={"PATH": f"{bindir}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+
+
+def test_palaia_service_makes_a_missing_backup_folder_for_the_hubs_user(tmp_path: Path) -> None:
+    # A failure must not keep palaia from starting: the leading "-".
+    assert _backup_dir_step().startswith("-")
+    folder = tmp_path / "var/lib/palaia/backups/palaia"
+    calls = _run_backup_dir_step(tmp_path, folder)
+    assert calls == [f"install -d -m 0700 -o 1000 -g 1000 {folder}"]
+    assert folder.is_dir()
+    assert folder.stat().st_mode & 0o777 == 0o700
+
+
+def test_palaia_service_leaves_an_existing_backup_folder_as_it_is(tmp_path: Path) -> None:
+    folder = tmp_path / "drive"
+    folder.mkdir()
+    folder.chmod(0o750)
+    assert _run_backup_dir_step(tmp_path, folder) == []
+    assert folder.stat().st_mode & 0o777 == 0o750
+
+
+def test_palaia_service_makes_the_backup_folder_before_it_starts_the_hub() -> None:
+    lines = _unit_lines(SYSTEMD_DIR / "palaia.service")
+    make = next(i for i, line in enumerate(lines) if PI_BACKUP_DIR in line)
+    start = next(i for i, line in enumerate(lines) if line.startswith("ExecStart="))
+    assert lines[make].startswith("ExecStartPre=") and make < start
+
+
+def test_inspect_sh_checks_the_backup_folder_the_unit_mounts() -> None:
+    inspect_sh = (PI_IMAGE_ROOT / "inspect.sh").read_text(encoding="utf-8")
+    unit = (SYSTEMD_DIR / "palaia.service").read_text(encoding="utf-8")
+    mount = f"-v {PI_BACKUP_DIR}:/backups"
+    make = f"install -d -m 0700 -o 1000 -g 1000 {PI_BACKUP_DIR}"
+    assert f"grep -q -- '{mount}'" in inspect_sh and mount in unit
+    assert f"grep -q -- '{make}'" in inspect_sh and make in unit

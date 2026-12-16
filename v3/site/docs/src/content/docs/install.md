@@ -111,15 +111,20 @@ below says what it changes there, and its options.
 
 ## Raspberry Pi
 
-On a Raspberry Pi 4 or 5 you need no terminal and no Docker of your own:
-every [palaia release](https://github.com/byte5ai/palaia/releases) comes
-with a card image, `palaia-appliance-v<version>.img.xz`.
+**Recommended:** on a Raspberry Pi 4 or 5, install 64-bit Raspberry Pi OS
+with Docker and run [the one command](#the-one-command), as on any other
+Linux machine.
 
-> **Not tested on a real Pi yet:** the image is built and checked with
-> every release, but has not yet been started on real hardware
+> **The card image is experimental.** Every
+> [palaia release](https://github.com/byte5ai/palaia/releases) comes with
+> a card image, `palaia-appliance-v<version>.img.xz`, that needs no
+> terminal and no Docker of your own. It is built and checked with every
+> release, but it has never been started on a real Pi
 > ([#280](https://github.com/byte5ai/palaia/issues/280)). Until it has,
-> 64-bit Raspberry Pi OS with Docker installed and
-> [the one command](#the-one-command) is the safer way.
+> use it only to try it out, and keep the way above for a palaia you rely
+> on.
+
+To try the image:
 
 1. Download the image from the release.
 2. Write it to a microSD card or USB SSD with
@@ -424,10 +429,13 @@ apart from the program.
 - **Docker Compose**: in the folder with your compose file, run the line
   the dashboard shows. It first sets both palaia images in
   `docker-compose.yml` to the tag of the version on offer, keeping the old
-  file as `docker-compose.yml.bak`; for a release:
+  file as `docker-compose.yml.bak`. Then it asks Docker Compose which
+  version it would start, and stops before the download if a variable
+  (`palaia:${PALAIA_TAG}`) or a digest (`@sha256:…`) in the file still
+  picks another one; set those lines yourself then. For a release:
 
   ```bash
-  sed -i.bak -E 's#(ghcr\.io/byte5ai/palaia):[A-Za-z0-9_.-]+#\1:stable#' docker-compose.yml && docker compose pull && docker compose up -d
+  sed -i.bak -E 's#(ghcr\.io/byte5ai/palaia):[A-Za-z0-9_.-]+#\1:stable#' docker-compose.yml && docker compose config --images | awk -v repo=ghcr.io/byte5ai/palaia -v want=ghcr.io/byte5ai/palaia:stable -v msg='palaia: a variable or a digest in the compose file still picks another palaia version. Nothing was downloaded. Set both palaia images to ghcr.io/byte5ai/palaia:stable, then run this again.' 'index($0, repo ":") == 1 || index($0, repo "@") == 1 { n++; if ($0 != want) bad = 1 } END { if (bad || n == 0) { print msg > "/dev/stderr"; exit 1 } }' && docker compose pull && docker compose up -d
   ```
 
   `docker compose pull && docker compose up -d` alone gets the version your
