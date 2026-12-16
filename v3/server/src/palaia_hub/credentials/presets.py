@@ -29,6 +29,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..i18n import define_messages
 from .models import Binding, Credential, EnvVar, HeaderForm, QueryForm, ValueField
 
 
@@ -55,6 +56,146 @@ def field_placeholders(credential: Credential) -> dict[str, str]:
         first, second = pair_placeholders(credential.name)
         return {credential.fields[0].key: first, credential.fields[1].key: second}
     return {f.key: single_placeholder(credential.name) for f in credential.fields}
+
+
+# What the dashboard shows of a preset (its name, its description) and of the
+# fields a credential made from one holds. ``Preset`` itself keeps the English:
+# a credential stores the labels it was made with, and :func:`field_label`
+# says them in the reader's language again when it is shown.
+_T = define_messages(
+    "credentials_presets",
+    {
+        "en": {
+            "bearer_label": "Bearer token",
+            "bearer_description": (
+                "A token sent as 'Authorization: Bearer <token>'. Most APIs use this."
+            ),
+            "bearer_field_token": "Token",
+            "header_label": "Key in a header",
+            "header_description": "A key sent in a header the service names, like 'X-Api-Key'.",
+            "header_field_key": "Key",
+            "query_label": "Key in the URL",
+            "query_description": (
+                "A key sent as a query parameter in the address, like '?api_key=<key>', for "
+                "services that take it only there."
+            ),
+            "query_field_key": "Key",
+            "higgsfield_label": "Higgsfield API",
+            "higgsfield_description": (
+                "Higgsfield's API key: a key ID and a key secret, used by Higgsfield's Python "
+                "and JavaScript SDKs."
+            ),
+            "higgsfield_field_key_id": "Key ID",
+            "higgsfield_field_secret": "Key secret",
+        },
+        "de": {
+            "bearer_label": "Bearer-Token",
+            "bearer_description": (
+                "Ein Token, das als 'Authorization: Bearer <token>' gesendet wird. Die "
+                "meisten APIs nutzen das."
+            ),
+            "bearer_field_token": "Token",
+            "header_label": "Schlüssel im Header",
+            "header_description": (
+                "Ein Schlüssel, der in einem Header gesendet wird, den der Dienst vorgibt, "
+                "etwa 'X-Api-Key'."
+            ),
+            "header_field_key": "Schlüssel",
+            "query_label": "Schlüssel in der URL",
+            "query_description": (
+                "Ein Schlüssel, der als Query-Parameter in der Adresse gesendet wird, etwa "
+                "'?api_key=<key>', für Dienste, die ihn nur dort annehmen."
+            ),
+            "query_field_key": "Schlüssel",
+            "higgsfield_label": "Higgsfield-API",
+            "higgsfield_description": (
+                "Der API-Schlüssel von Higgsfield: eine Schlüssel-ID und ein "
+                "Schlüsselgeheimnis, wie sie die Python- und JavaScript-SDKs von Higgsfield "
+                "nutzen."
+            ),
+            "higgsfield_field_key_id": "Schlüssel-ID",
+            "higgsfield_field_secret": "Schlüsselgeheimnis",
+        },
+        "es": {
+            "bearer_label": "Token bearer",
+            "bearer_description": (
+                "Un token enviado como 'Authorization: Bearer <token>'. La mayoría de las "
+                "API usan esto."
+            ),
+            "bearer_field_token": "Token",
+            "header_label": "Clave en una cabecera",
+            "header_description": (
+                "Una clave enviada en una cabecera que indica el servicio, como 'X-Api-Key'."
+            ),
+            "header_field_key": "Clave",
+            "query_label": "Clave en la URL",
+            "query_description": (
+                "Una clave enviada como parámetro de consulta en la dirección, como "
+                "'?api_key=<clave>', para servicios que solo la aceptan ahí."
+            ),
+            "query_field_key": "Clave",
+            "higgsfield_label": "API de Higgsfield",
+            "higgsfield_description": (
+                "La clave de API de Higgsfield: un ID de clave y un secreto de clave, usados "
+                "por los SDK de Python y JavaScript de Higgsfield."
+            ),
+            "higgsfield_field_key_id": "ID de clave",
+            "higgsfield_field_secret": "Secreto de clave",
+        },
+        "fr": {
+            "bearer_label": "Jeton bearer",
+            "bearer_description": (
+                "Un jeton envoyé sous la forme 'Authorization: Bearer <jeton>'. La plupart "
+                "des API l'utilisent."
+            ),
+            "bearer_field_token": "Jeton",
+            "header_label": "Clé dans un en-tête",
+            "header_description": (
+                "Une clé envoyée dans un en-tête que le service nomme, comme 'X-Api-Key'."
+            ),
+            "header_field_key": "Clé",
+            "query_label": "Clé dans l'URL",
+            "query_description": (
+                "Une clé envoyée comme paramètre de requête dans l'adresse, comme "
+                "'?api_key=<clé>', pour les services qui ne l'acceptent que là."
+            ),
+            "query_field_key": "Clé",
+            "higgsfield_label": "API Higgsfield",
+            "higgsfield_description": (
+                "La clé d'API de Higgsfield : un ID de clé et un secret de clé, utilisés par "
+                "les SDK Python et JavaScript de Higgsfield."
+            ),
+            "higgsfield_field_key_id": "ID de clé",
+            "higgsfield_field_secret": "Secret de clé",
+        },
+        "it": {
+            "bearer_label": "Token bearer",
+            "bearer_description": (
+                "Un token inviato come 'Authorization: Bearer <token>'. La maggior parte "
+                "delle API lo usa."
+            ),
+            "bearer_field_token": "Token",
+            "header_label": "Chiave in un header",
+            "header_description": (
+                "Una chiave inviata in un header che il servizio indica, come 'X-Api-Key'."
+            ),
+            "header_field_key": "Chiave",
+            "query_label": "Chiave nell'URL",
+            "query_description": (
+                "Una chiave inviata come parametro di query nell'indirizzo, come "
+                "'?api_key=<chiave>', per i servizi che la accettano solo lì."
+            ),
+            "query_field_key": "Chiave",
+            "higgsfield_label": "API di Higgsfield",
+            "higgsfield_description": (
+                "La chiave API di Higgsfield: un ID chiave e un segreto della chiave, usati "
+                "dagli SDK Python e JavaScript di Higgsfield."
+            ),
+            "higgsfield_field_key_id": "ID chiave",
+            "higgsfield_field_secret": "Segreto della chiave",
+        },
+    },
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,3 +344,30 @@ __all__ = [
     "preset_env",
     "single_placeholder",
 ]
+
+
+def preset_label(preset: Preset) -> str:
+    """The preset's name in the language of the request."""
+    return _T(f"{preset.id}_label")
+
+
+def preset_description(preset: Preset) -> str:
+    """The preset's description in the language of the request."""
+    return _T(f"{preset.id}_description")
+
+
+def field_label(preset_id: str, field: ValueField) -> str:
+    """``field``'s label in the language of the request.
+
+    A credential keeps the label it was made with (English). A label that is
+    still the one its preset gave is said in the reader's language; one the
+    owner or a client wrote is shown as it is.
+    """
+    preset = PRESETS.get(preset_id)
+    if preset is None:
+        return field.label
+    default = next((f for f in preset.fields if f.key == field.key), None)
+    key = f"{preset_id}_field_{field.key}"
+    if default is None or default.label != field.label or key not in _T.by_locale["en"]:
+        return field.label
+    return _T(key)

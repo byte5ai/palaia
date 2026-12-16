@@ -1,6 +1,6 @@
 """The dashboard's AI tools and model surface (SPEC-701).
 
-Settings > AI tools and Settings > Model, and the model step of the setup:
+Settings › AI tools and Settings › Model, and the model step of the setup:
 
 * ``GET /api/ai-tools`` / ``POST /api/ai-tools/refresh`` — what the host
   helper finds on the palaia server, one row per tool with a plain state,
@@ -386,15 +386,15 @@ _T = define_messages(
             "sign_out_timeout": "Signing out did not finish. Try again in a moment.",
             "tool_not_installed": (
                 "{label} is not installed on this palaia server. Install it in "
-                "Settings > AI tools first."
+                "Settings › AI tools first."
             ),
             "tool_sign_in_unknown": (
                 "palaia couldn't check whether {label} is signed in just now. Choose "
-                "Check again in Settings > AI tools, then pick it once it shows as signed in."
+                "Check again in Settings › AI tools, then pick it once it shows as signed in."
             ),
             "tool_signed_out": (
                 "{label} is not signed in on this palaia server. Sign in to it in "
-                "Settings > AI tools first."
+                "Settings › AI tools first."
             ),
             "cannot_confine_reason": (
                 "{label} cannot be confined on this server, so palaia does not use it: {reason}"
@@ -412,7 +412,7 @@ _T = define_messages(
             ),
         },
         "de": {
-            "unknown_tool": "palaia kennt kein KI-Tool {tool!r}; es kennt {known}.",
+            "unknown_tool": "palaia kennt kein KI-Werkzeug {tool!r}; es kennt {known}.",
             "install_nothing": "Die Installation hat nichts ergeben.",
             "sign_out_nothing": "Das Abmelden ist ohne Ergebnis zu Ende gegangen.",
             "sign_out_timeout": (
@@ -420,16 +420,16 @@ _T = define_messages(
             ),
             "tool_not_installed": (
                 "{label} ist auf diesem palaia-Server nicht installiert. Installiere es "
-                "zuerst unter Einstellungen > KI-Tools."
+                "zuerst unter Einstellungen › KI-Werkzeuge."
             ),
             "tool_sign_in_unknown": (
                 "palaia konnte gerade nicht prüfen, ob {label} angemeldet ist. Wähl unter "
-                "Einstellungen > KI-Tools „Erneut prüfen“ und such es erst aus, wenn es als "
+                "Einstellungen › KI-Werkzeuge „Erneut prüfen“ und such es erst aus, wenn es als "
                 "angemeldet angezeigt wird."
             ),
             "tool_signed_out": (
                 "{label} ist auf diesem palaia-Server nicht angemeldet. Melde es zuerst unter "
-                "Einstellungen > KI-Tools an."
+                "Einstellungen › KI-Werkzeuge an."
             ),
             "cannot_confine_reason": (
                 "{label} lässt sich auf diesem Server nicht abschotten, deshalb nutzt palaia "
@@ -459,16 +459,16 @@ _T = define_messages(
             "sign_out_timeout": "Cerrar sesión no terminó. Vuelve a intentarlo en un momento.",
             "tool_not_installed": (
                 "{label} no está instalado en este servidor de palaia. Instálalo primero en "
-                "Ajustes > Herramientas de IA."
+                "Ajustes › Herramientas de IA."
             ),
             "tool_sign_in_unknown": (
                 "palaia no pudo comprobar ahora si {label} tiene la sesión iniciada. Elige "
-                "Comprobar de nuevo en Ajustes > Herramientas de IA y selecciónalo cuando "
+                "Comprobar de nuevo en Ajustes › Herramientas de IA y selecciónalo cuando "
                 "aparezca con la sesión iniciada."
             ),
             "tool_signed_out": (
                 "{label} no tiene la sesión iniciada en este servidor de palaia. Inicia "
-                "sesión primero en Ajustes > Herramientas de IA."
+                "sesión primero en Ajustes › Herramientas de IA."
             ),
             "cannot_confine_reason": (
                 "{label} no se puede aislar en este servidor, así que palaia no lo usa: {reason}"
@@ -493,16 +493,16 @@ _T = define_messages(
             "sign_out_timeout": "La déconnexion ne s'est pas terminée. Réessaie dans un instant.",
             "tool_not_installed": (
                 "{label} n'est pas installé sur ce serveur palaia. Installe-le d'abord dans "
-                "Réglages > Outils d'IA."
+                "Réglages › Outils d'IA."
             ),
             "tool_sign_in_unknown": (
                 "palaia n'a pas pu vérifier à l'instant si {label} est connecté. Choisis "
-                "Revérifier dans Réglages > Outils d'IA, puis sélectionne-le quand il "
+                "Vérifier à nouveau dans Réglages › Outils d'IA, puis sélectionne-le quand il "
                 "s'affiche comme connecté."
             ),
             "tool_signed_out": (
                 "{label} n'est pas connecté sur ce serveur palaia. Connecte-le d'abord dans "
-                "Réglages > Outils d'IA."
+                "Réglages › Outils d'IA."
             ),
             "cannot_confine_reason": (
                 "{label} ne peut pas être confiné sur ce serveur, donc palaia ne l'utilise "
@@ -529,16 +529,16 @@ _T = define_messages(
             "sign_out_timeout": "La disconnessione non è terminata. Riprova tra poco.",
             "tool_not_installed": (
                 "{label} non è installato su questo server palaia. Installalo prima in "
-                "Impostazioni > Strumenti di AI."
+                "Impostazioni › Strumenti di AI."
             ),
             "tool_sign_in_unknown": (
                 "palaia non è riuscito a controllare ora se {label} ha effettuato l'accesso. "
-                "Scegli Controlla di nuovo in Impostazioni > Strumenti di AI, poi selezionalo "
+                "Scegli Controlla di nuovo in Impostazioni › Strumenti di AI, poi selezionalo "
                 "quando risulta con l'accesso effettuato."
             ),
             "tool_signed_out": (
                 "{label} non ha effettuato l'accesso su questo server palaia. Accedi prima in "
-                "Impostazioni > Strumenti di AI."
+                "Impostazioni › Strumenti di AI."
             ),
             "cannot_confine_reason": (
                 "{label} non può essere confinato su questo server, quindi palaia non lo "

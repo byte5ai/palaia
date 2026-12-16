@@ -188,7 +188,7 @@ _T = define_messages(
                 "server esterno, e nessuno ha effettuato l'accesso a questo dashboard: senza "
                 "accesso, chiunque nella tua rete potrebbe disconnetterti o collegare il "
                 "server al proprio account. Attiva l'accesso in Impostazioni › Accesso e "
-                "autenticazione, poi accedi."
+                "login, poi accedi."
             ),
             "callback_owner_only": (
                 "palaia completa un accesso a un server esterno solo in un browser che ha "

@@ -86,7 +86,7 @@ _T = define_messages(
             "no_vault": "Il n'y a aucune mémoire de ce nom sur ce hub.",
             "not_pushed": "Cette mémoire n'est poussée vers aucun dépôt git.",
             "not_pushed_fix": "Cette mémoire n'est poussée vers aucun dépôt git. "
-            "Solution : configures-en d'abord un sur l'écran Sauvegardes.",
+            "Solution : configure-en d'abord un sur l'écran Sauvegardes.",
         },
         "it": {
             "ungated": "Solo un proprietario che ha effettuato l'accesso può copiare "

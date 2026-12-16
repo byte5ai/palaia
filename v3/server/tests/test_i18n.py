@@ -88,6 +88,15 @@ def test_a_text_kept_for_later_is_put_into_words_when_shown() -> None:
         _PROBE.later("no-such-key")
 
 
+def test_a_text_inside_a_text_is_said_in_the_same_language() -> None:
+    outer = _PROBE.later("hello", name=_PROBE.later("plain"))
+    assert outer.render("de") == "Hallo Nichts einzusetzen"
+    assert outer.render("en") == "Hello Nothing to fill"
+    with use_locale("fr"):
+        assert outer.render("it") == "Ciao Niente da riempire"
+        assert str(outer) == "Bonjour Rien à remplir"
+
+
 def _five(**overrides: dict[str, str]) -> dict[str, dict[str, str]]:
     base: dict[str, dict[str, str]] = {locale: {"a": f"{locale} {{x}}"} for locale in LOCALES}
     base.update(overrides)

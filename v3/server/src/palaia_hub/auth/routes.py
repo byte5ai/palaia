@@ -130,7 +130,7 @@ _T = define_messages(
                 "Solo un proprietario che ha effettuato l'accesso può lasciare che un'app "
                 "gestisca palaia: una chiave così può cambiare ogni impostazione. Soluzione: "
                 "accedi alla dashboard, oppure attiva l'accesso in Impostazioni \u203a "
-                "Accesso."
+                "Accesso e login."
             ),
             "no_usage": "Questo hub non conta l'uso della memoria.",
             "token_not_found": (

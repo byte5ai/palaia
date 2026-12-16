@@ -178,7 +178,7 @@ _T = define_messages(
             "scaricare un backup, e questo palaia non ha l'accesso al dashboard: il file "
             "contiene ogni chiave che palaia custodisce, quindi chiunque raggiunga palaia "
             "potrebbe prenderlo. Soluzione: attiva l'accesso in Impostazioni › Accesso e "
-            "autenticazione oppure esegui `palaia backup` sul server su cui gira palaia.",
+            "login oppure esegui `palaia backup` sul server su cui gira palaia.",
             "ungated_targets": "Solo un proprietario che ha effettuato l'accesso può usare le "
             "destinazioni di backup, e questo palaia non ha l'accesso al dashboard: un backup "
             "contiene ogni chiave che palaia custodisce. Soluzione: attiva l'accesso in "

@@ -36,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..admin_session import owner_only_route, require_owner_session
 from ..i18n import define_messages
 from .models import MAX_SIZE_LIMIT_MB, Credential, Grant, GrantKind, Rule
-from .presets import PRESETS
+from .presets import PRESETS, field_label, preset_description, preset_label
 from .service import CredentialService, plain_error
 from .store import _T as _STORE_T
 from .store import CredentialError, JournalEntry
@@ -77,7 +77,7 @@ _T = define_messages(
             "gestire le credenziali, e nessuno ha effettuato l'accesso a questo "
             "dashboard: senza accesso, chiunque nella tua rete potrebbe decidere chi "
             "usa le tue chiavi. Soluzione: attiva l'accesso in Impostazioni › Accesso "
-            "e autenticazione, poi accedi.",
+            "e login, poi accedi.",
         },
     },
 )
@@ -300,7 +300,9 @@ def credential_out(service: CredentialService, credential: Credential) -> Creden
         name=credential.name,
         purpose=credential.purpose,
         preset=credential.preset,
-        fields=[FieldOut(key=f.key, label=f.label) for f in credential.fields],
+        fields=[
+            FieldOut(key=f.key, label=field_label(credential.preset, f)) for f in credential.fields
+        ],
         hosts=list(credential.binding.hosts),
         path_prefixes=list(credential.binding.path_prefixes),
         private_network=credential.binding.private_network,
@@ -365,9 +367,9 @@ def build_credentials_router(service: CredentialService) -> APIRouter:
             presets=[
                 PresetOut(
                     id=p.id,
-                    label=p.label,
-                    description=p.description,
-                    fields=[FieldOut(key=f.key, label=f.label) for f in p.fields],
+                    label=preset_label(p),
+                    description=preset_description(p),
+                    fields=[FieldOut(key=f.key, label=field_label(p.id, f)) for f in p.fields],
                     hosts=list(p.hosts) if p.hosts is not None else None,
                     header=p.headers[0].name if p.headers else None,
                     editable_header=p.editable_header,

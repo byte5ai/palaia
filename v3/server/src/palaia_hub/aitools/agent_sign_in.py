@@ -101,7 +101,7 @@ _T = define_messages(
             ),
             "unsupported": (
                 "This tool asks in its own sign-in window which account to use, so it is "
-                "signed in from palaia's dashboard: Settings > AI tools > Sign in."
+                "signed in from palaia's dashboard: Settings › AI tools › Sign in."
             ),
             "sign_in_ended": "This sign-in already ended. Start a new one if needed.",
             "bad_code": (
@@ -117,7 +117,7 @@ _T = define_messages(
             "unsupported": (
                 "Dieses Tool fragt in seinem eigenen Anmeldefenster, welches Konto genutzt "
                 "werden soll, deshalb meldest du es im Dashboard von palaia an: "
-                "Einstellungen > KI-Tools > Anmelden."
+                "Einstellungen › KI-Werkzeuge › Anmelden."
             ),
             "sign_in_ended": "Diese Anmeldung ist schon zu Ende. Starte bei Bedarf eine neue.",
             "bad_code": (
@@ -132,8 +132,8 @@ _T = define_messages(
             ),
             "unsupported": (
                 "Esta herramienta pregunta en su propia ventana de inicio de sesión qué "
-                "cuenta usar, así que se inicia sesión desde el panel de palaia: Ajustes > "
-                "Herramientas de IA > Iniciar sesión."
+                "cuenta usar, así que se inicia sesión desde el panel de palaia: Ajustes › "
+                "Herramientas de IA › Iniciar sesión."
             ),
             "sign_in_ended": "Este inicio de sesión ya terminó. Empieza uno nuevo si hace falta.",
             "bad_code": (
@@ -148,8 +148,8 @@ _T = define_messages(
             ),
             "unsupported": (
                 "Cet outil demande dans sa propre fenêtre de connexion quel compte utiliser, "
-                "donc on s'y connecte depuis le tableau de bord de palaia : Réglages > Outils "
-                "d'IA > Se connecter."
+                "donc on s'y connecte depuis le tableau de bord de palaia : Réglages › Outils "
+                "d'IA › Se connecter."
             ),
             "sign_in_ended": "Cette connexion est déjà terminée. Lance-en une nouvelle si besoin.",
             "bad_code": (
@@ -164,7 +164,7 @@ _T = define_messages(
             ),
             "unsupported": (
                 "Questo strumento chiede nella sua finestra di accesso quale account usare, "
-                "quindi si accede dal dashboard di palaia: Impostazioni > Strumenti di AI > "
+                "quindi si accede dal dashboard di palaia: Impostazioni › Strumenti di AI › "
                 "Accedi."
             ),
             "sign_in_ended": "Questo accesso è già terminato. Avviane uno nuovo se serve.",
