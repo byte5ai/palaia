@@ -1234,6 +1234,11 @@ export interface components {
             problem_pages: {
                 [key: string]: string;
             };
+            /**
+             * Consolidation Unanswered
+             * @default []
+             */
+            consolidation_unanswered: string[];
         };
         /** SetupUpdate */
         SetupUpdate: {

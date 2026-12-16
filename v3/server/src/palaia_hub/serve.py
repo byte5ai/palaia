@@ -58,6 +58,8 @@ from .auth.usage import ClientUsageStore
 from .automations import AutomationOutbox, AutomationStore
 from .automations.outbox import OUTBOX_RELATIVE_PATH as AUTOMATIONS_OUTBOX_RELATIVE_PATH
 from .config import HubConfig, config_file_path, palaia_home
+from .consolidation.service import ConsolidationService
+from .consolidation.wiring import build_consolidation
 from .credentials import CredentialService, HubDevices
 from .credentials.engine import TestSeam
 from .curator.wiring import STASH_FILENAME, CuratorWiring, build_curator
@@ -67,7 +69,12 @@ from .events import EventBus, publish_from_hook
 from .events.schema import HubEventHook
 from .gateway import DynamicGateway, VaultService
 from .gateway.api import revoke_ended_connection
-from .gateway.config import DEFAULT_GATEWAY_PROFILE, GatewayConfig, VaultMountConfig
+from .gateway.config import (
+    CONSOLIDATION_PROFILE_PATH,
+    DEFAULT_GATEWAY_PROFILE,
+    GatewayConfig,
+    VaultMountConfig,
+)
 from .gateway.generations import ProfileGenerations
 from .gateway.settings_bridge import (
     apply_vault_overrides,
@@ -192,6 +199,9 @@ class ProductionApp:
     #: Credentials and the credential gateway (SPEC-705). Closed by the
     #: app's own lifespan, before the secret store it reads values from.
     credential_service: CredentialService | None = None
+    #: Memory consolidation (SPEC-702): its schedule is started and stopped
+    #: by the app's own lifespan; its store is closed by the caller.
+    consolidation: ConsolidationService | None = None
 
 
 def _index_event_hook(event_bus: EventBus, vault_key: str) -> HubEventHook:
@@ -217,6 +227,11 @@ def _curator_event_hook(event_bus: EventBus) -> HubEventHook:
         publish_from_hook(event_bus, event, data, origin="curator")
 
     return _hook
+
+
+def _publish_consolidation(event_bus: EventBus, event: str, data: dict[str, Any]) -> None:
+    """Put a consolidation run's events (SPEC-702) on the bus."""
+    publish_from_hook(event_bus, event, data, origin="consolidation")
 
 
 def _upstream_event_hook(event_bus: EventBus) -> Callable[[str, dict[str, Any]], None]:
@@ -326,6 +341,9 @@ async def build_production_app(
     indexes: dict[str, VaultIndex] = {}
     watchers: dict[str, VaultWatcher] = {}
     vault_services: dict[str, VaultService] = {}
+    # SPEC-702: the services built here, so consolidation can be attached
+    # once it exists (it needs the indexes these services are built over).
+    engine_services: list[EngineVaultService] = []
     mounts: list[VaultMountConfig] = []
     engines: dict[str, VaultEngine] = {}
 
@@ -347,13 +365,15 @@ async def build_production_app(
         # the public bus. Constructed here, started by the app lifespan.
         watchers[record.name] = VaultWatcher(engine)
         engines[record.name] = engine
-        vault_services[record.name] = EngineVaultService(
+        engine_service = EngineVaultService(
             engine,
             index,
             similar_note_threshold=config.nudges.effective_similar_note_threshold,
             attribution=client_attribution(token_store),
             import_jobs=import_jobs,
         )
+        vault_services[record.name] = engine_service
+        engine_services.append(engine_service)
         mounts.append(
             VaultMountConfig(
                 key=record.name,
@@ -464,7 +484,29 @@ async def build_production_app(
         subscribe=event_bus.on,
         session_runner=model_runner,
         active=model_runner.active,
+        # SPEC-702: the consolidation profile's guard admits only a live run
+        # token minted here, whether or not the hub checks MCP tokens.
+        token_store=token_store,
     )
+    # SPEC-702: consolidation — the model judges groups of notes over the
+    # read-only `consolidation` profile, plain code checks and writes. Idle
+    # per memory until the user answered (setup, import, settings).
+    consolidation = build_consolidation(
+        config,
+        home=stash_home,
+        engine_for=registry.get,
+        vault_names=registry.names,
+        indexes=indexes,
+        import_jobs=import_jobs,
+        selection=model_selection,
+        client=helper_client,
+        key_provider=secret_store.get,
+        ledger=model_ledger,
+        tokens=token_store,
+        publish=lambda event, data: _publish_consolidation(event_bus, event, data),
+    )
+    for engine_service in engine_services:
+        engine_service.consolidation = consolidation
     upstream_service = UpstreamService(
         resolve_upstreams(config.gateway),
         secret_store=secret_store,
@@ -526,13 +568,22 @@ async def build_production_app(
     # page's "last request" (written at most once a minute per app).
     on_oauth_used = oauth_server.client_use.note if oauth_server is not None else None
     token_verifiers = build_profile_auth(
-        [p.path for p in profiles],
+        [p.path for p in profiles if p.path != CONSOLIDATION_PROFILE_PATH],
         key=oauth_server.key if oauth_server is not None else None,
         resources=oauth_server.resources if oauth_server is not None else None,
         token_store=token_store if config.auth_enabled else None,
         on_oauth_verified=on_oauth_verified,
         on_oauth_used=on_oauth_used,
     )
+    # SPEC-702: the consolidation profile is no OAuth resource and serves only
+    # the short-lived token of a run, so it checks this hub's tokens and
+    # nothing else, in every mode — also with `auth_enabled: false`. Its own
+    # guard (`ReadOnlyProfileMiddleware`) then admits only a live run token.
+    consolidation_auth = build_profile_auth([CONSOLIDATION_PROFILE_PATH], token_store=token_store)[
+        CONSOLIDATION_PROFILE_PATH
+    ]
+    if any(p.path == CONSOLIDATION_PROFILE_PATH for p in profiles):
+        token_verifiers[CONSOLIDATION_PROFILE_PATH] = consolidation_auth
 
     # Issue #313: the six hub-wide mounts (`/mcp/stash|directory|messenger|
     # hub|market|team`) get one shared verifier built from the same
@@ -562,6 +613,8 @@ async def build_production_app(
         path (`oauth_profiles` below), so an AI app can sign in to it
         without a restart; the check is pinned to the path's audience
         whether or not it is served yet."""
+        if path == CONSOLIDATION_PROFILE_PATH:
+            return consolidation_auth
         return build_profile_auth(
             [path],
             key=oauth_server.key if oauth_server is not None else None,
@@ -731,6 +784,7 @@ async def build_production_app(
         import_jobs=import_jobs,
         client_usage=client_usage,
         curator_wiring=curator,
+        consolidation=consolidation,
         upstream_service=upstream_service,
         upstream_monitor=upstream_monitor,
         secret_store=secret_store,
@@ -764,6 +818,7 @@ async def build_production_app(
         admin_toolkit=admin_toolkit,
         update_service=update_service,
         credential_service=credential_service,
+        consolidation=consolidation,
         agent_service=agent_service,
     )
 

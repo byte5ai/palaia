@@ -15,7 +15,9 @@ capability a user would notice.
 palaia agents: small helpers on your palaia server that work on a
 schedule, when something happens, or when someone writes to them in
 Telegram, each with its own memory, only the tools you give it and firm
-limits. Write to a Claude Code session from Telegram. Install palaia from
+limits. palaia can tidy up a memory, as suggestions you approve or
+automatically, once you have said so for that memory. Write to a Claude
+Code session from Telegram. Install palaia from
 an ordinary Claude chat with the new setup extension for Claude Desktop.
 The dashboard and palaia's own pages speak English, German, Spanish,
 French and Italian. palaia's skill reaches every connected AI app without
@@ -41,6 +43,20 @@ the `:beta` channel.
   agent's API key goes only to the endpoint it was set up for, its tools
   answer only its current run, and it sees events only from its own
   memory. (#794)
+
+### Memory
+
+- **palaia can tidy up a memory, if you want it to.** It merges duplicate
+  notes, files imported notes where they belong and marks outdated ones as
+  superseded, either as suggestions you approve or fully automatically.
+  Nothing happens until you answer for each memory: setup asks, every
+  import asks before it writes anything (dashboard, your AI or `palaia
+  import`), and Memories › Consolidation changes it any time. Nothing is
+  deleted, notes a person edited stay as they are unless you allow it, and
+  every change is in a journal where you can undo it. The AI model only
+  reads and proposes; palaia checks each proposal and refuses any that
+  would lose a fact, a source or a link. Runs after an import, daily,
+  weekly or by hand (`palaia consolidate`, or ask your AI). (#786)
 
 ### AI apps
 

@@ -36,7 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..config import HubConfig, config_file_path
 from ..events import EventBus, publish_event
 from ..gateway.build import GatewayConfigError
-from ..gateway.config import CURATOR_PROFILE_PATH
+from ..gateway.config import MODEL_SESSION_PROFILE_PATHS
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from ..i18n import define_messages
@@ -436,7 +436,7 @@ def build_upstreams_router(
                         "server to the agent's tools (Agents, or palaia_agent_update)."
                     ),
                 )
-            if path == CURATOR_PROFILE_PATH:
+            if path in MODEL_SESSION_PROFILE_PATHS:
                 raise HTTPException(
                     status_code=400,
                     detail=_T("curator_profile"),

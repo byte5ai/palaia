@@ -24,6 +24,7 @@ export function Memories() {
         items={[
           { to: "/memories", label: t.browse, end: true },
           { to: "/memories/review", label: t.needsReview },
+          { to: "/memories/consolidation", label: t.consolidation },
         ]}
       />
       <Outlet context={stream} />

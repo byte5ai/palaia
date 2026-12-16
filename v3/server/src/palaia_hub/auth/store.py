@@ -563,6 +563,20 @@ class TokenStore:
             return None
         return entry.record.name
 
+    def verify_ephemeral(self, token: str) -> TokenRecord | None:
+        """The record of ``token`` if it is a live short-lived token, else ``None``.
+
+        For a door only a background session may use (the consolidation
+        profile, SPEC-702): a persisted client token is refused here even
+        when it is valid, and nothing of the persisted path runs — no file
+        read, no argon2, no last-use bookkeeping.
+        """
+        parsed = _parse_token(token)
+        if parsed is None:
+            return None
+        token_id, secret = parsed
+        return self._verify_ephemeral(token_id, secret)
+
     def _drop_expired_ephemeral(self) -> None:
         for token_id in [k for k, v in self._ephemeral.items() if v.expired()]:
             del self._ephemeral[token_id]

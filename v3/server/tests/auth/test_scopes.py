@@ -81,3 +81,11 @@ def test_the_migration_guide_needs_only_the_read_scope() -> None:
 
     assert "import_guide" in IMPORT_TOOL_ACTIONS
     assert required_scope_for_action("work", "import_guide") == "vault:work:read"
+
+
+def test_starting_a_consolidation_run_needs_the_write_scope() -> None:
+    """SPEC-702: in ``auto`` mode the run changes notes."""
+    from palaia_hub.gateway.vault_protocol import CONSOLIDATE_TOOL_ACTIONS
+
+    assert CONSOLIDATE_TOOL_ACTIONS == ("consolidate_run",)
+    assert required_scope_for_action("work", "consolidate_run") == "vault:work:write"

@@ -568,15 +568,15 @@ class TelegramBotConfig(BaseModel):
 class TelegramDestination(BaseModel):
     """Where a routed message lands: one of the hub's existing surfaces.
 
-    Three kinds, and no fourth, because the issue's fourth ("an automation
-    trigger") already *is* one of these: automations fire off the hub's event
+    There is no ``kind: automation``: automations fire off the hub's event
     bus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so
     ``kind: event`` is how a Telegram message triggers an automation. Stated
     here rather than discovered by an operator who wrote ``kind: automation``
     and got a validation error with no hint.
 
-    ``kind: session`` (issue #494) hands the message to a live Claude Code
-    session that opened a channel under :attr:`session` — see
+    ``kind: agent`` starts a palaia agent (SPEC-704). ``kind: session``
+    (issue #494) hands the message to a live Claude Code session that opened
+    a channel under :attr:`session` for the tool set :attr:`profile` — see
     :mod:`palaia_hub.telegram.channels` and ``v3/docs/telegram.md`` §11.
     """
 

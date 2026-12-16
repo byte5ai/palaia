@@ -48,7 +48,7 @@ from .admin_session import owner_account_exists
 from .config import HubConfig, config_file_path
 from .events import EventBus, publish_event
 from .funnel import FunnelStore
-from .gateway.config import CURATOR_PROFILE_PATH
+from .gateway.config import MODEL_SESSION_PROFILE_PATHS
 from .i18n import define_messages
 from .security.files import harden_file
 from .startup import Problem
@@ -66,25 +66,41 @@ _T = define_messages(
         "en": {
             "cannot_restart": "this hub cannot restart itself here. Fix: restart it "
             "where it runs (for the container: `docker restart palaia`).",
+            "consolidation_unanswered": "setup is not finished: nobody chose yet whether "
+            "palaia tidies up the memory {memories}. Fix: answer the step “When to tidy "
+            "up” (“Don't tidy up” is an answer too).",
         },
         "de": {
             "cannot_restart": "Dieser Hub kann sich hier nicht selbst neu starten. "
             "Lösung: starte ihn dort neu, wo er läuft (beim Container: `docker restart "
             "palaia`).",
+            "consolidation_unanswered": "Die Einrichtung ist nicht fertig: Für das "
+            "Gedächtnis {memories} hat noch niemand gewählt, ob palaia aufräumt. Lösung: "
+            "beantworte den Schritt „Wann aufräumen“ („Nicht aufräumen“ ist auch eine "
+            "Antwort).",
         },
         "es": {
             "cannot_restart": "Este hub no puede reiniciarse a sí mismo aquí. "
             "Solución: reinícialo donde se ejecuta (en el contenedor: `docker restart "
             "palaia`).",
+            "consolidation_unanswered": "La configuración no ha terminado: nadie ha elegido "
+            "aún si palaia ordena la memoria {memories}. Solución: responde el paso "
+            "«Cuándo ordenar» («No ordenar» también es una respuesta).",
         },
         "fr": {
             "cannot_restart": "Ce hub ne peut pas se redémarrer lui-même ici. Solution "
             ": redémarre-le là où il tourne (pour le conteneur : `docker restart "
             "palaia`).",
+            "consolidation_unanswered": "La configuration n'est pas terminée : personne "
+            "n'a encore choisi si palaia range la mémoire {memories}. Solution : réponds à "
+            "l'étape « Quand ranger » (« Ne pas ranger » est aussi une réponse).",
         },
         "it": {
             "cannot_restart": "Questo hub non può riavviarsi da solo qui. Soluzione: "
             "riavvialo dove gira (per il container: `docker restart palaia`).",
+            "consolidation_unanswered": "La configurazione non è finita: nessuno ha ancora "
+            "scelto se palaia riordina la memoria {memories}. Soluzione: rispondi al passo "
+            "«Quando riordinare» («Non riordinare» è anche una risposta).",
         },
     },
 )
@@ -143,6 +159,9 @@ class SetupStatus(BaseModel):
     #: The dashboard page each of ``problems`` is fixed on, by its message;
     #: a problem with no page there is fixed outside the dashboard.
     problem_pages: dict[str, str]
+    #: Memories nobody has answered the consolidation question for yet
+    #: (SPEC-702): setup cannot be finished while any is left.
+    consolidation_unanswered: list[str] = []
 
 
 class SetupUpdate(BaseModel):
@@ -227,6 +246,7 @@ def build_setup_router(
     event_bus: EventBus | None = None,
     problems: Sequence[Problem] = (),
     problem_pages: Mapping[Problem, str] | None = None,
+    consolidation_unanswered: Callable[[Sequence[str]], list[str]] | None = None,
 ) -> APIRouter:
     """Build the setup-status router.
 
@@ -237,6 +257,9 @@ def build_setup_router(
         problems: start-up problems worth showing the owner (for example a
             sign-in server that could not start).
         problem_pages: the dashboard page each problem is fixed on.
+        consolidation_unanswered: the memories (of those given) whose
+            consolidation setting nobody chose yet (SPEC-702). Given, setup
+            cannot be marked finished while it names any.
     """
     router = APIRouter(tags=["setup"])
     pages: Mapping[Problem, str] = problem_pages if problem_pages is not None else {}
@@ -250,7 +273,9 @@ def build_setup_router(
         # (SPEC-701), but no AI app connects to it: curation sessions sign in
         # with the hub's own short-lived tokens, never through the sign-in
         # server. It is neither a profile to list nor one to wait a restart for.
-        return {name: value for name, value in scopes.items() if name != CURATOR_PROFILE_PATH}
+        return {
+            name: value for name, value in scopes.items() if name not in MODEL_SESSION_PROFILE_PATHS
+        }
 
     def _profiles(configured: HubConfig, keys: list[str]) -> list[str]:
         # Lazy: palaia_hub.cli imports the app that mounts this router.
@@ -343,6 +368,9 @@ def build_setup_router(
             # In the language of the request asking (issue 718).
             problems=[str(problem) for problem in problems],
             problem_pages={str(p): pages[p] for p in problems if p in pages},
+            consolidation_unanswered=(
+                consolidation_unanswered(keys) if consolidation_unanswered is not None else []
+            ),
         )
 
     @router.get("/api/setup", response_model=SetupStatus)
@@ -351,6 +379,19 @@ def build_setup_router(
 
     @router.put("/api/setup", response_model=SetupStatus)
     async def put_setup(body: SetupUpdate) -> SetupStatus:
+        if body.completed and consolidation_unanswered is not None:
+            # SPEC-702 "Asked at setup": the step cannot be passed without
+            # an answer ("don't tidy up" is one).
+            open_memories = consolidation_unanswered(sorted(vault_keys()))
+            if open_memories:
+                raise HTTPException(
+                    status_code=409,
+                    detail=_T(
+                        "consolidation_unanswered",
+                        memories=", ".join(repr(m) for m in open_memories),
+                    ),
+                )
+
         def change(choices: dict[str, object]) -> None:
             if body.goal is not None:
                 choices["goal"] = body.goal

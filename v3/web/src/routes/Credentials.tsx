@@ -410,7 +410,7 @@ function GrantsForm({
             choices(
               "profile",
               profiles
-                .filter((p) => p.path !== "curator")
+                .filter((p) => !p.managed)
                 .map((p) => ({ id: p.path, label: p.label ?? p.path })),
             )
           )}

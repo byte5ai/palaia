@@ -366,7 +366,17 @@ class AuthorizationServer:
         reserved for memories not created yet (#273): a right taken away
         (the stash switched off) can no longer be granted (#1001). In
         memory only, so nothing here can fail half-way.
+
+        The consolidation profile (SPEC-702) is never served: it is a door
+        for the hub's own runs, with short-lived tokens the hub mints
+        itself, and no AI app may be granted a token for it.
         """
+        # Deferred: the gateway package imports half the hub, this module
+        # only needs the one path.
+        from ..gateway.config import CONSOLIDATION_PROFILE_PATH
+
+        if profile == CONSOLIDATION_PROFILE_PATH:
+            return
         self.resources.replace_profiles(list(dict.fromkeys([*self.resources.profiles, profile])))
         self._profile_scopes = {**self._profile_scopes, profile: tuple(dict.fromkeys(scopes))}
 

@@ -14,6 +14,7 @@ import {
   Automations,
   Backups,
   Clients,
+  Consolidation,
   Credentials,
   DeviceConfirm,
   Devices,
@@ -88,6 +89,7 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <Explorer /> },
               { path: "review", element: <ReviewQueue /> },
+              { path: "consolidation", element: <Consolidation /> },
             ],
           },
           {

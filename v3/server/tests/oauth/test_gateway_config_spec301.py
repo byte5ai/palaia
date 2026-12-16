@@ -70,7 +70,9 @@ async def test_oauth_resources_follow_gateway_profiles_with_no_oauth_profiles_se
     # The AS learned about both profiles from `gateway:`, with no
     # `oauth.profiles` in sight — deliverable #3's "one source of truth".
     # The curator's own profile is mounted on every hub with a memory
-    # (SPEC-701), so it is a resource of the same truth.
+    # (SPEC-701), so it is a resource of the same truth. The read-only
+    # consolidation profile (SPEC-702) is mounted too, but serves only the
+    # hub's own runs, so no AI app can be granted a token for it.
     assert set(oauth_server.resources.profiles) == {"alpha", "beta", "curator"}
 
     production = await build_production_app(config, home=tmp_path, oauth_server=oauth_server)

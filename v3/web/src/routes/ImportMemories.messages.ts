@@ -16,17 +16,20 @@ export const importMessages = defineMessages("importMemories", {
     noMemoryTitle: "No memory to import into",
     noMemoryText: "Create a memory first, then come back here.",
     memoryLabel: "Memory",
-    memoryHint: "Where the imported notes go. Nothing that is already in it changes.",
+    memoryHint:
+      "Where the imported notes go. Nothing that is already in it changes.",
     sourceLabel: "Comes from",
     sourceAuto: "Detect automatically",
-    sourceHint: "palaia recognises the export by its files. Choose the tool if it can't.",
+    sourceHint:
+      "palaia recognises the export by its files. Choose the tool if it can't.",
     fileLabel: "Export file",
     fileHint: (max: string) =>
       `A .zip of the exported folder, or one export file (such as an Evernote .enex), up to ${max}.`,
     tooBig: (size: string, max: string) =>
       `This file is ${size}, over the limit of ${max}. Split the export into several files and ` +
       `import them one after another: files imported before are skipped.`,
-    uploading: (sent: string, total: string) => `Uploading… ${sent} of ${total}`,
+    uploading: (sent: string, total: string) =>
+      `Uploading… ${sent} of ${total}`,
     uploadCutTitle: "An upload was cut off",
     uploadCutText: (name: string, sent: string, total: string) =>
       `${sent} of ${total} of “${name}” arrived. Choose the same file again and check: the upload continues where it stopped.`,
@@ -49,7 +52,8 @@ export const importMessages = defineMessages("importMemories", {
     pollProblemText: (reason: string) =>
       `${reason} The import goes on on the palaia server; this page asks again every second.`,
     previewTitle: "What an import would do",
-    summary: (memory: string, source: string) => `Into “${memory}”, read as ${source}.`,
+    summary: (memory: string, source: string) =>
+      `Into “${memory}”, read as ${source}.`,
     recognised: " (recognised by its files)",
     newNotes: "New notes",
     newCaptures: "Inbox items to review",
@@ -61,12 +65,21 @@ export const importMessages = defineMessages("importMemories", {
     fileColumn: "File",
     reasonColumn: "Reason",
     createdList: "What gets created",
-    importButton: (n: number) => (n === 1 ? "Import 1 item" : `Import ${n} items`),
-    nothingNew: "Nothing new to import: every file was imported before or can't be imported.",
+    importButton: (n: number) =>
+      n === 1 ? "Import 1 item" : `Import ${n} items`,
+    tidyQuestion: "After this import, should palaia tidy up?",
+    tidyStanding:
+      "This answer also becomes this memory's standing setting. You can change it any time.",
+    tidyRequired: "Answer the question above to import.",
+    nothingNew:
+      "Nothing new to import: every file was imported before or can't be imported.",
     importing: "Importing…",
-    importingProgress: (done: number, total: number) => `Importing… ${done} of ${total}`,
+    importingProgress: (done: number, total: number) =>
+      `Importing… ${done} of ${total}`,
     doneTitle: (n: number, memory: string) =>
-      n === 1 ? `1 item imported into “${memory}”` : `${n} items imported into “${memory}”`,
+      n === 1
+        ? `1 item imported into “${memory}”`
+        : `${n} items imported into “${memory}”`,
     doneText:
       "Notes are in the folder imported/, inbox items wait for the curator. Importing the same export again adds nothing.",
     openMemory: "Open the memory",
@@ -83,21 +96,25 @@ export const importMessages = defineMessages("importMemories", {
     back: "Gedächtnisse",
     loading: "Wird geladen …",
     loadErrorTitle: "Die Importoptionen konnten nicht geladen werden",
-    loadErrorText: "palaia hat seine Gedächtnisse und Importquellen nicht geliefert.",
+    loadErrorText:
+      "palaia hat seine Gedächtnisse und Importquellen nicht geliefert.",
     noMemoryTitle: "Kein Gedächtnis zum Importieren",
     noMemoryText: "Leg zuerst ein Gedächtnis an und komm dann hierher zurück.",
     memoryLabel: "Gedächtnis",
-    memoryHint: "Hierhin kommen die importierten Notizen. Was schon drin ist, bleibt unverändert.",
+    memoryHint:
+      "Hierhin kommen die importierten Notizen. Was schon drin ist, bleibt unverändert.",
     sourceLabel: "Stammt aus",
     sourceAuto: "Automatisch erkennen",
-    sourceHint: "palaia erkennt den Export an seinen Dateien. Wähl das Tool, wenn das nicht klappt.",
+    sourceHint:
+      "palaia erkennt den Export an seinen Dateien. Wähl das Tool, wenn das nicht klappt.",
     fileLabel: "Exportdatei",
     fileHint: (max: string) =>
       `Eine .zip des exportierten Ordners oder eine Exportdatei (etwa eine Evernote-.enex), bis ${max}.`,
     tooBig: (size: string, max: string) =>
       `Diese Datei ist ${size} groß, über der Grenze von ${max}. Teil den Export in mehrere ` +
       `Dateien und importier sie nacheinander: Schon importierte Dateien werden übersprungen.`,
-    uploading: (sent: string, total: string) => `Wird hochgeladen … ${sent} von ${total}`,
+    uploading: (sent: string, total: string) =>
+      `Wird hochgeladen … ${sent} von ${total}`,
     uploadCutTitle: "Ein Upload ist abgebrochen",
     uploadCutText: (name: string, sent: string, total: string) =>
       `${sent} von ${total} von „${name}“ sind angekommen. Wähl dieselbe Datei noch einmal und prüf: Der Upload macht dort weiter, wo er aufgehört hat.`,
@@ -109,7 +126,8 @@ export const importMessages = defineMessages("importMemories", {
       `${reason} Was schon importiert ist, bleibt. „Fortsetzen“ macht dort weiter, wo er aufgehört hat.`,
     continueButton: "Fortsetzen",
     reportTitle: "Was der Import bewirkt hat",
-    moreRows: (n: number) => (n === 1 ? "… und 1 weiterer." : `… und ${n} weitere.`),
+    moreRows: (n: number) =>
+      n === 1 ? "… und 1 weiterer." : `… und ${n} weitere.`,
     check: "Prüfen",
     checking: "Wird geprüft …",
     ambiguousTitle: "Aus welchem Tool stammt das?",
@@ -120,7 +138,8 @@ export const importMessages = defineMessages("importMemories", {
     pollProblemText: (reason: string) =>
       `${reason} Der Import läuft auf dem palaia-Server weiter; diese Seite fragt jede Sekunde neu nach.`,
     previewTitle: "Was ein Import bewirken würde",
-    summary: (memory: string, source: string) => `In „${memory}“, gelesen als ${source}.`,
+    summary: (memory: string, source: string) =>
+      `In „${memory}“, gelesen als ${source}.`,
     recognised: " (an den Dateien erkannt)",
     newNotes: "Neue Notizen",
     newCaptures: "Einträge zur Prüfung im Eingang",
@@ -132,13 +151,21 @@ export const importMessages = defineMessages("importMemories", {
     fileColumn: "Datei",
     reasonColumn: "Grund",
     createdList: "Was angelegt wird",
-    importButton: (n: number) => (n === 1 ? "1 Eintrag importieren" : `${n} Einträge importieren`),
+    importButton: (n: number) =>
+      n === 1 ? "1 Eintrag importieren" : `${n} Einträge importieren`,
+    tidyQuestion: "Soll palaia nach diesem Import aufräumen?",
+    tidyStanding:
+      "Deine Antwort gilt auch als Einstellung dieses Gedächtnisses. Du kannst sie jederzeit ändern.",
+    tidyRequired: "Beantworte oben die Frage, um zu importieren.",
     nothingNew:
       "Nichts Neues zu importieren: Jede Datei ist schon importiert oder nicht importierbar.",
     importing: "Wird importiert …",
-    importingProgress: (done: number, total: number) => `Wird importiert … ${done} von ${total}`,
+    importingProgress: (done: number, total: number) =>
+      `Wird importiert … ${done} von ${total}`,
     doneTitle: (n: number, memory: string) =>
-      n === 1 ? `1 Eintrag in „${memory}“ importiert` : `${n} Einträge in „${memory}“ importiert`,
+      n === 1
+        ? `1 Eintrag in „${memory}“ importiert`
+        : `${n} Einträge in „${memory}“ importiert`,
     doneText:
       "Notizen liegen im Ordner imported/, Einträge im Eingang warten auf den Kurator. Denselben Export noch einmal zu importieren, fügt nichts hinzu.",
     openMemory: "Gedächtnis öffnen",
@@ -155,14 +182,16 @@ export const importMessages = defineMessages("importMemories", {
     back: "Memorias",
     loading: "Cargando…",
     loadErrorTitle: "No se pudieron cargar las opciones de importación",
-    loadErrorText: "palaia no devolvió sus memorias ni sus fuentes de importación.",
+    loadErrorText:
+      "palaia no devolvió sus memorias ni sus fuentes de importación.",
     noMemoryTitle: "No hay ninguna memoria donde importar",
     noMemoryText: "Crea primero una memoria y vuelve aquí.",
     memoryLabel: "Memoria",
     memoryHint: "Aquí van las notas importadas. Lo que ya contiene no cambia.",
     sourceLabel: "Procede de",
     sourceAuto: "Detectar automáticamente",
-    sourceHint: "palaia reconoce la exportación por sus archivos. Elige la herramienta si no lo consigue.",
+    sourceHint:
+      "palaia reconoce la exportación por sus archivos. Elige la herramienta si no lo consigue.",
     fileLabel: "Archivo de exportación",
     fileHint: (max: string) =>
       `Un .zip de la carpeta exportada, o un archivo de exportación (por ejemplo un .enex de Evernote), de hasta ${max}.`,
@@ -192,7 +221,8 @@ export const importMessages = defineMessages("importMemories", {
     pollProblemText: (reason: string) =>
       `${reason} La importación sigue en el servidor de palaia; esta página vuelve a preguntar cada segundo.`,
     previewTitle: "Lo que haría una importación",
-    summary: (memory: string, source: string) => `En «${memory}», leído como ${source}.`,
+    summary: (memory: string, source: string) =>
+      `En «${memory}», leído como ${source}.`,
     recognised: " (reconocido por sus archivos)",
     newNotes: "Notas nuevas",
     newCaptures: "Elementos de la bandeja por revisar",
@@ -204,12 +234,21 @@ export const importMessages = defineMessages("importMemories", {
     fileColumn: "Archivo",
     reasonColumn: "Motivo",
     createdList: "Lo que se crea",
-    importButton: (n: number) => (n === 1 ? "Importar 1 elemento" : `Importar ${n} elementos`),
-    nothingNew: "No hay nada nuevo que importar: todos los archivos se importaron antes o no se pueden importar.",
+    importButton: (n: number) =>
+      n === 1 ? "Importar 1 elemento" : `Importar ${n} elementos`,
+    tidyQuestion: "¿Debe palaia ordenar después de esta importación?",
+    tidyStanding:
+      "Esta respuesta pasa a ser también el ajuste fijo de esta memoria. Puedes cambiarlo cuando quieras.",
+    tidyRequired: "Responde arriba a la pregunta para importar.",
+    nothingNew:
+      "No hay nada nuevo que importar: todos los archivos se importaron antes o no se pueden importar.",
     importing: "Importando…",
-    importingProgress: (done: number, total: number) => `Importando… ${done} de ${total}`,
+    importingProgress: (done: number, total: number) =>
+      `Importando… ${done} de ${total}`,
     doneTitle: (n: number, memory: string) =>
-      n === 1 ? `1 elemento importado en «${memory}»` : `${n} elementos importados en «${memory}»`,
+      n === 1
+        ? `1 elemento importado en «${memory}»`
+        : `${n} elementos importados en «${memory}»`,
     doneText:
       "Las notas están en la carpeta imported/, los elementos de la bandeja esperan al curador. Importar de nuevo la misma exportación no añade nada.",
     openMemory: "Abrir la memoria",
@@ -226,21 +265,25 @@ export const importMessages = defineMessages("importMemories", {
     back: "Mémoires",
     loading: "Chargement…",
     loadErrorTitle: "Impossible de charger les options d'import",
-    loadErrorText: "palaia n'a pas renvoyé ses mémoires ni ses sources d'import.",
+    loadErrorText:
+      "palaia n'a pas renvoyé ses mémoires ni ses sources d'import.",
     noMemoryTitle: "Aucune mémoire où importer",
     noMemoryText: "Crée d'abord une mémoire, puis reviens ici.",
     memoryLabel: "Mémoire",
-    memoryHint: "C'est ici que vont les notes importées. Ce qu'elle contient déjà ne change pas.",
+    memoryHint:
+      "C'est ici que vont les notes importées. Ce qu'elle contient déjà ne change pas.",
     sourceLabel: "Provient de",
     sourceAuto: "Détecter automatiquement",
-    sourceHint: "palaia reconnaît l'export à ses fichiers. Choisis l'outil s'il n'y arrive pas.",
+    sourceHint:
+      "palaia reconnaît l'export à ses fichiers. Choisis l'outil s'il n'y arrive pas.",
     fileLabel: "Fichier d'export",
     fileHint: (max: string) =>
       `Un .zip du dossier exporté, ou un fichier d'export (par exemple un .enex d'Evernote), jusqu'à ${max}.`,
     tooBig: (size: string, max: string) =>
       `Ce fichier fait ${size}, au-delà de la limite de ${max}. Découpe l'export en plusieurs fichiers ` +
       `et importe-les l'un après l'autre : les fichiers déjà importés sont ignorés.`,
-    uploading: (sent: string, total: string) => `Envoi en cours… ${sent} sur ${total}`,
+    uploading: (sent: string, total: string) =>
+      `Envoi en cours… ${sent} sur ${total}`,
     uploadCutTitle: "Un envoi a été interrompu",
     uploadCutText: (name: string, sent: string, total: string) =>
       `${sent} sur ${total} de « ${name} » sont arrivés. Choisis à nouveau le même fichier et vérifie : l'envoi reprend là où il s'est arrêté.`,
@@ -252,7 +295,8 @@ export const importMessages = defineMessages("importMemories", {
       `${reason} Ce qui a déjà été importé reste. « Continuer » reprend là où il s'est arrêté.`,
     continueButton: "Continuer",
     reportTitle: "Ce que l'import a fait",
-    moreRows: (n: number) => (n <= 1 ? "… et 1 de plus." : `… et ${n} de plus.`),
+    moreRows: (n: number) =>
+      n <= 1 ? "… et 1 de plus." : `… et ${n} de plus.`,
     check: "Vérifier",
     checking: "Vérification…",
     ambiguousTitle: "De quel outil cela provient-il ?",
@@ -263,7 +307,8 @@ export const importMessages = defineMessages("importMemories", {
     pollProblemText: (reason: string) =>
       `${reason} L'import continue sur le serveur palaia ; cette page redemande chaque seconde.`,
     previewTitle: "Ce qu'un import ferait",
-    summary: (memory: string, source: string) => `Dans « ${memory} », lu comme ${source}.`,
+    summary: (memory: string, source: string) =>
+      `Dans « ${memory} », lu comme ${source}.`,
     recognised: " (reconnu à ses fichiers)",
     newNotes: "Nouvelles notes",
     newCaptures: "Éléments de la boîte de réception à vérifier",
@@ -275,12 +320,21 @@ export const importMessages = defineMessages("importMemories", {
     fileColumn: "Fichier",
     reasonColumn: "Raison",
     createdList: "Ce qui sera créé",
-    importButton: (n: number) => (n <= 1 ? `Importer ${n} élément` : `Importer ${n} éléments`),
-    nothingNew: "Rien de nouveau à importer : chaque fichier a déjà été importé ou ne peut pas l'être.",
+    importButton: (n: number) =>
+      n <= 1 ? `Importer ${n} élément` : `Importer ${n} éléments`,
+    tidyQuestion: "Après cet import, palaia doit-elle ranger ?",
+    tidyStanding:
+      "Cette réponse devient aussi le réglage permanent de cette mémoire. Tu peux le changer à tout moment.",
+    tidyRequired: "Réponds à la question ci-dessus pour importer.",
+    nothingNew:
+      "Rien de nouveau à importer : chaque fichier a déjà été importé ou ne peut pas l'être.",
     importing: "Import en cours…",
-    importingProgress: (done: number, total: number) => `Import en cours… ${done} sur ${total}`,
+    importingProgress: (done: number, total: number) =>
+      `Import en cours… ${done} sur ${total}`,
     doneTitle: (n: number, memory: string) =>
-      n <= 1 ? `${n} élément importé dans « ${memory} »` : `${n} éléments importés dans « ${memory} »`,
+      n <= 1
+        ? `${n} élément importé dans « ${memory} »`
+        : `${n} éléments importés dans « ${memory} »`,
     doneText:
       "Les notes sont dans le dossier imported/, les éléments de la boîte de réception attendent le curateur. Réimporter le même export n'ajoute rien.",
     openMemory: "Ouvrir la mémoire",
@@ -297,21 +351,25 @@ export const importMessages = defineMessages("importMemories", {
     back: "Memorie",
     loading: "Caricamento…",
     loadErrorTitle: "Impossibile caricare le opzioni di importazione",
-    loadErrorText: "palaia non ha restituito le sue memorie e le fonti di importazione.",
+    loadErrorText:
+      "palaia non ha restituito le sue memorie e le fonti di importazione.",
     noMemoryTitle: "Nessuna memoria in cui importare",
     noMemoryText: "Crea prima una memoria, poi torna qui.",
     memoryLabel: "Memoria",
-    memoryHint: "Qui finiscono le note importate. Ciò che contiene già non cambia.",
+    memoryHint:
+      "Qui finiscono le note importate. Ciò che contiene già non cambia.",
     sourceLabel: "Proviene da",
     sourceAuto: "Rileva automaticamente",
-    sourceHint: "palaia riconosce l'esportazione dai suoi file. Scegli lo strumento se non ci riesce.",
+    sourceHint:
+      "palaia riconosce l'esportazione dai suoi file. Scegli lo strumento se non ci riesce.",
     fileLabel: "File di esportazione",
     fileHint: (max: string) =>
       `Uno .zip della cartella esportata, oppure un file di esportazione (ad esempio un .enex di Evernote), fino a ${max}.`,
     tooBig: (size: string, max: string) =>
       `Questo file è di ${size}, oltre il limite di ${max}. Dividi l'esportazione in più file ` +
       `e importali uno dopo l'altro: i file già importati vengono saltati.`,
-    uploading: (sent: string, total: string) => `Caricamento… ${sent} di ${total}`,
+    uploading: (sent: string, total: string) =>
+      `Caricamento… ${sent} di ${total}`,
     uploadCutTitle: "Un caricamento è stato interrotto",
     uploadCutText: (name: string, sent: string, total: string) =>
       `Sono arrivati ${sent} di ${total} di «${name}». Scegli di nuovo lo stesso file e controlla: il caricamento riprende da dove si era fermato.`,
@@ -334,7 +392,8 @@ export const importMessages = defineMessages("importMemories", {
     pollProblemText: (reason: string) =>
       `${reason} L'importazione continua sul server palaia; questa pagina richiede lo stato ogni secondo.`,
     previewTitle: "Cosa farebbe un'importazione",
-    summary: (memory: string, source: string) => `In «${memory}», letto come ${source}.`,
+    summary: (memory: string, source: string) =>
+      `In «${memory}», letto come ${source}.`,
     recognised: " (riconosciuto dai suoi file)",
     newNotes: "Note nuove",
     newCaptures: "Elementi della posta in arrivo da controllare",
@@ -346,12 +405,21 @@ export const importMessages = defineMessages("importMemories", {
     fileColumn: "File",
     reasonColumn: "Motivo",
     createdList: "Cosa viene creato",
-    importButton: (n: number) => (n === 1 ? "Importa 1 elemento" : `Importa ${n} elementi`),
-    nothingNew: "Niente di nuovo da importare: ogni file è già stato importato oppure non è importabile.",
+    importButton: (n: number) =>
+      n === 1 ? "Importa 1 elemento" : `Importa ${n} elementi`,
+    tidyQuestion: "Dopo questa importazione, palaia deve riordinare?",
+    tidyStanding:
+      "Questa risposta diventa anche l'impostazione fissa di questa memoria. Puoi cambiarla quando vuoi.",
+    tidyRequired: "Rispondi alla domanda qui sopra per importare.",
+    nothingNew:
+      "Niente di nuovo da importare: ogni file è già stato importato oppure non è importabile.",
     importing: "Importazione…",
-    importingProgress: (done: number, total: number) => `Importazione… ${done} di ${total}`,
+    importingProgress: (done: number, total: number) =>
+      `Importazione… ${done} di ${total}`,
     doneTitle: (n: number, memory: string) =>
-      n === 1 ? `1 elemento importato in «${memory}»` : `${n} elementi importati in «${memory}»`,
+      n === 1
+        ? `1 elemento importato in «${memory}»`
+        : `${n} elementi importati in «${memory}»`,
     doneText:
       "Le note sono nella cartella imported/, gli elementi della posta in arrivo aspettano il curatore. Importare di nuovo la stessa esportazione non aggiunge nulla.",
     openMemory: "Apri la memoria",

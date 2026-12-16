@@ -13,7 +13,7 @@ from palaia_hub.config import (
     GatewayVaultSettings,
     HubConfig,
 )
-from palaia_hub.gateway.config import ProfileConfig, VaultMountConfig
+from palaia_hub.gateway.config import CONSOLIDATION_PROFILE_PATH, ProfileConfig, VaultMountConfig
 from palaia_hub.gateway.settings_bridge import (
     GatewaySettingsError,
     apply_vault_overrides,
@@ -147,11 +147,12 @@ def test_resolve_profiles_unknown_upstream_still_raises() -> None:
 )
 def test_resolve_full_gateway_profiles_adds_curator_profile(config: HubConfig) -> None:
     # SPEC-701: the model choice switches the curator on while the hub runs,
-    # so its profile exists on every hub with a vault.
+    # so its profile exists on every hub with a vault; so does the read-only
+    # profile consolidation's sessions use (SPEC-702).
     profiles = resolve_full_gateway_profiles(config, ["work"], default_profile="default")
 
     paths = {p.path for p in profiles}
-    assert paths == {"default", "curator"}
+    assert paths == {"default", "curator", CONSOLIDATION_PROFILE_PATH}
 
 
 def test_resolve_full_gateway_profiles_no_curator_profile_without_vaults() -> None:

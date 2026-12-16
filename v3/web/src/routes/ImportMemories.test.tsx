@@ -2,7 +2,14 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ImportJob, ImportReport, ImportSources, VaultSummary } from "../lib/api/client";
+import type {
+  ConsolidationMode,
+  ConsolidationStatus,
+  ImportJob,
+  ImportReport,
+  ImportSources,
+  VaultSummary,
+} from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
 import { BrowserLocaleProvider } from "../lib/LocaleProvider";
 import { ImportMemories } from "./ImportMemories";
@@ -94,9 +101,32 @@ function pick(file: File) {
   });
 }
 
+function tidying(mode: ConsolidationMode): ConsolidationStatus {
+  return {
+    vault: "notes",
+    settings: {
+      mode,
+      after_import: false,
+      schedule: { kind: "off", time: "03:00", weekday: null },
+      include_human_notes: false,
+      max_changes_per_run: 50,
+      runner: null,
+    },
+    answered: mode !== "unset",
+    running: false,
+    model_active: true,
+    model_label: "Anthropic API",
+    runner_options: [{ value: null, label: "The model from Settings > Model" }],
+    paused: null,
+    last_run: null,
+  };
+}
+
 /** The hub as the screen sees it: chunks arrive in order, the preview and
- * the import end at the next poll. */
-function hub(jobs: ImportJob[] = []) {
+ * the import end at the next poll. `mode` is what the memory's tidy-up
+ * setting stands at (SPEC-702). */
+function hub(jobs: ImportJob[] = [], mode: ConsolidationMode = "auto") {
+  vi.spyOn(api, "getConsolidation").mockResolvedValue(tidying(mode));
   vi.spyOn(api, "listVaults").mockResolvedValue([ARCHIVE, NOTES, WORK]);
   vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
   vi.spyOn(api, "importJobs").mockResolvedValue(jobs);
@@ -168,13 +198,77 @@ describe("Memories › Import (issue 739, 782)", () => {
     expect(within(preview).getByText("palaia.db")).toBeTruthy();
     expect(within(preview).getByText("maps to the same permalink as 'hot/a.md'")).toBeTruthy();
 
+    // The memory's own setting is preselected; the answer travels with the start.
+    expect(screen.getByRole("radio", { name: /Tidy up automatically/ })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Import 2 items" }));
     expect(await screen.findByText(/palaia imports on its own/)).toBeTruthy();
+    expect(calls.start).toHaveBeenCalledWith("j1", "auto");
     expect(
       await screen.findByText("2 items imported into “notes”", {}, { timeout: 3000 }),
     ).toBeTruthy();
     // The apply's report is fetched once the job is done.
     expect(await screen.findByText("What the import did")).toBeTruthy();
+  });
+
+  it("keeps Import disabled until after-import tidying is answered, then sends the answer (SPEC-702)", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub([], "unset");
+    mount();
+
+    await screen.findByRole("option", { name: "notes" });
+    pick(FILE);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+
+    const group = screen.getByRole("radiogroup", { name: "After this import, should palaia tidy up?" });
+    const radios = within(group).getAllByRole("radio");
+    // Nothing is chosen for the person, and the answer says it becomes the standing setting.
+    expect(radios.every((radio) => radio.getAttribute("aria-checked") === "false")).toBe(true);
+    expect(screen.getByText(/also becomes this memory's standing setting/)).toBeTruthy();
+    const importButton = screen.getByRole("button", { name: "Import 2 items" });
+    expect(importButton).toBeDisabled();
+    fireEvent.click(importButton);
+    expect(calls.start).not.toHaveBeenCalled();
+
+    fireEvent.click(within(group).getByRole("radio", { name: /Suggest changes for me to approve/ }));
+    expect(importButton).toBeEnabled();
+    fireEvent.click(importButton);
+    await waitFor(() => expect(calls.start).toHaveBeenCalledWith("j1", "suggest"));
+  });
+
+  it("does not repeat the standing-setting line once the memory has an answer, and 'Don't tidy up' is an answer", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub([], "suggest");
+    mount();
+
+    await screen.findByRole("option", { name: "notes" });
+    pick(FILE);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+
+    expect(screen.queryByText(/standing setting/)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Don't tidy up/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Import 2 items" }));
+    await waitFor(() => expect(calls.start).toHaveBeenCalledWith("j1", "off"));
+  });
+
+  it("asks nothing on a hub that does not know consolidation", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub();
+    vi.spyOn(api, "getConsolidation").mockRejectedValue(new ApiError("/x", 404, { detail: "Not Found" }));
+    mount();
+
+    await screen.findByRole("option", { name: "notes" });
+    pick(FILE);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Import 2 items" }));
+    await waitFor(() => expect(calls.start).toHaveBeenCalledWith("j1", undefined));
   });
 
   it("shows an import started earlier when the page is opened again", async () => {

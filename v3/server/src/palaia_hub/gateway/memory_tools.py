@@ -87,6 +87,8 @@ from .inbox import missing_capture_fields, missing_fields_message
 from .naming import compose_tool_name
 from .vault_protocol import (
     CaptureResult,
+    ConsolidateRunResult,
+    ConsolidationQuestion,
     EffectiveSearchMode,
     ImportFile,
     ImportJobInfo,
@@ -225,6 +227,19 @@ ImportOptionsParam = Annotated[
 ]
 
 
+ConsolidationParam = Annotated[
+    Literal["off", "suggest", "auto"] | None,
+    Field(
+        description=(
+            "The user's answer to the preview's question whether palaia tidies this "
+            "memory up after the import: 'off', 'suggest' (proposals to approve) or "
+            "'auto'. Ask the user; never answer for them. Required while the "
+            "memory has no consolidation setting yet."
+        )
+    ),
+]
+
+
 ImportSessionParam = Annotated[
     str, Field(description="The import session's id, as import_session_open returned it.")
 ]
@@ -278,6 +293,8 @@ def import_session_text(action: str, result: ImportSessionResult, tools: _Sessio
                 )
         else:
             lines.append(import_report_text(result.report, apply_tool=tools.apply))
+            if result.consolidation is not None:
+                lines.append(consolidation_question_text(result.consolidation))
             lines.append(
                 f"Created items are counted, not listed. To import, call {tools.apply} with "
                 f"session {job.id!r} once the user agrees."
@@ -324,7 +341,28 @@ def import_report_text(report: ImportReportResult, *, apply_tool: str) -> str:
             f"Nothing was written. To import, call {apply_tool} with the same "
             "arguments once the user agrees."
         )
+        if report.consolidation is not None:
+            lines.append(consolidation_question_text(report.consolidation))
     return "\n".join(lines)
+
+
+def consolidation_question_text(question: ConsolidationQuestion) -> str:
+    """SPEC-702's question as the model reads it: ask the user, never answer."""
+    options = "; ".join(f"'{key}' = {text}" for key, text in question.options.items())
+    if question.required:
+        need = (
+            "This memory has no consolidation setting yet: the import is refused without an answer."
+        )
+    else:
+        need = (
+            f"The memory's setting is {question.current!r}; without an answer the "
+            "import follows it."
+        )
+    return (
+        f"Before importing, ask the user, in their language: {question.question} "
+        f"Options: {options}. {need} Pass the user's answer as consolidation. "
+        "Never answer for the user."
+    )
 
 
 class SearchResult(BaseModel):
@@ -1127,6 +1165,7 @@ def build_vault_server(
         exported_at: str,
         destination: Literal["note", "capture"] | None,
         options: dict[str, str] | None,
+        consolidation: str | None = None,
     ) -> ToolResult:
         if (err := scope_error(action)) is not None:
             return err
@@ -1138,6 +1177,7 @@ def build_vault_server(
                 exported_at=exported_at.strip() or None,
                 destination=destination,
                 options=options or {},
+                consolidation=consolidation,
             )
         except VaultServiceError as exc:
             return _error_result(exc)
@@ -1153,7 +1193,9 @@ def build_vault_server(
             "nothing. Send the export's files in batches of "
             f"{IMPORT_BATCH_HINT}; with source 'auto' the answer names the "
             "detected source, so pass that name in the following batches. Show "
-            "the user the preview and import only with their go. Before the "
+            "the user the preview and import only with their go. The preview "
+            "also asks whether palaia should tidy the memory up after the "
+            "import: ask the user, never answer for them. Before the "
             f"first import, call {import_guide_tool_name}: it says where each "
             "tool keeps its data and how to get it out."
         ),
@@ -1187,7 +1229,8 @@ def build_vault_server(
             "memory is changed. One commit per file. A file imported before is "
             "reported as already imported and not written again, so repeating a "
             "batch is safe. Same arguments as the preview; batches of "
-            f"{IMPORT_BATCH_HINT}."
+            f"{IMPORT_BATCH_HINT}. Pass the user's answer to the preview's "
+            "tidy-up question as consolidation."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
@@ -1199,6 +1242,7 @@ def build_vault_server(
         exported_at: ExportedAtParam = "",
         destination: DestinationParam = None,
         options: ImportOptionsParam = None,
+        consolidation: ConsolidationParam = None,
     ) -> ToolResult:
         return await _import(
             "import_apply",
@@ -1207,6 +1251,7 @@ def build_vault_server(
             exported_at=exported_at,
             destination=destination,
             options=options,
+            consolidation=consolidation,
         )
 
     # Issue #782: an import session — open it, send any number of batches,
@@ -1313,14 +1358,20 @@ def build_vault_server(
             "when this chat ends, and continues after a restart without importing "
             "anything twice. Returns at once; "
             f"{import_status_tool} shows progress and the result, and the user is "
-            "notified when it ends."
+            "notified when it ends. Pass the user's answer to the preview's "
+            "tidy-up question as consolidation."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
         ),
     )
-    async def import_session_apply(session: ImportSessionParam) -> ToolResult:
-        return await _session("import_session_apply", lambda: service.import_session_apply(session))
+    async def import_session_apply(
+        session: ImportSessionParam, consolidation: ConsolidationParam = None
+    ) -> ToolResult:
+        return await _session(
+            "import_session_apply",
+            lambda: service.import_session_apply(session, consolidation=consolidation),
+        )
 
     @server.tool(
         name="import_status",
@@ -1346,6 +1397,39 @@ def build_vault_server(
         except VaultServiceError as exc:
             return _error_result(exc)
         return _ok("import_status", import_status_text(result), result)
+
+    # SPEC-702: tidy this memory up now. MASTERPLAN §4 rule 8 (MCP App?):
+    # no; the run goes on in the background and its journal is a note, and
+    # the dashboard's Memories > Consolidation screen is the place to look at and undo it.
+    @server.tool(
+        name="consolidate_run",
+        description=desc(
+            "Tidy this memory up now: palaia merges duplicate notes, files "
+            "imported notes where they belong and marks outdated ones as "
+            "superseded, in the memory's consolidation mode — 'suggest' puts "
+            "proposals in the review queue, 'auto' applies them. Nothing is "
+            "deleted and every change can be undone in the dashboard. Runs in "
+            "the background; refused while the memory's consolidation is off "
+            "or not set (the user sets it in the dashboard). Only when the user "
+            "asks for it."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
+        ),
+    )
+    async def consolidate_run() -> ToolResult:
+        if (err := scope_error("consolidate_run")) is not None:
+            return err
+        try:
+            result = await service.consolidate_run()
+        except VaultServiceError as exc:
+            return _error_result(exc)
+        text = (
+            f"Consolidation run {result.run} started ({result.mode}). It goes on in the "
+            f"background; its journal is the note meta/consolidation/{result.run}.md"
+            + (", its proposals are in the review queue." if result.mode == "suggest" else ".")
+        )
+        return _ok("consolidate_run", text, result)
 
     # Issue #744: the migration guide, as a tool and as a resource with the
     # same text. MASTERPLAN §4 rule 8 (MCP App?): no. The guide is
@@ -1518,4 +1602,5 @@ _RESULT_MODELS: dict[str, type[Any]] = {
     "import_session_preview": ImportSessionResult,
     "import_session_apply": ImportSessionResult,
     "import_status": ImportStatusResult,
+    "consolidate_run": ConsolidateRunResult,
 }
