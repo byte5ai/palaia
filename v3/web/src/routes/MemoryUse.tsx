@@ -17,31 +17,33 @@ import { InlineEmpty } from "../components/EmptyState";
 import { StatusPill } from "../components/StatusPill";
 import type { ClientUsage } from "../lib/api/client";
 import { api } from "../lib/api/client";
-import { count } from "../lib/format";
+import { useMessages } from "../lib/i18n";
+import { memoryUseMessages } from "./MemoryUse.messages";
 
 const DAYS = 7;
 
 function UsageRow({ usage }: { usage: ClientUsage }) {
-  const label = usage.name ?? "An app signed in with your palaia account";
+  const t = useMessages(memoryUseMessages);
+  const label = usage.name ?? t.unnamedApp;
   const neverLooked = usage.lookups === 0 && usage.saves > 0;
   const habit = neverLooked
-    ? "Saves without looking anything up first — install the palaia skill."
+    ? t.neverLooked
     : usage.sessions_saved_first > 0
-      ? `${usage.sessions_saved_first} of ${count(usage.sessions, "session", "sessions")} saved before looking anything up.`
+      ? t.savedFirst(usage.sessions_saved_first, usage.sessions)
       : usage.sessions > 0
-        ? "Looks things up before saving."
+        ? t.looksFirst
         : undefined;
   return (
     <tr data-testid={`memory-use-${usage.client_id}`}>
       <th scope="row">
         {label}
-        {usage.revoked ? <span className="t-meta"> · access revoked</span> : null}
+        {usage.revoked ? <span className="t-meta">{t.revoked}</span> : null}
       </th>
       <td className="t-num">{usage.lookups}</td>
       <td className="t-num">{usage.saves}</td>
       <td className="table__secondary">
         <span className="row row--wrap row--tight">
-          {neverLooked ? <StatusPill tone="warn">Saves without looking</StatusPill> : null}
+          {neverLooked ? <StatusPill tone="warn">{t.savesWithoutLooking}</StatusPill> : null}
           <span className="t-muted">{habit ?? "–"}</span>
         </span>
       </td>
@@ -50,6 +52,7 @@ function UsageRow({ usage }: { usage: ClientUsage }) {
 }
 
 export function MemoryUseCard() {
+  const t = useMessages(memoryUseMessages);
   const [usage, setUsage] = useState<ClientUsage[] | null>(null);
   const [hidden, setHidden] = useState(false);
 
@@ -74,20 +77,20 @@ export function MemoryUseCard() {
 
   return (
     <Card data-testid="memory-use">
-      <CardHeader title="How your AI apps use their memory" description={`Last ${DAYS} days`} />
+      <CardHeader title={t.title} description={t.lastDays(DAYS)} />
       {usage.length === 0 ? (
-        <InlineEmpty>No AI app looked anything up or saved anything in the last {DAYS} days.</InlineEmpty>
+        <InlineEmpty>{t.empty(DAYS)}</InlineEmpty>
       ) : (
         <div className="table-wrap">
           <table className="table table--flush">
-            <caption className="sr-only">How your AI apps use their memory</caption>
+            <caption className="sr-only">{t.title}</caption>
             <thead>
               <tr>
-                <th scope="col">App</th>
-                <th scope="col">Looked up</th>
-                <th scope="col">Saved</th>
+                <th scope="col">{t.colApp}</th>
+                <th scope="col">{t.colLooked}</th>
+                <th scope="col">{t.colSaved}</th>
                 <th scope="col" className="table__secondary">
-                  Habit
+                  {t.colHabit}
                 </th>
               </tr>
             </thead>
