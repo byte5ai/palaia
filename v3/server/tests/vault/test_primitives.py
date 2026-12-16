@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
-import tracemalloc
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 import yaml
+from peak_probe import measure_peak
 
 from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import links
@@ -116,19 +117,29 @@ def test_parse_refuses_yaml_aliases_that_multiply_the_content() -> None:
         assert (parsed.malformed, sorted(parsed.frontmatter)) == (True, [])
 
 
+def _alias_check_probe(depth: int) -> Callable[[], str]:
+    """Runs in the measuring process (see ``peak_probe``): the chain is
+    composed before the measurement, the check is the part measured."""
+    node = yaml.compose(alias_chain(depth).split("---\n")[1])
+
+    def run() -> str:
+        try:
+            fm._check_alias_expansion(node)
+        except yaml.YAMLError as error:
+            return str(error)
+        return ""
+
+    return run
+
+
 def test_alias_check_stays_small_on_a_long_chain() -> None:
     """The check itself must not build the sizes it refuses: a chain of
     30,000 doubling aliases (about 1 MB, under the upload cap) once took
-    tens of megabytes of growing integers before it said no (rc14 review)."""
-    chain = alias_chain(30_000).split("---\n")[1]
-    node = yaml.compose(chain)
-    tracemalloc.start()
-    try:
-        with pytest.raises(yaml.YAMLError, match="repeat too much"):
-            fm._check_alias_expansion(node)
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
+    tens of megabytes of growing integers before it said no (rc14 review).
+    Measured in a process of its own, so no other thread of the test process
+    counts toward the peak."""
+    peak, refusal = measure_peak(_alias_check_probe, 30_000)
+    assert "repeat too much" in refusal
     assert peak < 16 * 1024 * 1024
 
 
