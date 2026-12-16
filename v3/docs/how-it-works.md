@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc17` unless it says it is planned; the full list is in
+ships in `3.0.0-rc18` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -75,14 +75,23 @@ ships in `3.0.0-rc17` unless it says it is planned; the full list is in
   ([bring your existing memory](../site/docs/src/content/docs/bring-your-memory.md),
   [mappings](import-mappings.md)).
 - **Skills that teach your tools to save and look things up on their own**, so you
-  stop having to ask every time.
+  stop having to ask every time. Every memory connection offers the main skill,
+  `palaia-memory`, as an MCP prompt, with nothing to install; the Claude apps get it
+  as a ZIP from the AI apps page, and Claude Code installs all of palaia's skills as
+  one plugin (`/plugin marketplace add byte5ai/palaia`)
+  ([the palaia skill](../site/docs/src/content/docs/skills.md)).
+- **The same memory habits for every app, and answers about palaia itself.** Each
+  connection tells the app in a few short lines to check its memory first, save as it
+  goes and update a note instead of writing a second one, and lets it look up
+  palaia's own docs for the version you run.
 - **A status check on every connection** (`memory_status`): an agent can see which
   memories it may read and write, and how search works, instead of guessing that
   its memory is unavailable.
 - **Know whether your tools actually use it.** The AI apps page shows, per tool,
   how often it looked something up and saved something over the last seven days,
   and flags a tool that saves without looking anything up first. Only counts are
-  kept.
+  kept. AI apps › Manage palaia shows each connection's last request, for apps that
+  sign in with your palaia account and for access keys alike.
 
 ### Connect every AI tool, once
 
@@ -127,7 +136,10 @@ ships in `3.0.0-rc17` unless it says it is planned; the full list is in
   palaia's own add-ons. A curated add-on index from palaia is planned
   ([#409](https://github.com/byte5ai/palaia/issues/409)). palaia's own add-ons
   in the bundled catalog are Browser, Finance and X
-  ([add-ons](../site/docs/src/content/docs/marketplace.md)).
+  ([add-ons](../site/docs/src/content/docs/marketplace.md)). An installed
+  add-on's settings and keys change without a reinstall; a container add-on
+  keeps its data, and if it does not start with the new settings, palaia puts
+  the old ones back.
 - **A browser for your AI.** palaia's first own add-on, in the bundled catalog: a
   real browser your AI apps share, signed in to your websites. You sign in once on
   its screen in the dashboard, choose whether it may open every website or only the
@@ -168,9 +180,19 @@ ships in `3.0.0-rc17` unless it says it is planned; the full list is in
 - **A session directory.** One AI session can discover another already working on
   something related, by what it's doing, never by a hardcoded name.
 - **Telegram, managed by the hub.** Messages to your bots are routed per bot and
-  chat to an agent session, a note in memory, or an event that can start an
-  automation; agents reply only where you allowed it. Bots, routing and send
-  permissions are set up on the dashboard ([Telegram](telegram.md)).
+  chat to an agent session, a running Claude Code session (through the
+  `palaia-channel` plugin, which Claude Code loads with its development-channels
+  flag or an organisation's allowlist), a palaia agent, a note in memory, or an
+  event that can start an automation; agents reply only where you allowed it.
+  Bots, routing and send permissions are set up on the dashboard
+  ([Telegram](telegram.md)).
+- **palaia agents.** Small helpers that run on your palaia server on a schedule,
+  on an event, on a Telegram message or by hand. Each has its own memory, only the
+  tools you give it, limits on run time, runs, model turns, spending and messages
+  per day, and a run journal; it never gets palaia's admin tools. Your AI app sets
+  one up after you confirm a plain summary; optional script steps run in a
+  locked-down container
+  ([palaia agents](../site/docs/src/content/docs/palaia-agents.md)).
 - **Structured messages between sessions**, including a `handoff` type that carries a
   reference *into memory* instead of duplicating the text ([messenger](messenger.md)).
 - **Skills that make tools check their inbox and hand off work unprompted**, plus a
@@ -199,6 +221,12 @@ ships in `3.0.0-rc17` unless it says it is planned; the full list is in
   `PALAIA_CHECK=1` only looks, `PALAIA_FRESH=1` backs palaia's data up and starts
   from scratch, and `PALAIA_TS_HOSTNAME` names palaia in the tailnet
   ([install](../site/docs/src/content/docs/install.md#on-a-server-that-already-runs-other-things)).
+- **Install from an ordinary Claude chat.** The palaia setup extension for Claude
+  Desktop (`palaia-setup.mcpb`, attached to each release) lets Claude check your
+  server, start the installer and follow it until the setup page's address and
+  code show. It can run only palaia's check, its installer and a read of the
+  install's log, and your server password stays in your computer's secure storage
+  ([the setup extension](../site/docs/src/content/docs/install.md#from-a-claude-chat-the-setup-extension)).
 - **A new server secured after one question.** When the check finds a server that
   ran nothing before, the AI-guided setup asks once and then sets up your own login
   with your key, switches password logins off, turns on automatic security updates
@@ -335,8 +363,8 @@ to be able to hand work to each other.
 **Look elsewhere if** you use exactly one AI tool and its built-in memory is enough
 (palaia's whole point is the second tool); if you want a hosted service with no
 server to run, because palaia is self-hosted by design and there is no cloud version;
-if you need a chat UI or an agent framework, because palaia hosts no models and
-orchestrates no reasoning; or if you need a workflow from the
+if you need a chat UI or an agent framework, because palaia hosts no models and its
+own agents are small, limited helpers, not a framework to build on; or if you need a workflow from the
 [v2 feature list](migrate-from-v2.md#what-v3-doesnt-have-yet) that v3 hasn't
 carried over yet. That table is kept honest, so check it before you move.
 

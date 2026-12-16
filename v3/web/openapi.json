@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "palaia",
-    "version": "3.0.0-rc17"
+    "version": "3.0.0-rc18"
   },
   "paths": {
     "/api/health": {
