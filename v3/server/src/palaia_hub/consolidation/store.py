@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS runs (
     model TEXT NOT NULL DEFAULT '',
     summary TEXT NOT NULL DEFAULT '',
     counts TEXT NOT NULL DEFAULT '{}',
-    error TEXT
+    error TEXT,
+    memory_id TEXT
 );
 CREATE INDEX IF NOT EXISTS runs_by_vault ON runs (vault, started_at);
 CREATE TABLE IF NOT EXISTS changes (
@@ -87,6 +88,14 @@ CREATE TABLE IF NOT EXISTS state (
 """
 
 
+#: ``(table, column, declaration)`` added after the first build: what
+#: :meth:`ConsolidationStore._migrate` adds to an older database.
+_ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("changes", "pending", "INTEGER NOT NULL DEFAULT 0"),
+    ("runs", "memory_id", "TEXT"),
+)
+
+
 class ConsolidationStore:
     """The consolidation database (thread-safe; every call is short)."""
 
@@ -99,8 +108,20 @@ class ConsolidationStore:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(_SCHEMA)
+            self._migrate()
             self._conn.commit()
         harden_sqlite_database(self.path)
+
+    def _migrate(self) -> None:
+        """Add the columns a database from an earlier build lacks.
+
+        ``CREATE TABLE IF NOT EXISTS`` leaves an existing table as it is, so
+        a column added later (``changes.pending``, ``runs.memory_id``) is
+        added here, with the default every row of that build had."""
+        for table, column, declaration in _ADDED_COLUMNS:
+            present = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}
+            if column not in present:
+                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
 
     def close(self) -> None:
         with self._lock:
@@ -140,10 +161,13 @@ class ConsolidationStore:
         with self._lock:
             self._conn.execute(
                 "INSERT INTO runs (id, vault, trigger, mode, state, started_at, finished_at, "
-                "model, summary, counts, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "model, summary, counts, error, memory_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(id) DO UPDATE SET state = excluded.state, "
+                "mode = excluded.mode, trigger = excluded.trigger, "
                 "finished_at = excluded.finished_at, model = excluded.model, "
-                "summary = excluded.summary, counts = excluded.counts, error = excluded.error",
+                "summary = excluded.summary, counts = excluded.counts, error = excluded.error, "
+                "memory_id = excluded.memory_id",
                 (
                     run.id,
                     run.vault,
@@ -156,6 +180,7 @@ class ConsolidationStore:
                     run.summary,
                     run.counts.model_dump_json(),
                     run.error,
+                    run.memory_id,
                 ),
             )
             self._conn.commit()
@@ -173,6 +198,7 @@ class ConsolidationStore:
             summary=row["summary"],
             counts=RunCounts.model_validate_json(row["counts"] or "{}"),
             error=row["error"],
+            memory_id=row["memory_id"],
             changes=changes,
         )
 

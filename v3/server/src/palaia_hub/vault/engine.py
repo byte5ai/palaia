@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import uuid
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
@@ -333,6 +334,8 @@ class VaultEngine:
         self._expires: str | None = None
         self._format_version = VAULT_FORMAT_VERSION
         self._writable = True
+        #: The first commit, once read (:meth:`identity`).
+        self._identity: str | None = None
 
     # ------------------------------------------------------------- properties
 
@@ -450,13 +453,18 @@ class VaultEngine:
         if create and self.git.head() is None:
             paths = self.git.dirty_paths()
             if paths:
+                # A random id in the first commit makes the vault's identity
+                # (:meth:`identity`, that commit) its own: a vault created
+                # anew under the same name, with the same manifest and in
+                # the same second, still starts another history.
                 self.git.commit_paths(
                     paths,
                     build_commit_message(
                         attribution,
                         f"initialize vault {self.name}",
                         operation="init",
-                    ),
+                    )
+                    + f"Palaia-Vault-Id: {uuid.uuid4().hex}\n",
                     attribution,
                 )
         return self.info()
@@ -756,7 +764,16 @@ class VaultEngine:
         # One snapshot for the whole lookup: tables and entries agree with
         # each other even while a write is publishing a newer state.
         snapshot = self._snapshot
-        tables = snapshot.lookups
+        path = self._resolve_in(candidate, snapshot.lookups, snapshot.entries)
+        if path is None:
+            return None
+        return snapshot.entries.get(path)
+
+    @classmethod
+    def _resolve_in(
+        cls, candidate: str, tables: _Lookups, entries: Mapping[str, CatalogEntry]
+    ) -> str | None:
+        """The path ``candidate`` names in ``entries`` (see :meth:`resolve`)."""
         path = tables.by_permalink.get(candidate)
         if path is None:
             path = tables.by_alias.get(candidate.lower())
@@ -774,10 +791,8 @@ class VaultEngine:
                     )
                 path = titles[0]
         if path is None:
-            path = self._resolve_by_path(candidate, snapshot.entries)
-        if path is None:
-            return None
-        return snapshot.entries.get(path)
+            path = cls._resolve_by_path(candidate, entries)
+        return path
 
     @staticmethod
     def _resolve_by_path(candidate: str, catalog: Mapping[str, CatalogEntry]) -> str | None:
@@ -882,6 +897,22 @@ class VaultEngine:
                 entries.append(DirEntry(path=rel, kind="file", size=child.stat().st_size))
         return entries
 
+    async def identity(self) -> str | None:
+        """The vault's durable identity: its first commit. A vault closed and
+        created anew under the same name is another vault with another
+        identity. ``None`` while nothing is committed yet."""
+        self._require_open()
+        if self._identity is None:
+            self._identity = await asyncio.to_thread(self.git.root_commit)
+        return self._identity
+
+    async def file_matches_commit(self, reference: str, sha: str) -> bool:
+        """True when the note's file is exactly what commit ``sha`` wrote
+        for it — not edited since, also not by an edit not committed yet."""
+        self._require_open()
+        entry = self.resolve(reference)
+        return await asyncio.to_thread(lambda: self.git.file_matches_commit(entry.path, sha))
+
     async def history(self, reference: str, *, limit: int = 50) -> list[CommitInfo]:
         """Return the git history of one note, following moves."""
         self._require_open()
@@ -972,6 +1003,103 @@ class VaultEngine:
                 operation="edit",
             )
         )
+
+    async def restore_text(
+        self,
+        reference: str,
+        text: str,
+        *,
+        expected_checksum: str,
+        attribution: Attribution = ENGINE,
+        summary: str | None = None,
+    ) -> WriteResult:
+        """Put a note's earlier full text back, byte for byte, and commit it.
+
+        For an undo: the frontmatter is not parsed and rendered again, so its
+        comments, key order and quoting come back exactly as they were. The
+        text must keep the note's permalink (an undo restores a note, it
+        never changes which note it is) and read back cleanly.
+
+        Raises:
+            ChecksumConflictError: the note changed since ``expected_checksum``.
+            MalformedFrontmatterError: ``text`` would not read back.
+            VaultConfigError: ``text`` names another permalink.
+        """
+        self._require_writable()
+        entry = self.resolve(reference)
+        return await self._locked(
+            lambda: self._restore_text_sync(
+                entry.path, text, expected_checksum, attribution, summary
+            )
+        )
+
+    def _restore_text_sync(
+        self,
+        relative: str,
+        text: str,
+        expected_checksum: str,
+        attribution: Attribution,
+        summary: str | None,
+    ) -> tuple[WriteResult, list[ChangeEvent]]:
+        existing = self._read_note_sync(relative)
+        self._refuse_undecodable(existing)
+        if existing.checksum != expected_checksum:
+            raise ChecksumConflictError(
+                f"note {relative!r} changed since you read it "
+                f"(expected {expected_checksum[:12]}…, on disk {existing.checksum[:12]}…). "
+                f"Fix: re-read the note and decide again."
+            )
+        if text == existing.text:
+            recovered = self._recover_uncommitted(only=relative)
+            return WriteResult(note=existing, commit=recovered, operation="edit"), []
+        restored = self._note_from_bytes(relative, text.encode("utf-8"))
+        if restored.malformed_frontmatter:
+            raise MalformedFrontmatterError(
+                f"the text to restore for {relative!r} in vault {self.name!r} has "
+                f"frontmatter that cannot be read; nothing was written."
+            )
+        if restored.permalink != existing.permalink:
+            raise VaultConfigError(
+                f"the text to restore for {relative!r} names the permalink "
+                f"{restored.permalink!r}, not the note's own {existing.permalink!r}; "
+                f"nothing was written."
+            )
+        self._sweep_external_edits()
+        target = self._note_file(relative)
+        data = atomic_write_text(target, text)
+        note = self._note_from_bytes(relative, data)
+        self._catalog_put(
+            CatalogEntry(
+                path=relative,
+                permalink=note.permalink,
+                title=note.title,
+                aliases=note.aliases,
+                checksum=note.checksum,
+                size=len(data),
+                mtime_ns=target.stat().st_mtime_ns,
+                meta=_is_meta_type(note.frontmatter),
+            )
+        )
+        event: ChangeEvent = NoteModified(
+            vault=self.name,
+            path=relative,
+            permalink=note.permalink,
+            checksum=note.checksum,
+            previous_checksum=existing.checksum,
+            actor=attribution.actor,
+        )
+        sha = self._commit_changes(
+            [relative],
+            build_commit_message(
+                attribution,
+                summary or f"restore {note.permalink or relative}",
+                operation="edit",
+                permalinks=[note.permalink] if note.permalink else [],
+            ),
+            attribution,
+            events=[event],
+        )
+        return WriteResult(note=note, commit=sha, operation="edit"), [event]
 
     async def create_notes(
         self,
@@ -1934,6 +2062,35 @@ class VaultEngine:
         if self.bus is not None and events:
             await self.bus.publish_all(events)
         return result
+
+
+def resolve_among(
+    reference: str, entries: Iterable[CatalogEntry], *, vault: str | None = None
+) -> str | None:
+    """The path ``reference`` leads to among ``entries`` — exactly the way
+    :meth:`VaultEngine.resolve` resolves it over a vault's catalog (same
+    order, exact path before a path suffix, a leading vault name stripped),
+    for a catalog that is not a vault's yet: a plan's simulated outcome.
+
+    ``None`` when nothing matches.
+
+    Raises:
+        AmbiguousReferenceError: the reference matches several notes.
+    """
+    candidate = reference.strip()
+    if candidate.startswith(MEMORY_SCHEME):
+        candidate = candidate[len(MEMORY_SCHEME) :]
+    candidate = candidate.lstrip("/")
+    if not candidate:
+        return None
+    catalog = {entry.path: entry for entry in entries}
+    tables = _Lookups()
+    for entry in catalog.values():
+        tables.add(entry)
+    path = VaultEngine._resolve_in(candidate, tables, catalog)
+    if path is None and vault is not None and candidate.startswith(f"{vault}/"):
+        path = VaultEngine._resolve_in(candidate[len(vault) + 1 :], tables, catalog)
+    return path
 
 
 def _entry_from_note(note: Note, path: Path) -> CatalogEntry:
