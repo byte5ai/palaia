@@ -147,7 +147,7 @@ Fields: `api_key_secret` (a Claude Platform API key), `agent_id`
 Per Anthropic's docs (platform.claude.com/docs/en/managed-agents/sessions,
 …/events-and-streaming, …/api/beta/sessions/*, read 2026-12-17): beta
 header `anthropic-beta: managed-agents-2026-04-01` on every request,
-`x-api-key`, `anthropic-version: 2023-06-01`.
+`Authorization: Bearer <API key>`, `anthropic-version: 2023-06-01`.
 `POST /v1/sessions` with `agent` (an id, or `{type: "agent", id, version}`)
 and `environment_id` creates an idle session; `POST /v1/sessions/{id}/events`
 with a `user.message` event starts or continues it. palaia then lists the

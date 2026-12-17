@@ -228,7 +228,7 @@ class FakeManagedAgents:
         self.count = 0
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
-        assert request.headers["x-api-key"] == API_KEY
+        assert request.headers["authorization"] == f"Bearer {API_KEY}"
         assert request.headers["anthropic-beta"] == "managed-agents-2026-04-01"
         path = request.url.path
         if request.method == "POST" and path == "/v1/sessions":

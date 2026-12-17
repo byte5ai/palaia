@@ -19,7 +19,8 @@ There is no API to read the session's answer.
 **Managed Agents** (platform.claude.com/docs/en/managed-agents/sessions,
 .../events-and-streaming, .../api/beta/sessions/*): beta header
 ``anthropic-beta: managed-agents-2026-04-01`` on every request, a Claude
-Platform API key in ``x-api-key``. ``POST /v1/sessions`` with ``agent`` and
+Platform API key as ``Authorization: Bearer`` (the API reference's own
+example). ``POST /v1/sessions`` with ``agent`` and
 ``environment_id`` creates an idle session; ``POST /v1/sessions/{id}/events``
 with ``{"events": [{"type": "user.message", "content": [{"type": "text",
 "text": ...}]}]}`` starts or continues it; ``GET /v1/sessions/{id}/events``
@@ -130,7 +131,7 @@ class ClaudeManagedAgentAdapter:
 
     def _headers(self, context: CallContext, target: ClaudeManagedAgentTarget) -> dict[str, str]:
         return {
-            "x-api-key": context.secret(target.api_key_secret),
+            "Authorization": f"Bearer {context.secret(target.api_key_secret)}",
             "anthropic-version": ANTHROPIC_VERSION,
             "anthropic-beta": MANAGED_AGENTS_BETA,
             "Content-Type": "application/json",
