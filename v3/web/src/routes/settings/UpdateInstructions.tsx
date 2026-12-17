@@ -9,6 +9,13 @@ import { CopyIcon } from "../../shell/icons";
 import { updatesMessages } from "./Updates.messages";
 
 /**
+ * Guidance as any hub sends it: a hub from before rc18, which an open tab
+ * may ask after a rollback, sends no `windows_commands` (issue 1091).
+ */
+type GuidanceFromAnyHub = Omit<UpdateGuidance, "windows_commands"> &
+  Partial<Pick<UpdateGuidance, "windows_commands">>;
+
+/**
  * Where this install has no update button: the hub's plain words, the
  * command that installs the update here with a copy button, and the update
  * guide — the only action when palaia doesn't know how it was installed.
@@ -17,13 +24,11 @@ import { updatesMessages } from "./Updates.messages";
  * Where those need a Unix shell, the command Windows runs in PowerShell in
  * their place follows under its own heading.
  */
-export function UpdateInstructions({ guidance }: { guidance: UpdateGuidance }) {
+export function UpdateInstructions({ guidance }: { guidance: GuidanceFromAnyHub }) {
   const t = useMessages(updatesMessages);
   const steps = guidance.commands;
   // Where the commands need a Unix shell: what Windows runs in their place.
-  // An older hub (an open tab after a rollback) sends none (issue #1091).
-  const windows: readonly string[] =
-    (guidance as Partial<Pick<UpdateGuidance, "windows_commands">>).windows_commands ?? [];
+  const windows = guidance.windows_commands ?? [];
   return (
     <div className="stack stack--2">
       <p>{guidance.message}</p>

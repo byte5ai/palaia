@@ -12,6 +12,10 @@ capability a user would notice.
 
 ## Unreleased
 
+### Install and update
+
+- **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).
+
 ### Fixes
 
 - **A long memory purpose no longer pushes palaia's rules out.** Apps that
@@ -26,8 +30,6 @@ capability a user would notice.
   "Cancel this import". (#1091)
 - **The backup folder example on the Backups page** now shows `/backups`,
   the folder an installer or Raspberry Pi install gives palaia. (#1091)
-- **Update steps** show again while an open tab talks to an older palaia
-  after a rollback. (#1091)
 - **Language choice:** a language a browser weighs higher later in its list
   now wins over one it named earlier with a lower weight. (#1091)
 
