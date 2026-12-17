@@ -20,6 +20,31 @@ capability a user would notice.
 
 - **Automations hand events to outside agents**: a Claude Code routine, a Claude Managed Agents session, a ChatGPT workspace agent or any web service (n8n, Make, Zapier, your own), set up once as a target with its token kept in palaia's secret store. Automations can also start a palaia agent or send a messenger message. Calls are limited per hour, retried only where a retry cannot run the agent twice, and each target has a test button and MCP admin tools (#1103).
 
+### Telegram
+
+- **A second Claude Code session no longer takes Telegram messages from the
+  one that listens.** It waits and takes over when that session ends, or at
+  once when you ask Claude to (`take_over_channel`). A session that opened
+  the channel and quit at once no longer counts as listening, so messages
+  are not lost to it. (#1094)
+- **The Claude Code channel works with tool sets that use semantic tool
+  routing**, and a reply whose answer from palaia got lost is not sent a
+  second time. Long replies are no longer split inside an emoji, and
+  characters split across two network packets arrive whole. (#1094)
+- **A grant on a group's public `@name` stops covering the old group when
+  the name moves to another one**: palaia checks with Telegram before it
+  sends there by the old id. (#1094)
+- **Browser sign-in for the desktop bundle and the Claude Code channel
+  waits for its own redirect**: another request to the local sign-in page
+  no longer ends it. (#1094)
+- **A Telegram rule can name the people it accepts messages from** (Only
+  these people, by Telegram user id). Messages from anyone else are not
+  delivered, and the recent list shows their id so you can add them.
+  (#1083)
+- **Approve Claude Code's tool use from Telegram.** When a rule to a Claude
+  Code session names its people, the session sends its approval prompts to
+  them, and their "yes" or "no" answers the prompt. (#1083)
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a

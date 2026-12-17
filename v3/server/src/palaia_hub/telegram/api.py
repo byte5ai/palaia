@@ -110,10 +110,12 @@ class TelegramApiError(TelegramError):
 class BotApi(Protocol):
     """What the connector needs of Telegram — and nothing more.
 
-    Five methods, each taking the bot token as its first argument. A sixth
+    Six methods, each taking the bot token as its first argument. Another
     would need a reason: every method here backs something the issue names
-    (receive, send, reply, edit, delete), and ``get_me`` backs the
-    connection-state check the dashboard shows per bot.
+    (receive, send, reply, edit, delete), ``get_me`` backs the
+    connection-state check the dashboard shows per bot, and ``get_chat``
+    confirms that a public ``@name`` still names the chat a grant was matched
+    through before anything is sent there (issue #1094).
     """
 
     async def get_updates(
@@ -145,6 +147,10 @@ class BotApi(Protocol):
 
     async def get_me(self, token: str) -> dict[str, Any]:
         """The bot's own account — the cheapest "is this token live" probe."""
+        ...
+
+    async def get_chat(self, token: str, *, chat_id: str) -> dict[str, Any]:
+        """The chat as Telegram knows it now — its public ``username`` above all."""
         ...
 
 
@@ -274,6 +280,12 @@ class HttpBotApi:
         result = await self._call(token, "getMe", {})
         if not isinstance(result, dict):
             raise TelegramApiError("getMe", "expected a user object")
+        return result
+
+    async def get_chat(self, token: str, *, chat_id: str) -> dict[str, Any]:
+        result = await self._call(token, "getChat", {"chat_id": chat_id})
+        if not isinstance(result, dict):
+            raise TelegramApiError("getChat", "expected a chat object")
         return result
 
 
