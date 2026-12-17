@@ -18,10 +18,14 @@ Todas las automatizaciones tienen las mismas tres partes:
    se dispare en los casos que de verdad te importan. Comprueba lo que pasó,
    de dónde vino, la memoria en la que pasó o un detalle del evento: «solo
    para la memoria `work`», por ejemplo.
-3. **Entonces**: una de tres acciones: **Enviarme una notificación** (se
-   muestra en el panel), **Guardar una nota en una memoria** o **Guardar un
-   valor en el bloc de notas**. Para enviar algo a otro sistema fuera de
-   palaia, usa en su lugar un [webhook](#webhooks).
+3. **Entonces**: lo que pasa. **Enviarme una notificación** (se muestra
+   en el panel), **Guardar una nota en la bandeja de entrada de una
+   memoria**, **Guardar un valor en el bloc de notas**, **Iniciar uno de mis
+   agentes de palaia**, **Enviar un mensaje por el mensajero de palaia** (a
+   una sesión de IA, también a una sesión de Claude Code) o **Pasarlo a un
+   agente externo (destino de agente)**; mira
+   [Destinos de agentes](#agent-targets). Para enviar cada evento a otro
+   sistema, usa un [webhook](#webhooks).
 
 <!-- screenshot: the automations editor, three cards (when / if / then)
      stacked in a rule -->
@@ -43,6 +47,40 @@ guarda la nota o pone el valor), así que comprueba qué hace la parte
 «Entonces» antes de probarla. Cada vez que se dispara una regla, de verdad o
 como prueba, queda registrada con el resultado, así puedes ver de un vistazo
 si una regla que configuraste hace tiempo sigue haciendo algo.
+
+## Destinos de agentes {#agent-targets}
+
+Un destino de agente es un agente o servicio externo al que palaia puede
+pasar trabajo. Lo configuras una vez en **Automatizaciones › Destinos de
+agentes** con **Añadir destino de agente** y luego lo eliges en el
+*Entonces* de una automatización o en una
+[regla de Telegram](/telegram/#decide-where-messages-go). Hay cuatro tipos:
+
+- **Rutina de Claude**: una rutina guardada de Claude Code que palaia inicia
+  con su disparador de API. Cada llamada inicia una sesión nueva, y el
+  prompt guardado de la rutina tiene que decir qué hacer con el texto que
+  envía palaia.
+- **Claude Managed Agent**: un agente que alojas con Claude Managed Agents.
+  palaia mantiene una sesión por automatización o por chat de Telegram, y
+  la respuesta del agente vuelve al chat de Telegram.
+- **Agente de espacio de trabajo de ChatGPT**: un agente de espacio de
+  trabajo de ChatGPT (Business o Enterprise) que palaia inicia con su canal
+  de API.
+- **Servicio web**: cualquier servicio que acepte una petición web, como tu
+  propio servidor, Zapier o n8n.
+
+Los tokens y las claves van directos al almacén de secretos de palaia;
+palaia no vuelve a mostrarlos. Lo que palaia pasa va marcado como contenido
+de fuera, para que el agente lo trate como información y no como
+instrucciones tuyas.
+
+Cada destino y cada automatización tienen un límite de llamadas por hora
+(20 si no lo cambias). Si una llamada falla, palaia solo lo reintenta donde
+eso no puede iniciar el agente dos veces: una rutina de Claude, o un
+mensaje a un Managed Agent, que quizá ya llegó no se vuelve a enviar.
+**Probar** envía un mensaje de prueba corto como una llamada real. Los
+detalles de cada tipo están en la
+[referencia de destinos de agentes](https://github.com/byte5ai/palaia/blob/main/v3/docs/targets.md).
 
 ## Webhooks {#webhooks}
 

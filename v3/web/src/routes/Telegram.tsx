@@ -64,6 +64,7 @@ import type {
   TelegramRecentMessage,
   TelegramRoute,
   TelegramRouteInput,
+  TargetInfo,
   TelegramStatus,
   TelegramTransport,
   TelegramUrgency,
@@ -93,6 +94,9 @@ const SETUP_GUIDE_URL =
 
 /** The routing wildcard: every chat the bot receives from. */
 const EVERY = "*";
+
+/** How many calls a rule makes to an agent target per hour unless told otherwise. */
+const DEFAULT_TARGET_CALLS = 20;
 
 type T = (typeof telegramMessages)["byLocale"]["en"];
 
@@ -214,6 +218,9 @@ function destinationLabel(
   }
   if (destination.startsWith("inbox:")) {
     return t.destInbox(destination.slice("inbox:".length));
+  }
+  if (destination.startsWith("target:")) {
+    return t.destTarget(destination.slice("target:".length));
   }
   if (destination.startsWith("agent:")) {
     return t.destAgent(destination.slice("agent:".length).split(",").join(", "));
@@ -626,6 +633,7 @@ function RouteEditor({
   const vaultId = useId();
   const typeId = useId();
   const urgencyId = useId();
+  const targetId = useId();
   const [bot, setBot] = useState(draft.bot || bots[0]?.key || "");
   const [chat, setChat] = useState(draft.chat);
   const [kind, setKind] = useState<TelegramDestinationKind>(
@@ -651,11 +659,33 @@ function RouteEditor({
   const [channelProfile, setChannelProfile] = useState(
     draft.destination.profile ?? grantedProfiles[0] ?? "",
   );
+  const [targetName, setTargetName] = useState(draft.destination.target ?? "");
+  const [targetCalls, setTargetCalls] = useState(
+    String(draft.destination.max_calls_per_hour ?? DEFAULT_TARGET_CALLS),
+  );
+  const [targets, setTargets] = useState<TargetInfo[] | null>(null);
   const sendersText = useMessages(telegramSendersMessages);
   const [senders, setSenders] = useState(draft.senders.join(", "));
   const senderIds = parseSenders(senders);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The agent targets are fetched when a rule first points at one.
+  useEffect(() => {
+    if (kind !== "target" || targets !== null) return;
+    let cancelled = false;
+    api
+      .listTargets()
+      .then((list) => {
+        if (!cancelled) setTargets(list);
+      })
+      .catch(() => {
+        if (!cancelled) setTargets([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, targets]);
 
   // A vault the rule names but the hub does not have (yet) stays choosable,
   // so editing such a rule never silently re-points it.
@@ -678,6 +708,13 @@ function RouteEditor({
     }
     if (kind === "session") {
       return { kind, session: channel.trim(), profile: channelProfile };
+    }
+    if (kind === "target") {
+      return {
+        kind,
+        target: targetName,
+        max_calls_per_hour: Number(targetCalls) || DEFAULT_TARGET_CALLS,
+      };
     }
     return { kind, label: eventLabel.trim() || null };
   }
@@ -716,7 +753,9 @@ function RouteEditor({
     (kind === "messenger" && !to.trim()) ||
     (kind === "inbox" && !vault) ||
     (kind === "agent" && !agentNames.trim()) ||
-    (kind === "session" && (!channel.trim() || !channelProfile));
+    (kind === "session" && (!channel.trim() || !channelProfile)) ||
+    (kind === "target" && (!targetName || !/^\d+$/.test(targetCalls.trim())));
+  const pickedTarget = targets?.find((info) => info.target.name === targetName) ?? null;
 
   return (
     <div className="settings-form">
@@ -754,6 +793,7 @@ function RouteEditor({
             { value: "event", label: t.kindEvent },
             { value: "agent", label: t.kindAgent },
             { value: "session", label: sessionOption },
+            { value: "target", label: t.kindTarget },
             ]}
           />
         </Field>
@@ -840,6 +880,41 @@ function RouteEditor({
             value={eventLabel}
             onChange={(event) => setEventLabel(event.target.value)}
           />
+        ) : null}
+        {kind === "target" ? (
+          <>
+            <Field label={t.targetField} controlId={targetId}>
+              {targets !== null && targets.length === 0 ? (
+                <span className="t-sm t-muted">{t.noTargetsYet}</span>
+              ) : (
+                <select
+                  id={targetId}
+                  className="input"
+                  value={targetName}
+                  onChange={(event) => setTargetName(event.target.value)}
+                >
+                  <option value="">{t.chooseTarget}</option>
+                  {(targets ?? []).map((info) => (
+                    <option key={info.target.name} value={info.target.name}>
+                      {info.target.label || info.target.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            {pickedTarget ? (
+              <p className="t-sm t-muted">
+                {pickedTarget.capabilities.can_reply ? t.targetReplies : t.targetNoReply}
+              </p>
+            ) : null}
+            <LabeledInput
+              label={t.targetCallsField}
+              hint={t.targetCallsHint}
+              inputMode="numeric"
+              value={targetCalls}
+              onChange={(event) => setTargetCalls(event.target.value)}
+            />
+          </>
         ) : null}
         {kind === "agent" ? (
           <LabeledInput

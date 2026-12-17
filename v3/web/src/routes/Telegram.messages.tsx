@@ -114,6 +114,16 @@ export const telegramMessages = defineMessages("telegram", {
     agentsHint:
       "The palaia agent this chat talks to (see Agents). Several, separated by commas: a message then names one with @name. The agent answers in this chat.",
     destAgent: (names: string) => `palaia agent ${names}`,
+    kindTarget: "An agent target",
+    targetField: "Agent target",
+    chooseTarget: "Choose an agent target…",
+    noTargetsYet: "There are no agent targets yet. Add one under Automations › Agent targets first.",
+    targetCallsField: "Most calls per hour",
+    targetCallsHint: "A safety limit against cost and loops. Further messages are not handed over.",
+    targetReplies: "Its answer comes back to this chat.",
+    targetNoReply:
+      "It cannot answer here by itself; it can answer with palaia's Telegram tools if palaia is connected to it.",
+    destTarget: (name: string) => `agent target ${name}`,
     toField: "To",
     toHintMessenger: "The agent's handle, or * for everyone — relayed as you, the owner.",
     toHintNoMessenger: "palaia runs without its messenger here, so this rule can't deliver.",
@@ -314,6 +324,16 @@ export const telegramMessages = defineMessages("telegram", {
     agentsHint:
       "Der palaia Agent, mit dem dieser Chat spricht (siehe Agenten). Mehrere, durch Kommas getrennt: eine Nachricht nennt dann einen mit @name. Der Agent antwortet in diesem Chat.",
     destAgent: (names: string) => `palaia Agent ${names}`,
+    kindTarget: "Ein Agenten-Ziel",
+    targetField: "Agenten-Ziel",
+    chooseTarget: "Agenten-Ziel wählen …",
+    noTargetsYet: "Es gibt noch keine Agenten-Ziele. Leg zuerst eins unter Automationen › Agenten-Ziele an.",
+    targetCallsField: "Höchstens Aufrufe pro Stunde",
+    targetCallsHint: "Eine Sicherung gegen Kosten und Endlosschleifen. Weitere Nachrichten werden nicht übergeben.",
+    targetReplies: "Seine Antwort kommt in diesen Chat zurück.",
+    targetNoReply:
+      "Es kann hier nicht von selbst antworten; es kann mit den Telegram-Werkzeugen von palaia antworten, wenn palaia mit ihm verbunden ist.",
+    destTarget: (name: string) => `Agenten-Ziel ${name}`,
     toField: "An",
     toHintMessenger:
       "Der Name des Agenten oder * für alle — weitergeleitet in deinem Namen, als Eigentümer.",
@@ -510,6 +530,16 @@ export const telegramMessages = defineMessages("telegram", {
     agentsHint:
       "El agente de palaia con el que habla este chat (mira Agentes). Varios, separados por comas: un mensaje nombra entonces a uno con @name. El agente responde en este chat.",
     destAgent: (names: string) => `agente de palaia ${names}`,
+    kindTarget: "Un destino de agente",
+    targetField: "Destino de agente",
+    chooseTarget: "Elige un destino de agente…",
+    noTargetsYet: "Aún no hay destinos de agentes. Añade uno antes en Automatizaciones › Destinos de agentes.",
+    targetCallsField: "Máximo de llamadas por hora",
+    targetCallsHint: "Un límite de seguridad contra costes y bucles. Los mensajes de más no se pasan.",
+    targetReplies: "Su respuesta vuelve a este chat.",
+    targetNoReply:
+      "No puede responder aquí por sí mismo; puede responder con las herramientas de Telegram de palaia si palaia está conectado a él.",
+    destTarget: (name: string) => `destino de agente ${name}`,
     toField: "Para",
     toHintMessenger:
       "El identificador del agente, o * para todos — se reenvía en tu nombre, como propietario.",
@@ -709,6 +739,16 @@ export const telegramMessages = defineMessages("telegram", {
     agentsHint:
       "L'agent palaia avec lequel ce chat parle (voir Agents). Plusieurs, séparés par des virgules : un message en nomme alors un avec @name. L'agent répond dans ce chat.",
     destAgent: (names: string) => `agent palaia ${names}`,
+    kindTarget: "Une cible d'agent",
+    targetField: "Cible d'agent",
+    chooseTarget: "Choisis une cible d'agent…",
+    noTargetsYet: "Il n'y a pas encore de cible d'agent. Ajoutes-en d'abord une sous Automatisations › Cibles d'agents.",
+    targetCallsField: "Nombre maximal d'appels par heure",
+    targetCallsHint: "Une limite de sécurité contre les coûts et les boucles. Les messages en trop ne sont pas transmis.",
+    targetReplies: "Sa réponse revient dans ce chat.",
+    targetNoReply:
+      "Il ne peut pas répondre ici de lui-même ; il peut répondre avec les outils Telegram de palaia si palaia est connecté à lui.",
+    destTarget: (name: string) => `cible d'agent ${name}`,
     toField: "À",
     toHintMessenger:
       "L'identifiant de l'agent, ou * pour tout le monde — relayé en ton nom, celui du propriétaire.",
@@ -906,6 +946,16 @@ export const telegramMessages = defineMessages("telegram", {
     agentsHint:
       "L'agente palaia con cui parla questa chat (vedi Agenti). Più agenti, separati da virgole: un messaggio ne nomina allora uno con @name. L'agente risponde in questa chat.",
     destAgent: (names: string) => `agente palaia ${names}`,
+    kindTarget: "Una destinazione agente",
+    targetField: "Destinazione agente",
+    chooseTarget: "Scegli una destinazione agente…",
+    noTargetsYet: "Non ci sono ancora destinazioni agente. Aggiungine prima una in Automazioni › Destinazioni agente.",
+    targetCallsField: "Massimo di chiamate all'ora",
+    targetCallsHint: "Un limite di sicurezza contro costi e cicli. I messaggi in più non vengono passati.",
+    targetReplies: "La sua risposta torna in questa chat.",
+    targetNoReply:
+      "Non può rispondere qui da solo; può rispondere con gli strumenti Telegram di palaia se palaia è connesso.",
+    destTarget: (name: string) => `destinazione agente ${name}`,
     toField: "A",
     toHintMessenger:
       "L'handle dell'agente, oppure * per tutti — inoltrato a tuo nome, come proprietario.",

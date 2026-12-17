@@ -694,6 +694,25 @@ class AgentService:
         state = await self.trigger(name, pending)
         return f"agent {name!r}: run {state}"
 
+    async def on_automation(self, agent: str, automation: str, text: str) -> str:
+        """An automation's ``agent`` action (issue #1103): start a run of
+        ``agent`` with ``text`` as its untrusted input.
+
+        Raises:
+            LookupError: there is no agent of that name.
+        """
+        try:
+            self.store.require(agent)
+        except AgentNotFound as exc:
+            raise LookupError(str(exc)) from exc
+        pending = _Pending(
+            kind="event",
+            detail=f"automation {automation}",
+            inputs=[UntrustedInput(f"automation {automation}", text[:MAX_EVENT_CHARS])],
+        )
+        state = await self.trigger(agent, pending)
+        return f"agent {agent!r}: run {state}"
+
     def on_event(self, envelope: Envelope) -> None:
         """The bus subscriber: start agents whose event trigger matches."""
         event = envelope.event

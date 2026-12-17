@@ -97,6 +97,8 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
     "palaia_telegram_grant_remove": ({"profile": "default"}, "preview"),
     "palaia_automation_delete": ({"automation_id": "a1"}, "preview"),
     "palaia_webhook_delete": ({"hook_id": "h1"}, "preview"),
+    "palaia_target_delete": ({"name": "n8n"}, "preview"),
+    "palaia_target_test": ({"name": "n8n"}, "preview"),
     # This hub (an edge image) is never offered an update, so there is no
     # version to describe; the offered case is test_admin_e2e's update test.
     "palaia_update_install": ({}, "failed"),
