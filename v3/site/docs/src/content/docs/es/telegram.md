@@ -23,7 +23,13 @@ mensajes:
 - **a un [agente de palaia](/palaia-agents/)**, que se ejecuta y responde en
   ese chat,
 - **a una sesión de Claude Code** que esté en marcha en ese momento, que
-  puede responder en el mismo chat (consulta más abajo).
+  puede responder en el mismo chat (consulta más abajo),
+- **a un [destino de agente](/automations/#agent-targets)**, un agente
+  externo como una rutina de Claude, un Claude Managed Agent, un agente de
+  espacio de trabajo de ChatGPT o un servicio web. La respuesta de un
+  Claude Managed Agent vuelve al chat como respuesta al mensaje; los demás
+  pueden responder con las herramientas de Telegram de palaia. Cada una de
+  estas reglas tiene su propio límite de llamadas por hora.
 
 Un mensaje de un chat sin regla no se entrega a ninguna parte. Aparece en
 *Mensajes recientes* como «Ninguna regla coincide», junto con las claves de

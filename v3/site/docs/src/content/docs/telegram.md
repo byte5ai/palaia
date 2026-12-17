@@ -22,7 +22,12 @@ chat (or for "every chat of this bot") you choose where its messages go:
 - **to a [palaia agent](/palaia-agents/)**, which runs and answers in
   that chat,
 - **to a Claude Code session** that is running right now, which can answer
-  in the same chat (see below).
+  in the same chat (see below),
+- **to an [agent target](/automations/#agent-targets)**, an outside agent
+  such as a Claude routine, a Claude Managed Agent, a ChatGPT workspace
+  agent or a web service. A Claude Managed Agent's answer comes back into
+  the chat as a reply; the others can answer with palaia's Telegram tools.
+  Each such rule has its own limit of calls per hour.
 
 A message from a chat with no rule is not delivered anywhere. It shows up
 under *Recent messages* as "No rule matched", together with the chat keys

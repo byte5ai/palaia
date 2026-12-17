@@ -25,7 +25,13 @@ seine Nachrichten gehen:
 - **an einen [palaia-Agenten](/palaia-agents/)**, der in diesem Chat läuft
   und antwortet,
 - **an eine Claude-Code-Sitzung**, die gerade läuft und im selben Chat
-  antworten kann (siehe unten).
+  antworten kann (siehe unten),
+- **an ein [Agenten-Ziel](/automations/#agent-targets)**, einen externen
+  Agenten wie eine Claude-Routine, einen Claude Managed Agent, einen
+  ChatGPT-Workspace-Agenten oder einen Webdienst. Die Antwort eines Claude
+  Managed Agent kommt als Antwort in den Chat zurück; die anderen können
+  mit den Telegram-Tools von palaia antworten. Jede solche Regel hat ihre
+  eigene Grenze für Aufrufe pro Stunde.
 
 Eine Nachricht aus einem Chat ohne Regel wird nirgendwohin zugestellt. Sie
 erscheint unter *Letzte Nachrichten* als „Keine Regel passt“, zusammen mit

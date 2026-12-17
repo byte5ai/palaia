@@ -25,7 +25,13 @@ ses messages :
 - **vers un [agent palaia](/palaia-agents/)**, qui s'exécute et répond dans
   ce chat,
 - **vers une session Claude Code** en cours d'exécution, qui peut répondre
-  dans le même chat (voir plus bas).
+  dans le même chat (voir plus bas),
+- **vers une [cible d'agent](/automations/#agent-targets)**, un agent
+  externe comme une routine Claude, un Claude Managed Agent, un agent
+  d'espace de travail ChatGPT ou un service web. La réponse d'un Claude
+  Managed Agent revient dans le chat en réponse au message ; les autres
+  peuvent répondre avec les outils Telegram de palaia. Chacune de ces
+  règles a sa propre limite d'appels par heure.
 
 Un message venant d'un chat sans règle n'est livré nulle part. Il apparaît
 sous *Messages récents* avec la mention « Aucune règle ne correspond »,
