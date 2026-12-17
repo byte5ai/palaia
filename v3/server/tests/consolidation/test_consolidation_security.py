@@ -15,15 +15,17 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastmcp import Client, FastMCP
+from mcp import McpError
 
 from palaia_hub.aitools.client import HelperClient
 from palaia_hub.aitools.runner import ModelSelection
 from palaia_hub.auth.store import TokenStore
 from palaia_hub.config import HubConfig, load_config
 from palaia_hub.consolidation.models import ConsolidationSettings
-from palaia_hub.consolidation.profile import ReadOnlyProfileMiddleware
+from palaia_hub.consolidation.profile import NO_RUN_TOKEN, ReadOnlyProfileMiddleware
 from palaia_hub.consolidation.wiring import build_consolidation
 from palaia_hub.curator.profile import curator_tool_actions, curator_tool_vaults
 from palaia_hub.curator.session import SessionRequest
@@ -227,25 +229,153 @@ async def test_the_profile_serves_nothing_without_a_live_run_token(
             assert "only alpha knows" not in _text(result), label
 
 
-async def test_the_guard_fails_closed_without_a_token_store(tmp_path: Path) -> None:
+@pytest.mark.parametrize("bound", [False, True], ids=["no-store", "store"])
+async def test_the_guard_refuses_every_request_without_a_run_token(
+    tmp_path: Path, bound: bool
+) -> None:
+    """Issue #1095: inside MCP too, ``initialize`` is the first request refused.
+
+    A profile mounted without the hub's entry check (no HTTP, no token) gets
+    no session at all: not the server instructions, not a resource, not the
+    tool list.
+    """
     engine = VaultEngine(tmp_path / "work", name="work")
     await engine.open(purpose="Work.", create=True)
     try:
         mount = VaultMountConfig(key="work", name="work", purpose="Work.")
-        server = FastMCP("consolidation")
+        server = FastMCP("consolidation", instructions="IDENTITY: the work memory.")
         server.mount(
             build_vault_server(mount, EngineVaultService(engine)), namespace=mount.namespace
         )
         server.add_middleware(
-            ReadOnlyProfileMiddleware(curator_tool_actions([mount]), curator_tool_vaults([mount]))
+            ReadOnlyProfileMiddleware(
+                curator_tool_actions([mount]),
+                curator_tool_vaults([mount]),
+                token_store=TokenStore(tmp_path / "tokens") if bound else None,
+            )
         )
-        async with Client(server) as client:
-            listed = await client.list_tools()
-            result = await client.call_tool_mcp(f"{mount.namespace}_read", {"permalink": "notes/x"})
+        with pytest.raises(McpError) as refused:
+            async with Client(server) as client:
+                await client.list_resources()
     finally:
         await engine.close()
-    assert listed == []
-    assert result.isError
+    assert refused.value.error.message == NO_RUN_TOKEN
+
+
+# ------------------------- #1095: every request needs the run token at the door
+
+_INITIALIZE = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "probe", "version": "0"},
+    },
+}
+
+
+@pytest.mark.parametrize("config_text", [AUTH_OFF, AUTH_ON], ids=["auth-off", "auth-on"])
+async def test_the_profile_entry_admits_only_a_live_run_token(
+    tmp_path: Path, config_text: str
+) -> None:
+    """An ``initialize`` with anything but a live run token gets a 401.
+
+    Before issue #1095 a persisted key created for the profile's path passed
+    the entry, and only the tool list and calls checked for a run token: the
+    session opened, with the server instructions and every resource.
+    """
+    await _memory(tmp_path, "alpha")
+    async with production_hub(tmp_path, config_text) as production:
+        store = production.token_store
+        scopes = ["vault:alpha:read"]
+        _live_id, live = store.issue_ephemeral(
+            "consolidation", CONSOLIDATION_PROFILE_PATH, scopes, ttl_seconds=TTL
+        )
+        revoked_id, revoked = store.issue_ephemeral(
+            "consolidation", CONSOLIDATION_PROFILE_PATH, scopes, ttl_seconds=TTL
+        )
+        store.revoke_ephemeral(revoked_id)
+        _expired_id, expired = store.issue_ephemeral(
+            "consolidation", CONSOLIDATION_PROFILE_PATH, scopes, ttl_seconds=0.01
+        )
+        _curator_id, curator_run = store.issue_ephemeral(
+            "curator", "curator", scopes, ttl_seconds=TTL
+        )
+        tokens = {
+            "no token": None,
+            "a made-up token": "plt_nobody.secret",
+            "a client key for the profile": store.create(
+                "laptop", CONSOLIDATION_PROFILE_PATH, scopes
+            ).token,
+            "a revoked run token": revoked,
+            "an expired run token": expired,
+            "the curator's run token": curator_run,
+            "a live run token": live,
+        }
+        await asyncio.sleep(0.05)
+        status: dict[str, int] = {}
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=production.app), base_url=BASE_URL
+        ) as http:
+            for label, token in tokens.items():
+                headers = {"accept": "application/json, text/event-stream"}
+                if token is not None:
+                    headers["authorization"] = f"Bearer {token}"
+                response = await http.post(
+                    f"/mcp/{CONSOLIDATION_PROFILE_PATH}/", json=_INITIALIZE, headers=headers
+                )
+                status[label] = response.status_code
+
+    assert status.pop("a live run token") == 200
+    assert status == dict.fromkeys(status, 401)
+
+
+# ----------------------------- #1095: a run learns nothing of the other memories
+
+
+@pytest.mark.parametrize("config_text", [AUTH_OFF, AUTH_ON], ids=["auth-off", "auth-on"])
+async def test_a_run_session_is_told_nothing_about_the_mounted_memories(
+    tmp_path: Path, config_text: str
+) -> None:
+    """No memory's name or purpose in the instructions, no guide to list or read.
+
+    The profile mounts every memory; a run reads one. Before issue #1095 its
+    session got an IDENTITY line per memory (name and purpose) and every
+    memory's guides as resources.
+    """
+    await _memory(tmp_path, "alpha")
+    await _memory(tmp_path, "beta")
+    async with production_hub(tmp_path, config_text) as production:
+        namespaces = {v.key: v.namespace for v in production.dynamic_gateway.config.vaults}
+        _id, token = production.token_store.issue_ephemeral(
+            "consolidation", CONSOLIDATION_PROFILE_PATH, ["vault:alpha:read"], ttl_seconds=TTL
+        )
+        url = f"{BASE_URL}/mcp/{CONSOLIDATION_PROFILE_PATH}/"
+        async with Client(mcp_client_transport(production.app, url, token=token)) as client:
+            assert client.initialize_result is not None
+            instructions = client.initialize_result.instructions or ""
+            resources = await client.list_resources()
+            templates = await client.list_resource_templates()
+            prompts = await client.list_prompts()
+            reads: dict[str, str] = {}
+            for key, namespace in namespaces.items():
+                for guide in ("ai_assistant_guide", "migration_guide"):
+                    uri = f"guide://{namespace}/{key}/{guide}"
+                    try:
+                        await client.read_resource(uri)
+                        reads[uri] = "served"
+                    except McpError:
+                        reads[uri] = "refused"
+
+    assert "beta" not in instructions
+    assert "alpha" not in instructions
+    assert resources == []
+    assert templates == []
+    assert prompts == []
+    assert len(reads) == 4
+    assert set(reads.values()) == {"refused"}
 
 
 # --------------------------------------------------- B2: not an OAuth resource

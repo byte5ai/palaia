@@ -984,3 +984,154 @@ def test_no_workflow_listens_to_pull_request_target(path: Path) -> None:
     assert "pull_request_target" not in names, (
         f"{path.name}: use pull_request; pull_request_target is blocked on this public repo"
     )
+
+
+# ---------------------------------------------------------------------------
+# Issue #1091: a `redispatch_only` run from a newer commit with the same
+# v3/VERSION built the skill ZIPs from that commit and overwrote the tag's
+# assets with `--clobber`. The step builds from the tag and keeps assets
+# that are already right.
+# ---------------------------------------------------------------------------
+
+_SKILLS = _V3_ROOT / "clients" / "skills"
+_BUILDER = _V3_ROOT / "server" / "src" / "palaia_hub" / "client_skills.py"
+
+#: A ``gh`` that keeps the release's assets in a folder: ``release
+#: download`` copies one out (and fails when there is none), ``release
+#: upload`` copies one in (and fails over an existing one without
+#: ``--clobber``). Each upload is recorded.
+_FAKE_GH = """#!{python}
+import shutil, sys
+from pathlib import Path
+assets = Path({assets!r})
+args = sys.argv[1:]
+def value(flag):
+    return args[args.index(flag) + 1]
+if args[:2] == ["release", "download"]:
+    found = assets / value("--pattern")
+    if not found.exists():
+        sys.exit("no assets match the file pattern")
+    shutil.copy(found, Path(value("--dir")) / found.name)
+elif args[:2] == ["release", "upload"]:
+    files = [Path(a) for a in args[3:] if not a.startswith("--") and a != value("--repo")]
+    for source in files:
+        if (assets / source.name).exists() and "--clobber" not in args:
+            sys.exit("asset under the same name already exists")
+    for source in files:
+        shutil.copy(source, assets / source.name)
+        with open({uploads!r}, "a") as log:
+            log.write(source.name + chr(10))
+else:
+    sys.exit("unexpected gh call: " + " ".join(args))
+"""
+
+
+def _attach_zips_script() -> str:
+    steps = _cut_workflow()["jobs"]["cut"]["steps"]
+    return next(s for s in steps if s.get("name") == "Attach the skill ZIPs")["run"]
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
+
+
+def _released_and_newer(tmp_path: Path) -> Path:
+    """A checkout of a commit newer than the tag ``v3.9.9`` on its origin,
+    with a skill changed after the tag and the tag itself not fetched (the
+    workflow's checkout has only the dispatched commit)."""
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "-q", "-b", "main")
+    (origin / "v3" / "server" / "src" / "palaia_hub").mkdir(parents=True)
+    shutil.copy(_BUILDER, origin / "v3" / "server" / "src" / "palaia_hub" / "client_skills.py")
+    shutil.copytree(_SKILLS, origin / "v3" / "clients" / "skills")
+    _git(origin, "add", "-A")
+    _git(origin, "commit", "-q", "-m", "release")
+    _git(origin, "tag", "v3.9.9")
+    skill = next((origin / "v3" / "clients" / "skills").glob("*/SKILL.md"))
+    skill.write_text(skill.read_text(encoding="utf-8") + "\nChanged after the release.\n", "utf-8")
+    _git(origin, "commit", "-q", "-am", "newer")
+    work = tmp_path / "work"
+    _git(tmp_path, "clone", "-q", "--no-tags", str(origin), str(work))
+    return work
+
+
+def _released_zips(tmp_path: Path) -> dict[str, bytes]:
+    """The ZIPs the tag's own skills make (the repository's current ones)."""
+    out = tmp_path / "expected"
+    subprocess.run(
+        ["python3", "-I", str(_BUILDER), "zip", "--skills", str(_SKILLS), "--out", str(out)],
+        check=True,
+    )
+    return {p.name: p.read_bytes() for p in out.iterdir()}
+
+
+def _run_attach(tmp_path: Path, work: Path, assets: Path) -> tuple[list[str], str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    uploads = tmp_path / "uploads"
+    uploads.write_text("", encoding="utf-8")
+    gh = bin_dir / "gh"
+    gh.write_text(
+        _FAKE_GH.format(python=shutil.which("python3"), assets=str(assets), uploads=str(uploads)),
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir()
+    result = subprocess.run(
+        ["bash", "-e", "-c", _attach_zips_script()],
+        cwd=work,
+        env={
+            "PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(tmp_path),
+            "TAG": "v3.9.9",
+            "RUNNER_TEMP": str(runner_temp),
+            "GITHUB_REPOSITORY": "byte5ai/palaia",
+            "GIT_CONFIG_NOSYSTEM": "1",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return uploads.read_text(encoding="utf-8").splitlines(), result.stdout
+
+
+@_NEEDS_BASH
+def test_the_skill_zips_come_from_the_release_tag_not_a_newer_commit(tmp_path: Path) -> None:
+    work = _released_and_newer(tmp_path)
+    assets = tmp_path / "assets"
+    assets.mkdir()
+
+    uploads, _ = _run_attach(tmp_path, work, assets)
+
+    expected = _released_zips(tmp_path)
+    assert sorted(uploads) == sorted(expected)
+    assert {p.name: p.read_bytes() for p in assets.iterdir()} == expected
+
+
+@_NEEDS_BASH
+def test_a_redispatch_keeps_the_zips_that_are_right_and_fixes_the_others(
+    tmp_path: Path,
+) -> None:
+    work = _released_and_newer(tmp_path)
+    expected = _released_zips(tmp_path)
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    for name, data in expected.items():
+        (assets / name).write_bytes(data)
+    wrong, *right = sorted(expected)
+    (assets / wrong).write_bytes(b"not the released skill")
+
+    uploads, output = _run_attach(tmp_path, work, assets)
+
+    assert uploads == [wrong]
+    assert {p.name: p.read_bytes() for p in assets.iterdir()} == expected
+    for name in right:
+        assert f"{name}: already attached" in output

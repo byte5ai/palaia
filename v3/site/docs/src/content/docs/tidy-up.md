@@ -30,6 +30,12 @@ every week at a time you pick, or only when you press **Run now**. Your AI
 can start a run too when you ask it to (`<memory>_memory_consolidate_run`), and on
 the command line `palaia consolidate <memory>` does the same.
 
+Times are your palaia server's local time and follow daylight saving. A run
+that comes up while an import into the memory is still running waits for
+it, and the answer you gave for that import decides first: with "don't
+tidy up" the waiting run stops, with "suggest" it only suggests. If the
+import still runs after six hours, the run stops without changing anything.
+
 ## What a run does
 
 palaia looks for notes that belong together: exact duplicates, notes with
@@ -71,7 +77,7 @@ notes changes.
   [Your memory](/memory/).
 - **It makes at most 50 changes per run** (you can set from 1 to 500), and
   asks the model about at most that many groups. The rest waits for the
-  next run.
+  next run, also a group whose changes don't fit what is left of a run.
 - **It never writes over a newer edit.** If you or one of your apps change
   a note while palaia looks at it, palaia leaves the note and looks again
   next time. A suggestion you approve later is not applied if one of its
@@ -85,7 +91,9 @@ with the model's reason. **Undo** reverts one change or the whole run.
 
 palaia undoes a change only if nobody edited the note since. If you or an
 AI app changed it afterwards, the undo is refused and tells you which later
-change is in the way, so nothing you did later is lost.
+change is in the way, so nothing you did later is lost. An undo puts each
+note back exactly as it was, comments in its header included, and either
+restores every note of a change or none of them.
 
 ## Which model, and what it costs
 

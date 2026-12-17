@@ -65,6 +65,12 @@ that chat should go, and save. The next message follows the rule.
 Group and channel ids start with a minus sign (`-1001234567890`); that is
 normal. A rule for one exact chat always wins over a rule for "every chat".
 
+**Only some people.** A rule can also name the people it accepts, under
+**Only these people**, by their Telegram user id (a number). Messages from
+anyone else in that chat are not delivered; *Recent messages* shows their
+id, so you can add them if they should get through. Leave the field empty
+to accept everyone in the chat.
+
 ## Let an AI tool answer
 
 Sending is **off by default**. Under *Who can send*, click **Let a tool
@@ -121,17 +127,31 @@ Anthropic still calls a research preview.
    normal interactive session, not with `claude -p`.
 
 While the session runs, the rule on the Telegram page says which computer is
-listening. Start a second session of the same tool set with the same channel
-name and it takes over from the first. A Claude Code session started without
-the channel flag still offers the plugin's tools, but does not listen.
+listening. A second session of the same tool set with the same channel name
+does not take the messages away from it: it waits, and takes over when the
+first session ends, or at once when you ask Claude in that session to take
+over. A Claude Code session started without the channel flag still offers
+the plugin's tools, but does not listen.
+
+**Approve tool use from Telegram.** If the rule names its people (*Only
+these people*, above), the session also sends its tool approvals to them:
+when Claude wants to run a tool that needs your yes, the question comes to
+the chat, and you answer `yes` or `no` with the short code it shows. The
+terminal still asks too; the first answer counts. Answers from anyone not
+on the list are ignored. Name only people you would let use your keyboard.
+
+**Messages from other agents.** Other AI sessions connected to palaia can
+send this session [messages](/agents-messages/), too. When the tool set
+has the messenger on, they appear in the Claude Code session as soon as
+they arrive, and Claude can answer them in the same conversation. The
+sender then sees the message as read.
 
 Good to know:
 
 - **Messages are not kept.** If no session is listening, the message is
   not delivered, and *Recent messages* says so.
-- **Approvals stay in the terminal.** The session cannot ask you in
-  Telegram whether it may run a tool, because palaia checks the chat, not
-  the person writing in it.
+- **Approvals need named people.** For a rule open to everyone in the
+  chat, the session keeps asking for approvals in the terminal only.
 - **Anyone in the chat can give the session instructions.** Route only
   chats where you trust every member as you would trust someone at your
   keyboard.

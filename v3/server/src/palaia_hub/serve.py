@@ -103,6 +103,7 @@ from .oauth.verifier import (
     HubAuth,
     build_hub_auth,
     build_profile_auth,
+    build_run_token_auth,
     oauth_client_connected_hook,
 )
 from .stash.service import StashService
@@ -541,6 +542,8 @@ async def build_production_app(
             # Issue #494: `kind: session` routes and the channel tools
             # register Claude Code sessions here.
             directory=directory_service,
+            # Issue #1084: and hand those sessions their messenger envelopes.
+            inbox=messenger_service,
         ),
         bot_api,
         owns_api=telegram_api is None,
@@ -577,12 +580,12 @@ async def build_production_app(
         on_oauth_used=on_oauth_used,
     )
     # SPEC-702: the consolidation profile is no OAuth resource and serves only
-    # the short-lived token of a run, so it checks this hub's tokens and
-    # nothing else, in every mode — also with `auth_enabled: false`. Its own
-    # guard (`ReadOnlyProfileMiddleware`) then admits only a live run token.
-    consolidation_auth = build_profile_auth([CONSOLIDATION_PROFILE_PATH], token_store=token_store)[
-        CONSOLIDATION_PROFILE_PATH
-    ]
+    # the short-lived token of a run, so its entry admits a live run token
+    # issued for it and nothing else, in every mode — also with
+    # `auth_enabled: false` — for every MCP request, `initialize` included
+    # (issue #1095). Its own guard (`ReadOnlyProfileMiddleware`) checks the
+    # same again and narrows the tools to the memory the token reads.
+    consolidation_auth = build_run_token_auth(CONSOLIDATION_PROFILE_PATH, token_store)
     if any(p.path == CONSOLIDATION_PROFILE_PATH for p in profiles):
         token_verifiers[CONSOLIDATION_PROFILE_PATH] = consolidation_auth
 

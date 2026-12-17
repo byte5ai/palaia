@@ -90,6 +90,11 @@ logger = logging.getLogger("palaia_hub.messenger.service")
 
 Publisher = Callable[[str, dict[str, Any]], None]
 
+#: Told the recipient handle of every envelope as it lands in an inbox
+#: (issue #1084): how a Claude Code channel session waiting on the hub
+#: learns that it has mail without polling. A handle only — never the body.
+ArrivalWatcher = Callable[[str], None]
+
 
 # What the owner reads when the dashboard's compose form is refused. Texts that
 # only an agent's own session meets (its session secret, another session's
@@ -492,6 +497,21 @@ class MessengerService:
         #: ``palaia_hub.app.create_app`` builds the service before it has an
         #: event bus in hand.
         self.publish = publish
+        self._watchers: list[ArrivalWatcher] = []
+
+    def watch(self, watcher: ArrivalWatcher) -> None:
+        """Call ``watcher`` with the recipient handle of every envelope that
+        lands in an inbox from now on (issue #1084). In process and
+        synchronous, on the event loop that ran the send; a watcher that
+        raises is logged and does not fail the send."""
+        self._watchers.append(watcher)
+
+    def _tell_watchers(self, recipient: str) -> None:
+        for watcher in self._watchers:
+            try:
+                watcher(recipient)
+            except Exception:  # noqa: BLE001 - a watcher must not fail the send
+                logger.exception("an arrival watcher failed for %s", recipient)
 
     # -- events ----------------------------------------------------------
 
@@ -710,6 +730,8 @@ class MessengerService:
             self._emit("message.sent", EnvelopeMetadata.of(item).model_dump())
             if item.recipient == OWNER_HANDLE:
                 self._notify_owner(item)
+            else:
+                self._tell_watchers(item.recipient)
         return SendResult(
             envelopes=[item.envelope for item in items],
             recipients=[item.recipient for item in items],
@@ -984,4 +1006,4 @@ def envelope_summary(envelope: Envelope) -> str:
     return " ".join(parts)
 
 
-__all__ = ["MessengerService", "Publisher", "SessionLookup", "envelope_summary"]
+__all__ = ["ArrivalWatcher", "MessengerService", "Publisher", "SessionLookup", "envelope_summary"]

@@ -377,6 +377,11 @@ class RunRecord(BaseModel):
     summary: str = ""
     counts: RunCounts = Field(default_factory=RunCounts)
     error: str | None = None
+    #: The memory's durable identity when the run started
+    #: (:attr:`palaia_hub.vault.VaultEngine.identity`): a later memory of
+    #: the same name is another memory, which this run never changes and
+    #: whose notes its undo never touches.
+    memory_id: str | None = None
     changes: list[ChangeRecord] = Field(default_factory=list)
 
 

@@ -832,3 +832,52 @@ async def test_insufficient_scope_on_the_retry_after_a_renewal_asks_the_owner(
     state = oauth.state(KEY)
     assert state.state == "step_up_needed"
     assert state.step_up_scopes == (WRITE_SCOPE,)
+
+
+# ------------------------------------------------- issue #1091 (rc18 review)
+
+
+async def test_a_renewal_scheduled_before_a_sign_out_renews_nothing(
+    oauth: UpstreamOAuth, fixture: OAuthFixture, clock: Clock
+) -> None:
+    """The sign-out comes after the renewal was scheduled with the old
+    tokens but before it runs: the old sign-in is neither renewed nor
+    stored again."""
+    await _sign_in(oauth, fixture)
+    clock.offset = 7200  # the access token is due for renewal
+    waiting = asyncio.create_task(oauth.access_token(KEY))
+    await asyncio.sleep(0)  # the renewal is scheduled, not run yet
+    oauth.sign_out(KEY)
+    with pytest.raises(SignInNeededError):
+        await waiting
+    assert [r for r in fixture.token_requests if r["grant_type"] == "refresh_token"] == []
+    assert not oauth.is_signed_in(KEY)
+    assert oauth.state(KEY).detail == "Signed out."
+
+
+@pytest.mark.parametrize("step", ["discover", "register_client"])
+@pytest.mark.parametrize("how", ["sign_out", "remove_clients", "address_changed"])
+async def test_ending_a_sign_in_while_it_starts_keeps_nothing_of_it(
+    oauth: UpstreamOAuth,
+    fixture: OAuthFixture,
+    secret_store: SecretStore,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+    how: str,
+) -> None:
+    """A sign-out (or new client, or changed address) during discovery or
+    client registration: the sign-in that was starting keeps no client and
+    can not finish afterwards."""
+    real = getattr(oauth_module, step)
+
+    async def ended_meanwhile(*args: Any, **kwargs: Any) -> Any:
+        result = await real(*args, **kwargs)
+        _ends_sign_ins(oauth, how, fixture)
+        return result
+
+    monkeypatch.setattr(oauth_module, step, ended_meanwhile)
+    with pytest.raises(UnknownSignInError, match="ended while it started"):
+        await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    assert secret_store.oauth_issuers(KEY, "client") == []
+    assert fixture.authorize_requests == []
+    assert not oauth.is_signed_in(KEY)

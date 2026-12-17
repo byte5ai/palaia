@@ -5777,6 +5777,20 @@ def test_legacy_tables_whose_rules_cannot_be_read_are_not_sure(tmp_path: Path, b
     assert f"{family}tables" in verdict
 
 
+def test_an_nftables_ruleset_that_cannot_be_read_is_not_sure(tmp_path: Path) -> None:
+    """#1091: with nftables' module loaded, a failing `nft list ruleset`
+    read as an empty ruleset, and the server could pass as new without a
+    firewall. A read error is not an empty firewall, as for iptables."""
+    server = _new_server(tmp_path)
+    server.path("sys/module/nf_tables").mkdir(parents=True)
+    _stub(tmp_path, "nft", "echo 'netlink: Error: cache initialization failed' >&2\nexit 1\n")
+
+    verdict = _verdict(server)
+
+    assert verdict.startswith("not sure — "), verdict
+    assert "nft" in verdict
+
+
 def test_an_empty_or_missing_legacy_table_list_leaves_a_server_new(tmp_path: Path) -> None:
     server = _new_server(tmp_path)
     server.path("proc/net").mkdir(parents=True)

@@ -58,7 +58,13 @@ from .apps.recall_app import RESOURCE_URI as RECALL_EXPLORER_URI
 from .apps.recall_app import render_recall_explorer_html
 from .apps.review_app import RESOURCE_URI as REVIEW_QUEUE_URI
 from .apps.review_app import render_review_queue_html
-from .config import MODEL_SESSION_PROFILE_PATHS, GatewayConfig, ProfileConfig
+from .config import (
+    CONSOLIDATION_PROFILE_PATH,
+    MODEL_SESSION_PROFILE_PATHS,
+    GatewayConfig,
+    ProfileConfig,
+    VaultMountConfig,
+)
 from .directory_tools import build_directory_server
 from .help_tool import TOOL_NAME as HELP_TOOL
 from .help_tool import register_about_palaia
@@ -70,9 +76,14 @@ from .memory_tools import (
 )
 from .messenger_tools import build_messenger_server
 from .naming import resolve_tool_names
-from .semantic_routing import build_semantic_routing_server
+from .semantic_routing import (
+    ROUTER_INSTRUCTIONS,
+    ROUTER_NAMED_TOOLS,
+    build_semantic_routing_server,
+)
 from .skill_prompt import register_usage_skill
 from .stash_tools import build_stash_server
+from .status_tool import TOOL_NAME as STATUS_TOOL
 from .status_tool import ProfileServer, register_memory_status
 from .telegram_tools import build_telegram_server
 from .vault_protocol import VaultService
@@ -126,6 +137,74 @@ def help_pointer() -> str:
         f"HELP: when the person asks what palaia can do or how one of its features "
         f"works, call {HELP_TOOL} (with a topic for that feature's page)."
     )
+
+
+#: The most of a server's instructions a client keeps: Claude Code cuts at
+#: 4,096 characters and drops the rest without a word (issues #521, #1091;
+#: ``tests/gateway/test_server_instructions.py`` names the source).
+INSTRUCTIONS_LIMIT = 4096
+
+#: Ends a memory's purpose that had to be shortened in the instructions;
+#: ``memory_status`` still returns it whole.
+_CUT_PURPOSE = f" … ({STATUS_TOOL} has the rest)"
+
+
+def _cut(text: str, room: int) -> str:
+    """``text`` in at most ``room`` characters, marked where it was cut."""
+    if len(text) <= room:
+        return text
+    if room <= 0:
+        return ""
+    if room > 2 * len(_CUT_PURPOSE):
+        return text[: room - len(_CUT_PURPOSE)].rstrip() + _CUT_PURPOSE
+    return text[: room - 1].rstrip() + "…"
+
+
+def _fit_purposes(purposes: Sequence[str], room: int) -> list[str]:
+    """The purposes in ``room`` characters together: a short one stays
+    whole, and what it leaves goes to the longer ones in equal shares."""
+    fitted = list(purposes)
+    left = max(0, room)
+    order = sorted(range(len(purposes)), key=lambda i: len(purposes[i]))
+    for done, index in enumerate(order):
+        share = left // (len(order) - done)
+        fitted[index] = _cut(purposes[index], share)
+        left -= len(fitted[index])
+    return fitted
+
+
+def profile_instructions(
+    vaults: Sequence[VaultMountConfig],
+    upstreams: Sequence[UpstreamConfig],
+    *,
+    agent_facing: bool,
+    lead: str | None = None,
+) -> str | None:
+    """What a client connecting to a profile is told at ``initialize``.
+
+    One IDENTITY line per memory, then (for a profile an agent talks to)
+    how to use a memory (#1061), where to look up what palaia can do (#746)
+    and the migration guide (#744), then one IDENTITY line per outside
+    service. ``lead`` comes first: the semantic router's own explanation.
+
+    A client may keep only the first :data:`INSTRUCTIONS_LIMIT` characters
+    (issue #1091): the memories' purposes, which their owners write and
+    which have no length limit, get the room the rest leaves, so a long
+    purpose can never push the rules out.
+    """
+    fixed: list[str] = [lead] if lead else []
+    if vaults and agent_facing:
+        fixed += [memory_habits_block(), help_pointer(), migration_pointer(vaults)]
+    tail = [upstream_identity_block(u) for u in upstreams]
+    if not vaults and not fixed and not tail:
+        return None
+    blocks = [*fixed, *(vault_identity_block(v, "") for v in vaults), *tail]
+    # Each memory's purpose sits after its "IDENTITY: … vault." plus a space.
+    room = INSTRUCTIONS_LIMIT - len("\n\n".join(blocks)) - len(vaults)
+    purposes = _fit_purposes([v.purpose for v in vaults], room)
+    identity = [vault_identity_block(v, p) for v, p in zip(vaults, purposes, strict=True)]
+    head = [lead] if lead else []
+    return "\n\n".join([*head, *identity, *fixed[len(head) :], *tail])
 
 
 class GatewayConfigError(ValueError):
@@ -331,19 +410,20 @@ def _build_profile_server(
     mounted_upstreams = [
         (upstream_mounts or {})[key] for key in profile.upstreams if key in (upstream_mounts or {})
     ]
-    identity_blocks = [vault_identity_block(v) for v in vault_configs]
     # Issue #1061: how to use a memory, once per profile, right after the
     # IDENTITY lines (a client that cuts long instructions keeps the start);
     # then where to look up what palaia can do (#746), and the migration
     # guide (#744). Not on a model session's path (the curator, SPEC-702's
     # consolidation): it curates, never answers a person, saves what it
     # learned or imports.
-    if vault_configs and profile.path not in MODEL_SESSION_PROFILE_PATHS:
-        identity_blocks.append(memory_habits_block())
-        identity_blocks.append(help_pointer())
-        identity_blocks.append(migration_pointer(vault_configs))
-    identity_blocks += [upstream_identity_block(m.config) for m in mounted_upstreams]
-    instructions = "\n\n".join(identity_blocks) if identity_blocks else None
+    agent_facing = profile.path not in MODEL_SESSION_PROFILE_PATHS
+    upstream_configs = [m.config for m in mounted_upstreams]
+    # Issue #1095: one consolidation profile serves every run, but a run reads
+    # one memory (SPEC-702), so its instructions name none: every session
+    # would otherwise learn the names and purposes of all memories mounted.
+    # The run's own prompt says which memory it consolidates.
+    named_vaults = vault_configs if profile.path != CONSOLIDATION_PROFILE_PATH else []
+    instructions = profile_instructions(named_vaults, upstream_configs, agent_facing=agent_facing)
     # `auth` (SPEC-108): a TokenVerifier here makes FastMCP wrap this
     # profile's HTTP endpoint in its own RequireAuthMiddleware/
     # BearerAuthBackend — every request needs a bearer token this verifier
@@ -473,7 +553,23 @@ def _build_profile_server(
     # this full server. Built last, so the router always reflects every
     # vault/stash/hidden-tool decision already applied above.
     if profile.semantic_routing:
-        router = build_semantic_routing_server(profile, server)
+        # Issue #1091: the router stands in for every tool named in the
+        # profile's instructions, so it carries those instructions too,
+        # after saying how to reach a tool through its search.
+        router = build_semantic_routing_server(
+            profile,
+            server,
+            instructions=profile_instructions(
+                named_vaults,
+                upstream_configs,
+                agent_facing=agent_facing,
+                lead=(
+                    f"{ROUTER_INSTRUCTIONS} {ROUTER_NAMED_TOOLS}"
+                    if vault_configs or upstream_configs
+                    else ROUTER_INSTRUCTIONS
+                ),
+            ),
+        )
         # The router is what such a profile serves; it lists no tools of its
         # own, but the skill (#1074) is served on it all the same.
         if vault_configs and profile.path not in MODEL_SESSION_PROFILE_PATHS:
