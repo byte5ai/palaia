@@ -9,6 +9,7 @@ change at the next start (SPEC-707, the pending pattern of #994).
 
 from __future__ import annotations
 
+import errno
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -455,15 +456,17 @@ async def test_clearing_the_key_never_sends_another_secret_in_its_place(
         assert set(_record(production, key).secret_env) == {"SIGNING_SECRET"}
 
 
-async def test_a_rollback_whose_server_cannot_be_put_back_stays_open_for_the_next_start(
+async def test_a_rollback_whose_server_cannot_be_put_back_is_finished_at_the_next_start(
     tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The record keeps the change open until the server is back, so record,
-    server and secrets agree again after the next start."""
+    """#1092: the answer says the previous settings come back; the undo is
+    journaled, so the next start puts them back instead of adopting the new
+    key that config.yaml already held."""
     fake = _fake(http_upstream)
     production = await _hub(tmp_path, fake)
     async with _running(production) as http:
         key = await _remote_installed(production, http, http_upstream)
+        old = _record(production, key)
 
         async def fails(*_args: Any, **_kwargs: Any) -> None:
             raise RuntimeError("refresh failed")
@@ -472,15 +475,339 @@ async def test_a_rollback_whose_server_cannot_be_put_back_stays_open_for_the_nex
         monkeypatch.setattr(install_module.InstallService, "_put_upstream_back", fails)
         changed = await _change(http, {"config": {"api_key": NEW_SECRET}}, key=key)
         assert changed.status_code == 500, changed.text
-        assert _record(production, key).pending is not None
+        assert "when it starts next" in changed.json()["detail"]
+        pending = _record(production, key).pending
+        assert pending is not None and pending.undo
+        # config.yaml already names the new key.
+        saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
+        [server] = [u for u in saved["gateway"]["upstreams"] if u["key"] == key]
+        assert server["auth"]["secret_name"] != old.secret_env["API_KEY"]
     monkeypatch.undo()
 
     restarted = await _restart(tmp_path, fake)
     async with _running(restarted):
         await _reconciled(restarted)
-        record = _record(restarted, key)
-        assert record.pending is None
+        assert _record(restarted, key) == old
         upstream = restarted.upstream_service.config(key)
         assert upstream.auth is not None
-        assert record.secret_env == {"API_KEY": upstream.auth.secret_name}
-        assert _market_secrets(restarted) == {upstream.auth.secret_name: NEW_SECRET}
+        assert upstream.auth.secret_name == old.secret_env["API_KEY"]
+        assert _market_secrets(restarted) == {old.secret_env["API_KEY"]: SECRET}
+        saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
+        [server] = [u for u in saved["gateway"]["upstreams"] if u["key"] == key]
+        assert server["auth"]["secret_name"] == old.secret_env["API_KEY"]
+
+
+# ------------------------------------------------------- #1092 edge cases
+
+
+def _required_remote_entry(url: str) -> dict[str, Any]:
+    entry = _remote_entry(url)
+    entry["config_schema"]["required"] = ["region", "api_key"]
+    return entry
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"clear": ["api_key"]}, {"clear": ["region"]}, {"config": {"region": ""}}],
+    ids=["clear-secret", "clear-plain", "empty-plain"],
+)
+async def test_a_required_setting_cannot_be_cleared_through_the_api(
+    tmp_path: Path, http_upstream: HttpUpstream, body: dict[str, Any]
+) -> None:
+    """#1092: the dashboard keeps required fields filled; the server checks
+    the end state too, so the API cannot leave one without a value."""
+    production = await _hub(tmp_path, _fake(http_upstream))
+    async with _running(production) as http:
+        _follow(production, _required_remote_entry(http_upstream.url))
+        consent = await _consent(http, "acme.remote")
+        installed = await http.post(
+            "/api/market/entry/acme.remote/install",
+            json={
+                "consent_token": consent["token"],
+                "profiles": ["default"],
+                "config": {"region": "eu", "api_key": SECRET},
+            },
+        )
+        assert installed.status_code == 200, installed.text
+        key = str(installed.json()["upstream_key"])
+        before = (
+            _record(production, key),
+            production.upstream_service.config(key),
+            _market_secrets(production),
+        )
+
+        refused = await _change(http, body, key=key)
+
+        assert refused.status_code == 400, refused.text
+        assert "needs the setting" in refused.json()["detail"]
+        after = (
+            _record(production, key),
+            production.upstream_service.config(key),
+            _market_secrets(production),
+        )
+        assert after == before
+        # A change that keeps them filled goes through.
+        kept = await _change(http, {"config": {"region": "us"}}, key=key)
+        assert kept.status_code == 200, kept.text
+
+
+async def test_a_secret_an_earlier_change_could_not_delete_is_deleted_by_the_next(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1092: a name left on ``unused_secrets`` stays listed when the next
+    change succeeds, and that change deletes it."""
+    production = await _hub(tmp_path, _fake(http_upstream))
+    async with _running(production) as http:
+        key = await _remote_installed(production, http, http_upstream)
+        first = _record(production, key).secret_env["API_KEY"]
+        assert production.install_service is not None
+        store = production.install_service.secret_store
+        delete = store.delete
+
+        def stuck(name: str) -> Any:
+            if name == first:
+                raise OSError("the secret store is busy")
+            return delete(name)
+
+        monkeypatch.setattr(store, "delete", stuck)
+        rotated = await _change(http, {"config": {"api_key": NEW_SECRET}}, key=key)
+        assert rotated.status_code == 200, rotated.text
+        assert _record(production, key).unused_secrets == (first,)
+        assert first in _market_secrets(production)
+        monkeypatch.undo()
+
+        again = await _change(http, {"config": {"region": "us"}}, key=key)
+
+        assert again.status_code == 200, again.text
+        record = _record(production, key)
+        assert record.unused_secrets == ()
+        assert _market_secrets(production) == {record.secret_env["API_KEY"]: NEW_SECRET}
+
+
+async def test_a_full_disk_during_a_settings_change_says_so_in_every_language(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1092 (with #1088): the settings path has its sentence for a write
+    that could not be saved, in the reader's language, not a KeyError."""
+    production = await _hub(tmp_path, _fake(http_upstream))
+    async with _running(production) as http:
+        key = await _remote_installed(production, http, http_upstream)
+        old = _record(production, key)
+
+        persist = install_module.InstallService._persist
+        writes = {"n": 0}
+
+        def full_once(service: Any) -> None:
+            # The change's own write fails; the undo's write gets through.
+            writes["n"] += 1
+            if writes["n"] % 2:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            persist(service)
+
+        monkeypatch.setattr(install_module.InstallService, "_persist", full_once)
+        said: set[str] = set()
+        for language in ("en", "de", "es", "fr", "it"):
+            failed = await http.post(
+                f"/api/market/installed/{key}/settings",
+                json={"config": {"region": language}},
+                headers={"Accept-Language": language},
+            )
+            assert failed.status_code == 500, failed.text
+            detail = failed.json()["detail"]
+            assert "No space left on device" in detail
+            said.add(detail)
+        assert len(said) == 5
+        assert "could not save the settings" in next(d for d in said if "palaia could" in d)
+        assert _record(production, key) == old
+
+
+async def test_a_cleared_key_cut_off_keeps_its_role_so_no_other_secret_is_sent(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1092: a record from before #844 knows no key setting. Clearing the
+    key derives it; cut off after config.yaml was saved, the next start
+    must keep that role, so a later change never sends the add-on's other
+    secret, which comes first in the form, as the server's key."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    entry = _remote_entry(http_upstream.url)
+    entry["config_schema"]["properties"] = {
+        "signing_secret": {"type": "secret"},
+        "region": {"type": "string"},
+        "api_key": {"type": "secret"},
+    }
+    async with _running(production) as http:
+        _follow(production, entry)
+        consent = await _consent(http, "acme.remote")
+        response = await http.post(
+            "/api/market/entry/acme.remote/install",
+            json={
+                "consent_token": consent["token"],
+                "profiles": ["default"],
+                "config": {"api_key": SECRET, "signing_secret": "whsec-1"},
+            },
+        )
+        assert response.status_code == 200, response.text
+        key = str(response.json()["upstream_key"])
+        assert production.install_service is not None
+        store = production.install_service.installed_store
+        # As written before #844: no record of which setting is the key.
+        store.put(replace(_record(production, key), auth_env=None))
+        _cut_off(monkeypatch, production.dynamic_gateway, "refresh_upstreams")
+        with pytest.raises(faults.Crash):
+            await _change(http, {"clear": ["api_key"]}, key=key)
+    monkeypatch.undo()
+
+    restarted = await _restart(tmp_path, fake)
+    async with _running(restarted) as http:
+        await _reconciled(restarted)
+        record = _record(restarted, key)
+        assert record.pending is None and record.auth_env == "API_KEY"
+        assert restarted.upstream_service.config(key).auth is None
+
+        changed = await _change(http, {"config": {"signing_secret": "whsec-2"}}, key=key)
+
+        assert changed.status_code == 200, changed.text
+        assert restarted.upstream_service.config(key).auth is None
+
+
+async def test_a_record_without_a_key_setting_never_picks_one_by_its_place(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """#1092: with several secrets and no recorded key setting, none is
+    sent as the server's key; with the form's only secret, that one is."""
+    production = await _hub(tmp_path, _fake(http_upstream))
+    entry = _remote_entry(http_upstream.url)
+    entry["config_schema"]["properties"]["signing_secret"] = {"type": "secret"}
+    async with _running(production) as http:
+        _follow(production, entry)
+        consent = await _consent(http, "acme.remote")
+        response = await http.post(
+            "/api/market/entry/acme.remote/install",
+            json={"consent_token": consent["token"], "profiles": ["default"], "config": {}},
+        )
+        assert response.status_code == 200, response.text
+        key = str(response.json()["upstream_key"])
+        assert production.upstream_service.config(key).auth is None
+
+        changed = await _change(
+            http, {"config": {"api_key": SECRET, "signing_secret": NEW_SECRET}}, key=key
+        )
+
+        assert changed.status_code == 200, changed.text
+        assert production.upstream_service.config(key).auth is None
+        assert _record(production, key).auth_env is None
+
+
+async def test_a_key_refused_by_a_server_thought_down_is_rolled_back(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1092: a status from a passing outage (or none yet after the start)
+    says down; a new key the server then refuses (401) is still rolled
+    back, and the old key kept."""
+    production = await _hub(tmp_path, _fake(http_upstream))
+    async with _running(production) as http:
+        key = await _remote_installed(production, http, http_upstream)
+        before = production.upstream_service.config(key)
+        old = _record(production, key)
+        assert production.install_service is not None
+        secrets = production.install_service.secret_store
+        service = production.upstream_service
+        register = service.register
+
+        async def refusing(upstream: Any) -> Any:
+            status = await register(upstream)
+            if upstream.auth is not None and secrets.get(upstream.auth.secret_name) == TYPO:
+                return replace(
+                    status, up=False, detail="The server answered 401.", sign_in_refused=True
+                )
+            return status
+
+        monkeypatch.setattr(service, "register", refusing)
+        monkeypatch.setattr(service, "is_up", lambda _key: False)
+
+        changed = await _change(http, {"config": {"api_key": TYPO}}, key=key)
+
+        assert changed.status_code == 400, changed.text
+        assert "401" in changed.json()["detail"]
+        assert production.upstream_service.config(key) == before
+        assert _record(production, key) == old
+        assert _market_secrets(production) == {old.secret_env["API_KEY"]: SECRET}
+
+
+async def test_a_rollback_puts_back_the_gateway_even_when_the_registry_kept_the_old_server(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1092: the gateway took the new key, the upstream registry failed
+    before it did. The rollback puts the gateway back too, so config.yaml
+    never names the new key's secret, which the rollback deletes."""
+    production = await _hub(tmp_path, _fake(http_upstream))
+    async with _running(production) as http:
+        key = await _remote_installed(production, http, http_upstream)
+        old = _record(production, key)
+        service = production.upstream_service
+        register = service.register
+        calls = {"n": 0}
+
+        async def fails_once(upstream: Any) -> Any:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("the registry is busy")
+            return await register(upstream)
+
+        monkeypatch.setattr(service, "register", fails_once)
+
+        changed = await _change(http, {"config": {"api_key": NEW_SECRET}}, key=key)
+
+        assert changed.status_code == 500, changed.text
+        assert "previous settings stay" in changed.json()["detail"]
+        name = old.secret_env["API_KEY"]
+        [in_gateway] = [u for u in production.dynamic_gateway.config.upstreams if u.key == key]
+        assert in_gateway.auth is not None and in_gateway.auth.secret_name == name
+        saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
+        [server] = [u for u in saved["gateway"]["upstreams"] if u["key"] == key]
+        assert server["auth"]["secret_name"] == name
+        assert _market_secrets(production) == {name: SECRET}
+        assert _record(production, key) == old
+
+
+async def test_an_add_on_from_before_rc16_cut_off_before_its_new_key_is_stored_runs_again(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1092: a record from before rc16 keeps no rights; the change derives
+    them from the running container. They go into the record with the open
+    change, so a process end before the new key is stored leaves an add-on
+    the next start brings back, not one it holds back."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _installed(production, http, http_upstream)
+        assert production.install_service is not None
+        store = production.install_service.installed_store
+        legacy = replace(_record(production), approved=None, spec=None)
+        store.put(legacy)
+
+        def ended(*_args: Any, **_kwargs: Any) -> None:
+            raise faults.Crash("process end before the secrets are written")
+
+        async def no_undo(*_args: Any, **_kwargs: Any) -> bool:
+            return False
+
+        monkeypatch.setattr(install_module.InstallService, "_write_secrets", ended)
+        monkeypatch.setattr(install_module.InstallService, "_undo_settings", no_undo)
+        with pytest.raises(faults.Crash):
+            await _change(http, {"config": {"region": "us", "api_key": NEW_SECRET}})
+        cut = _record(production)
+        assert cut.pending is not None
+        assert cut.approved is not None and cut.spec is not None
+    monkeypatch.undo()
+
+    restarted = await _restart(tmp_path, fake)
+    async with _running(restarted):
+        await _reconciled(restarted)
+        record = _record(restarted)
+        assert record.pending is None
+        assert record.plain_env == legacy.plain_env and record.secret_env == legacy.secret_env
+        assert record.spec == fake.running[KEY].fingerprint()
+        # Not held back: it stays connected.
+        assert restarted.upstream_service.config(KEY).enabled

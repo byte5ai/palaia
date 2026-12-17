@@ -97,6 +97,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+import yaml
 from fastapi import APIRouter, HTTPException, Request, WebSocket
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -321,6 +322,17 @@ _T = define_messages(
                 "so palaia does not connect it. Fix: update it in Add-ons, or uninstall it and "
                 "install it again."
             ),
+            "required_missing": (
+                "{name!r} needs the setting {settings}, so it cannot be left without a value. "
+                "Fix: enter a value for it."
+            ),
+            "settings_back_at_start": (
+                "palaia could not put the previous settings back yet; it does so when it "
+                "starts next. Fix: restart palaia."
+            ),
+            "settings_not_back": (
+                "palaia could not put the previous settings back; see the hub's log."
+            ),
         },
         "de": {
             "consent_invalid": (
@@ -467,6 +479,18 @@ _T = define_messages(
                 "nicht freigegeben hat, deshalb verbindet palaia es nicht. Aktualisiere es "
                 "unter Add-ons oder deinstalliere es und installiere es neu."
             ),
+            "required_missing": (
+                "{name!r} braucht die Einstellung {settings}, sie darf nicht leer bleiben. "
+                "Gib einen Wert dafür ein."
+            ),
+            "settings_back_at_start": (
+                "palaia konnte die vorherigen Einstellungen noch nicht zurückholen; das "
+                "geschieht beim nächsten Start. Starte palaia neu."
+            ),
+            "settings_not_back": (
+                "palaia konnte die vorherigen Einstellungen nicht zurückholen; siehe das "
+                "Protokoll des Hubs."
+            ),
         },
         "es": {
             "consent_invalid": (
@@ -605,6 +629,17 @@ _T = define_messages(
                 "El complemento {name!r} ejecuta una versión o unos ajustes que palaia no "
                 "aprobó, así que palaia no lo conecta. Actualízalo en Complementos o "
                 "desinstálalo e instálalo de nuevo."
+            ),
+            "required_missing": (
+                "{name!r} necesita el ajuste {settings}; no puede quedarse sin valor. "
+                "Introduce un valor."
+            ),
+            "settings_back_at_start": (
+                "palaia aún no pudo restaurar los ajustes anteriores; lo hará en su próximo "
+                "inicio. Reinicia palaia."
+            ),
+            "settings_not_back": (
+                "palaia no pudo restaurar los ajustes anteriores; consulta el registro del hub."
             ),
         },
         "fr": {
@@ -746,6 +781,17 @@ _T = define_messages(
                 "Le module {name!r} tourne avec une version ou des réglages que palaia n'a pas "
                 "approuvés, donc palaia ne le connecte pas. Mets-le à jour dans Modules ou "
                 "désinstalle-le et réinstalle-le."
+            ),
+            "required_missing": (
+                "{name!r} a besoin du réglage {settings}, il ne peut pas rester vide. "
+                "Saisis une valeur."
+            ),
+            "settings_back_at_start": (
+                "palaia n'a pas encore pu remettre les réglages précédents ; il le fera à "
+                "son prochain démarrage. Redémarre palaia."
+            ),
+            "settings_not_back": (
+                "palaia n'a pas pu remettre les réglages précédents ; consulte le journal du hub."
             ),
         },
         "it": {
@@ -890,6 +936,18 @@ _T = define_messages(
                 "Il componente aggiuntivo {name!r} esegue una versione o impostazioni che "
                 "palaia non ha approvato, quindi palaia non lo collega. Aggiornalo in "
                 "Componenti aggiuntivi oppure disinstallalo e installalo di nuovo."
+            ),
+            "required_missing": (
+                "{name!r} ha bisogno dell'impostazione {settings}, non può restare senza "
+                "valore. Inserisci un valore."
+            ),
+            "settings_back_at_start": (
+                "palaia non è ancora riuscito a ripristinare le impostazioni precedenti; lo "
+                "farà al prossimo avvio. Riavvia palaia."
+            ),
+            "settings_not_back": (
+                "palaia non è riuscito a ripristinare le impostazioni precedenti; consulta il "
+                "log dell'hub."
             ),
         },
     },
@@ -1518,6 +1576,19 @@ def _settings_change(
         kept = secrets if classes[key] == "secret" else plain
         if kept.pop(env, None) is not None:
             changed.add(key)
+    # #1092: the end state, not only what the form sends, keeps every
+    # setting the form requires; one cleared through the API is refused.
+    required = schema.get("required")
+    missing = sorted(
+        key
+        for key in (required if isinstance(required, list) else [])
+        if isinstance(key, str)
+        and classes.get(key) in ("plain", "secret")
+        and key.upper() not in plain
+        and key.upper() not in secrets
+    )
+    if missing:
+        raise MarketInstallError(_T("required_missing", name=name, settings=", ".join(missing)))
     still_used = set(secrets.values())
     dropped = sorted({n for n in secret_env.values() if n not in still_used})
     return SettingsChange(
@@ -1527,6 +1598,13 @@ def _settings_change(
         dropped=dropped,
         changed=sorted(changed),
     )
+
+
+def _still_unused(record: InstalledAddonRecord, dropped: Iterable[str]) -> tuple[str, ...]:
+    """The secret names left to delete once a change commits (#1092): the
+    ones it no longer uses, and those an earlier change failed to delete,
+    which would otherwise never be deleted."""
+    return tuple(sorted({*record.unused_secrets, *dropped}))
 
 
 def _installed_schema(
@@ -1557,6 +1635,15 @@ def _auth_env_of(secret_env: dict[str, str], upstream: UpstreamConfig | None) ->
         return None
     name = upstream.auth.secret_name
     return next((env for env, secret in secret_env.items() if secret == name), None)
+
+
+def _server_settings(upstream: UpstreamConfig) -> dict[str, Any]:
+    """What a remote add-on's settings change touches in its server's
+    configuration, as journaled to put back (#1092)."""
+    return {
+        "headers": dict(upstream.headers),
+        "auth": None if upstream.auth is None else upstream.auth.model_dump(mode="json"),
+    }
 
 
 def _remote_fingerprint(upstream: UpstreamConfig) -> str:
@@ -2519,7 +2606,8 @@ class InstallService:
             secret_env=carried.secret_env,
             approved=new_approved,
             config_schema=entry.config_schema or {},
-            unused_secrets=tuple(carried.dropped_secrets),
+            # #1092: names an earlier change could not delete stay listed.
+            unused_secrets=_still_unused(record, carried.dropped_secrets),
         )
         new_record = replace(new_record, spec=spec.fingerprint())
         try:
@@ -2640,12 +2728,19 @@ class InstallService:
             restored = UpstreamConfig.model_validate(
                 current.model_copy(update={"url": url}).model_dump()
             )
+        # The gateway and the upstream registry each get it back, whichever
+        # of them the failed step had reached (#1092): the gateway's view is
+        # what config.yaml is written from, the registry's what is connected.
+        in_gateway = next(
+            (u for u in self.dynamic_gateway.config.upstreams if u.key == current.key), None
+        )
+        if in_gateway != restored:
+            await self.dynamic_gateway.register_upstream(restored)
         try:
             live = self.upstream_service.config(current.key)
         except UpstreamNotConfiguredError:
             live = None
         if live != restored:
-            await self.dynamic_gateway.register_upstream(restored)
             await self.upstream_service.register(restored)
         # Written either way: the failed step may have been this very write,
         # after the new address had reached the file.
@@ -2831,14 +2926,18 @@ class InstallService:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         # As for an update: a failure starts exactly what runs now again.
         await self._check_restorable(record, previous_spec)
+        # #1092: as for an update, the rights and fingerprint of what runs now
+        # go into the record with the open change, so a record from before
+        # rc16 that kept neither can be brought back after a process end too.
+        base = replace(record, approved=approved, spec=previous_spec.fingerprint())
         new_record = replace(
-            record,
+            base,
             plain_env=change.plain_env,
             secret_env=change.secret_env,
             approved=approved,
             spec=spec.fingerprint(),
             config_schema=schema,
-            unused_secrets=tuple(change.dropped),
+            unused_secrets=_still_unused(record, change.dropped),
         )
         self._claim(change.written, key)
         written: dict[str, str | None] = {}
@@ -2846,7 +2945,7 @@ class InstallService:
             # #994: the settings about to start are on disk first.
             self.installed_store.put(
                 replace(
-                    record,
+                    base,
                     pending=PendingChange(
                         action="settings",
                         image=record.image,
@@ -2868,7 +2967,7 @@ class InstallService:
             self.installed_store.put(new_record)
         except BaseException as exc:
             restored = await _finish(
-                self._undo_settings(record, previous_spec, approved, current, written)
+                self._undo_settings(base, previous_spec, approved, current, written)
             )
             if isinstance(exc, asyncio.CancelledError) or not isinstance(exc, Exception):
                 raise
@@ -2923,13 +3022,15 @@ class InstallService:
         ours = {name: env for env, name in record.secret_env.items()}
         # The setting it sends as its key: the one recorded at install; for
         # a record from before, the one it sends now, or, if it sends none
-        # and signs in with none, the first secret the form declares (as an
-        # install makes it). Only that setting is ever sent: cleared, the
-        # server gets no key, never another secret of the add-on.
+        # and signs in with none, the form's only secret (as an install
+        # makes it). Never one picked by its place in the form (#1092): with
+        # several secrets and none recorded, none is sent. Only that setting
+        # is ever sent: cleared, the server gets no key, never another secret
+        # of the add-on.
         auth_env = record.auth_env
         if auth_env is None and auth is not None:
             auth_env = ours.get(auth.secret_name)
-        if auth_env is None and auth is None and current.oauth is None and secret_envs:
+        if auth_env is None and auth is None and current.oauth is None and len(secret_envs) == 1:
             auth_env = secret_envs[0]
         if auth is None or auth.secret_name in ours:
             # A key the owner set up on the server themselves stays.
@@ -2957,27 +3058,29 @@ class InstallService:
             plain_env=change.plain_env,
             secret_env=change.secret_env,
             config_schema=schema,
-            unused_secrets=tuple(change.dropped),
+            unused_secrets=_still_unused(record, change.dropped),
             auth_env=auth_env,
+        )
+        pending = PendingChange(
+            action="settings",
+            image=None,
+            spec=_remote_fingerprint(updated),
+            approved=None,
+            installed_ref=record.installed_ref,
+            plain_env=change.plain_env,
+            secret_env=change.secret_env,
+            config_schema=schema,
+            # #1092: the role of each secret and the server as it was are
+            # journaled, so the next start completes or undoes exactly this.
+            auth_env=auth_env,
+            previous=_server_settings(current),
         )
         self._claim(change.written, key)
         written: dict[str, str | None] = {}
+        opened: PendingChange | None = None
         try:
-            self.installed_store.put(
-                replace(
-                    record,
-                    pending=PendingChange(
-                        action="settings",
-                        image=None,
-                        spec=_remote_fingerprint(updated),
-                        approved=None,
-                        installed_ref=record.installed_ref,
-                        plain_env=change.plain_env,
-                        secret_env=change.secret_env,
-                        config_schema=schema,
-                    ),
-                )
-            )
+            self.installed_store.put(replace(record, pending=pending))
+            opened = pending
             written = previous
             self._write_secrets(change.written)
             try:
@@ -2985,9 +3088,12 @@ class InstallService:
             except (UpstreamConflictError, ValidationError, ValueError) as exc:
                 raise MarketInstallError(_problems(exc)) from exc
             status = await self.upstream_service.register(updated)
-            if was_up and not status.up:
+            if not status.up and (was_up or status.sign_in_refused):
                 # A mistyped key: the server that answered before does not
-                # now, so the settings that worked stay (#844).
+                # now, so the settings that worked stay (#844). A server that
+                # refuses the new key is never given it, also when it was
+                # thought down before (#1092: a status from a passing outage,
+                # or none yet right after the start).
                 raise MarketInstallError(
                     f"{record.name!r} does not answer with the new settings: {status.detail}"
                 )
@@ -2995,19 +3101,20 @@ class InstallService:
             await self.dynamic_gateway.refresh_upstreams([key])
             self.installed_store.put(new_record)
         except BaseException as exc:
-            await _finish(self._undo_remote_settings(record, current, written))
+            back = await _finish(self._undo_remote_settings(record, opened, current, written))
             if isinstance(exc, asyncio.CancelledError) or not isinstance(exc, Exception):
                 raise
+            outcome = {
+                "back": "The previous settings stay.",
+                "at_start": str(_T("settings_back_at_start")),
+                "not_back": str(_T("settings_not_back")),
+            }[back]
             if isinstance(exc, (MarketInstallError, GatewayConfigError, SecretStoreError)):
-                raise HTTPException(
-                    status_code=400, detail=f"{exc} The previous settings stay."
-                ) from exc
+                raise HTTPException(status_code=400, detail=f"{exc} {outcome}") from exc
             reason = (
                 _not_saved(exc, "settings") if isinstance(exc, _STORAGE_ERRORS) else _problems(exc)
             )
-            raise HTTPException(
-                status_code=500, detail=f"{reason} The previous settings stay."
-            ) from exc
+            raise HTTPException(status_code=500, detail=f"{reason} {outcome}") from exc
         finally:
             self._release(change.written, key)
         return await self._settings_changed(new_record, change)
@@ -3029,29 +3136,92 @@ class InstallService:
     async def _undo_remote_settings(
         self,
         record: InstalledAddonRecord,
+        pending: PendingChange | None,
         current: UpstreamConfig,
         written: dict[str, str | None],
-    ) -> None:
+    ) -> Literal["back", "at_start", "not_back"]:
         """Put back the server, the secrets the change wrote and the record of
         a remote add-on (best effort).
 
-        The server first: until it is back, the record keeps the change open,
-        so a process end or a failure here leaves it for the next start to
-        settle against what ``config.yaml`` holds, and the secrets the new
-        settings use stay with them.
+        ``pending`` is the open change on record, ``None`` if it never got
+        there (then nothing else was changed either). The decision to undo
+        it is journaled first (#1092), so a next start that finds the change
+        still open puts the previous settings back, as this answer says,
+        instead of completing it. Then the server: until it is back, the
+        record keeps the change open, and the secrets the new settings use
+        stay with them. A secret is deleted only once no saved server
+        configuration names it any more.
+
+        ``back`` once all of it is back, ``at_start`` if the next start
+        finishes the undo, ``not_back`` if not even that could be recorded.
         """
+        if pending is None:
+            return "back"
+        open_left: Literal["at_start", "not_back"] = "not_back"
+        try:
+            self.installed_store.put(replace(record, pending=replace(pending, undo=True)))
+            open_left = "at_start"
+        except Exception:  # noqa: BLE001 - the original error is what matters
+            logger.exception("could not record the undo of the settings change of %s", record.name)
         try:
             await self._put_upstream_back(current, None)
         except Exception:  # noqa: BLE001 - the original error is what matters
             logger.exception("could not put back the server of %s", record.name)
-            return
+            return open_left
+        dropped = [name for name, value in written.items() if value is None]
+        named = self._named_by_server(record.upstream_key, dropped)
+        if named:
+            logger.error(
+                "the server of %s still names %s; the settings change stays open",
+                record.name,
+                ", ".join(named),
+            )
+            return open_left
         if not self._restore_secrets(written):
-            return
+            return open_left
         try:
             if self.installed_store.get(record.upstream_key) != record:
                 self.installed_store.put(record)
         except Exception:  # noqa: BLE001 - the original error is what matters
             logger.exception("could not put back the install record of %s", record.name)
+            return open_left
+        return "back"
+
+    def _named_by_server(self, key: str, names: Iterable[str]) -> list[str]:
+        """Which of ``names`` the server ``key`` is set up with: in the
+        upstream registry, in the gateway, or in the saved ``config.yaml``
+        (#1092). Every name counts as named while the file cannot be read."""
+        wanted = set(names)
+        if not wanted:
+            return []
+        referenced: set[str] = set()
+        configs: list[UpstreamConfig] = [
+            u for u in self.dynamic_gateway.config.upstreams if u.key == key
+        ]
+        with contextlib.suppress(UpstreamNotConfiguredError):
+            configs.append(self.upstream_service.config(key))
+        for upstream in configs:
+            if upstream.auth is not None:
+                referenced.add(upstream.auth.secret_name)
+            referenced.update(upstream.env_secrets.values())
+        try:
+            saved = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}
+            servers = (saved.get("gateway") or {}).get("upstreams") or []
+            for server in servers:
+                if not isinstance(server, dict) or server.get("key") != key:
+                    continue
+                auth = server.get("auth")
+                if isinstance(auth, dict) and isinstance(auth.get("secret_name"), str):
+                    referenced.add(auth["secret_name"])
+                env_secrets = server.get("env_secrets")
+                if isinstance(env_secrets, dict):
+                    referenced.update(v for v in env_secrets.values() if isinstance(v, str))
+        except FileNotFoundError:
+            pass
+        except Exception:  # noqa: BLE001 - unreadable: every name may be in it
+            logger.exception("could not read the saved server configuration")
+            return sorted(wanted)
+        return sorted(wanted & referenced)
 
     async def _settings_changed(
         self, record: InstalledAddonRecord, change: SettingsChange
@@ -3290,7 +3460,7 @@ class InstallService:
                     if pending.action == "install":
                         await self._undo_interrupted_install(record, pending)
                     elif record.addon_key is None:
-                        self._settle_interrupted_remote(record, pending)
+                        await self._settle_interrupted_remote(record, pending)
                     else:
                         await self._settle_interrupted_update(record, pending)
                 except (SupervisorUnavailable, SupervisorRequestError) as exc:
@@ -3388,16 +3558,34 @@ class InstallService:
         self._undo_interrupted(replace(record, spec=old_spec.fingerprint()), pending)
         logger.warning("the %s of %s was cut off; the version before it runs", change, record.name)
 
-    def _settle_interrupted_remote(
+    async def _settle_interrupted_remote(
         self, record: InstalledAddonRecord, pending: PendingChange
     ) -> None:
         """A remote add-on's settings change (#844): completed if its
         server's configuration has the new settings, which are written
-        after the new keys; undone otherwise."""
+        after the new keys; undone otherwise. One whose undo had begun is
+        undone in any case, its server's settings before it put back first
+        (#1092): the owner was told the previous settings stay."""
         try:
             live = self.upstream_service.config(record.upstream_key)
         except UpstreamNotConfiguredError:
             live = None
+        if pending.undo and pending.previous is not None:
+            if live is not None:
+                try:
+                    before = UpstreamConfig.model_validate(
+                        {**live.model_dump(), **pending.previous}
+                    )
+                    await self._put_upstream_back(before, None)
+                except Exception:  # noqa: BLE001 - the next start tries again
+                    logger.exception(
+                        "could not put back the server of %s; the next start tries again",
+                        record.name,
+                    )
+                    return
+            self._undo_interrupted(record, pending)
+            logger.warning("the settings change of %s was cut off; undone", record.name)
+            return
         reached = live is not None and _remote_fingerprint(live) == pending.spec
         if reached:
             try:
@@ -3408,7 +3596,8 @@ class InstallService:
                 logger.exception("cannot settle the settings change of %s", record.name)
                 return
         if reached:
-            self._complete_interrupted(record, pending)
+            # The setting its server gets as its key goes with it (#1092).
+            self._complete_interrupted(replace(record, auth_env=pending.auth_env), pending)
             logger.warning("the settings change of %s was cut off; completed", record.name)
         else:
             self._undo_interrupted(record, pending)
