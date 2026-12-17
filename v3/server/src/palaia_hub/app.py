@@ -66,6 +66,7 @@ from .events import (
     bridge_vault_events,
     build_events_router,
     publish_event,
+    publish_from_hook,
     start_background_tasks,
     stop_background_tasks,
 )
@@ -686,7 +687,9 @@ def create_app(
     # its status file. The scheduler exists only when
     # `backup.interval_hours` is set — off by default.
     def _publish_backup(action: str, data: dict[str, Any]) -> None:
-        publish_event(event_bus, action, origin=BACKUP_EVENT_ORIGIN, data=data)
+        # A memory's push names that memory in the envelope too, so what
+        # follows one memory never reaches a palaia agent of another (#1090).
+        publish_from_hook(event_bus, action, data, origin=BACKUP_EVENT_ORIGIN)
 
     backup_ledger = BackupLedger(
         hub_home, build_backup_targets(config.backup), publish=_publish_backup

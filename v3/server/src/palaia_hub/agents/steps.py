@@ -42,7 +42,7 @@ class JobRuntime(Protocol):
 
     async def remove_job_data(self, key: str) -> None: ...
 
-    async def stop_job(self, key: str) -> None: ...
+    async def stop_job(self, key: str, run: str = "") -> None: ...
 
 
 class StepError(RuntimeError):
@@ -71,7 +71,11 @@ async def pin_images(steps: list[ScriptStep], runtime: JobRuntime | None) -> lis
 
 
 async def run_steps(
-    agent: AgentDefinition, runtime: JobRuntime | None, *, deadline: float | None = None
+    agent: AgentDefinition,
+    runtime: JobRuntime | None,
+    *,
+    deadline: float | None = None,
+    run: str = "",
 ) -> list[tuple[str, str]]:
     """Run ``agent``'s steps in order; ``[(step name, its output)]``.
 
@@ -80,6 +84,8 @@ async def run_steps(
     container then. A run stopped while a step runs (its time is up, the
     hub stops, the agent is deleted) stops that step's container before it
     ends, so nothing of the run keeps working after it was journaled.
+    ``run`` names the run to the supervisor: a stop for it also cancels a
+    step whose image is still being fetched.
 
     Raises:
         StepError: a step could not start, timed out or exited non-zero.
@@ -107,11 +113,12 @@ async def run_steps(
             script=step.script,
             network=step.network,
             timeout_seconds=seconds,
+            run=run,
         )
         try:
             result = await runtime.run_job(key, spec)
         except asyncio.CancelledError:
-            await _stop(runtime, key)
+            await _stop(runtime, key, run)
             raise
         except Exception as exc:  # noqa: BLE001 - unavailable, refused: said plainly
             raise StepError(f"script step {step.name!r} could not run: {exc}") from exc
@@ -128,10 +135,10 @@ async def run_steps(
     return outputs
 
 
-async def _stop(runtime: JobRuntime, key: str) -> None:
+async def _stop(runtime: JobRuntime, key: str, run: str) -> None:
     """Stop ``key``'s running step and wait for the supervisor to confirm it,
     even while the run itself is being cancelled."""
-    stop = asyncio.ensure_future(runtime.stop_job(key))
+    stop = asyncio.ensure_future(runtime.stop_job(key, run))
     try:
         await asyncio.wait_for(asyncio.shield(stop), STOP_CONFIRM_SECONDS)
     except (TimeoutError, asyncio.CancelledError):

@@ -55,6 +55,27 @@ def now_iso(moment: datetime | None = None) -> str:
     return moment.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _migrate(item: Any) -> Any:
+    """An agent as an earlier build stored it, in today's shape.
+
+    A test build before 3.0.0 stored ``tools.messenger``; an agent has no
+    messenger option yet, so the field is dropped (#1090) instead of
+    refusing the whole file.
+    """
+    if not isinstance(item, Mapping):
+        return item
+    tools = item.get("tools")
+    if not isinstance(tools, Mapping) or "messenger" not in tools:
+        return item
+    if tools.get("messenger"):
+        logger.warning(
+            "agent %r had the messenger switched on in an earlier build; agents have no "
+            "messenger option, so it is off",
+            item.get("name"),
+        )
+    return {**item, "tools": {k: v for k, v in tools.items() if k != "messenger"}}
+
+
 class AgentStore:
     """The agent definitions, loaded at start and written on every change."""
 
@@ -80,7 +101,7 @@ class AgentStore:
             raise AgentError(T("yaml_list", path=self.path))
         for index, item in enumerate(raw["agents"], start=1):
             try:
-                agent = AgentDefinition.model_validate(item)
+                agent = AgentDefinition.model_validate(_migrate(item))
             except ValidationError as exc:
                 problems = "; ".join(
                     f"{'.'.join(str(p) for p in error['loc']) or '<agent>'}: {error['msg']}"
@@ -191,6 +212,9 @@ CREATE TABLE IF NOT EXISTS schedule_state (
     agent TEXT PRIMARY KEY,
     last_fired TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS step_data (
+    agent TEXT PRIMARY KEY
+);
 """
 
 
@@ -227,9 +251,16 @@ class AgentJournal:
             return int(cursor.lastrowid or 0)
 
     def record_skipped(
-        self, agent: str, trigger: TriggerKind, detail: str, reason: str, *, day: str
+        self,
+        agent: str,
+        trigger: TriggerKind,
+        detail: str,
+        reason: str,
+        *,
+        day: str,
+        test: bool = False,
     ) -> int:
-        run_id = self.start_run(agent, trigger, detail, day=day, test=False)
+        run_id = self.start_run(agent, trigger, detail, day=day, test=test)
         self.finish_run(run_id, outcome="skipped", detail=reason, duration=0.0)
         return run_id
 
@@ -320,10 +351,11 @@ class AgentJournal:
         return self._record(row) if row is not None else None
 
     def runs_on(self, agent: str, day: str) -> int:
-        """Runs that really ran on ``day`` (skipped ones and dry runs do not count)."""
+        """Runs that really ran on ``day``, dry runs included (they cost the
+        same); skipped ones do not count."""
         with self._lock:
             row = self._conn.execute(
-                "SELECT COUNT(*) AS n FROM runs WHERE agent = ? AND day = ? AND test = 0 AND "
+                "SELECT COUNT(*) AS n FROM runs WHERE agent = ? AND day = ? AND "
                 "outcome != 'skipped'",
                 (agent, day),
             ).fetchone()
@@ -340,9 +372,23 @@ class AgentJournal:
 
     def forget(self, agent: str) -> None:
         with self._lock:
-            for table in ("runs", "proactive", "schedule_state"):
+            for table in ("runs", "proactive", "schedule_state", "step_data"):
                 self._conn.execute(f"DELETE FROM {table} WHERE agent = ?", (agent,))  # noqa: S608
             self._conn.commit()
+
+    # ---------------------------------------------------------- step data
+
+    def mark_step_data(self, agent: str) -> None:
+        """``agent``'s script steps ran, so the supervisor may keep a volume
+        of theirs: deleting the agent removes it even once the steps are gone."""
+        with self._lock:
+            self._conn.execute("INSERT OR IGNORE INTO step_data (agent) VALUES (?)", (agent,))
+            self._conn.commit()
+
+    def has_step_data(self, agent: str) -> bool:
+        with self._lock:
+            row = self._conn.execute("SELECT 1 FROM step_data WHERE agent = ?", (agent,)).fetchone()
+        return row is not None
 
     # ------------------------------------------------------- proactive cap
 
@@ -353,8 +399,16 @@ class AgentJournal:
             ).fetchone()
         return int(row["count"]) if row is not None else 0
 
-    def count_proactive(self, agent: str, day: str) -> int:
+    def reserve_proactive(self, agent: str, day: str, cap: int) -> bool:
+        """Take one of ``agent``'s ``cap`` proactive messages for ``day``, or
+        say there is none left. Checked and counted in one step, so two sends
+        at once can never both take the last one."""
         with self._lock:
+            row = self._conn.execute(
+                "SELECT count FROM proactive WHERE agent = ? AND day = ?", (agent, day)
+            ).fetchone()
+            if (int(row["count"]) if row is not None else 0) >= cap:
+                return False
             self._conn.execute(
                 "INSERT INTO proactive (agent, day, count) VALUES (?, ?, 1) "
                 "ON CONFLICT (agent, day) DO UPDATE SET count = count + 1",
@@ -362,7 +416,16 @@ class AgentJournal:
             )
             self._conn.execute("DELETE FROM proactive WHERE day < date(?, '-30 day')", (day,))
             self._conn.commit()
-        return self.proactive_count(agent, day)
+            return True
+
+    def release_proactive(self, agent: str, day: str) -> None:
+        """Give back a reserved message that was clearly never sent."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE proactive SET count = count - 1 WHERE agent = ? AND day = ? AND count > 0",
+                (agent, day),
+            )
+            self._conn.commit()
 
     # ------------------------------------------------------- schedule state
 

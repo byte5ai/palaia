@@ -11,10 +11,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from fastmcp.server.auth import AccessToken, TokenVerifier
+
 from ..auth.store import TokenStore
+from ..auth.verifier import PalaiaTokenVerifier
 from ..gateway.config import ProfileConfig
-from ..gateway.dynamic import DynamicGateway
-from ..oauth.verifier import build_profile_auth
+from ..gateway.dynamic import DynamicGateway, ProfileExistsError
+from ..oauth.verifier import ProfileAuth
 from .runtime import RunGuardMiddleware
 
 
@@ -38,19 +41,13 @@ class GatewayProfileHost:
         )
 
     async def upsert(self, profile: ProfileConfig, guard: RunGuardMiddleware) -> None:
-        if self.user_profile_exists(profile.path):
-            raise ValueError(
-                f"a profile of your own is already called {profile.path!r}; an agent's "
-                "profile never replaces it"
-            )
-        # Marked before the first build, so it never carries the admin tools.
-        was_marked = self._gateway.is_agent_profile(profile.path)
-        self._gateway.mark_agent_profile(profile.path, True)
-        self._gateway.set_profile_middleware(profile.path, [guard])
-        verifier: Any = build_profile_auth([profile.path], token_store=self._tokens).get(
-            profile.path
-        )
+        # Only the current run's own token passes the profile's entry, for
+        # every MCP method (tools, resources, prompts): outside a run, or
+        # with any other key for the profile, the profile answers 401.
+        verifier: Any = ProfileAuth(verifiers=[RunTokenVerifier(self._tokens, profile.path, guard)])
         try:
+            # Who owns the path, the guard and the "no admin tools" mark are
+            # settled by the gateway under the lock of the change (#1090).
             await self._gateway.upsert_profile(
                 profile.path,
                 profile.vaults,
@@ -60,19 +57,37 @@ class GatewayProfileHost:
                 telegram=profile.telegram,
                 upstreams=profile.upstreams,
                 auth=verifier,
+                agent_middleware=[guard],
             )
-        except BaseException:
-            if not was_marked:
-                self._gateway.set_profile_middleware(profile.path, [])
-                self._gateway.mark_agent_profile(profile.path, False)
-            raise
+        except ProfileExistsError as exc:
+            raise ValueError(str(exc)) from exc
 
     async def remove(self, path: str) -> None:
         if not self._gateway.is_agent_profile(path):
             return
         await self._gateway.remove_profile(path)
-        self._gateway.set_profile_middleware(path, [])
-        self._gateway.mark_agent_profile(path, False)
+
+
+class RunTokenVerifier(TokenVerifier):
+    """An agent profile's entry: the run's own short-lived token, nothing else.
+
+    It wraps the profile's :class:`~palaia_hub.auth.verifier.PalaiaTokenVerifier`
+    and admits a token only while it is the token of the run the profile
+    is in (:meth:`RunGuardMiddleware.admits`). Checked on every request, so
+    a lasting key for the profile reaches neither its tools nor the
+    resources and prompts of a server mounted on it.
+    """
+
+    def __init__(self, tokens: TokenStore, profile: str, guard: RunGuardMiddleware) -> None:
+        super().__init__()
+        self._inner = PalaiaTokenVerifier(tokens, profile)
+        self._guard = guard
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        access = await self._inner.verify_token(token)
+        if access is None or not self._guard.admits(access.client_id):
+            return None
+        return access
 
 
 def agents_home(home: Path) -> Path:
@@ -80,4 +95,4 @@ def agents_home(home: Path) -> Path:
     return home / "agents"
 
 
-__all__ = ["GatewayProfileHost", "agents_home"]
+__all__ = ["GatewayProfileHost", "RunTokenVerifier", "agents_home"]

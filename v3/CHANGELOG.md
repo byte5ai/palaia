@@ -16,6 +16,24 @@ capability a user would notice.
 
 - **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
 
+### Agents
+
+- **palaia agents: the gaps from the rc18 reviews are closed** (#1090). Two
+  messages sent at the same moment can no longer both take the last one of
+  the day; switching an agent off drops the runs that were waiting; dry
+  runs count against the runs per day; the server-wide API spending limit
+  holds while Settings › Model shows an AI tool; a damaged spending record
+  no longer leaves an agent stuck as running; deleting an agent always
+  removes its script steps' data. New: `mode: script_only` for an agent
+  whose script steps do all the work, without a model. Also: a key changed
+  in Settings › Model during a run never goes to the old address, an
+  agent's tool set answers only its current run's key for everything it
+  offers, events of one memory never reach an agent of another, the
+  indexing of an agent's own notes no longer starts it again, a run is
+  built for the model it checked, a script step stopped while its image
+  downloads never starts, and an agent and a person creating the same
+  connection at once no longer collide.
+
 ### Memory
 
 - **A tidy-up run sees only the memory it tidies.** The model judging a

@@ -175,6 +175,10 @@ class VaultIndex:
         self._rebuild_lock = asyncio.Lock()
         self._rebuilding = False
         self._deferred: list[ChangeEvent] = []
+        #: Who made the changes waiting to be embedded: the drained event
+        #: names them, so a palaia agent is not started again by the
+        #: indexing of its own notes (#1090).
+        self._backlog_actors: set[str] = set()
         # Issue #356: one event is applied at a time. The engine publishes
         # after it has released its own lock, so two writers' events can
         # reach the index in either order and, worse, interleave here: a
@@ -431,6 +435,8 @@ class VaultIndex:
             else:  # pragma: no cover - the union is closed today
                 logger.debug("ignoring unknown event %s", type(event).__name__)
                 return
+            if event.actor:
+                self._backlog_actors.add(event.actor)
             self._last_indexed_at = time.monotonic()
             self._wake.set()
 
@@ -632,7 +638,8 @@ class VaultIndex:
         reaches zero, not on every batch — a hook is a "caught up" signal,
         not a per-batch progress bar."""
         if embedded > 0 and self.embed_status().pending == 0:
-            self._emit("index.embed_backlog_drained", {"embedded": embedded})
+            actors, self._backlog_actors = sorted(self._backlog_actors), set()
+            self._emit("index.embed_backlog_drained", {"embedded": embedded, "actors": actors})
 
     async def embed_next_batch(self) -> int:
         """Embed one batch of pending chunks; returns how many were embedded.
