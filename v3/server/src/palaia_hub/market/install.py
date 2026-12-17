@@ -1867,11 +1867,10 @@ class _InstallSteps:
     applied: bool = False
     #: ``{secret name: value before}`` for the secrets about to be written.
     secrets: dict[str, str | None] = field(default_factory=dict)
+    #: The add-on's server is in the live gateway config. Any job's write of
+    #: ``config.yaml`` may have saved it from then on, so an undo cleans the
+    #: file once the registration is withdrawn (#1091).
     registered: bool = False
-    #: ``config.yaml`` names the add-on: an undo writes it back. A write
-    #: that failed left the file as it was (SPEC-707), so there is nothing
-    #: to write back then.
-    persisted: bool = False
     recorded: bool = False
     #: The add-on's data volume was there before this attempt (or that cannot
     #: be told): an undo keeps it (#996).
@@ -1887,6 +1886,26 @@ def _not_saved(exc: BaseException, what: Literal["install", "update", "settings"
     """The owner's message for a write that failed (a full disk, mostly)."""
     reason = (exc.strerror if isinstance(exc, OSError) else None) or str(exc) or type(exc).__name__
     return _T(f"not_saved_{what}", reason=reason)
+
+
+def _without_open_change(record: InstalledAddonRecord) -> InstalledAddonRecord:
+    """``record`` with its open change dropped; the secret names only that
+    change used were its own (#997) and are listed for deletion."""
+    if record.pending is None:
+        return record
+    kept = set(record.secret_env.values())
+    return replace(
+        record,
+        pending=None,
+        unused_secrets=tuple(
+            sorted(
+                {
+                    *record.unused_secrets,
+                    *(n for n in record.pending.secret_env.values() if n not in kept),
+                }
+            )
+        ),
+    )
 
 
 class InstallService:
@@ -2128,7 +2147,6 @@ class InstallService:
             await self._mount_on(key, request.profiles)
             await self.dynamic_gateway.refresh_upstreams([key])
             self._persist()
-            done.persisted = True
             # The commit: the record without its pending change.
             self.installed_store.put(record)
         except BaseException as exc:
@@ -2158,12 +2176,16 @@ class InstallService:
         complete = True
         if done.registered:
             complete = await self._forget_registration(key) and complete
-        if done.persisted:
-            try:
-                self._persist()
-            except Exception:  # noqa: BLE001 - the original error is what matters
-                logger.exception("could not write config.yaml back for %s", key)
-                complete = False
+            # Also when this install never wrote it (#1091): another add-on's
+            # install or update in between saved the shared gateway config
+            # with this server in it. Until the file is clean again the
+            # record stays, so the next start finishes the undo.
+            if self._saved_in_config(key):
+                try:
+                    self._persist()
+                except Exception:  # noqa: BLE001 - the original error is what matters
+                    logger.exception("could not write config.yaml back for %s", key)
+                    complete = False
         if done.applied:
             complete = await self._remove_addon(plan, keep_data=done.keep_data) and complete
         complete = self._restore_secrets(done.secrets) and complete
@@ -2394,6 +2416,22 @@ class InstallService:
             # field (hidden_tools, messenger, semantic_routing, ...) is kept.
             await self.dynamic_gateway.set_profile_upstreams(path, [*current.upstreams, key])
 
+    def _saved_in_config(self, key: str) -> bool:
+        """Whether ``config.yaml`` names the server ``key``; ``True`` when
+        the file cannot be read, so a caller writes it rather than guess."""
+        try:
+            raw = yaml.safe_load(self.config_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return False
+        except Exception:  # noqa: BLE001 - unreadable: assume it does
+            logger.exception("could not read %s", self.config_path)
+            return True
+        gateway = raw.get("gateway") if isinstance(raw, dict) else None
+        upstreams = gateway.get("upstreams") if isinstance(gateway, dict) else None
+        if not isinstance(upstreams, list):
+            return False
+        return any(isinstance(u, dict) and u.get("key") == key for u in upstreams)
+
     def _persist(self) -> None:
         persist_gateway_settings(
             self.config_path, snapshot_gateway_settings(self.dynamic_gateway, self.config)
@@ -2597,7 +2635,14 @@ class InstallService:
         # #1047: what runs now, with the rights and fingerprint the rollback
         # starts it with, so a restart can bring exactly it back too, also
         # for a record written before rc16 that kept neither.
-        base = replace(record, approved=old_approved, spec=previous_spec.fingerprint())
+        # #1091: a change an earlier start could not settle is replaced by
+        # this update. The check above found nothing of it running, so it
+        # is dropped here with the secret names only it used.
+        base = replace(
+            _without_open_change(record),
+            approved=old_approved,
+            spec=previous_spec.fingerprint(),
+        )
         new_record = replace(
             base,
             installed_ref=entry.source.value,
@@ -2606,8 +2651,9 @@ class InstallService:
             secret_env=carried.secret_env,
             approved=new_approved,
             config_schema=entry.config_schema or {},
-            # #1092: names an earlier change could not delete stay listed.
-            unused_secrets=_still_unused(record, carried.dropped_secrets),
+            # #1092: names an earlier change could not delete stay listed;
+            # #1091: so do those of a change this update replaces.
+            unused_secrets=_still_unused(base, carried.dropped_secrets),
         )
         new_record = replace(new_record, spec=spec.fingerprint())
         try:
@@ -2693,18 +2739,16 @@ class InstallService:
         approved: ApprovedContainer,
         current: UpstreamConfig,
     ) -> bool:
-        """Put back record, container and upstream as they were; True if it runs again.
+        """Put back container, upstream and record as they were; True if it runs again.
 
-        The record first: it is what the hub trusts at startup (reconcile
-        points the upstream where the recorded version listens), so even if
-        writing ``config.yaml`` fails now, a restart lands on the old version.
+        The record last (#1091): until the previous version runs and its
+        upstream is back, the record keeps the change open, so a process end
+        or a failed start in between leaves the add-on disconnected and the
+        next start settles the change (it starts the recorded version
+        again). Closing it earlier let that start skip the rollback.
         """
         assert record.addon_key is not None
-        try:
-            if self.installed_store.get(record.upstream_key) != record:
-                self.installed_store.put(record)
-        except Exception:  # noqa: BLE001 - the original error is what matters
-            logger.exception("could not put back the install record of %s", record.name)
+        key = record.upstream_key
         url = current.url
         restored = False
         try:
@@ -2715,14 +2759,35 @@ class InstallService:
             restored = True
         except Exception:  # noqa: BLE001 - the failed update is what the owner is told
             logger.exception("could not start the previous version of %s again", record.name)
+        back = False
         try:
-            await self._put_upstream_back(current, url)
+            await self._put_upstream_back(current, url, checked=restored)
+            back = True
         except Exception:  # noqa: BLE001 - the failed update is what the owner is told
             logger.exception("could not put back the upstream of %s", record.name)
+        if not (restored and back):
+            # Off until the next start settles the change still on record.
+            self.upstream_service.hold(key)
+            try:
+                await self.dynamic_gateway.refresh_upstreams([key])
+            except Exception:  # noqa: BLE001 - the failed update is what the owner is told
+                logger.exception("could not disconnect %s", record.name)
+            return restored
+        try:
+            if self.installed_store.get(key) != record:
+                self.installed_store.put(record)
+        except Exception:  # noqa: BLE001 - the original error is what matters
+            logger.exception("could not put back the install record of %s", record.name)
         return restored
 
-    async def _put_upstream_back(self, current: UpstreamConfig, url: str | None) -> None:
-        """Make the upstream ``current`` again (at ``url``), in memory and in ``config.yaml``."""
+    async def _put_upstream_back(
+        self, current: UpstreamConfig, url: str | None, *, checked: bool = False
+    ) -> None:
+        """Make the upstream ``current`` again (at ``url``), in memory and in ``config.yaml``.
+
+        ``checked``: the approved version was just started at ``url``, so a
+        hold on the add-on ends (#1091).
+        """
         restored = current
         if url is not None and url != current.url:
             restored = UpstreamConfig.model_validate(
@@ -2745,6 +2810,8 @@ class InstallService:
         # Written either way: the failed step may have been this very write,
         # after the new address had reached the file.
         self._persist()
+        if checked:
+            await self._release_checked(current.key)
         await self.dynamic_gateway.refresh_upstreams([current.key])
 
     async def _running_rights(
@@ -2804,7 +2871,20 @@ class InstallService:
             await self.dynamic_gateway.register_upstream(updated)
             await self.upstream_service.register(updated)
             self._persist()
+        # Every caller has just checked that the approved version runs at
+        # `url`: a hold on the add-on ends (#1091).
+        await self._release_checked(current.key)
         await self.dynamic_gateway.refresh_upstreams([current.key])
+
+    async def _release_checked(self, key: str) -> None:
+        """End the hold on an add-on whose container palaia has just checked
+        (#1091): the approved version runs. It is probed at once, not at the
+        monitor's next pass."""
+        if not self.upstream_service.is_held(key):
+            return
+        self.upstream_service.release(key)
+        if key in self.upstream_service.configs:
+            await self.upstream_service.probe(key)
 
     # --------------------------------------------------------- settings
 
@@ -3338,54 +3418,75 @@ class InstallService:
         After a hub update the new hub container is joined to nothing, and
         an add-on restarted by Docker may have a new address. Returns how
         many upstreams were pointed somewhere new.
+
+        Each add-on is checked under its key's lock, from its record as it is
+        then (#1091): an uninstall, update or settings change that ran while
+        the supervisor was asked is never undone by an older copy. An add-on
+        is released to the health monitor and the profiles only once its
+        container was checked; one that is not the approved version stays
+        held (see :meth:`start_reconcile`).
         """
         await self._finish_interrupted()
-        records = [r for r in self.installed_store.list() if r.addon_key is not None]
-        if not records:
+        keys = [r.upstream_key for r in self.installed_store.list() if r.addon_key is not None]
+        if not keys:
             return 0
         await self.runtime.attach_hub()
         moved = 0
-        for record in records:
-            assert record.addon_key is not None
-            if record.pending is not None:
-                # #1047: neither version of an interrupted change could be
-                # brought back; nothing of it is connected.
-                await self._hold_back(record)
-                continue
-            status = await self.runtime.status(record.addon_key)
-            if status.state != "missing" and not self._runs_approved(record, status):
-                # #994: not what the owner approved: it is not released to
-                # its recorded port and rights, it stays disconnected.
-                await self._hold_back(record)
-                continue
-            if record.spec is None and record.approved is not None and status.spec is not None:
-                # #1047: a record from before #994 gets the fingerprint its
-                # approved version was just checked against.
-                record = replace(record, spec=status.spec)
-                self.installed_store.put(record)
-            if status.address is None:
-                continue
-            try:
-                current = self.upstream_service.config(record.upstream_key)
-            except UpstreamNotConfiguredError:
-                continue
-            # Where the running, approved version listens — not where
-            # today's listing says a version listens (rc16 review H4.3).
-            untrusted: bool | None = None
-            if record.approved is not None:
-                url = _addon_url(status, record.approved)
-                # The record is what a failed write leaves right (rc16 review):
-                # the marking follows the recorded version's rights too.
-                untrusted = record.approved.network
-            elif status.port is not None:
-                path = urlsplit(current.url or "").path or "/mcp"
-                url = f"http://{status.address}:{status.port}{path}"
-            else:
-                continue
-            if current.url != url:
-                moved += 1
-            await self._point_upstream_at(current, url, untrusted_content=untrusted)
+        for key in keys:
+            async with self._lock_for(key):
+                moved += await self._reconcile_one(key)
         return moved
+
+    async def _reconcile_one(self, key: str) -> int:
+        """Check and reconnect one container add-on; 1 if it moved. Holds its lock."""
+        record = self.installed_store.get(key)
+        if record is None or record.addon_key is None:
+            return 0  # uninstalled meanwhile
+        if record.pending is not None:
+            # #1047: neither version of an interrupted change could be
+            # brought back; nothing of it is connected.
+            await self._hold_back(record)
+            return 0
+        status = await self.runtime.status(record.addon_key)
+        if status.state != "missing" and not self._runs_approved(record, status):
+            # #994: not what the owner approved: it is not released to
+            # its recorded port and rights, it stays disconnected.
+            await self._hold_back(record)
+            return 0
+        if record.spec is None and record.approved is not None and status.spec is not None:
+            # #1047: a record from before #994 gets the fingerprint its
+            # approved version was just checked against.
+            record = replace(record, spec=status.spec)
+            self.installed_store.put(record)
+        if status.address is None:
+            # Checked (#1091): the approved version, or no container at all.
+            # Nothing listens now; the monitor finds it once it does.
+            await self._release_checked(key)
+            await self.dynamic_gateway.refresh_upstreams([key])
+            return 0
+        try:
+            current = self.upstream_service.config(key)
+        except UpstreamNotConfiguredError:
+            self.upstream_service.release(key)
+            return 0
+        # Where the running, approved version listens — not where
+        # today's listing says a version listens (rc16 review H4.3).
+        untrusted: bool | None = None
+        if record.approved is not None:
+            url = _addon_url(status, record.approved)
+            # The record is what a failed write leaves right (rc16 review):
+            # the marking follows the recorded version's rights too.
+            untrusted = record.approved.network
+        elif status.port is not None:
+            path = urlsplit(current.url or "").path or "/mcp"
+            url = f"http://{status.address}:{status.port}{path}"
+        else:
+            # Checked, but where it listens cannot be told: it stays where it is.
+            await self._release_checked(key)
+            await self.dynamic_gateway.refresh_upstreams([key])
+            return 0
+        await self._point_upstream_at(current, url, untrusted_content=untrusted)
+        return 1 if current.url != url else 0
 
     def _approved_spec(
         self,
@@ -3630,44 +3731,29 @@ class InstallService:
 
     def _undo_interrupted(self, record: InstalledAddonRecord, pending: PendingChange) -> None:
         """Drop ``pending``; the secret names only it used were its own (#997)."""
-        kept = set(record.secret_env.values())
-        done = replace(
-            record,
-            pending=None,
-            unused_secrets=tuple(
-                sorted(
-                    {
-                        *record.unused_secrets,
-                        *(n for n in pending.secret_env.values() if n not in kept),
-                    }
-                )
-            ),
-        )
+        done = _without_open_change(replace(record, pending=pending))
         self.installed_store.put(done)
         self._drop_unused_secrets(done)
 
     async def _hold_back(self, record: InstalledAddonRecord) -> None:
-        """Keep an add-on whose container is not the approved one disconnected."""
+        """Keep an add-on whose container is not the approved one disconnected.
+
+        By a hold, not by switching it off (#1091): the owner's own on/off
+        stays as it is in memory and in ``config.yaml``, and an update or
+        settings change that starts the approved version connects it again.
+        """
         message = _T.later("held_back", name=record.name)
         logger.error("%s", message.render("en"))
         report_problem(message)
-        try:
-            current = self.upstream_service.config(record.upstream_key)
-        except UpstreamNotConfiguredError:
-            return
-        if current.enabled:
-            held = UpstreamConfig.model_validate(
-                current.model_copy(update={"enabled": False}).model_dump()
-            )
-            await self.dynamic_gateway.register_upstream(held)
-            await self.upstream_service.register(held)
-            await self.dynamic_gateway.refresh_upstreams([record.upstream_key])
+        self.upstream_service.hold(record.upstream_key)
+        await self.dynamic_gateway.refresh_upstreams([record.upstream_key])
 
     def start_reconcile(self) -> None:
         """Run :meth:`reconcile_containers` in the background at startup.
 
         The supervisor may start after the hub; it is retried for a while
-        before giving up (the health monitor reports the add-on as down).
+        before giving up. Every container add-on is held until then (#1091):
+        call this before the health monitor starts.
         """
         if self._reconcile_task is not None:
             return
@@ -3679,6 +3765,12 @@ class InstallService:
             logger.error("%s", exc)
             report_problem(str(exc))
             return
+        # #1091: no container add-on is probed or mounted before its
+        # container was checked; whatever answers at its address until then
+        # (another version, other settings) is not asked for tools.
+        for record in records:
+            if record.addon_key is not None:
+                self.upstream_service.hold(record.upstream_key)
         # A remote add-on's interrupted install is settled too (#1047).
         # So are secret names a committed change no longer uses (#844).
         if not any(

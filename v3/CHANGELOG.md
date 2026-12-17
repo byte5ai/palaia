@@ -84,6 +84,10 @@ capability a user would notice.
   `answer_message` tool. They count as read once they reach the session.
   (#1084)
 
+### Add-ons
+
+- **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
+
 ### Crash safety
 
 - **Creating a memory holds up in races and crashes (#1091).** A second
