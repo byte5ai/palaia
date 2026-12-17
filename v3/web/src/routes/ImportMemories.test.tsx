@@ -388,6 +388,61 @@ describe("Memories › Import (issue 739, 782)", () => {
     expect(calls.cancel).not.toHaveBeenCalled();
   });
 
+  it("a duplicated tab never cancels the import of the tab it was copied from (issue 1091)", async () => {
+    setLanguages(["en-US"]);
+    const theirs = job({ id: "t1", upload_name: "theirs.zip", upload_size: 9, upload_received: 9, staged: true, staged_all: true, preview_counts: COUNTS });
+    const calls = hub([theirs]);
+    // Duplicating a tab copies its session storage, with the jobs the first
+    // tab created and the mark of the page open there.
+    window.sessionStorage.setItem("palaia.import.ownJobs", JSON.stringify(["t1"]));
+    window.sessionStorage.setItem("palaia.import.pageOpen", "the-first-tab");
+    mount();
+
+    expect(await screen.findByText("Another import is open here", {}, { timeout: 3000 })).toBeTruthy();
+    pick(FILE);
+    fireEvent.click(screen.getByRole("button", { name: "Check" }));
+    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+    expect(calls.create).toHaveBeenCalledTimes(1);
+    expect(calls.cancel).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      "the format choice",
+      { error: "matches several sources", candidates: [{ name: "v2", label: "palaia v2" }, { name: "basic-memory", label: "basic-memory" }] },
+      "Which tool does this come from?",
+    ],
+    ["a failed check", { error: "The zip file is damaged." }, "The zip file is damaged."],
+  ])("offers to cancel its own open import at %s (issue 1091)", async (_where, problem, shown) => {
+    setLanguages(["en-US"]);
+    const calls = hub([job({ staged: true, upload_received: FILE.size, ...problem })]);
+    window.sessionStorage.setItem("palaia.import.ownJobs", JSON.stringify(["j1"]));
+    mount();
+
+    expect(await screen.findByText(shown)).toBeTruthy();
+    const [cancel] = screen.getAllByRole("button", { name: "Cancel this import" });
+    expect(screen.getAllByRole("button", { name: "Cancel this import" })).toHaveLength(1);
+    fireEvent.click(cancel!);
+    await waitFor(() => expect(calls.cancel).toHaveBeenCalledWith("j1"));
+  });
+
+  it("shows one cancel button for another client's import at the format choice", async () => {
+    setLanguages(["en-US"]);
+    hub([
+      job({
+        staged: true,
+        upload_received: FILE.size,
+        error: "matches several sources",
+        candidates: [{ name: "v2", label: "palaia v2" }, { name: "basic-memory", label: "basic-memory" }],
+      }),
+    ]);
+    mount();
+
+    expect(await screen.findByText("Which tool does this come from?")).toBeTruthy();
+    expect(screen.getByText("Another import is open here")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Cancel this import" })).toHaveLength(1);
+  });
+
   it("keeps its own job when the replacement cannot be created (issue 1049)", async () => {
     setLanguages(["en-US"]);
     const calls = hub();

@@ -49,6 +49,34 @@ capability a user would notice.
   Code session names its people, the session sends its approval prompts to
   them, and their "yes" or "no" answers the prompt. (#1083)
 
+### Crash safety
+
+- **Sign-ins, push tokens and the AI tools helper hold up in races (#1091).**
+  Signing out of an add-on while palaia was about to renew its sign-in, or
+  while a new sign-in was still being prepared, no longer brings the old
+  sign-in back. An old vault push token stays locked for its owner even
+  when the start could not list the stored secrets. The AI tools helper no
+  longer replaces or deletes a file that is not its own socket.
+  `palaia signout` on a device stops with a message instead of removing
+  the device certificate while it cannot take its lock. An
+  `Accept-Language` header that weighs a language higher further down now
+  picks that language.
+
+### Fixes
+
+- **A long memory purpose no longer pushes palaia's rules out.** Apps that
+  keep only the first 4,096 characters of palaia's instructions now always
+  get the memory rules and the hint to `about_palaia`; a very long purpose
+  is shortened there (`memory_status` still shows it whole). With semantic
+  tool search on, connected apps get the memory rules too. (#1091)
+- **The "grant again" notice on the Overview goes away** as soon as the
+  credential is granted again, without a restart. (#1091)
+- **Imports:** a duplicated browser tab no longer cancels the import the
+  first tab has open, and the tool choice and a failed check now offer
+  "Cancel this import". (#1091)
+- **The backup folder example on the Backups page** now shows `/backups`,
+  the folder an installer or Raspberry Pi install gives palaia. (#1091)
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a
