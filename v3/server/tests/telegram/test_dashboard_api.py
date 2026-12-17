@@ -22,6 +22,7 @@ Three properties matter more than the shape:
 from __future__ import annotations
 
 import asyncio
+import json
 from typing import Any
 
 import httpx
@@ -209,10 +210,13 @@ async def test_recent_messages_are_newest_first_with_no_text_and_no_sender(
     )
 
     response = await _request(app, "GET", "/api/telegram/status")
-    for words in ("relayed words", "evented words", "dropped words", "Lovelace", "sender"):
+    for words in ("relayed words", "evented words", "dropped words", "Lovelace"):
         assert words not in response.text
 
     recent = response.json()["recent"]
+    # The rules carry their configured `senders` (issue #1083); the list of
+    # messages never says who wrote one.
+    assert "sender" not in json.dumps(recent)
     assert [entry["message_id"] for entry in recent] == [13, 12, 11]
     dropped, evented, relayed = recent
     assert dropped["routed"] is False and dropped["delivered"] is False

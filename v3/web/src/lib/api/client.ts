@@ -1232,6 +1232,9 @@ export interface TelegramRoute {
   destination: string;
   /** The destination as configured, for the editor. */
   target: TelegramDestination;
+  /** Issue 1083: the Telegram user ids the rule delivers from; empty for
+   * everyone in the chat. Absent from a hub older than that. */
+  senders?: number[];
 }
 
 /** A rule as the editor sends it. */
@@ -1239,6 +1242,7 @@ export interface TelegramRouteInput {
   bot: string;
   chat: string;
   destination: TelegramDestination;
+  senders?: number[];
 }
 
 /** What one MCP profile may send to. `*` = every one; `[]` = none. */
