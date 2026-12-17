@@ -41,7 +41,7 @@ Think Home Assistant, for your AI tools.
 </p>
 
 > [!NOTE]
-> **palaia v3 is a release candidate (`3.0.0-rc18`).** Everything below works and is
+> **palaia v3 is a release candidate (`3.0.0-rc19`).** Everything below works and is
 > tested. Try it, keep backups, and [tell us what breaks](https://github.com/byte5ai/palaia/issues).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
@@ -88,13 +88,20 @@ Think Home Assistant, for your AI tools.
 - **Your agents can work as a team.** An AI session on your laptop can hand a task
   to one on your server, with the context attached, and find out who is already
   working on what. Write to a running Claude Code session from Telegram and it
-  answers in the same chat
+  answers in the same chat; approve its tool use from there too, and messages from
+  your other AI sessions reach it the moment they arrive
   ([how](v3/site/docs/src/content/docs/telegram.md#talk-to-a-claude-code-session)).
+- **Hand work to agents outside palaia.** An automation or a Telegram chat can start
+  a Claude Code routine, a Claude Managed Agent, a ChatGPT workspace agent or any web
+  service such as n8n, set up once with its token kept in palaia; where the agent
+  answers, the answer comes back into the chat
+  ([how](v3/site/docs/src/content/docs/automations.md#agent-targets)).
 - **Agents that work while you are away.** Ask your AI app for a small helper that
   runs on your palaia server: every morning, every hour, when a note changes, or when
   someone writes to it in Telegram. Each one has its own memory, only the tools you
   give it and limits on time, runs and spending, and it can never change palaia's
-  settings ([how](v3/site/docs/src/content/docs/palaia-agents.md)).
+  settings. Your AI apps can write to an agent in palaia's messenger, and it answers
+  them there ([how](v3/site/docs/src/content/docs/palaia-agents.md)).
 - **Runs where you decide.** A server in your office, a machine in your cloud account,
   a NAS, or a Raspberry Pi. No account with us, no subscription, no data leaving your
   infrastructure unless you say so.
@@ -179,7 +186,8 @@ matters; Claude Code installs all of palaia's skills as one plugin
 ([how](v3/site/docs/src/content/docs/skills.md)).
 
 Everything is managed from a dashboard in your browser, in English, German, Spanish,
-French or Italian:
+French or Italian; [the docs](v3/site/docs/src/content/docs/index.md) come in the same
+five languages:
 
 <table>
 <tr>
