@@ -148,20 +148,46 @@ jobs:
       - name: Attach the skill ZIPs
         # Issue #655: Claude's skill upload (claude.ai, the Claude apps) takes
         # a ZIP with one folder named like the skill. One ZIP per skill in
-        # v3/clients/skills at this commit — the same files the Claude Code
-        # plugin and get.palaia.ai/skill serve — built by the hub's own
-        # builder, so the hub's AI apps page hands out the same bytes for
-        # this version. The builder uses the standard library only; `-I`
-        # keeps the files beside it off the import path. No `create` guard:
-        # a `redispatch_only` re-run attaches them again (`--clobber`).
+        # v3/clients/skills at the release's tag — the same files the Claude
+        # Code plugin and get.palaia.ai/skill serve — built by the hub's own
+        # builder from that tag, so the hub's AI apps page hands out the same
+        # bytes for this version. The builder uses the standard library only;
+        # `-I` keeps the files beside it off the import path.
+        # No `create` guard: a `redispatch_only` re-run attaches what is
+        # missing. Issue #1091: that run may come from a newer commit with
+        # the same v3/VERSION, so the files come from the tag, never the
+        # dispatched commit, and a ZIP already on the release with the same
+        # bytes (the builder's output is reproducible) stays; only a missing
+        # or different one is uploaded.
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.guard.outputs.tag }}
         run: |
           set -euo pipefail
-          python3 -I v3/server/src/palaia_hub/client_skills.py zip \
-            --skills v3/clients/skills --out "${RUNNER_TEMP}/skills"
-          gh release upload "${TAG}" "${RUNNER_TEMP}"/skills/*.zip --clobber --repo "${GITHUB_REPOSITORY}"
+          git fetch --no-tags --depth=1 origin "+refs/tags/${TAG}:refs/tags/${TAG}"
+          at_tag="${RUNNER_TEMP}/at-tag"
+          mkdir -p "${at_tag}" "${RUNNER_TEMP}/attached"
+          git archive "refs/tags/${TAG}" v3/clients/skills v3/server/src/palaia_hub/client_skills.py \
+            | tar -x -C "${at_tag}"
+          python3 -I "${at_tag}/v3/server/src/palaia_hub/client_skills.py" zip \
+            --skills "${at_tag}/v3/clients/skills" --out "${RUNNER_TEMP}/skills"
+          for zip in "${RUNNER_TEMP}"/skills/*.zip; do
+            name="$(basename "${zip}")"
+            attached="${RUNNER_TEMP}/attached/${name}"
+            if gh release download "${TAG}" --pattern "${name}" --dir "${RUNNER_TEMP}/attached" \
+                --repo "${GITHUB_REPOSITORY}"; then
+              if cmp -s "${zip}" "${attached}"; then
+                echo "${name}: already attached"
+                continue
+              fi
+              echo "${name}: the release has another copy; replacing it with the tag's"
+              gh release upload "${TAG}" "${zip}" --clobber --repo "${GITHUB_REPOSITORY}"
+            else
+              # Not attached yet. Without --clobber, an upload that meets a
+              # copy the download could not read fails instead of replacing it.
+              gh release upload "${TAG}" "${zip}" --repo "${GITHUB_REPOSITORY}"
+            fi
+          done
 
       - name: Dispatch image build on the new tag
         # A tag created with the workflow's own token does not fire the
