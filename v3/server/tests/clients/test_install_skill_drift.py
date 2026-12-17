@@ -209,15 +209,25 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     "'sed -i ''/ palaia-setup$/d'' .ssh/authorized_keys'": (
         "the setup key's removal as PowerShell passes it: '' is one quote in 5.1 and 7"
     ),
-    "Remove-Item -Recurse -Force ~/.palaia-setup": "deletes the setup key here (PowerShell)",
+    "Get-Content ~/.palaia-setup/install.pid -ErrorAction Ignore | ForEach-Object { $id, $t = "
+    "-split $_; Get-Process -Id $id -ErrorAction Ignore | Where-Object { "
+    "[Math]::Abs($_.StartTime.Ticks - $t) -lt 1e7 } } | Stop-Process -PassThru | Wait-Process; "
+    "Remove-Item -Recurse -Force ~/.palaia-setup": (
+        "deletes the setup key here (PowerShell), after ending 3d's ssh if it still runs: "
+        "Windows deletes no file a process holds open (#1130). The start time (within a "
+        "second: Linux pwsh computes it anew each time) tells that ssh from a later process "
+        "that got its id again"
+    ),
     "Remove-Item -Force ~/.palaia-setup/tskey": (
         "deletes the local copy of the Tailscale key (PowerShell)"
     ),
     '$d = "$HOME/.palaia-setup"; $null = New-Item -ItemType Directory -Force $d; '
-    'Start-Process ssh -WindowStyle Hidden -RedirectStandardOutput "$d/install.log" '
-    '-RedirectStandardError "$d/install.err" '
-    "-ArgumentList '-n <options> <user>@<address> \"<line>\"'": (
-        "starts the installer line through the login, its output in two local files"
+    "$p = Start-Process ssh -WindowStyle Hidden -PassThru -RedirectStandardOutput "
+    '"$d/install.log" -RedirectStandardError "$d/install.err" '
+    "-ArgumentList '-n <options> <user>@<address> \"<line>\"'; "
+    'Add-Content "$d/install.pid" "$($p.Id) $($p.StartTime.Ticks)"': (
+        "starts the installer line through the login, its output in two local files, "
+        "and notes which ssh that is, for the cleanup (#1130)"
     ),
     "$i = 0; while (-not (Select-String -Quiet -Pattern '^ +Code |palaia: done|ERROR:' "
     '-Path "$d/install.log", "$d/install.err") -and $i -lt 60) { Start-Sleep 5; $i++ }; '
@@ -1474,11 +1484,42 @@ def test_step2_asks_palaias_name_once() -> None:
 
 
 def test_the_installer_line_carries_the_name_and_the_installer_reads_it() -> None:
-    lines = [lit for lit in _quoted_literals(_step3()) if "PALAIA_SETUP_CODE=<code>" in lit]
-    assert lines and all("PALAIA_TS_HOSTNAME=<name>" in line for line in lines), lines
+    lines = [lit for lit in _quoted_literals(_step3()) if "PALAIA_TS_HOSTNAME=<name>" in lit]
+    assert lines == [
+        "ssh -t <user>@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=<name> sh'",
+        "curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=<name> sh",
+    ], lines
     assert 'HOSTNAME_TS="${PALAIA_TS_HOSTNAME:-palaia}"' in GET_PALAIA_PATH.read_text(
         encoding="utf-8"
     )
+
+
+def test_no_command_on_the_server_carries_the_setup_code() -> None:
+    """#1131, the skill's side of #1093: a command's words are the server
+    process's arguments, which every user of the server can read while the
+    install runs. So no line the skill runs there sets the setup code: the
+    installer makes it and shows it, and the person hears it from that. Only
+    the setup file (2a), which no process list shows, carries one."""
+    body = _skill_body()
+    on_the_server = [
+        lit for lit in _quoted_literals(body) if re.search(r'PALAIA_SETUP_CODE=(?!")', lit)
+    ]
+    assert on_the_server == [], on_the_server
+    flat = " ".join(body.split())
+    assert "For the setup file (2a), make one up" in flat
+    assert "On an existing server (Step 3) the installer makes it and shows it." in flat
+    assert (
+        "Run it with palaia's name, never a setup code: the installer makes one, and a code in "
+        "the line is readable by every user of the server."
+    ) in flat
+    assert "within five they show the page's `Open` address and `Code`; tell them at once." in flat
+    # A new code each run of the installer line, the same one from the setup file.
+    assert "installer line again (it shows a new code)" in flat
+    # The installer makes a code when it is given none (test_setup_page.py
+    # checks the page prints it); an unset variable reaches the page empty.
+    installer = GET_PALAIA_PATH.read_text(encoding="utf-8")
+    assert 'os.environ.get("PALAIA_SETUP_CODE", "").strip() or new_code()' in installer
+    assert 'export PALAIA_SETUP_CODE="${PALAIA_SETUP_CODE:-}"' in installer
 
 
 @pytest.mark.parametrize(
@@ -1563,9 +1604,7 @@ def test_step3_checks_the_server_before_it_installs() -> None:
     step3 = _step3()
     flat = " ".join(step3.split())
     check = "curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh"
-    install = (
-        "curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<name> sh"
-    )
+    install = "curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=<name> sh"
     assert check in _quoted_literals(step3)
     # In 3d, the check's own line comes before the installer's own line.
     d = step3[step3.index("**3d") :]
@@ -1695,10 +1734,7 @@ def _run_install_wait(shell: str, where: Path, output: list[tuple[float, str]]) 
     pause = bin_dir / "sleep"
     pause.write_text(f'#!/bin/sh\necho . >> "$PAUSES"\nexec {real_sleep} 0.02\n', encoding="utf-8")
     pause.chmod(0o755)
-    line = (
-        "curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=K7QM-R2XD-9FTP "
-        "PALAIA_TS_HOSTNAME=palaia sh"
-    )
+    line = "curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=palaia sh"
     script = (
         "\n".join(_install_wait_lines())
         .replace("<login>", shlex.quote(str(login)))
@@ -2133,7 +2169,9 @@ def test_powershell_hosts_get_their_own_form_of_every_posix_line() -> None:
         "ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> "
         "'sed -i ''/ palaia-setup$/d'' .ssh/authorized_keys'"
     )
-    assert remove == "Remove-Item -Recurse -Force ~/.palaia-setup"
+    assert remove.endswith(
+        "| Stop-Process -PassThru | Wait-Process; Remove-Item -Recurse -Force ~/.palaia-setup"
+    )
     assert "on Windows with the last two lines instead" in " ".join(_step3().split())
 
     posix_start, posix_wait = _install_wait_lines()
@@ -2287,10 +2325,7 @@ def _run_ps_install_wait(where: Path, output: list[tuple[float, str]]) -> _WaitR
     login = bin_dir / "fake-login"
     login.write_text(f"#!{sys.executable}\n{_FAKE_PS_LOGIN}", encoding="utf-8")
     login.chmod(0o755)
-    line = (
-        "curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=K7QM-R2XD-9FTP "
-        "PALAIA_TS_HOSTNAME=palaia sh"
-    )
+    line = "curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=palaia sh"
     start, wait = _ps_wait_lines()
     # -WindowStyle exists on Windows only; everything else runs as written.
     start = (
@@ -2369,3 +2404,81 @@ def test_the_powershell_install_is_never_waited_on_to_its_end(tmp_path: Path) ->
 
     silent = _run_ps_install_wait(tmp_path / "silent", [(30.0, out["done"])])
     assert silent.pauses == 60 and not silent.installer_ended, silent
+
+
+#: Stands in for 3d's ssh while the install still runs: it holds its output
+#: files open (Start-Process's redirection) until it is ended.
+_FAKE_HELD_LOGIN = """\
+import time
+print("palaia: installing Docker ...", flush=True)
+time.sleep(120)
+"""
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    # An ended child of a process that is gone is a zombie until reaped.
+    stat = Path(f"/proc/{pid}/stat")
+    return not (stat.exists() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z")
+
+
+@needs_pwsh
+def test_the_powershell_cleanup_ends_3ds_ssh_before_it_deletes_the_folder(
+    tmp_path: Path,
+) -> None:
+    """#1130: on Windows, 3d's hidden ssh holds install.log and install.err
+    open while the install runs, and Windows deletes no open file, so a
+    person who stopped halfway kept a folder with the page's address and
+    code. 3d's line notes which ssh it started (its id and start time); the
+    cleanup ends exactly that one, waits for it to be gone, then deletes the
+    folder. A process that only has the same id (an id Windows gave again
+    later) is left running. Each line runs as its own command, as an app
+    runs them."""
+    env, home = _pwsh_sandbox(tmp_path)
+    login = tmp_path / "bin" / "fake-held-login"
+    login.write_text(f"#!{sys.executable}\n{_FAKE_HELD_LOGIN}", encoding="utf-8")
+    login.chmod(0o755)
+    start, _ = _ps_wait_lines()
+    start = (
+        start.replace("Start-Process ssh -WindowStyle Hidden ", f"Start-Process {login} ")
+        .replace("<options>", "-i ~/.palaia-setup/key -o BatchMode=yes")
+        .replace("<user>@<address>", "root@203.0.113.7")
+        .replace("<line>", "curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=palaia sh")
+    )
+    _, remove = _ps_cleanup()
+    folder = home / ".palaia-setup"
+    stranger = subprocess.Popen(["sleep", "120"], start_new_session=True)
+    held: list[int] = []
+    try:
+        result = _run_pwsh(start, env)
+        assert result.returncode == 0, result.stderr
+        noted = (folder / "install.pid").read_text(encoding="utf-8").split()
+        assert len(noted) == 2 and all(word.isdigit() for word in noted), noted
+        held.append(int(noted[0]))
+        assert _alive(held[0])
+        # The same id with another start time: not the ssh 3d started.
+        with (folder / "install.pid").open("a", encoding="utf-8") as pids:
+            pids.write(f"{stranger.pid} 1\n")
+
+        result = _run_pwsh(remove, env)
+        assert result.returncode == 0 and result.stderr == "", result.stderr
+        assert not _alive(held[0])
+        assert not folder.exists()
+        assert stranger.poll() is None
+
+        # Stopped before 3d, or its ssh already ended: nothing to end, no error.
+        folder.mkdir()
+        (folder / "key").write_text("k", encoding="utf-8")
+        result = _run_pwsh(remove, env)
+        assert result.returncode == 0 and result.stderr == "", result.stderr
+        assert not folder.exists()
+    finally:
+        stranger.kill()
+        for pid in held:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
