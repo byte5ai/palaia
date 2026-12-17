@@ -25,7 +25,7 @@ export const clientMessages = defineMessages("clients", {
       "Füg diese Einstellungen in die Datei ein und speichere sie. Steht palaia dort schon, " +
         "ersetz nur seinen Servereintrag.",
       "Starte die ChatGPT-Desktop-App neu und beginne einen Chat, der diesen Computer nutzen " +
-        "darf. Nimm local Work, wenn es das gibt, sonst Codex (auch bei Free und Go).",
+        "darf. Wähle Codex (auch bei Free und Go).",
     ],
     claudeWhen: "Für Claude im Browser, in Claude Desktop und auf dem Handy.",
     chatgptWhen: "Für ChatGPT im Browser.",
@@ -75,8 +75,8 @@ export const clientMessages = defineMessages("clients", {
     chatgptPlanNote:
       "Damit ChatGPT im Browser Notizen speichern kann, brauchst du einen Business-, " +
       "Enterprise- oder Edu-Workspace; dort muss vielleicht ein Admin palaia hinzufügen oder " +
-      "es dir erlauben. Mit Pro kann ChatGPT nur nachschlagen; Plus, Go und Free nennt OpenAI " +
-      `nicht (OpenAI-Hilfe, Stand ${CHATGPT_PLANS_CHECKED}).`,
+      "es dir erlauben. Für persönliche Tarife wähle Codex in der Desktop-App " +
+      `(OpenAI-Hilfe, Stand ${CHATGPT_PLANS_CHECKED}).`,
     grokPlanNote: "Verbinde Grok im Browser, unter iOS oder Android, sobald der Cloud-Zugang an ist.",
     readCheck: "Such in meinem palaia-Gedächtnis nach einer Notiz namens Palaia connection check.",
     writeCheck:
@@ -128,7 +128,7 @@ export const clientMessages = defineMessages("clients", {
       "Pega estos ajustes en ese archivo y guárdalo. Si palaia ya aparece ahí, sustituye solo su " +
         "entrada de servidor.",
       "Reinicia la app de escritorio de ChatGPT y empieza un chat que pueda usar este ordenador. " +
-        "Usa local Work si está disponible o elige Codex (también con Free y Go).",
+        "Elige Codex (también con Free y Go).",
     ],
     claudeWhen: "Para Claude en la web, en Claude Desktop y en el móvil.",
     chatgptWhen: "Para ChatGPT en el navegador.",
@@ -175,8 +175,7 @@ export const clientMessages = defineMessages("clients", {
       "Con cualquier plan (también Free) puedes añadir palaia como conector personalizado.",
     chatgptPlanNote:
       "Para guardar notas en la conexión web necesitas un espacio de trabajo de ChatGPT Business, " +
-      "Enterprise o Edu, donde quizá un administrador tenga que añadir palaia o permitírtelo. Con " +
-      "Pro, ChatGPT solo puede consultar; OpenAI no menciona Plus, Go ni Free " +
+      "Enterprise o Edu, donde quizá un administrador tenga que añadir palaia o permitírtelo. Con un plan personal, usa Codex en la app de escritorio " +
       `(centro de ayuda de OpenAI, comprobado el ${CHATGPT_PLANS_CHECKED}).`,
     grokPlanNote: "Conéctate desde la web, iOS o Android cuando el acceso a la nube esté activado.",
     readCheck: "Busca en mi memoria de palaia una nota llamada Palaia connection check.",
@@ -228,7 +227,7 @@ export const clientMessages = defineMessages("clients", {
       "Colle ces réglages dans ce fichier et enregistre-le. Si palaia y figure déjà, remplace " +
         "seulement son entrée de serveur.",
       "Redémarre l'app de bureau ChatGPT et lance une conversation qui peut utiliser cet " +
-        "ordinateur. Prends local Work si disponible, sinon Codex (aussi avec Free et Go).",
+        "ordinateur. Choisis Codex (aussi avec Free et Go).",
     ],
     claudeWhen: "Pour Claude sur le web, dans Claude Desktop et sur ton téléphone.",
     chatgptWhen: "Pour ChatGPT dans le navigateur.",
@@ -277,7 +276,7 @@ export const clientMessages = defineMessages("clients", {
     chatgptPlanNote:
       "Pour enregistrer des notes via la connexion web, il faut un espace de travail ChatGPT " +
       "Business, Enterprise ou Edu, où un admin doit peut-être ajouter palaia ou te le permettre. " +
-      "Avec Pro, ChatGPT peut seulement consulter ; OpenAI ne mentionne pas Plus, Go ni Free " +
+      "Avec un forfait individuel, utilise Codex dans l’app de bureau " +
       `(centre d'aide OpenAI, vérifié le ${CHATGPT_PLANS_CHECKED}).`,
     grokPlanNote: "Connecte-toi depuis le web, iOS ou Android dès que l'accès cloud est activé.",
     readCheck: "Cherche dans ma mémoire palaia une note appelée Palaia connection check.",
@@ -329,7 +328,7 @@ export const clientMessages = defineMessages("clients", {
       "Incolla queste impostazioni in quel file e salvalo. Se palaia c'è già, sostituisci solo " +
         "la sua voce del server.",
       "Riavvia l'app desktop di ChatGPT e avvia una chat che può usare questo computer. Usa " +
-        "local Work, se disponibile, altrimenti Codex (anche con Free e Go).",
+        "Codex (anche con Free e Go).",
     ],
     claudeWhen: "Per Claude sul web, in Claude Desktop e sul telefono.",
     chatgptWhen: "Per ChatGPT nel browser.",
@@ -376,8 +375,7 @@ export const clientMessages = defineMessages("clients", {
       "Ogni piano (anche Free) può aggiungere palaia come connettore personalizzato.",
     chatgptPlanNote:
       "Per salvare note con la connessione web serve uno spazio di lavoro ChatGPT Business, " +
-      "Enterprise o Edu, dove forse un admin deve aggiungere palaia o consentirtelo. Con Pro " +
-      "ChatGPT può solo consultare; OpenAI non cita Plus, Go né Free " +
+      "Enterprise o Edu, dove forse un admin deve aggiungere palaia o consentirtelo. Con un piano personale, usa Codex nell’app desktop " +
       `(centro assistenza OpenAI, verificato il ${CHATGPT_PLANS_CHECKED}).`,
     grokPlanNote: "Collegati dal web, da iOS o da Android quando l'accesso al cloud è attivo.",
     readCheck: "Cerca nella mia memoria palaia una nota chiamata Palaia connection check.",

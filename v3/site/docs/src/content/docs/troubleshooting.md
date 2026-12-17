@@ -45,20 +45,16 @@ rather than turning the check off generally.
 
 OpenAI sets the permissions for direct cloud connections. Its help page
 [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461)
-(checked 2026-11-28) gives these limits:
+(checked 2026-12-17) lists full support for Business, Enterprise and Edu.
+In a Business workspace an admin or owner can add palaia. Enterprise and
+Edu admins can grant this permission to members.
 
-- **Business, Enterprise and Edu** get full support, saving included. In a
-  Business workspace only an admin or owner can add palaia; in Enterprise
-  and Edu an admin can allow other members to.
-- **Pro** can add palaia with read/fetch permissions only: lookups work,
-  saving does not.
-- **Plus, Go and Free** are not mentioned on that page.
-
-Add the cloud connection on [chatgpt.com](/connect/clients/chatgpt/). On a
-computer that can reach your hub over your private network, use the
-[ChatGPT desktop connection](/connect/clients/codex/). It can save notes
-in local Codex even on Free and Go. Local Work can use the same settings
-when your account offers it.
+For personal plans, including Free and Go, try the
+[ChatGPT desktop connection](/connect/clients/codex/) in a new local
+Codex chat. If the connection fails, check that the computer can reach
+your hub and that the selected tool set allows saving. If you used an
+access key, check that the Authorization value starts with `Bearer `
+and that the key allows saving.
 
 ## "`palaia.local` doesn't resolve on my network"
 

@@ -1827,7 +1827,9 @@ def test_the_final_test_comes_back_as_a_code_block() -> None:
     ) in step5
     assert "Say what worked after checking the tool result" not in step5
     # ChatGPT on the computer gets the same test, not the dashboard's prompt.
-    assert "test in local Work if offered, else Codex (any plan)" in step5
+    assert "Test in local Codex (any plan)" in step5
+    assert "Settings › MCP servers" in step5
+    assert "Keep keys out of chat" in step5
     assert 'save a note titled "Palaia connection check"' in step5
     clients = _CLIENTS_TS.read_text(encoding="utf-8")
     start = clients.index("export const CLIENT_TEXTS")

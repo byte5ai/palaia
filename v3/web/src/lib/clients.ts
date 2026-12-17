@@ -33,6 +33,8 @@ import {
   ToolsIcon,
 } from "../shell/icons";
 
+import type { SetupStatus, SignedInApp } from "./api/client";
+
 export type HubMode = "locked" | "cloud" | "open";
 
 export interface ConfigFile {
@@ -57,6 +59,20 @@ export interface ConfigFile {
  */
 export const TOKEN_PLACEHOLDER = "<paste-your-token>";
 
+/** Local desktop clients can use an active private HTTPS issuer too. */
+export function desktopSignInIssuer(setup: SetupStatus): string | null {
+  return setup.sign_in_active && setup.owner_configured && setup.issuer?.startsWith("https://")
+    ? setup.issuer
+    : null;
+}
+
+/** The hub stores use per client and tool set, across successive sign-ins. */
+export function requestSinceSignIn(entry: SignedInApp): string | null {
+  return entry.last_used_at && Date.parse(entry.last_used_at) >= Date.parse(entry.signed_in_at)
+    ? entry.last_used_at
+    : null;
+}
+
 /** The environment variable Codex reads the token from (`bearer_token_env_var`). */
 export const CODEX_TOKEN_ENV = "PALAIA_TOKEN";
 
@@ -76,7 +92,7 @@ export interface GuidedClient extends WhenToUse {
   icon: ComponentType<SVGProps<SVGSVGElement>>;
   estimate: string;
   /** Share the same connection and access key with the desktop app. */
-  desktopSetup?: { label: string; steps: readonly string[] };
+  desktopSetup?: { label: string; steps: readonly string[]; clientId: string };
   /** The one-liner for the "copy the command" tab. */
   command: (origin: string, profile: string, token?: string) => string;
   /** The self-configuring prompt for the "paste a prompt" tab, in the
@@ -173,15 +189,13 @@ export function whenToUse(client: ClientEntry, cloudReady: boolean): string {
 /**
  * Issue 648: which ChatGPT plans can use a custom MCP server, and how far.
  * OpenAI's help center, "Connecting custom MCP servers in ChatGPT": full MCP
- * (write actions) for Business and Enterprise/Edu; "Pro users can connect
- * custom MCP servers with read/fetch permissions"; Plus, Go and Free are not
- * mentioned. In a Business workspace only admins and owners add a server;
- * Enterprise/Edu admins grant that by role. Custom servers are added on the
- * web only. The install skill and the troubleshooting page cite the same
+ * (write actions) for Business and Enterprise/Edu. Business admins and
+ * owners add a server. Enterprise/Edu admins grant that by role.
+ * The install skill and the troubleshooting page cite the same
  * source and date (test_install_skill_drift.py keeps the three in step).
  */
 export const CHATGPT_PLANS_SOURCE = "https://help.openai.com/en/articles/12584461";
-export const CHATGPT_PLANS_CHECKED = "2026-11-28";
+export const CHATGPT_PLANS_CHECKED = "2026-12-17";
 
 /**
  * Issue 704: the texts of this list that palaia's setup shows, in English.
@@ -200,7 +214,7 @@ export const CLIENT_TEXTS = {
   codexDesktopSteps: [
     "In the desktop app, switch to Codex. In Settings › Configuration, select User config and open config.toml.",
     "Paste these settings into that file and save it. If palaia is already listed there, replace only its server entry.",
-    "Restart the ChatGPT desktop app and start a chat that can use this computer. Use local Work when available, or choose Codex (including on Free and Go).",
+    "Restart ChatGPT and start a local Codex chat (including on Free and Go).",
   ] as readonly string[],
   claudeWhen: "For Claude on the web, in Claude Desktop and on your phone.",
   chatgptWhen: "For ChatGPT in the browser.",
@@ -254,8 +268,8 @@ export const CLIENT_TEXTS = {
   claudePlanNote: "Every plan (including Free) can add palaia as a custom connector.",
   chatgptPlanNote:
     "For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have " +
-    "to add palaia or allow you to. On Pro, ChatGPT can only look things up; OpenAI does not " +
-    `list Plus, Go or Free (OpenAI help center, checked ${CHATGPT_PLANS_CHECKED}).`,
+    "to add palaia or allow you to. For personal plans, use Codex in the desktop app " +
+    `(OpenAI help center, checked ${CHATGPT_PLANS_CHECKED}).`,
   grokPlanNote: "Connect from web, iOS or Android once it is on.",
   readCheck: "Search my palaia memory for a note called Palaia connection check.",
   writeCheck:
@@ -353,7 +367,7 @@ const OAUTH_CONNECT =
     byHand?: (texts: ClientTexts) => string,
   ) =>
   (issuer: string, profile: string, texts: ClientTexts = CLIENT_TEXTS) => {
-    const url = `${issuer.replace(/\/$/, "")}/mcp/${profile}`;
+    const url = mcpAddress(issuer, profile);
     return {
       url,
       note: texts.connectorNote(byHand ? byHand(texts) : texts.addCustomConnector(name)),
@@ -390,7 +404,12 @@ export const CLAUDE_CODE_CLIENT_ID = "https://claude.ai/oauth/claude-code-client
  * prefix of the slashed address too (client-matrix-results.md §2.4).
  */
 export function signInAddress(issuer: string, profile: string): string {
-  return `${issuer.replace(/\/$/, "")}/mcp/${profile}/`;
+  return `${mcpAddress(issuer, profile)}/`;
+}
+
+/** Exact resource URL in the hub's protected-resource metadata. */
+export function mcpAddress(origin: string, profile: string): string {
+  return `${origin.replace(/\/$/, "")}/mcp/${profile}`;
 }
 
 /** `claude mcp add` for every folder (`--scope user`): without a scope it
@@ -490,6 +509,7 @@ export const CLIENTS: ClientEntry[] = [
     desktopSetup: {
       label: CLIENT_TEXTS.chatgptDesktopLabel,
       steps: CLIENT_TEXTS.codexDesktopSteps,
+      clientId: "https://chatgpt.com/oauth/codex/client.json",
     },
     // Codex never takes the token itself — only the name of an environment
     // variable holding it (`codex mcp add <name> --url <url>

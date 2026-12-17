@@ -136,7 +136,18 @@ export function renderGuidedPage(client, skillSupport, catalog) {
       "## Connect from the desktop app",
       "",
       `On the computer running ChatGPT, open your palaia dashboard and choose **${desktop.label}**. ` +
-        "Create an access key and copy the settings for your own hub.",
+        "Copy the URL for the tool set you want to use.",
+      "",
+      "1. Open **Settings › MCP servers** in ChatGPT and choose **Add server**. If the same hub is listed, edit its entry.",
+      "2. Name the server **palaia**, choose **Streamable HTTP** and paste the URL.",
+      "3. If the dashboard offers browser sign-in, choose **Save**, then **Restart** and **Authenticate**. Allow access in the browser.",
+      "4. If the dashboard asks you to create an access key, do that first. In **Headers › Add header**, enter `Authorization` and paste the complete value including `Bearer `. Leave **Bearer token env var** empty. Choose **Save**, then **Restart**.",
+      "",
+      "Open a new local Codex chat and run the [connection check](#check-it-worked). With read-only access, ask Codex to search palaia instead. If MCP servers is missing, update ChatGPT and check your workspace permissions.",
+      "",
+      "## Set up the connection using the settings file",
+      "",
+      "For manual setup, choose the access key option in palaia and open **Settings file**.",
       "",
       ...desktop.steps.map((step, index) => `${index + 1}. ${step.replace("config.toml", "`config.toml`")}`),
       "",
@@ -285,7 +296,7 @@ export function renderNotYetPage(client, skillSupport, catalog) {
     "## Check it worked",
     "",
     client.id === "chatgpt"
-      ? "With write access, ask ChatGPT to save a test note and read it back. On Pro, ask it to search palaia and report the result, even when the search finds nothing."
+      ? "With write access, ask ChatGPT to save a test note and read it back. With read-only access, ask it to search palaia and report the result, even when the search finds nothing."
       : "Ask it to remember something, then ask a different connected AI whether it knows the same thing. " +
       "If both answer the same way, the connection is live — see [Your first shared memory](/first-shared-memory/) " +
       "for the full walkthrough.",

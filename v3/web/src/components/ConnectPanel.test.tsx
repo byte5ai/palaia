@@ -761,7 +761,7 @@ describe("an app with a desktop app and a command line (issue 1053)", () => {
     const hint = "Add the export line to your shell's startup file too.";
     const client: GuidedClient = {
       ...CLIENT,
-      desktopSetup: { label: "Test desktop", steps: ["Open the settings file."] },
+      desktopSetup: { label: "Test desktop", clientId: "desktop", steps: ["Open the settings file."] },
       terminalHint: hint,
     };
 

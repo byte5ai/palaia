@@ -196,6 +196,80 @@ async def test_chatgpt_signs_in_with_its_published_identity_as_a_public_client(
         assert secret not in caplog.text
 
 
+@pytest.mark.anyio
+async def test_codex_desktop_signs_in_and_reopens_a_saved_note(hub: CloudHub) -> None:
+    """Codex uses a separate native identity and an ephemeral loopback port."""
+    client_id = "https://chatgpt.com/oauth/codex/client.json"
+    redirect = "http://127.0.0.1:49173/callback"
+    # Registration fields published by OpenAI on 2026-12-17.
+    hub.cimd.documents[client_id] = {
+        "client_id": client_id,
+        "client_name": "Codex",
+        "application_type": "native",
+        "redirect_uris": ["http://127.0.0.1/callback", "http://localhost/callback"],
+        "token_endpoint_auth_method": "none",
+        "token_endpoint_auth_methods_supported": ["none"],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+    }
+    async with hub.http(headers=CLOUD_ENTRY_HEADERS) as http:
+        metadata = (await http.get("/.well-known/oauth-authorization-server")).json()
+        probe = await http.post(MCP_ADDRESS, json={})
+        assert probe.status_code == 401
+        resource_url = (
+            probe.headers["www-authenticate"].split('resource_metadata="')[1].split('"')[0]
+        )
+        address = (await http.get(resource_url)).json()["resource"]
+        assert address == MCP_ADDRESS
+        assert metadata["authorization_response_iss_parameter_supported"]
+        assert metadata["client_id_metadata_document_supported"]
+        assert "none" in metadata["token_endpoint_auth_methods_supported"]
+        await _sign_in(http)
+        page = await http.get(
+            metadata["authorization_endpoint"],
+            params={
+                "response_type": "code",
+                "client_id": client_id,
+                "redirect_uri": redirect,
+                "code_challenge": challenge_for(VERIFIER),
+                "code_challenge_method": "S256",
+                "state": "desktop",
+                "resource": address,
+            },
+        )
+        assert is_consent_page(page) and "Codex" in page.text
+        answer = await approve_consent(http, page)
+        location = answer.headers["location"]
+        assert location.startswith(f"{redirect}?")
+        query = parse_qs(urlsplit(location).query)
+        assert query["iss"] == [ISSUER] and query["state"] == ["desktop"]
+        exchange = _code_exchange(query["code"][0])
+        exchange.update(client_id=client_id, redirect_uri=redirect, resource=address)
+        tokens = (await http.post(metadata["token_endpoint"], data=exchange)).json()
+        [app] = hub.server.sign_ins()
+        assert app.client_id == client_id and app.profile == "default"
+        assert app.last_used_at is None
+        transport = hub.mcp_transport(address, token=tokens["access_token"])
+        async with Client(transport) as client:
+            await client.call_tool(
+                "work_memory_write", {"title": "Codex check", "body": "violet sailboat"}
+            )
+        assert hub.server.sign_ins()[0].last_used_at is not None
+        engine = await hub.production.registry.get("work")
+        assert "violet sailboat" in (await engine.read_note("codex-check")).body
+
+        refresh = _refresh(tokens["refresh_token"])
+        refresh.update(client_id=client_id, resource=address)
+        renewed = (await http.post(metadata["token_endpoint"], data=refresh)).json()
+        async with Client(hub.mcp_transport(address, token=renewed["access_token"])) as client:
+            note = await client.call_tool("work_memory_read", {"permalink": "codex-check"})
+            assert "violet sailboat" in str(note.content)
+        assert hub.server.revoke_app_sign_ins(client_id, "default") == 1
+        refresh.update(refresh_token=renewed["refresh_token"])
+        refused = await http.post(metadata["token_endpoint"], data=refresh)
+        assert refused.json()["error"] == "invalid_grant"
+
+
 #: Ways a token request can authenticate the client: a client assertion
 #: (``private_key_jwt``, ChatGPT's singular preference), a secret in the
 #: body, HTTP Basic credentials.

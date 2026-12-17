@@ -587,11 +587,12 @@ describe("first-run setup", () => {
     fireEvent.click(screen.getAllByRole("radio").find((r) => /^ChatGPT/.test(r.textContent ?? ""))!);
     expect(screen.getByText(/open plugins, click \+, then add custom mcp server/i)).toBeInTheDocument();
     expect(screen.queryByText(/developer mode/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/on pro, chatgpt can only look things up/i)).toBeInTheDocument();
+    expect(screen.getByText(/For personal plans, use Codex/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "ChatGPT desktop / Codex" }));
     expect(screen.getByRole("heading", { name: "Connect ChatGPT desktop / Codex" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create access key" })).toBeInTheDocument();
-    expect(screen.queryByText(`${PUBLIC}/mcp/default`)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create access key" })).not.toBeInTheDocument();
+    expect(screen.getByText(`${PUBLIC}/mcp/default`)).toBeInTheDocument();
+    expect(screen.getByText(/Select Authenticate/)).toBeInTheDocument();
   });
 
   it("offers Add to Claude with the public address only, and not before cloud access works", async () => {
@@ -1271,7 +1272,7 @@ describe("first-run setup in the browser's language (issue 704)", () => {
     fireEvent.click(screen.getByRole("radio", { name: /^ChatGPT Desktop \/ Codex/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Zugangsschlüssel erstellen" }));
     expect(
-      await screen.findByText(/^Wechsle in der Desktop-App zu Codex\./),
+      await screen.findByText(/^Wähle unter Headers den Punkt Add header/),
     ).toBeInTheDocument();
     expect(screen.getByText(/^Speichere in palaia eine Testnotiz/)).toBeInTheDocument();
   });
