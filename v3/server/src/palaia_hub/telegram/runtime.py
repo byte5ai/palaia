@@ -210,6 +210,16 @@ class TelegramRuntime:
                     "message it claims is refused. Fix: route it to kind: inbox or "
                     "kind: event instead."
                 )
+            targets = self.service.targets
+            if destination.kind == "target" and (
+                targets is None or not targets.exists(destination.target or "")
+            ):
+                warnings.append(
+                    f"telegram route {route.bot}/{route.chat} hands its messages to the "
+                    f"agent target {destination.target!r}, which this hub does not have, "
+                    "so every message it claims is refused. Fix: create that target, or "
+                    "point the route at another one."
+                )
             if destination.kind == "session" and self.service.channels is None:
                 warnings.append(
                     f"telegram route {route.bot}/{route.chat} delivers to a Claude "

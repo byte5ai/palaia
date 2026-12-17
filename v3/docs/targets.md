@@ -6,8 +6,9 @@
 > per Telegram rule. palaia does not pick one mechanism for you.
 >
 > Status: issue #1103. Automations can hand an event to every kind below,
-> start a palaia agent, or send a messenger message. Telegram rules and the
-> dashboard screen follow in the next parts of the same issue.
+> start a palaia agent, or send a messenger message. Telegram rules can hand
+> a message to every target (`kind: target`, [telegram.md §4](telegram.md));
+> a target that answers replies in the chat the message came from.
 
 ## 1. The connections
 
@@ -197,7 +198,8 @@ are not documented. Runs use the workspace's shared credits.
 - **Test:** the test call sends "This is a test message from palaia" (or
   your text) as a real call: it starts a real run and counts against the
   target's hourly limit. It also works for a switched-off target.
-- A target in use by an automation cannot be deleted; the refusal names it.
+- A target in use by an automation or a Telegram rule cannot be deleted;
+  the refusal names who uses it.
 
 Example: a routine that triages new inbox captures.
 

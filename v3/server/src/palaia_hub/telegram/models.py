@@ -89,7 +89,12 @@ MAX_MESSAGE_CHARS = 4096
 #: :class:`palaia_hub.telegram.service.SentLedger`.
 DEFAULT_SENT_LEDGER_SIZE = 500
 
-DestinationKind = Literal["messenger", "inbox", "event", "agent", "session"]
+DestinationKind = Literal["messenger", "inbox", "event", "agent", "session", "target"]
+
+#: How many calls one route may make to an agent target per hour unless the
+#: owner says otherwise (issue #1103's cost and loop guard). The target's own
+#: limit applies on top.
+DEFAULT_TARGET_CALLS_PER_HOUR = 20
 
 #: A ``kind: session`` destination's channel name (issue #494): the stable
 #: name a Claude Code session opens its channel under, so a route survives
@@ -142,6 +147,14 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` is only meaningful for kind: agent, not {kind!r}",
             "agents_twice": "`agents` names an agent twice.",
+            "target_needs_name": (
+                "a target destination needs `target`: the name of an agent target (a Claude "
+                "Code routine, Managed Agents, a ChatGPT workspace agent or an HTTP service)."
+            ),
+            "target_only_target": "`target` is only meaningful for kind: target, not {kind!r}",
+            "calls_only_target": (
+                "`max_calls_per_hour` is only meaningful for kind: target, not {kind!r}"
+            ),
             "session_needs_name": (
                 "a session destination needs `session`: the channel name a Claude "
                 "Code session listens under (PALAIA_CHANNEL in the palaia-channel plugin)."
@@ -216,6 +229,15 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` ist nur für kind: agent sinnvoll, nicht für {kind!r}.",
             "agents_twice": "`agents` nennt einen Agenten zweimal.",
+            "target_needs_name": (
+                "Ein target-Ziel braucht `target`: den Namen eines Agent-Ziels (eine "
+                "Claude-Code-Routine, Managed Agents, ein ChatGPT-Workspace-Agent oder ein "
+                "HTTP-Dienst)."
+            ),
+            "target_only_target": "`target` ist nur für kind: target sinnvoll, nicht für {kind!r}.",
+            "calls_only_target": (
+                "`max_calls_per_hour` ist nur für kind: target sinnvoll, nicht für {kind!r}."
+            ),
             "session_needs_name": (
                 "Ein session-Ziel braucht `session`: den Kanalnamen, unter dem eine "
                 "Claude-Code-Sitzung zuhört (PALAIA_CHANNEL im Plugin palaia-channel)."
@@ -293,6 +315,17 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` solo tiene sentido para kind: agent, no para {kind!r}.",
             "agents_twice": "`agents` nombra un agente dos veces.",
+            "target_needs_name": (
+                "Un destino target necesita `target`: el nombre de un destino de agente (una "
+                "rutina de Claude Code, Managed Agents, un agente de espacio de trabajo de "
+                "ChatGPT o un servicio HTTP)."
+            ),
+            "target_only_target": (
+                "`target` solo tiene sentido para kind: target, no para {kind!r}."
+            ),
+            "calls_only_target": (
+                "`max_calls_per_hour` solo tiene sentido para kind: target, no para {kind!r}."
+            ),
             "session_needs_name": (
                 "Un destino session necesita `session`: el nombre del canal con el que "
                 "escucha una sesión de Claude Code (PALAIA_CHANNEL en el plugin palaia-channel)."
@@ -369,6 +402,15 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` n'a de sens que pour kind: agent, pas pour {kind!r}.",
             "agents_twice": "`agents` nomme un agent deux fois.",
+            "target_needs_name": (
+                "Une destination target a besoin de `target` : le nom d'une cible d'agent (une "
+                "routine Claude Code, Managed Agents, un agent d'espace de travail ChatGPT ou un "
+                "service HTTP)."
+            ),
+            "target_only_target": "`target` n'a de sens que pour kind: target, pas pour {kind!r}.",
+            "calls_only_target": (
+                "`max_calls_per_hour` n'a de sens que pour kind: target, pas pour {kind!r}."
+            ),
             "session_needs_name": (
                 "Une destination session a besoin de `session` : le nom du canal sous "
                 "lequel une session Claude Code écoute (PALAIA_CHANNEL dans le plugin "
@@ -445,6 +487,15 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` ha senso solo per kind: agent, non per {kind!r}.",
             "agents_twice": "`agents` nomina un agente due volte.",
+            "target_needs_name": (
+                "Una destinazione target ha bisogno di `target`: il nome di una destinazione di "
+                "agente (una routine di Claude Code, Managed Agents, un agente del workspace "
+                "ChatGPT o un servizio HTTP)."
+            ),
+            "target_only_target": "`target` ha senso solo per kind: target, non per {kind!r}.",
+            "calls_only_target": (
+                "`max_calls_per_hour` ha senso solo per kind: target, non per {kind!r}."
+            ),
             "session_needs_name": (
                 "Una destinazione session richiede `session`: il nome del canale con cui "
                 "ascolta una sessione di Claude Code (PALAIA_CHANNEL nel plugin palaia-channel)."
@@ -578,6 +629,10 @@ class TelegramDestination(BaseModel):
     (issue #494) hands the message to a live Claude Code session that opened
     a channel under :attr:`session` for the tool set :attr:`profile` — see
     :mod:`palaia_hub.telegram.channels` and ``v3/docs/telegram.md`` §11.
+    ``kind: target`` (issue #1103) hands it to an agent target by name: a
+    Claude Code routine, Managed Agents, a ChatGPT workspace agent or an HTTP
+    service (``v3/docs/targets.md``); where the target can answer, its answer
+    comes back to the chat.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -611,6 +666,12 @@ class TelegramDestination(BaseModel):
     #: ``session``: the MCP profile whose sessions may receive. A session of
     #: any other profile never does, whatever name it opens.
     profile: str | None = None
+    #: ``target`` (issue #1103): the agent target's name.
+    target: str | None = None
+    #: ``target``: the most calls this route makes per hour; further
+    #: messages are not handed on. Defaults to
+    #: :data:`DEFAULT_TARGET_CALLS_PER_HOUR`.
+    max_calls_per_hour: int | None = Field(None, ge=1, le=1000)
 
     @model_validator(mode="after")
     def _check_kind_fields(self) -> TelegramDestination:
@@ -643,6 +704,18 @@ class TelegramDestination(BaseModel):
             raise ValueError(_T("agents_only_agent", kind=self.kind))
         if self.agents is not None and len(set(self.agents)) != len(self.agents):
             raise ValueError(_T("agents_twice"))
+        if self.kind == "target":
+            name = (self.target or "").strip()
+            if not name:
+                raise ValueError(_T("target_needs_name"))
+            self.target = name
+            if self.max_calls_per_hour is None:
+                self.max_calls_per_hour = DEFAULT_TARGET_CALLS_PER_HOUR
+        else:
+            if self.target is not None:
+                raise ValueError(_T("target_only_target", kind=self.kind))
+            if self.max_calls_per_hour is not None:
+                raise ValueError(_T("calls_only_target", kind=self.kind))
         return self
 
     def describe(self) -> str:
@@ -655,6 +728,8 @@ class TelegramDestination(BaseModel):
             return f"agent:{','.join(self.agents or [])}"
         if self.kind == "session":
             return f"session:{self.profile}/{self.session}"
+        if self.kind == "target":
+            return f"target:{self.target}"
         return "event"
 
 
@@ -1139,6 +1214,7 @@ __all__ = [
     "BotCheck",
     "ChatInfo",
     "DeletedMessage",
+    "DEFAULT_TARGET_CALLS_PER_HOUR",
     "DestinationKind",
     "DispatchOutcome",
     "InboundMessage",

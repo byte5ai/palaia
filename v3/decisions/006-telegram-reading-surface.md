@@ -122,3 +122,21 @@ so the hub cannot push into the session itself. The local `palaia-channel`
 plugin long-waits on `telegram_channel_wait` and turns what it gets into
 channel notifications. The `telegram_channel` name this ADR kept free for a
 channel-view app stays free.
+
+## Addendum (2026-12-17, issue #1103): an agent target as a destination
+
+Issue #1103 adds a **fifth destination**, `kind: target`: the message is
+handed to an outside agent or service the owner configured as an agent
+target (a Claude Code routine, Claude Managed Agents, a ChatGPT workspace
+agent, an HTTP service; `docs/targets.md`). This stays inside the decision:
+
+- The text still goes only where a human wrote a rule, labelled as
+  untrusted content from a Telegram chat, with a random end marker.
+- There is still **no store**. The call runs in the background and retries
+  in memory only; a call still retrying when the hub stops is lost, and the
+  message itself stays in the Telegram chat it came from. What the hub keeps
+  is a count of calls per hour and, for Managed Agents, which session
+  belongs to which chat: no text.
+- An answer goes back only into the chat the message came from, as a reply
+  to it. That is no new outbound permission: the owner's route sent the
+  message to the target, and the answer cannot be addressed anywhere else.

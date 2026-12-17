@@ -63,6 +63,7 @@ from .models import (
     SentMessage,
     TelegramBotConfig,
     TelegramDestination,
+    TelegramError,
     TelegramGrant,
     TelegramSettings,
     UnknownBotError,
@@ -259,6 +260,36 @@ class AgentSink(Protocol):
     async def on_telegram_message(self, agents: list[str], message: InboundMessage) -> str: ...
 
 
+class TargetRouteError(TelegramError):
+    """A ``kind: target`` route cannot hand its message on (issue #1103).
+    Its words are written here and never quote the message, so the
+    dashboard's recent list may show them as they are."""
+
+
+class TargetSink(Protocol):
+    """Where a ``kind: target`` route delivers (issue #1103): the agent
+    targets, :class:`palaia_hub.targets.service.TargetService` structurally.
+    Primitive arguments only, so this package imports nothing of it."""
+
+    def can_reply(self, name: str) -> bool: ...
+
+    def exists(self, name: str) -> bool: ...
+
+    def hand_over(
+        self,
+        name: str,
+        *,
+        text: str,
+        source: str,
+        conversation: str,
+        call_id: str,
+        reply_hint: str,
+        rule: str,
+        rule_limit: int | None,
+        on_reply: Any = None,
+    ) -> None: ...
+
+
 class OutboundFence(Protocol):
     """Decides outbound sends for the profiles it covers, instead of a grant.
 
@@ -374,6 +405,8 @@ class TelegramService:
         self.agents: AgentSink | None = None
         #: SPEC-704: decides sends for agent profiles instead of a grant.
         self.fence: OutboundFence | None = None
+        #: Issue #1103: ``kind: target`` routes deliver here; set by the hub.
+        self.targets: TargetSink | None = None
         self._routes = RoutingTable(settings.routes)
         self._ledger = SentLedger(ledger_capacity)
         self._now = now
@@ -600,7 +633,9 @@ class TelegramService:
             return DispatchOutcome(bot=bot_key, message=message, routed=False, detail=detail)
 
         try:
-            detail = await self._dispatch(message, route.destination)
+            detail = await self._dispatch(
+                message, route.destination, rule=f"telegram:{route.bot}/{route.chat}"
+            )
         except Exception as exc:  # a destination's own failure, not the hub's
             logger.warning(
                 "telegram message %d (bot %r) could not be delivered to %s: %s",
@@ -620,7 +655,7 @@ class TelegramService:
             failed = f"delivery to {route.destination.describe()} failed"
             reason = (
                 f"{failed}: {exc}"
-                if isinstance(exc, ChannelError | NotPermittedError)
+                if isinstance(exc, ChannelError | NotPermittedError | TargetRouteError)
                 else f"{failed} ({type(exc).__name__}); the hub log has the details"
             )
             return DispatchOutcome(
@@ -640,7 +675,11 @@ class TelegramService:
             detail=detail,
         )
 
-    async def _dispatch(self, message: InboundMessage, destination: TelegramDestination) -> str:
+    async def _dispatch(
+        self, message: InboundMessage, destination: TelegramDestination, *, rule: str = ""
+    ) -> str:
+        if destination.kind == "target":
+            return self._dispatch_target(message, destination, rule=rule)
         if destination.kind == "messenger":
             return await self._dispatch_messenger(message, destination)
         if destination.kind == "inbox":
@@ -742,6 +781,88 @@ class TelegramService:
             )
 
         return self._channels.deliver(destination.profile or "", destination.session or "", message)
+
+    def _dispatch_target(
+        self, message: InboundMessage, destination: TelegramDestination, *, rule: str
+    ) -> str:
+        """Hand the message to an agent target (issue #1103), in the
+        background: a Managed Agents turn can take minutes, and the poller
+        must go on with the next update. Where the target can answer, the
+        answer comes back to this chat as a reply to the message; otherwise
+        the message carries how to answer with ``telegram_reply``. Nothing is
+        kept on disk (ADR-006): a call still retrying when the hub stops is
+        lost."""
+        if self.targets is None:
+            raise TargetRouteError(
+                "this hub has no agent targets, so a `kind: target` route cannot deliver."
+            )
+        name = destination.target or ""
+        if not self.targets.exists(name):
+            raise TargetRouteError(
+                f"the route names the agent target {name!r}, which does not exist. Fix: "
+                "create it, or point the route at another target."
+            )
+        can_reply = self.targets.can_reply(name)
+        hint = (
+            ""
+            if can_reply
+            else (
+                "[palaia] To answer in Telegram, call palaia's telegram_reply tool with "
+                f"bot={message.bot!r}, chat={message.chat_ref!r}, "
+                f"reply_to_message_id={message.message_id} (the palaia connection you use "
+                "needs a Telegram send permission for this chat)."
+            )
+        )
+        edited = "-edited" if message.edited else ""
+
+        async def relay(answer: str) -> None:
+            await self.reply_to_origin(message, answer, sender=f"target:{name}")
+
+        self.targets.hand_over(
+            name,
+            text=self._body(message),
+            source=f"a Telegram message from {message.sender_label} in {message.chat_label}",
+            conversation=f"telegram:{message.bot}:{message.chat_ref}",
+            call_id=f"palaia-telegram-{message.bot}-{message.chat_ref}-{message.message_id}{edited}",
+            reply_hint=hint,
+            rule=rule or f"telegram:{message.bot}/{message.chat_ref}",
+            rule_limit=destination.max_calls_per_hour,
+            on_reply=relay if can_reply else None,
+        )
+        if can_reply:
+            return f"handed to agent target {name!r}; its answer comes back to this chat"
+        return f"handed to agent target {name!r}; it answers only through palaia's tools"
+
+    async def reply_to_origin(self, message: InboundMessage, text: str, *, sender: str) -> None:
+        """Send ``text`` into the chat ``message`` came from, as a reply to
+        it (issue #1103): an agent target's answer. No grant is asked: the
+        owner's route sent the message to the target, and the answer goes
+        back exactly where it came from, nowhere else. Split at Telegram's
+        length limit."""
+        config = self.require_bot(message.bot)
+        token = self._token(config)
+        chat_ref = str(message.chat_id)
+        body = text.strip() or "(no text)"
+        chunks = [body[i : i + MAX_MESSAGE_CHARS] for i in range(0, len(body), MAX_MESSAGE_CHARS)]
+        for chunk in chunks:
+            raw = await self._api.send_message(
+                token, chat_id=chat_ref, text=chunk, reply_to_message_id=message.message_id
+            )
+            sent = _sent_from(message.bot, raw, chat_ref, message.message_id, len(chunk))
+            self._ledger.record(
+                bot=message.bot, chat_id=sent.chat_id, message_id=sent.message_id, profile=sender
+            )
+            self._emit(
+                EVENT_SENT,
+                {
+                    "bot": message.bot,
+                    "chat_id": sent.chat_id,
+                    "message_id": sent.message_id,
+                    "reply_to_message_id": message.message_id,
+                    "text_chars": sent.text_chars,
+                    "profile": sender,
+                },
+            )
 
     def _learn_chat_name(self, message: InboundMessage) -> None:
         key = (message.bot, message.chat_id)
@@ -1096,5 +1217,7 @@ __all__ = [
     "MessengerSink",
     "SecretReader",
     "SentLedger",
+    "TargetRouteError",
+    "TargetSink",
     "TelegramService",
 ]

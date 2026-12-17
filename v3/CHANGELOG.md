@@ -19,6 +19,10 @@ capability a user would notice.
   or send a messenger message. Calls are limited per hour, retried only
   where a retry cannot run the agent twice, and each target has a test
   button and MCP admin tools (#1103).
+- A Telegram rule can hand its messages to any of these agents. Where the
+  agent can answer (Claude Managed Agents), the answer comes back into the
+  chat as a reply; the others learn how to answer with `telegram_reply`.
+  Each rule has its own hourly limit (#1103).
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
