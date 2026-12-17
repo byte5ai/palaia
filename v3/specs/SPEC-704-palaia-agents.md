@@ -142,11 +142,18 @@ one is routed there.
       while it exists; a message there starts one run (later ones gather
       into one waiting run) and the answer reaches the sender only; the run
       token and profile stay as they are (`server/tests/agents/test_messenger.py`)
-- [ ] real smoke run behind an env flag with a real AI tool and the browser
-      add-on, excluded from CI. As built: `server/tests/agents/test_real_model_smoke.py`
-      (`PALAIA_AGENT_SMOKE=1`) runs one agent with a real API-key model over
-      real HTTP; a smoke with an AI tool on the host and the browser add-on
-      is not built.
+- [x] real smoke run behind an env flag with a real AI tool and the browser
+      add-on, excluded from CI: `server/tests/agents/test_real_tool_browser_smoke.py`
+      (`PALAIA_AGENT_TOOL_SMOKE=1`, #1087). The hub runs in the test on a
+      loopback port; the agent's model is an AI tool signed in on the server,
+      run by its host helper (`PALAIA_TOOLS_SOCKET`); its add-on is the
+      running managed browser (`PALAIA_AGENT_SMOKE_BROWSER_URL`); Telegram is
+      the fake Bot API. It checks the journal (`ok`, a browser tool and
+      `telegram_send` called, no admin tool), the one report with the page's
+      heading, and that the run's token no longer verifies. Skipped, naming
+      what is missing, without a helper, a signed-in and confined tool or the
+      browser. `server/tests/agents/test_real_model_smoke.py`
+      (`PALAIA_AGENT_SMOKE=1`) still runs one agent with an API-key model.
 
 ## Non-goals (this SPEC)
 Agents that change palaia's own settings; agents running other agents'
@@ -261,5 +268,4 @@ the dashboard (more via spec change).
   shown before creating. Changing an existing agent is done over MCP or
   REST. The Telegram rule editor offers "A palaia agent".
 - **Not built in 3.0.0**: memory as a folder inside a shared vault (the agent gets a
-  whole vault); script steps that call palaia over MCP; the AI-tool and
-  browser smoke run.
+  whole vault); script steps that call palaia over MCP.

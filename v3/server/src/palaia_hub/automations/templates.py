@@ -17,6 +17,7 @@ escaping added here at that time.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from typing import Any
@@ -28,7 +29,11 @@ logger = logging.getLogger("palaia_hub.automations.templates")
 #: ``{{event}}``, ``{{vault}}``, ``{{origin}}``, or ``{{data.<key>}}`` —
 #: exactly the fields the condition grammar (§automations) also recognizes,
 #: so a caller learns one small vocabulary for both.
-_PLACEHOLDER_RE = re.compile(r"\{\{\s*(event|origin|vault|permalink|data\.[A-Za-z0-9_.]+)\s*\}\}")
+#: ``{{data}}`` alone (issue #1103) is the whole ``data`` object as JSON, for
+#: an action that hands the event on to an agent.
+_PLACEHOLDER_RE = re.compile(
+    r"\{\{\s*(event|origin|vault|permalink|data|data\.[A-Za-z0-9_.]+)\s*\}\}"
+)
 
 
 def _lookup(name: str, envelope: Envelope) -> str | None:
@@ -40,6 +45,8 @@ def _lookup(name: str, envelope: Envelope) -> str | None:
         return envelope.vault
     if name == "permalink":
         return envelope.permalink
+    if name == "data":
+        return json.dumps(envelope.data, ensure_ascii=False, default=str, sort_keys=True)
     key = name[len("data.") :]
     if key in envelope.data:
         return _stringify(envelope.data[key])

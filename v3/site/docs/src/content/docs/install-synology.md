@@ -1,6 +1,6 @@
 ---
-# Generated from v3/deploy/docker-compose.yml by v3/site/docs/scripts/generate-synology-page.mjs. Do not hand-edit the
-# compose block below — change docker-compose.yml and run `npm run gen:synology` from v3/site/docs.
+# Generated from v3/site/docs/src/i18n/synology/<language>.md and v3/deploy/docker-compose.yml by v3/site/docs/scripts/generate-synology-page.mjs.
+# Do not hand-edit — change the template or docker-compose.yml and run `npm run gen:synology` from v3/site/docs.
 title: "Synology (no terminal)"
 description: "Run palaia on a Synology NAS through Container Manager — paste one file, nothing typed at a command line."
 ---

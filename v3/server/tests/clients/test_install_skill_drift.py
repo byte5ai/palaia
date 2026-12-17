@@ -199,6 +199,9 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     # Step 5's closing tour (#746): each item's page on palaia's docs site;
     # test_the_tour_names_real_places_and_pages checks every page it names.
     "https://palaia.byte5.ai/docs/<page>/": "the docs site's page address (astro.config.mjs)",
+    "https://palaia.byte5.ai/docs/<language>/<page>/": (
+        "the same page in another language of the docs site (scripts/lib/locales.mjs)"
+    ),
     # PowerShell hosts (#720): the lines above that are POSIX shell, in the
     # form PowerShell runs. test_powershell_hosts_get_their_own_form_of_every_posix_line
     # and the pwsh tests below check what each one does.
@@ -1909,6 +1912,14 @@ def test_the_tour_names_real_places_and_pages() -> None:
     ) in flat
     assert "let them pick what to look at, and stop when they want no more" in flat
     assert "`https://palaia.byte5.ai/docs/<page>/`" in flat
+    # #746: the docs in the dashboard's other languages, each in its folder.
+    assert (
+        "`https://palaia.byte5.ai/docs/<language>/<page>/`, with de, es, fr or it for the language"
+    ) in flat
+    locales = (V3_ROOT / "site" / "docs" / "scripts" / "lib" / "locales.mjs").read_text(
+        encoding="utf-8"
+    )
+    assert 'TRANSLATED_LOCALES = ["de", "es", "fr", "it"];' in locales
     config = (V3_ROOT / "site" / "docs" / "astro.config.mjs").read_text(encoding="utf-8")
     assert 'site: "https://palaia.byte5.ai"' in config and 'const BASE = "/docs";' in config
     rows = [m for line in tour.splitlines() if (m := _TOUR_ROW_RE.match(line))]

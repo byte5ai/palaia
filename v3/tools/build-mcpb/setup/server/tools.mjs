@@ -3,8 +3,6 @@
  * installer, follow it. Each tool opens one SSH connection, runs fixed
  * commands from `commands.mjs` through it, and closes it again.
  */
-import crypto from "node:crypto";
-
 import {
   CHECK_OPTIONS,
   INSTALL_OPTIONS,
@@ -12,11 +10,10 @@ import {
   checkCommand,
   factsCommand,
   installCommand,
-  newSetupCode,
   progressCommand,
 } from "./commands.mjs";
 import { readConfig } from "./config.mjs";
-import { blockerFromFacts, parseFacts, parseProgress, stateOf, summarize } from "./progress.mjs";
+import { blockerFromFacts, checkOutcome, parseFacts, parseProgress, stateOf, summarize } from "./progress.mjs";
 import { Connection } from "./remote.mjs";
 
 const NAME_FIELD = {
@@ -54,7 +51,6 @@ function header(conn, config, facts) {
 const defaultDeps = {
   readConfig: () => readConfig(),
   connect: (config) => new Connection(config),
-  randomBytes: (n) => crypto.randomBytes(n),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
@@ -92,8 +88,20 @@ export function buildTools(overrides = {}) {
         }
         const result = await conn.run(check, { timeoutMs: 120000 });
         lines.push("", "palaia's check (it changed nothing):", result.output.trimEnd());
-        if (result.timedOut) lines.push("(the check did not finish within two minutes; run it again.)");
-        else if (result.code !== 0) lines.push(`(the check ended with exit status ${result.code}.)`);
+        // Only a check that ran to its last line says what the installer
+        // would do; anything less (a download that failed, which `curl | sh`
+        // still ends with status 0, a timeout, an error) is no basis to go on.
+        const incomplete = checkOutcome(result);
+        if (incomplete) {
+          lines.push(
+            "",
+            `the check did not complete: ${incomplete}`,
+            "next: do not start the installer. Tell the person the check could not finish and call check_server " +
+              "again in a moment. If it fails the same way again, the server may not reach https://get.palaia.ai: " +
+              "tell them what the check said.",
+          );
+          throw new Error(lines.join("\n"));
+        }
         lines.push(
           "",
           "next: tell the person what runs there and what palaia would share or change. If palaia is there, ask " +
@@ -110,8 +118,9 @@ export function buildTools(overrides = {}) {
     title: "Install or update palaia",
     description:
       "Starts palaia's installer on the server: it installs palaia, or updates it when it is there already (keeping " +
-      "its data). The install runs on the server on its own; this tool returns once it started, with the setup code. " +
-      "Follow it with install_progress. Only after check_server, and only after the person agreed to install.",
+      "its data). The install runs on the server on its own; this tool returns once it started. Follow it with " +
+      "install_progress, which shows the setup page's address and code. Only after check_server, and only after " +
+      "the person agreed to install.",
     inputSchema: {
       type: "object",
       properties: {
@@ -125,10 +134,6 @@ export function buildTools(overrides = {}) {
         },
         install_port: PORT_FIELD("Only when the check's options line names PALAIA_INSTALL_PORT: that port."),
         cloud_port: PORT_FIELD("Only when the check's options line names PALAIA_CLOUD_PORT: that port."),
-        setup_code: {
-          type: "string",
-          description: "Leave out: the extension makes a new setup code. Only to reuse one the person already has.",
-        },
         start_fresh: {
           type: "boolean",
           description:
@@ -141,8 +146,7 @@ export function buildTools(overrides = {}) {
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     async handler(args) {
       const rest = args || {};
-      const code = rest.setup_code || newSetupCode(deps.randomBytes);
-      const install = installCommand({ ...rest, setup_code: code });
+      const install = installCommand(rest);
       return withConnection(deps, async (conn, config) => {
         const facts = parseFacts((await conn.run(factsCommand(), { timeoutMs: 20000 })).output);
         const lines = header(conn, config, facts);
@@ -158,13 +162,12 @@ export function buildTools(overrides = {}) {
         if (already.test(output)) {
           lines.push(
             "state: an install started earlier is still running on this server; no second one was started.",
-            "next: call install_progress to follow it (its setup code is in its log).",
+            "next: call install_progress to follow it; it shows the setup page's address and code.",
           );
         } else if (started.test(output)) {
           lines.push(
             "state: the installer runs on the server now, on its own: closing this chat or losing the connection does not stop it.",
-            `setup code: ${code}`,
-            "next: call install_progress until it shows the setup page's address (within about five minutes), then tell the person the address and the setup code.",
+            "next: call install_progress until it shows the setup page's address and code (within about five minutes), then tell the person both.",
           );
         } else if (result.timedOut) {
           lines.push("state: the installer is still starting.", "next: call install_progress in a moment.");

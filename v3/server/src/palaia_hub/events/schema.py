@@ -105,6 +105,12 @@ EventName = Literal[
     # trigger (palaia_hub.automations.dispatcher).
     "automation.fired",
     "automation.failed",
+    # Issue #1103 (agent targets): one per call to an outside agent or
+    # service, from an automation, a Telegram rule or a test. `data` is
+    # `{target, kind, rule, test}` plus `replied` (called) or `error`
+    # (failed) — never the content the call carried, and never a secret.
+    "target.called",
+    "target.failed",
     # SPEC-402 (session directory): one per lifecycle transition a session
     # goes through — registered on `directory_register`, updated/idle on a
     # `directory_update` call (idle specifically when the self-reported

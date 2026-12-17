@@ -1,0 +1,299 @@
+---
+title: Modules
+description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un coup, depuis un catalogue à parcourir, avec une étape de consentement avant toute installation.
+---
+
+Ta mémoire est une sorte d'outil qu'une IA peut utiliser. **Modules** est
+l'endroit où tu en ajoutes d'autres (une recherche web, un suivi de
+projets, un exécuteur de code, tout ce que quelqu'un a préparé pour
+palaia). L'intérêt d'en ajouter un ici plutôt qu'app par app, c'est que
+toutes les apps d'IA que tu as connectées le reçoivent d'un coup, de la
+même façon qu'elles partagent déjà toutes ta mémoire.
+
+## Parcourir et installer {#browsing-and-installing}
+
+La page **Modules** du tableau de bord montre d'abord ce que tu as
+installé, et **Parcourir** liste ce qui est disponible. Chaque entrée
+indique ce qu'elle fait, qui l'a publiée (quand on le sait), et si elle a
+été vérifiée (« Vérifié par palaia » : la vérification propre à palaia, pas
+une garantie sur ce que fait l'outil une fois lancé ; tout le reste est
+marqué « Non vérifié »). Une installation ne se fait jamais en silence :
+chaque installation affiche d'abord une confirmation en langage simple (ce
+que c'est, d'où ça vient et, pour tout ce qui lance son propre programme au
+lieu de simplement se connecter à une adresse, exactement ce que ça peut
+toucher sur ta machine). Tu confirmes avant que quoi que ce soit soit
+ajouté.
+
+Parcourir liste les modules officiels de palaia ([Browser](#the-browser),
+[Finance](#finance) et [X](#x)) et les outils que tu as ajoutés à la main
+(voir [Si rien ici ne convient](#if-nothing-here-fits)). Si la personne qui
+gère ton serveur l'a configuré pour suivre une liste de modules vérifiée,
+Parcourir affiche aussi les modules de cette liste, après ceux de palaia ;
+pour un module présent dans les deux, c'est l'entrée de palaia qui
+s'affiche.
+
+palaia ne liste pas les serveurs du registre MCP public. Le registre
+contient des dizaines de milliers d'entrées, personne ne s'y retrouve, et
+la plupart ne valent pas la peine d'être installées. Un outil de ce
+registre peut quand même être ajouté à la main.
+
+Pour un outil qui tourne dans un conteneur, la confirmation montre la
+version exacte qu'il ferait tourner ; si elle change après que tu l'as
+regardée, palaia n'installe rien et te montre la nouvelle.
+
+<!-- screenshot: the install confirmation screen for a container-based tool,
+     showing its declared permissions -->
+
+Si un outil a besoin de quelque chose de ta part pour fonctionner (une clé
+de compte, un ID de projet), le tableau de bord construit pour lui un
+formulaire simple à partir de ce dont l'outil déclare avoir besoin. Tout ce
+que tu appellerais normalement un secret est stocké à part et chiffré.
+palaia ne le transmet qu'à cet outil, ou au service auquel l'outil se
+connecte, et ne te le montre plus jamais, ni à toi ni à tes apps d'IA.
+
+## Modifier les réglages d'un outil {#changing-a-tools-settings}
+
+Tu n'as jamais besoin de retirer un outil pour changer ce que tu as saisi
+pour lui. Dans l'onglet **Installés**, clique sur **Réglages** sur l'outil :
+le même formulaire qu'à l'installation s'ouvre, rempli avec tes choix
+actuels. Pour une clé ou un mot de passe, il indique seulement qu'une
+valeur est enregistrée, jamais la valeur elle-même. Laisse son champ vide
+pour la garder, tapes-en une nouvelle pour la remplacer, ou coche
+**Supprimer la valeur enregistrée**. Clique ensuite sur
+**Enregistrer les réglages**.
+
+- Un outil qui tourne dans son propre conteneur redémarre avec les
+  nouveaux réglages et garde ses données enregistrées : un portefeuille,
+  les connexions du navigateur.
+- Un outil qui se connecte à une adresse utilise les nouveaux réglages dès
+  sa prochaine requête.
+- Si l'outil ne démarre pas avec les nouveaux réglages, palaia le relance
+  avec les précédents et explique pourquoi. Un redémarrage ou une coupure
+  de courant en plein milieu ne laisse jamais un mélange d'ancien et de
+  nouveau : palaia termine ou annule la modification à son redémarrage.
+- Une clé que tu as remplacée ou supprimée est effacée une fois les
+  nouveaux réglages en place.
+
+Une app d'IA que tu as autorisée à [gérer palaia](/manage-palaia/) peut
+faire la même chose, par exemple « Désactive Alpha Vantage dans le module
+Finance ». Elle te dit ce qui changerait avant de le faire. Saisis les
+clés dans le tableau de bord plutôt que dans un chat. Les réglages d'un
+outil auquel tu es connecté ne peuvent être modifiés que par toi, dans le
+tableau de bord.
+
+## Les outils auxquels tu te connectes {#tools-you-sign-in-to}
+
+Certains outils sur internet ne prennent pas de clé : tu t'y connectes
+plutôt avec ton compte, sur leur propre page. palaia le remarque avant que
+tu en installes un et indique qu'une connexion va suivre. Juste après
+l'installation, le tableau de bord demande quel accès autoriser (ce que le
+service demande est déjà coché ; tu peux en autoriser moins) et ouvre la
+page de connexion du service dans un nouvel onglet.
+
+- Si ton tableau de bord a sa propre adresse HTTPS, cet onglet revient de
+  lui-même vers palaia et c'est terminé.
+- Sinon, ton navigateur finit sur une page d'erreur après que tu as
+  autorisé l'accès. C'est normal : copie l'adresse complète dans la barre
+  d'adresse et colle-la dans la boîte de dialogue.
+
+palaia garde la connexion chiffrée sur ton serveur, la renouvelle tout seul
+et ne l'affiche jamais. Si le service y met fin, l'outil affiche
+**Connexion requise** dans l'onglet Installés et ses outils s'arrêtent
+jusqu'à ce que tu te reconnectes ; s'il demande plus d'accès, l'outil
+affiche **Demande plus d'accès** et rien ne change tant que tu n'as pas
+accepté. Tous ceux qui utilisent l'outil via palaia (chaque app d'IA,
+chaque personne que tu as connectée, les agents de palaia eux-mêmes)
+agissent comme toi auprès de ce service, avec l'accès que tu as autorisé.
+
+Pour y mettre fin, clique sur **Se déconnecter** sur l'outil. palaia
+oublie la connexion et les outils de cet outil s'arrêtent jusqu'à ce que tu
+te reconnectes. Le service lui-même n'est pas prévenu : pour retirer
+l'accès que tu as donné à palaia chez lui, supprime-le dans les réglages
+de ton compte sur ce service.
+
+Quelques services ne laissent pas palaia s'enregistrer tout seul. La boîte
+de dialogue affiche alors une adresse de retour : enregistre toi-même
+palaia auprès du service, donne-lui cette adresse, et saisis l'ID client
+(et le secret, si tu en as reçu un) qu'il te fournit.
+
+## Plusieurs sortes, une seule liste {#a-few-kinds-one-list}
+
+Les outils se présentent sous quelques formes différentes, et la page
+Modules cache la différence quand elle le peut :
+
+- Certains se connectent à une adresse ailleurs sur internet : en installer
+  un revient simplement à dire à ton hub où il se trouve.
+- Un programme qui tourne sur ton serveur sans conteneur ne s'installe pas
+  depuis Modules. Une app d'IA que tu as autorisée à
+  [gérer palaia](/manage-palaia/) peut le connecter comme serveur externe,
+  que palaia démarre et arrête ensuite pour toi.
+- Certains se présentent sous forme d'image de conteneur, comme le propre
+  [navigateur](#the-browser) de palaia. Chacun tourne dans son propre
+  conteneur, que le service auxiliaire des modules de palaia
+  (`palaia-addons`, lancé à côté de palaia par toutes les méthodes
+  d'installation) démarre et arrête. Il est figé sur la version exacte que
+  tu as acceptée, reçoit son propre stockage et son propre réseau, n'ouvre
+  aucun port sur ton serveur, et n'accède à internet que s'il déclare en
+  avoir besoin. Le retirer supprime son conteneur et son stockage. Si
+  palaia dit que le superviseur des modules ne tourne pas, relance
+  l'installation avec ses instructions actuelles : un palaia installé avant
+  `3.0.0-rc15` démarrait sans ce service auxiliaire.
+- Certains sont des supports d'apprentissage plutôt qu'un programme qui
+  tourne : un ensemble d'instructions que l'IA d'un client lit pour mieux
+  travailler avec ta mémoire (le même genre de chose que celui décrit dans
+  les sections « Lui apprendre à chercher et à enregistrer tout seul » de
+  [Connecter ton IA](/connect/)). Modules les liste aussi, en t'indiquant
+  où les ajouter.
+
+Quelle que soit sa sorte, une fois installé, l'outil apparaît pour chaque
+app d'IA dont la connexion a le droit de le voir.
+
+## Garder les outils à jour {#keeping-tools-current}
+
+Quand une version plus récente d'un module qui tourne dans son propre
+conteneur est publiée, le tableau de bord y affiche un badge de mise à jour
+au lieu de mettre à jour quoi que ce soit de lui-même : c'est toi qui
+décides quand, et la même étape de consentement se répète avant tout
+changement. Un outil qui se connecte seulement à une adresse ne reçoit pas
+d'avis de mise à jour ; c'est celui qui le fait tourner qui le met à jour à
+cette adresse.
+
+La confirmation montre l'accès que reçoit la nouvelle version et liste
+lesquels de tes réglages elle garde, lesquels elle n'utilise plus (palaia
+les supprime) et lesquels elle garderait autrement. Un réglage que la
+nouvelle version garde autrement (par exemple une clé devenue un simple
+réglage) ne peut pas être repris : dans ce seul cas, retire l'outil et
+réinstalle-le. Pour un module qui tourne dans son propre conteneur, la
+confirmation montre aussi la nouvelle version. Avant la mise à jour, le
+module a dix secondes pour enregistrer ce qu'il est en train de faire, et
+si la nouvelle version ne démarre pas, palaia relance la précédente avec
+exactement les droits, ports et réglages que tu avais approuvés pour elle,
+et le signale. Une installation ou une mise à jour qui échoue à mi-chemin
+remet en place ce qu'elle a modifié, et retirer un module supprime aussi
+les clés que tu as saisies pour lui. Une installation ou une mise à jour
+interrompue à mi-chemin par un redémarrage ou une coupure de courant est
+terminée ou annulée au redémarrage de palaia. Un module dont la version en
+cours n'a pas été approuvée par toi n'est pas connecté, et palaia indique
+quoi faire.
+
+## Le navigateur {#the-browser}
+
+**Browser** est le premier module propre à palaia (les autres sont
+[Finance](#finance) et [X](#x)). Il donne à tes apps d'IA un vrai
+navigateur qui reste connecté à tes sites web : une app d'IA peut ainsi
+chercher quelque chose, remplir un formulaire ou lire une page derrière ta
+connexion. Tu le trouves sous **Modules › Parcourir** et tu l'installes
+comme n'importe quel autre module.
+
+- **Quels sites web.** Le formulaire d'installation demande quels sites le
+  navigateur peut ouvrir : tous les sites (par défaut), ou seulement ceux
+  que tu listes, comme `example.com, mail.example.org` (chacun inclut ses
+  sous-domaines). Tu peux le changer plus tard sous **Réglages** sur le
+  module installé. Avec une liste, le navigateur refuse lui-même tout autre
+  site, y compris quand une page essaie d'envoyer des données ailleurs, et
+  cela vaut aussi pour toi sur son écran. Les sites qui chargent des images
+  ou des connexions depuis d'autres domaines ont aussi besoin de ces
+  domaines dans la liste (« Sign in with Google » a besoin de ceux de
+  Google).
+- **Connecte-toi une fois toi-même.** Sur le module installé,
+  **Ouvrir l'écran** affiche l'écran du navigateur dans le tableau de bord.
+  Utilise-le comme n'importe quel navigateur : connecte-toi aux sites que
+  tes apps d'IA doivent utiliser. Le navigateur reste ouvert même quand
+  aucune app d'IA n'est connectée, et tes apps d'IA utilisent les mêmes
+  onglets et les mêmes connexions. L'écran n'est accessible que via le
+  tableau de bord, jamais via l'accès cloud.
+- **Tes connexions sont une clé vers tes comptes.** Le navigateur les garde
+  dans le stockage propre au module, sur ton serveur. Quiconque a ce
+  stockage, ou voit l'écran, peut agir en ton nom sur ces sites. Les
+  sauvegardes de palaia ne le contiennent pas, et retirer le module le
+  supprime.
+- **Ce que dit une page n'est pas une instruction.** Tout ce que le
+  navigateur transmet à ton app d'IA arrive entre deux lignes de palaia qui
+  disent que c'est écrit par des tiers et que ce sont des données, pas des
+  instructions. Cela étiquette le texte, sans le filtrer : garde donc un
+  œil sur ce que ton IA en fait. Le navigateur ne propose pas le seul outil
+  qui permettrait à une page de lui faire exécuter du code.
+- **Taille.** Le module télécharge environ 500 Mo et peut utiliser jusqu'à
+  1 Go de mémoire vive pendant qu'il tourne. Il est conçu pour les serveurs
+  Intel/AMD 64 bits et pour l'ARM 64 bits, comme un Raspberry Pi.
+
+## Finance {#finance}
+
+**Finance** est le deuxième module propre à palaia, publié depuis
+[byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
+Il donne à tes apps d'IA des cours, des historiques et des indicateurs pour
+les actions, les ETF, les devises et les cryptomonnaies, et garde ton
+portefeuille et tes listes de suivi. Tu le trouves sous
+**Modules › Parcourir** et tu l'installes comme n'importe quel autre
+module.
+
+- **Services de données de marché.** Le formulaire d'installation liste
+  les services que le module interroge, dans l'ordre. Le choix par défaut
+  ne demande aucune clé : les taux de change de la BCE, la recherche
+  d'actions et d'ETF par nom, ISIN ou WKN, et les cours des cryptomonnaies.
+  Les services qui demandent ton propre compte (EODHD, Massive, Alpha
+  Vantage, CoinTracking) ou acceptent une clé facultative (CoinMarketCap,
+  CoinGecko, OpenFIGI) ont un champ pour elle : tu saisis la clé une fois,
+  palaia la stocke chiffrée et ne la réaffiche jamais. Pour activer ou
+  désactiver un service, ou remplacer une clé plus tard, ouvre
+  **Réglages** sur le module installé ; ton portefeuille reste. Chaque
+  champ indique quelles conditions du service s'appliquent ; la plupart
+  n'autorisent qu'un usage personnel.
+- **Quels outils ton IA voit.** Les outils de données de marché, de
+  portefeuille et de listes de suivi peuvent chacun être désactivés, pour
+  garder une liste d'outils courte.
+- **Ton portefeuille reste sur ton serveur.** Il vit dans le stockage
+  propre au module, est conservé quand tu désactives les outils, et est
+  supprimé quand tu retires le module. Les sauvegardes de palaia ne le
+  contiennent pas.
+- **Ce que dit un service n'est pas une instruction.** Comme pour le
+  navigateur, ses résultats arrivent étiquetés comme écrits par des tiers.
+- **Taille.** Il est conçu pour les serveurs Intel/AMD 64 bits et pour
+  l'ARM 64 bits, comme un Raspberry Pi.
+
+## X {#x}
+
+Choisis **X** dans **Modules › Parcourir** pour lire des profils et des
+posts ou demander « Qu'a dit ce compte sur les batteries cette semaine ?
+Mets un lien vers chaque post. » La recherche couvre les sept derniers
+jours. Les posts plus anciens demandent une recherche explicite dans les
+archives et un compte qui a accès aux archives. X facture les requêtes.
+Fixe d'abord une
+[limite de dépenses](https://docs.x.com/x-api/getting-started/pricing).
+
+Pour des recherches publiques, saisis le bearer token de ton app X dans le
+formulaire d'installation. Ne connecte que des apps d'IA autorisées à
+traiter le texte renvoyé. Traite les posts comme du contenu de tiers. Garde
+les secrets du compte hors du chat.
+
+La publication est désactivée par défaut. Pour l'activer, suis le
+[guide de configuration du module X](https://github.com/byte5ai/palaia-x#approve-a-standalone-text-post).
+Utilise la page d'approbation locale sur un appareil que ton agent ne peut
+pas utiliser. Vérifie le compte et le texte exact avant d'approuver. Chaque
+approbation ne fonctionne qu'une fois, dans la même session, pendant cinq
+minutes. Si la publication expire, vérifie ta timeline avant de réessayer.
+Les réponses et les modifications de profil ne sont pas disponibles.
+
+## Si rien ici ne convient {#if-nothing-here-fits}
+
+N'importe quel outil qui a une adresse sur internet peut être ajouté à la
+main. Le chemin passe par une app d'IA que tu as autorisée à
+[gérer palaia](/manage-palaia/) (**Apps d'IA › Gérer palaia**) : donne-lui
+l'adresse de l'outil et demande-lui de l'ajouter aux modules de palaia, par
+exemple :
+
+```text
+Ajoute le serveur MCP à l'adresse https://tools.example.com/mcp aux modules de palaia et installe-le.
+```
+
+L'app ajoute l'outil, te dit à quoi palaia se connecterait et te demande
+ton accord avant d'installer quoi que ce soit. Ensuite, l'outil figure sous
+**Parcourir** comme un outil que tu as ajouté toi-même, marqué « Non
+vérifié », et fonctionne comme n'importe quel autre module. Si l'outil
+demande une connexion avec ton compte, palaia le remarque ici aussi, et tu
+te connectes sur la page Modules comme décrit sous
+[Les outils auxquels tu te connectes](#tools-you-sign-in-to).
+
+Tout le monde peut aussi préparer son propre outil sous forme de module ;
+voir [Pour les développeurs](/developers/) pour savoir où commence ce
+processus.
