@@ -19,6 +19,8 @@ import { fileURLToPath } from "node:url";
 
 import ssh2 from "ssh2";
 
+import { ed25519KeyPair } from "./keys.mjs";
+
 import { fingerprint } from "../server/hostkeys.mjs";
 
 const { Server, utils } = ssh2;
@@ -69,7 +71,7 @@ async function startServer({
   kbd = null,
   silentExec = false,
 } = {}) {
-  const key = hostKey || utils.generateKeyPairSync("ed25519").private;
+  const key = hostKey || ed25519KeyPair().private;
   const seen = { connections: 0, auth: [], passwords: [], answers: [], requests: [], commands: [] };
   const allowedPub = clientKey ? utils.parseKey(clientKey.public) : null;
   const server = new Server({ hostKeys: [key] }, (client) => {
@@ -338,7 +340,7 @@ test("a hostile value or an unknown argument is refused before any connection", 
 });
 
 test("a key is preferred: with a usable key the password is never sent", async () => {
-  const clientKey = utils.generateKeyPairSync("ed25519");
+  const clientKey = ed25519KeyPair();
   const srv = await startServer({ clientKey });
   const env = settings(srv);
   fs.writeFileSync(path.join(env.PALAIA_SETUP_SSH_DIR, "id_ed25519"), clientKey.private, { mode: 0o600 });
@@ -407,10 +409,10 @@ test("a server that shows another key is refused before the password goes out, u
 });
 
 test("a key in the person's own known_hosts decides for a server the extension has not seen", async () => {
-  const hostKey = utils.generateKeyPairSync("ed25519").private;
+  const hostKey = ed25519KeyPair().private;
   const srv = await startServer({ hostKey });
   const env = settings(srv);
-  const other = utils.parseKey(utils.generateKeyPairSync("ed25519").public);
+  const other = utils.parseKey(ed25519KeyPair().public);
   fs.writeFileSync(
     path.join(env.PALAIA_SETUP_SSH_DIR, "known_hosts"),
     `[127.0.0.1]:${srv.port} ssh-ed25519 ${other.getPublicSSH().toString("base64")}\n`,
@@ -430,7 +432,7 @@ test("a key in the person's own known_hosts decides for a server the extension h
 test("a server the person's SSH settings vouch for in a way the extension cannot check is not treated as new", async () => {
   const srv = await startServer();
   const env = settings(srv);
-  const ca = utils.parseKey(utils.generateKeyPairSync("ed25519").public).getPublicSSH().toString("base64");
+  const ca = utils.parseKey(ed25519KeyPair().public).getPublicSSH().toString("base64");
   const known = path.join(env.PALAIA_SETUP_SSH_DIR, "known_hosts");
   const cases = [
     [`@cert-authority [127.0.0.1]:${srv.port} ssh-ed25519 ${ca}\n`, /certificate authority/],

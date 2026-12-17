@@ -9,15 +9,17 @@ import test from "node:test";
 
 import ssh2 from "ssh2";
 
+import { ed25519KeyPair } from "./keys.mjs";
+
 import { factsCommand } from "../server/commands.mjs";
 import { Connection } from "../server/remote.mjs";
 
-const { Server, utils } = ssh2;
+const { Server } = ssh2;
 
 test("a command the server never confirms fails when its time is up", { timeout: 15000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "palaia-setup-remote-"));
   const seen = { exec: 0, closed: false };
-  const server = new Server({ hostKeys: [utils.generateKeyPairSync("ed25519").private] }, (client) => {
+  const server = new Server({ hostKeys: [ed25519KeyPair().private] }, (client) => {
     client.on("error", () => {});
     client.on("authentication", (ctx) => (ctx.method === "password" ? ctx.accept() : ctx.reject(["password"])));
     client.on("close", () => {

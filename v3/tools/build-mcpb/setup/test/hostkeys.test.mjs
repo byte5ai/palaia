@@ -11,6 +11,8 @@ import test from "node:test";
 
 import ssh2 from "ssh2";
 
+import { ed25519KeyPair } from "./keys.mjs";
+
 import {
   HostKeyCheck,
   algorithmsFor,
@@ -24,7 +26,7 @@ import {
 const { utils } = ssh2;
 
 function pub() {
-  return utils.parseKey(utils.generateKeyPairSync("ed25519").public).getPublicSSH();
+  return utils.parseKey(ed25519KeyPair().public).getPublicSSH();
 }
 function line(hosts, blob, marker = "") {
   return `${marker ? `${marker} ` : ""}${hosts} ${keyType(blob)} ${blob.toString("base64")}`;
