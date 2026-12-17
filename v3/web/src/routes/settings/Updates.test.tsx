@@ -193,6 +193,31 @@ describe("Settings › Updates", () => {
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
   });
 
+  it("an older hub that sends no Windows commands still shows the instructions", async () => {
+    // Issue #1091: an open tab asking a hub rolled back to before
+    // `windows_commands` existed got a guidance without the field.
+    const { windows_commands: _absent, ...older } = AVAILABLE.guidance;
+    vi.spyOn(api, "updateStatus").mockResolvedValue({ ...STATUS, deployment: "compose" });
+    vi.spyOn(api, "updateCheck").mockResolvedValue({
+      ...AVAILABLE,
+      deployment: "compose",
+      guidance: {
+        ...older,
+        kind: "command",
+        message: "Run this command in the folder with your compose file.",
+        commands: ["docker compose pull && docker compose up -d"],
+      } as UpdateCheckResponse["guidance"],
+    });
+
+    mount();
+
+    expect(
+      await screen.findByText("Run this command in the folder with your compose file."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("docker compose pull && docker compose up -d").tagName).toBe("CODE");
+    expect(screen.queryByText("On Windows, in PowerShell:")).not.toBeInTheDocument();
+  });
+
   it("without an updater on an install palaia doesn't know, links the update guide", async () => {
     vi.spyOn(api, "updateStatus").mockResolvedValue(STATUS);
     vi.spyOn(api, "updateCheck").mockResolvedValue(AVAILABLE);

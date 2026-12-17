@@ -21,7 +21,9 @@ export function UpdateInstructions({ guidance }: { guidance: UpdateGuidance }) {
   const t = useMessages(updatesMessages);
   const steps = guidance.commands;
   // Where the commands need a Unix shell: what Windows runs in their place.
-  const windows = guidance.windows_commands;
+  // An older hub (an open tab after a rollback) sends none (issue #1091).
+  const windows: readonly string[] =
+    (guidance as Partial<Pick<UpdateGuidance, "windows_commands">>).windows_commands ?? [];
   return (
     <div className="stack stack--2">
       <p>{guidance.message}</p>
