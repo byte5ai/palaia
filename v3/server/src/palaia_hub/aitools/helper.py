@@ -63,6 +63,7 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -2346,16 +2347,24 @@ def _activated_socket() -> socket.socket | None:
     return socket.socket(fileno=3)
 
 
-def _bind_socket(path: str) -> socket.socket:
+def _bind_socket(path: str) -> tuple[socket.socket, tuple[int, int]]:
+    """Listen on ``path``; return the socket and the (device, inode) of the
+    socket file it made, so only that file is removed at the end.
+
+    A stale socket at ``path`` is replaced; anything else there is left
+    alone and the start fails (#1091).
+    """
     target = Path(path)
-    # Bind under a private name and rename once the socket listens: `bind`
+    with contextlib.suppress(FileNotFoundError):
+        if stat.S_ISSOCK(os.lstat(target).st_mode):
+            os.unlink(target)
+    # Bind under a private name and publish once the socket listens: `bind`
     # creates the socket file, so binding straight to the target would show
     # clients a path that refuses connections until `listen` ran (#1040).
-    staging = target.with_name(target.name + ".l")
-    for stale in (target, staging):
-        with contextlib.suppress(FileNotFoundError):
-            if stat.S_ISSOCK(os.lstat(stale).st_mode):
-                os.unlink(stale)
+    # The private name lives in a folder of its own, made exclusively next
+    # to the target, so no file of anyone else is bound over or removed.
+    private = Path(tempfile.mkdtemp(prefix=".h", dir=target.parent))
+    staging = private / "s"
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         old_umask = os.umask(0o177)
@@ -2365,13 +2374,31 @@ def _bind_socket(path: str) -> socket.socket:
             os.umask(old_umask)
         os.chmod(staging, 0o600)
         sock.listen(64)
-        os.rename(staging, target)
+        made = os.lstat(staging)
+        try:
+            # Unlike `rename`, `link` never replaces a file at the target.
+            os.link(staging, target)
+        except FileExistsError:
+            raise OSError(
+                errno.EEXIST, f"{target} exists and is not a socket; leaving it alone"
+            ) from None
     except BaseException:
         sock.close()
+        raise
+    finally:
         with contextlib.suppress(OSError):
             os.unlink(staging)
-        raise
-    return sock
+        with contextlib.suppress(OSError):
+            os.rmdir(private)
+    return sock, (made.st_dev, made.st_ino)
+
+
+def _remove_own_socket(path: str, made: tuple[int, int]) -> None:
+    """Remove ``path`` only if it is still the socket file this helper made."""
+    with contextlib.suppress(OSError):
+        info = os.lstat(path)
+        if stat.S_ISSOCK(info.st_mode) and (info.st_dev, info.st_ino) == made:
+            os.unlink(path)
 
 
 async def _serve(helper: Helper, sock: socket.socket) -> None:
@@ -2392,21 +2419,20 @@ async def _serve(helper: Helper, sock: socket.socket) -> None:
 def serve(socket_path: str | None) -> int:
     settings = Settings.from_env(os.environ)
     sock = _activated_socket()
-    bound_path: str | None = None
+    bound: tuple[str, tuple[int, int]] | None = None
     if sock is None:
         if not socket_path:
             print("serve: no socket from systemd; pass --socket PATH", file=sys.stderr)
             return 2
-        sock = _bind_socket(socket_path)
-        bound_path = socket_path
+        sock, made = _bind_socket(socket_path)
+        bound = (socket_path, made)
     helper = Helper(settings)
     logger.info("op=start tool=- duration=0.0s outcome=ok version=%s", HELPER_VERSION)
     try:
         asyncio.run(_serve(helper, sock))
     finally:
-        if bound_path:
-            with contextlib.suppress(OSError):
-                os.unlink(bound_path)
+        if bound is not None:
+            _remove_own_socket(*bound)
     return 0
 
 
