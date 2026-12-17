@@ -22,6 +22,9 @@ from fastmcp import Client
 from palaia_hub.auth import enforcement
 from palaia_hub.directory.service import DirectoryService
 from palaia_hub.directory.store import DirectoryStore
+from palaia_hub.gateway.config import GatewayConfig, ProfileConfig, VaultMountConfig
+from palaia_hub.gateway.dynamic import DynamicGateway
+from palaia_hub.gateway.fake_vault import FakeVaultService
 from palaia_hub.gateway.telegram_tools import build_telegram_server
 from palaia_hub.messenger.service import MessengerService
 from palaia_hub.messenger.store import MessengerStore
@@ -44,6 +47,9 @@ SETTINGS: dict[str, Any] = {
     ],
     "grants": [{"profile": "default", "bots": ["personal"], "chats": ["4242"]}],
 }
+
+
+VAULT = VaultMountConfig(key="work", name="work", purpose="Work vault.")
 
 
 @dataclass
@@ -293,7 +299,8 @@ async def test_the_wait_tool_hands_envelopes_over_under_the_messenger_scopes(
     store: MessengerStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    server = build_telegram_server(service, profile="default")
+    # A tool set with the messenger on: the scope decides the rest.
+    server = build_telegram_server(service, profile="default", messenger=True)
     sender = await _agent(directory)
     async with Client(server) as client:
         opened = await client.call_tool("telegram_channel_open", {"name": "laptop"})
@@ -326,6 +333,63 @@ async def test_the_wait_tool_hands_envelopes_over_under_the_messenger_scopes(
         assert held.structured_content["envelopes"] == []
         assert "acked" not in held.structured_content
     assert _state(store, sent.id) == "delivered"
+
+
+async def test_a_tool_set_without_the_messenger_gets_no_envelopes(
+    service: TelegramService,
+    messenger: MessengerService,
+    directory: DirectoryService,
+    store: MessengerStore,
+) -> None:
+    """Review rc19 ("Messenger trotz abgeschaltetem Profilmerkmal"): the
+    wait carries envelopes only where the tool set has the messenger on. A
+    tool set that checks no access key passes every scope check, so the
+    scope alone cannot decide: such a tool set with ``messenger: false``
+    gets Telegram messages only, and the messenger leaves the session's
+    envelopes alone — it has no messenger_ack or messenger_send to act on
+    them with. Through the real gateway assembly, which decides it."""
+    gateway = DynamicGateway(
+        GatewayConfig(
+            vaults=[VAULT],
+            profiles=[ProfileConfig(path="default", vaults=["work"], telegram=True)],
+        ),
+        {"work": FakeVaultService()},
+        directory_service=directory,
+        messenger_service=messenger,
+        telegram_service=service,
+    )
+    await gateway.start()
+    try:
+        sender = await _agent(directory)
+
+        async def wait_once() -> tuple[str, list[Any]]:
+            async with Client(gateway.profile_servers["default"]) as client:
+                opened = await client.call_tool(
+                    "telegram_channel_open", {"name": "laptop", "takeover": True}
+                )
+                handle = opened.structured_content["handle"]
+                sent = await _send(messenger, sender, handle, "status?")
+                waited = await client.call_tool(
+                    "telegram_channel_wait",
+                    {
+                        "handle": handle,
+                        "session_secret": opened.structured_content["session_secret"],
+                        "wait_seconds": 0,
+                    },
+                )
+                return sent.id, waited.structured_content["envelopes"]
+
+        plain_id, plain = await wait_once()
+        assert plain == []
+        assert _state(store, plain_id) == "pending"
+
+        # The same tool set with the messenger on carries them.
+        await gateway.upsert_profile("default", ["work"], telegram=True, messenger=True)
+        mail_id, mail = await wait_once()
+        assert [item["envelope"]["id"] for item in mail] == [mail_id]
+        assert _state(store, mail_id) == "delivered"
+    finally:
+        await gateway.aclose()
 
 
 async def test_a_watcher_that_fails_does_not_fail_the_send(

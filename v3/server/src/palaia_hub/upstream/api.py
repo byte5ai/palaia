@@ -57,6 +57,12 @@ _T = define_messages(
                 "a new value could send that target's keys somewhere else. Sign in to the "
                 "dashboard, or turn on sign-in in Settings › Access & sign-in."
             ),
+            "owner_only_relay_secret": (
+                "Only a signed-in owner can change this secret: it belongs to a Telegram bot "
+                "through which people may approve a Claude Code session's tool use, and "
+                "whoever holds it could write in their name. Fix: sign in to the dashboard, "
+                "or turn on sign-in in Settings › Access & sign-in."
+            ),
             "owner_only_secret": (
                 "Only a signed-in owner can change this secret: it may be the access token of a "
                 "vault's git push. Fix: sign in to the dashboard, or turn on sign-in in "
@@ -79,6 +85,13 @@ _T = define_messages(
                 "Nur ein angemeldeter Inhaber kann dieses Geheimnis ändern: Ein Agenten-Ziel "
                 "nutzt es, und ein neuer Wert könnte die Schlüssel dieses Ziels woanders "
                 "hinschicken. Melde dich im Dashboard an oder schalte die Anmeldung unter "
+                "Einstellungen › Zugang & Anmeldung ein."
+            ),
+            "owner_only_relay_secret": (
+                "Dieses Geheimnis kann nur ein angemeldeter Inhaber ändern: Es gehört zu "
+                "einem Telegram-Bot, über den Personen die Tool-Nutzung einer "
+                "Claude-Code-Sitzung freigeben dürfen, und wer es kennt, könnte in ihrem "
+                "Namen schreiben. Melde dich im Dashboard an oder schalte die Anmeldung unter "
                 "Einstellungen › Zugang & Anmeldung ein."
             ),
             "owner_only_secret": (
@@ -106,6 +119,13 @@ _T = define_messages(
                 "destino a otro sitio. Inicia sesión en el panel o activa el inicio de sesión "
                 "en Ajustes › Acceso e inicio de sesión."
             ),
+            "owner_only_relay_secret": (
+                "Solo un propietario con sesión iniciada puede cambiar este secreto: es de un "
+                "bot de Telegram a través del cual hay personas que pueden aprobar el uso de "
+                "herramientas de una sesión de Claude Code, y quien lo tenga podría escribir "
+                "en su nombre. Inicia sesión en el panel o activa el inicio de sesión en "
+                "Ajustes › Acceso e inicio de sesión."
+            ),
             "owner_only_secret": (
                 "Solo un propietario con la sesión iniciada puede cambiar este secreto: podría "
                 "ser el token de acceso del push de git de una memoria. Inicia sesión en el "
@@ -130,6 +150,13 @@ _T = define_messages(
                 "ailleurs. Connecte-toi au tableau de bord ou active la connexion dans "
                 "Réglages › Accès et connexion."
             ),
+            "owner_only_relay_secret": (
+                "Seul un propriétaire connecté peut changer ce secret : il appartient à un bot "
+                "Telegram par lequel des personnes peuvent approuver l'utilisation d'outils "
+                "d'une session Claude Code, et qui le détient pourrait écrire en leur nom. "
+                "Connecte-toi au tableau de bord, ou active la connexion dans Réglages › "
+                "Accès et connexion."
+            ),
             "owner_only_secret": (
                 "Seul un propriétaire connecté peut modifier ce secret : ce pourrait être le "
                 "jeton d'accès du push git d'une mémoire. Connecte-toi au tableau de bord ou "
@@ -152,6 +179,13 @@ _T = define_messages(
                 "Solo un proprietario che ha effettuato l'accesso può cambiare questo segreto: "
                 "lo usa una destinazione agente, e un nuovo valore potrebbe inviare le "
                 "chiavi di quella destinazione altrove. Accedi alla dashboard oppure attiva "
+                "l'accesso in Impostazioni › Accesso e login."
+            ),
+            "owner_only_relay_secret": (
+                "Solo un proprietario che ha effettuato l'accesso può cambiare questo "
+                "segreto: appartiene a un bot Telegram tramite cui alcune persone possono "
+                "approvare l'uso degli strumenti di una sessione di Claude Code, e chi lo "
+                "conosce potrebbe scrivere a nome loro. Accedi alla dashboard oppure attiva "
                 "l'accesso in Impostazioni › Accesso e login."
             ),
             "owner_only_secret": (
@@ -324,6 +358,7 @@ def build_secrets_router(
     secret_store: SecretStore,
     *,
     on_secret_changed: Callable[[str], Awaitable[None]] | None = None,
+    approval_secret: Callable[[str], bool] | None = None,
     owner_names: Callable[[], Collection[str]] | None = None,
 ) -> APIRouter:
     """The write-only secret surface (SPEC-302 deliverable #2).
@@ -336,6 +371,12 @@ def build_secrets_router(
             a rotated credential without a restart. Omitted, writes still
             work; a server already connected keeps using the old value until
             it is edited or the hub restarts.
+        approval_secret: whether a name is the token or webhook secret of a
+            Telegram bot through which people may approve a Claude Code
+            session's tool use (:func:`palaia_hub.telegram.dashboard_api.
+            relay_secret_names`). Whoever holds such a secret could write in
+            their name, so replacing or removing it needs the signed-in
+            owner, as changing the rule does.
         owner_names: the names only a signed-in owner may write or delete,
             asked on each request: the secrets agent targets name (issue
             #1103). An admin tool's connection counts as the owner's.
@@ -345,6 +386,14 @@ def build_secrets_router(
         return owner_names() if owner_names is not None else ()
 
     router = APIRouter(tags=["secrets"])
+
+    def owner_only_for(request: Request, name: str) -> bool:
+        held = _owner_only(request, name, secret_store, guarded())
+        if approval_secret is not None and approval_secret(name):
+            from ..admin_session import refuse_without_owner
+
+            refuse_without_owner(request, _T("owner_only_relay_secret"))
+        return held
 
     @router.get("/api/secrets", response_model=list[SecretOut])
     async def list_secrets() -> list[SecretOut]:
@@ -362,7 +411,7 @@ def build_secrets_router(
         stored — there is nowhere in :class:`SecretOut` to put it. A secret
         of an owner-only feature needs a signed-in owner.
         """
-        owner_only = _owner_only(request, name, secret_store, guarded())
+        owner_only = owner_only_for(request, name)
         try:
             validate_secret_name(name)
             info = secret_store.put(name, body.value, owner_only=owner_only)
@@ -376,7 +425,7 @@ def build_secrets_router(
 
     @router.delete("/api/secrets/{name}", status_code=204)
     async def delete_secret(name: str, request: Request) -> None:
-        owner_only = _owner_only(request, name, secret_store, guarded())
+        owner_only = owner_only_for(request, name)
         try:
             deleted = secret_store.delete(name, owner_only=owner_only)
         except SecretStoreError as exc:

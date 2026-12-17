@@ -3,10 +3,12 @@
 Five tools — ``telegram_list_chats``, ``telegram_send``, ``telegram_reply``,
 ``telegram_edit``, ``telegram_delete`` — following the patterns the stash and
 messenger families established (consistency beats invention, as
-:mod:`palaia_hub.gateway.stash_tools` puts it), plus the three channel tools
+:mod:`palaia_hub.gateway.stash_tools` puts it), plus the channel tools
 the palaia-channel plugin for Claude Code calls (issue #494):
 ``telegram_channel_open``, ``telegram_channel_wait``,
-``telegram_channel_close`` — see :mod:`palaia_hub.telegram.channels`.
+``telegram_channel_close``, ``telegram_channel_info`` and
+``telegram_channel_prompt`` (issue #1083) — see
+:mod:`palaia_hub.telegram.channels`.
 
 - **Behavior annotations** on every tool, so a client can tell a read from a
   send without reading prose.
@@ -53,6 +55,7 @@ from starlette.types import ASGIApp
 from ..auth.enforcement import missing_messenger_scope_error, missing_telegram_scope_error
 from ..telegram.channels import (
     DEFAULT_WAIT_SECONDS,
+    MAX_PROMPT_PARTS,
     MAX_WAIT_SECONDS,
     ChannelBusyError,
     ChannelSessionError,
@@ -71,6 +74,7 @@ TELEGRAM_TOOL_ACTIONS: tuple[str, ...] = (
     "telegram_channel_wait",
     "telegram_channel_close",
     "telegram_channel_info",
+    "telegram_channel_prompt",
 )
 
 #: How many envelope ids one wait call names as already pushed — as many as
@@ -90,7 +94,7 @@ PushedParam = Annotated[
 ]
 
 
-#: Opens every channel tool's description: these three are the plugin's,
+#: Opens every channel tool's description: these are the plugin's,
 #: not a model's, and a model reading the tool list should know that first.
 CHANNEL_TOOL_NOTE = (
     "For the palaia-channel plugin, the local helper that connects a Claude "
@@ -198,7 +202,11 @@ def _chats_summary(rows: list[ChatInfo]) -> str:
 
 
 def build_telegram_server(
-    service: TelegramService, *, profile: str, auth: AuthProvider | None = None
+    service: TelegramService,
+    *,
+    profile: str,
+    auth: AuthProvider | None = None,
+    messenger: bool = False,
 ) -> FastMCP:
     """Build the Telegram tool family for one gateway profile.
 
@@ -208,6 +216,12 @@ def build_telegram_server(
             authorised against this profile's grant — see the module
             docstring.
         auth: the profile's token verifier, when it has one.
+        messenger: whether the profile has the messenger on (issue #1084).
+            Only then does ``telegram_channel_wait`` carry the session's
+            messenger envelopes: a profile without it has no
+            ``messenger_ack`` or ``messenger_send`` to act on them, and on a
+            profile that checks no access key the scope check alone passes
+            every call.
     """
     server = FastMCP(name="palaia-telegram", instructions=TELEGRAM_IDENTITY, auth=auth)
 
@@ -454,9 +468,10 @@ def build_telegram_server(
     ) -> ToolResult:
         if (err := scope_error("telegram_channel_wait")) is not None:
             return err
-        # Issue #1084: the session's own messenger mail comes along under the
-        # messenger's own scope — reading it is messenger_check.
-        envelopes = missing_messenger_scope_error("messenger_check") is None
+        # Issue #1084: the session's own messenger mail comes along where the
+        # profile has the messenger on, and under the messenger's own scope —
+        # reading it is messenger_check.
+        envelopes = messenger and missing_messenger_scope_error("messenger_check") is None
         channels = service.channels
         if channels is None:
             return no_directory()
@@ -512,6 +527,47 @@ def build_telegram_server(
         )
 
     @server.tool(
+        name="telegram_channel_prompt",
+        description=desc(
+            f"{CHANNEL_TOOL_NOTE}\n\nSend one of the session's tool approval "
+            "prompts to the chats people the rule names as senders wrote from in "
+            "this session — only where their rule still points at this channel "
+            "and still names them, and only while this session holds the "
+            "channel. Returns each chat it reached with the message id of the "
+            "last part; an answer counts only from those chats, written after it."
+        ),
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
+        ),
+    )
+    async def telegram_channel_prompt(
+        handle: HandleParam,
+        session_secret: SecretParam,
+        parts: Annotated[
+            list[str],
+            Field(
+                min_length=1,
+                max_length=MAX_PROMPT_PARTS,
+                description="The prompt, in parts of at most 4096 characters, sent in order.",
+            ),
+        ],
+    ) -> ToolResult:
+        if (err := scope_error("telegram_channel_prompt")) is not None:
+            return err
+        try:
+            prompted = await service.relay_prompt(
+                profile=profile, handle=handle, session_secret=session_secret, parts=parts
+            )
+        except TelegramError as exc:
+            return _channel_error_result(exc)
+        return ToolResult(
+            content=(
+                f"the tool prompt reached {len(prompted.sent)} chat(s) on channel {prompted.name!r}"
+            ),
+            structured_content=prompted,
+        )
+
+    @server.tool(
         name="telegram_channel_close",
         description=desc(
             f"{CHANNEL_TOOL_NOTE}\n\nClose the channel and remove this session "
@@ -554,10 +610,14 @@ class TelegramGatewayASGI:
 
 
 def build_telegram_gateway(
-    service: TelegramService, *, profile: str, auth: AuthProvider | None = None
+    service: TelegramService,
+    *,
+    profile: str,
+    auth: AuthProvider | None = None,
+    messenger: bool = False,
 ) -> TelegramGatewayASGI:
     """Build the Telegram server and its mountable ASGI app + lifespan."""
-    server = build_telegram_server(service, profile=profile, auth=auth)
+    server = build_telegram_server(service, profile=profile, auth=auth, messenger=messenger)
     asgi_app = server.http_app(path="/")
     return TelegramGatewayASGI(app=asgi_app, lifespan=asgi_app.lifespan, server=server)
 

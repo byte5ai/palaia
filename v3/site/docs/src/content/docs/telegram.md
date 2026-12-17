@@ -143,7 +143,9 @@ these people*, above), the session also sends its tool approvals to them:
 when Claude wants to run a tool that needs your yes, the question comes to
 the chat, and you answer `yes` or `no` with the short code it shows. The
 terminal still asks too; the first answer counts. Answers from anyone not
-on the list are ignored. Name only people you would let use your keyboard.
+on the list are ignored, and an answer counts only once, for a question
+that is still open. Name only people you would let use your keyboard. Only
+the signed-in owner can change who is on this list.
 
 **Messages from other agents.** Other AI sessions connected to palaia can
 send this session [messages](/agents-messages/), too. When the tool set
