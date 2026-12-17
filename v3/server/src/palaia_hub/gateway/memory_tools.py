@@ -419,7 +419,7 @@ def _note_text(verb: str, note: NoteRecord) -> str:
     return f"{verb}: {note.title!r} ({note.permalink})"
 
 
-def vault_identity_block(vault: VaultMountConfig) -> str:
+def vault_identity_block(vault: VaultMountConfig, purpose: str | None = None) -> str:
     """The IDENTITY line for one vault: its name and purpose.
 
     Used both for that vault's own tool server's ``instructions`` (a client
@@ -432,8 +432,12 @@ def vault_identity_block(vault: VaultMountConfig) -> str:
     clients with no IDENTITY line at all). How to use a memory is the same
     for every vault, so it comes once per profile:
     :func:`memory_habits_block`.
+
+    ``purpose`` stands in for the vault's own when the profile has to
+    shorten it to keep its rules within a client's limit (issue #1091).
     """
-    return f"IDENTITY: this is the {vault.name!r} memory vault. {vault.purpose}"
+    text = vault.purpose if purpose is None else purpose
+    return f"IDENTITY: this is the {vault.name!r} memory vault. {text}".rstrip()
 
 
 #: Issue #1061: the habits the ``palaia-memory`` skill teaches, for every
