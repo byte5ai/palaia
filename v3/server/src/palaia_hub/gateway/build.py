@@ -412,9 +412,7 @@ def _build_profile_server(
     # learned or imports.
     agent_facing = profile.path not in MODEL_SESSION_PROFILE_PATHS
     upstream_configs = [m.config for m in mounted_upstreams]
-    instructions = profile_instructions(
-        vault_configs, upstream_configs, agent_facing=agent_facing
-    )
+    instructions = profile_instructions(vault_configs, upstream_configs, agent_facing=agent_facing)
     # `auth` (SPEC-108): a TokenVerifier here makes FastMCP wrap this
     # profile's HTTP endpoint in its own RequireAuthMiddleware/
     # BearerAuthBackend — every request needs a bearer token this verifier

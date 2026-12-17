@@ -24,9 +24,8 @@ from pathlib import Path
 from typing import Any
 
 from .. import backup_crypto
-from ..i18n import define_messages
+from ..i18n import Text, define_messages
 from ..profile_generations import Generation
-from ..i18n import Text
 from ..startup import CREDENTIALS_PAGE, report_problem, withdraw_problem
 from ..upstream.secrets import SecretStore
 from .devices import DeviceDirectory, DeviceRef
