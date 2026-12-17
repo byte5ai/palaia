@@ -21,7 +21,6 @@ import asyncio
 import dataclasses
 import getpass
 import json
-import os
 import sys
 import tempfile
 import zipfile
@@ -42,7 +41,8 @@ from .backup import ArchivePlan, BackupError, write_archive_file
 from .backup_schedule import BackupLedger
 from .backup_targets import BackupTarget, BackupTargetError, run_target
 from .backup_targets import build_targets as build_backup_targets
-from .compose_update import DEFAULT_IMAGE, other_references, rewrite_compose_channel
+from .cli_update import HELP as UPDATE_HELP
+from .cli_update import add_update_arguments, update_compose
 from .config import (
     ConfigError,
     HubConfig,
@@ -110,15 +110,8 @@ from .serve import build_production_app
 from .startup import report_problem
 from .state import StateError
 from .state.startup import recover_home
-from .update import (
-    COMPOSE_UPDATE_LINE,
-    COMPOSE_UPDATE_POWERSHELL,
-    compose_update_line,
-    compose_update_powershell,
-)
 from .upstream.secrets import SecretStore
 from .vault import EventBus, VaultConfigError, VaultNotFoundError, VaultRegistry
-from .vault.atomic import replace_file_bytes
 from .vault.engine import VaultEngine
 
 #: Start-up problems the dashboard shows, in its language (issue 718); the
@@ -217,21 +210,8 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_curator_parser(subparsers)
     _add_doctor_parser(subparsers)
 
-    update_parser = subparsers.add_parser(
-        "update",
-        help="Set the palaia tag in a compose file and print the one command that updates it",
-    )
-    update_parser.add_argument(
-        "--channel",
-        choices=["stable", "beta"],
-        default=None,
-        help="Switch to this release channel (leaves the current one alone if omitted)",
-    )
-    update_parser.add_argument(
-        "--file",
-        default="docker-compose.yml",
-        help="Path to your compose file (default: ./docker-compose.yml)",
-    )
+    update_parser = subparsers.add_parser("update", help=UPDATE_HELP)
+    add_update_arguments(update_parser)
 
     backup_parser = subparsers.add_parser(
         "backup",
@@ -1242,76 +1222,6 @@ _IMPORT_INPUT_ERRORS: tuple[type[Exception], ...] = (
 )
 
 
-def _update_compose(channel: str | None, file_path: str) -> None:
-    """``palaia update`` (SPEC-501 deliverable #4). Never restarts palaia
-    itself — a container cannot portably do that to itself, and this
-    command may well be run from inside one. It only edits the compose
-    file's pinned tag (when ``--channel`` is given) and prints the one line
-    the operator runs next.
-    """
-    path = Path(file_path)
-    if not path.exists():
-        print(
-            f"palaia: no compose file at {path} — pass --file to point at yours.",
-            file=sys.stderr,
-        )
-        raise SystemExit(1)
-    if channel is not None:
-        text = path.read_text(encoding="utf-8")
-        new_text, outcome = rewrite_compose_channel(text, channel)
-        others = other_references(new_text, channel)
-        if others:
-            # Issue #1049: retagging the file would report success while a
-            # variable or a digest still picks the image compose starts.
-            print(
-                f"palaia: {path} names {', '.join(others)}, so a variable or a digest decides "
-                f"which palaia image runs; nothing was changed. Fix: set every palaia image "
-                f"line to {DEFAULT_IMAGE}:{channel} by hand, then run "
-                f"`{_compose_update_command(channel)}` next to it.",
-                file=sys.stderr,
-            )
-            raise SystemExit(1)
-        if outcome == "changed":
-            # Synced, and never cut off by a power cut midway (issue #840):
-            # `docker compose up` reads this file the next time.
-            replace_file_bytes(path, new_text.encode("utf-8"))
-            print(f"Set the image channel to {channel!r} in {path}.")
-        elif outcome == "already":
-            print(f"{path} is already on the {channel!r} channel.")
-        else:
-            # Issue #371: this used to be reported as "already on the
-            # channel" while the file was left exactly as it was.
-            print(
-                f"palaia: {path} has no `image: {DEFAULT_IMAGE}:<tag>` line, so nothing "
-                f"was changed. Fix: if your compose file pins the hub image under another "
-                f"name (a mirror registry, a custom build), set its tag to {channel!r} by "
-                f"hand, then run `docker compose pull && docker compose up -d` next to it.",
-                file=sys.stderr,
-            )
-            raise SystemExit(1)
-    # The end of the line the dashboard shows a compose install (#822); the
-    # tag it sets first is this command's --channel.
-    print("Next, run this in the folder with your compose file. It downloads the new")
-    print("version and restarts palaia with it; your data stays:")
-    # With a channel, the line first checks that compose resolves the
-    # palaia images to it (issue #1049).
-    print(f"  {_compose_update_command(channel)}")
-
-
-def _compose_update_command(channel: str | None) -> str:
-    """The line ``palaia update`` prints for compose: on Windows the
-    PowerShell form, which has no ``awk`` and works without ``&&``."""
-    if channel is None:
-        return COMPOSE_UPDATE_POWERSHELL if _on_windows() else COMPOSE_UPDATE_LINE
-    if _on_windows():
-        return compose_update_powershell(channel)
-    return compose_update_line(channel)
-
-
-def _on_windows() -> bool:
-    return os.name == "nt"
-
-
 def _backup(out: str | None) -> Path:
     """``palaia backup`` (issue #317): the dashboard's archive, written locally.
 
@@ -1585,7 +1495,7 @@ def _dispatch(args: argparse.Namespace) -> None:
     elif args.command == "consolidate":
         _consolidate(args)
     elif args.command == "update":
-        _update_compose(args.channel, args.file)
+        update_compose(args.channel, args.file)
     elif args.command == "backup":
         _backup_command(args)
     elif args.command == "backup-password":

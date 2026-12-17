@@ -12,17 +12,14 @@ capability a user would notice.
 
 ## Unreleased
 
-- Automations can hand an event to an agent: a Claude Code routine, a
-  Claude Managed Agents session, a ChatGPT workspace agent or any web
-  service (n8n, Make, Zapier, your own), set up once as a target with its
-  token kept in palaia's secret store. They can also start a palaia agent
-  or send a messenger message. Calls are limited per hour, retried only
-  where a retry cannot run the agent twice, and each target has a test
-  button and MCP admin tools (#1103).
-- A Telegram rule can hand its messages to any of these agents. Where the
-  agent can answer (Claude Managed Agents), the answer comes back into the
-  chat as a reply; the others learn how to answer with `telegram_reply`.
-  Each rule has its own hourly limit (#1103).
+### Install and update
+
+- **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).
+
+### Automations and agents
+
+- **Automations hand events to outside agents**: a Claude Code routine, a Claude Managed Agents session, a ChatGPT workspace agent or any web service (n8n, Make, Zapier, your own), set up once as a target with its token kept in palaia's secret store. Automations can also start a palaia agent or send a messenger message. Calls are limited per hour, retried only where a retry cannot run the agent twice, and each target has a test button and MCP admin tools (#1103).
+- **Telegram rules hand messages to these agents.** Where the agent can answer (Claude Managed Agents), the answer comes back into the chat as a reply; the others learn how to answer with `telegram_reply`. Each rule has its own hourly limit (#1103).
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
