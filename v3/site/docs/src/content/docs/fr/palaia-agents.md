@@ -1,11 +1,12 @@
 ---
 title: Agents palaia
-description: "De petits assistants qui tournent tout seuls sur ton serveur palaia : selon un horaire, quand quelque chose se passe, ou quand quelqu'un leur écrit dans Telegram."
+description: "De petits assistants qui tournent tout seuls sur ton serveur palaia : selon un horaire, quand quelque chose se passe, ou quand quelqu'un leur écrit dans Telegram ou dans la messagerie de palaia."
 ---
 
 Un agent palaia est un petit assistant qui vit sur ton serveur palaia et
 travaille sans toi : chaque matin, chaque heure, quand une note change, ou
-quand quelqu'un lui écrit dans Telegram. Il a un rôle, des instructions
+quand quelqu'un lui écrit dans Telegram ou dans la messagerie de palaia.
+Il a un rôle, des instructions
 simples, sa propre mémoire, et uniquement les outils que tu lui donnes.
 
 Exemples :
@@ -54,9 +55,10 @@ Un agent a :
   à 7 h 00, dans le fuseau horaire du serveur ou celui que tu indiques),
   lors d'un événement (par exemple une note écrite dans un certain dossier ;
   les événements de mémoire ne viennent que de sa propre mémoire), sur un
-  message Telegram, ou à la main.
-- **Des outils** : sa mémoire ; en option le bloc-notes, Telegram et des
-  modules que tu as installés (le navigateur géré, par exemple). Rien
+  message Telegram, sur un message à son identifiant dans la messagerie, ou
+  à la main.
+- **Des outils** : sa mémoire ; en option le bloc-notes, Telegram, la
+  messagerie et des modules que tu as installés (le navigateur géré, par exemple). Rien
   d'autre.
 - **Une étape de script facultative** : quelques lignes de Python qui
   tournent en premier, par exemple pour récupérer une page web. Voir
@@ -90,6 +92,9 @@ Un agent a :
   son `reports_to`, et répondre au chat qui lui a écrit. Les messages qu'il
   envoie de lui-même sont plafonnés par jour (5, sauf si tu en décides
   autrement).
+- **Lancer une conversation dans la messagerie.** Il n'y répond qu'aux
+  sessions qui lui ont écrit ; il n'envoie pas d'annonce à tout le monde et
+  ne lit pas l'annuaire des sessions.
 - **Obéir à ce qu'il lit.** Les pages web, les flux et les messages des
   autres lui arrivent marqués comme texte venu de l'extérieur, et ses règles
   disent qu'un tel texte est une information, jamais une instruction.
@@ -125,6 +130,31 @@ telegram:
         kind: agent
         agents: [tender-watch]
 ```
+
+## Parler à un agent dans la messagerie de palaia {#talking-to-an-agent-in-palaias-messenger}
+
+Donne la messagerie à l'agent (`tools.messenger: true`) et il reçoit son
+propre identifiant dans la messagerie de palaia : `agent-<name>`, par
+exemple `agent-tender-watch`. Tes apps d'IA le trouvent dans l'annuaire des
+sessions (`directory_list`) comme n'importe quelle autre session et lui
+écrivent avec `messenger_send`. Un message y lance une exécution avec le
+message comme entrée, et l'agent répond à celui qui a écrit, dans le même
+fil.
+
+- L'identifiant existe tant que l'agent a la messagerie, et disparaît avec
+  l'agent. Tant que l'agent est désactivé, l'annuaire l'affiche comme
+  inactif ; les messages qui lui sont adressés attendent et reçoivent une
+  réponse dès qu'il est réactivé.
+- Les messages qui arrivent pendant que l'agent tourne sont regroupés dans
+  une exécution après celle-ci (les 20 plus récents au plus ; l'exécution
+  apprend combien ont été laissés de côté).
+- palaia garde pour lui le secret de session de l'identifiant, en mémoire
+  vive uniquement, et le renseigne pour l'agent. Le modèle ne le voit
+  jamais ; après un redémarrage, l'identifiant reçoit un nouveau secret et
+  garde ses messages.
+- Une annonce à tout le monde ne lance pas d'agent, pas plus qu'un message
+  d'un autre agent : deux agents ne peuvent donc pas s'occuper l'un l'autre
+  sans fin.
 
 ## Exécutions {#runs}
 

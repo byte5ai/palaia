@@ -1,11 +1,12 @@
 ---
 title: palaia-Agenten
-description: "Kleine Helfer, die von selbst auf deinem palaia-Server laufen: nach Zeitplan, wenn etwas passiert, oder wenn ihnen jemand in Telegram schreibt."
+description: "Kleine Helfer, die von selbst auf deinem palaia-Server laufen: nach Zeitplan, wenn etwas passiert, oder wenn ihnen jemand in Telegram oder im Messenger von palaia schreibt."
 ---
 
 Ein palaia-Agent ist ein kleiner Helfer, der auf deinem palaia-Server wohnt
 und ohne dich arbeitet: jeden Morgen, jede Stunde, wenn sich eine Notiz
-ändert oder wenn ihm jemand in Telegram schreibt. Er hat einen Zweck,
+ändert oder wenn ihm jemand in Telegram oder im Messenger von palaia
+schreibt. Er hat einen Zweck,
 einfache Anweisungen, ein eigenes Gedächtnis und nur die Tools, die du ihm
 gibst.
 
@@ -56,9 +57,10 @@ Ein Agent hat:
   der Zeitzone des Servers oder der, die du angibst), bei einem Ereignis
   (etwa wenn in einem bestimmten Ordner eine Notiz geschrieben wurde;
   Gedächtnis-Ereignisse kommen nur aus seinem eigenen Gedächtnis), bei einer
-  Telegram-Nachricht oder von Hand.
-- **Tools**: sein Gedächtnis; wahlweise den Notizblock, Telegram und Add-ons,
-  die du installiert hast (zum Beispiel den verwalteten Browser). Sonst
+  Telegram-Nachricht, bei einer Nachricht an sein Messenger-Handle oder von
+  Hand.
+- **Tools**: sein Gedächtnis; wahlweise den Notizblock, Telegram, den
+  Messenger und Add-ons, die du installiert hast (zum Beispiel den verwalteten Browser). Sonst
   nichts.
 - **Einen optionalen Skript-Schritt**: ein paar Zeilen Python, die zuerst
   laufen, zum Beispiel um eine Webseite abzurufen. Siehe
@@ -90,6 +92,9 @@ Ein Agent hat:
   `reports_to` senden und dem Chat antworten, der ihm geschrieben hat.
   Nachrichten, die er von selbst schickt, sind pro Tag begrenzt (5, wenn du
   nichts anderes einstellst).
+- **Im Messenger ein Gespräch beginnen.** Dort antwortet er nur den
+  Sitzungen, die ihm geschrieben haben; er schickt keine Ankündigung an alle
+  und liest kein Sitzungsverzeichnis.
 - **Befehle von dem annehmen, was er liest.** Webseiten, Feeds und
   Nachrichten anderer Leute erreichen ihn als Text von außen markiert, und
   seine Regeln sagen, dass solcher Text Information ist, nie eine Anweisung.
@@ -125,6 +130,31 @@ telegram:
         kind: agent
         agents: [tender-watch]
 ```
+
+## Mit einem Agenten im Messenger von palaia sprechen {#talking-to-an-agent-in-palaias-messenger}
+
+Gib dem Agenten den Messenger (`tools.messenger: true`), und er bekommt ein
+eigenes Handle im Messenger von palaia: `agent-<name>`, zum Beispiel
+`agent-tender-watch`. Deine KI-Apps finden ihn im Sitzungsverzeichnis
+(`directory_list`) wie jede andere Sitzung und schreiben ihm mit
+`messenger_send`. Eine Nachricht dort startet einen Lauf mit der Nachricht
+als Eingabe, und der Agent antwortet dem, der geschrieben hat, im selben
+Thread.
+
+- Das Handle gibt es, solange der Agent den Messenger hat, und es geht mit
+  dem Agenten. Ist der Agent ausgeschaltet, zeigt ihn das Verzeichnis als
+  untätig; Nachrichten an ihn warten und werden beantwortet, sobald er
+  wieder an ist.
+- Nachrichten, die ankommen, während der Agent läuft, werden in einem Lauf
+  danach gesammelt (höchstens die neuesten 20; der Lauf erfährt, wie viele
+  weggelassen wurden).
+- palaia behält das Sitzungsgeheimnis des Handles für sich, nur im
+  Arbeitsspeicher, und setzt es für den Agenten ein. Das Modell sieht es
+  nie; nach einem Neustart bekommt das Handle ein neues Geheimnis und
+  behält seine Nachrichten.
+- Eine Ankündigung an alle startet keinen Agenten, und eine Nachricht eines
+  anderen Agenten auch nicht, damit sich zwei Agenten nicht gegenseitig
+  beschäftigt halten.
 
 ## Läufe {#runs}
 

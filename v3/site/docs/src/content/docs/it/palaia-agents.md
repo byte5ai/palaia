@@ -1,11 +1,11 @@
 ---
 title: Agenti di palaia
-description: "Piccoli aiutanti che lavorano da soli sul tuo server palaia: a orari fissi, quando succede qualcosa o quando qualcuno scrive loro su Telegram."
+description: "Piccoli aiutanti che lavorano da soli sul tuo server palaia: a orari fissi, quando succede qualcosa o quando qualcuno scrive loro su Telegram o nel messenger di palaia."
 ---
 
 Un agente di palaia è un piccolo aiutante che vive sul tuo server palaia e lavora senza
 di te: ogni mattina, ogni ora, quando cambia una nota o quando qualcuno gli scrive su
-Telegram. Ha uno scopo, istruzioni semplici, una sua memoria e solo gli strumenti che gli
+Telegram o nel messenger di palaia. Ha uno scopo, istruzioni semplici, una sua memoria e solo gli strumenti che gli
 dai tu.
 
 Esempi:
@@ -49,9 +49,9 @@ Un agente ha:
 - **Quando gira**: a orari fissi (`0 7 * * *` vuol dire ogni giorno alle 7:00, nel fuso
   orario del server o in quello che indichi), a un evento (per esempio una nota scritta
   in una certa cartella; gli eventi di memoria arrivano solo dalla sua memoria), a un
-  messaggio Telegram, oppure a mano.
-- **Strumenti**: la sua memoria; a scelta il blocco appunti, Telegram e i componenti
-  aggiuntivi che hai installato (il browser gestito, per esempio). Nient'altro.
+  messaggio Telegram, a un messaggio al suo handle nel messenger, oppure a mano.
+- **Strumenti**: la sua memoria; a scelta il blocco appunti, Telegram, il messenger e i
+  componenti aggiuntivi che hai installato (il browser gestito, per esempio). Nient'altro.
 - **Un passaggio di script facoltativo**: qualche riga di Python che gira per prima, per
   esempio per scaricare una pagina web. Vedi [Passaggi di script](#script-steps).
 - **Dove può farsi sentire da solo** (`reports_to`): le chat Telegram che indichi e le
@@ -78,6 +78,8 @@ Un agente ha:
 - **Scrivere ovunque su Telegram.** Può inviare solo alle chat nel suo `reports_to` e
   rispondere alla chat che gli ha scritto. I messaggi che manda di sua iniziativa hanno
   un tetto giornaliero (5, se non imposti diversamente).
+- **Iniziare una conversazione nel messenger.** Lì risponde solo alle sessioni che gli
+  hanno scritto; non manda annunci a tutti e non legge l'elenco delle sessioni.
 - **Prendere ordini da ciò che legge.** Pagine web, feed e messaggi di altre persone gli
   arrivano segnati come testo esterno, e le sue regole dicono che quel testo è
   un'informazione, mai un'istruzione.
@@ -111,6 +113,26 @@ telegram:
         kind: agent
         agents: [tender-watch]
 ```
+
+## Parlare con un agente nel messenger di palaia {#talking-to-an-agent-in-palaias-messenger}
+
+Dai all'agente il messenger (`tools.messenger: true`) e riceve un suo handle nel
+messenger di palaia: `agent-<name>`, per esempio `agent-tender-watch`. Le tue app di AI
+lo trovano nell'elenco delle sessioni (`directory_list`) come qualsiasi altra sessione e
+gli scrivono con `messenger_send`. Un messaggio lì avvia un'esecuzione con il messaggio
+come input, e l'agente risponde a chi ha scritto, nello stesso thread.
+
+- L'handle esiste finché l'agente ha il messenger, e se ne va con l'agente. Mentre
+  l'agente è disattivato, l'elenco lo mostra come inattivo; i messaggi per lui aspettano
+  e ricevono risposta appena viene riattivato.
+- I messaggi che arrivano mentre l'agente gira vengono raccolti in un'esecuzione
+  successiva (al massimo i 20 più recenti; all'esecuzione viene detto quanti ne sono
+  stati lasciati fuori).
+- palaia tiene per sé il segreto di sessione dell'handle, solo in memoria, e lo inserisce
+  per l'agente. Il modello non lo vede mai; dopo un riavvio l'handle riceve un nuovo
+  segreto e conserva i suoi messaggi.
+- Un annuncio a tutti non avvia un agente, e nemmeno un messaggio di un altro agente,
+  così due agenti non possono tenersi occupati a vicenda.
 
 ## Esecuzioni {#runs}
 
