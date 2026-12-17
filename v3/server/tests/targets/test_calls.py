@@ -129,6 +129,16 @@ async def test_an_address_on_the_hubs_own_network_is_refused_unless_allowed(
     await svc.aclose()
 
 
+async def test_the_real_client_keeps_no_cookie_a_target_sets() -> None:
+    """A ``Set-Cookie`` from one call never travels with a later one."""
+    client = default_client_factory()(False)
+    request = httpx.Request("POST", "https://hooks.example.test/in")
+    response = httpx.Response(200, headers={"set-cookie": "session=abc; Path=/"}, request=request)
+    client.cookies.extract_cookies(response)
+    assert len(client.cookies.jar) == 0
+    await client.aclose()
+
+
 async def test_a_missing_secret_is_named_and_nothing_is_sent(tmp_path: Path) -> None:
     svc, fake = service(tmp_path, lambda r: httpx.Response(200))
     _add(svc, {"kind": "http", "name": "zap", "url_secret": "zapier-hook"})

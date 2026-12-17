@@ -24,6 +24,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any, Protocol
 
 import httpx
@@ -89,6 +90,12 @@ class CallResult:
         }
 
 
+def _no_cookies() -> CookieJar:
+    """A cookie jar that accepts none: a target's ``Set-Cookie`` never
+    travels with a later call."""
+    return CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+
+
 def default_client_factory() -> ClientFactory:
     """Two HTTP clients, built on first use: one that connects only to
     public addresses and one that also reaches the hub's own network (for a
@@ -110,6 +117,7 @@ def default_client_factory() -> ClientFactory:
                 mounts=environment_proxy_mounts(True, backend),
                 follow_redirects=False,
                 trust_env=False,
+                cookies=_no_cookies(),
             )
             clients[private_network] = client
         return client
