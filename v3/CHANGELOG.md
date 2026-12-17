@@ -35,6 +35,15 @@ capability a user would notice.
   session. A message starts a run, and the agent answers the one who wrote,
   nobody else. palaia keeps the handle's secret to itself; a broadcast or a
   message from another agent starts no run.
+- **palaia agents: three gaps from the rc19 review are closed.** When two
+  sessions write to an agent in the same run, its answer to one of them
+  can no longer reach the other: every answer names the message it answers
+  and goes to whoever wrote that message. An agent whose name a profile of
+  your own took while palaia was stopped no longer runs at all; its runs
+  fail and say why, instead of getting a key for your profile. An agent
+  with its own OpenAI-compatible endpoint keeps running while Settings ›
+  Model shows an AI tool, and a key set up there for a custom endpoint
+  never goes to the provider's own address.
 
 ### Memory
 

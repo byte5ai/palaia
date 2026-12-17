@@ -111,6 +111,10 @@ class ProfileHost(Protocol):
 
     def user_profile_exists(self, path: str) -> bool: ...
 
+    def owns(self, path: str) -> bool:
+        """Whether ``path`` is mounted as an agent's own profile right now."""
+        ...
+
     async def upsert(self, profile: ProfileConfig, guard: RunGuardMiddleware) -> None: ...
 
     async def remove(self, path: str) -> None: ...
@@ -130,8 +134,8 @@ class _Pending:
     #: Started by a message to the agent's messenger handle: the run takes
     #: what is in its inbox when it starts (#1086).
     messenger: bool = False
-    #: The handles whose messages the run took: the only ones it may answer.
-    senders: set[str] = field(default_factory=set)
+    #: The messages the run took, envelope id → writer: what it may answer.
+    messages: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -185,6 +189,9 @@ class AgentService:
         self.runs = ActiveRuns()
         #: The profiles this service mounted (and so owns).
         self._mounted: set[str] = set()
+        #: Why an agent's profile could not be mounted at the hub's start
+        #: (a profile of the person's own took its path): it does not run.
+        self._mount_errors: dict[str, str] = {}
         self.fence = AgentTelegramFence(
             self.runs, journal, is_agent_profile=lambda p: p in self._mounted
         )
@@ -216,7 +223,10 @@ class AgentService:
         for agent in self.store.list():
             try:
                 await self._mount(agent)
-            except Exception:  # noqa: BLE001 - one broken agent must not stop the hub
+            except Exception as exc:  # noqa: BLE001 - one broken agent must not stop the hub
+                # The agent does not start: every run of it fails with this
+                # until its profile is its own again (#1090 rc19 review).
+                self._mount_errors[agent.name] = str(exc)
                 logger.exception("agents: could not mount the profile of %r", agent.name)
         # The handles come back with new secrets; mail already in them stays
         # and is answered now.
@@ -249,6 +259,20 @@ class AgentService:
         )
         await self._profiles.upsert(agent_profile_config(agent), guard)
         self._mounted.add(path)
+        self._mount_errors.pop(name, None)
+
+    def _profile_problem(self, agent: AgentDefinition) -> str | None:
+        """Why ``agent`` cannot run now, if its profile is not its own.
+
+        A run, and the token it is given, exist only on the profile this
+        service mounted for the agent and the gateway still holds as the
+        agent's: never on a path a person's own profile took.
+        """
+        path = agent_profile_path(agent.name)
+        if path in self._mounted and self._profiles.owns(path):
+            return None
+        error = self._mount_errors.get(agent.name) or T("profile_gone", path=path)
+        return T("mount_failed", error=error)
 
     # --------------------------------------------------------- definitions
 
@@ -404,6 +428,7 @@ class AgentService:
             with contextlib.suppress(KeyError):
                 await self._profiles.remove(agent_profile_path(name))
             self._mounted.discard(agent_profile_path(name))
+            self._mount_errors.pop(name, None)
             self.journal.forget(name)
             self._queues.pop(name, None)
         self._emit("agent.deleted", {"agent": name})
@@ -877,7 +902,9 @@ class AgentService:
             record = self.journal.run(run_id)
             assert record is not None
             return TestOutcome(run=record, messages=[])
-        if pending.messenger and not await self._take_messages(name, pending):
+        # An agent that cannot run leaves its messenger mail where it is.
+        runnable = self._profile_problem(agent) is None
+        if runnable and pending.messenger and not await self._take_messages(name, pending):
             # Another run took them already (they arrived during it).
             logger.info("agents: %r has no messenger message left; no run", name)
             return None
@@ -891,7 +918,7 @@ class AgentService:
             day=day,
             test=pending.test,
             asking=pending.asking,
-            messenger_senders=set(pending.senders),
+            messenger_messages=dict(pending.messages),
         )
         self.runs.begin(profile, context)
         started = time.monotonic()
@@ -957,13 +984,13 @@ class AgentService:
         pending.dropped = _trim_waiting(inputs)
         kept = taken[len(taken) - len(inputs) :]
         pending.inputs = inputs
-        pending.senders = {item.sender for item in kept}
+        pending.messages = {item.id: item.sender for item in kept}
         newest = kept[-1]
         pending.reply_hint = (
             "Someone wrote to you in palaia's messenger. Answer with messenger_send(to="
             f"{newest.sender!r}, reply_to={newest.id!r}, subject=..., body=...), and the "
-            "same way to each message below you answer; you may answer only "
-            f"{', '.join(sorted(pending.senders))}."
+            "same way to each message below you answer, with its own id and its writer; "
+            "an answer goes only to who wrote the message it answers."
         )
         return True
 
@@ -979,6 +1006,9 @@ class AgentService:
     async def _pipeline(
         self, agent: AgentDefinition, pending: _Pending, context: RunContext
     ) -> tuple[RunOutcome, str]:
+        problem = self._profile_problem(agent)
+        if problem:
+            return "failed", problem
         model: ModelSettings | None = None
         if agent.mode == "model":
             hub = self._current_hub_model()
@@ -1013,6 +1043,10 @@ class AgentService:
         )
         prompt = build_prompt(agent, trigger, dry_run=pending.test)
         profile = agent_profile_path(agent.name)
+        # Checked again right before the token is made: the steps took time.
+        problem = self._profile_problem(agent)
+        if problem:
+            return "failed", problem
         token_id, token = self._tokens.issue_ephemeral(
             f"{RUN_TOKEN_PREFIX}{agent.name}",
             profile,

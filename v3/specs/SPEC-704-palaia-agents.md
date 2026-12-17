@@ -216,7 +216,8 @@ the dashboard (more via spec change).
   nothing left does not run. Messages that waited (agent off, hub
   stopped) start a run when it is switched on and at the hub's start. The run guard fills in the handle and secret
   on `messenger_send`/`messenger_thread` (listed without them), lets a send
-  reach only the senders this run took messages from, never a broadcast,
+  only answer a message this run took (`reply_to` its id), addressed to that
+  message's writer and never to another writer of the same run, never a broadcast,
   and hides `messenger_check`/`messenger_ack`. No directory tools.
 - **Telegram fence**: the connector asks the agent service instead of a
   grant for agent profiles: `reports_to` chats (counted against

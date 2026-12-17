@@ -77,6 +77,35 @@ async def test_a_custom_endpoint_needs_the_same_one_in_settings(harness: Harness
     assert harness.runner.requests == []
 
 
+async def test_the_key_keeps_its_endpoint_while_settings_show_an_ai_tool(
+    harness: Harness,
+) -> None:
+    """Settings › Model switched to an AI tool keeps the API settings stored,
+    and the key stays bound to the endpoint set up there (rc19 review)."""
+    service = harness.service
+    local = "http://localhost:11434/v1"
+    harness.hub_model[0] = ModelSettings.model_validate(
+        {"choice": "tool", "tool": "claude", "api": _api("openai_compatible", local)["api"]}
+    )
+    # An agent of its own on that endpoint keeps running.
+    await service.create("watcher", spec(model=_api("openai_compatible", local)))
+    await service.run_now("watcher")
+    await _ran(harness, 1)
+    [run] = service.journal.runs("watcher")
+    assert run.outcome == "ok", run.detail
+    assert len(harness.runner.requests) == 1
+
+    # A provider with an address of its own, set up for another endpoint:
+    # its stored key never goes to the provider's own address.
+    proxy = "https://proxy.example/v1"
+    harness.hub_model[0] = ModelSettings.model_validate(
+        {"choice": "tool", "tool": "claude", "api": _api("anthropic", proxy)["api"]}
+    )
+    with pytest.raises(AgentError, match="belongs to https://proxy.example/v1"):
+        await service.create("keeper", spec(model=_api("anthropic")))
+    await service.create("keeper", spec(model=_api("anthropic", proxy)))
+
+
 # ------------------------------------------------------------ model turns
 
 

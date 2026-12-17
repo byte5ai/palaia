@@ -51,6 +51,9 @@ class FakeProfileHost:
     def user_profile_exists(self, path: str) -> bool:
         return path in self.own
 
+    def owns(self, path: str) -> bool:
+        return path in self.mounted
+
     def vault_keys(self) -> set[str]:
         return set(self.vaults)
 
