@@ -32,7 +32,7 @@ call compare the same way whatever the operator typed.
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -142,6 +142,12 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` is only meaningful for kind: agent, not {kind!r}",
             "agents_twice": "`agents` names an agent twice.",
+            "senders_twice": "`senders` names Telegram user {sender} twice.",
+            "bad_sender": (
+                "`senders` holds Telegram user ids, and {sender!r} is not one. Fix: use "
+                "the numeric id of each person (the dashboard's recent list shows it when "
+                "they write)."
+            ),
             "session_needs_name": (
                 "a session destination needs `session`: the channel name a Claude "
                 "Code session listens under (PALAIA_CHANNEL in the palaia-channel plugin)."
@@ -216,6 +222,12 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` ist nur für kind: agent sinnvoll, nicht für {kind!r}.",
             "agents_twice": "`agents` nennt einen Agenten zweimal.",
+            "senders_twice": "`senders` nennt den Telegram-Nutzer {sender} zweimal.",
+            "bad_sender": (
+                "`senders` enthält Telegram-Nutzer-IDs, und {sender!r} ist keine. Lösung: "
+                "Trag die Zahlen-ID jeder Person ein (die Liste der letzten Nachrichten "
+                "zeigt sie, sobald sie schreibt)."
+            ),
             "session_needs_name": (
                 "Ein session-Ziel braucht `session`: den Kanalnamen, unter dem eine "
                 "Claude-Code-Sitzung zuhört (PALAIA_CHANNEL im Plugin palaia-channel)."
@@ -293,6 +305,12 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` solo tiene sentido para kind: agent, no para {kind!r}.",
             "agents_twice": "`agents` nombra un agente dos veces.",
+            "senders_twice": "`senders` nombra dos veces al usuario de Telegram {sender}.",
+            "bad_sender": (
+                "`senders` contiene IDs de usuario de Telegram, y {sender!r} no lo es. "
+                "Solución: usa el ID numérico de cada persona (la lista de mensajes "
+                "recientes lo muestra cuando escribe)."
+            ),
             "session_needs_name": (
                 "Un destino session necesita `session`: el nombre del canal con el que "
                 "escucha una sesión de Claude Code (PALAIA_CHANNEL en el plugin palaia-channel)."
@@ -369,6 +387,12 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` n'a de sens que pour kind: agent, pas pour {kind!r}.",
             "agents_twice": "`agents` nomme un agent deux fois.",
+            "senders_twice": "`senders` nomme deux fois l’utilisateur Telegram {sender}.",
+            "bad_sender": (
+                "`senders` contient des identifiants d’utilisateurs Telegram, et {sender!r} "
+                "n’en est pas un. Solution : utilisez l’identifiant numérique de chaque "
+                "personne (la liste des messages récents l’affiche dès qu’elle écrit)."
+            ),
             "session_needs_name": (
                 "Une destination session a besoin de `session` : le nom du canal sous "
                 "lequel une session Claude Code écoute (PALAIA_CHANNEL dans le plugin "
@@ -445,6 +469,12 @@ _T = define_messages(
             ),
             "agents_only_agent": "`agents` ha senso solo per kind: agent, non per {kind!r}.",
             "agents_twice": "`agents` nomina un agente due volte.",
+            "senders_twice": "`senders` nomina due volte l’utente Telegram {sender}.",
+            "bad_sender": (
+                "`senders` contiene ID di utenti Telegram, e {sender!r} non lo è. "
+                "Soluzione: usa l’ID numerico di ogni persona (l’elenco dei messaggi "
+                "recenti lo mostra quando scrive)."
+            ),
             "session_needs_name": (
                 "Una destinazione session richiede `session`: il nome del canale con cui "
                 "ascolta una sessione di Claude Code (PALAIA_CHANNEL nel plugin palaia-channel)."
@@ -673,11 +703,44 @@ class TelegramRoute(BaseModel):
     #: A numeric chat id, a public ``@name``, or :data:`CHAT_WILDCARD`.
     chat: str = CHAT_WILDCARD
     destination: TelegramDestination
+    #: Issue #1083: the Telegram user ids whose messages this rule delivers.
+    #: Empty (the default): everyone who can write in the chat. A message
+    #: from anyone else — or with no sender, like a channel post — is not
+    #: delivered, and the recent list says why. A rule that names its
+    #: senders vouches for *who* wrote, which is what lets a ``kind:
+    #: session`` rule relay Claude Code's tool approvals to them.
+    senders: list[int] = Field(default_factory=list)
 
     @field_validator("chat")
     @classmethod
     def _check_chat(cls, value: str) -> str:
         return normalise_chat_ref(value)
+
+    @field_validator("senders", mode="before")
+    @classmethod
+    def _check_senders(cls, value: Any) -> Any:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError(_T("bad_sender", sender=value))
+        seen: set[int] = set()
+        ids: list[int] = []
+        for item in value:
+            # A user id, as a number or as its digits; never a bool or an
+            # @name — a username can change hands, an id cannot.
+            text = str(item).strip() if not isinstance(item, bool) else ""
+            if not text.isdigit() or int(text) <= 0:
+                raise ValueError(_T("bad_sender", sender=item))
+            sender = int(text)
+            if sender in seen:
+                raise ValueError(_T("senders_twice", sender=sender))
+            seen.add(sender)
+            ids.append(sender)
+        return ids
+
+    def admits(self, sender_id: int | None) -> bool:
+        """Whether this rule delivers a message from ``sender_id``."""
+        return not self.senders or (sender_id is not None and sender_id in self.senders)
 
 
 class TelegramGrant(BaseModel):
@@ -1011,7 +1074,9 @@ class RecentMessage(BaseModel):
     """What the hub did with one inbound message, as the dashboard lists it.
 
     Picked from :meth:`InboundMessage.metadata` — and deliberately narrower
-    than it: no sender, and **no field the text could go in**, so the list
+    than it: no sender field (only a rule that names its senders puts a
+    refused sender's numeric id into ``detail``, so the owner can add them —
+    issue #1083), and **no field the text could go in**, so the list
     stays metadata-only by construction rather than by remembering not to
     fill one in (the same shape :class:`SentMessage` has for a token).
     ``candidates`` is what replaces "read the log line" for an operator
