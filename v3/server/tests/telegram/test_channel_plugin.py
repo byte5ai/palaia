@@ -109,7 +109,7 @@ class _Hub:
             # A profile with the messenger on (issue #1084): its tools next to
             # the Telegram ones, as the gateway mounts both.
             both = FastMCP(name="profile")
-            both.mount(build_telegram_server(service, profile="default"))
+            both.mount(build_telegram_server(service, profile="default", messenger=True))
             both.mount(build_messenger_server(messenger))
             app = both.http_app(path="/")
         elif semantic_routing:
@@ -819,9 +819,16 @@ def test_tool_approvals_are_relayed_to_the_named_senders_only(
         plugin.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         _listening(relay_hub)
 
-        def deliver(update_id: int, chat: int, text: str, sender: Any = None) -> None:
+        def deliver(
+            update_id: int, chat: int, text: str, sender: Any = None, message_id: int = 1
+        ) -> None:
             update = message_update(
-                update_id, chat_id=chat, text=text, chat_type="private", sender=sender
+                update_id,
+                chat_id=chat,
+                text=text,
+                chat_type="private",
+                sender=sender,
+                message_id=message_id,
             )
             outcome = relay_hub.run(relay_hub.service.handle_update("personal", update))
             assert outcome.delivered, outcome.detail
@@ -853,8 +860,10 @@ def test_tool_approvals_are_relayed_to_the_named_senders_only(
 
         # Eve writes in the open group: her answer is no verdict and no
         # message for Claude either.
-        deliver(2, 5555, "yes abcde", sender={"id": 99, "first_name": "Eve"})
-        deliver(3, 4242, "YES abcde")
+        # Ada answers after the prompt reached her chat.
+        after = prompt["message_id"] + 1
+        deliver(2, 5555, "yes abcde", sender={"id": 99, "first_name": "Eve"}, message_id=after)
+        deliver(3, 4242, "YES abcde", message_id=after)
         seen: list[dict[str, Any]] = []
         verdict = plugin.next_where(
             lambda m: seen.append(m) or m.get("method") == "notifications/claude/channel/permission"
@@ -865,6 +874,168 @@ def test_tool_approvals_are_relayed_to_the_named_senders_only(
         assert "ignored an answer" in plugin.log()
     finally:
         _stop(plugin.process)
+
+
+def _relay_plugin(hub: _Hub, home: Path) -> _Plugin:
+    """A plugin started as a channel on the relay hub, listening, with the
+    permission relay declared."""
+    plugin = _Plugin(hub.url, home)
+    hello = plugin.request(
+        "initialize",
+        {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}},
+    )["result"]
+    assert "claude/channel/permission" in hello["capabilities"]["experimental"]
+    plugin.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    return plugin
+
+
+def _write(hub: _Hub, update_id: int, text: str, *, message_id: int, chat: int = 4242) -> None:
+    """Ada (user 7, named on the rule for 4242) writes ``text``."""
+    update = message_update(
+        update_id, chat_id=chat, text=text, chat_type="private", message_id=message_id
+    )
+    outcome = hub.run(hub.service.handle_update("personal", update))
+    assert outcome.delivered, outcome.detail
+
+
+def _ask(plugin: _Plugin, request_id: str) -> None:
+    plugin.send(
+        {
+            "jsonrpc": "2.0",
+            "method": "notifications/claude/channel/permission_request",
+            "params": {
+                "request_id": request_id,
+                "tool_name": "Bash",
+                "description": "Deploy the site",
+                "input_preview": '{"command": "make deploy"}',
+            },
+        }
+    )
+
+
+def _until_text(plugin: _Plugin, text: str) -> list[dict[str, Any]]:
+    """Everything the plugin emits up to the chat event carrying ``text``."""
+    seen: list[dict[str, Any]] = []
+    plugin.next_where(
+        lambda m: (
+            seen.append(m) is None
+            and m.get("method") == "notifications/claude/channel"
+            and m["params"]["content"] == text
+        )
+    )
+    return seen
+
+
+def _verdicts(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        m["params"] for m in seen if m.get("method") == "notifications/claude/channel/permission"
+    ]
+
+
+def test_a_verdict_counts_only_for_an_open_prompt_once_from_where_it_went(
+    relay_hub: _Hub, tmp_path: Path, fake_api: FakeBotApi
+) -> None:
+    """Review rc19 ("Freigabe ohne zugehörige Anfrage"): a "yes <id>" is a
+    verdict only for a prompt this session has open, from a chat the prompt
+    reached, written after the prompt there, and only once. Anything else —
+    no prompt, an old message carrying the same code, the second copy — is
+    dropped, not passed to Claude Code as a verdict."""
+    plugin = _relay_plugin(relay_hub, tmp_path)
+    try:
+        _listening(relay_hub)
+        _write(relay_hub, 1, "please deploy", message_id=10)
+        # No prompt is open: no verdict.
+        _write(relay_hub, 2, "yes abcde", message_id=11)
+        _write(relay_hub, 3, "marker one", message_id=12)
+        assert _verdicts(_until_text(plugin, "marker one")) == []
+
+        _ask(plugin, "abcde")
+        deadline = time.monotonic() + _TIMEOUT
+        while not fake_api.sent:
+            assert time.monotonic() < deadline, plugin.log()
+            time.sleep(0.05)
+        [prompt] = fake_api.sent
+        assert prompt["chat_id"] == "4242"
+        # A message written before the prompt reached the chat (a late copy
+        # of an old answer with the same code) is no answer to it.
+        _write(relay_hub, 4, "yes abcde", message_id=prompt["message_id"] - 1)
+        _write(relay_hub, 5, "marker two", message_id=prompt["message_id"] + 1)
+        assert _verdicts(_until_text(plugin, "marker two")) == []
+
+        # The first answer after it counts, once.
+        _write(relay_hub, 6, "no abcde", message_id=prompt["message_id"] + 2)
+        _write(relay_hub, 7, "yes abcde", message_id=prompt["message_id"] + 3)
+        _write(relay_hub, 8, "marker three", message_id=prompt["message_id"] + 4)
+        assert _verdicts(_until_text(plugin, "marker three")) == [
+            {"request_id": "abcde", "behavior": "deny"}
+        ]
+    finally:
+        _stop(plugin.process)
+
+
+def _prompt_outcome(plugin: _Plugin, fake_api: FakeBotApi, sent_before: int) -> None:
+    """Wait until the plugin has dealt with a permission request: a prompt
+    went out, or it logged that the prompt stays in the terminal."""
+    deadline = time.monotonic() + _TIMEOUT
+    while len(fake_api.sent) == sent_before and "stays in the terminal" not in plugin.log():
+        assert time.monotonic() < deadline, plugin.log()
+        time.sleep(0.05)
+
+
+def test_no_prompt_goes_to_a_chat_whose_approval_right_was_taken_away(
+    relay_hub: _Hub, tmp_path: Path, fake_api: FakeBotApi
+) -> None:
+    """Review rc19 ("Tool-Prompts nach Entzug weiter sichtbar"): once the
+    owner takes the senders off the rule, the chat an approver wrote from
+    gets no more tool prompts — tool name, description and input preview —
+    even though the tool set may still send there."""
+    plugin = _relay_plugin(relay_hub, tmp_path)
+    try:
+        _listening(relay_hub)
+        _write(relay_hub, 1, "please deploy", message_id=10)
+        _until_text(plugin, "please deploy")
+
+        open_rule = {**_RELAY_SETTINGS, "routes": [{**_RELAY_SETTINGS["routes"][0], "senders": []}]}
+
+        async def narrow() -> None:
+            relay_hub.service.apply_settings(TelegramSettings.model_validate(open_rule))
+
+        relay_hub.run(narrow())
+        _ask(plugin, "abcde")
+        _prompt_outcome(plugin, fake_api, 0)
+        assert fake_api.sent == []
+    finally:
+        _stop(plugin.process)
+
+
+def test_no_prompt_goes_out_from_a_session_that_was_taken_over(
+    relay_hub: _Hub, tmp_path: Path, fake_api: FakeBotApi
+) -> None:
+    """Review rc19, same finding: a session another one took the channel
+    from no longer relays its prompts to the chats approvers wrote from."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    first = _relay_plugin(relay_hub, tmp_path / "a")
+    second = _relay_plugin(relay_hub, tmp_path / "b")
+    try:
+        [holder] = _listening(relay_hub)
+        _write(relay_hub, 1, "please deploy", message_id=10)
+        _until_text(first, "please deploy")
+        taken = second.request("tools/call", {"name": "take_over_channel", "arguments": {}})
+        assert not taken["result"].get("isError"), taken
+        channels = relay_hub.service.channels
+        assert channels is not None
+        deadline = time.monotonic() + _TIMEOUT
+        while [r.handle for r in channels.sessions() if r.listening] in ([holder.handle], []):
+            assert time.monotonic() < deadline, second.log()
+            time.sleep(0.1)
+
+        _ask(first, "abcde")
+        _prompt_outcome(first, fake_api, 0)
+        assert fake_api.sent == []
+    finally:
+        _stop(first.process)
+        _stop(second.process)
 
 
 def test_a_messenger_envelope_reaches_the_session_and_the_answer_goes_back(

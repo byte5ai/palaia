@@ -72,6 +72,14 @@ it over on every call: a wait ends early only for something new (a Telegram
 message, an envelope not handed over before), and leaves out the envelopes
 the plugin names as already pushed (``pushed``).
 
+**Tool prompts go only where an approver may still answer (issue #1083).**
+The plugin relays Claude Code's tool approvals through
+``telegram_channel_prompt``: the session remembers, here, the chats people a
+rule names as senders wrote from (at most :data:`MAX_RELAY_CHATS`), and a
+prompt goes only to those of them whose rule *still* points at this channel
+and names that person, and only from the session that holds the channel. A
+takeover starts with an empty list; the old session sends nothing.
+
 Import-light like the rest of the package: pydantic and the directory's and
 messenger's pure-pydantic models, nothing that pulls fastmcp or httpx in.
 """
@@ -126,6 +134,14 @@ LISTENER_EXPIRY_SECONDS = 300.0
 
 #: Messages one session may have waiting before delivery to it is refused.
 QUEUE_LIMIT = 100
+
+#: How many chats a session's tool prompts go to: the ones people the rule
+#: names wrote from most recently (issue #1083).
+MAX_RELAY_CHATS = 5
+
+#: How many parts one tool prompt may have (each at most Telegram's 4096
+#: characters): the plugin splits a long one.
+MAX_PROMPT_PARTS = 8
 
 
 class ChannelError(TelegramError):
@@ -256,6 +272,50 @@ class ChannelInfo(BaseModel):
     permission_relay: bool = False
 
 
+class RelayDelivery(BaseModel):
+    """One chat a tool prompt reached: the last part's message id, so the
+    plugin counts only an answer written after it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    bot: str
+    chat_id: int
+    message_id: int
+
+
+class ChannelPrompted(BaseModel):
+    """``telegram_channel_prompt``'s result (issue #1083): the chats the
+    prompt reached. Empty when no approver may answer it now."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    sent: list[RelayDelivery] = Field(default_factory=list)
+    #: Chats an approver wrote from that no longer qualify (their rule no
+    #: longer points here or no longer names them) or could not be reached.
+    skipped: int = 0
+
+
+@dataclass(frozen=True)
+class RelayChat:
+    """A chat a sender the rule names wrote from, and who."""
+
+    bot: str
+    chat_id: int
+    chat_username: str | None
+    senders: frozenset[int]
+
+
+@dataclass(frozen=True)
+class RelayRecipients:
+    """Where the session holding channel ``name`` of ``profile`` may relay
+    a tool prompt, before the rules are checked again."""
+
+    profile: str
+    name: str
+    chats: tuple[RelayChat, ...]
+
+
 class ChannelSessionInfo(BaseModel):
     """One open channel, as the dashboard lists it. No secret, no text."""
 
@@ -355,6 +415,24 @@ class _Listener:
     #: channel and never waited is not listening (issue #1094).
     waited: bool = False
     superseded: bool = False
+    #: ``(bot, chat_id)`` → the chat an approver wrote from, newest last
+    #: (issue #1083). This session's own: a takeover starts empty.
+    relay_chats: dict[tuple[str, int], RelayChat] = field(default_factory=dict)
+
+    def remember_approver(self, message: ChannelMessage) -> None:
+        if message.sender_id is None:
+            return
+        key = (message.bot, message.chat_id)
+        known = self.relay_chats.pop(key, None)
+        senders = (known.senders if known is not None else frozenset()) | {message.sender_id}
+        self.relay_chats[key] = RelayChat(
+            bot=message.bot,
+            chat_id=message.chat_id,
+            chat_username=message.chat_username,
+            senders=senders,
+        )
+        while len(self.relay_chats) > MAX_RELAY_CHATS:
+            del self.relay_chats[next(iter(self.relay_chats))]
 
 
 class SessionChannels:
@@ -672,6 +750,8 @@ class SessionChannels:
             approver = self._approver_of(message)
             if approver is None or not self._may_receive(listener.profile, message):
                 continue
+            if approver:
+                listener.remember_approver(message)
             messages.append(message.model_copy(update={"approver": approver}))
         if len(messages) < len(queued):
             logger.warning(
@@ -684,6 +764,30 @@ class SessionChannels:
                 listener.profile,
             )
         return ChannelBatch(name=listener.name, handle=handle, messages=messages, envelopes=mail)
+
+    async def relay_recipients(
+        self, *, profile: str, handle: str, session_secret: str
+    ) -> RelayRecipients:
+        """The chats the session's tool prompts may go to (issue #1083):
+        where people the rule names wrote from, newest last — only for the
+        session that holds its channel name now.
+
+        Raises:
+            ChannelSupersededError: another session took the name over; its
+                approvers answer that session's prompts, not this one's.
+        """
+        listener = await self._verified(profile, handle, session_secret)
+        if listener.superseded:
+            raise ChannelSupersededError(
+                f"channel {listener.name!r} was opened by a newer session, so this "
+                "session's tool approvals are not sent to Telegram. Fix: answer them "
+                "in the terminal, or take the channel back with take_over_channel."
+            )
+        return RelayRecipients(
+            profile=listener.profile,
+            name=listener.name,
+            chats=tuple(listener.relay_chats.values()),
+        )
 
     async def close(self, *, profile: str, handle: str, session_secret: str) -> bool:
         """Close the channel and deregister the session — only a session
@@ -775,6 +879,8 @@ __all__ = [
     "DEFAULT_WAIT_SECONDS",
     "LISTENER_EXPIRY_SECONDS",
     "LISTEN_GRACE_SECONDS",
+    "MAX_PROMPT_PARTS",
+    "MAX_RELAY_CHATS",
     "MAX_WAIT_SECONDS",
     "ApproverOf",
     "MayReceive",
@@ -787,10 +893,14 @@ __all__ = [
     "ChannelInfo",
     "ChannelMessage",
     "ChannelOpened",
+    "ChannelPrompted",
     "ChannelSessionError",
     "ChannelSessionInfo",
     "ChannelSupersededError",
     "NoListenerError",
+    "RelayChat",
+    "RelayDelivery",
+    "RelayRecipients",
     "SessionChannels",
     "SessionDirectory",
     "channel_name",

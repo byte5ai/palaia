@@ -35,9 +35,12 @@
  *
  * When a rule pointing at the channel names the people it accepts
  * (`senders`, issue #1083), it also relays Claude Code's tool approvals:
- * it declares `claude/channel/permission`, sends each prompt to the chat
- * such a person last wrote from, and turns their "yes <id>" or "no <id>"
- * into the verdict. The hub marks which messages come from those people.
+ * it declares `claude/channel/permission`, has the hub send each prompt to
+ * the chats such a person wrote from (`telegram_channel_prompt`, which
+ * checks the rules as they are now and that this session still holds the
+ * channel), and turns their "yes <id>" or "no <id>" into the verdict — only
+ * for a prompt still open, from a chat it reached, written after it, and
+ * only once. The hub marks which messages come from those people.
  *
  * Which chats reach this session, and which it may answer, is decided on
  * the hub (the Telegram screen's rules and send permissions), not here.
@@ -116,9 +119,17 @@ export const BUSY_RETRY_MS = 10_000;
  * prompts"). Case-insensitive, for phone autocorrect. */
 export const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i;
 
-/** How many chats a permission prompt goes to: the ones an approver wrote
- * from most recently. */
-export const MAX_RELAY_CHATS = 5;
+/** How long a relayed permission prompt can be answered from Telegram.
+ * Claude Code does not tell the plugin when the terminal answered it, so an
+ * open prompt is forgotten after this long; the terminal still asks. */
+export const PENDING_APPROVAL_MS = 60 * 60_000;
+
+/** How many relayed permission prompts the plugin keeps open at once; the
+ * oldest is forgotten first. */
+export const MAX_PENDING_APPROVALS = 20;
+
+/** The most parts one relayed prompt is sent in (the hub's limit). */
+export const MAX_PROMPT_PARTS = 8;
 
 /** How long the handshake waits for the hub to say whether the relay
  * applies before it declares the channel without it. */
@@ -611,9 +622,10 @@ export class Channel {
     /** Issue #1083: whether this session relays Claude Code's permission
      * prompts — decided once, at the handshake, by the hub's rules. */
     this.relay = false;
-    /** `bot/chat` → {bot, chat}: where approvers last wrote from, newest
-     * last. In memory only, for this session. */
-    this.relayChats = new Map();
+    /** Request id → {at, chats}: the relayed permission prompts still open,
+     * with `bot/chat` → message id of the prompt in each chat it reached.
+     * In memory only, for this session's current channel handle. */
+    this.pending = new Map();
     /** Issue #1084: envelope id → {from, subject, handle, secret, acked}
      * of the envelopes pushed into the session, newest last: whom
      * answer_message answers, from the session the envelope reached, and so
@@ -695,27 +707,23 @@ export class Channel {
   /** One message from the hub: a verdict on a relayed prompt, or a chat
    * message for Claude. */
   _deliver(message) {
-    if (message.approver) {
-      const key = `${message.bot}/${message.chat_id}`;
-      this.relayChats.delete(key);
-      this.relayChats.set(key, { bot: String(message.bot), chat: String(message.chat_id) });
-      while (this.relayChats.size > MAX_RELAY_CHATS) {
-        this.relayChats.delete(this.relayChats.keys().next().value);
-      }
-    }
     const verdict = this.relay ? PERMISSION_REPLY_RE.exec(message.text || "") : null;
     if (verdict) {
-      if (!message.approver) {
-        // Someone the rule does not name answered a prompt: not theirs to
-        // decide, and not a message for Claude either.
-        log("info", `ignored an answer to a tool approval from a sender the rule does not name.`);
+      // Never a message for Claude: an answer to a prompt, valid or not.
+      const id = verdict[2].toLowerCase();
+      const why = this._verdictProblem(id, message);
+      if (why) {
+        log("info", `ignored an answer to tool approval ${id}: ${why}`);
         return;
       }
+      // Used up before it is sent: a second answer, or a second copy of
+      // this one, finds nothing open.
+      this.pending.delete(id);
       this.emit({
         jsonrpc: "2.0",
         method: "notifications/claude/channel/permission",
         params: {
-          request_id: verdict[2].toLowerCase(),
+          request_id: id,
           behavior: verdict[1].toLowerCase().startsWith("y") ? "allow" : "deny",
         },
       });
@@ -724,29 +732,82 @@ export class Channel {
     this.emit(channelNotification(message));
   }
 
-  /** Claude Code's `permission_request`: send the prompt to the chats an
-   * approver wrote from. */
+  /** Why `message` is no answer to open prompt `id`, or null when it is
+   * one: from a sender the rule names, to a prompt still open, from a chat
+   * the prompt reached, and written after it there. */
+  _verdictProblem(id, message) {
+    // Someone the rule does not name answered a prompt: not theirs to decide.
+    if (!message.approver) return "the sender is not one the rule names.";
+    const request = this.pending.get(id);
+    if (!request) return "no tool approval with that code is open in this session.";
+    if (Date.now() - request.at > PENDING_APPROVAL_MS) {
+      this.pending.delete(id);
+      return "it waited too long; answer it in the terminal.";
+    }
+    const promptId = request.chats.get(`${message.bot}/${message.chat_id}`);
+    if (promptId === undefined) return "the prompt was not sent to that chat.";
+    if (!(Number(message.message_id) > promptId)) return "it was written before the prompt.";
+    return null;
+  }
+
+  /** Forget the open prompts: they were sent through a channel handle this
+   * session no longer holds. */
+  _forgetPrompts() {
+    if (this.pending.size) {
+      log("info", "the channel changed hands; open tool approvals are answered in the terminal.");
+    }
+    this.pending.clear();
+  }
+
+  /** Claude Code's `permission_request`: the hub sends the prompt to the
+   * chats people the rule names wrote from, as the rules are now, and says
+   * which it reached; an answer counts only from those (issue #1083). */
   async relayPermission(params) {
     if (!this.relay) return;
-    const chats = [...this.relayChats.values()];
-    if (!chats.length) {
-      log(
-        "info",
-        "a tool approval is waiting, but nobody the rule names has written in this " +
-          "session yet, so it is answered in the terminal only.",
-      );
+    const id = String(params?.request_id || "").toLowerCase();
+    if (!/^[a-km-z]{5}$/.test(id)) {
+      log("info", "a tool approval came without a usable code; it stays in the terminal.");
       return;
     }
-    const text = permissionPrompt(params);
-    for (const { bot, chat } of chats) {
-      for (const part of chunkText(text)) {
-        try {
-          const result = await this.hub.callTool("telegram_send", { bot, chat, text: part });
-          if (result.isError) log("info", `could not send the tool approval: ${resultText(result)}`);
-        } catch (err) {
-          log("info", `could not send the tool approval: ${hubProblem(err)}`);
-        }
-      }
+    const { handle, secret } = this;
+    if (!handle) {
+      log("info", "this session does not hold the channel now; the tool approval stays in the terminal.");
+      return;
+    }
+    // Open before the prompt goes out, so an answer that comes back at once
+    // finds it; its chats are filled in once the hub says where it went.
+    const request = { at: Date.now(), chats: new Map() };
+    this.pending.delete(id);
+    this.pending.set(id, request);
+    while (this.pending.size > MAX_PENDING_APPROVALS) {
+      this.pending.delete(this.pending.keys().next().value);
+    }
+    let parts = chunkText(permissionPrompt(params));
+    if (parts.length > MAX_PROMPT_PARTS) {
+      // The code to answer with is in the last part: keep it.
+      parts = [...parts.slice(0, MAX_PROMPT_PARTS - 1), parts[parts.length - 1]];
+    }
+    let result;
+    try {
+      result = await this.hub.callTool("telegram_channel_prompt", {
+        handle,
+        session_secret: secret,
+        parts,
+      });
+    } catch (err) {
+      result = { isError: true, content: [{ type: "text", text: hubProblem(err) }] };
+    }
+    const sent = result.isError ? [] : (result.structuredContent?.sent ?? []);
+    if (this.handle !== handle || this.pending.get(id) !== request) return;
+    for (const chat of sent) {
+      request.chats.set(`${chat.bot}/${chat.chat_id}`, Number(chat.message_id));
+    }
+    if (!request.chats.size) {
+      this.pending.delete(id);
+      const why = result.isError
+        ? resultText(result)
+        : "nobody the rule names has written in this session yet, or the rule no longer names them.";
+      log("info", `tool approval ${id} was not sent to Telegram (${why}); it stays in the terminal.`);
     }
   }
 
@@ -775,6 +836,7 @@ export class Channel {
     this.takeover = false;
     this.busy = false;
     this.superseded = false;
+    this._forgetPrompts();
     this.handle = result.structuredContent.handle;
     this.secret = result.structuredContent.session_secret;
     log("info", `listening on channel "${this.name}" as session ${this.handle}.`);
@@ -825,6 +887,7 @@ export class Channel {
           if (refusalReason(result) === "superseded") {
             this.superseded = true;
             this.handle = null;
+            this._forgetPrompts();
             log(
               "info",
               `${text} Replies still work; no more messages arrive here unless ` +

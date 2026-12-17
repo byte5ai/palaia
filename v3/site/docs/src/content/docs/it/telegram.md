@@ -143,8 +143,10 @@ plugin, ma non ascolta.
 approvazione: quando Claude vuole usare uno strumento che richiede il tuo sì, la domanda
 arriva nella chat, e tu rispondi `yes` o `no` con il codice breve che mostra. Anche il
 terminale continua a chiedere; vale la prima risposta. Le risposte di chi non è
-nell'elenco vengono ignorate. Indica solo persone a cui lasceresti usare la tua
-tastiera.
+nell'elenco vengono ignorate, e una risposta vale una sola volta e solo per una
+domanda ancora aperta. Indica solo persone a cui lasceresti usare la tua
+tastiera. Solo il proprietario che ha effettuato l'accesso può cambiare chi è
+nell'elenco.
 
 **Messaggi da altri agenti.** Anche altre sessioni di AI collegate a palaia possono
 mandare [messaggi](/agents-messages/) a questa sessione. Quando il set di strumenti ha

@@ -113,11 +113,21 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   `telegram_channel_info` reports that a `session` route pointing at its
   name (for its profile) names senders. The hub marks each handed-over
   message `approver` when its route names senders and the sender is one
-  (checked again at hand-over); the plugin turns only an approver's
-  `yes|no <id>` into `notifications/claude/channel/permission`, ignores the
-  same words from anyone else, and sends `permission_request` prompts to
-  the chats approvers last wrote from (at most five) through
-  `telegram_send` and the profile's grant. Field names as documented in
+  (checked again at hand-over), and the session remembers the chats
+  approvers wrote from (at most five; a takeover starts empty). The plugin
+  sends a `permission_request` prompt through `telegram_channel_prompt`
+  (`telegram:send`): the hub sends it, under the profile's grant, only from
+  the session that holds the channel and only to those chats whose rule
+  still points at the channel and still names the approver, and returns
+  each chat reached with the prompt's message id. The plugin keeps the
+  request open (at most an hour, at most 20) and turns an approver's
+  `yes|no <id>` into `notifications/claude/channel/permission` only for an
+  open request, from a chat the prompt reached, written after it there,
+  and only once; it ignores the same words from anyone else and drops any
+  other answer. Changing who may approve — a `session` rule with senders
+  added, changed, moved or removed, or its bot's token, transport or
+  webhook secret — needs the signed-in owner on the dashboard (rc19
+  review). Field names as documented in
   code.claude.com/docs/en/channels-reference ("Relay permission prompts"),
   checked 2026-12-17.
 - **Messenger envelopes ride the same wait (issue #1084).** A channel
@@ -126,8 +136,8 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   itself (`MessengerService.check` with the session's handle and secret),
   so delivery state, redelivery of what is not acked, the body cap and
   expiry are the messenger's, and the envelopes stay in its store. They
-  come under the messenger's scopes: collected only for a token with
-  `messenger:read`. The messenger tells the channels when an envelope
+  come under the messenger's scopes: collected only on a profile with
+  `messenger: true`, and for a token with `messenger:read`. The messenger tells the channels when an envelope
   lands (`MessengerService.watch`), so a wait in flight returns at once.
   The batch marks each item by `kind` (`telegram` or `messenger`, the
   latter with `thread`, the conversation's first envelope id). The plugin
@@ -165,9 +175,11 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
    directory in; a session route on a hub without one is a startup warning.
 4. Gateway tools `telegram_channel_open`, `telegram_channel_wait`,
    `telegram_channel_close` and `telegram_channel_info` (issue #1083) on
-   `telegram: true` profiles, under the `telegram:read` scope;
+   `telegram: true` profiles, under the `telegram:read` scope, and
+   `telegram_channel_prompt` (issue #1083) under `telegram:send`;
    `telegram_channel_wait` also carries the session's messenger envelopes
-   under the messenger's scopes (issue #1084).
+   on a profile with the messenger on, under the messenger's scopes
+   (issue #1084).
 5. `v3/clients/channel/`: the `palaia-channel` plugin (Node 18 or later):
    `plugin.json`, `.mcp.json`, `palaia-channel.mjs` and the vendored
    proxy. Tools `reply` (split at Telegram's 4096-character limit, the

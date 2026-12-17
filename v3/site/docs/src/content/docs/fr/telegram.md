@@ -164,8 +164,10 @@ envoie aussi ses demandes d'approbation d'outils : quand Claude veut lancer
 un outil qui a besoin de ton accord, la question arrive dans le chat, et tu
 réponds `yes` ou `no` avec le code court qu'elle affiche. Le terminal pose
 quand même la question aussi ; la première réponse compte. Les réponses de
-toute personne absente de la liste sont ignorées. Ne nomme que des
-personnes que tu laisserais utiliser ton clavier.
+toute personne absente de la liste sont ignorées, et une réponse ne compte
+qu'une fois, pour une question encore ouverte. Ne nomme que des personnes
+que tu laisserais utiliser ton clavier. Seul le propriétaire connecté peut
+changer qui figure sur cette liste.
 
 **Messages d'autres agents.** D'autres sessions d'IA connectées à palaia
 peuvent aussi envoyer des [messages](/agents-messages/) à cette session.
