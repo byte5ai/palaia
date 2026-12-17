@@ -194,6 +194,7 @@ TELEGRAM_READ_ACTIONS: frozenset[str] = frozenset(
         "telegram_channel_open",
         "telegram_channel_wait",
         "telegram_channel_close",
+        "telegram_channel_info",
     }
 )
 TELEGRAM_SEND_ACTIONS: frozenset[str] = frozenset(

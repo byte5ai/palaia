@@ -58,8 +58,15 @@ class RoutingTable:
 
     def resolve(self, message: InboundMessage) -> TelegramRoute | None:
         """The route claiming ``message``, or ``None`` if nothing does."""
-        for key in self.candidates(chat_id=message.chat_ref, chat_username=message.chat_username):
-            route = self._by_key.get((message.bot, key))
+        return self.resolve_chat(message.bot, message.chat_ref, message.chat_username)
+
+    def resolve_chat(
+        self, bot: str, chat_id: str, chat_username: str | None
+    ) -> TelegramRoute | None:
+        """The route claiming a message in ``chat_id`` (public name
+        ``chat_username``) through ``bot``, or ``None``."""
+        for key in self.candidates(chat_id=chat_id, chat_username=chat_username):
+            route = self._by_key.get((bot, key))
             if route is not None:
                 return route
         return None

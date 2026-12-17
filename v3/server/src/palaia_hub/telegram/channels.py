@@ -152,6 +152,10 @@ class ChannelMessage(BaseModel):
     date: float = 0.0
     reply_to_message_id: int | None = None
     edited: bool = False
+    #: Issue #1083: the rule that delivered it names its senders, and this
+    #: sender is one of them — so their answer may approve or deny the
+    #: session's tool use. ``False`` for a rule open to everyone in the chat.
+    approver: bool = False
 
     @classmethod
     def from_inbound(cls, message: InboundMessage) -> ChannelMessage:
@@ -194,6 +198,21 @@ class ChannelBatch(BaseModel):
     name: str
     handle: str
     messages: list[ChannelMessage] = Field(default_factory=list)
+
+
+class ChannelInfo(BaseModel):
+    """``telegram_channel_info``'s result (issue #1083): what the rules
+    pointing at one channel name of the caller's profile say."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    #: How many ``kind: session`` rules point at this name.
+    routes: int = 0
+    #: Whether one of them names its senders — then only those people
+    #: reach the session through it, and the plugin may relay Claude
+    #: Code's tool approvals to them.
+    permission_relay: bool = False
 
 
 class ChannelSessionInfo(BaseModel):
@@ -255,6 +274,17 @@ def channel_name(name: str) -> str:
 #: answer) a message — asked at delivery and again at hand-over.
 MayReceive = Callable[[str, ChannelMessage], bool]
 
+#: What the rule that routes a message says about its sender now (issue
+#: #1083): ``None`` — the rule names its senders and this one is not among
+#: them, so the message is not handed over; ``True`` — it is, so they may
+#: answer the session's permission prompts; ``False`` — the rule is open to
+#: everyone in the chat. Asked at delivery and again at hand-over.
+ApproverOf = Callable[[ChannelMessage], bool | None]
+
+
+def _open_to_all(message: ChannelMessage) -> bool | None:
+    return False
+
 
 @dataclass
 class _Listener:
@@ -283,6 +313,8 @@ class SessionChannels:
             bot and chat (:data:`MayReceive`).
         now: the hub clock, unix seconds (injectable for tests).
         grace_seconds: see :data:`LISTEN_GRACE_SECONDS`.
+        approver_of: what the routing rule says about a message's sender
+            (:data:`ApproverOf`).
     """
 
     def __init__(
@@ -292,9 +324,11 @@ class SessionChannels:
         may_receive: MayReceive,
         now: Callable[[], float] = time.time,
         grace_seconds: float = LISTEN_GRACE_SECONDS,
+        approver_of: ApproverOf = _open_to_all,
     ) -> None:
         self._directory = directory
         self._may_receive = may_receive
+        self._approver_of = approver_of
         self._now = now
         self._grace = grace_seconds
         self._listeners: dict[str, _Listener] = {}
@@ -502,12 +536,19 @@ class SessionChannels:
             raise self._superseded(listener)
         queued = list(listener.queue)
         listener.queue.clear()
-        # The grant may have been narrowed since the message was queued.
-        messages = [message for message in queued if self._may_receive(listener.profile, message)]
+        # The grant, or the rule's senders, may have been narrowed since the
+        # message was queued.
+        messages = []
+        for message in queued:
+            approver = self._approver_of(message)
+            if approver is None or not self._may_receive(listener.profile, message):
+                continue
+            messages.append(message.model_copy(update={"approver": approver}))
         if len(messages) < len(queued):
             logger.warning(
                 "telegram channel %r: %d queued message(s) not handed to session %s; "
-                "its profile %r may no longer answer in their chat",
+                "its profile %r may no longer answer in their chat, or their rule "
+                "no longer lists the sender",
                 listener.name,
                 len(queued) - len(messages),
                 handle,
@@ -553,6 +594,7 @@ class SessionChannels:
                 "listening are not kept."
             )
         received = ChannelMessage.from_inbound(message)
+        received.approver = self._approver_of(received) is True
         if not self._may_receive(listener.profile, received):
             raise NotPermittedError(
                 f"the session listening on channel {name!r} uses MCP profile "
@@ -603,11 +645,13 @@ __all__ = [
     "LISTENER_EXPIRY_SECONDS",
     "LISTEN_GRACE_SECONDS",
     "MAX_WAIT_SECONDS",
+    "ApproverOf",
     "MayReceive",
     "QUEUE_LIMIT",
     "ChannelBatch",
     "ChannelBusyError",
     "ChannelError",
+    "ChannelInfo",
     "ChannelMessage",
     "ChannelOpened",
     "ChannelSessionError",

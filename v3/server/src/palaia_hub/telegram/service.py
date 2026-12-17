@@ -45,7 +45,14 @@ from typing import Any, Protocol
 from ..i18n import define_messages
 from ..messenger.models import MAX_BODY_BYTES
 from .api import BotApi, TelegramApiError, summary_line
-from .channels import ChannelError, ChannelMessage, SessionChannels, SessionDirectory
+from .channels import (
+    ChannelError,
+    ChannelInfo,
+    ChannelMessage,
+    SessionChannels,
+    SessionDirectory,
+    channel_name,
+)
 from .models import (
     ALLOWED_UPDATES,
     DEFAULT_RECENT_SIZE,
@@ -384,7 +391,12 @@ class TelegramService:
         # Issue #494: the Claude Code sessions a `kind: session` route hands
         # messages to. In memory, like the recent list.
         self._channels = (
-            SessionChannels(directory, may_receive=self._may_receive, now=now)
+            SessionChannels(
+                directory,
+                may_receive=self._may_receive,
+                now=now,
+                approver_of=self._approver_of,
+            )
             if directory is not None
             else None
         )
@@ -599,6 +611,34 @@ class TelegramService:
             )
             return DispatchOutcome(bot=bot_key, message=message, routed=False, detail=detail)
 
+        if not route.admits(message.sender_id):
+            # Issue #1083: the rule names who may write, and this sender is
+            # not one of them. Their id — never the text — goes into the
+            # reason, so the owner can add them from the recent list.
+            who = (
+                f"Telegram user {message.sender_id}"
+                if message.sender_id is not None
+                else "a message with no sender"
+            )
+            logger.info(
+                "telegram message %d (bot %r): %s is not on the rule's senders for %s",
+                message.message_id,
+                bot_key,
+                who,
+                route.destination.describe(),
+            )
+            return DispatchOutcome(
+                bot=bot_key,
+                message=message,
+                routed=True,
+                destination=route.destination.describe(),
+                delivered=False,
+                detail=(
+                    f"not delivered: {who} is not among the senders this rule accepts. "
+                    "Fix: add their id to the rule's senders if they may write here."
+                ),
+            )
+
         try:
             detail = await self._dispatch(message, route.destination)
         except Exception as exc:  # a destination's own failure, not the hub's
@@ -800,6 +840,33 @@ class TelegramService:
                 f"@{name} to reach the chat that has the name now, or grant chat "
                 f"{chat_ref} by its id."
             )
+
+    def _approver_of(self, message: ChannelMessage) -> bool | None:
+        """What the rule routing ``message`` now says about its sender
+        (:data:`~palaia_hub.telegram.channels.ApproverOf`)."""
+        route = self._routes.resolve_chat(message.bot, str(message.chat_id), message.chat_username)
+        if route is None or not route.senders:
+            return False
+        return True if route.admits(message.sender_id) else None
+
+    def channel_info(self, profile: str, name: str) -> ChannelInfo:
+        """What the rules pointing at channel ``name`` of ``profile`` say
+        (issue #1083): whether any of them names its senders, which is what
+        lets the palaia-channel plugin relay Claude Code's permission
+        prompts. Reads configuration only."""
+        name = channel_name(name)
+        routes = [
+            route
+            for route in self._routes.routes
+            if route.destination.kind == "session"
+            and route.destination.profile == profile
+            and route.destination.session == name
+        ]
+        return ChannelInfo(
+            name=name,
+            routes=len(routes),
+            permission_relay=any(route.senders for route in routes),
+        )
 
     def _may_receive(self, profile: str, message: ChannelMessage) -> bool:
         """Whether ``profile``'s grant, as it is now, covers ``message``'s

@@ -222,9 +222,23 @@ def fake_api() -> FakeBotApi:
     return FakeBotApi()
 
 
-def _service(directory: DirectoryService, fake_api: FakeBotApi) -> TelegramService:
+#: Issue #1083: Ada (user 7) is named on the rule for her chat; the group
+#: 5555 reaches the same channel through a rule open to everyone.
+_RELAY_SETTINGS: dict[str, Any] = {
+    **_SETTINGS,
+    "routes": [
+        {**_SETTINGS["routes"][0], "senders": [7]},
+        {**_SETTINGS["routes"][0], "chat": "5555"},
+    ],
+    "grants": [{"profile": "default", "bots": ["personal"], "chats": ["4242", "5555"]}],
+}
+
+
+def _service(
+    directory: DirectoryService, fake_api: FakeBotApi, settings: dict[str, Any] = _SETTINGS
+) -> TelegramService:
     return TelegramService(
-        TelegramSettings.model_validate(_SETTINGS),
+        TelegramSettings.model_validate(settings),
         fake_api,
         FakeSecrets({"telegram_personal": "1:AAH-test"}),
         directory=directory,
@@ -234,6 +248,12 @@ def _service(directory: DirectoryService, fake_api: FakeBotApi) -> TelegramServi
 @pytest.fixture
 def hub(directory: DirectoryService, fake_api: FakeBotApi) -> Iterator[_Hub]:
     with _Hub(_service(directory, fake_api)) as running:
+        yield running
+
+
+@pytest.fixture
+def relay_hub(directory: DirectoryService, fake_api: FakeBotApi) -> Iterator[_Hub]:
+    with _Hub(_service(directory, fake_api, _RELAY_SETTINGS)) as running:
         yield running
 
 
@@ -571,3 +591,83 @@ def test_a_long_reply_is_never_split_inside_a_character() -> None:
         check=True,
     )
     assert json.loads(result.stdout) == {"whole": True, "joined": True, "n": 2}
+
+
+def test_tool_approvals_are_relayed_to_the_named_senders_only(
+    relay_hub: _Hub, tmp_path: Path, fake_api: FakeBotApi
+) -> None:
+    """Issue #1083: a rule that names its senders lets the session relay
+    Claude Code's tool approvals: the prompt goes to the chat a named sender
+    wrote from, their "yes <id>" becomes the verdict, and the same answer
+    from anyone else is ignored."""
+    (tmp_path / "plain").mkdir()
+    plain = _Plugin(relay_hub.url, tmp_path / "plain", as_channel=False)
+    try:
+        hello = plain.request(
+            "initialize",
+            {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}},
+        )["result"]
+        # Not started as a channel: no relay, whatever the rules say.
+        assert "claude/channel/permission" not in hello["capabilities"]["experimental"]
+    finally:
+        _stop(plain.process)
+
+    plugin = _Plugin(relay_hub.url, tmp_path)
+    try:
+        hello = plugin.request(
+            "initialize",
+            {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}},
+        )["result"]
+        assert hello["capabilities"]["experimental"] == {
+            "claude/channel": {},
+            "claude/channel/permission": {},
+        }
+        plugin.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        _listening(relay_hub)
+
+        def deliver(update_id: int, chat: int, text: str, sender: Any = None) -> None:
+            update = message_update(
+                update_id, chat_id=chat, text=text, chat_type="private", sender=sender
+            )
+            outcome = relay_hub.run(relay_hub.service.handle_update("personal", update))
+            assert outcome.delivered, outcome.detail
+
+        deliver(1, 4242, "please deploy")
+        event = plugin.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+        assert event["params"]["content"] == "please deploy"
+
+        plugin.send(
+            {
+                "jsonrpc": "2.0",
+                "method": "notifications/claude/channel/permission_request",
+                "params": {
+                    "request_id": "abcde",
+                    "tool_name": "Bash",
+                    "description": "Deploy the site",
+                    "input_preview": '{"command": "make deploy"}',
+                },
+            }
+        )
+        deadline = time.monotonic() + _TIMEOUT
+        while not fake_api.sent:
+            assert time.monotonic() < deadline, plugin.log()
+            time.sleep(0.05)
+        [prompt] = fake_api.sent
+        assert prompt["chat_id"] == "4242"
+        assert "Bash" in prompt["text"] and "make deploy" in prompt["text"]
+        assert 'Reply "yes abcde"' in prompt["text"]
+
+        # Eve writes in the open group: her answer is no verdict and no
+        # message for Claude either.
+        deliver(2, 5555, "yes abcde", sender={"id": 99, "first_name": "Eve"})
+        deliver(3, 4242, "YES abcde")
+        seen: list[dict[str, Any]] = []
+        verdict = plugin.next_where(
+            lambda m: seen.append(m) or m.get("method") == "notifications/claude/channel/permission"
+        )
+        assert verdict["params"] == {"request_id": "abcde", "behavior": "allow"}
+        assert [m for m in seen if m.get("method") == "notifications/claude/channel"] == []
+        assert len([m for m in seen if "permission" in str(m.get("method"))]) == 1
+        assert "ignored an answer" in plugin.log()
+    finally:
+        _stop(plugin.process)
