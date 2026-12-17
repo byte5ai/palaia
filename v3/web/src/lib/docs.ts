@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, type Locale } from "./i18n";
+
 /**
  * Deep links from the dashboard into the SPEC-503 docs site (SPEC-504
  * deliverable #4: the wizard's final step names its exact next actions,
@@ -11,7 +13,10 @@
  */
 export const DOCS_BASE_URL = "https://palaia.byte5.ai/docs";
 
-/** A docs-site path (e.g. `"/connect/"`) as an absolute URL. */
-export function docsUrl(path: string): string {
-  return `${DOCS_BASE_URL}${path}`;
+/** A docs-site path (e.g. `"/connect/"`) as an absolute URL, on the page in
+ * `locale`: the docs site has every page in each of the dashboard's
+ * languages, English at its root and the others under their own folder
+ * (`/docs/de/connect/`, issue 746). */
+export function docsUrl(path: string, locale: Locale = DEFAULT_LOCALE): string {
+  return `${DOCS_BASE_URL}${locale === DEFAULT_LOCALE ? "" : `/${locale}`}${path}`;
 }
