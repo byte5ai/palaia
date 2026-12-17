@@ -261,3 +261,42 @@ async def test_stopping_a_job_stops_its_running_container_and_no_other(
     other.cancel()
     with contextlib.suppress(asyncio.CancelledError, Exception):
         await other
+
+
+@pytest.mark.anyio
+async def test_a_step_stopped_while_its_image_downloads_never_starts(
+    engine: DockerEngine, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1090: the run ended while the image was still being fetched; the
+    stop found no container then, and none may start afterwards."""
+    supervisor = await _supervisor(engine)
+    downloading = asyncio.Event()
+    downloaded = asyncio.Event()
+    plain_pull = engine.pull
+
+    async def slow_pull(image: str) -> None:
+        downloading.set()
+        await downloaded.wait()
+        await plain_pull(image)
+
+    monkeypatch.setattr(engine, "pull", slow_pull)
+    job = asyncio.create_task(supervisor.run_job(KEY, _job(run="watcher-7")))
+    await downloading.wait()
+    await supervisor.stop_job(KEY, "watcher-7")
+    downloaded.set()
+    result = await job
+    assert result.exit_code != 0 and "stopped before the step started" in result.errors
+    assert fake_docker.created == []
+    # The agent's next run is not affected.
+    assert (await supervisor.run_job(KEY, _job(run="watcher-8"))).exit_code == 0
+
+
+@pytest.mark.anyio
+async def test_a_stop_that_arrives_before_its_step_keeps_the_step_from_starting(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine)
+    await supervisor.stop_job(KEY, "watcher-9")
+    result = await supervisor.run_job(KEY, _job(run="watcher-9"))
+    assert result.exit_code != 0
+    assert fake_docker.pulls == [] and fake_docker.created == []

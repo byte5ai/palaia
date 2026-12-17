@@ -108,10 +108,20 @@ def test_backlog_drained_fires_only_once_the_backlog_is_actually_empty(tmp_path:
     index._engine = _StubEngine()  # type: ignore[assignment]
     index._hub_event_hook = lambda name, data: calls.append((name, data))
     index.embed_status = lambda: _Status(pending=0)  # type: ignore[method-assign]
+    # Who made the embedded changes rides along (#1090: a palaia agent is
+    # not started again by the indexing of its own notes).
+    index._backlog_actors = {"agent watcher", "owner"}
 
     index._emit_backlog_drained_if_empty(3)
 
-    assert calls == [("index.embed_backlog_drained", {"embedded": 3, "vault": "work"})]
+    assert calls == [
+        (
+            "index.embed_backlog_drained",
+            {"embedded": 3, "actors": ["agent watcher", "owner"], "vault": "work"},
+        )
+    ]
+    # Named once: the next drain names only the changes after it.
+    assert index._backlog_actors == set()
 
 
 def test_backlog_drained_does_not_fire_when_the_backlog_is_still_nonempty(tmp_path: Path) -> None:

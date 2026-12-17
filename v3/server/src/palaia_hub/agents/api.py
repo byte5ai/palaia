@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..aitools.model_settings import ModelSettings
 from .models import (
     AgentLimits,
+    AgentMode,
     AgentSpec,
     AgentTools,
     AgentTriggers,
@@ -42,6 +43,7 @@ class UpdateAgentRequest(BaseModel):
 
     purpose: str | None = None
     instructions: str | None = None
+    mode: AgentMode | None = None
     model: ModelSettings | None = None
     tools: AgentTools | None = None
     triggers: AgentTriggers | None = None
