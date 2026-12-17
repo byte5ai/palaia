@@ -14,7 +14,8 @@ chat writes to it with ``@name``:
   untrusted input; what it took is acknowledged;
 - during the run the agent's guard (:class:`~.runtime.RunGuardMiddleware`)
   fills in the handle and secret on the agent's messenger calls, and lets
-  ``messenger_send`` reach only the sessions that wrote to this run.
+  ``messenger_send`` only answer a message this run took, and only to
+  the session that wrote it.
 
 Loops cannot start: an agent writes only to a session that wrote to it, and
 a message from an agent never starts another agent's run.

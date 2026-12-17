@@ -91,10 +91,14 @@ def turns_problem(agent: AgentSpec, model: ModelSettings | None) -> str | None:
 
 def bound_endpoint(provider: ProviderName, hub: ModelSettings | None) -> str:
     """The endpoint the key stored for ``provider`` belongs to: the one set in
-    Settings › Model for that provider, else the provider's own API."""
-    if hub is not None and hub.choice == "api" and hub.api is not None:
-        if hub.api.provider == provider:
-            return resolve_base_url(hub.api)
+    Settings › Model for that provider, else the provider's own API.
+
+    The API settings stay stored while Settings › Model shows an AI tool,
+    and so does the key's endpoint: what is chosen to run right now does
+    not move it.
+    """
+    if hub is not None and hub.api is not None and hub.api.provider == provider:
+        return resolve_base_url(hub.api)
     return (PROVIDERS[provider].default_base_url or "").rstrip("/")
 
 
