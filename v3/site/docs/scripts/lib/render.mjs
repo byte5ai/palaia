@@ -1,9 +1,14 @@
 // Turns one clients.ts / skills.ts catalog entry into a Starlight page.
 // Every string that reaches the page either comes straight out of the
 // catalog (deliverable #2 — no retyping) or is this module's own connective
-// prose, which is written jargon-free on purpose (deliverable #3): no
-// protocol name outside a code span, "your memory" rather than the
-// in-house word for it, "sign in" rather than the standard's name.
+// prose (src/i18n/connect/<locale>.json), which is written jargon-free on
+// purpose (deliverable #3): no protocol name outside a code span, "your
+// memory" rather than the in-house word for it, "sign in" rather than the
+// standard's name.
+import Slugger from "github-slugger";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 // A real address a hub on your own network actually answers at (the
 // container's name announcement, with its port: issue #619) — a
@@ -14,19 +19,51 @@ export const PLACEHOLDER_ISSUER = "https://palaia.example.com";
 
 // Issue 318: the catalog renders every snippet with clients.ts's own
 // `TOKEN_PLACEHOLDER` when no token is passed (this generator never has
-// one — a token exists only in the dashboard, shown once). This sentence
-// tells the reader what to put there; the shorter form follows the second
-// and third snippet on the same page so it is never left implicit.
-// Issue 1053: the address is a placeholder too — the dashboard fills in the
-// one it was opened at (often `http://palaia` after a get.palaia.ai install).
+// one — a token exists only in the dashboard, shown once). The `tokenNote`
+// text tells the reader what to put there; the shorter `tokenNoteAgain`
+// follows the second and third snippet on the same page so it is never left
+// implicit. Issue 1053: the address is a placeholder too — the dashboard
+// fills in the one it was opened at (often `http://palaia` after a
+// get.palaia.ai install).
 const TOKEN_PLACEHOLDER = "<paste-your-token>";
-const TOKEN_NOTE =
-  `Replace \`${TOKEN_PLACEHOLDER}\` with the key the dashboard shows when you click **Create access key** ` +
-  "on its **AI apps** page — it is shown once, so copy it then. Every request needs it; without it the hub turns the tool away. " +
-  `Replace \`${PLACEHOLDER_ORIGIN}\` with your hub's address, the one you open the dashboard at ` +
-  "(often `http://palaia` after an install with `get.palaia.ai`). Or copy the line from the **AI apps** page, " +
-  "which has both filled in.";
-const TOKEN_NOTE_AGAIN = `Same here: replace \`${TOKEN_PLACEHOLDER}\` with your key and the address with your hub's.`;
+
+// Issue 746: a page per language. The generator's own words are
+// src/i18n/connect/<locale>.json; every text from the catalog comes in the
+// page's language from the dashboard's own translations (`localize` in
+// extract.mjs). A translated heading keeps the English heading's anchor
+// (`{#…}`, see markdown-plugins.mjs), so links to a section work in every
+// language and scripts/lib/translations.mjs can compare the pages.
+const I18N_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src/i18n/connect");
+const textsCache = new Map();
+export function connectTexts(locale) {
+  if (!textsCache.has(locale)) {
+    textsCache.set(locale, JSON.parse(readFileSync(path.join(I18N_DIR, `${locale}.json`), "utf8")));
+  }
+  return textsCache.get(locale);
+}
+
+/** `template` with every `{key}` of `params` filled in. */
+function fill(template, params = {}) {
+  return template.replace(/\{(\w+)\}/g, (whole, key) => (key in params ? String(params[key]) : whole));
+}
+
+/** What one page is rendered with: its language's words, the catalog's texts
+ * in that language, and the heading anchors so far (`heading`). */
+function pageContext(catalog) {
+  const locale = catalog.locale ?? "en";
+  const texts = connectTexts(locale);
+  const english = connectTexts("en");
+  const slugger = new Slugger();
+  return {
+    locale,
+    text: (key, params) => fill(texts[key], params),
+    heading: (key, level = 2) => {
+      const anchor = slugger.slug(english[key]);
+      return `${"#".repeat(level)} ${texts[key]}${locale === "en" ? "" : ` {#${anchor}}`}`;
+    },
+    t: catalog.t ?? ((english) => english),
+  };
+}
 
 // A YAML comment, not an HTML one — it has to live *inside* the
 // frontmatter fence, because the fence must be the first bytes of the
@@ -57,8 +94,8 @@ function codeSpanProtocolAcronyms(text) {
   return text.replace(/\bMCP\b/g, "`MCP`");
 }
 
-function renderSkillSection(support, catalog) {
-  const lines = ["## Teach it to look things up and save things on its own", ""];
+function renderSkillSection(support, catalog, page) {
+  const lines = [page.heading("skillHeading"), ""];
   // Issue 1053: the dashboard shows the files next to the steps; here they
   // need a pointer to where they are.
   if (support.kind !== "unsupported") lines.push(catalog.skillFilesWhere, "");
@@ -84,15 +121,15 @@ function renderSkillSection(support, catalog) {
 // bullet keeps the page honest without repeating a sentence twice. The
 // modes go by the names the dashboard shows (`MODE_LABEL`, issue 1053),
 // and as a condition: the page cannot know which one the reader's hub is in.
-function modeReasonBlock(client, modeLabel) {
+function modeReasonBlock(client, catalog, page) {
   const byReason = new Map();
   for (const mode of ["locked", "cloud", "open"]) {
-    const reason = client.reason(mode);
+    const reason = client.reason(mode, catalog.clientTexts);
     if (!byReason.has(reason)) byReason.set(reason, []);
-    byReason.get(reason).push(modeLabel[mode]);
+    byReason.get(reason).push(catalog.modeLabel[mode]);
   }
   return [...byReason.entries()]
-    .map(([reason, labels]) => `- **If your palaia is ${labels.join(" or ")}:** ${reason}`)
+    .map(([reason, labels]) => `- ${page.text("modeReason", { modes: labels.join(page.text("modesJoin")), reason })}`)
     .join("\n");
 }
 
@@ -100,82 +137,81 @@ function modeReasonBlock(client, modeLabel) {
 // way first, the same order as the dashboard's connect page, which offers
 // it wherever cloud access is on. `signInAddress` is the catalog's own
 // (clients.ts), so the address on the page is the one the dashboard fills in.
-function renderSignInSection(client, signInAddress) {
+function renderSignInSection(client, signInAddress, page) {
   const placeholderAddress = signInAddress(PLACEHOLDER_ISSUER, PLACEHOLDER_PROFILE);
+  const name = page.t(client.name);
   return [
-    "## Sign in with your palaia account",
+    page.heading("signInHeading"),
     "",
-    `Once cloud access is on, ${client.name} can sign in with your palaia account in the browser, ` +
-      "with no key to copy. Paste this into a terminal and press Enter:",
+    page.text("signInIntro", { name }),
     "",
     fence("bash", client.signIn.command(placeholderAddress)).trimEnd(),
     "",
-    `The dashboard's **AI apps** page shows it with your hub's public address in place of \`${PLACEHOLDER_ISSUER}\`. ` +
-      "A browser window opens: sign in and choose **Allow**. If none opens, the terminal shows the link to open yourself.",
+    page.text("signInAddressNote", { issuer: PLACEHOLDER_ISSUER }),
     "",
-    `The **AI apps** page says "Waiting for ${client.name} …" until the sign-in is done, then **Connected** with ` +
-      `the time ${client.name} signed in. From then on it offers **Connect again**, for another computer or after ` +
-      `you removed palaia from ${client.name}, and **Sign out**.`,
+    page.text("signInStatus", { name }),
     "",
-    ...(client.terminalHint ? [client.terminalHint, ""] : []),
-    ...(client.earlierSetupHint ? [client.earlierSetupHint, ""] : []),
+    ...(client.terminalHint ? [page.t(client.terminalHint), ""] : []),
+    ...(client.earlierSetupHint ? [page.t(client.earlierSetupHint), ""] : []),
   ].join("\n");
 }
 
+function tokenNote(page) {
+  return page.text("tokenNote", { token: TOKEN_PLACEHOLDER, origin: PLACEHOLDER_ORIGIN });
+}
+
 export function renderGuidedPage(client, skillSupport, catalog) {
+  const page = pageContext(catalog);
   const { signInAddress } = catalog;
+  const name = page.t(client.name);
   const command = client.command(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
-  const prompt = client.prompt(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
+  const prompt = client.prompt(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE, undefined, catalog.clientTexts);
   const desktop = client.desktopSetup;
-  const parts = [
-    frontmatter(desktop?.label ?? client.name, `Connect ${client.name} to your shared memory.`),
-  ];
+  const desktopLabel = desktop ? page.t(desktop.label) : undefined;
+  const parts = [frontmatter(desktopLabel ?? name, page.text("description", { name }))];
   if (desktop) {
     const file = client.configFile(PLACEHOLDER_ORIGIN, PLACEHOLDER_PROFILE);
     parts.push(
-      "## Connect from the desktop app",
+      page.heading("desktopHeading"),
       "",
-      `On the computer running ChatGPT, open your palaia dashboard and choose **${desktop.label}**. ` +
-        "Create an access key and copy the settings for your own hub.",
+      page.text("desktopIntro", { label: desktopLabel }),
       "",
-      ...desktop.steps.map((step, index) => `${index + 1}. ${step.replace("config.toml", "`config.toml`")}`),
+      ...page.t(desktop.steps).map((step, index) => `${index + 1}. ${step.replace("config.toml", "`config.toml`")}`),
       "",
       fence("toml", file.content).trimEnd(),
       "",
-      "Keep the key in your local settings. The test prompt is safe to paste into chat.",
+      page.text("desktopKeepKey"),
       "",
-      "ChatGPT can reach your hub over your private network. For the cloud connection, see [ChatGPT on the web](/connect/clients/chatgpt/).",
+      page.text("desktopCloud"),
       "",
     );
   } else {
-    parts.push(`Time: about ${client.estimate}.`, "");
+    parts.push(page.text("time", { estimate: page.t(client.estimate) }), "");
   }
-  if (client.signIn) parts.push(renderSignInSection(client, signInAddress));
+  if (client.signIn) parts.push(renderSignInSection(client, signInAddress, page));
   parts.push(
-    desktop ? "## Codex CLI" : client.signIn ? "## Or use an access key" : "## Copy one line",
+    page.heading(desktop ? "codexCliHeading" : client.signIn ? "orKeyHeading" : "copyLineHeading"),
     "",
     client.signIn
-      ? "Without cloud access, or if you would rather use a key, paste this into a terminal instead. " +
-          "Like the sign-in paste, it first removes an earlier palaia entry, so it works again for a new key. " +
-          "With cloud access on, the **AI apps** page has the key under **More options** › **Use an access key instead**."
-      : client.snippetWhere ?? "Paste this into a terminal where the tool is already set up. It adds the connection.",
+      ? page.text("orKeyIntro")
+      : client.snippetWhere ? page.t(client.snippetWhere) : page.text("terminalIntro"),
     "",
     // Issue 1053: a settings entry or an address is no shell command.
     fence(client.snippetWhere ? "text" : "bash", command).trimEnd(),
     "",
-    TOKEN_NOTE,
+    tokenNote(page),
     "",
-    ...(client.terminalHint ? [client.terminalHint, ""] : []),
-    ...(client.earlierSetupHint ? [client.earlierSetupHint, ""] : []),
+    ...(client.terminalHint ? [page.t(client.terminalHint), ""] : []),
+    ...(client.earlierSetupHint ? [page.t(client.earlierSetupHint), ""] : []),
   );
   if (!desktop) parts.push(
-    "## Or just ask it",
+    page.heading("askHeading"),
     "",
-    "If you would rather not touch a terminal, paste this to the AI itself and let it set itself up:",
+    page.text("askIntro"),
     "",
     fence("text", prompt).trimEnd(),
     "",
-    TOKEN_NOTE_AGAIN,
+    page.text("tokenNoteAgain", { token: TOKEN_PLACEHOLDER }),
     "",
   );
   if (client.configFile && !desktop) {
@@ -183,84 +219,80 @@ export function renderGuidedPage(client, skillSupport, catalog) {
     // Issue 1053: name the app's real file, and that this copy replaces it,
     // in the dashboard's words (issue 1059).
     parts.push(
-      "## Or save a file",
+      page.heading("fileHeading"),
       "",
       catalog.clientTexts.replacesFile(`\`${file.target}\``),
       "",
       fence(file.mimeType.includes("json") ? "json" : "toml", file.content).trimEnd(),
       "",
-      TOKEN_NOTE_AGAIN,
+      page.text("tokenNoteAgain", { token: TOKEN_PLACEHOLDER }),
       "",
     );
   }
   parts.push(
-    renderSkillSection(skillSupport, catalog),
+    renderSkillSection(skillSupport, catalog, page),
     "",
-    "## Check it worked",
+    page.heading("checkHeading"),
     "",
-    desktop ? fence("text", prompt).trimEnd() : "Ask it to remember something, then ask a different connected AI whether it knows the same thing. " +
-      "If both answer the same way, the connection is live — see [Your first shared memory](/first-shared-memory/) " +
-      "for the full walkthrough.",
+    desktop ? fence("text", prompt).trimEnd() : page.text("checkBody"),
     "",
   );
   // Issue 494: an app whose running sessions Telegram can reach says how.
-  if (client.telegramChannel) parts.push("## Talk to it from Telegram", "", client.telegramChannel, "");
+  if (client.telegramChannel) {
+    parts.push(page.heading("telegramHeading"), "", page.t(client.telegramChannel), "");
+  }
   return tidy(parts.join("\n"));
 }
 
 export function renderDownloadPage(client, skillSupport, catalog) {
+  const page = pageContext(catalog);
+  const name = page.t(client.name);
   const parts = [
-    frontmatter(client.name, `Connect ${client.name} to your shared memory.`),
-    codeSpanProtocolAcronyms(client.subtitle),
+    frontmatter(name, page.text("description", { name })),
+    codeSpanProtocolAcronyms(page.t(client.subtitle)),
     "",
     // Issue 1053: with cloud access the Claude connector covers this app.
     ...(client.whenCloudReady
-      ? [`${client.whenCloudReady} With cloud access on, use the [Claude](/connect/clients/claude-ai/) connector instead.`, ""]
+      ? [page.text("downloadCloudInstead", { when: page.t(client.whenCloudReady) }), ""]
       : []),
-    "## Download and open it",
+    page.heading("downloadHeading"),
     "",
-    `1. Open your dashboard's **AI apps** page, choose ${client.name} and click **Download extension**. It builds a file ` +
-      "addressed to your own hub, so there is nothing to type or paste.",
-    "2. Open the downloaded file. The tool recognizes it and asks you to confirm the connection.",
-    "3. Confirm. Without sign-in, you are connected.",
+    `1. ${page.text("downloadStep1", { name })}`,
+    `2. ${page.text("downloadStep2")}`,
+    `3. ${page.text("downloadStep3")}`,
     // Issue 1053: with palaia's sign-in on, the extension has no key in it
     // and signs in in the browser on first use (mcpb/routes.py).
-    "4. With palaia's sign-in on (it is whenever cloud access is on), the extension carries no key: the first time " +
-      `${client.name} uses palaia, a browser window opens. Sign in with your palaia account and choose **Allow**.`,
+    `4. ${page.text("downloadStep4", { name })}`,
     "",
-    renderSkillSection(skillSupport, catalog),
+    renderSkillSection(skillSupport, catalog, page),
     "",
-    "## Check it worked",
+    page.heading("checkHeading"),
     "",
-    "Ask it to remember something, then ask a different connected AI whether it knows the same thing. " +
-      "If both answer the same way, the connection is live — see [Your first shared memory](/first-shared-memory/) " +
-      "for the full walkthrough.",
+    page.text("checkBody"),
     "",
   ];
   return tidy(parts.join("\n"));
 }
 
 export function renderNotYetPage(client, skillSupport, catalog) {
+  const page = pageContext(catalog);
+  const name = page.t(client.name);
   const parts = [
-    frontmatter(client.name, `Connect ${client.name} to your shared memory.`),
-    codeSpanProtocolAcronyms(client.subtitle),
+    frontmatter(name, page.text("description", { name })),
+    codeSpanProtocolAcronyms(page.t(client.subtitle)),
     "",
   ];
-  if (client.id === "chatgpt") parts.push(
-    "On the same private network as your hub, use [ChatGPT desktop / Codex](/connect/clients/codex/) for direct access. " +
-      "The steps below are for ChatGPT on the web.",
-    "",
-  );
+  if (client.id === "chatgpt") parts.push(page.text("chatgptPrivateNetwork"), "");
   parts.push(
-    "## What has to be true first",
+    page.heading("firstHeading"),
     "",
-    modeReasonBlock(client, catalog.modeLabel),
+    modeReasonBlock(client, catalog, page),
     "",
   );
   if (client.oauthConnect) {
-    const example = client.oauthConnect(PLACEHOLDER_ISSUER, PLACEHOLDER_PROFILE);
+    const example = client.oauthConnect(PLACEHOLDER_ISSUER, PLACEHOLDER_PROFILE, catalog.clientTexts);
     parts.push(
-      "## Once sign-in is on",
+      page.heading("signInOnHeading"),
       "",
       example.note,
       "",
@@ -270,25 +302,14 @@ export function renderNotYetPage(client, skillSupport, catalog) {
       catalog.clientTexts.toolSetAddress(PLACEHOLDER_PROFILE),
       "",
     );
-    if (example.installLink) {
-      parts.push(
-        `In palaia's dashboard, the **Add to Claude** button opens ${client.name}'s Add custom connector ` +
-          "dialog with the name and this address already filled in. Check both and confirm; " +
-          `${client.name} adds nothing before you do. The button appears once cloud access is on.`,
-        "",
-      );
-    }
+    if (example.installLink) parts.push(page.text("addToClaude", { name }), "");
   }
   parts.push(
-    renderSkillSection(skillSupport, catalog),
+    renderSkillSection(skillSupport, catalog, page),
     "",
-    "## Check it worked",
+    page.heading("checkHeading"),
     "",
-    client.id === "chatgpt"
-      ? "With write access, ask ChatGPT to save a test note and read it back. On Pro, ask it to search palaia and report the result, even when the search finds nothing."
-      : "Ask it to remember something, then ask a different connected AI whether it knows the same thing. " +
-      "If both answer the same way, the connection is live — see [Your first shared memory](/first-shared-memory/) " +
-      "for the full walkthrough.",
+    client.id === "chatgpt" ? page.text("chatgptCheck") : page.text("checkBody"),
     "",
   );
   return tidy(parts.join("\n"));
@@ -302,6 +323,8 @@ function tidy(markdown) {
   return markdown.replace(/\n{3,}/g, "\n\n");
 }
 
+/** One client's page, in the language of `catalog` (`localize` in
+ * extract.mjs; English when it names none). */
 export function renderClientPage(client, skillSupport, catalog) {
   if (client.kind === "guided") return renderGuidedPage(client, skillSupport, catalog);
   if (client.kind === "download") return renderDownloadPage(client, skillSupport, catalog);
@@ -312,31 +335,31 @@ export function slugFor(client) {
   return client.id;
 }
 
-export function renderIndexPage(clients) {
+export function renderIndexPage(clients, catalog = {}) {
+  const page = pageContext(catalog);
   const readyNow = clients.filter((c) => c.kind !== "notYet");
   const needsSignIn = clients.filter((c) => c.kind === "notYet");
   // Issue 1053: an app that is only needed without cloud access says so.
-  const line = (c) => `- **[${c.desktopSetup?.label ?? c.name}](/connect/clients/${slugFor(c)}/)** — ${
-    c.desktopSetup ? "Direct access over your private network"
-      : c.kind === "guided" ? `about ${c.estimate}` : codeSpanProtocolAcronyms(c.subtitle)
-  }${c.whenCloudReady ? `. ${c.whenCloudReady}` : ""}`;
+  const line = (c) => `- **[${page.t(c.desktopSetup?.label ?? c.name)}](/connect/clients/${slugFor(c)}/)** — ${
+    c.desktopSetup ? page.text("indexDirect")
+      : c.kind === "guided" ? page.text("indexAbout", { estimate: page.t(c.estimate) })
+        : codeSpanProtocolAcronyms(page.t(c.subtitle))
+  }${c.whenCloudReady ? `. ${page.t(c.whenCloudReady)}` : ""}`;
   const parts = [
-    frontmatter("Connect your AI", "Every AI tool palaia can connect to, and how to do it."),
-    "Pick the tool you use. Connected tools can share the same memory, within the permissions you give them and the features their plans support.",
+    frontmatter(page.text("indexTitle"), page.text("indexDescription")),
+    page.text("indexIntro"),
     "",
-    "## Works right now",
+    page.heading("indexReadyHeading"),
     "",
     ...readyNow.map(line),
     "",
-    "## Needs one thing turned on first",
+    page.heading("indexNeedsHeading"),
     "",
-    "These connect from a company's own service rather than from your device, so they need your hub reachable from the " +
-      "internet and sign-in turned on. Each page says exactly what to turn on and how.",
+    page.text("indexNeedsIntro"),
     "",
     ...needsSignIn.map(line),
     "",
-    "Using something else? Any tool that speaks the open connector protocol works the same way — see " +
-      "[Any other AI app](/connect/clients/generic/).",
+    page.text("indexElse"),
     "",
   ];
   return tidy(parts.join("\n"));

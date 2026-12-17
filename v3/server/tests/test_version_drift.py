@@ -133,6 +133,13 @@ _RC_CHANNEL_NOTE_FILES = (
     "site/docs/src/content/docs/install.md",
     "site/docs/src/content/docs/install-synology.md",
     "site/docs/src/content/docs/backup-restore.md",
+    # Issue #746: the same pages in every language of the docs site, whose
+    # translations keep the note's marker (the site's translation check).
+    *(
+        f"site/docs/src/content/docs/{language}/{page}"
+        for language in ("de", "es", "fr", "it")
+        for page in ("install.md", "install-synology.md", "backup-restore.md")
+    ),
     "../README.md",
 )
 

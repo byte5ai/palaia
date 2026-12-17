@@ -61,7 +61,6 @@ import { useLocale, useMessages } from "../lib/i18n";
 import { credentialsMessages } from "./Credentials.messages";
 import "./settings.css";
 
-const DOCS_URL = docsUrl("/credentials/");
 /** Example values for the form, not words. */
 const EXAMPLE_NAME = "github";
 const EXAMPLE_ENV = "GITHUB_TOKEN";
@@ -764,6 +763,7 @@ function Journal({ entries }: { entries: CredentialJournalEntry[] }) {
 
 export function Credentials() {
   const t = useMessages(credentialsMessages);
+  const locale = useLocale();
   const stream = useOutletContext<EventStreamState | undefined>();
   const [params, setParams] = useSearchParams();
   const [overview, setOverview] = useState<CredentialsOverview | null | undefined>(undefined);
@@ -917,7 +917,7 @@ export function Credentials() {
           {overview.credentials.length === 0 ? (
             <div className="settings-body">
               <InlineEmpty>
-                {t.emptyText} <a href={DOCS_URL}>{t.howItWorks}</a>
+                {t.emptyText} <a href={docsUrl("/credentials/", locale)}>{t.howItWorks}</a>
               </InlineEmpty>
             </div>
           ) : (

@@ -8,14 +8,21 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEPLOY_ROOT, loadComposeFile } from "../scripts/lib/deploy-snippets.mjs";
-import { buildSynologyPages, renderSynologyPage, SYNOLOGY_PAGE_PATH } from "../scripts/lib/synology.mjs";
+import { TRANSLATED_LOCALES } from "../scripts/lib/locales.mjs";
+import {
+  buildSynologyPages,
+  renderSynologyPage,
+  SYNOLOGY_PAGE_PATH,
+  synologyPagePath,
+} from "../scripts/lib/synology.mjs";
 
 const PROJECT_ROOT = path.resolve(__dirname, "..");
 
 describe("Synology guide", () => {
   it("the generated page on disk matches what the source produces right now", async () => {
     const pages = await buildSynologyPages();
-    expect(pages.size).toBe(1);
+    // English and every translation (issue 746).
+    expect(pages.size).toBe(1 + TRANSLATED_LOCALES.length);
     for (const [relPath, contents] of pages) {
       const fullPath = path.join(PROJECT_ROOT, relPath);
       expect(existsSync(fullPath), `${relPath} is missing — run \`npm run gen:synology\``).toBe(true);
@@ -28,8 +35,11 @@ describe("Synology guide", () => {
     const compose = readFileSync(path.join(DEPLOY_ROOT, "docker-compose.yml"), "utf8").trimEnd();
     expect(loadComposeFile()).toBe(compose);
 
-    const page = renderSynologyPage();
-    expect(page).toContain(compose);
+    for (const locale of ["en", ...TRANSLATED_LOCALES]) {
+      const page = renderSynologyPage(locale);
+      expect(page, locale).toContain(compose);
+      expect(page, locale).not.toContain("%COMPOSE%");
+    }
   });
 
   it("updates the image before building again: Build alone reuses the cached one (issue 883)", () => {
@@ -66,7 +76,15 @@ describe("Synology guide", () => {
     expect(tail).toMatch(/screenshot/i);
   });
 
-  it("only ever writes the one path it declares", () => {
+  it("only ever writes the paths it declares", async () => {
     expect(SYNOLOGY_PAGE_PATH).toBe(path.join("src", "content", "docs", "install-synology.md"));
+    expect(synologyPagePath("en")).toBe(SYNOLOGY_PAGE_PATH);
+    const pages = await buildSynologyPages();
+    expect([...pages.keys()].sort()).toEqual(
+      [
+        SYNOLOGY_PAGE_PATH,
+        ...TRANSLATED_LOCALES.map((locale) => path.join("src", "content", "docs", locale, "install-synology.md")),
+      ].sort(),
+    );
   });
 });
