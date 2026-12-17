@@ -826,18 +826,26 @@ class VaultRemotes:
         token; one the move made a push token is gone from the store.
         """
         held = set(saved.held) if saved is not None else set()
+        released = frozenset(saved.released) if saved is not None else frozenset()
+        pushed = frozenset(saved.remotes) if saved is not None else frozenset()
+
+        def undecided(name: str) -> bool:
+            if not name.startswith(SECRET_PREFIX):
+                return False
+            if saved is None:
+                return True
+            return name not in released and name[len(SECRET_PREFIX) :] in pushed
+
         try:
             names = [info.name for info in self._secrets.names()]
         except (SecretStoreError, sqlite3.Error) as exc:
+            # #1091: which old push tokens exist is unknown, so every name
+            # the rule above matches stays held, whenever it is read.
             logger.error("could not list the secrets to hold old push tokens: %s", exc)
-            names = []
-        for name in names:
-            if not name.startswith(SECRET_PREFIX):
-                continue
-            if saved is None or (
-                name not in saved.released and name[len(SECRET_PREFIX) :] in saved.remotes
-            ):
-                held.add(name)
+            self._secrets.hold(held)
+            self._secrets.hold_matching(undecided)
+            return
+        held.update(name for name in names if undecided(name))
         self._secrets.hold(held)
 
     def _migrate_legacy_tokens(self) -> None:

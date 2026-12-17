@@ -168,6 +168,10 @@ _T = define_messages(
                 "this sign-in was ended while it finished (signed out, or the client or "
                 "the address changed); palaia did not keep it. Start the sign-in again."
             ),
+            "ended_while_starting": (
+                "this sign-in was ended while it started (signed out, or the client or "
+                "the address changed); palaia did not keep it. Start the sign-in again."
+            ),
             "needs_client": (
                 "{issuer} does not let palaia register itself. Register palaia "
                 "there yourself with the redirect address {redirect}, then enter the "
@@ -222,6 +226,11 @@ _T = define_messages(
                 "oder Client bzw. Adresse geändert); palaia hat sie nicht behalten. Starte "
                 "die Anmeldung neu."
             ),
+            "ended_while_starting": (
+                "Diese Anmeldung wurde beendet, während sie begann (abgemeldet oder Client "
+                "bzw. Adresse geändert); palaia hat sie nicht behalten. Starte die Anmeldung "
+                "neu."
+            ),
             "needs_client": (
                 "{issuer} lässt nicht zu, dass palaia sich selbst registriert. Registriere "
                 "palaia dort selbst mit der Weiterleitungsadresse {redirect} und gib dann die "
@@ -271,6 +280,10 @@ _T = define_messages(
             ),
             "ended_meanwhile": (
                 "Este inicio de sesión terminó mientras se completaba (se cerró la sesión o "
+                "cambió el cliente o la dirección); palaia no lo guardó. Empieza de nuevo."
+            ),
+            "ended_while_starting": (
+                "Este inicio de sesión terminó mientras empezaba (se cerró la sesión o "
                 "cambió el cliente o la dirección); palaia no lo guardó. Empieza de nuevo."
             ),
             "needs_client": (
@@ -325,6 +338,11 @@ _T = define_messages(
                 "client ou adresse modifiés) ; palaia ne l'a pas conservée. Relance la "
                 "connexion."
             ),
+            "ended_while_starting": (
+                "Cette connexion s'est terminée pendant qu'elle démarrait (déconnexion, ou "
+                "client ou adresse modifiés) ; palaia ne l'a pas conservée. Relance la "
+                "connexion."
+            ),
             "needs_client": (
                 "{issuer} ne permet pas à palaia de s'enregistrer lui-même. Enregistre palaia "
                 "toi-même là-bas avec l'adresse de redirection {redirect}, puis saisis "
@@ -375,6 +393,10 @@ _T = define_messages(
             "ended_meanwhile": (
                 "Questo accesso è terminato mentre si completava (disconnessione, oppure "
                 "client o indirizzo cambiati); palaia non l'ha conservato. Riavvia l'accesso."
+            ),
+            "ended_while_starting": (
+                "Questo accesso è terminato mentre iniziava (disconnessione, oppure client "
+                "o indirizzo cambiati); palaia non l'ha conservato. Riavvia l'accesso."
             ),
             "needs_client": (
                 "{issuer} non permette a palaia di registrarsi da solo. Registra palaia lì "
@@ -849,6 +871,11 @@ class UpstreamOAuth:
         """Prepare a sign-in: discovery, registration, PKCE, ``state``. The
         issuer and resource found must be the ones the owner ``confirmed``."""
         scopes = tuple(dict.fromkeys(scopes))
+        # #1091: taken before the first await. A sign-out, new client or
+        # changed address while discovery or registration runs ends this
+        # sign-in: nothing of it is kept, and it can not finish later.
+        generation = self.generation(key)
+        epoch = self._flow_epochs.get(key, 0)
         async with self._http_client(server_url) as client:
             discovery = await discover(client, server_url)
             _check_confirmed(server_url, discovery, confirmed)
@@ -856,6 +883,9 @@ class UpstreamOAuth:
             registration = await self._registration_for(
                 key, discovery.server, redirect=redirect, loopback=loopback, client=client
             )
+        if generation != self.generation(key) or epoch != self._flow_epochs.get(key, 0):
+            logger.info("did not start a sign-in to %r: it was ended while it started", key)
+            raise UnknownSignInError(_T("ended_while_starting"))
         self._save_registration(key, discovery.server.issuer, registration, scopes)
         verifier, challenge = pkce_pair()
         state = secrets.token_urlsafe(32)
@@ -878,7 +908,7 @@ class UpstreamOAuth:
             resource=discovery.resource,
             scopes=scopes,
             expires_at=expires_at,
-            epoch=self._flow_epochs.get(key, 0),
+            epoch=epoch,
         )
         logger.info("started a sign-in to %r at %s", key, discovery.server.issuer)
         return SignInStart(
@@ -1102,6 +1132,7 @@ class UpstreamOAuth:
                 or did not finish within :data:`RENEWAL_DEADLINE`.
         """
         self._same_sign_in(key, generation)
+        current = self.generation(key)
         stored = self._load(key)
         if stored is None:
             raise SignInNeededError(_english(self._reasons.get(key, "not signed in")))
@@ -1112,7 +1143,7 @@ class UpstreamOAuth:
             tokens.expires_at is not None and tokens.expires_at > self._clock()
         ):
             return tokens.access_token
-        return await self._renewed(key, stored)
+        return await self._renewed(key, stored, current)
 
     async def after_unauthorized(
         self, key: str, used: str, *, generation: int | None = None
@@ -1122,21 +1153,22 @@ class UpstreamOAuth:
         ``generation`` as in :meth:`access_token`: a sign-in made since
         ``used`` was sent is never sent to the address ``used`` went to."""
         self._same_sign_in(key, generation)
+        current = self.generation(key)
         stored = self._load(key)
         if stored is None:
             raise SignInNeededError(_english(self._reasons.get(key, "not signed in")))
         if stored.tokens.access_token != used:
             return stored.tokens.access_token
-        return await self._renewed(key, stored)
+        return await self._renewed(key, stored, current)
 
-    async def _renewed(self, key: str, stored: _Stored) -> str:
-        """The token of the renewal of ``stored`` — one that is running for
-        this sign-in, else a new one — within :data:`RENEWAL_DEADLINE` from
-        now. Its outcome, a refusal too, is every waiter's."""
-        generation = self.generation(key)
+    async def _renewed(self, key: str, stored: _Stored, generation: int) -> str:
+        """The token of the renewal of ``stored``, read in sign-in
+        ``generation`` — one that is running for this sign-in, else a new
+        one — within :data:`RENEWAL_DEADLINE` from now. Its outcome, a
+        refusal too, is every waiter's."""
         running = self._renewals.get(key)
         if running is None or running[0] != generation:
-            task = asyncio.get_running_loop().create_task(self._refresh(key, stored))
+            task = asyncio.get_running_loop().create_task(self._refresh(key, stored, generation))
             running = (generation, task)
             self._renewals[key] = running
             task.add_done_callback(functools.partial(self._renewal_done, key, running))
@@ -1156,13 +1188,18 @@ class UpstreamOAuth:
             # Seen by its waiters, or by nobody when every one gave up.
             task.exception()
 
-    async def _refresh(self, key: str, stored: _Stored) -> str:
-        """Renew ``stored``; run once per sign-in at a time (:meth:`_renewed`).
-        The renewed tokens are kept and returned only if the sign-in is
-        still the one ``stored`` was read from: a sign-out, new sign-in or
-        changed address during the request to the token address must not
-        bring the old sign-in back."""
-        generation = self.generation(key)
+    async def _refresh(self, key: str, stored: _Stored, generation: int) -> str:
+        """Renew ``stored``, read in sign-in ``generation``; run once per
+        sign-in at a time (:meth:`_renewed`). It is renewed, and the renewed
+        tokens are kept and returned, only while the sign-in is still that
+        one: a sign-out, new sign-in or changed address before the task runs
+        (#1091) or during the request to the token address must not bring
+        the old sign-in back."""
+        if generation != self.generation(key):
+            logger.info("did not renew the sign-in of %r: it changed meanwhile", key)
+            raise SignInNeededError(
+                "the sign-in of this add-on changed before it was renewed; palaia did not renew it."
+            )
         registration = self._registration(key, stored.issuer)
         if stored.tokens.refresh_token is None or registration is None:
             self._lost(key, _T.later("expired_no_renewal"))
