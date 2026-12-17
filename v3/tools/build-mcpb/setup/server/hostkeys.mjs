@@ -13,16 +13,27 @@
  *      extension's list, so every later connection must show the same key.
  *
  * A server that shows another key than the one on record is refused, with
- * the new key's fingerprint. Only when the person enters that exact
- * fingerprint in the extension's settings (`accept_host_key`, a field the
- * model in the chat cannot set) does the new key replace the old one, in the
- * extension's list only.
+ * the new key's fingerprint, and that change is noted in the state folder
+ * (`key-changes.json`: server, port, the keys on record, the new key). Only
+ * when the person enters that exact fingerprint in the extension's settings
+ * (`accept_host_key`, a field the model in the chat cannot set) does the new
+ * key replace the old one, in the extension's list only, and only for the
+ * change noted: the same server and port, the same keys on record. The note
+ * is used up then, so a fingerprint left in the settings never accepts a
+ * later change, or another server.
+ *
+ * The extension's list is changed under a lock (`known_hosts.lock`, shared
+ * by every copy of the extension on this computer), after reading it again,
+ * and replaced as a whole (a new file, then a rename), never rewritten in
+ * place. Two first connections at the same time therefore cannot both
+ * remember a key: the second sees the first's key and is checked against it.
  *
  * A list that names the server in a way this check cannot use (a
  * certificate authority, a key type it does not offer, a broken line) or
  * that cannot be read stops the connection before anything is sent: the
  * server is not new, so accepting its key as new would skip the person's
- * own trust decision.
+ * own trust decision. The same holds for a list that is a link to a file
+ * that is not there: that is no empty list.
  *
  * When a list knows key types for the server, the connection offers only
  * those types (OpenSSH orders its host key algorithms the same way), so a
@@ -150,17 +161,122 @@ export class HostKeyError extends Error {
   }
 }
 
+/**
+ * For a path that is not there: the link on its way that points nowhere
+ * (the file itself, or a folder above it), or "" when there is none and the
+ * file is simply missing.
+ */
+export function brokenLink(file) {
+  let p = path.resolve(file);
+  for (;;) {
+    let st;
+    try {
+      st = fs.lstatSync(p);
+    } catch {
+      const up = path.dirname(p);
+      if (up === p) return "";
+      p = up;
+      continue;
+    }
+    if (!st.isSymbolicLink()) return "";
+    try {
+      fs.statSync(p);
+      return "";
+    } catch {
+      return p;
+    }
+  }
+}
+
 /** A list's text; a list that is not there is empty, one that cannot be read stops the check. */
 function readList(file, what) {
   try {
     return fs.readFileSync(file, "utf8");
   } catch (err) {
-    if (err && err.code === "ENOENT") return "";
+    if (err && err.code === "ENOENT") {
+      const link = brokenLink(file);
+      if (!link) return "";
+      throw new HostKeyError(
+        `${what} (${file}) cannot be read: ${link === path.resolve(file) ? "it is" : `${link} is`} a link to ` +
+          "something that is not there. So the extension cannot tell whether this server is the one on record. " +
+          "Nothing was sent to it. Fix or remove that link, then try once more.",
+      );
+    }
     throw new HostKeyError(
       `${what} (${file}) cannot be read (${(err && err.code) || "error"}), so the extension cannot tell whether ` +
         "this server is the one on record. Nothing was sent to it. Make the file readable again, then try once more.",
     );
   }
+}
+
+/** Writes `text` to `file` as a whole: a new file next to it, then a rename over it. */
+function replaceFile(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temp = `${file}.${process.pid}.${crypto.randomBytes(6).toString("hex")}.new`;
+  const fd = fs.openSync(temp, "wx", 0o600);
+  try {
+    fs.writeSync(fd, text);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  try {
+    fs.renameSync(temp, file);
+  } catch (err) {
+    fs.rmSync(temp, { force: true });
+    throw err;
+  }
+}
+
+/** Waits `ms` without giving up the thread (the check runs inside ssh2's synchronous key callback). */
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Runs `work` while holding `lockFile`, a file only one process can create.
+ * A lock older than `staleMs` was left by a process that died while holding
+ * it, and is taken over. Gives up with a HostKeyError after `waitMs`.
+ */
+export function withLock(lockFile, work, { waitMs = 10000, staleMs = 30000 } = {}) {
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true, mode: 0o700 });
+  const until = Date.now() + waitMs;
+  let fd;
+  for (;;) {
+    try {
+      fd = fs.openSync(lockFile, "wx", 0o600);
+      break;
+    } catch (err) {
+      if (!err || err.code !== "EEXIST") throw err;
+    }
+    try {
+      if (Date.now() - fs.statSync(lockFile).mtimeMs > staleMs) {
+        fs.rmSync(lockFile, { force: true });
+        continue;
+      }
+    } catch {
+      continue; // released meanwhile
+    }
+    if (Date.now() >= until) {
+      throw new HostKeyError(
+        `another connection of the extension is updating its list of server keys (${lockFile}). Nothing was sent ` +
+          "to the server. Try again in a moment.",
+      );
+    }
+    pause(50);
+  }
+  try {
+    fs.writeSync(fd, String(process.pid));
+    return work();
+  } finally {
+    fs.closeSync(fd);
+    fs.rmSync(lockFile, { force: true });
+  }
+}
+
+/** The fingerprints of a list of entries, sorted: what a noted change compares. */
+function fingerprints(entries) {
+  return [...new Set(entries.map((e) => fingerprint(e.blob)))].sort();
 }
 
 /**
@@ -210,51 +326,138 @@ export class HostKeyCheck {
     return { serverHostKey: types.length ? algorithmsFor(types) : null };
   }
 
-  /** True to go on, else throws HostKeyError (kept in `this.error`). */
+  /** False (the reason in `this.error`) to stop the connection, else true. */
   verify(blob) {
-    const fp = fingerprint(blob);
-    const type = keyType(blob);
-    if (this.revoked.some((e) => e.blob.equals(blob))) {
-      this.error = new HostKeyError(`the server showed a key that is marked as revoked (${fp}).`, {
-        fingerprint: fp,
-      });
+    try {
+      return this.decide(blob);
+    } catch (err) {
+      this.error =
+        err instanceof HostKeyError
+          ? err
+          : new HostKeyError(
+              `the extension could not update its list of server keys (${this.pinFile}): ${err.message}. ` +
+                "Nothing was sent to the server.",
+            );
       return false;
     }
-    const good = this.entries.filter((e) => !e.revoked);
-    if (good.some((e) => e.blob.equals(blob))) {
-      if (this.source === "known_hosts") this.pin(type, blob);
-      this.outcome = { status: this.source === "pinned" ? "known" : "known from your SSH settings", fingerprint: fp };
-      return true;
-    }
-    if (good.length && this.acceptKey !== fp) {
-      this.error = new HostKeyError(
-        `the server's identity changed: it now shows the key ${fp}, not the one on record. ` +
-          "That happens when a server is set up again, but also when someone sits between you and it. " +
-          "Nothing was sent to it. This cannot be accepted from the chat. Only if the person set this server up " +
-          "again (reinstalled or rebuilt it): they compare this fingerprint with the one their server provider's " +
-          "console shows (or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server), enter it in the " +
-          "extension's settings under 'Accept a changed server key', save, quit and reopen the Claude app, and ask " +
-          "again.",
-        { fingerprint: fp, changed: true },
-      );
-      return false;
-    }
-    this.pin(type, blob, { replace: good.length > 0 });
-    this.outcome = {
-      status: good.length ? "changed key accepted from the extension's settings" : "first connection: key remembered",
-      fingerprint: fp,
-    };
-    return true;
   }
 
-  pin(type, blob, { replace = false } = {}) {
+  decide(blob) {
+    const fp = fingerprint(blob);
+    if (this.revoked.some((e) => e.blob.equals(blob))) {
+      throw new HostKeyError(`the server showed a key that is marked as revoked (${fp}).`, { fingerprint: fp });
+    }
+    const good = this.entries.filter((e) => !e.revoked);
+    if (this.source === "pinned" && good.some((e) => e.blob.equals(blob))) {
+      this.outcome = { status: "known", fingerprint: fp };
+      return true;
+    }
+    // Anything else writes to the extension's list, or may: decide again under
+    // its lock, from the list as it is now (another connection may just have
+    // written to it).
+    return withLock(`${this.pinFile}.lock`, () => this.decideLocked(blob, fp));
+  }
+
+  decideLocked(blob, fp) {
+    const type = keyType(blob);
     const name = hostPattern(this.host, this.port);
-    const lines = readList(this.pinFile, "The extension's list of server keys")
+    const pinned = scanKnownHosts(readList(this.pinFile, "The extension's list of server keys"), this.host, this.port);
+    if (pinned.entries.some((e) => e.revoked && e.blob.equals(blob))) {
+      throw new HostKeyError(`the server showed a key that is marked as revoked (${fp}).`, { fingerprint: fp });
+    }
+    const pinnedGood = pinned.entries.filter((e) => !e.revoked);
+    let onRecord;
+    let source;
+    if (pinnedGood.length) {
+      onRecord = pinnedGood;
+      source = "pinned";
+    } else if (this.source === "known_hosts") {
+      onRecord = this.entries.filter((e) => !e.revoked);
+      source = "known_hosts";
+    } else {
+      onRecord = [];
+      source = "new";
+    }
+    if (onRecord.some((e) => e.blob.equals(blob))) {
+      if (source === "known_hosts") this.writePins([...this.pinLines(name, false), `${name} ${type} ${blob.toString("base64")}`]);
+      this.outcome = { status: source === "known_hosts" ? "known from your SSH settings" : "known", fingerprint: fp };
+      return true;
+    }
+    if (!onRecord.length) {
+      this.writePins([...this.pinLines(name, false), `${name} ${type} ${blob.toString("base64")}`]);
+      this.outcome = { status: "first connection: key remembered", fingerprint: fp };
+      return true;
+    }
+    // Another key than the one on record.
+    const change = { old: fingerprints(onRecord), new: fp };
+    const changes = this.readChanges();
+    const noted = changes[name];
+    const matches =
+      noted &&
+      noted.new === fp &&
+      Array.isArray(noted.old) &&
+      noted.old.length === change.old.length &&
+      noted.old.every((v, i) => v === change.old[i]);
+    if (this.acceptKey === fp && matches) {
+      this.writePins([...this.pinLines(name, true), `${name} ${type} ${blob.toString("base64")}`]);
+      delete changes[name];
+      this.writeChanges(changes);
+      this.outcome = { status: "changed key accepted from the extension's settings", fingerprint: fp };
+      return true;
+    }
+    if (this.acceptKey === fp) {
+      // The right fingerprint, but no change this extension reported for this
+      // server, port and old key: one used before, or meant for another.
+      throw new HostKeyError(
+        `the server shows the key ${fp}, and that fingerprint is in the extension's settings under 'Accept a ` +
+          "changed server key', but it does not belong to a change the extension reported for this server (it was " +
+          "already used once, or it was meant for another server or an earlier key). Nothing was sent to it. " +
+          "The person empties that field, saves, quits and reopens the Claude app and asks again; the extension " +
+          "then reports the change anew.",
+        { fingerprint: fp, changed: true },
+      );
+    }
+    changes[name] = change;
+    this.writeChanges(changes);
+    throw new HostKeyError(
+      `the server's identity changed: it now shows the key ${fp}, not the one on record. ` +
+        "That happens when a server is set up again, but also when someone sits between you and it. " +
+        "Nothing was sent to it. This cannot be accepted from the chat. Only if the person set this server up " +
+        "again (reinstalled or rebuilt it): they compare this fingerprint with the one their server provider's " +
+        "console shows (or `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server), enter it in the " +
+        "extension's settings under 'Accept a changed server key', save, quit and reopen the Claude app, and ask " +
+        "again. That accepts this one change once.",
+      { fingerprint: fp, changed: true },
+    );
+  }
+
+  /** The list's lines, without this server's when `dropThisServer`. */
+  pinLines(name, dropThisServer) {
+    return readList(this.pinFile, "The extension's list of server keys")
       .split(/\r?\n/)
       .filter((line) => line.trim())
-      .filter((line) => !(replace && line.split(/\s+/)[0] === name));
-    lines.push(`${name} ${type} ${blob.toString("base64")}`);
-    fs.mkdirSync(path.dirname(this.pinFile), { recursive: true, mode: 0o700 });
-    fs.writeFileSync(this.pinFile, `${lines.join("\n")}\n`, { mode: 0o600 });
+      .filter((line) => !(dropThisServer && line.split(/\s+/)[0] === name));
+  }
+
+  writePins(lines) {
+    replaceFile(this.pinFile, `${lines.join("\n")}\n`);
+  }
+
+  get changesFile() {
+    return path.join(path.dirname(this.pinFile), "key-changes.json");
+  }
+
+  /** The changes reported and not accepted yet; a file that is unreadable counts as none noted. */
+  readChanges() {
+    try {
+      const data = JSON.parse(fs.readFileSync(this.changesFile, "utf8"));
+      return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+    } catch {
+      return {};
+    }
+  }
+
+  writeChanges(changes) {
+    replaceFile(this.changesFile, `${JSON.stringify(changes, null, 2)}\n`);
   }
 }
