@@ -143,6 +143,65 @@ async def test_profile_with_messenger_true_shares_the_hub_wide_messenger(
 
 
 @pytest.mark.anyio
+async def test_a_claude_code_channel_session_gets_its_envelopes_from_the_hub_messenger(
+    tmp_path: Path,
+) -> None:
+    """Issue #1084: the production hub hands the messenger to the Telegram
+    channels, so an envelope sent to a channel session's handle comes with
+    its wait call, and the send ends a wait already in progress."""
+    await _registered_vault(tmp_path, "work")
+    (tmp_path / "config.yaml").write_text(
+        "mode: locked\n"
+        "auth_enabled: false\n"
+        "gateway:\n"
+        "  profiles:\n"
+        "    - path: default\n"
+        "      vaults: [work]\n"
+        "      directory: true\n"
+        "      messenger: true\n"
+        "      telegram: true\n",
+        encoding="utf-8",
+    )
+    config = load_config(home=tmp_path, create_if_missing=False)
+    production = await build_production_app(config, home=tmp_path)
+    try:
+        async with production.app.router.lifespan_context(production.app):
+            transport = mcp_client_transport(production.app, f"{BASE_URL}/mcp/default/")
+            async with Client(transport) as profile:
+                opened = await profile.call_tool("telegram_channel_open", {"name": "laptop"})
+                handle = opened.structured_content["handle"]
+                secret = opened.structured_content["session_secret"]
+                agent = await profile.call_tool("directory_register", {"scope": "build agent"})
+                sent = await profile.call_tool(
+                    "messenger_send",
+                    {
+                        "handle": agent.structured_content["session"]["handle"],
+                        "session_secret": agent.structured_content["session_secret"],
+                        "to": handle,
+                        "subject": "status",
+                        "message_type": "question",
+                        "body": "is main green?",
+                    },
+                )
+                envelope_id = sent.structured_content["envelopes"][0]["id"]
+                waited = await profile.call_tool(
+                    "telegram_channel_wait",
+                    {"handle": handle, "session_secret": secret, "wait_seconds": 5},
+                )
+        [item] = waited.structured_content["envelopes"]
+        assert item["envelope"]["id"] == envelope_id
+        assert item["envelope"]["body"] == "is main green?"
+    finally:
+        await production.dynamic_gateway.aclose()
+        assert production.messenger_store is not None
+        production.messenger_store.close()
+        assert production.directory_store is not None
+        production.directory_store.close()
+        for index in production.indexes.values():
+            await index.close()
+
+
+@pytest.mark.anyio
 async def test_a_ref_is_validated_against_a_real_vault_index(tmp_path: Path) -> None:
     """Deliverable #1's ref validation, wired to the real thing: a note that
     exists in the hub's vault may be referenced; one that does not is
