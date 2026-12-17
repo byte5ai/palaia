@@ -20,11 +20,13 @@ wherever sessions do and its handle and session secret authenticate every
 later call. A handle is minted anew on every registration, though, and a
 Claude Code session is restarted all the time; ``config.yaml`` can only hold
 something stable. So a route names the MCP *profile* and the *channel*, and
-whichever session of that profile opened that name most recently receives:
-a restarted session takes its route back by opening the same name, and an
-older session of the same profile still holding it is told it was
-superseded. A session of another profile opening the same name neither
-displaces it nor receives its messages — each profile has its own names.
+the session of that profile holding that name receives: a restarted session
+takes its route back by opening the same name once the old one stopped
+listening, and the old one is told it was superseded. While a session is
+listening, another opening of the name is refused unless it asks to take
+over (issue #1094). A session of another profile opening the same name
+neither displaces it nor receives its messages — each profile has its own
+names.
 
 The directory stores which profile opened a channel session and under
 which name, in the same transaction as the registration and out of reach
@@ -125,6 +127,11 @@ class ChannelSessionError(ChannelError):
     as a channel."""
 
 
+class ChannelBusyError(ChannelError):
+    """Another session of the same profile is listening on the name, and the
+    opening did not ask to take it over (issue #1094)."""
+
+
 class ChannelMessage(BaseModel):
     """One routed Telegram message, as the session receives it: the ids a
     reply needs, who wrote it, and what they wrote."""
@@ -145,6 +152,10 @@ class ChannelMessage(BaseModel):
     date: float = 0.0
     reply_to_message_id: int | None = None
     edited: bool = False
+    #: Issue #1083: the rule that delivered it names its senders, and this
+    #: sender is one of them — so their answer may approve or deny the
+    #: session's tool use. ``False`` for a rule open to everyone in the chat.
+    approver: bool = False
 
     @classmethod
     def from_inbound(cls, message: InboundMessage) -> ChannelMessage:
@@ -187,6 +198,21 @@ class ChannelBatch(BaseModel):
     name: str
     handle: str
     messages: list[ChannelMessage] = Field(default_factory=list)
+
+
+class ChannelInfo(BaseModel):
+    """``telegram_channel_info``'s result (issue #1083): what the rules
+    pointing at one channel name of the caller's profile say."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    #: How many ``kind: session`` rules point at this name.
+    routes: int = 0
+    #: Whether one of them names its senders — then only those people
+    #: reach the session through it, and the plugin may relay Claude
+    #: Code's tool approvals to them.
+    permission_relay: bool = False
 
 
 class ChannelSessionInfo(BaseModel):
@@ -248,6 +274,17 @@ def channel_name(name: str) -> str:
 #: answer) a message — asked at delivery and again at hand-over.
 MayReceive = Callable[[str, ChannelMessage], bool]
 
+#: What the rule that routes a message says about its sender now (issue
+#: #1083): ``None`` — the rule names its senders and this one is not among
+#: them, so the message is not handed over; ``True`` — it is, so they may
+#: answer the session's permission prompts; ``False`` — the rule is open to
+#: everyone in the chat. Asked at delivery and again at hand-over.
+ApproverOf = Callable[[ChannelMessage], bool | None]
+
+
+def _open_to_all(message: ChannelMessage) -> bool | None:
+    return False
+
 
 @dataclass
 class _Listener:
@@ -261,6 +298,9 @@ class _Listener:
     queue: deque[ChannelMessage] = field(default_factory=deque)
     arrived: asyncio.Event = field(default_factory=asyncio.Event)
     waiting: int = 0
+    #: Whether the session ever asked for its messages. One that opened the
+    #: channel and never waited is not listening (issue #1094).
+    waited: bool = False
     superseded: bool = False
 
 
@@ -273,6 +313,8 @@ class SessionChannels:
             bot and chat (:data:`MayReceive`).
         now: the hub clock, unix seconds (injectable for tests).
         grace_seconds: see :data:`LISTEN_GRACE_SECONDS`.
+        approver_of: what the routing rule says about a message's sender
+            (:data:`ApproverOf`).
     """
 
     def __init__(
@@ -282,9 +324,11 @@ class SessionChannels:
         may_receive: MayReceive,
         now: Callable[[], float] = time.time,
         grace_seconds: float = LISTEN_GRACE_SECONDS,
+        approver_of: ApproverOf = _open_to_all,
     ) -> None:
         self._directory = directory
         self._may_receive = may_receive
+        self._approver_of = approver_of
         self._now = now
         self._grace = grace_seconds
         self._listeners: dict[str, _Listener] = {}
@@ -292,9 +336,15 @@ class SessionChannels:
     # ------------------------------------------------------------- lifecycle
 
     def _listening(self, listener: _Listener, now: float) -> bool:
+        """A wait is in flight, or one ended less than the grace period ago.
+        The grace starts with the first real wait, not with the opening: a
+        client that opens and exits before it waits never listened, and
+        messages must not be queued for it (issue #1094)."""
         if listener.superseded:
             return False
-        return listener.waiting > 0 or now - listener.last_seen_at <= self._grace
+        if listener.waiting > 0:
+            return True
+        return listener.waited and now - listener.last_seen_at <= self._grace
 
     def _prune(self, now: float) -> None:
         for handle, listener in list(self._listeners.items()):
@@ -327,11 +377,48 @@ class SessionChannels:
         self._listeners[listener.handle] = listener
         return superseded
 
+    def _holder(self, profile: str, name: str, now: float) -> _Listener | None:
+        """The session of ``profile`` listening on ``name`` right now, if any."""
+        live = [
+            listener
+            for listener in self._listeners.values()
+            if listener.name == name
+            and listener.profile == profile
+            and self._listening(listener, now)
+        ]
+        return max(live, key=lambda entry: entry.opened_at) if live else None
+
     async def open(
-        self, *, profile: str, name: str, scope: str = "", host: str = ""
+        self,
+        *,
+        profile: str,
+        name: str,
+        scope: str = "",
+        host: str = "",
+        takeover: bool = False,
     ) -> ChannelOpened:
-        """Register a session in the directory and open ``name`` for it."""
+        """Register a session in the directory and open ``name`` for it.
+
+        While another session of ``profile`` is listening on ``name``, the
+        opening is refused with :class:`ChannelBusyError` unless
+        ``takeover`` is set (issue #1094): a Claude Code session that did not
+        register the plugin as a channel cannot tell, and must not take the
+        name from one that did. A holder that stopped listening (it exited,
+        or never waited) is superseded without asking, so a restarted
+        session gets its route back on its own.
+        """
         name = channel_name(name)
+        now = self._now()
+        self._prune(now)
+        holder = self._holder(profile, name, now)
+        if holder is not None and not takeover:
+            where = f" on {holder.host}" if holder.host else ""
+            raise ChannelBusyError(
+                f"another Claude Code session{where} ({holder.scope or holder.handle}) is "
+                f"listening on channel {name!r} for MCP profile {profile!r}, so this one "
+                "did not take it over. Fix: end that session, and this one can open the "
+                "channel; or open it with takeover set to take it over now."
+            )
         result = await self._directory.register(
             scope=scope.strip() or f"Claude Code channel {name!r}",
             host=host.strip(),
@@ -342,7 +429,6 @@ class SessionChannels:
         )
         session: SessionRecord = result.session
         now = self._now()
-        self._prune(now)
         superseded = self._attach(
             _Listener(
                 name=name,
@@ -434,6 +520,7 @@ class SessionChannels:
         if listener.superseded and not listener.queue:
             raise self._superseded(listener)
         timeout = min(max(float(wait_seconds), 0.0), MAX_WAIT_SECONDS)
+        listener.waited = True
         if not listener.queue and timeout > 0:
             listener.arrived.clear()
             listener.waiting += 1
@@ -449,12 +536,19 @@ class SessionChannels:
             raise self._superseded(listener)
         queued = list(listener.queue)
         listener.queue.clear()
-        # The grant may have been narrowed since the message was queued.
-        messages = [message for message in queued if self._may_receive(listener.profile, message)]
+        # The grant, or the rule's senders, may have been narrowed since the
+        # message was queued.
+        messages = []
+        for message in queued:
+            approver = self._approver_of(message)
+            if approver is None or not self._may_receive(listener.profile, message):
+                continue
+            messages.append(message.model_copy(update={"approver": approver}))
         if len(messages) < len(queued):
             logger.warning(
                 "telegram channel %r: %d queued message(s) not handed to session %s; "
-                "its profile %r may no longer answer in their chat",
+                "its profile %r may no longer answer in their chat, or their rule "
+                "no longer lists the sender",
                 listener.name,
                 len(queued) - len(messages),
                 handle,
@@ -490,14 +584,8 @@ class SessionChannels:
         """
         now = self._now()
         self._prune(now)
-        live = [
-            listener
-            for listener in self._listeners.values()
-            if listener.name == name
-            and listener.profile == profile
-            and self._listening(listener, now)
-        ]
-        if not live:
+        listener = self._holder(profile, name, now)
+        if listener is None:
             raise NoListenerError(
                 f"no Claude Code session of MCP profile {profile!r} is listening "
                 f"on channel {name!r} right now. Fix: start Claude Code with the "
@@ -505,8 +593,8 @@ class SessionChannels:
                 f"PALAIA_CHANNEL={name}; messages that arrive while none is "
                 "listening are not kept."
             )
-        listener = max(live, key=lambda entry: entry.opened_at)
         received = ChannelMessage.from_inbound(message)
+        received.approver = self._approver_of(received) is True
         if not self._may_receive(listener.profile, received):
             raise NotPermittedError(
                 f"the session listening on channel {name!r} uses MCP profile "
@@ -557,10 +645,13 @@ __all__ = [
     "LISTENER_EXPIRY_SECONDS",
     "LISTEN_GRACE_SECONDS",
     "MAX_WAIT_SECONDS",
+    "ApproverOf",
     "MayReceive",
     "QUEUE_LIMIT",
     "ChannelBatch",
+    "ChannelBusyError",
     "ChannelError",
+    "ChannelInfo",
     "ChannelMessage",
     "ChannelOpened",
     "ChannelSessionError",

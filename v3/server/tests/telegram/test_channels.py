@@ -22,6 +22,7 @@ from palaia_hub.directory.store import DirectoryStore
 from palaia_hub.gateway.telegram_tools import build_telegram_server
 from palaia_hub.telegram.channels import (
     CHANNEL_CAPABILITY_PREFIX,
+    ChannelBusyError,
     ChannelSessionError,
     ChannelSupersededError,
     SessionChannels,
@@ -106,10 +107,48 @@ def _dm(update_id: int, text: str = "deploy please", message_id: int = 7) -> dic
     )
 
 
-async def _open(service: TelegramService, profile: str = "default", name: str = "laptop") -> Any:
+async def _open(
+    service: TelegramService,
+    profile: str = "default",
+    name: str = "laptop",
+    *,
+    takeover: bool = False,
+) -> Any:
     channels = service.channels
     assert channels is not None
-    return await channels.open(profile=profile, name=name, scope="repo x", host="mac")
+    return await channels.open(
+        profile=profile, name=name, scope="repo x", host="mac", takeover=takeover
+    )
+
+
+async def _listen(
+    service: TelegramService,
+    profile: str = "default",
+    name: str = "laptop",
+    *,
+    takeover: bool = False,
+) -> Any:
+    """Open a channel and make its first (empty) wait, as the plugin does:
+    only a session that asked for its messages is listening."""
+    opened = await _open(service, profile, name, takeover=takeover)
+    channels = service.channels
+    assert channels is not None
+    await channels.wait(
+        profile=profile,
+        handle=opened.handle,
+        session_secret=opened.session_secret,
+        wait_seconds=0,
+    )
+    return opened
+
+
+async def _until_waiting(channels: SessionChannels) -> None:
+    """Yield until a wait call is in flight (it first checks the directory)."""
+    for _ in range(200):
+        if any(row.listening for row in channels.sessions()):
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("no wait call reached the channel")
 
 
 # -- the destination's schema -------------------------------------------------
@@ -164,7 +203,7 @@ async def test_a_routed_message_reaches_the_listening_session(
             wait_seconds=5,
         )
     )
-    await asyncio.sleep(0)
+    await _until_waiting(channels)
     outcome = await channel_service.handle_update("personal", _dm(1))
     batch = await asyncio.wait_for(waiting, 2)
 
@@ -236,7 +275,7 @@ async def test_a_session_whose_profile_may_not_answer_receives_nothing(
         directory=directory,
         now=clock,
     )
-    await _open(service)
+    await _listen(service)
     outcome = await service.handle_update("personal", _dm(1))
     assert outcome.delivered is False
     assert "grant does not cover" in outcome.detail
@@ -246,7 +285,7 @@ async def test_a_session_whose_profile_may_not_answer_receives_nothing(
 async def test_a_grant_by_public_name_covers_a_group_reached_by_id(
     channel_service: TelegramService,
 ) -> None:
-    opened = await _open(channel_service)
+    opened = await _listen(channel_service)
     update = message_update(
         3, chat_id=-1005, chat_username="opsroom", chat_title="Ops", text="status?"
     )
@@ -264,12 +303,12 @@ async def test_a_grant_by_public_name_covers_a_group_reached_by_id(
 
 
 @pytest.mark.anyio
-async def test_the_newest_session_on_a_name_takes_it_over(
+async def test_a_session_asked_to_take_over_takes_the_name(
     channel_service: TelegramService, clock: Clock
 ) -> None:
-    first = await _open(channel_service)
+    first = await _listen(channel_service)
     clock.now += 1
-    second = await _open(channel_service)
+    second = await _listen(channel_service, takeover=True)
     assert second.superseded == [first.handle]
     channels = channel_service.channels
     assert channels is not None
@@ -305,10 +344,50 @@ async def test_a_superseded_wait_in_flight_is_woken(channel_service: TelegramSer
             wait_seconds=30,
         )
     )
-    await asyncio.sleep(0)
-    await _open(channel_service)
+    await _until_waiting(channels)
+    await _open(channel_service, takeover=True)
     with pytest.raises(ChannelSupersededError):
         await asyncio.wait_for(waiting, 2)
+
+
+@pytest.mark.anyio
+async def test_a_session_that_never_waited_is_not_listening(
+    channel_service: TelegramService,
+) -> None:
+    """Issue #1094: a client that opened the channel and exited before its
+    first wait counted as listening for the grace period, so messages were
+    recorded as delivered and then dropped."""
+    await _open(channel_service)
+    channels = channel_service.channels
+    assert channels is not None
+    assert [row.listening for row in channels.sessions()] == [False]
+    outcome = await channel_service.handle_update("personal", _dm(1))
+    assert outcome.delivered is False
+    assert "is listening on channel 'laptop'" in outcome.detail
+
+
+@pytest.mark.anyio
+async def test_a_second_session_does_not_take_a_listening_name_unasked(
+    channel_service: TelegramService, directory: DirectoryService, clock: Clock
+) -> None:
+    """Issue #1094: a Claude Code session that started the plugin without
+    registering it as a channel (its organisation's allowlist lacks it)
+    still opened the hub channel and displaced the session that listens."""
+    first = await _listen(channel_service)
+    clock.now += 1
+    with pytest.raises(ChannelBusyError, match="takeover"):
+        await _open(channel_service)
+    # Nothing was registered for the refused opening, and the first keeps it.
+    listed = await directory.list(capability=f"{CHANNEL_CAPABILITY_PREFIX}laptop")
+    assert [s.handle for s in listed.sessions] == [first.handle]
+    outcome = await channel_service.handle_update("personal", _dm(1))
+    assert first.handle in outcome.detail
+
+    # Once the first stops listening, the next opening takes the name back
+    # without asking: a restarted session needs no confirmation.
+    clock.now += 60
+    second = await _listen(channel_service)
+    assert second.superseded == [first.handle]
 
 
 @pytest.mark.anyio
@@ -378,9 +457,9 @@ async def test_another_profile_opening_the_same_name_neither_displaces_nor_recei
     what the route meant for the default profile's session."""
     channels = channel_service.channels
     assert channels is not None
-    mine = await _open(channel_service)
+    mine = await _listen(channel_service)
     clock.now += 1
-    theirs = await _open(channel_service, profile="other")
+    theirs = await _listen(channel_service, profile="other")
     assert theirs.superseded == []
 
     outcome = await channel_service.handle_update("personal", _dm(1))
@@ -488,11 +567,49 @@ async def test_a_reply_by_id_reaches_a_group_granted_by_its_public_name(
         3, chat_id=-1005, chat_username="opsroom", chat_title="Ops", text="status?"
     )
     await channel_service.handle_update("personal", update)
+    api.chat_usernames["-1005"] = "opsroom"
     await channel_service.send(profile="default", bot="personal", chat="-1005", text="all good")
     assert api.sent[-1]["chat_id"] == "-1005"
     # A chat Telegram never named stays refused.
     with pytest.raises(NotPermittedError):
         await channel_service.send(profile="default", bot="personal", chat="-1006", text="hi")
+
+
+@pytest.mark.anyio
+async def test_a_public_name_that_moved_no_longer_covers_the_old_group(
+    channel_service: TelegramService, api: FakeBotApi
+) -> None:
+    """Issue #1094: `@opsroom` moved from group A to group B, and the grant
+    on `@opsroom` still let a send by id reach A."""
+    group_a = message_update(3, chat_id=-1005, chat_username="opsroom", text="old room")
+    group_b = message_update(4, chat_id=-1007, chat_username="opsroom", text="new room")
+    await channel_service.handle_update("personal", group_a)
+    await channel_service.handle_update("personal", group_b)
+    api.chat_usernames["-1007"] = "opsroom"
+
+    with pytest.raises(NotPermittedError, match="-1005"):
+        await channel_service.send(profile="default", bot="personal", chat="-1005", text="hi")
+    await channel_service.send(profile="default", bot="personal", chat="-1007", text="hi")
+    assert [sent["chat_id"] for sent in api.sent] == ["-1007"]
+
+
+@pytest.mark.anyio
+async def test_a_public_name_is_confirmed_before_a_send_by_id(
+    channel_service: TelegramService, api: FakeBotApi
+) -> None:
+    """Issue #1094: the group that had `@opsroom` gave the name up and the
+    group that took it has not written since — only Telegram knows now."""
+    group_a = message_update(3, chat_id=-1005, chat_username="opsroom", text="old room")
+    await channel_service.handle_update("personal", group_a)
+
+    with pytest.raises(NotPermittedError, match="no longer @opsroom"):
+        await channel_service.send(profile="default", bot="personal", chat="-1005", text="hi")
+    assert api.sent == []
+    assert api.get_chat_calls == ["-1005"]
+    # The old mapping is gone: the next send is refused without asking again.
+    with pytest.raises(NotPermittedError, match="may not send"):
+        await channel_service.send(profile="default", bot="personal", chat="-1005", text="hi")
+    assert api.get_chat_calls == ["-1005"]
 
 
 def test_a_session_route_whose_profile_may_not_send_warns(api: FakeBotApi) -> None:
@@ -528,6 +645,11 @@ async def test_the_channel_tools_round_trip_through_a_real_client(
         )
         handle = opened.structured_content["handle"]
         secret = opened.structured_content["session_secret"]
+        first = await client.call_tool(
+            "telegram_channel_wait",
+            {"handle": handle, "session_secret": secret, "wait_seconds": 0},
+        )
+        assert first.structured_content["messages"] == []
         await channel_service.handle_update("personal", _dm(1, "ship it", message_id=9))
         waited = await client.call_tool(
             "telegram_channel_wait",
@@ -547,6 +669,26 @@ async def test_the_channel_tools_round_trip_through_a_real_client(
         assert closed.structured_content == {"handle": handle, "closed": True}
     assert api.sent[-1]["chat_id"] == "4242"
     assert api.sent[-1]["reply_to_message_id"] == 9
+
+
+@pytest.mark.anyio
+async def test_a_busy_name_is_a_tool_error_with_a_reason(
+    channel_service: TelegramService,
+) -> None:
+    """The plugin tells a busy name from a broken connection by the
+    structured reason, not by the sentence."""
+    await _listen(channel_service)
+    server = build_telegram_server(channel_service, profile="default")
+    async with Client(server) as client:
+        refused = await client.call_tool(
+            "telegram_channel_open", {"name": "laptop"}, raise_on_error=False
+        )
+        assert refused.is_error
+        assert refused.structured_content == {"reason": "busy"}
+        taken = await client.call_tool(
+            "telegram_channel_open", {"name": "laptop", "takeover": True}
+        )
+        assert len(taken.structured_content["superseded"]) == 1
 
 
 @pytest.mark.anyio
