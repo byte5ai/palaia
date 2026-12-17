@@ -18,7 +18,7 @@ import {
 import type { InfoResponse, SignInInfo } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { docsUrl } from "../../lib/docs";
-import { useMessages } from "../../lib/i18n";
+import { useLocale, useMessages } from "../../lib/i18n";
 import { __version__ } from "../../version";
 import { aboutMessages } from "./About.messages";
 
@@ -39,6 +39,7 @@ function signInSummary(
 
 export function About() {
   const t = useMessages(aboutMessages);
+  const locale = useLocale();
   const header = <PageHeader title={t.title} back={{ to: "/settings", label: t.settings }} />;
   const [info, setInfo] = useState<InfoResponse | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
@@ -91,7 +92,7 @@ export function About() {
           description={t.updatesDescription}
         />
         <div className="card__foot">
-          <a href={docsUrl("/")} target="_blank" rel="noreferrer">
+          <a href={docsUrl("/", locale)} target="_blank" rel="noreferrer">
             {t.documentation}
           </a>
         </div>

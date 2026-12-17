@@ -104,6 +104,16 @@ capability a user would notice.
   `Accept-Language` header that weighs a language higher further down now
   picks that language.
 
+### Languages
+
+- **The docs come in German, Spanish, French and Italian too.** Every page of
+  palaia.byte5.ai/docs, the setup guide and the app pages included, is at
+  `/docs/de/…`, `/docs/es/…`, `/docs/fr/…` and `/docs/it/…`, with the
+  dashboard's own words for its buttons and menus; the English addresses
+  stay as they are. A language picker switches between them, and the
+  dashboard's links lead to the docs in its language. `about_palaia` answers
+  in the language your AI app asks for. (#746)
+
 ### Fixes
 
 - **Tidying up a memory is safer in rare cases** (#1095). A note that

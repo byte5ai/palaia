@@ -61,6 +61,15 @@ export const skillMessages = defineMessages("skills", {
       "Wenn dein Tool SKILL.md-Ordner liest (etwa vierzig tun das), funktionieren diese Dateien unverändert: ein Ordner pro Skill, darin die SKILL.md, in dem Verzeichnis, das dein Tool durchsucht. Wenn nicht, funktioniert das Gedächtnis auch ohne sie.",
     unknownNote:
       "Wir haben nicht geprüft, ob dieser Client SKILL.md-Pakete lädt.",
+    filesWhere:
+      "Die Skill-Dateien findest du in deinem palaia-Dashboard: Öffne **KI-Apps** und wähl die " +
+      "App. **Skill installieren** hat den wichtigsten, mit **Skill kopieren** und einem " +
+      "Download (**ZIP herunterladen** für die Claude-Apps, **SKILL.md herunterladen** für die " +
+      "anderen); **Weitere Skills** hat die übrigen. Jedes Release enthält sie außerdem als " +
+      "ZIPs, und sie liegen im palaia-Repository unter " +
+      "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
+      "Eine App, die MCP-Prompts anzeigt, findet den wichtigsten auch über die " +
+      "Gedächtnis-Verbindung von palaia, als Prompt `palaia-memory`.",
   },
   es: {
     audienceMemory:
@@ -112,6 +121,15 @@ export const skillMessages = defineMessages("skills", {
     genericNote:
       "Si tu herramienta lee carpetas SKILL.md (unas cuarenta lo hacen), estos archivos sirven tal cual: una carpeta por skill, con SKILL.md dentro, en el directorio que escanee tu herramienta. Si no lo hace, la memoria funciona igualmente sin ellos.",
     unknownNote: "No hemos comprobado si este cliente carga paquetes SKILL.md.",
+    filesWhere:
+      "Los archivos de las skills están en tu panel de palaia: abre **Apps de IA** y elige la " +
+      "app. **Instalar la skill** tiene la principal, con **Copiar la skill** y una descarga " +
+      "(**Descargar ZIP** para las apps de Claude, **Descargar SKILL.md** para las demás); " +
+      "**Más skills** tiene las otras. Cada versión las trae también como ZIP, y están en el " +
+      "repositorio de palaia, en " +
+      "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
+      "Una app que muestra prompts MCP también encuentra la principal en la conexión de " +
+      "memoria de palaia, como el prompt `palaia-memory`.",
   },
   fr: {
     audienceMemory:
@@ -163,6 +181,15 @@ export const skillMessages = defineMessages("skills", {
     genericNote:
       "Si ton outil lit des dossiers SKILL.md (une quarantaine le font), ces fichiers marchent tels quels : un dossier par skill, avec SKILL.md dedans, dans le répertoire que ton outil analyse. Sinon, la mémoire fonctionne quand même sans eux.",
     unknownNote: "Nous n'avons pas vérifié si ce client charge des paquets SKILL.md.",
+    filesWhere:
+      "Les fichiers des skills sont dans ton tableau de bord palaia : ouvre **Apps d'IA** et " +
+      "choisis l'app. **Installer la skill** contient la principale, avec **Copier la skill** " +
+      "et un téléchargement (**Télécharger le ZIP** pour les apps Claude, **Télécharger " +
+      "SKILL.md** pour les autres) ; **Autres skills** contient les autres. Chaque version les " +
+      "fournit aussi en ZIP, et elles sont dans le dépôt palaia, sous " +
+      "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
+      "Une app qui affiche les prompts MCP trouve aussi la principale sur la connexion mémoire " +
+      "de palaia, sous forme du prompt `palaia-memory`.",
   },
   it: {
     audienceMemory:
@@ -214,6 +241,15 @@ export const skillMessages = defineMessages("skills", {
     genericNote:
       "Se il tuo strumento legge cartelle SKILL.md (una quarantina lo fanno), questi file funzionano così come sono: una cartella per skill, con dentro SKILL.md, nella cartella che il tuo strumento analizza. Se non lo fa, la memoria funziona comunque senza.",
     unknownNote: "Non abbiamo verificato se questo client carica pacchetti SKILL.md.",
+    filesWhere:
+      "I file delle skill sono nella tua dashboard di palaia: apri **App di AI** e scegli " +
+      "l'app. **Installa la skill** contiene quella principale, con **Copia la skill** e un " +
+      "download (**Scarica ZIP** per le app di Claude, **Scarica SKILL.md** per le altre); " +
+      "**Altre skill** contiene le altre. Ogni release le include anche come ZIP, e si trovano " +
+      "nel repository di palaia, in " +
+      "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
+      "Un'app che mostra i prompt MCP trova quella principale anche sulla connessione di " +
+      "memoria di palaia, come prompt `palaia-memory`.",
   },
 });
 

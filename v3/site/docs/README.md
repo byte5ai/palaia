@@ -34,6 +34,35 @@ npm run dev        # hot-reloading dev server
 npm run preview     # serves the actual `dist/` build, for a closer-to-production check
 ```
 
+## Languages
+
+The site comes in every language the dashboard speaks (issue #746): English
+at the root, German, Spanish, French and Italian in their own folders
+(`src/content/docs/de/…`, served at `/docs/de/…`). The list is
+`scripts/lib/locales.mjs`; Starlight's own words (search, "On this page",
+the language picker) come translated with it, and a page with no translation
+shows the English one with a note.
+
+Changed an English page? Change each translation the same way.
+`npm run check:translations` (and `npm test`, so CI) fails until every
+English page has a translation in each language with the same shape:
+
+- the same headings in the same order and level — a translated heading ends
+  with the English heading's anchor, `## Einen Bot einrichten {#set-up-a-bot}`,
+  so a link to a section works in every language;
+- the same code blocks, character for character (commands, settings and
+  files are never translated; only `text` blocks, which hold sentences to
+  send to an AI, are);
+- the same HTML comments and the same links. Internal links stay as they
+  are in English (`/install/`): the site points them at the reader's
+  language by itself (`scripts/lib/markdown-plugins.mjs`).
+
+Write translations for someone who is not technical, in plain words and the
+dashboard's tone ("du", "tú", "tu"), and name palaia's buttons and menus
+exactly as the dashboard does in that language (its catalogs are
+`v3/web/src/**/*.messages.ts`). Other programs' menus stay as they show them.
+The sidebar's labels are `src/i18n/sidebar.json`.
+
 ## The "Connect your AI" pages are generated — read this before editing them
 
 Every page under `src/content/docs/connect/` carries a comment at the top
@@ -45,6 +74,10 @@ place a client's command, prompt, or skill-support text is ever typed.
 
 - Changed `clients.ts` or `skills.ts`? Run `npm run gen:connect` from
   here and commit the result.
+- Every language gets the same pages: the catalog's texts come from the
+  dashboard's own translations (`clients.messages.ts`, `skills.messages.ts`,
+  `mode.messages.ts`), and the generator's own words from
+  `src/i18n/connect/<language>.json`.
 - `npm run check:generated` (part of `npm test` and of CI) fails loudly if
   you forget — it regenerates the pages in memory and diffs them against
   what's checked in.
@@ -66,10 +99,12 @@ rule as above.
 
 - Changed `docker-compose.yml`? Run `npm run gen:synology` from here and
   commit the result.
+- The page's words are a template per language,
+  `src/i18n/synology/<language>.md`, with `%COMPOSE%` where the file goes.
 - `npm run check:generated` covers this page too, alongside the connect
   pages.
-- Never hand-edit `src/content/docs/install-synology.md` — edit
-  `scripts/lib/synology.mjs` instead and regenerate.
+- Never hand-edit `src/content/docs/install-synology.md` (or a language's
+  copy) — edit the template instead and regenerate.
 
 ## Tests and checks
 
@@ -77,12 +112,13 @@ rule as above.
 npm run lint          # eslint
 npm run typecheck    # astro check
 npm run check:generated
-npm test             # vitest — includes the drift check as an assertion, plus page-shape checks
+npm run check:translations
+npm test             # vitest — includes both checks as assertions, plus page-shape checks
 npm run build         # astro build + the link checker
 ```
 
 The jargon lint (SPEC-503 deliverable #3: no in-house word in prose outside
-a code span) runs from the Python side, over every page in
+a code span) runs from the Python side, over every English page in
 `src/content/docs/`, at
 `v3/server/tests/docs_site/test_docs_jargon_lint.py` — part of
 `uv run pytest server/tests` from `v3/`, not part of this project's own
