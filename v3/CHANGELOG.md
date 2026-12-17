@@ -50,6 +50,11 @@ capability a user would notice.
 - **Approve Claude Code's tool use from Telegram.** When a rule to a Claude
   Code session names its people, the session sends its approval prompts to
   them, and their "yes" or "no" answers the prompt. (#1083)
+- **Messages from other agents reach a Claude Code session at once.** A
+  session started with palaia-channel gets messenger messages sent to it
+  the moment they arrive, and Claude answers them with the plugin's
+  `answer_message` tool. They count as read once they reach the session.
+  (#1084)
 
 ### Crash safety
 
