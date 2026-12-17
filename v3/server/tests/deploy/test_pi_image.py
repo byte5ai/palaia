@@ -569,6 +569,41 @@ def test_build_sh_installs_nftables_the_script_and_the_unit_and_enables_it() -> 
     )
 
 
+WIZARD_DROP_IN = SYSTEMD_DIR / "userconfig.service.d" / "palaia.conf"
+
+
+def test_the_first_user_wizard_does_not_hold_up_the_boot() -> None:
+    """Issue #443: Raspberry Pi OS's first-user wizard (userconfig.service, a
+    oneshot waiting on tty8) held multi-user.target, and the redirect runs
+    after that target: on a card written without a user, port 80 stayed
+    closed (seen booting the rc18 image under emulation). The image's drop-in
+    makes it a simple service, so the target and the redirect do not wait."""
+    lines = [
+        line.strip()
+        for line in WIZARD_DROP_IN.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert lines == ["[Service]", "Type=simple"]
+    redirect_after = " ".join(_values(REDIRECT_UNIT, "After")).split()
+    assert "multi-user.target" in redirect_after
+
+
+def test_build_sh_installs_the_wizard_drop_in_and_inspect_sh_checks_it() -> None:
+    build_sh = (PI_IMAGE_ROOT / "build.sh").read_text(encoding="utf-8")
+    assert re.search(
+        r'install -D -m 644 "\$\{SCRIPT_DIR\}/systemd/userconfig\.service\.d/palaia\.conf" \\\n'
+        r'\s+"\$\{rootfs\}/etc/systemd/system/userconfig\.service\.d/palaia\.conf"',
+        build_sh,
+    ), "build.sh no longer installs the first-user wizard's drop-in"
+    inspect_sh = (PI_IMAGE_ROOT / "inspect.sh").read_text(encoding="utf-8")
+    check = re.search(
+        r"grep -qx '([^']+)' \"\$\{ROOTFS\}/etc/systemd/system/userconfig\.service\.d/palaia\.conf\"",
+        inspect_sh,
+    )
+    assert check, "inspect.sh no longer checks the first-user wizard's drop-in"
+    assert check.group(1) in WIZARD_DROP_IN.read_text(encoding="utf-8").splitlines()
+
+
 def test_inspect_sh_checks_the_redirect_against_what_the_script_says() -> None:
     """Every exact text inspect.sh requires of the installed script must be in
     the script — otherwise a correct image fails inspection, or the check

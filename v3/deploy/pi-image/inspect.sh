@@ -139,7 +139,13 @@ if [ -L "${ROOTFS}/etc/systemd/system/sysinit.target.wants/nftables.service" ] \
     || [ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/nftables.service" ]; then
     fail "nftables.service is enabled — its default config flushes the whole ruleset"
 fi
-pass "port 80 leads to the hub (palaia-http-redirect.service → :8420, nftables.service off)"
+# Issue #443: the redirect runs after multi-user.target, which waited for
+# Raspberry Pi OS's first-user wizard on tty8 while it was a oneshot: on a
+# card written without a user, port 80 stayed closed until someone finished
+# it at a keyboard and screen.
+grep -qx 'Type=simple' "${ROOTFS}/etc/systemd/system/userconfig.service.d/palaia.conf" 2>/dev/null \
+    || fail "userconfig.service.d/palaia.conf is missing — the first-user wizard holds port 80 closed"
+pass "port 80 leads to the hub (palaia-http-redirect.service → :8420, nftables.service off, first-user wizard not waited for)"
 
 # --- Cloud entry on loopback only ---------------------------------------------
 # On the host network the container's cloud entry (8422) must not listen on

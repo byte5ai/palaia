@@ -244,6 +244,10 @@ EOF
     # container (see http-redirect.sh's own comment).
     install -D -m 755 "${SCRIPT_DIR}/http-redirect.sh" "${rootfs}/usr/local/lib/palaia/http-redirect"
     install -m 644 "${SCRIPT_DIR}/systemd/palaia-http-redirect.service" "${rootfs}/etc/systemd/system/palaia-http-redirect.service"
+    # Issue #443: Raspberry Pi OS's first-user wizard no longer holds the
+    # rest of the boot, the redirect included (see the drop-in's comment).
+    install -D -m 644 "${SCRIPT_DIR}/systemd/userconfig.service.d/palaia.conf" \
+        "${rootfs}/etc/systemd/system/userconfig.service.d/palaia.conf"
     install_tools_helper "${rootfs}"
 
     # Issue #783: the dashboard's update button. palaia-updater.path watches

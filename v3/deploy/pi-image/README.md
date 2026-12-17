@@ -70,6 +70,13 @@ Raspberry Pi OS Lite.
   listens on port 80 at that point — a web server you installed on the Pi
   yourself — the script leaves port 80 alone and logs one line saying so;
   the hub stays on `:8420`. Neither unit depends on the other.
+  Raspberry Pi OS's first-user wizard (`userconfig.service`, waiting on
+  `tty8` when the card was written without a user) would otherwise hold
+  `multi-user.target`, and with it this redirect, until someone finished it
+  at a keyboard and screen: a drop-in
+  ([`systemd/userconfig.service.d/palaia.conf`](systemd/userconfig.service.d/palaia.conf),
+  issue #443) runs it as a simple service, so the wizard still shows but
+  the boot goes on.
   `nftables.service` stays disabled (Debian's default): its stock
   `/etc/nftables.conf` flushes the whole ruleset, Docker's rules included.
   IPv6 note: nginx in the container listens on IPv4 only, so a redirected
@@ -198,11 +205,14 @@ run of `.github/workflows/v3-pi-image.yml` (never on a PR — this is slow):
 
 1. **Reproducibility** — `build.sh`'s own double-build-and-diff, above.
 2. **Rootfs inspection** (`inspect.sh`, loop-mounted read-only) — Docker
-   enabled, `palaia.service` and `palaia-addons.service` enabled, `palaia.service` running the image of its
+   enabled with the `docker` command every palaia unit runs (each unit's
+   programs are checked, issue #443), `palaia.service` and
+   `palaia-addons.service` enabled, `palaia.service` running the image of its
    release's channel (the one `release-channel.sh` prints) with
    host networking and its cloud entry on loopback,
    `palaia-http-redirect.service` enabled and redirecting port 80 to 8420
-   only when port 80 is free, `nft` present and `nftables.service` off,
+   only when port 80 is free and not waiting for the first-user wizard,
+   `nft` present and `nftables.service` off,
    `palaia-tools.socket` enabled with its helper running as `palaia-tools`
    and its folder mounted into the hub, SSH not enabled and no `/boot` ssh
    marker file.
