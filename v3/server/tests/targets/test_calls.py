@@ -351,6 +351,143 @@ async def test_a_managed_agents_message_that_may_have_arrived_is_not_sent_twice(
     assert len(posts) == 1
 
 
+class SlowManagedAgent:
+    """One shared session whose agent answers the oldest unanswered
+    message only when someone looks: so a second message can arrive before
+    the first one's answer, as in a real busy session."""
+
+    def __init__(self, history: list[dict[str, Any]] | None = None) -> None:
+        self.events: list[dict[str, Any]] = list(history or [])
+        self.unanswered: list[str] = []
+        self.count = 0
+        self.return_ids = True
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            (event,) = json.loads(request.content)["events"]
+            self.count += 1
+            text = event["content"][0]["text"]
+            mine = {"id": f"sevt_u{self.count}", "type": "user.message", **event}
+            self.events.append(mine)
+            self.unanswered.append(text)
+            echo = mine if self.return_ids else {"type": "user.message"}
+            return httpx.Response(200, json={"data": [echo]})
+        if self.unanswered:
+            asked = self.unanswered.pop(0)
+            said = "answer to A" if "message A" in asked else "answer to B"
+            self.events.append(
+                {
+                    "id": f"sevt_a{len(self.events)}",
+                    "type": "agent.message",
+                    "content": [{"type": "text", "text": said}],
+                }
+            )
+            self.events.append(
+                {
+                    "id": f"sevt_i{len(self.events)}",
+                    "type": "session.status_idle",
+                    "stop_reason": {"type": "end_turn"},
+                }
+            )
+        return httpx.Response(200, json={"data": list(reversed(self.events)), "next_page": None})
+
+
+def _chat(text: str, chat: str, call_id: str) -> Forward:
+    return Forward(text=text, source="a Telegram message", conversation=chat, call_id=call_id)
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The adapter's clock, moved on by its own waits: a reply timeout
+    passes without the test waiting for it."""
+    now = [1000.0]
+    monkeypatch.setattr("palaia_hub.targets.adapters.anthropic.time.monotonic", lambda: now[0])
+    return now
+
+
+def _yielding(svc: TargetService, now: list[float]) -> None:
+    import asyncio
+
+    async def sleep(seconds: float) -> None:
+        now[0] += seconds
+        await asyncio.sleep(0)
+
+    svc._sleep = sleep
+
+
+async def test_two_chats_on_one_fixed_session_each_get_only_their_own_answer(
+    tmp_path: Path, fake_clock: list[float]
+) -> None:
+    """rc19 review: A and B sent quickly into one fixed session gave the
+    events A, B, answer A, idle; B's reader took answer A into chat B."""
+    import asyncio
+
+    fake = SlowManagedAgent()
+    svc, _ = service(tmp_path, fake, secrets={"anthropic": API_KEY})
+    _yielding(svc, fake_clock)
+    _managed(svc, session="fixed", session_id="sesn_011fixed", reply_timeout_seconds=30)
+    a, b = await asyncio.gather(
+        svc.call(
+            "support", _chat("message A", "telegram:ops:-1", "a"), rule="r", wait_for_reply=True
+        ),
+        svc.call(
+            "support", _chat("message B", "telegram:ops:-2", "b"), rule="r", wait_for_reply=True
+        ),
+    )
+    assert a.reply in (None, "answer to A")
+    assert b.reply in (None, "answer to B")
+    # Taken in turn, both are answered.
+    assert (a.reply, b.reply) == ("answer to A", "answer to B")
+
+
+async def test_an_answer_after_someone_elses_open_message_is_not_relayed(
+    tmp_path: Path, fake_clock: list[float]
+) -> None:
+    """The session already had a message in work when palaia's arrived
+    (another client, another hub): what follows may answer that one."""
+    earlier = [
+        {
+            "id": "sevt_x1",
+            "type": "user.message",
+            "content": [{"type": "text", "text": "message A"}],
+        }
+    ]
+    fake = SlowManagedAgent(history=earlier)
+    fake.unanswered.append("message A")
+    svc, _ = service(tmp_path, fake, secrets={"anthropic": API_KEY})
+    _yielding(svc, fake_clock)
+    _managed(svc, session="fixed", session_id="sesn_011fixed", reply_timeout_seconds=30)
+    result = await svc.call(
+        "support", _chat("message B", "telegram:ops:-2", "b"), rule="r", wait_for_reply=True
+    )
+    assert result.ok and result.reply is None
+    assert "answer to A" not in result.detail
+
+
+async def test_without_its_own_event_id_no_answer_is_relayed(
+    tmp_path: Path, fake_clock: list[float]
+) -> None:
+    """When the service does not say which event palaia's message became,
+    an older turn's answer must not be taken for this one's."""
+    history = [
+        {
+            "id": "sevt_o1",
+            "type": "agent.message",
+            "content": [{"type": "text", "text": "old answer"}],
+        },
+        {"id": "sevt_o2", "type": "session.status_idle", "stop_reason": {"type": "end_turn"}},
+    ]
+    fake = SlowManagedAgent(history=history)
+    fake.return_ids = False
+    svc, _ = service(tmp_path, fake, secrets={"anthropic": API_KEY})
+    _yielding(svc, fake_clock)
+    _managed(svc, session="fixed", session_id="sesn_011fixed", reply_timeout_seconds=30)
+    result = await svc.call(
+        "support", _chat("message B", "telegram:ops:-2", "b"), rule="r", wait_for_reply=True
+    )
+    assert result.ok and result.reply is None
+
+
 # ---------------------------------------------------------------- chatgpt
 
 

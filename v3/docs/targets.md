@@ -179,9 +179,16 @@ session's events (`GET /v1/sessions/{id}/events?order=desc`, filtered to
 `user.message`, `agent.message`, `session.status_idle`,
 `session.status_terminated`) every few seconds, up to
 `reply_timeout_seconds`, and takes the `agent.message` text after its own
-message up to the turn's end. *Unverified:* the docs do not say in so many
-words which `agent.message` events answer a given message; this rule is
-palaia's reading of the event model. The `types[]` filter and `page` cursor
+message up to the turn's end. The docs say messages sent to a session
+queue up and are worked on in order, but no `agent.message` names the
+message it answers. So palaia sends one message at a time into a session
+and waits for that turn to end before the next (two chats on one `fixed`
+session take turns), and it passes an answer on only when it provably
+answers palaia's message: the service named the event palaia's message
+became, the turn before it had ended when it arrived, and no other message
+arrived before this turn ended. Otherwise (someone else wrote into the
+session meanwhile, from the Console or another hub) the message counts as
+sent and its answer is not passed on. The `types[]` filter and `page` cursor
 follow the API reference; their limits are not documented.
 
 API usage is billed to the Claude Platform account, separately from any
@@ -258,8 +265,9 @@ chat on the connection's tool set ([telegram.md §5](telegram.md)).
 `test:<name>`), `test`, and `replied` or `error`. Never the content and
 never a secret. `error` is palaia's own sentence (the host and the HTTP
 status); what a service writes into its error answer is not repeated, since
-it may echo a token or the forwarded text. An automation can react to `target.failed` (a
-notification, say).
+it may echo a token or the forwarded text. An automation can react to
+`target.failed` (a notification, say), also when another automation's call
+failed; it never reacts to a failure its own action led to.
 
 ## 9. Later kinds
 

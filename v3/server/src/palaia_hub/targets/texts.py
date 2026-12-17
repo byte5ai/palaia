@@ -66,6 +66,13 @@ T = define_messages(
                 "Managed Agents session {session} stopped without an answer ({reason})."
             ),
             "chatgpt_queued": "the workspace agent queued the run{run}.",
+            "duplicate": (
+                "this message was handed to target {target!r} before, so it was not sent again."
+            ),
+            "managed_unclear": (
+                "sent to Managed Agents session {session}, but its answer cannot be told apart "
+                "from the answer to another message in that session, so it was not passed on."
+            ),
             "unexpected": "the call failed unexpectedly ({error}); the hub log has details.",
         },
         "de": {
@@ -132,6 +139,15 @@ T = define_messages(
                 "Die Managed-Agents-Sitzung {session} hat ohne Antwort aufgehört ({reason})."
             ),
             "chatgpt_queued": "Der Workspace-Agent hat den Lauf eingereiht{run}.",
+            "duplicate": (
+                "Diese Nachricht wurde dem Ziel {target!r} schon übergeben, darum wurde sie "
+                "nicht noch einmal gesendet."
+            ),
+            "managed_unclear": (
+                "An die Managed-Agents-Sitzung {session} gesendet. Ihre Antwort lässt sich aber "
+                "nicht sicher von der Antwort auf eine andere Nachricht dieser Sitzung "
+                "unterscheiden, darum wurde sie nicht weitergegeben."
+            ),
             "unexpected": (
                 "Der Aufruf ist unerwartet fehlgeschlagen ({error}); Einzelheiten stehen im "
                 "Hub-Protokoll."
@@ -194,6 +210,14 @@ T = define_messages(
                 "La sesión de Managed Agents {session} se detuvo sin respuesta ({reason})."
             ),
             "chatgpt_queued": "El agente del espacio de trabajo puso la ejecución en cola{run}.",
+            "duplicate": (
+                "Este mensaje ya se entregó al destino {target!r}, así que no se envió de nuevo."
+            ),
+            "managed_unclear": (
+                "Enviado a la sesión de Managed Agents {session}, pero su respuesta no se puede "
+                "distinguir con seguridad de la respuesta a otro mensaje de esa sesión, así que "
+                "no se reenvió."
+            ),
             "unexpected": (
                 "La llamada falló de forma inesperada ({error}); el registro del hub tiene los "
                 "detalles."
@@ -262,6 +286,14 @@ T = define_messages(
                 "La session Managed Agents {session} s'est arrêtée sans réponse ({reason})."
             ),
             "chatgpt_queued": "L'agent de l'espace de travail a mis l'exécution en file{run}.",
+            "duplicate": (
+                "Ce message a déjà été remis à la cible {target!r}, donc il n'a pas été renvoyé."
+            ),
+            "managed_unclear": (
+                "Envoyé à la session Managed Agents {session}, mais sa réponse ne se distingue "
+                "pas avec certitude de la réponse à un autre message de cette session, donc "
+                "elle n'a pas été transmise."
+            ),
             "unexpected": (
                 "L'appel a échoué de façon inattendue ({error}) ; le journal du hub a les détails."
             ),
@@ -330,6 +362,15 @@ T = define_messages(
                 "La sessione Managed Agents {session} si è fermata senza risposta ({reason})."
             ),
             "chatgpt_queued": "L'agente del workspace ha messo in coda l'esecuzione{run}.",
+            "duplicate": (
+                "Questo messaggio era già stato consegnato alla destinazione {target!r}, quindi "
+                "non è stato inviato di nuovo."
+            ),
+            "managed_unclear": (
+                "Inviato alla sessione Managed Agents {session}, ma la sua risposta non si "
+                "distingue con certezza dalla risposta a un altro messaggio di quella sessione, "
+                "quindi non è stata inoltrata."
+            ),
             "unexpected": (
                 "La chiamata è fallita in modo inatteso ({error}); il log dell'hub ha i dettagli."
             ),

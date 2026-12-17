@@ -848,7 +848,7 @@ class TelegramService:
         answer comes back to this chat as a reply to the message; otherwise
         the message carries how to answer with ``telegram_reply``. Nothing is
         kept on disk (ADR-006): a call still retrying when the hub stops is
-        lost."""
+        lost; a redelivered update is handed over once."""
         if self.targets is None:
             raise TargetRouteError(
                 "this hub has no agent targets, so a `kind: target` route cannot deliver."
@@ -870,7 +870,14 @@ class TelegramService:
                 "needs a Telegram send permission for this chat)."
             )
         )
+        # One key per Telegram update: a redelivered update keeps it (the
+        # target is handed it once), every edit of a message is an update
+        # of its own and gets its own.
         edited = "-edited" if message.edited else ""
+        call_id = (
+            f"palaia-telegram-{message.bot}-{message.chat_ref}-{message.message_id}{edited}"
+            f"-u{message.update_id}"
+        )
 
         async def relay(answer: str) -> None:
             await self.reply_to_origin(message, answer, sender=f"target:{name}")
@@ -887,7 +894,7 @@ class TelegramService:
                 f"sender {message.sender_id if message.sender_id is not None else 'unknown'})"
             ),
             conversation=f"telegram:{message.bot}:{message.chat_ref}",
-            call_id=f"palaia-telegram-{message.bot}-{message.chat_ref}-{message.message_id}{edited}",
+            call_id=call_id,
             reply_hint=hint,
             rule=rule or f"telegram:{message.bot}/{message.chat_ref}",
             rule_limit=destination.max_calls_per_hour,

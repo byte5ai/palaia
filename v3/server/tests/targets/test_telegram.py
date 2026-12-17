@@ -250,6 +250,53 @@ async def test_the_rules_hourly_limit_holds(tmp_path: Path) -> None:
 
 
 @pytest.mark.anyio
+async def test_a_redelivered_update_is_handed_over_once_also_after_a_restart(
+    tmp_path: Path,
+) -> None:
+    """rc19 review: Telegram redelivers an update it saw no answer to (a
+    webhook retry, a poll offset not yet confirmed when the hub stopped);
+    each copy started a call and took a slot of the hourly limit."""
+    targets, hook = target_service(tmp_path, lambda _: httpx.Response(204))
+    _add_http(targets)
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+
+    await telegram.handle_update("ops", _update(41, "deploy please", 12))
+    await telegram.handle_update("ops", _update(41, "deploy please", 12))
+    await _settle(targets)
+    assert len(hook.requests) == 1
+    await targets.aclose()
+    targets.ledger.close()
+
+    again, hook_again = target_service(tmp_path, lambda _: httpx.Response(204))
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, again)
+    await telegram.handle_update("ops", _update(41, "deploy please", 12))
+    await _settle(again)
+    assert hook_again.requests == []
+    assert again.ledger.calls_last_hour("n8n") == 1
+    await again.aclose()
+
+
+@pytest.mark.anyio
+async def test_every_edit_of_a_message_is_a_call_of_its_own(tmp_path: Path) -> None:
+    """rc19 review: the second and every later edit of one message carried
+    the same retry key, so a target that recognises retries dropped them."""
+    targets, hook = target_service(tmp_path, lambda _: httpx.Response(204))
+    _add_http(targets)
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+
+    await telegram.handle_update("ops", _update(50, "deploy", 12))
+    for update_id, text in ((51, "deploy now"), (52, "deploy now please")):
+        edited = _update(update_id, text, 12)
+        edited["edited_message"] = edited.pop("message")
+        await telegram.handle_update("ops", edited)
+    await _settle(targets)
+
+    keys = [r.headers["idempotency-key"] for r in hook.requests]
+    assert len(keys) == 3 and len(set(keys)) == 3
+    await targets.aclose()
+
+
+@pytest.mark.anyio
 async def test_an_unknown_target_is_not_delivered_and_named(tmp_path: Path) -> None:
     targets, hook = target_service(tmp_path, lambda _: httpx.Response(204))
     telegram, _, _ = _telegram({"kind": "target", "target": "gone"}, targets)

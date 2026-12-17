@@ -11,11 +11,17 @@ from fastapi import FastAPI
 from signed_in_owner import SignedInOwner
 
 from palaia_hub.automations.dispatcher import AutomationDispatcher
-from palaia_hub.automations.models import AgentAction, MessengerAction, TargetAction
+from palaia_hub.automations.models import (
+    AgentAction,
+    MessengerAction,
+    NotificationAction,
+    TargetAction,
+)
 from palaia_hub.automations.outbox import AutomationOutbox
 from palaia_hub.automations.store import AutomationStore
 from palaia_hub.events.schema import Envelope
 from palaia_hub.i18n import LocaleMiddleware
+from palaia_hub.notifications.store import NotificationStore
 from palaia_hub.targets import build_targets_router
 from palaia_hub.targets.store import parse_target
 
@@ -218,3 +224,118 @@ async def test_an_automation_starts_a_palaia_agent_and_messages_the_messenger(
     [ghost] = outbox.list_for_automation(missing.id, limit=1)
     assert ghost.status == "dead" and ghost.attempts == 1
     assert outbox.list_for_automation(message.id, limit=1)[0].status == "delivered"
+
+
+class _Agents:
+    """The agent service's answer to an automation's order, scripted."""
+
+    def __init__(self, state: str) -> None:
+        self.state = state
+        self.orders: list[str] = []
+
+    async def on_automation(self, agent: str, automation: str, text: str) -> str:
+        self.orders.append(text)
+        return self.state
+
+
+async def test_an_agent_that_does_not_take_the_order_is_not_marked_delivered(
+    tmp_path: Path,
+) -> None:
+    """rc19 review: the dispatcher marked an ``agent`` delivery delivered
+    whatever the agent service answered, so an order a switched-off agent or
+    a full queue refused was lost without a trace."""
+    svc, _ = service(tmp_path, lambda r: httpx.Response(200))
+    off = _Agents("disabled")
+    store, outbox, dispatcher = _dispatcher(tmp_path, svc, agents=off)
+    rule = store.create(name="wake", trigger_event="inbox.captured", action=AgentAction(agent="a"))
+    dispatcher.on_event(_event())
+    await dispatcher.deliver_due()
+    [row] = outbox.list_for_automation(rule.id, limit=1)
+    assert row.status == "dead"
+    assert "switched off" in row.last_error
+
+    busy = _Agents("full")
+    dispatcher.agents = busy
+    dispatcher.on_event(_event({"title": "second"}))
+    await dispatcher.deliver_due()
+    [row] = [r for r in outbox.list_for_automation(rule.id, limit=5) if r.status != "dead"]
+    assert row.status == "pending" and row.attempts == 0
+    assert "busy" in row.last_error
+    # Once the agent takes it, the order is delivered.
+    busy.state = "queued"
+    outbox._conn.execute("UPDATE deliveries SET next_attempt_at = 0")  # due now
+    await dispatcher.deliver_due()
+    statuses = sorted(r.status for r in outbox.list_for_automation(rule.id, limit=5))
+    assert statuses == ["dead", "delivered"]
+    assert len(busy.orders) == 2
+
+
+async def test_another_automation_hears_that_an_automations_target_call_failed(
+    tmp_path: Path,
+) -> None:
+    """rc19 review: ``target.failed`` from an automation's own call was
+    dropped for every automation, so the documented failure notification
+    never ran for exactly this failure."""
+    svc, _ = service(tmp_path, lambda r: httpx.Response(200))
+    svc.store.create(
+        parse_target(
+            {"kind": "http", "name": "hook", "url": "https://h.example/", "enabled": False}
+        )
+    )
+    store = AutomationStore(tmp_path / "automations")
+    outbox = AutomationOutbox(tmp_path / "outbox.sqlite3")
+    notes = NotificationStore(tmp_path / "notifications.sqlite3")
+    dispatcher = AutomationDispatcher(store, outbox, targets=svc, notification_store=notes)
+    svc.publish = lambda name, data: dispatcher.on_event(
+        Envelope(event=name, data=data, origin="targets")
+    )
+    caller = store.create(
+        name="to n8n", trigger_event="inbox.captured", action=TargetAction(target="hook")
+    )
+    alarm = store.create(
+        name="alarm",
+        trigger_event="target.failed",
+        action=NotificationAction(title_template="call to {{data.target}} failed"),
+    )
+    dispatcher.on_event(_event())
+    for _ in range(5):
+        await dispatcher.deliver_due()
+    assert outbox.list_for_automation(caller.id, limit=1)[0].status == "dead"
+    [row] = outbox.list_for_automation(alarm.id, limit=5)
+    assert row.status == "delivered"
+    assert [n.title for n in notes.list()] == ["call to hook failed"]
+
+
+async def test_automations_that_react_to_failed_calls_cannot_feed_each_other_forever(
+    tmp_path: Path,
+) -> None:
+    svc, _ = service(tmp_path, lambda r: httpx.Response(200))
+    svc.store.create(
+        parse_target(
+            {"kind": "http", "name": "hook", "url": "https://h.example/", "enabled": False}
+        )
+    )
+    store, outbox, dispatcher = _dispatcher(tmp_path, svc)
+    svc.publish = lambda name, data: dispatcher.on_event(
+        Envelope(event=name, data=data, origin="targets")
+    )
+    start = store.create(
+        name="start", trigger_event="inbox.captured", action=TargetAction(target="hook")
+    )
+    rules = [
+        store.create(
+            name=f"retry {n}", trigger_event="target.failed", action=TargetAction(target="hook")
+        )
+        for n in range(2)
+    ]
+    dispatcher.on_event(_event())
+    for _ in range(20):
+        if not await dispatcher.deliver_due():
+            break
+    else:
+        raise AssertionError("the automations kept triggering each other")
+    assert outbox.list_for_automation(start.id, limit=5)[0].status == "dead"
+    # Each rule reacts to the first failure and to the other rule's, never
+    # to a failure its own call caused.
+    for rule in rules:
+        assert len(outbox.list_for_automation(rule.id, limit=10)) == 2
