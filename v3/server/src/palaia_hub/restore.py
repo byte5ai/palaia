@@ -38,14 +38,26 @@ so the target never stays a mix of old and restored files.
 Only folders a journal names are ever removed or moved (issue #1046). A
 ``.palaia-restore-*`` folder no journal names stays where it is: rc16 kept
 the original files in ``.palaia-restore-old-*`` when a failed restore could
-not move them back, for the owner to rescue by hand.
+not move them back, for the owner to rescue by hand. One of the same name
+in the archive (a backup of a home that kept one) gets a new name of its
+own, so both are kept (issue #1091).
+
+**One at a time** (issue #1091). A restore and :func:`finish_interrupted`
+hold a lock on the target (``flock`` on :data:`LOCK_NAME` in it) — the
+restore from before it looks for a cut-off run until after its swap. A
+``palaia serve`` or a second restore started meanwhile would otherwise read
+the running restore's journal as a cut-off one and remove the folder it is
+unpacking into. Whoever finds the lock taken stops with a message instead
+of waiting.
 """
 
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import logging
+import os
 import secrets
 import shutil
 import tarfile
@@ -94,6 +106,61 @@ _STAGING_PREFIX = backup_check.RESTORE_FOLDER_PREFIX
 _OLD_PREFIX = f"{_STAGING_PREFIX}old-"
 #: The journal of a restore that is moving its files in: the commit point.
 JOURNAL_NAME = ".palaia-restore.json"
+#: The lock file a restore holds in its target while it runs; never moved,
+#: never restored, never backed up.
+LOCK_NAME = backup_check.RESTORE_LOCK_NAME
+
+
+@contextlib.contextmanager
+def _target_lock(into: Path) -> Iterator[None]:
+    """Hold the restore lock of the existing folder ``into``.
+
+    The lock file is removed again on release, by its holder only, so a
+    finished restore leaves nothing behind; whoever locked a file that was
+    removed meanwhile tries again with the one now at the path. Raises
+    :class:`RestoreError` at once if another process holds it.
+    """
+    path = into / LOCK_NAME
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    while True:
+        try:
+            fd = os.open(path, flags, 0o600)
+        except OSError as exc:
+            raise RestoreError(
+                f"palaia could not open {path} ({exc.strerror}), which keeps two restores "
+                f"of {into} from running at once. Fix what keeps it from being created, "
+                "then try again."
+            ) from exc
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            os.close(fd)
+            if isinstance(exc, BlockingIOError):
+                raise RestoreError(
+                    f"A restore into {into} is running right now (or palaia is finishing "
+                    "one there). Wait until it has ended, then try again."
+                ) from None
+            raise RestoreError(
+                f"palaia could not lock {path} ({exc.strerror}), which keeps two restores "
+                f"of {into} from running at once."
+            ) from exc
+        try:
+            held = os.fstat(fd)
+            current = os.stat(path, follow_symlinks=False)
+            same = (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino)
+        except FileNotFoundError:
+            same = False
+        if same:
+            break
+        os.close(fd)
+    try:
+        yield
+    finally:
+        try:
+            os.unlink(path)
+        except OSError as exc:
+            logger.warning("could not remove the restore lock %s (%s)", path, exc.strerror)
+        os.close(fd)
 
 
 def _remove(path: Path) -> None:
@@ -166,7 +233,7 @@ def _complete(into: Path, staging: Path, old: Path, restored: set[str]) -> None:
     """Move every old entry aside and every restored one in, from wherever a
     cut-off run left them; then remove the old ones, the private folders and
     the journal. Safe to run again after any step of it."""
-    skip = {staging.name, old.name, JOURNAL_NAME}
+    skip = {staging.name, old.name, JOURNAL_NAME, LOCK_NAME}
     for child in sorted(into.iterdir()):
         if child.name in skip or _foreign_private(child):
             continue
@@ -187,9 +254,16 @@ def finish_interrupted(into: Path) -> bool:
     if there was one. Without a journal the cut-off run had changed nothing
     in ``into``: its private folders go. With one, its moves are completed.
     Run before anything reads ``into``: ``palaia restore`` and ``palaia
-    serve`` do."""
+    serve`` do. Raises :class:`RestoreError` while a restore into ``into``
+    runs (:func:`_target_lock`): its journal is not a cut-off one."""
     if not into.is_dir():
         return False
+    with _target_lock(into):
+        return _finish_interrupted(into)
+
+
+def _finish_interrupted(into: Path) -> bool:
+    """:func:`finish_interrupted`, with the target's lock held."""
     journal = into / JOURNAL_NAME
     # A journal never written to its name: what it was to name was not made
     # (unpacking) or not committed (moving); the journal before it stands.
@@ -250,6 +324,29 @@ def _keep_foreign(into: Path) -> None:
             )
 
 
+def _make_room(into: Path, staging: Path) -> None:
+    """Before the journal names what the archive holds: a folder an earlier
+    restore left that the archive holds under a name ``into`` keeps one of
+    its own under gets a new name, so both are kept (issue #1091); a lock
+    file the archive holds is not restored."""
+    for child in sorted(staging.iterdir()):
+        if child.name == LOCK_NAME:
+            state_fs.remove(child)
+        elif child.name.startswith(_STAGING_PREFIX) and os.path.lexists(into / child.name):
+            while True:
+                renamed = f"{child.name}-{secrets.token_hex(4)}"
+                if not os.path.lexists(into / renamed) and not os.path.lexists(staging / renamed):
+                    break
+            _move(child, staging / renamed)
+            logger.warning(
+                "the backup holds %s, a folder an earlier restore left, and %s keeps one of "
+                "that name too; both are kept, the one from the backup as %s.",
+                child.name,
+                into,
+                into / renamed,
+            )
+
+
 def _swap_in(into: Path, staging: Path, old: Path) -> None:
     """Move ``into``'s old contents aside and ``staging``'s in, then delete
     the old ones. A move that fails is undone, so ``into`` holds either
@@ -257,6 +354,7 @@ def _swap_in(into: Path, staging: Path, old: Path) -> None:
     after the journal is finished at the next start."""
     faults.point("stage", old)
     old.mkdir(mode=0o700)
+    _make_room(into, staging)
     # Everything unpacked reaches the disk before the journal says so.
     state_fs.sync_tree(staging)
     _write_journal(into, staging, old, sorted(child.name for child in staging.iterdir()))
@@ -264,7 +362,11 @@ def _swap_in(into: Path, staging: Path, old: Path) -> None:
     moved_in: list[str] = []
     try:
         for child in sorted(into.iterdir()):
-            if child in (staging, old) or child.name == JOURNAL_NAME or _foreign_private(child):
+            if (
+                child in (staging, old)
+                or child.name in (JOURNAL_NAME, LOCK_NAME)
+                or _foreign_private(child)
+            ):
                 continue
             _move(child, old / child.name)
             moved_out.append(child.name)
@@ -340,8 +442,34 @@ def restore_archive(
         )
     if into.exists() and not into.is_dir():
         raise RestoreError(f"{into} is not a folder.")
-    finish_interrupted(into)
-    if into.is_dir() and any(into.iterdir()) and not replace:
+    created = not into.exists()
+    into.mkdir(parents=True, exist_ok=True)
+    try:
+        # Held from the look for a cut-off run until after the swap.
+        with _target_lock(into):
+            return _restore_locked(
+                archive, into, encrypted=encrypted, password=password, replace=replace
+            )
+    except BaseException:
+        if created:
+            # Only while it is empty: a run whose journal says it is moving
+            # is finished from there.
+            with contextlib.suppress(OSError):
+                into.rmdir()
+        raise
+
+
+def _restore_locked(
+    archive: Path,
+    into: Path,
+    *,
+    encrypted: bool,
+    password: Callable[[], str],
+    replace: bool,
+) -> RestoreReport:
+    """:func:`restore_archive` in the existing folder ``into``, its lock held."""
+    _finish_interrupted(into)
+    if any(c.name != LOCK_NAME for c in into.iterdir()) and not replace:
         raise RestoreError(
             f"{into} is not empty. Fix: restore into an empty folder, or add --replace to "
             "delete what is in it first (stop palaia before you do)."
@@ -355,8 +483,6 @@ def restore_archive(
         stream = _plain_stream(archive)
 
     with stream as source:
-        created = not into.exists()
-        into.mkdir(parents=True, exist_ok=True)
         # 0700, and a new name on every run: nobody else reads the restored
         # keys while they are unpacked, and nothing from an earlier run is
         # written into again. The journal names both folders before they
@@ -389,10 +515,15 @@ def restore_archive(
                     state_fs.remove_tree(staging)
                     state_fs.remove_tree(old)
                     state_fs.remove(into / JOURNAL_NAME)
-                    if created:
-                        into.rmdir()
             raise
     return RestoreReport(into=into, members=members, encrypted=encrypted)
 
 
-__all__ = ["JOURNAL_NAME", "RestoreError", "RestoreReport", "finish_interrupted", "restore_archive"]
+__all__ = [
+    "JOURNAL_NAME",
+    "LOCK_NAME",
+    "RestoreError",
+    "RestoreReport",
+    "finish_interrupted",
+    "restore_archive",
+]

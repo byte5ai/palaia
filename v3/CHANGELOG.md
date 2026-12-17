@@ -90,6 +90,8 @@ capability a user would notice.
 
 ### Crash safety
 
+- **A restore and a start of palaia no longer run into one folder at once**: a start or a second restore while a restore is unpacking now stops with a message instead of deleting the folder it unpacks into. A restore with `--replace` no longer fails when the backup and the target both hold a rescue folder of one name; both are kept (#1091).
+- **A backup without a password never carries a kept restore folder's secrets**: a folder an earlier restore left in palaia's data now needs a backup password as soon as it holds a secret store (a Telegram bot token too), the key that opens it or a backup key, not only when it holds credentials or sign-ins (#1091).
 - **Creating a memory holds up in races and crashes (#1091).** A second
   request for the same memory while the first is still being made is
   refused at once and can no longer take back the first one's success. A

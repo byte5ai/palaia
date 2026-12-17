@@ -84,8 +84,9 @@ Une copie d'un tel fichier ne sert à rien à qui n'a pas le mot de passe.
   d'autres services, car ces clés figurent dans chaque sauvegarde.
 - Un dossier nommé `.palaia-restore-old-…` dans les données de palaia
   contient les fichiers d'avant une restauration qui a échoué dans une
-  version précédente. Les sauvegardes l'incluent. S'il contient des clés pour
-  d'autres services, palaia n'écrit aucune sauvegarde tant que tu n'as pas
+  version précédente. Les sauvegardes l'incluent. S'il contient des secrets ou
+  des clés enregistrés (des clés pour d'autres services, un jeton de bot
+  Telegram, la clé de sauvegarde d'un mot de passe), palaia n'écrit aucune sauvegarde tant que tu n'as pas
   défini de mot de passe de sauvegarde, ou tant que tu n'as pas remis en place
   ce dont tu as besoin depuis ce dossier puis supprimé celui-ci.
 

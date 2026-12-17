@@ -84,8 +84,10 @@ Passwort nutzlos.
   Dienste aufbewahrt, weil diese Schlüssel in jedem Backup stecken.
 - Ein Ordner namens `.palaia-restore-old-…` in den Daten von palaia enthält
   die Dateien von vor einer Wiederherstellung, die in einer früheren Version
-  gescheitert ist. Backups schließen ihn ein. Enthält er Schlüssel für
-  andere Dienste, schreibt palaia kein Backup, bis du ein Backup-Passwort
+  gescheitert ist. Backups schließen ihn ein. Enthält er gespeicherte
+  Geheimnisse oder Schlüssel (Schlüssel für andere Dienste, ein
+  Telegram-Bot-Token, den Backup-Schlüssel eines Passworts), schreibt palaia
+  kein Backup, bis du ein Backup-Passwort
   festlegst oder das, was du brauchst, aus diesem Ordner zurückholst und ihn
   löschst.
 

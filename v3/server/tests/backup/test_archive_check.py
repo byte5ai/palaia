@@ -490,6 +490,7 @@ def test_the_check_names_the_same_files_as_the_hub() -> None:
     from palaia_hub.upstream.secrets import (
         CREDENTIAL_VALUES_TABLE,
         SECRETS_DB_NAME,
+        SECRETS_KEY_NAME,
         UPSTREAM_OAUTH_TABLE,
     )
 
@@ -498,5 +499,6 @@ def test_the_check_names_the_same_files_as_the_hub() -> None:
     assert backup_check.PAYLOAD_MEMBER == backup_crypto.PAYLOAD_MEMBER
     assert backup_check.CREDENTIALS_DB_NAME == DB_NAME
     assert backup_check.SECRETS_DB_NAME == SECRETS_DB_NAME
+    assert backup_check.SECRETS_KEY_NAME == SECRETS_KEY_NAME
     assert backup_check.CREDENTIAL_VALUES_TABLE == CREDENTIAL_VALUES_TABLE
     assert backup_check.UPSTREAM_OAUTH_TABLE == UPSTREAM_OAUTH_TABLE
