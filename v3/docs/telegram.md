@@ -521,10 +521,23 @@ from the command line that started it (`--channels plugin:palaia-channel@…`
 or `--dangerously-load-development-channels plugin:palaia-channel@…`), since
 Claude Code does not tell a channel server whether it registered it.
 
-**What happens on a restart.** Each start of the plugin opens a fresh
-listener on the channel name. The newest one of the same tool set wins: an
-older session still running on the same name is told it was replaced and
-stops listening. When the hub restarts, the plugin reconnects on its own
+A session counts as listening from its first request for messages, not
+from the moment it opened the channel: a plugin that opened the channel and
+exited at once never shows as listening, and nothing is handed to it.
+
+**What happens on a restart, and with a second session.** Each start of the
+plugin opens a fresh listener on the channel name. A session that has
+stopped listening — it exited, or the computer slept — is replaced by the
+next one that opens the name, so a restarted session gets its messages back
+on its own. While a session of the same tool set *is* listening, a second
+one on the same name does not take over: Claude Code may have started that
+second plugin without registering it as a channel (for example when the
+organisation's allowlist lacks it), and the plugin cannot tell. The second
+session waits and takes over once the first ends; Claude sees a short note
+from palaia about it in that session, and when you ask it to, it calls the
+plugin's `take_over_channel` tool to take the name over at once. The
+session that was replaced then receives nothing more until it is asked to
+take the name back. When the hub restarts, the plugin reconnects on its own
 and the same session keeps the name. The session directory records which
 tool set opened a channel session and under which name, so after a restart
 no other tool set can take the session over, and `telegram_channel_close`
@@ -546,6 +559,17 @@ cannot sign out a session that is not a channel.
   connector (§10).
 - **Not with `claude -p`** or the Agent SDK: Claude Code ignores channels
   there.
+
+**Tool sets with semantic tool routing.** A tool set that offers its
+tools through `find_tool` and `invoke_tool` only (SPEC-305) works too: the
+plugin sees that when it connects and calls the channel and Telegram tools
+through `invoke_tool`.
+
+**A lost answer is not a second message.** If the connection to the hub
+breaks after a `reply` reached it, the plugin does not send it again — the
+message may already be in the chat — and tells Claude that the outcome is
+unknown, so it can check before it repeats anything. The desktop bundle's
+proxy behaves the same way for every tool call.
 
 Treat a chat routed to a session like a terminal: whoever can write in that
 chat can ask the session to act. Route only chats where every member is

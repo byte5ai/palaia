@@ -16,6 +16,24 @@ capability a user would notice.
 
 - **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).
 
+### Telegram
+
+- **A second Claude Code session no longer takes Telegram messages from the
+  one that listens.** It waits and takes over when that session ends, or at
+  once when you ask Claude to (`take_over_channel`). A session that opened
+  the channel and quit at once no longer counts as listening, so messages
+  are not lost to it. (#1094)
+- **The Claude Code channel works with tool sets that use semantic tool
+  routing**, and a reply whose answer from palaia got lost is not sent a
+  second time. Long replies are no longer split inside an emoji, and
+  characters split across two network packets arrive whole. (#1094)
+- **A grant on a group's public `@name` stops covering the old group when
+  the name moves to another one**: palaia checks with Telegram before it
+  sends there by the old id. (#1094)
+- **Browser sign-in for the desktop bundle and the Claude Code channel
+  waits for its own redirect**: another request to the local sign-in page
+  no longer ends it. (#1094)
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a

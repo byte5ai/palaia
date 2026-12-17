@@ -20,11 +20,13 @@ wherever sessions do and its handle and session secret authenticate every
 later call. A handle is minted anew on every registration, though, and a
 Claude Code session is restarted all the time; ``config.yaml`` can only hold
 something stable. So a route names the MCP *profile* and the *channel*, and
-whichever session of that profile opened that name most recently receives:
-a restarted session takes its route back by opening the same name, and an
-older session of the same profile still holding it is told it was
-superseded. A session of another profile opening the same name neither
-displaces it nor receives its messages — each profile has its own names.
+the session of that profile holding that name receives: a restarted session
+takes its route back by opening the same name once the old one stopped
+listening, and the old one is told it was superseded. While a session is
+listening, another opening of the name is refused unless it asks to take
+over (issue #1094). A session of another profile opening the same name
+neither displaces it nor receives its messages — each profile has its own
+names.
 
 The directory stores which profile opened a channel session and under
 which name, in the same transaction as the registration and out of reach
@@ -123,6 +125,11 @@ class ChannelSupersededError(ChannelError):
 class ChannelSessionError(ChannelError):
     """The handle or session secret is wrong, or the session was not opened
     as a channel."""
+
+
+class ChannelBusyError(ChannelError):
+    """Another session of the same profile is listening on the name, and the
+    opening did not ask to take it over (issue #1094)."""
 
 
 class ChannelMessage(BaseModel):
@@ -261,6 +268,9 @@ class _Listener:
     queue: deque[ChannelMessage] = field(default_factory=deque)
     arrived: asyncio.Event = field(default_factory=asyncio.Event)
     waiting: int = 0
+    #: Whether the session ever asked for its messages. One that opened the
+    #: channel and never waited is not listening (issue #1094).
+    waited: bool = False
     superseded: bool = False
 
 
@@ -292,9 +302,15 @@ class SessionChannels:
     # ------------------------------------------------------------- lifecycle
 
     def _listening(self, listener: _Listener, now: float) -> bool:
+        """A wait is in flight, or one ended less than the grace period ago.
+        The grace starts with the first real wait, not with the opening: a
+        client that opens and exits before it waits never listened, and
+        messages must not be queued for it (issue #1094)."""
         if listener.superseded:
             return False
-        return listener.waiting > 0 or now - listener.last_seen_at <= self._grace
+        if listener.waiting > 0:
+            return True
+        return listener.waited and now - listener.last_seen_at <= self._grace
 
     def _prune(self, now: float) -> None:
         for handle, listener in list(self._listeners.items()):
@@ -327,11 +343,48 @@ class SessionChannels:
         self._listeners[listener.handle] = listener
         return superseded
 
+    def _holder(self, profile: str, name: str, now: float) -> _Listener | None:
+        """The session of ``profile`` listening on ``name`` right now, if any."""
+        live = [
+            listener
+            for listener in self._listeners.values()
+            if listener.name == name
+            and listener.profile == profile
+            and self._listening(listener, now)
+        ]
+        return max(live, key=lambda entry: entry.opened_at) if live else None
+
     async def open(
-        self, *, profile: str, name: str, scope: str = "", host: str = ""
+        self,
+        *,
+        profile: str,
+        name: str,
+        scope: str = "",
+        host: str = "",
+        takeover: bool = False,
     ) -> ChannelOpened:
-        """Register a session in the directory and open ``name`` for it."""
+        """Register a session in the directory and open ``name`` for it.
+
+        While another session of ``profile`` is listening on ``name``, the
+        opening is refused with :class:`ChannelBusyError` unless
+        ``takeover`` is set (issue #1094): a Claude Code session that did not
+        register the plugin as a channel cannot tell, and must not take the
+        name from one that did. A holder that stopped listening (it exited,
+        or never waited) is superseded without asking, so a restarted
+        session gets its route back on its own.
+        """
         name = channel_name(name)
+        now = self._now()
+        self._prune(now)
+        holder = self._holder(profile, name, now)
+        if holder is not None and not takeover:
+            where = f" on {holder.host}" if holder.host else ""
+            raise ChannelBusyError(
+                f"another Claude Code session{where} ({holder.scope or holder.handle}) is "
+                f"listening on channel {name!r} for MCP profile {profile!r}, so this one "
+                "did not take it over. Fix: end that session, and this one can open the "
+                "channel; or open it with takeover set to take it over now."
+            )
         result = await self._directory.register(
             scope=scope.strip() or f"Claude Code channel {name!r}",
             host=host.strip(),
@@ -342,7 +395,6 @@ class SessionChannels:
         )
         session: SessionRecord = result.session
         now = self._now()
-        self._prune(now)
         superseded = self._attach(
             _Listener(
                 name=name,
@@ -434,6 +486,7 @@ class SessionChannels:
         if listener.superseded and not listener.queue:
             raise self._superseded(listener)
         timeout = min(max(float(wait_seconds), 0.0), MAX_WAIT_SECONDS)
+        listener.waited = True
         if not listener.queue and timeout > 0:
             listener.arrived.clear()
             listener.waiting += 1
@@ -490,14 +543,8 @@ class SessionChannels:
         """
         now = self._now()
         self._prune(now)
-        live = [
-            listener
-            for listener in self._listeners.values()
-            if listener.name == name
-            and listener.profile == profile
-            and self._listening(listener, now)
-        ]
-        if not live:
+        listener = self._holder(profile, name, now)
+        if listener is None:
             raise NoListenerError(
                 f"no Claude Code session of MCP profile {profile!r} is listening "
                 f"on channel {name!r} right now. Fix: start Claude Code with the "
@@ -505,7 +552,6 @@ class SessionChannels:
                 f"PALAIA_CHANNEL={name}; messages that arrive while none is "
                 "listening are not kept."
             )
-        listener = max(live, key=lambda entry: entry.opened_at)
         received = ChannelMessage.from_inbound(message)
         if not self._may_receive(listener.profile, received):
             raise NotPermittedError(
@@ -560,6 +606,7 @@ __all__ = [
     "MayReceive",
     "QUEUE_LIMIT",
     "ChannelBatch",
+    "ChannelBusyError",
     "ChannelError",
     "ChannelMessage",
     "ChannelOpened",
