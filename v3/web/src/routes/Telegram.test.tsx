@@ -601,6 +601,58 @@ describe("editing (issue 463)", () => {
     );
   });
 
+  // Issue 1083: a rule names the people it accepts messages from.
+  it("names the people a rule accepts, and refuses what is no user id", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue(FULL_STATUS);
+    const replace = vi
+      .spyOn(api, "replaceTelegramRoute")
+      .mockResolvedValue(FULL_STATUS);
+
+    mount();
+    await screen.findByText("Event for automations");
+    const row = screen.getByText("Event for automations").closest("tr")!;
+    fireEvent.click(row.querySelector("button")!);
+    fireEvent.click(screen.getByRole("radio", { name: "A Claude Code session" }));
+    const senders = screen.getByLabelText(/Only these people/);
+    expect(
+      screen.getByText(/can also allow or deny the Claude Code session's tool use/),
+    ).toBeInTheDocument();
+    fireEvent.change(senders, { target: { value: "@ada" } });
+    expect(screen.getByText(/numbers, separated by commas/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+    fireEvent.change(senders, { target: { value: "7, 42" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith("hooked", "@opsroom", {
+        bot: "hooked",
+        chat: "@opsroom",
+        destination: { kind: "session", session: "claude-code", profile: "desk" },
+        senders: [7, 42],
+      }),
+    );
+  });
+
+  it("says in the rules table that a rule accepts only some people", async () => {
+    vi.spyOn(api, "telegramStatus").mockResolvedValue({
+      ...FULL_STATUS,
+      routes: [
+        {
+          bot: "support",
+          chat: "4242",
+          kind: "event",
+          destination: "event",
+          target: { kind: "event" },
+          senders: [7, 42],
+        },
+      ],
+    });
+
+    mount();
+    const badge = await screen.findByText("only 2 people");
+    expect(badge).toHaveAttribute("title", "7, 42");
+  });
+
   it("labels a session rule and says when nobody listens on it", async () => {
     vi.spyOn(api, "telegramStatus").mockResolvedValue({
       ...FULL_STATUS,
