@@ -120,6 +120,24 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   `telegram_send` and the profile's grant. Field names as documented in
   code.claude.com/docs/en/channels-reference ("Relay permission prompts"),
   checked 2026-12-17.
+- **Messenger envelopes ride the same wait (issue #1084).** A channel
+  session is a SPEC-402 session, so SPEC-403 envelopes can be addressed to
+  its handle. `telegram_channel_wait` collects them through the messenger
+  itself (`MessengerService.check` with the session's handle and secret),
+  so delivery state, redelivery of what is not acked, the body cap and
+  expiry are the messenger's, and the envelopes stay in its store. They
+  come under the messenger's scopes: collected only for a token with
+  `messenger:read`, acknowledged (the wait's `acks`) only with
+  `messenger:send`. The messenger tells the channels when an envelope
+  lands (`MessengerService.watch`), so a wait in flight returns at once.
+  The batch marks each item by `kind` (`telegram` or `messenger`, the
+  latter with `thread`, the conversation's first envelope id). The plugin
+  pushes an envelope once, as `notifications/claude/channel` with meta
+  `kind=messenger`, `envelope_id`, `from`, `message_type` and `thread`,
+  acknowledges it with its next wait, and answers through
+  `answer_message` (`messenger_send` from the session's handle, with
+  `reply_to`). A superseded session is handed its remaining envelopes
+  before it is told it was superseded.
 
 ## Deliverables
 1. `palaia_hub.telegram.models`: `kind: session` with a validated
@@ -133,19 +151,21 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
    directory in; a session route on a hub without one is a startup warning.
 4. Gateway tools `telegram_channel_open`, `telegram_channel_wait`,
    `telegram_channel_close` and `telegram_channel_info` (issue #1083) on
-   `telegram: true` profiles, under the `telegram:read` scope.
+   `telegram: true` profiles, under the `telegram:read` scope;
+   `telegram_channel_wait` also carries the session's messenger envelopes
+   under the messenger's scopes (issue #1084).
 5. `v3/clients/channel/`: the `palaia-channel` plugin (Node 18 or later):
    `plugin.json`, `.mcp.json`, `palaia-channel.mjs` and the vendored
    proxy. Tools `reply` (split at Telegram's 4096-character limit, the
-   first part threaded, never inside a character), `edit_message` and
-   `take_over_channel`. Settings from the environment
+   first part threaded, never inside a character), `edit_message`,
+   `take_over_channel` and `answer_message` (issue #1084). Settings from the environment
    or `~/.claude/channels/palaia/.env`: `PALAIA_HUB_URL`, `PALAIA_TOKEN` or
    the bundle's OAuth variables, `PALAIA_CHANNEL` (default `claude-code`).
    Listed in the repository's root `.claude-plugin/marketplace.json`.
 6. Dashboard: the Telegram rule editor offers **A Claude Code session**
    with a channel-name field; a rule shows who is listening, or that
    nobody is. English and German catalogs.
-7. Docs: `docs/telegram.md` §11, the site's Telegram page, the Claude Code
+7. Docs: `docs/telegram.md` §11, `docs/messenger.md` §8, the site's Telegram page, the Claude Code
    connect page, and the ADR-006 addendum.
 
 ## Acceptance criteria
@@ -156,6 +176,11 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
       handshake with the channel capability, the 2026-07-28 fallback, the
       notification and its meta, a split reply, a refused chat, and a clean
       exit that deregisters (`tests/telegram/test_channel_plugin.py`)
+- [x] a messenger envelope to the listening session arrives as a channel
+      event, is acked once pushed, and `answer_message` answers it in its
+      thread; delivery state and redelivery as for a polled envelope
+      (`tests/telegram/test_channel_envelopes.py`,
+      `tests/telegram/test_channel_plugin.py`)
 - [x] the vendored proxy is byte-identical to the bundle's; the plugin
       validates with `claude plugin validate`
 - [ ] a real Claude Code session accepts the channel with the

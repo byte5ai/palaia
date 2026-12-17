@@ -47,6 +47,7 @@ from ..messenger.models import MAX_BODY_BYTES
 from .api import BotApi, TelegramApiError, summary_line
 from .channels import (
     ChannelError,
+    ChannelInbox,
     ChannelInfo,
     ChannelMessage,
     SessionChannels,
@@ -381,6 +382,9 @@ class TelegramService:
             routes and the channel tools (issue #494) through
             :class:`~palaia_hub.telegram.channels.SessionChannels`. ``None`` —
             such a route is refused at delivery, like a missing messenger.
+        inbox: the messenger again, as the channel sessions read their own
+            envelopes from it (issue #1084). ``None`` — a channel carries
+            Telegram messages only.
         publish: the hub's event hook
             (:data:`palaia_hub.events.schema.HubEventHook`). ``None`` in
             tests and in a hub with no bus; the connector works either way.
@@ -398,6 +402,7 @@ class TelegramService:
         messenger: MessengerSink | None = None,
         vaults: Mapping[str, InboxSink] | None = None,
         directory: SessionDirectory | None = None,
+        inbox: ChannelInbox | None = None,
         publish: Any = None,
         ledger_capacity: int = DEFAULT_SENT_LEDGER_SIZE,
         now: Any = time.time,
@@ -429,6 +434,7 @@ class TelegramService:
                 may_receive=self._may_receive,
                 now=now,
                 approver_of=self._approver_of,
+                inbox=inbox,
             )
             if directory is not None
             else None

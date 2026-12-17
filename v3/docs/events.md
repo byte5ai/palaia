@@ -179,7 +179,7 @@ it.
 | Event | Origin | `data` fields | Fires when |
 |---|---|---|---|
 | `message.sent` | `messenger` | the envelope metadata above | `messenger_send` mints an envelope — once per envelope, so a broadcast fires this once per resolved recipient. (SPEC-405) The owner's `POST /api/messenger/send` mints one the same way, with `from: "owner"`. |
-| `message.received` | `messenger` | same shape (`state: delivered`) | `messenger_check` hands an envelope to its recipient. Fires exactly once per envelope, not on every poll: a checked envelope is `delivered` and is never handed over again. |
+| `message.received` | `messenger` | same shape (`state: delivered`) | `messenger_check` — or a Claude Code channel's wait call (`docs/messenger.md` §8) — hands an envelope to its recipient. Fires exactly once per envelope, not on every poll: a checked envelope is `delivered` and is never handed over again. |
 | `message.expired` | `messenger` | same shape | The TTL sweep deletes an envelope past its `expires_at` (default 24h, per-message override up to 7 days), or (SPEC-405) the owner ends a conversation via `POST /api/messenger/threads/{id}/end`, which expires only that thread's still-`pending` copies. Either way: the row and its body are gone; this event is all that is left of it. |
 
 Bodies reach exactly two places: the recipient, through `messenger_check`'s
