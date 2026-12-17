@@ -11,7 +11,7 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
     noProfiles: "No tool set may send yet. Add one under Who can send first.",
     nameLabel: "Channel name",
     nameHint:
-      "The name a Claude Code session listens under: PALAIA_CHANNEL in the palaia-channel plugin. The newest session of this tool set with this name gets the messages.",
+      "The name a Claude Code session listens under: PALAIA_CHANNEL in the palaia-channel plugin. The session of this tool set listening under this name gets the messages; another one started meanwhile waits until it ends, unless you ask it to take over.",
     listening: (host: string, profile: string) =>
       `Listening now${host ? ` on ${host}` : ""}, through the tool set ${profile}.`,
     notListening:
@@ -34,7 +34,7 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
       "Noch darf kein Werkzeug-Set senden. Füg zuerst eines unter „Wer senden darf“ hinzu.",
     nameLabel: "Kanalname",
     nameHint:
-      "Der Name, unter dem eine Claude-Code-Sitzung zuhört: PALAIA_CHANNEL im Plugin palaia-channel. Die neueste Sitzung dieses Werkzeug-Sets mit diesem Namen bekommt die Nachrichten.",
+      "Der Name, unter dem eine Claude-Code-Sitzung zuhört: PALAIA_CHANNEL im Plugin palaia-channel. Die Sitzung dieses Werkzeug-Sets, die unter diesem Namen zuhört, bekommt die Nachrichten; eine weitere, die in der Zeit startet, wartet, bis sie endet, außer du bittest sie, zu übernehmen.",
     listening: (host: string, profile: string) =>
       `Hört gerade zu${host ? ` auf ${host}` : ""}, über das Werkzeug-Set ${profile}.`,
     notListening:
@@ -57,7 +57,7 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
       "Todavía ningún conjunto de herramientas puede enviar. Añade uno primero en «Quién puede enviar».",
     nameLabel: "Nombre del canal",
     nameHint:
-      "El nombre con el que escucha una sesión de Claude Code: PALAIA_CHANNEL en el plugin palaia-channel. Recibe los mensajes la sesión más reciente de este conjunto con este nombre.",
+      "El nombre con el que escucha una sesión de Claude Code: PALAIA_CHANNEL en el plugin palaia-channel. Recibe los mensajes la sesión de este conjunto que escucha con este nombre; otra que arranque mientras tanto espera a que termine, salvo que le pidas que tome el relevo.",
     listening: (host: string, profile: string) =>
       `Escuchando ahora${host ? ` en ${host}` : ""}, con el conjunto de herramientas ${profile}.`,
     notListening:
@@ -80,7 +80,7 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
       "Aucun ensemble d’outils ne peut encore envoyer. Ajoutez-en d’abord un sous « Qui peut envoyer ».",
     nameLabel: "Nom du canal",
     nameHint:
-      "Le nom sous lequel une session Claude Code écoute : PALAIA_CHANNEL dans le plugin palaia-channel. La session la plus récente de cet ensemble portant ce nom reçoit les messages.",
+      "Le nom sous lequel une session Claude Code écoute : PALAIA_CHANNEL dans le plugin palaia-channel. La session de cet ensemble qui écoute sous ce nom reçoit les messages ; une autre démarrée entre-temps attend qu’elle se termine, sauf si vous lui demandez de prendre le relais.",
     listening: (host: string, profile: string) =>
       `À l’écoute${host ? ` sur ${host}` : ""}, avec l’ensemble d’outils ${profile}.`,
     notListening:
@@ -103,7 +103,7 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
       "Nessun set di strumenti può ancora inviare. Aggiungine prima uno in «Chi può inviare».",
     nameLabel: "Nome del canale",
     nameHint:
-      "Il nome con cui ascolta una sessione di Claude Code: PALAIA_CHANNEL nel plugin palaia-channel. Riceve i messaggi la sessione più recente di questo set con questo nome.",
+      "Il nome con cui ascolta una sessione di Claude Code: PALAIA_CHANNEL nel plugin palaia-channel. Riceve i messaggi la sessione di questo set in ascolto con questo nome; un’altra avviata nel frattempo aspetta che finisca, a meno che tu non le chieda di subentrare.",
     listening: (host: string, profile: string) =>
       `In ascolto ora${host ? ` su ${host}` : ""}, con il set di strumenti ${profile}.`,
     notListening:

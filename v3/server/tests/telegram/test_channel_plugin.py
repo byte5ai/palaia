@@ -40,7 +40,9 @@ import uvicorn
 
 from palaia_hub.directory.service import DirectoryService
 from palaia_hub.directory.store import DirectoryStore
-from palaia_hub.gateway.telegram_tools import build_telegram_gateway
+from palaia_hub.gateway.config import ProfileConfig
+from palaia_hub.gateway.semantic_routing import build_semantic_routing_server
+from palaia_hub.gateway.telegram_tools import build_telegram_gateway, build_telegram_server
 from palaia_hub.telegram.channels import CHANNEL_CAPABILITY_PREFIX
 from palaia_hub.telegram.models import MAX_MESSAGE_CHARS, TelegramSettings
 from palaia_hub.telegram.service import TelegramService
@@ -90,10 +92,18 @@ class _Hub:
     """The Telegram tool server on a real socket, in a thread with its own
     event loop — the loop the connector's state lives in."""
 
-    def __init__(self, service: TelegramService) -> None:
+    def __init__(self, service: TelegramService, *, semantic_routing: bool = False) -> None:
         self.service = service
         self.port = _free_port()
-        app = build_telegram_gateway(service, profile="default").app
+        if semantic_routing:
+            # A profile with semantic tool routing offers find_tool and
+            # invoke_tool only (SPEC-305), wrapped around the real tools.
+            router = build_semantic_routing_server(
+                ProfileConfig(path="default"), build_telegram_server(service, profile="default")
+            )
+            app = router.http_app(path="/")
+        else:
+            app = build_telegram_gateway(service, profile="default").app
         self._server = uvicorn.Server(
             uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning")
         )
@@ -212,15 +222,44 @@ def fake_api() -> FakeBotApi:
     return FakeBotApi()
 
 
-@pytest.fixture
-def hub(directory: DirectoryService, fake_api: FakeBotApi) -> Iterator[_Hub]:
-    service = TelegramService(
-        TelegramSettings.model_validate(_SETTINGS),
+#: Issue #1083: Ada (user 7) is named on the rule for her chat; the group
+#: 5555 reaches the same channel through a rule open to everyone.
+_RELAY_SETTINGS: dict[str, Any] = {
+    **_SETTINGS,
+    "routes": [
+        {**_SETTINGS["routes"][0], "senders": [7]},
+        {**_SETTINGS["routes"][0], "chat": "5555"},
+    ],
+    "grants": [{"profile": "default", "bots": ["personal"], "chats": ["4242", "5555"]}],
+}
+
+
+def _service(
+    directory: DirectoryService, fake_api: FakeBotApi, settings: dict[str, Any] = _SETTINGS
+) -> TelegramService:
+    return TelegramService(
+        TelegramSettings.model_validate(settings),
         fake_api,
         FakeSecrets({"telegram_personal": "1:AAH-test"}),
         directory=directory,
     )
-    with _Hub(service) as running:
+
+
+@pytest.fixture
+def hub(directory: DirectoryService, fake_api: FakeBotApi) -> Iterator[_Hub]:
+    with _Hub(_service(directory, fake_api)) as running:
+        yield running
+
+
+@pytest.fixture
+def relay_hub(directory: DirectoryService, fake_api: FakeBotApi) -> Iterator[_Hub]:
+    with _Hub(_service(directory, fake_api, _RELAY_SETTINGS)) as running:
+        yield running
+
+
+@pytest.fixture
+def routed_hub(directory: DirectoryService, fake_api: FakeBotApi) -> Iterator[_Hub]:
+    with _Hub(_service(directory, fake_api), semantic_routing=True) as running:
         yield running
 
 
@@ -307,7 +346,7 @@ def test_a_routed_telegram_message_reaches_the_session_and_the_answer_goes_back(
     # 4. Claude answers with `reply`; a long answer goes out in parts, the
     #    first threaded under the question, all through the hub's grant.
     tools = plugin.request("tools/list", {})["result"]["tools"]
-    assert {tool["name"] for tool in tools} == {"reply", "edit_message"}
+    assert {tool["name"] for tool in tools} == {"reply", "edit_message", "take_over_channel"}
     answer = "y" * (MAX_MESSAGE_CHARS + 10)
     replied = plugin.request(
         "tools/call",
@@ -396,7 +435,7 @@ def test_a_session_not_started_as_a_channel_does_not_listen(hub: _Hub, tmp_path:
         )
         plain.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         tools = plain.request("tools/list", {})["result"]["tools"]
-        assert {tool["name"] for tool in tools} == {"reply", "edit_message"}
+        assert {tool["name"] for tool in tools} == {"reply", "edit_message", "take_over_channel"}
         deadline = time.monotonic() + 3
         while "does not listen" not in plain.log():
             assert time.monotonic() < deadline, plain.log()
@@ -451,3 +490,184 @@ def test_a_hub_address_from_the_environment_never_takes_the_files_key(tmp_path: 
 
     stray = _config({**base, "PALAIA_TOKEN": "plt_other"})
     assert "PALAIA_TOKEN is set in the environment, but PALAIA_HUB_URL is not" in stray["error"]
+
+
+def _initialize(plugin: _Plugin) -> None:
+    plugin.request(
+        "initialize",
+        {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}},
+    )
+    plugin.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+
+def test_a_profile_with_semantic_tool_routing_still_listens_and_replies(
+    routed_hub: _Hub, tmp_path: Path, fake_api: FakeBotApi
+) -> None:
+    """Issue #1094: a profile with semantic tool routing offers only find_tool
+    and invoke_tool, and the plugin kept calling telegram_channel_open by
+    name, retrying a connection that could never succeed."""
+    plugin = _Plugin(routed_hub.url, tmp_path)
+    try:
+        _initialize(plugin)
+        [session] = _listening(routed_hub)
+        assert session.name == "laptop"
+        update = message_update(1, chat_id=4242, text="ping", message_id=7, chat_type="private")
+        outcome = routed_hub.run(routed_hub.service.handle_update("personal", update))
+        assert outcome.delivered, outcome.detail
+        event = plugin.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+        assert event["params"]["content"] == "ping"
+        replied = plugin.request(
+            "tools/call",
+            {"name": "reply", "arguments": {"bot": "personal", "chat_id": "4242", "text": "pong"}},
+        )["result"]
+        assert not replied.get("isError"), replied
+        assert [s["text"] for s in fake_api.sent] == ["pong"]
+    finally:
+        _stop(plugin.process)
+
+
+def test_a_second_session_waits_and_takes_over_only_when_asked(hub: _Hub, tmp_path: Path) -> None:
+    """Issue #1094: a session whose Claude Code did not register the plugin
+    as a channel cannot tell, so a second session on the same name must not
+    displace the one that listens; it waits, and takes over on request."""
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    first = _Plugin(hub.url, tmp_path / "a")
+    second = _Plugin(hub.url, tmp_path / "b")
+    try:
+        _initialize(first)
+        [holder] = _listening(hub)
+        _initialize(second)
+        status = second.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+        assert status["params"]["meta"] == {"kind": "status", "channel": "laptop"}
+        assert "take_over_channel" in status["params"]["content"]
+        channels = hub.service.channels
+        assert channels is not None
+        assert [row.handle for row in channels.sessions()] == [holder.handle]
+
+        update = message_update(1, chat_id=4242, text="first", message_id=7, chat_type="private")
+        assert hub.run(hub.service.handle_update("personal", update)).delivered
+        event = first.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+        assert event["params"]["content"] == "first"
+
+        taken = second.request("tools/call", {"name": "take_over_channel", "arguments": {}})
+        assert not taken["result"].get("isError"), taken
+        deadline = time.monotonic() + _TIMEOUT
+        while [row.handle for row in channels.sessions() if row.listening] in ([holder.handle], []):
+            assert time.monotonic() < deadline, second.log()
+            time.sleep(0.1)
+        update = message_update(2, chat_id=4242, text="second", message_id=8, chat_type="private")
+        outcome = hub.run(hub.service.handle_update("personal", update))
+        assert outcome.delivered and holder.handle not in outcome.detail, outcome.detail
+        event = second.next_where(
+            lambda m: (
+                m.get("method") == "notifications/claude/channel"
+                and m["params"]["meta"].get("kind") != "status"
+            )
+        )
+        assert event["params"]["content"] == "second"
+    finally:
+        _stop(first.process)
+        _stop(second.process)
+
+
+def test_a_long_reply_is_never_split_inside_a_character() -> None:
+    """Issue #1094: a hard cut at the length limit could fall between the two
+    UTF-16 halves of an emoji, sending a broken character in each part."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then((m) => {"
+        "  const text = 'a'.repeat(4095) + '\\u{1F99C}' + 'b'.repeat(10);"
+        "  const parts = m.chunkText(text);"
+        "  const whole = parts.every((p) => p.length <= 4096 && p.isWellFormed());"
+        "  const joined = parts.join('') === text;"
+        "  console.log(JSON.stringify({ whole, joined, n: parts.length }));"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    assert json.loads(result.stdout) == {"whole": True, "joined": True, "n": 2}
+
+
+def test_tool_approvals_are_relayed_to_the_named_senders_only(
+    relay_hub: _Hub, tmp_path: Path, fake_api: FakeBotApi
+) -> None:
+    """Issue #1083: a rule that names its senders lets the session relay
+    Claude Code's tool approvals: the prompt goes to the chat a named sender
+    wrote from, their "yes <id>" becomes the verdict, and the same answer
+    from anyone else is ignored."""
+    (tmp_path / "plain").mkdir()
+    plain = _Plugin(relay_hub.url, tmp_path / "plain", as_channel=False)
+    try:
+        hello = plain.request(
+            "initialize",
+            {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}},
+        )["result"]
+        # Not started as a channel: no relay, whatever the rules say.
+        assert "claude/channel/permission" not in hello["capabilities"]["experimental"]
+    finally:
+        _stop(plain.process)
+
+    plugin = _Plugin(relay_hub.url, tmp_path)
+    try:
+        hello = plugin.request(
+            "initialize",
+            {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}},
+        )["result"]
+        assert hello["capabilities"]["experimental"] == {
+            "claude/channel": {},
+            "claude/channel/permission": {},
+        }
+        plugin.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        _listening(relay_hub)
+
+        def deliver(update_id: int, chat: int, text: str, sender: Any = None) -> None:
+            update = message_update(
+                update_id, chat_id=chat, text=text, chat_type="private", sender=sender
+            )
+            outcome = relay_hub.run(relay_hub.service.handle_update("personal", update))
+            assert outcome.delivered, outcome.detail
+
+        deliver(1, 4242, "please deploy")
+        event = plugin.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+        assert event["params"]["content"] == "please deploy"
+
+        plugin.send(
+            {
+                "jsonrpc": "2.0",
+                "method": "notifications/claude/channel/permission_request",
+                "params": {
+                    "request_id": "abcde",
+                    "tool_name": "Bash",
+                    "description": "Deploy the site",
+                    "input_preview": '{"command": "make deploy"}',
+                },
+            }
+        )
+        deadline = time.monotonic() + _TIMEOUT
+        while not fake_api.sent:
+            assert time.monotonic() < deadline, plugin.log()
+            time.sleep(0.05)
+        [prompt] = fake_api.sent
+        assert prompt["chat_id"] == "4242"
+        assert "Bash" in prompt["text"] and "make deploy" in prompt["text"]
+        assert 'Reply "yes abcde"' in prompt["text"]
+
+        # Eve writes in the open group: her answer is no verdict and no
+        # message for Claude either.
+        deliver(2, 5555, "yes abcde", sender={"id": 99, "first_name": "Eve"})
+        deliver(3, 4242, "YES abcde")
+        seen: list[dict[str, Any]] = []
+        verdict = plugin.next_where(
+            lambda m: seen.append(m) or m.get("method") == "notifications/claude/channel/permission"
+        )
+        assert verdict["params"] == {"request_id": "abcde", "behavior": "allow"}
+        assert [m for m in seen if m.get("method") == "notifications/claude/channel"] == []
+        assert len([m for m in seen if "permission" in str(m.get("method"))]) == 1
+        assert "ignored an answer" in plugin.log()
+    finally:
+        _stop(plugin.process)
