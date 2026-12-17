@@ -640,11 +640,18 @@ it arrives, as a `<channel kind="messenger">` event with `envelope_id`,
 conversation), and Claude answers it with the plugin's `answer_message`
 tool, which sends a messenger reply to its sender in the same thread.
 Telegram messages carry `kind="telegram"`. The messenger's own rules apply
-unchanged: a message is at most 4096 bytes, it counts as delivered when the
-plugin collects it, and the plugin acknowledges it once it has pushed it
-into the session — the sender then sees it as handled, as if the session had
-checked and acknowledged it itself. A message the plugin collected but could
-not push (the connection broke) comes again and is pushed once. A message
+unchanged: a message is at most 4096 bytes, and it counts as delivered when
+the plugin collects it. It counts as handled (acknowledged) only once Claude
+acts on it: answering it with `answer_message` does that, and for a message
+that needs no answer Claude calls the plugin's `acknowledge_message`. The
+plugin cannot do it on its own when it pushes the message: Claude Code does
+not confirm a channel event, and where it did not register the plugin as a
+channel (for example an organisation allowlist without it) it drops the
+event silently (code.claude.com/docs/en/channels-reference). The sender
+therefore sees a message as delivered, not handled, until Claude has
+acted on it, also when the session ends first (issue #1125). A message the
+plugin collected but could not push (the connection broke) comes again and
+is pushed once. A message
 sent to a session that never listens stays in the messenger, unread, until
 it expires. Without the messenger on the tool set, the channel carries
 Telegram messages only, and the messenger leaves the session's messages

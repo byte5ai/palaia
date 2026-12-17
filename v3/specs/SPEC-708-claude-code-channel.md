@@ -127,17 +127,31 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   so delivery state, redelivery of what is not acked, the body cap and
   expiry are the messenger's, and the envelopes stay in its store. They
   come under the messenger's scopes: collected only for a token with
-  `messenger:read`, acknowledged (the wait's `acks`) only with
-  `messenger:send`. The messenger tells the channels when an envelope
+  `messenger:read`. The messenger tells the channels when an envelope
   lands (`MessengerService.watch`), so a wait in flight returns at once.
   The batch marks each item by `kind` (`telegram` or `messenger`, the
   latter with `thread`, the conversation's first envelope id). The plugin
   pushes an envelope once, as `notifications/claude/channel` with meta
   `kind=messenger`, `envelope_id`, `from`, `message_type` and `thread`,
-  acknowledges it with its next wait, and answers through
-  `answer_message` (`messenger_send` from the session's handle, with
-  `reply_to`). A superseded session is handed its remaining envelopes
-  before it is told it was superseded.
+  and answers through `answer_message` (`messenger_send` from the
+  session's handle, with `reply_to`). A superseded session is handed its
+  new envelopes before it is told it was superseded.
+- **An envelope is acknowledged only when Claude acts on it (issue
+  #1125).** Claude Code does not acknowledge a channel notification and
+  drops it silently where it did not register the plugin as a channel
+  (channels-reference, "Notification format", checked 2026-12-17), so a
+  push is no delivery to Claude. The plugin calls `messenger_ack` — in the
+  inbox of the session the envelope reached, so `messenger:send` — only
+  when Claude answers with `answer_message` or calls
+  `acknowledge_message`; neither wait nor close acknowledges anything.
+  Until then the envelope stays `delivered`, the messenger's state for
+  "handed over, not confirmed", and the sender sees exactly that. The
+  wait's `pushed` names the envelopes the plugin pushed and Claude has not
+  acted on (at most 500); the hub leaves them out of the batch, and only
+  news — a Telegram message or an envelope not handed over before — ends a
+  wait early or keeps a superseded session going, so an unacknowledged
+  envelope neither returns on every wait nor makes the plugin poll in a
+  loop.
 
 ## Deliverables
 1. `palaia_hub.telegram.models`: `kind: session` with a validated
@@ -158,7 +172,8 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
    `plugin.json`, `.mcp.json`, `palaia-channel.mjs` and the vendored
    proxy. Tools `reply` (split at Telegram's 4096-character limit, the
    first part threaded, never inside a character), `edit_message`,
-   `take_over_channel` and `answer_message` (issue #1084). Settings from the environment
+   `take_over_channel`, `answer_message` (issue #1084) and
+   `acknowledge_message` (issue #1125). Settings from the environment
    or `~/.claude/channels/palaia/.env`: `PALAIA_HUB_URL`, `PALAIA_TOKEN` or
    the bundle's OAuth variables, `PALAIA_CHANNEL` (default `claude-code`).
    Listed in the repository's root `.claude-plugin/marketplace.json`.
@@ -177,10 +192,14 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
       notification and its meta, a split reply, a refused chat, and a clean
       exit that deregisters (`tests/telegram/test_channel_plugin.py`)
 - [x] a messenger envelope to the listening session arrives as a channel
-      event, is acked once pushed, and `answer_message` answers it in its
-      thread; delivery state and redelivery as for a polled envelope
+      event, and `answer_message` answers it in its thread; delivery state
+      and redelivery as for a polled envelope
       (`tests/telegram/test_channel_envelopes.py`,
       `tests/telegram/test_channel_plugin.py`)
+- [x] a pushed envelope stays `delivered` — through later waits and the
+      close — until Claude answers it or calls `acknowledge_message`; an
+      envelope already pushed neither ends a wait early nor keeps a
+      superseded session going (issue #1125, same files)
 - [x] the vendored proxy is byte-identical to the bundle's; the plugin
       validates with `claude plugin validate`
 - [ ] a real Claude Code session accepts the channel with the

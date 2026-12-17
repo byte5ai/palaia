@@ -174,7 +174,9 @@ ignoriert. Nenn nur Personen, die du auch an deine Tastatur lassen würdest.
 verbunden sind, können dieser Sitzung auch [Nachrichten](/agents-messages/)
 schicken. Hat das Tool-Set den Messenger eingeschaltet, erscheinen sie in der
 Claude-Code-Sitzung, sobald sie ankommen, und Claude kann sie in derselben
-Unterhaltung beantworten. Der Absender sieht die Nachricht dann als gelesen.
+Unterhaltung beantworten. Der Absender sieht eine Nachricht erst als gelesen,
+wenn Claude sie beantwortet oder als gelesen markiert hat; bis dahin gilt sie
+als zugestellt.
 
 Gut zu wissen:
 

@@ -180,7 +180,9 @@ personnes que tu laisserais utiliser ton clavier.
 peuvent aussi envoyer des [messages](/agents-messages/) à cette session.
 Quand le jeu d'outils a le messenger activé, ils apparaissent dans la
 session Claude Code dès leur arrivée, et Claude peut y répondre dans la
-même conversation. L'expéditeur voit alors le message comme lu.
+même conversation. L'expéditeur ne voit un message comme lu qu'une fois que
+Claude y a répondu ou l'a marqué comme lu ; jusque-là, il apparaît comme
+remis.
 
 Bon à savoir :
 
