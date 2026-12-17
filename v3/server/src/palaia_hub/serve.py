@@ -36,6 +36,7 @@ from fastapi import FastAPI
 
 from .admin import AdminToolkit
 from .agents import AgentJournal, AgentService, AgentStore
+from .agents.messenger import AgentHandles
 from .agents.model import build_runner_factory
 from .agents.service import routes_to_agents
 from .agents.store import JOURNAL_RELATIVE_PATH as AGENT_JOURNAL_RELATIVE_PATH
@@ -692,8 +693,9 @@ async def build_production_app(
 
     # SPEC-704: palaia agents. Each runs on a profile of its own on this
     # gateway, through the same model runners as the curator, with a
-    # short-lived token per run; Telegram messages routed to an agent start
-    # a run, and its sends go through the agent's own fence.
+    # short-lived token per run; Telegram messages routed to an agent, and
+    # messages to its messenger handle, start a run, and its sends go
+    # through the agent's own fence.
     def _publish_agent_event(event: str, data: dict[str, Any]) -> None:
         publish_from_hook(event_bus, event, data, origin="agents")
 
@@ -720,6 +722,7 @@ async def build_production_app(
         ),
         hub_model=lambda: model_selection.current,
         telegram_routes=lambda: routes_to_agents(telegram_runtime.service.settings),
+        handles=AgentHandles(directory_service, messenger_service),
     )
     telegram_runtime.service.agents = agent_service
     telegram_runtime.service.fence = agent_service.fence

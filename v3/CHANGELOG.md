@@ -29,6 +29,12 @@ capability a user would notice.
   built for the model it checked, a script step stopped while its image
   downloads never starts, and an agent and a person creating the same
   connection at once no longer collide.
+- **A palaia agent can have its own handle in palaia's messenger** (#1086).
+  Give it the messenger and it appears in the session directory as
+  `agent-<name>`; your AI apps write to it there like to any other
+  session. A message starts a run, and the agent answers the one who wrote,
+  nobody else. palaia keeps the handle's secret to itself; a broadcast or a
+  message from another agent starts no run.
 
 ### Install and update
 

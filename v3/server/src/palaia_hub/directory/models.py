@@ -85,6 +85,11 @@ class SessionNotFoundError(DirectoryError):
     out past its prune threshold)."""
 
 
+class HandleTakenError(DirectoryError):
+    """A handle the hub wants for one of its own sessions (a palaia agent's,
+    #1086) belongs to a session somebody else registered."""
+
+
 class SessionSecretMismatchError(DirectoryError):
     """The presented session secret does not match the one issued at
     registration for this handle — the impersonation guard (SPEC-402
@@ -95,6 +100,7 @@ class SessionSecretMismatchError(DirectoryError):
 __all__ = [
     "DeregisterResult",
     "DirectoryError",
+    "HandleTakenError",
     "HeartbeatResult",
     "ListResult",
     "QueryResult",
