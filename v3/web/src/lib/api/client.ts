@@ -1477,6 +1477,9 @@ export interface ConsolidationRun {
   summary: string;
   counts: ConsolidationCounts;
   error: string | null;
+  /** The memory's identity when the run started; a memory created anew
+   * under the same name has another one (the run never touches it). */
+  memory_id?: string | null;
   /** Empty in the list answer; the run's own answer carries them. */
   changes: ConsolidationChange[];
 }
