@@ -73,7 +73,7 @@ import secrets
 import sqlite3
 import threading
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -540,6 +540,10 @@ class SecretStore:
         #: key (an rc15 entry both name); only the owner reads, changes or
         #: removes one until they decided which it is.
         self._held: set[str] = set()
+        #: #1091: rules that hold every name they match, for when the names
+        #: could not be listed; a name the owner released is exempt.
+        self._held_rules: list[Callable[[str], bool]] = []
+        self._released: set[str] = set()
         # SPEC-502 finding: the paragraph that used to stand here claimed
         # SQLite creates the ``-wal``/``-shm`` siblings with the database's
         # own mode. It does not — it creates them under the process umask,
@@ -637,14 +641,28 @@ class SecretStore:
         with self._lock:
             self._held.update(names)
 
+    def hold_matching(self, rule: Callable[[str], bool]) -> None:
+        """Hold every name ``rule`` matches, also one not listed yet (#1091).
+
+        For a start that could not list the secrets: which names exist is
+        unknown, so each one is judged when it is read.
+        """
+        with self._lock:
+            self._held_rules.append(rule)
+
     def release(self, name: str) -> None:
         """The owner decided: ``name`` is an ordinary secret again."""
         with self._lock:
             self._held.discard(name)
+            self._released.add(name)
 
     def is_held(self, name: str) -> bool:
         with self._lock:
-            return name in self._held
+            if name in self._held:
+                return True
+            if name in self._released:
+                return False
+            return any(rule(name) for rule in self._held_rules)
 
     def _refuse_held(self, name: str, owner_only: bool) -> None:
         if self.is_held(name) and not owner_only:

@@ -81,7 +81,9 @@ def pick_locale(accept_language: str | None) -> Locale:
         if primary == "*":
             wildcard = wildcard or (weight, position)
         elif primary not in named or weight > named[primary][0]:
-            named[primary] = (weight, named.get(primary, (0.0, position))[1])
+            # The higher weight brings its own position (#1091): a later,
+            # weightier entry does not keep an earlier, lighter one's place.
+            named[primary] = (weight, position)
     best: Locale = DEFAULT_LOCALE
     best_rank = (0.0, 0)
     for locale in LOCALES:
