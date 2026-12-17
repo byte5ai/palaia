@@ -1240,6 +1240,11 @@ def create_app(
                     telegram_runtime,
                 ),
                 approval_secret=_approval_secret(telegram_runtime),
+                # Issue #1103: only the owner creates or changes an agent
+                # target, so only the owner changes a secret one names.
+                owner_names=(
+                    target_service.store.secret_names if target_service is not None else None
+                ),
             )
         )
     if dynamic_gateway is not None and upstream_service is not None:

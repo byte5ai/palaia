@@ -49,7 +49,7 @@ def test_an_http_target_names_an_address_or_its_secret_exactly_once() -> None:
         parse_target(
             {"kind": "http", "name": "x", "url": "https://example.com/", "url_secret": "hook"}
         )
-    with pytest.raises(ValidationError, match="not a usable address"):
+    with pytest.raises(ValidationError, match="address is not usable"):
         parse_target({"kind": "http", "name": "x", "url": "ftp://example.com/"})
     hook = parse_target({"kind": "http", "name": "zap", "url_secret": "zapier-hook"})
     assert hook.secret_names() == {"zapier-hook"}

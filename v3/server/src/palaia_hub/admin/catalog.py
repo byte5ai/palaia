@@ -2015,6 +2015,15 @@ def automations_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 # ---------------------------------------------------------------- agent targets
 
 
+#: What a target's arguments may carry a credential in, though they should
+#: not: a token typed into a plain header ``value`` (refused, but after the
+#: call is journalled), and an ``url`` that is itself the credential (a
+#: Zapier or n8n hook that belongs in ``url_secret``). Neither is a stored
+#: secret yet, so the journal's value scan cannot know it; these keys are
+#: hidden wherever they appear in the arguments.
+_TARGET_SECRET_ARGS = ("value", "url")
+
+
 def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     """Issue #1103: the outside agents and services automations and Telegram
     rules hand work to. Secrets are named here, never passed: store a token
@@ -2039,6 +2048,7 @@ def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "POST",
             "/api/targets",
             body=TargetRequest,
+            secret_args=_TARGET_SECRET_ARGS,
         ),
         route_tool(
             "palaia_target_update",
@@ -2048,6 +2058,7 @@ def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "/api/targets/{name}",
             body=TargetRequest,
             params=target,
+            secret_args=_TARGET_SECRET_ARGS,
         ),
         route_tool(
             "palaia_target_enable",

@@ -27,13 +27,11 @@ from urllib.parse import urlsplit
 import httpx
 
 from ...credentials.addresses import PrivateAddress, UnresolvedHost
+from ...security.quiet_http_log import quiet_http_log
 from ..framing import Forward
 from ..ledger import TargetLedger
 from ..models import KindInfo, TargetConfig
 from ..texts import T
-
-#: The longest piece of a service's own error message palaia repeats.
-MAX_SERVICE_MESSAGE = 300
 
 #: The most of a response body palaia reads.
 MAX_RESPONSE_BYTES = 256 * 1024
@@ -115,27 +113,6 @@ def host_of(url: str) -> str:
     return urlsplit(url).hostname or "?"
 
 
-def service_message(response: httpx.Response) -> str:
-    """The service's own error message, when it sent one, clipped."""
-    try:
-        data: Any = json.loads(response.content[:MAX_RESPONSE_BYTES])
-    except (ValueError, UnicodeDecodeError):
-        return ""
-    message: Any = None
-    if isinstance(data, dict):
-        error = data.get("error")
-        if isinstance(error, dict):
-            message = error.get("message") or error.get("code")
-        elif isinstance(error, str):
-            message = error
-        if message is None:
-            message = data.get("message")
-    if not isinstance(message, str):
-        return ""
-    text = " ".join(message.split())
-    return text[:MAX_SERVICE_MESSAGE]
-
-
 def _retry_after(response: httpx.Response) -> float | None:
     value = response.headers.get("retry-after")
     if value is None:
@@ -158,10 +135,15 @@ async def send(
     """One request, its failures translated into :class:`CallFailed`.
 
     ``host`` is what the messages name: never the full address, which may
-    hold a credential (a Zapier hook address, say).
+    hold a credential (a Zapier hook address, say), and the HTTP library's
+    own request log is muted for the same reason
+    (:mod:`palaia_hub.security.quiet_http_log`).
     """
     try:
-        response = await client.request(method, url, timeout=timeout, **kwargs)
+        # The HTTP library would log the full address, which may hold a
+        # credential; the answer is read inside the same block.
+        with quiet_http_log():
+            response = await client.request(method, url, timeout=timeout, **kwargs)
     except PrivateAddress:
         raise CallFailed(T("private", host=host), arrived=False, permanent=True) from None
     except UnresolvedHost:
@@ -197,12 +179,11 @@ def check_status(response: httpx.Response, *, host: str) -> None:
             retry_after=_retry_after(response),
             status=status,
         )
-    message = service_message(response)
-    text = (
-        T("status_said", host=host, status=status, message=message)
-        if message
-        else T("status", host=host, status=status)
-    )
+    # palaia's own words only: what a service writes into its error answer
+    # may echo a token or the forwarded text, and this line goes into the
+    # log, the ``target.failed`` event, the REST answer and an automation's
+    # delivery log.
+    text = T("status", host=host, status=status)
     if status >= 500 or status == 408:
         raise CallFailed(text, arrived=None, retry_after=_retry_after(response), status=status)
     raise CallFailed(text, arrived=True, permanent=True, status=status)
@@ -218,7 +199,6 @@ def json_body(response: httpx.Response) -> dict[str, Any]:
 
 
 __all__ = [
-    "MAX_SERVICE_MESSAGE",
     "Adapter",
     "CallContext",
     "CallFailed",
@@ -227,5 +207,4 @@ __all__ = [
     "host_of",
     "json_body",
     "send",
-    "service_message",
 ]
