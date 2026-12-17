@@ -428,7 +428,7 @@ async def test_the_daily_cap_stops_proactive_messages_not_answers(harness: Harne
     async def model(request: SessionRequest) -> SessionResult:
         for chat in ("-100", "-100", "-100", "-555"):
             try:
-                fence.check(profile, "ops", chat)
+                fence.reserve(profile, "ops", chat)
                 fence.sent(profile, "ops", chat)
                 outcomes.append(f"sent {chat}")
             except NotPermittedError as exc:
@@ -481,8 +481,8 @@ async def test_a_dry_run_keeps_its_messages_for_the_caller(harness: Harness) -> 
     assert outcome.messages == [{"bot": "ops", "chat": "-100", "text": "would say this"}]
     assert "pretend the page changed" in harness.runner.requests[0].prompt
     assert "dry run" in harness.runner.requests[0].prompt.lower()
-    # A dry run does not use up the day's runs.
-    assert service.journal.runs_on("watcher", "2026-03-02") == 0
+    # A dry run costs what a run costs: it uses up one of the day's runs.
+    assert service.journal.runs_on("watcher", "2026-03-02") == 1
 
 
 async def test_asking_chat_is_part_of_the_run_context(harness: Harness) -> None:
