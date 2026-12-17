@@ -23,9 +23,11 @@ is dropped whole — all or nothing per group:
 from __future__ import annotations
 
 import dataclasses
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 
+from ..vault import AmbiguousReferenceError, CatalogEntry, resolve_among
 from ..vault.parse import parse_note
 from .models import (
     AppendOp,
@@ -48,6 +50,12 @@ from .ops import (
     retired_path,
     retitled_aliases,
 )
+
+
+class OverBudget(PlanRejected):
+    """The plan passes every check but has more operations than the run may
+    still make: it is not wrong, it waits for a run with room for it."""
+
 
 #: Frontmatter that takes a note out of consolidation entirely.
 LOCK_KEY = "consolidation"
@@ -271,8 +279,12 @@ def _facts(path: str, body: str) -> set[str]:
     return facts
 
 
-def _lines(body: str) -> set[str]:
-    return {_norm(line) for line in body.splitlines() if line.strip()}
+def _lines(body: str) -> Counter[str]:
+    """Every non-empty line of ``body`` with how often it occurs, its case
+    kept: a path, a name or a command differs by case, and a line written
+    twice (a step repeated) is two lines. Only the whitespace inside a
+    line is normalised, so reindenting or regrouping keeps it."""
+    return Counter(" ".join(line.split()) for line in body.splitlines() if line.strip())
 
 
 def check_plan(
@@ -285,6 +297,7 @@ def check_plan(
     keep_every_line: bool = True,
     links: Iterable[str] = (),
     catalog: Iterable[CatalogName] = (),
+    vault: str | None = None,
 ) -> dict[str, SimNote]:
     """Every check of SPEC-702 step 3; returns the post-state, or raises.
 
@@ -306,18 +319,15 @@ def check_plan(
             link that leads to a group note now still leads to it after.
         catalog: every note of the memory, for resolving those links the
             way the vault does.
+        vault: the memory's name (a link may start with it).
 
     Raises:
+        OverBudget: the plan is fine but larger than ``budget``.
         PlanRejected: with the first reason found.
     """
     if not plan.operations:
         raise PlanRejected("the plan has no operations")
     plan = resolve_plan(plan, notes)
-    if len(plan.operations) > budget:
-        raise PlanRejected(
-            f"the plan has {len(plan.operations)} operations, more than the {budget} this "
-            "run may still make (max_changes_per_run)"
-        )
     after = simulate(notes, plan)
     for permalink, note in after.items():
         if note.touched and permalink in protected:
@@ -343,7 +353,8 @@ def check_plan(
         for permalink in sorted(rewritten):
             if permalink not in notes:
                 continue
-            missing = sorted(_lines(notes[permalink].body) - _lines(after[permalink].body))
+            dropped = _lines(notes[permalink].body) - _lines(after[permalink].body)
+            missing = sorted(dropped.elements())
             if missing:
                 raise PlanRejected(
                     f"rewriting {permalink!r} would drop {len(missing)} line(s), e.g. "
@@ -352,7 +363,14 @@ def check_plan(
                 )
 
     _check_names(notes, after, other_names)
-    _check_links(notes, after, links, catalog)
+    _check_links(notes, after, links, catalog, vault=vault)
+    # Last: a plan that is wrong is rejected whatever the budget; one that
+    # only does not fit what is left of this run waits for the next run.
+    if len(plan.operations) > budget:
+        raise OverBudget(
+            f"the plan has {len(plan.operations)} operations, more than the {budget} this "
+            "run may still make (max_changes_per_run)"
+        )
     return after
 
 
@@ -401,39 +419,37 @@ class CatalogName:
 _AMBIGUOUS = "\x00ambiguous"
 
 
-def resolve_link(target: str, entries: Iterable[CatalogName]) -> str | None:
+def resolve_link(
+    target: str, entries: Iterable[CatalogName], *, vault: str | None = None
+) -> str | None:
     """The permalink ``target`` leads to, the way the vault resolves it.
 
-    The engine's order (:meth:`palaia_hub.vault.engine.VaultEngine.resolve`):
-    exact permalink, alias, unique title, unique path suffix. ``None`` when
-    nothing matches; a marker when it is ambiguous.
+    The vault's own resolver (:func:`palaia_hub.vault.resolve_among`, the
+    order of :meth:`palaia_hub.vault.engine.VaultEngine.resolve`): exact
+    permalink, alias, unique title, then the exact path before a unique
+    path suffix. ``None`` when nothing matches; a marker when it is
+    ambiguous.
     """
-    candidate = target.strip()
-    if candidate.startswith("memory://"):
-        candidate = candidate[len("memory://") :]
-    candidate = candidate.lstrip("/")
-    if not candidate:
-        return None
-    items = list(entries)
-    for entry in items:
-        if entry.permalink == candidate:
-            return entry.permalink
-    lowered = candidate.lower()
-    for entry in items:
-        if lowered in (alias.lower() for alias in entry.aliases):
-            return entry.permalink
-    titled = [entry.permalink for entry in items if entry.title.lower() == lowered]
-    if titled:
-        return titled[0] if len(titled) == 1 else _AMBIGUOUS
-    normalized = candidate if candidate.endswith(".md") else candidate + ".md"
-    matches = [
-        entry.permalink
-        for entry in items
-        if entry.path == normalized or entry.path.endswith("/" + normalized)
-    ]
-    if not matches:
-        return None
-    return matches[0] if len(matches) == 1 else _AMBIGUOUS
+    by_path: dict[str, CatalogName] = {}
+    catalog: list[CatalogEntry] = []
+    for entry in entries:
+        by_path[entry.path] = entry
+        catalog.append(
+            CatalogEntry(
+                path=entry.path,
+                permalink=entry.permalink,
+                title=entry.title,
+                aliases=tuple(entry.aliases),
+                checksum="",
+                size=0,
+                mtime_ns=0,
+            )
+        )
+    try:
+        path = resolve_among(target, catalog, vault=vault)
+    except AmbiguousReferenceError:
+        return _AMBIGUOUS
+    return None if path is None else by_path[path].permalink
 
 
 def _link_keys(note: SimNote) -> set[str]:
@@ -451,6 +467,8 @@ def _check_links(
     after: Mapping[str, SimNote],
     links: Iterable[str],
     catalog: Iterable[CatalogName],
+    *,
+    vault: str | None = None,
 ) -> None:
     """Every link that leads to a group note today still leads to it."""
     keys: set[str] = set()
@@ -474,10 +492,10 @@ def _check_links(
 
     old_names, new_names = names(before), names(after)
     for link in sorted(relevant):
-        owner = resolve_link(link, old_names)
+        owner = resolve_link(link, old_names, vault=vault)
         if owner is None or owner not in before:
             continue
-        now = resolve_link(link, new_names)
+        now = resolve_link(link, new_names, vault=vault)
         if now != owner:
             where = "nowhere" if now is None else ("several notes" if now == _AMBIGUOUS else now)
             raise PlanRejected(
@@ -507,6 +525,7 @@ __all__ = [
     "CatalogName",
     "LOCK_KEY",
     "LOCK_VALUE",
+    "OverBudget",
     "PlanRejected",
     "SimNote",
     "apply_sim",

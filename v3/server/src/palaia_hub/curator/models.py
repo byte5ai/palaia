@@ -258,6 +258,9 @@ class Plan(BaseModel):
     #: (consolidation writes it, SPEC-702). A note changed since is never
     #: written with a plan made for its older text: nothing is applied.
     expected: dict[str, str] = Field(default_factory=dict)
+    #: ``{note: path}`` where those notes were (consolidation writes it): a
+    #: note moved since, even unchanged, was checked at another path.
+    expected_paths: dict[str, str] = Field(default_factory=dict)
 
     def targets(self) -> list[str]:
         """Every note this plan touches, in first-mention order, deduplicated."""

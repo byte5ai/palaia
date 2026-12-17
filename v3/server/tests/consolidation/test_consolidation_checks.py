@@ -117,13 +117,6 @@ CASES: dict[str, dict[str, Any]] = {
         "b_frontmatter": {"consolidation": "locked"},
         "ops": [{"op": "merge", "source": "notes/alpha-copy", "target": "notes/alpha"}],
     },
-    "exceeds the cap": {
-        "settings": {"max_changes_per_run": 1},
-        "ops": [
-            {"op": "append", "target": "notes/alpha", "text": "- [fact] one"},
-            {"op": "append", "target": "notes/alpha", "text": "- [fact] two"},
-        ],
-    },
     "touches a retired note again": {
         "ops": [
             {"op": "merge", "source": "notes/alpha-copy", "target": "notes/alpha"},
@@ -151,6 +144,42 @@ async def test_a_bad_plan_is_rejected_and_changes_nothing(
     assert run.counts.rejected >= 1, run
     assert run.changes == [] and store.changes(run.id) == []
     assert await _snapshot(engine) == before
+
+
+async def test_a_plan_over_the_cap_changes_nothing_and_waits_for_a_run_with_room(
+    engine: VaultEngine, store: ConsolidationStore
+) -> None:
+    # Issue #1095: a plan that only does not fit the run's remaining budget is
+    # not wrong. It changes nothing now and is not remembered as rejected, so
+    # the next run with room for it judges and applies it.
+    await _seed(engine)
+    before = await _snapshot(engine)
+    harness = _service(
+        engine,
+        store,
+        _plan(
+            {"op": "append", "target": "notes/alpha", "text": "- [fact] one"},
+            {"op": "append", "target": "notes/alpha", "text": "- [fact] two"},
+        ),
+    )
+    harness.service.update_settings(
+        "work", ConsolidationSettings(mode="auto", max_changes_per_run=1)
+    )
+
+    run = await harness.service.run("work", "manual")
+
+    assert harness.runner.requests, "the group was never judged"
+    assert run.changes == [] and store.changes(run.id) == []
+    assert await _snapshot(engine) == before
+    assert run.counts.rejected == 0 and run.counts.left == 0, run
+    assert store.left_signatures("work") == set()
+
+    harness.service.update_settings("work", ConsolidationSettings(mode="auto"))
+    later = await harness.service.run("work", "manual")
+
+    assert len(harness.runner.requests) == 2
+    assert later.counts.appended == 2, later
+    assert "- [fact] two" in (await engine.read_note("notes/alpha")).body
 
 
 async def test_reserved_folder_notes_are_never_grouped(
