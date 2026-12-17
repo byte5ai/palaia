@@ -46,6 +46,7 @@ capability a user would notice.
 
 ### Install and update
 
+- **The Raspberry Pi image starts palaia.** The image held Docker's daemon but not the `docker` command (Debian 13 ships it as `docker-cli`, which the build left out), so palaia and its add-ons failed at every start and the hub never answered. The build now installs it and checks every program palaia's units start. On a card written without a user, `http://palaia.local/` no longer waits for someone to finish Raspberry Pi OS's first-user wizard at a screen (#443).
 - **The installer no longer calls a server new when it cannot read its nftables rules**: a failing `nft list ruleset` now says it is unclear whether a firewall is in effect, as the iptables checks already do (#1091).
 - **palaia's source archive builds the same package as the repository**: it now carries the docs pages and client skills the built hub serves (#1091).
 - **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).

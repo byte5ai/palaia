@@ -139,7 +139,13 @@ if [ -L "${ROOTFS}/etc/systemd/system/sysinit.target.wants/nftables.service" ] \
     || [ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/nftables.service" ]; then
     fail "nftables.service is enabled — its default config flushes the whole ruleset"
 fi
-pass "port 80 leads to the hub (palaia-http-redirect.service → :8420, nftables.service off)"
+# Issue #443: the redirect runs after multi-user.target, which waited for
+# Raspberry Pi OS's first-user wizard on tty8 while it was a oneshot: on a
+# card written without a user, port 80 stayed closed until someone finished
+# it at a keyboard and screen.
+grep -qx 'Type=simple' "${ROOTFS}/etc/systemd/system/userconfig.service.d/palaia.conf" 2>/dev/null \
+    || fail "userconfig.service.d/palaia.conf is missing — the first-user wizard holds port 80 closed"
+pass "port 80 leads to the hub (palaia-http-redirect.service → :8420, nftables.service off, first-user wizard not waited for)"
 
 # --- Cloud entry on loopback only ---------------------------------------------
 # On the host network the container's cloud entry (8422) must not listen on
@@ -197,6 +203,25 @@ for unit in palaia-updater.path palaia-updater.service palaia-updater-setup.serv
         || fail "${unit} is not enabled — no multi-user.target.wants symlink found"
 done
 pass "the update button's host updater is installed and enabled (palaia-updater.path, no open port)"
+
+# --- Every program palaia's units start is in the image ----------------------
+# Issue #443: Debian 13 ships the `docker` command apart from the daemon
+# (docker-cli, only recommended by docker.io), so an image without it had
+# palaia.service and palaia-addons.service fail at every start (203/EXEC)
+# while dockerd ran fine. Read from the units the image carries, so a
+# program a unit starts later on is checked as well.
+for unit in "${ROOTFS}"/etc/systemd/system/palaia*.service; do
+    [ -f "${unit}" ] || fail "no palaia unit found under /etc/systemd/system"
+    while IFS= read -r program; do
+        case "${program}" in
+            /*) ;;
+            *) fail "$(basename "${unit}") starts '${program}' without an absolute path" ;;
+        esac
+        [ -x "${ROOTFS}${program}" ] \
+            || fail "$(basename "${unit}") starts ${program}, which is not in the image"
+    done < <(sed -n -E 's/^Exec[A-Za-z]*=[-@!+:]*([^[:space:]]+).*/\1/p' "${unit}" | sort -u)
+done
+pass "every program palaia's units start is in the image (the docker command included)"
 
 # --- SSH off -----------------------------------------------------------------
 if [ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/ssh.service" ] \

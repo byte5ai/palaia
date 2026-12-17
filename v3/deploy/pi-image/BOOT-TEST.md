@@ -38,14 +38,16 @@ that's a bug in this file, not a step to perform anyway.
 
 ## Timeline to record
 
-> Open question this test answers (issue #400): Raspberry Pi OS Lite
-> without `userconf.txt`/Imager settings shows the console first-user
-> wizard on the attached display. Whether `docker.service` and
-> `palaia.service` still start unattended behind it is unverified — note
-> below whether the hub answered on the network *before* anyone touched
-> the console. If it did not, the image needs a preseeded first user (or
-> the wizard disabled) and `README.md`'s "SSH off by default" section must
-> say so.
+> Open question this test answers (issues #400, #443): Raspberry Pi OS
+> Lite without `userconf.txt`/Imager settings shows the console first-user
+> wizard on `tty8`. Booting the rc18 image under QEMU emulation (issue
+> #443) showed `docker.service` and `palaia.service` starting behind the
+> waiting wizard, while `multi-user.target` and with it
+> `palaia-http-redirect.service` waited for it, so port 80 stayed closed;
+> the image now runs the wizard as a simple service (`README.md`, "Port 80
+> → 8420"). On hardware, note whether `http://palaia.local:8420/` and
+> `http://palaia.local/` answered *before* anyone touched the console, and
+> when each did.
 
 Start a stopwatch at power-on.
 
