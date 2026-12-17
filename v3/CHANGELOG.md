@@ -12,6 +12,14 @@ capability a user would notice.
 
 ## Unreleased
 
+### Memory
+
+- **A tidy-up run sees only the memory it tidies.** The model judging a
+  memory's notes no longer learns the names and purposes of your other
+  memories, and the internal connection it uses now opens only for the
+  short-lived pass palaia gives each run, not for any saved access key.
+  (#1095)
+
 ### Install and update
 
 - **The installer no longer calls a server new when it cannot read its nftables rules**: a failing `nft list ruleset` now says it is unclear whether a firewall is in effect, as the iptables checks already do (#1091).
