@@ -1,6 +1,19 @@
 ---
 title: Risoluzione dei problemi e FAQ
 description: I problemi concreti che capitano davvero, e cosa fare per ciascuno.
+translated_from:
+  _frontmatter: "64d198b019"
+  _intro: "e4cd60cacd"
+  first-let-the-hub-check-itself: "55f7288ae8"
+  sign-in-fails-immediately-every-time-for-every-ai-tool: "4a2367e8db"
+  chatgpt-can-look-things-up-but-wont-save-anything: "afb460c248"
+  palaialocal-doesnt-resolve-on-my-network: "93abebddb3"
+  is-my-ai-app-still-using-palaia: "3e76624d64"
+  how-do-i-know-a-save-actually-happened: "697dbcd0ed"
+  two-ai-tools-i-connected-dont-seem-to-know-the-same-things: "b80f38bad4"
+  after-the-update-to-rc17-an-ai-app-can-no-longer-use-a-credential: "6100216064"
+  claude-shows-a-placeholder-instead-of-palaias-icon: "ec65823048"
+  still-stuck: "7fd696cc31"
 ---
 
 Questa pagina tratta problemi reali, osservati davvero, non il solito elenco generico

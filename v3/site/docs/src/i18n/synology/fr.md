@@ -1,6 +1,16 @@
 ---
 title: "Synology (sans terminal)"
 description: "Faire tourner palaia sur un NAS Synology avec Container Manager : un fichier à coller, rien à taper en ligne de commande."
+translated_from:
+  _frontmatter: "a9e6ed25ca"
+  _intro: "f2a897d362"
+  what-you-need: "865352a4f8"
+  open-container-manager-and-start-a-new-project: "678b053d92"
+  paste-the-compose-file: "dbd763699a"
+  about-that-shared-folder-and-where-your-memory-actually-lives: "d46fbd9341"
+  start-it: "1dd200216f"
+  open-the-hub: "554b56bd1f"
+  later-updating: "652a9466a4"
 ---
 
 L'app Container Manager de Synology fait tourner la même image de conteneur que toutes les autres pages d'installation de ce site — tu y arrives simplement en collant un fichier dans un formulaire au lieu de lancer une commande. Rien de ce qui suit ne demande la ligne de commande du NAS.

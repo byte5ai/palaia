@@ -1,6 +1,15 @@
 ---
 title: Telegram
 description: Parla con i tuoi strumenti di AI tramite i tuoi bot Telegram, con l'hub che decide dove va ogni messaggio e chi può rispondere.
+translated_from:
+  _frontmatter: "2bd0f2f21a"
+  _intro: "71f71222b1"
+  what-happens-to-a-message: "2d063e1c2a"
+  set-up-a-bot: "818d004a0c"
+  decide-where-messages-go: "f9a1cdb0bf"
+  let-an-ai-tool-answer: "ae2d870948"
+  keep-an-eye-on-it: "eab37322b6"
+  talk-to-a-claude-code-session: "a874c12e36"
 ---
 
 palaia può gestire i tuoi bot Telegram. Un messaggio che qualcuno manda a uno di essi

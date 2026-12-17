@@ -1,6 +1,14 @@
 ---
 title: La skill de palaia dans ton app d'IA
 description: Comment chaque app d'IA reçoit la skill de palaia, le petit guide qui lui fait chercher dans la mémoire et enregistrer ce qui compte, et ce que tu fais dans chacune.
+translated_from:
+  _frontmatter: "8cdb14cbf3"
+  _intro: "b3536ea2d5"
+  every-connected-app-nothing-to-install: "cbedcbb0b9"
+  claude-code-the-plugin: "61e705a301"
+  claude-on-the-web-claude-desktop-mobile: "5b0f42b326"
+  codex-chatgpt-gemini-cli-and-other-apps-that-read-skillmd: "607e78372d"
+  apps-that-cannot-load-a-skill: "1d33b64cb4"
 ---
 
 Connecter une app d'IA lui donne accès à la mémoire de palaia. La **skill** de

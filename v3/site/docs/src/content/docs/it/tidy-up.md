@@ -1,6 +1,14 @@
 ---
 title: Riordina la tua memoria
 description: Come palaia unisce i doppioni, sistema le note importate e segna quelle superate, cosa non fa mai e come annullare.
+translated_from:
+  _frontmatter: "654c47ad92"
+  _intro: "62b9e08533"
+  you-decide-per-memory: "04639dd624"
+  what-a-run-does: "658e0600c8"
+  what-it-never-does: "605ea271cb"
+  the-journal-and-undo: "91a6d93a82"
+  which-model-and-what-it-costs: "5677f581f7"
 ---
 
 Con il tempo una memoria si sfilaccia. Lo stesso fatto finisce in tre note, le note

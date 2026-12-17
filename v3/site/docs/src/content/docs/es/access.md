@@ -1,6 +1,15 @@
 ---
 title: Perfiles y acceso
 description: Hasta dónde llega tu memoria, quién puede iniciar sesión y qué puede hacer de verdad cada herramienta conectada.
+translated_from:
+  _frontmatter: "dd15b056ae"
+  _intro: "4dba5b2f72"
+  where-your-hub-can-be-reached-from: "ca81b2ba9e"
+  who-can-sign-in: "dbe9691599"
+  what-each-connected-tool-can-do: "ed7e5df914"
+  tool-sets: "b0d5ecbb42"
+  apps-that-sign-in-with-your-account: "1880b9d558"
+  if-something-looks-wrong: "8f4a392543"
 ---
 
 En esta página hay tres preguntas distintas, y ayuda mantenerlas separadas:
