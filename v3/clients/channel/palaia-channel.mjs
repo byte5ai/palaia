@@ -596,9 +596,10 @@ export class Channel {
     /** `bot/chat` → {bot, chat}: where approvers last wrote from, newest
      * last. In memory only, for this session. */
     this.relayChats = new Map();
-    /** Issue #1084: envelope id → {from, subject} of the envelopes pushed
-     * into the session, newest last, so answer_message knows whom to
-     * answer and none is pushed twice. */
+    /** Issue #1084: envelope id → {from, subject, handle, secret} of the
+     * envelopes pushed into the session, newest last: whom answer_message
+     * answers, from the session the envelope reached, and so that none is
+     * pushed twice. */
     this.envelopes = new Map();
     /** Envelope ids pushed but not yet acknowledged on the hub. */
     this.pendingAcks = [];
@@ -614,6 +615,8 @@ export class Channel {
       this.envelopes.set(id, {
         from: String(item.envelope.from),
         subject: String(item.envelope.subject || ""),
+        handle: this.handle,
+        secret: this.secret,
       });
       while (this.envelopes.size > REMEMBERED_ENVELOPES) {
         this.envelopes.delete(this.envelopes.keys().next().value);
@@ -889,18 +892,14 @@ async function answerMessage(hub, args, channel) {
         "Use the envelope_id of a <channel kind=\"messenger\"> event.",
     );
   }
-  if (!channel.handle) {
-    return toolError(
-      "this session no longer holds its palaia channel, so it cannot answer through the " +
-        "messenger. It can again once it receives the channel's messages.",
-    );
-  }
   const subject = String(args.subject ?? "").trim() || `Re: ${original.subject}`;
   let result;
   try {
+    // From the session the envelope was addressed to: only its recipient
+    // may answer it.
     result = await hub.callTool("messenger_send", {
-      handle: channel.handle,
-      session_secret: channel.secret,
+      handle: original.handle,
+      session_secret: original.secret,
       to: original.from,
       subject: Array.from(subject).slice(0, MAX_SUBJECT_CHARS).join(""),
       body: String(args.text ?? ""),

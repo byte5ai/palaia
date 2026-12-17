@@ -688,6 +688,46 @@ def test_an_envelope_handed_over_again_is_pushed_once_and_acked_until_it_sticks(
     }
 
 
+def test_an_answer_goes_out_from_the_session_the_envelope_reached() -> None:
+    """Issue #1084: only an envelope's recipient may answer it, so after the
+    plugin reopened its channel under a new handle, answer_message still
+    sends from the handle the envelope was addressed to."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const calls = [];"
+        "  const hub = { callTool: async (name, args) => {"
+        "    calls.push([name, args]);"
+        "    return { structuredContent: { envelopes: [{ id: 'e9' }] } }; } };"
+        "  const channel = new m.Channel(hub, { name: 'laptop', emit: () => {} });"
+        "  channel.handle = 'old'; channel.secret = 'old-secret';"
+        "  channel._deliverEnvelope({ envelope: { id: 'e1', from: 'peer', type: 'question',"
+        "    subject: 'status', body: 'green?', created_at: 1 }, thread: 'e1' });"
+        "  channel.handle = 'new'; channel.secret = 'new-secret';"
+        "  const result = await m.callTool(hub, 'answer_message',"
+        "    { envelope_id: 'e1', text: 'yes' }, channel);"
+        "  console.log(JSON.stringify({ calls, text: result.content[0].text }));"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    out = json.loads(result.stdout)
+    [[name, args]] = out["calls"]
+    assert name == "messenger_send"
+    assert (args["handle"], args["session_secret"], args["to"], args["reply_to"]) == (
+        "old",
+        "old-secret",
+        "peer",
+        "e1",
+    )
+    assert args["subject"] == "Re: status"
+    assert out["text"] == "sent (envelope e9) to peer"
+
+
 def test_closing_the_session_acknowledges_what_it_pushed_last() -> None:
     """Issue #1084: an envelope pushed after the last wait is acknowledged
     when Claude Code closes the plugin, not left unread for its sender."""
