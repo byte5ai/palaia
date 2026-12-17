@@ -53,10 +53,31 @@ export function findAgent(config, { platform = process.platform, run = execFileS
 }
 
 /**
- * The ways to log in, in order, with a note for each key that could not be
- * used (an encrypted key without its passphrase, say).
+ * The keyboard-interactive answer: the password, for one single hidden
+ * prompt, once. A server that asks anything else (several prompts at once,
+ * a visible prompt, or a second round after the password, such as a
+ * one-time code) gets no answer: `onStop` is called and the login stops
+ * there, so the password never goes into a field meant for something else.
  */
-export function loginMethods(config, { agent = "" } = {}) {
+export function passwordPrompter(password, onStop) {
+  let answered = false;
+  return (_name, _instructions, _lang, prompts, finish) => {
+    const list = Array.isArray(prompts) ? prompts : [];
+    if (!answered && list.length === 1 && list[0] && list[0].echo === false) {
+      answered = true;
+      return finish([password]);
+    }
+    return onStop();
+  };
+}
+
+/**
+ * The ways to log in, in order, with a note for each key that could not be
+ * used (an encrypted key without its passphrase, say). `onChallenge` is
+ * called when the server asks more than the password (see
+ * `passwordPrompter`).
+ */
+export function loginMethods(config, { agent = "", onChallenge = () => {} } = {}) {
   const methods = [];
   const notes = [];
   const user = config.user;
@@ -96,7 +117,7 @@ export function loginMethods(config, { agent = "" } = {}) {
       auth: {
         type: "keyboard-interactive",
         username: user,
-        prompt: (_name, _instructions, _lang, prompts, finish) => finish(prompts.map(() => config.password)),
+        prompt: passwordPrompter(config.password, onChallenge),
       },
     });
   }
@@ -119,7 +140,18 @@ export class Connection {
   connect() {
     const { config } = this;
     const agent = findAgent(config);
-    const { methods, notes } = loginMethods(config, { agent });
+    let challenged = null;
+    const { methods, notes } = loginMethods(config, {
+      agent,
+      onChallenge: () => {
+        challenged = new LoginError(
+          "the server asks for more than the password at login (for example a one-time code), which the " +
+            "extension cannot answer. Nothing more was sent. Install from a terminal (or the Claude app's Code tab) " +
+            "instead, where you can answer the server yourself.",
+        );
+        this.client.end();
+      },
+    });
     this.notes = notes;
     if (!methods.length) {
       return Promise.reject(
@@ -160,6 +192,7 @@ export class Connection {
       });
       this.client.on("error", (err) => {
         if (check.error) return fail(check.error);
+        if (challenged) return fail(challenged);
         // An agent that cannot be reached is skipped; ssh2 goes on with the
         // next way to log in by itself.
         if (err.level === "agent") return undefined;
@@ -178,7 +211,9 @@ export class Connection {
         const code = err.code ? ` (${err.code})` : "";
         return fail(new LoginError(`could not connect to ${config.host} port ${config.port}${code}: ${err.message}`));
       });
-      this.client.on("close", () => fail(check.error || new LoginError(`the connection to ${config.host} closed.`)));
+      this.client.on("close", () =>
+        fail(check.error || challenged || new LoginError(`the connection to ${config.host} closed.`)),
+      );
       this.client.connect({
         host: config.host,
         port: config.port,
@@ -204,28 +239,55 @@ export class Connection {
    * or as soon as `until(outputSoFar)` is true (the channel is closed then),
    * or when `timeoutMs` passes ({ timedOut: true }). `output` is stdout and
    * stderr as text, in the order they came; `stdout` is stdout's bytes.
+   *
+   * The time counts from the request on, not from the server's confirmation:
+   * a server that keeps the connection but never confirms the command fails
+   * the call when the time is up, and the connection is closed (it is of no
+   * use any more).
    */
   run(command, { timeoutMs = 60000, until = null } = {}) {
     if (!isFixedCommand(command)) {
       return Promise.reject(new Error("refused: the setup extension runs only its own fixed commands."));
     }
     return new Promise((resolve, reject) => {
-      this.client.exec(command.text, (err, stream) => {
-        if (err) return reject(err);
-        const all = [];
-        const out = [];
-        let done = false;
-        const text = () => Buffer.concat(all).toString("utf8");
-        const finish = (result) => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          resolve({ output: text(), stdout: Buffer.concat(out), ...result });
-        };
-        const timer = setTimeout(() => {
+      let stream = null;
+      let done = false;
+      const all = [];
+      const out = [];
+      const text = () => Buffer.concat(all).toString("utf8");
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve({ output: text(), stdout: Buffer.concat(out), ...result });
+      };
+      const timer = setTimeout(() => {
+        if (stream) {
           finish({ timedOut: true, code: null });
           stream.close();
-        }, timeoutMs);
+          return;
+        }
+        done = true;
+        this.client.end();
+        reject(
+          new LoginError(
+            `the server at ${this.config.host} did not take the command within ${Math.round(timeoutMs / 1000)} seconds; ` +
+              "the connection was closed. Try again in a moment.",
+          ),
+        );
+      }, timeoutMs);
+      this.client.exec(command.text, (err, channel) => {
+        if (done) {
+          // Too late: the call already failed. Close what the server opened after all.
+          if (channel) channel.close();
+          return undefined;
+        }
+        if (err) {
+          done = true;
+          clearTimeout(timer);
+          return reject(err);
+        }
+        stream = channel;
         const onData = (isStdout) => (chunk) => {
           all.push(chunk);
           if (isStdout) out.push(chunk);
@@ -237,6 +299,7 @@ export class Connection {
         stream.on("data", onData(true));
         stream.stderr.on("data", onData(false));
         stream.on("close", (code) => finish({ code: typeof code === "number" ? code : null }));
+        return undefined;
       });
     });
   }

@@ -1627,6 +1627,125 @@
               ],
               "title": "NotificationAction",
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Hand the event to an agent target (issue #1103): a Claude Code\nroutine, a Managed Agents session, a ChatGPT workspace agent, or any\nHTTP service, configured once under :attr:`target`'s name\n(:mod:`palaia_hub.targets`). The rendered text arrives labelled as\nuntrusted content.",
+              "properties": {
+                "kind": {
+                  "const": "target",
+                  "default": "target",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "max_calls_per_hour": {
+                  "default": 20,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Calls Per Hour",
+                  "type": "integer"
+                },
+                "target": {
+                  "title": "Target",
+                  "type": "string"
+                },
+                "text_template": {
+                  "default": "palaia event {{event}}\n{{data}}",
+                  "maxLength": 20000,
+                  "title": "Text Template",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target",
+                "kind"
+              ],
+              "title": "TargetAction",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Start a run of a palaia agent (SPEC-704) with the event as its input\n(issue #1103). The agent reads it as untrusted input, like a Telegram\nmessage.",
+              "properties": {
+                "agent": {
+                  "title": "Agent",
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "agent",
+                  "default": "agent",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "text_template": {
+                  "default": "palaia event {{event}}\n{{data}}",
+                  "maxLength": 20000,
+                  "title": "Text Template",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "agent",
+                "kind"
+              ],
+              "title": "AgentAction",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Send a message through palaia's messenger as the owner (issue\n#1103): any MCP client picks it up, including claude.ai and ChatGPT\nthrough ``palaia_messages_list``.",
+              "properties": {
+                "body_template": {
+                  "default": "{{data}}",
+                  "maxLength": 20000,
+                  "title": "Body Template",
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "messenger",
+                  "default": "messenger",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "message_type": {
+                  "default": "inform",
+                  "enum": [
+                    "request",
+                    "inform",
+                    "question",
+                    "handoff",
+                    "broadcast"
+                  ],
+                  "title": "Message Type",
+                  "type": "string"
+                },
+                "subject_template": {
+                  "default": "palaia event {{event}}",
+                  "maxLength": 500,
+                  "title": "Subject Template",
+                  "type": "string"
+                },
+                "to": {
+                  "title": "To",
+                  "type": "string"
+                },
+                "urgency": {
+                  "default": "normal",
+                  "enum": [
+                    "low",
+                    "normal",
+                    "high"
+                  ],
+                  "title": "Urgency",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to",
+                "kind"
+              ],
+              "title": "MessengerAction",
+              "type": "object"
             }
           ],
           "title": "Action"
@@ -1890,6 +2009,125 @@
                     "kind"
                   ],
                   "title": "NotificationAction",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Hand the event to an agent target (issue #1103): a Claude Code\nroutine, a Managed Agents session, a ChatGPT workspace agent, or any\nHTTP service, configured once under :attr:`target`'s name\n(:mod:`palaia_hub.targets`). The rendered text arrives labelled as\nuntrusted content.",
+                  "properties": {
+                    "kind": {
+                      "const": "target",
+                      "default": "target",
+                      "title": "Kind",
+                      "type": "string"
+                    },
+                    "max_calls_per_hour": {
+                      "default": 20,
+                      "maximum": 1000,
+                      "minimum": 1,
+                      "title": "Max Calls Per Hour",
+                      "type": "integer"
+                    },
+                    "target": {
+                      "title": "Target",
+                      "type": "string"
+                    },
+                    "text_template": {
+                      "default": "palaia event {{event}}\n{{data}}",
+                      "maxLength": 20000,
+                      "title": "Text Template",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "target",
+                    "kind"
+                  ],
+                  "title": "TargetAction",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Start a run of a palaia agent (SPEC-704) with the event as its input\n(issue #1103). The agent reads it as untrusted input, like a Telegram\nmessage.",
+                  "properties": {
+                    "agent": {
+                      "title": "Agent",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "agent",
+                      "default": "agent",
+                      "title": "Kind",
+                      "type": "string"
+                    },
+                    "text_template": {
+                      "default": "palaia event {{event}}\n{{data}}",
+                      "maxLength": 20000,
+                      "title": "Text Template",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "agent",
+                    "kind"
+                  ],
+                  "title": "AgentAction",
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Send a message through palaia's messenger as the owner (issue\n#1103): any MCP client picks it up, including claude.ai and ChatGPT\nthrough ``palaia_messages_list``.",
+                  "properties": {
+                    "body_template": {
+                      "default": "{{data}}",
+                      "maxLength": 20000,
+                      "title": "Body Template",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "messenger",
+                      "default": "messenger",
+                      "title": "Kind",
+                      "type": "string"
+                    },
+                    "message_type": {
+                      "default": "inform",
+                      "enum": [
+                        "request",
+                        "inform",
+                        "question",
+                        "handoff",
+                        "broadcast"
+                      ],
+                      "title": "Message Type",
+                      "type": "string"
+                    },
+                    "subject_template": {
+                      "default": "palaia event {{event}}",
+                      "maxLength": 500,
+                      "title": "Subject Template",
+                      "type": "string"
+                    },
+                    "to": {
+                      "title": "To",
+                      "type": "string"
+                    },
+                    "urgency": {
+                      "default": "normal",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high"
+                      ],
+                      "title": "Urgency",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "to",
+                    "kind"
+                  ],
+                  "title": "MessengerAction",
                   "type": "object"
                 }
               ]
@@ -4256,6 +4494,1034 @@
       "title": null
     },
     "description": "How this palaia is doing, in one answer: version, update, operating mode, memories, connections, add-ons, last backups, whether a restart is due, and problems found at start.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_target_create": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Add an agent target. Name its token's secret (store it with palaia_secret_set).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Any HTTP service: n8n, Make, Zapier, an own endpoint, an agent\nplatform's own \"fire\" address.\n\nThe body is a template: ``{{text}}`` is the forwarded content, already\nlabelled as untrusted (:mod:`palaia_hub.targets.framing`); ``{{source}}``\nsays where it came from; ``{{id}}`` is the call's stable id, the same on\na retry, which is also sent as the ``Idempotency-Key`` header. With a JSON\ncontent type each value is inserted JSON-escaped, so\n``\"{{text}}\"`` stays one valid string whatever the content holds.",
+              "properties": {
+                "body_template": {
+                  "default": "{\"text\": \"{{text}}\", \"source\": \"{{source}}\", \"id\": \"{{id}}\", \"untrusted\": true}",
+                  "maxLength": 20000,
+                  "title": "Body Template",
+                  "type": "string"
+                },
+                "content_type": {
+                  "default": "application/json",
+                  "title": "Content Type",
+                  "type": "string"
+                },
+                "created_at": {
+                  "default": "",
+                  "title": "Created At",
+                  "type": "string"
+                },
+                "enabled": {
+                  "default": true,
+                  "title": "Enabled",
+                  "type": "boolean"
+                },
+                "headers": {
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "One header an HTTP target sends: a plain value, or a stored secret.\n\n``prefix`` goes in front of the secret's value (``\"Bearer \"``), so a\ntoken is stored as the token alone and the scheme stays visible here.",
+                    "properties": {
+                      "name": {
+                        "title": "Name",
+                        "type": "string"
+                      },
+                      "prefix": {
+                        "default": "",
+                        "title": "Prefix",
+                        "type": "string"
+                      },
+                      "secret": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Secret"
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Value"
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "title": "HeaderSpec",
+                    "type": "object"
+                  },
+                  "maxItems": 20,
+                  "title": "Headers",
+                  "type": "array"
+                },
+                "kind": {
+                  "const": "http",
+                  "default": "http",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Label"
+                },
+                "max_calls_per_hour": {
+                  "default": 20,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Calls Per Hour",
+                  "type": "integer"
+                },
+                "method": {
+                  "default": "POST",
+                  "enum": [
+                    "POST",
+                    "PUT",
+                    "PATCH",
+                    "GET"
+                  ],
+                  "title": "Method",
+                  "type": "string"
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string"
+                },
+                "private_network": {
+                  "default": false,
+                  "title": "Private Network",
+                  "type": "boolean"
+                },
+                "retry": {
+                  "default": true,
+                  "title": "Retry",
+                  "type": "boolean"
+                },
+                "timeout_seconds": {
+                  "default": 15.0,
+                  "maximum": 120.0,
+                  "minimum": 1.0,
+                  "title": "Timeout Seconds",
+                  "type": "number"
+                },
+                "updated_at": {
+                  "default": "",
+                  "title": "Updated At",
+                  "type": "string"
+                },
+                "url": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Url"
+                },
+                "url_secret": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Url Secret"
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ],
+              "title": "HttpTarget",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A Claude Code routine with an API trigger: every call starts a new\ncloud session (``POST /v1/claude_code/routines/{id}/fire``).",
+              "properties": {
+                "created_at": {
+                  "default": "",
+                  "title": "Created At",
+                  "type": "string"
+                },
+                "enabled": {
+                  "default": true,
+                  "title": "Enabled",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "claude_routine",
+                  "default": "claude_routine",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Label"
+                },
+                "max_calls_per_hour": {
+                  "default": 20,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Calls Per Hour",
+                  "type": "integer"
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string"
+                },
+                "routine_id": {
+                  "title": "Routine Id",
+                  "type": "string"
+                },
+                "token_secret": {
+                  "title": "Token Secret",
+                  "type": "string"
+                },
+                "updated_at": {
+                  "default": "",
+                  "title": "Updated At",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "routine_id",
+                "token_secret",
+                "kind"
+              ],
+              "title": "ClaudeRoutineTarget",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A Claude Managed Agents agent (Claude Platform, beta): palaia creates\na session or continues one and sends a ``user.message`` event; the\nagent's answer can go back to the Telegram chat that asked.",
+              "properties": {
+                "agent_id": {
+                  "title": "Agent Id",
+                  "type": "string"
+                },
+                "agent_version": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Agent Version"
+                },
+                "api_key_secret": {
+                  "title": "Api Key Secret",
+                  "type": "string"
+                },
+                "created_at": {
+                  "default": "",
+                  "title": "Created At",
+                  "type": "string"
+                },
+                "enabled": {
+                  "default": true,
+                  "title": "Enabled",
+                  "type": "boolean"
+                },
+                "environment_id": {
+                  "title": "Environment Id",
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "claude_managed_agent",
+                  "default": "claude_managed_agent",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Label"
+                },
+                "max_calls_per_hour": {
+                  "default": 20,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Calls Per Hour",
+                  "type": "integer"
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string"
+                },
+                "reply_timeout_seconds": {
+                  "default": 600,
+                  "maximum": 3600,
+                  "minimum": 30,
+                  "title": "Reply Timeout Seconds",
+                  "type": "integer"
+                },
+                "session": {
+                  "default": "per_conversation",
+                  "enum": [
+                    "new",
+                    "per_conversation",
+                    "fixed"
+                  ],
+                  "title": "Session",
+                  "type": "string"
+                },
+                "session_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Session Id"
+                },
+                "updated_at": {
+                  "default": "",
+                  "title": "Updated At",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "api_key_secret",
+                "agent_id",
+                "environment_id",
+                "kind"
+              ],
+              "title": "ClaudeManagedAgentTarget",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A ChatGPT workspace agent with an API channel (Business and\nEnterprise workspaces): ``POST api.chatgpt.com/v1/workspace_agents/{id}/\ntrigger``. The API returns no answer.",
+              "properties": {
+                "conversation": {
+                  "default": "per_conversation",
+                  "enum": [
+                    "new",
+                    "per_conversation",
+                    "fixed"
+                  ],
+                  "title": "Conversation",
+                  "type": "string"
+                },
+                "conversation_key": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Conversation Key"
+                },
+                "created_at": {
+                  "default": "",
+                  "title": "Created At",
+                  "type": "string"
+                },
+                "enabled": {
+                  "default": true,
+                  "title": "Enabled",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "chatgpt_workspace_agent",
+                  "default": "chatgpt_workspace_agent",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Label"
+                },
+                "max_calls_per_hour": {
+                  "default": 20,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Calls Per Hour",
+                  "type": "integer"
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string"
+                },
+                "token_secret": {
+                  "title": "Token Secret",
+                  "type": "string"
+                },
+                "trigger_id": {
+                  "title": "Trigger Id",
+                  "type": "string"
+                },
+                "updated_at": {
+                  "default": "",
+                  "title": "Updated At",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "trigger_id",
+                "token_secret",
+                "kind"
+              ],
+              "title": "ChatGptWorkspaceAgentTarget",
+              "type": "object"
+            }
+          ],
+          "title": "Target"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_target_delete": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Delete an agent target that no automation or Telegram rule uses.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The target's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_target_enable": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Switch an agent target on or off.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The target's name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "enabled"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_target_test": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Send a test message to an agent target. It is a real call and counts against the target's hourly limit.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The target's name.",
+          "type": "string"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_target_update": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change an agent target (its name and kind stay).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The target's name.",
+          "type": "string"
+        },
+        "target": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "description": "Any HTTP service: n8n, Make, Zapier, an own endpoint, an agent\nplatform's own \"fire\" address.\n\nThe body is a template: ``{{text}}`` is the forwarded content, already\nlabelled as untrusted (:mod:`palaia_hub.targets.framing`); ``{{source}}``\nsays where it came from; ``{{id}}`` is the call's stable id, the same on\na retry, which is also sent as the ``Idempotency-Key`` header. With a JSON\ncontent type each value is inserted JSON-escaped, so\n``\"{{text}}\"`` stays one valid string whatever the content holds.",
+              "properties": {
+                "body_template": {
+                  "default": "{\"text\": \"{{text}}\", \"source\": \"{{source}}\", \"id\": \"{{id}}\", \"untrusted\": true}",
+                  "maxLength": 20000,
+                  "title": "Body Template",
+                  "type": "string"
+                },
+                "content_type": {
+                  "default": "application/json",
+                  "title": "Content Type",
+                  "type": "string"
+                },
+                "created_at": {
+                  "default": "",
+                  "title": "Created At",
+                  "type": "string"
+                },
+                "enabled": {
+                  "default": true,
+                  "title": "Enabled",
+                  "type": "boolean"
+                },
+                "headers": {
+                  "items": {
+                    "additionalProperties": false,
+                    "description": "One header an HTTP target sends: a plain value, or a stored secret.\n\n``prefix`` goes in front of the secret's value (``\"Bearer \"``), so a\ntoken is stored as the token alone and the scheme stays visible here.",
+                    "properties": {
+                      "name": {
+                        "title": "Name",
+                        "type": "string"
+                      },
+                      "prefix": {
+                        "default": "",
+                        "title": "Prefix",
+                        "type": "string"
+                      },
+                      "secret": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Secret"
+                      },
+                      "value": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null,
+                        "title": "Value"
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "title": "HeaderSpec",
+                    "type": "object"
+                  },
+                  "maxItems": 20,
+                  "title": "Headers",
+                  "type": "array"
+                },
+                "kind": {
+                  "const": "http",
+                  "default": "http",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Label"
+                },
+                "max_calls_per_hour": {
+                  "default": 20,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Calls Per Hour",
+                  "type": "integer"
+                },
+                "method": {
+                  "default": "POST",
+                  "enum": [
+                    "POST",
+                    "PUT",
+                    "PATCH",
+                    "GET"
+                  ],
+                  "title": "Method",
+                  "type": "string"
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string"
+                },
+                "private_network": {
+                  "default": false,
+                  "title": "Private Network",
+                  "type": "boolean"
+                },
+                "retry": {
+                  "default": true,
+                  "title": "Retry",
+                  "type": "boolean"
+                },
+                "timeout_seconds": {
+                  "default": 15.0,
+                  "maximum": 120.0,
+                  "minimum": 1.0,
+                  "title": "Timeout Seconds",
+                  "type": "number"
+                },
+                "updated_at": {
+                  "default": "",
+                  "title": "Updated At",
+                  "type": "string"
+                },
+                "url": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Url"
+                },
+                "url_secret": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Url Secret"
+                }
+              },
+              "required": [
+                "name",
+                "kind"
+              ],
+              "title": "HttpTarget",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A Claude Code routine with an API trigger: every call starts a new\ncloud session (``POST /v1/claude_code/routines/{id}/fire``).",
+              "properties": {
+                "created_at": {
+                  "default": "",
+                  "title": "Created At",
+                  "type": "string"
+                },
+                "enabled": {
+                  "default": true,
+                  "title": "Enabled",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "claude_routine",
+                  "default": "claude_routine",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Label"
+                },
+                "max_calls_per_hour": {
+                  "default": 20,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Calls Per Hour",
+                  "type": "integer"
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string"
+                },
+                "routine_id": {
+                  "title": "Routine Id",
+                  "type": "string"
+                },
+                "token_secret": {
+                  "title": "Token Secret",
+                  "type": "string"
+                },
+                "updated_at": {
+                  "default": "",
+                  "title": "Updated At",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "routine_id",
+                "token_secret",
+                "kind"
+              ],
+              "title": "ClaudeRoutineTarget",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A Claude Managed Agents agent (Claude Platform, beta): palaia creates\na session or continues one and sends a ``user.message`` event; the\nagent's answer can go back to the Telegram chat that asked.",
+              "properties": {
+                "agent_id": {
+                  "title": "Agent Id",
+                  "type": "string"
+                },
+                "agent_version": {
+                  "anyOf": [
+                    {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Agent Version"
+                },
+                "api_key_secret": {
+                  "title": "Api Key Secret",
+                  "type": "string"
+                },
+                "created_at": {
+                  "default": "",
+                  "title": "Created At",
+                  "type": "string"
+                },
+                "enabled": {
+                  "default": true,
+                  "title": "Enabled",
+                  "type": "boolean"
+                },
+                "environment_id": {
+                  "title": "Environment Id",
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "claude_managed_agent",
+                  "default": "claude_managed_agent",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Label"
+                },
+                "max_calls_per_hour": {
+                  "default": 20,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Calls Per Hour",
+                  "type": "integer"
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string"
+                },
+                "reply_timeout_seconds": {
+                  "default": 600,
+                  "maximum": 3600,
+                  "minimum": 30,
+                  "title": "Reply Timeout Seconds",
+                  "type": "integer"
+                },
+                "session": {
+                  "default": "per_conversation",
+                  "enum": [
+                    "new",
+                    "per_conversation",
+                    "fixed"
+                  ],
+                  "title": "Session",
+                  "type": "string"
+                },
+                "session_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Session Id"
+                },
+                "updated_at": {
+                  "default": "",
+                  "title": "Updated At",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "api_key_secret",
+                "agent_id",
+                "environment_id",
+                "kind"
+              ],
+              "title": "ClaudeManagedAgentTarget",
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "A ChatGPT workspace agent with an API channel (Business and\nEnterprise workspaces): ``POST api.chatgpt.com/v1/workspace_agents/{id}/\ntrigger``. The API returns no answer.",
+              "properties": {
+                "conversation": {
+                  "default": "per_conversation",
+                  "enum": [
+                    "new",
+                    "per_conversation",
+                    "fixed"
+                  ],
+                  "title": "Conversation",
+                  "type": "string"
+                },
+                "conversation_key": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Conversation Key"
+                },
+                "created_at": {
+                  "default": "",
+                  "title": "Created At",
+                  "type": "string"
+                },
+                "enabled": {
+                  "default": true,
+                  "title": "Enabled",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "const": "chatgpt_workspace_agent",
+                  "default": "chatgpt_workspace_agent",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Label"
+                },
+                "max_calls_per_hour": {
+                  "default": 20,
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "title": "Max Calls Per Hour",
+                  "type": "integer"
+                },
+                "name": {
+                  "title": "Name",
+                  "type": "string"
+                },
+                "token_secret": {
+                  "title": "Token Secret",
+                  "type": "string"
+                },
+                "trigger_id": {
+                  "title": "Trigger Id",
+                  "type": "string"
+                },
+                "updated_at": {
+                  "default": "",
+                  "title": "Updated At",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "trigger_id",
+                "token_secret",
+                "kind"
+              ],
+              "title": "ChatGptWorkspaceAgentTarget",
+              "type": "object"
+            }
+          ],
+          "title": "Target"
+        }
+      },
+      "required": [
+        "name",
+        "target"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_targets_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The agent targets: Claude Code routines, Managed Agents, ChatGPT workspace agents and HTTP services that automations and Telegram rules can hand work to.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {},

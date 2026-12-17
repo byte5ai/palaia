@@ -52,3 +52,24 @@ test("a changed server key is accepted only as a well-formed fingerprint from th
     );
   }
 });
+
+test("the password and the passphrase are taken exactly as typed (#1093)", () => {
+  for (const typed of [" leading space", "trailing space ", "\ttabbed\t", "${looks.like.a.placeholder}", "${user_config.key_passphrase}"]) {
+    const config = readConfig({
+      ...EMPTY,
+      PALAIA_SETUP_HOST: "h.example",
+      PALAIA_SETUP_PASSWORD: typed,
+      PALAIA_SETUP_KEY_PASSPHRASE: typed === "${user_config.key_passphrase}" ? "${user_config.password}" : typed,
+    });
+    assert.equal(config.password, typed, JSON.stringify(typed));
+    assert.equal(
+      config.keyPassphrase,
+      typed === "${user_config.key_passphrase}" ? "${user_config.password}" : typed,
+      JSON.stringify(typed),
+    );
+  }
+  // Only a field's own placeholder means the person left it empty.
+  const empty = readConfig({ ...EMPTY, PALAIA_SETUP_HOST: "h.example" });
+  assert.equal(empty.password, "");
+  assert.equal(empty.keyPassphrase, "");
+});

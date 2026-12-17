@@ -27,7 +27,7 @@ reads it.
 - **Notices what's worth keeping while you work**, not only when you
   explicitly ask it to write something down. A well-set-up assistant saves a
   correction or a hard-won detail in the same turn you mention it.
-- **Stays yours.** It's a folder of readable files on your machine, not a
+- **Stays yours.** It's a folder of readable files on your machine, not an
   account you can be locked out of.
 
 ## How the pieces fit together

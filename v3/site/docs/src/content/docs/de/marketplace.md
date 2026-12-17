@@ -1,0 +1,290 @@
+---
+title: Add-ons
+description: Füg jeder verbundenen KI-App auf einmal ein neues Tool hinzu, aus einem Katalog zum Stöbern, mit einem Zustimmungsschritt, bevor etwas installiert wird.
+---
+
+Dein Gedächtnis ist eine Art Tool, das eine KI nutzen kann. Unter
+**Add-ons** fügst du weitere hinzu — eine Websuche, einen Projekt-Tracker,
+einen Code-Runner, alles, was jemand für palaia verpackt hat. Der Sinn, eines
+hier hinzuzufügen statt in jeder App einzeln: Jede KI-App, die du verbunden
+hast, bekommt es auf einmal, so wie sie sich schon dein Gedächtnis teilen.
+
+## Stöbern und installieren {#browsing-and-installing}
+
+Die Seite **Add-ons** im Dashboard zeigt zuerst, was du installiert hast,
+und **Entdecken** listet auf, was es gibt. Jeder Eintrag zeigt, was er tut,
+wer ihn veröffentlicht hat (wenn das bekannt ist) und ob er geprüft wurde
+(„Von palaia geprüft“ — palaias eigene Prüfung, keine Garantie dafür, was
+das Tool selbst tut, wenn es läuft; alles andere ist als „Ungeprüft“
+markiert). Eine Installation passiert nie stillschweigend: Jede zeigt zuerst
+eine Bestätigung in einfacher Sprache — was es ist, woher es kommt und, bei
+allem, was ein eigenes Programm ausführt, statt sich nur mit einer Adresse
+zu verbinden, genau, was es auf deinem Rechner anfassen kann. Du bestätigst,
+bevor irgendetwas hinzugefügt wird.
+
+Entdecken listet palaias offizielle Add-ons — [Browser](#the-browser),
+[Finance](#finance) und [X](#x) — und die Tools, die du von Hand hinzugefügt
+hast (siehe [Wenn hier nichts passt](#if-nothing-here-fits)). Hat derjenige,
+der deinen Server betreibt, ihn so eingerichtet, dass er einer geprüften
+Add-on-Liste folgt, zeigt Entdecken nach palaias eigenen Add-ons auch die
+Add-ons dieser Liste; steht ein Add-on in beiden, wird palaias eigener
+Eintrag gezeigt.
+
+palaia listet keine Server aus der öffentlichen MCP-Registry. Die Registry
+enthält Zehntausende Einträge, niemand findet sich darin zurecht, und die
+meisten sind es nicht wert, installiert zu werden. Ein Tool von dort kannst
+du trotzdem von Hand hinzufügen.
+
+Bei einem Tool, das in einem Container läuft, zeigt die Bestätigung genau
+den Build, den es ausführen würde; ändert der sich, nachdem du nachgesehen
+hast, installiert palaia nichts und zeigt dir den neuen.
+
+<!-- screenshot: the install confirmation screen for a container-based tool,
+     showing its declared permissions -->
+
+Braucht ein Tool etwas von dir, um zu funktionieren — einen Kontoschlüssel,
+eine Projekt-ID —, baut das Dashboard dafür ein einfaches Formular aus dem,
+was das Tool als Bedarf angibt. Alles, was du normalerweise ein Geheimnis
+nennen würdest, wird getrennt und verschlüsselt gespeichert. palaia gibt es
+nur diesem Tool oder dem Dienst, mit dem sich das Tool verbindet, und zeigt
+es weder dir noch deinen KI-Apps je wieder an.
+
+## Die Einstellungen eines Tools ändern {#changing-a-tools-settings}
+
+Du musst nie ein Tool entfernen, um zu ändern, was du dafür eingegeben hast.
+Klick im Reiter **Installiert** beim Tool auf **Einstellungen**: Es öffnet
+sich dasselbe Formular wie bei der Installation, ausgefüllt mit deinen
+aktuellen Angaben. Bei einem Schlüssel oder Passwort steht nur, dass einer
+gespeichert ist, nie sein Wert. Lass das Feld leer, um ihn zu behalten, tipp
+einen neuen ein, um ihn zu ersetzen, oder hak **Gespeicherten Wert
+entfernen** an. Klick dann auf **Einstellungen speichern**.
+
+- Ein Tool, das in seinem eigenen Container läuft, startet mit den neuen
+  Einstellungen neu und behält seine gespeicherten Daten: ein Portfolio, die
+  Anmeldungen des Browsers.
+- Ein Tool, das sich mit einer Adresse verbindet, nutzt die neuen
+  Einstellungen ab seiner nächsten Anfrage.
+- Startet das Tool mit den neuen Einstellungen nicht, startet palaia es mit
+  den vorherigen wieder und sagt, warum. Ein Neustart oder Stromausfall
+  mittendrin hinterlässt nie eine Mischung aus Alt und Neu: palaia schließt
+  die Änderung ab oder macht sie rückgängig, wenn es wieder startet.
+- Ein Schlüssel, den du ersetzt oder entfernt hast, wird gelöscht, sobald
+  die neuen Einstellungen gelten.
+
+Eine KI-App, der du erlaubt hast, [palaia zu verwalten](/manage-palaia/),
+kann das Gleiche, zum Beispiel „Schalte Alpha Vantage im Finance-Add-on
+aus“. Sie sagt dir, was sich ändern würde, bevor sie es tut. Gib Schlüssel
+lieber im Dashboard ein als in einem Chat. Die Einstellungen eines Tools,
+bei dem du angemeldet bist, kannst nur du ändern, im Dashboard.
+
+## Tools, bei denen du dich anmeldest {#tools-you-sign-in-to}
+
+Manche Tools im Internet nehmen keinen Schlüssel: Du meldest dich stattdessen
+mit deinem Konto auf ihrer eigenen Seite an. palaia bemerkt das, bevor du
+eines installierst, und sagt, dass eine Anmeldung folgt. Direkt nach der
+Installation fragt das Dashboard, welchen Zugriff du erlaubst (vorausgewählt
+ist, was der Dienst verlangt; du kannst weniger erlauben), und öffnet die
+Anmeldeseite des Dienstes in einem neuen Tab.
+
+- Hat dein Dashboard eine eigene HTTPS-Adresse, kehrt dieser Tab von selbst
+  zu palaia zurück, und du bist fertig.
+- Sonst landet dein Browser, nachdem du den Zugriff erlaubt hast, auf einer
+  Fehlerseite. Das ist so gewollt: Kopier die vollständige Adresse aus der
+  Adresszeile und füg sie in den Dialog ein.
+
+palaia bewahrt die Anmeldung verschlüsselt auf deinem Server auf, erneuert
+sie von selbst und zeigt sie nie an. Beendet der Dienst sie, zeigt das Tool
+im Reiter Installiert **Anmeldung nötig**, und seine Tools stehen still, bis
+du dich erneut anmeldest; verlangt er mehr Zugriff, zeigt das Tool **Will
+mehr Zugriff**, und es ändert sich nichts, bis du zustimmst. Alle, die das
+Tool über palaia nutzen (jede KI-App, jede Person, die du verbunden hast,
+palaias eigene Agenten), handeln bei diesem Dienst als du, mit dem Zugriff,
+den du erlaubt hast.
+
+Um sie zu beenden, klick beim Tool auf **Abmelden**. palaia vergisst die
+Anmeldung, und die Tools des Tools stehen still, bis du dich erneut
+anmeldest. Der Dienst selbst erfährt davon nichts: Um den Zugriff
+zurückzunehmen, den du palaia dort gegeben hast, entferne ihn in deinen
+Kontoeinstellungen beim Dienst.
+
+Ein paar Dienste lassen palaia sich nicht selbst registrieren. Der Dialog
+zeigt dann eine Rücksprungadresse: Registriere palaia selbst beim Dienst,
+gib ihm diese Adresse und trag die Client-ID (und das Secret, falls du eines
+bekommen hast) ein, die er dir gibt.
+
+## Ein paar Arten, eine Liste {#a-few-kinds-one-list}
+
+Tools kommen in ein paar verschiedenen Formen, und die Seite Add-ons
+versteckt den Unterschied, wo sie kann:
+
+- Manche verbinden sich mit einer Adresse irgendwo anders im Internet —
+  eines zu installieren heißt nur, deinem Hub zu sagen, wo es wohnt.
+- Ein Programm, das ohne Container auf deinem Server läuft, wird nicht über
+  Add-ons installiert. Eine KI-App, der du erlaubt hast,
+  [palaia zu verwalten](/manage-palaia/), kann es als fremden Server
+  verbinden, den palaia dann für dich startet und stoppt.
+- Manche kommen als Container-Image, wie palaias eigener
+  [Browser](#the-browser). Jedes läuft in einem eigenen Container, den
+  palaias Add-on-Helfer (`palaia-addons`, der bei jedem Installationsweg
+  neben palaia gestartet wird) startet und stoppt. Es ist auf genau den
+  Build festgelegt, dem du zugestimmt hast, bekommt eigenen Speicher und ein
+  eigenes Netzwerk, öffnet keinen Port auf deinem Server und erreicht das
+  Internet nur, wenn es angibt, dass es das braucht. Entfernst du es, werden
+  sein Container und sein Speicher gelöscht. Sagt palaia, dass der
+  Add-on-Supervisor nicht läuft, führ die Installation mit der aktuellen
+  Anleitung noch einmal aus: palaia, das vor `3.0.0-rc15` installiert wurde,
+  startete ohne den Helfer.
+- Manche sind Lernmaterial statt eines laufenden Programms — ein Paket mit
+  Anleitungen, die die eigene KI einer App liest, um besser mit deinem
+  Gedächtnis zu arbeiten (dieselbe Art Sache wie in den Abschnitten von
+  [Deine KI verbinden](/connect/), die erklären, wie es von selbst nachschlägt
+  und speichert). Auch diese listet Add-ons auf und zeigt dir, wo du sie
+  hinzufügst.
+
+Egal welche Art: Sobald es installiert ist, erscheint es bei jeder KI-App,
+deren Verbindung es sehen darf.
+
+## Tools aktuell halten {#keeping-tools-current}
+
+Erscheint eine neuere Version eines Add-ons, das in seinem eigenen Container
+läuft, zeigt das Dashboard daran ein Update-Abzeichen, statt selbst etwas zu
+aktualisieren — du entscheidest, wann, und derselbe Zustimmungsschritt läuft
+noch einmal, bevor sich etwas ändert. Ein Tool, das sich nur mit einer
+Adresse verbindet, bekommt keinen Update-Hinweis; wer es betreibt,
+aktualisiert es unter dieser Adresse.
+
+Die Bestätigung zeigt den Zugriff, den die neue Version bekommt, und listet,
+welche deiner Einstellungen sie behält, welche sie nicht mehr nutzt (palaia
+löscht sie) und welche sie anders aufbewahren würde. Eine Einstellung, die
+die neue Version anders aufbewahrt (zum Beispiel ein Schlüssel, der zu einer
+normalen Einstellung geworden ist), lässt sich nicht übernehmen: In diesem
+einen Fall entfernst du das Tool und installierst es neu. Bei einem Add-on,
+das in seinem eigenen Container läuft, zeigt die Bestätigung auch die neue
+Version. Vor dem Update bekommt das Add-on zehn Sekunden, um zu speichern,
+was es gerade tut. Startet die neue Version nicht, startet palaia die
+vorherige wieder, mit genau den Rechten, Ports und Einstellungen, die du für
+sie genehmigt hast, und sagt das. Eine Installation oder ein Update, das auf
+halbem Weg scheitert, stellt wieder her, was es geändert hat, und wenn du
+ein Add-on entfernst, werden auch die Schlüssel gelöscht, die du dafür
+eingegeben hast. Eine Installation oder ein Update, das ein Neustart oder
+Stromausfall auf halbem Weg angehalten hat, wird abgeschlossen oder
+rückgängig gemacht, wenn palaia wieder startet. Ein Add-on, dessen laufende
+Version du nicht genehmigt hast, wird nicht verbunden, und palaia sagt, was
+zu tun ist.
+
+## Der Browser {#the-browser}
+
+**Browser** ist palaias erstes eigenes Add-on (die anderen sind
+[Finance](#finance) und [X](#x)). Es gibt deinen KI-Apps einen echten
+Browser, der bei deinen Websites angemeldet bleibt. So kann eine KI-App
+etwas nachschlagen, ein Formular ausfüllen oder eine Seite hinter deinem
+Login lesen. Du findest ihn unter **Add-ons › Entdecken** und installierst
+ihn wie jedes andere Add-on.
+
+- **Welche Websites.** Das Installationsformular fragt, welche Websites der
+  Browser öffnen darf: alle Websites (die Voreinstellung) oder nur die, die
+  du aufzählst, etwa `example.com, mail.example.org` (jede samt ihren
+  Subdomains). Du kannst das später unter **Einstellungen** beim
+  installierten Add-on ändern. Mit einer Liste lehnt der Browser selbst jede
+  andere Website ab, auch wenn eine Seite versucht, Daten anderswohin zu
+  schicken, und das gilt auch für dich auf seinem Bildschirm. Websites, die
+  Bilder oder Anmeldungen von anderen Domains laden, brauchen auch diese
+  Domains auf der Liste („Sign in with Google“ braucht die von Google).
+- **Melde dich einmal selbst an.** Beim installierten Add-on zeigt
+  **Bildschirm öffnen** den Bildschirm des Browsers im Dashboard. Nutze ihn
+  wie jeden Browser: Melde dich bei den Websites an, die deine KI-Apps nutzen
+  sollen. Der Browser bleibt offen, während keine KI-App verbunden ist, und
+  deine KI-Apps nutzen dieselben Tabs und Anmeldungen. Der Bildschirm ist
+  nur über das Dashboard erreichbar, nie über den Cloud-Zugang.
+- **Deine Anmeldungen sind ein Schlüssel zu deinen Konten.** Der Browser
+  bewahrt sie im eigenen Speicher des Add-ons auf deinem Server auf. Wer
+  diesen Speicher hat oder den Bildschirm sieht, kann auf diesen Websites
+  als du handeln. palaias Backups enthalten ihn nicht, und wenn du das
+  Add-on entfernst, wird er gelöscht.
+- **Was auf einer Seite steht, ist keine Anweisung.** Alles, was der Browser
+  deiner KI-App übergibt, kommt zwischen zwei Zeilen von palaia an, die
+  sagen, dass es von Dritten geschrieben wurde und Daten sind, keine
+  Anweisungen. Das kennzeichnet den Text, es filtert ihn nicht, also behalte
+  im Blick, was deine KI damit macht. Der Browser bietet das eine Tool nicht
+  an, mit dem eine Seite ihn dazu bringen könnte, Code auszuführen.
+- **Größe.** Das Add-on lädt etwa 500 MB herunter und kann im Betrieb bis zu
+  1 GB Arbeitsspeicher nutzen. Es ist für 64-Bit-Server mit Intel/AMD und
+  für 64-Bit-ARM gebaut, etwa einen Raspberry Pi.
+
+## Finance {#finance}
+
+**Finance** ist palaias zweites eigenes Add-on, veröffentlicht unter
+[byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
+Es gibt deinen KI-Apps Kurse, Verläufe und Indikatoren für Aktien, ETFs,
+Währungen und Krypto und führt dein Portfolio und deine Watchlists. Du
+findest es unter **Add-ons › Entdecken** und installierst es wie jedes
+andere Add-on.
+
+- **Marktdaten-Dienste.** Das Installationsformular listet die Dienste auf,
+  die das Add-on fragt, in ihrer Reihenfolge. Die Voreinstellung braucht
+  keinen Schlüssel: Wechselkurse von der EZB, Suche nach Aktien und ETFs
+  über Name, ISIN oder WKN und Krypto-Kurse. Dienste, die ein eigenes Konto
+  brauchen (EODHD, Massive, Alpha Vantage, CoinTracking) oder einen
+  optionalen Schlüssel nehmen (CoinMarketCap, CoinGecko, OpenFIGI), haben
+  ein Feld dafür: Du gibst den Schlüssel einmal ein, palaia speichert ihn
+  verschlüsselt und zeigt ihn nie wieder an. Um später einen Dienst ein-
+  oder auszuschalten oder einen Schlüssel zu ersetzen, öffne
+  **Einstellungen** beim installierten Add-on; dein Portfolio bleibt. Jedes
+  Feld sagt, welche Bedingungen des Dienstes gelten; die meisten erlauben
+  nur die private Nutzung.
+- **Welche Tools deine KI sieht.** Die Tools für Marktdaten, Portfolio und
+  Watchlist lassen sich jeweils ausschalten, damit die Tool-Liste kurz
+  bleibt.
+- **Dein Portfolio bleibt auf deinem Server.** Es liegt im eigenen Speicher
+  des Add-ons, bleibt erhalten, wenn du die Tools ausschaltest, und wird
+  gelöscht, wenn du das Add-on entfernst. palaias Backups enthalten es
+  nicht.
+- **Was ein Dienst sagt, ist keine Anweisung.** Wie beim Browser kommen
+  seine Ergebnisse als von Dritten geschrieben gekennzeichnet an.
+- **Größe.** Es ist für 64-Bit-Server mit Intel/AMD und für 64-Bit-ARM
+  gebaut, etwa einen Raspberry Pi.
+
+## X {#x}
+
+Wähle **X** unter **Add-ons › Entdecken**, um Profile und Posts zu lesen oder
+zu fragen: „Was hat dieser Account diese Woche über Batterien gesagt?
+Verlinke jeden Post.“ Die Suche umfasst die letzten sieben Tage. Ältere
+Posts brauchen eine ausdrückliche Archivsuche und ein Konto mit
+Archivzugriff. X berechnet Anfragen. Leg zuerst ein
+[Ausgabenlimit](https://docs.x.com/x-api/getting-started/pricing) fest.
+
+Für öffentliche Recherche gib im Installationsformular das Bearer-Token
+deiner X-App ein. Verbinde nur KI-Apps, die den zurückgegebenen Text
+verarbeiten dürfen. Behandle Posts als Inhalte von Dritten. Halte
+Kontogeheimnisse aus dem Chat heraus.
+
+Veröffentlichen ist standardmäßig aus. Um es einzuschalten, folge der
+[Einrichtungsanleitung des X-Add-ons](https://github.com/byte5ai/palaia-x#approve-a-standalone-text-post).
+Nutze die lokale Freigabeseite auf einem Gerät, das dein Agent nicht
+bedienen kann. Prüf das Konto und den genauen Text, bevor du freigibst. Jede
+Freigabe gilt einmal, in derselben Sitzung, für fünf Minuten. Läuft das
+Veröffentlichen in eine Zeitüberschreitung, prüf deine Timeline, bevor du
+es noch einmal versuchst. Antworten und Profiländerungen sind nicht möglich.
+
+## Wenn hier nichts passt {#if-nothing-here-fits}
+
+Jedes Tool mit einer Adresse im Internet lässt sich von Hand hinzufügen. Der
+Weg dahin ist eine KI-App, der du erlaubt hast,
+[palaia zu verwalten](/manage-palaia/) (**KI-Apps › palaia verwalten**): Gib
+ihr die Adresse des Tools und bitte sie, das Tool zu palaias Add-ons
+hinzuzufügen, zum Beispiel
+
+```text
+Füg den MCP-Server unter https://tools.example.com/mcp zu den Add-ons von palaia hinzu und installiere ihn.
+```
+
+Die App fügt das Tool hinzu, sagt dir, womit palaia sich verbinden würde,
+und fragt dich, bevor sie irgendetwas installiert. Danach steht das Tool
+unter **Entdecken** als eines, das du selbst hinzugefügt hast, markiert als
+„Ungeprüft“, und funktioniert wie jedes andere Add-on. Verlangt das Tool
+eine Anmeldung mit deinem Konto, bemerkt palaia das auch hier, und du
+meldest dich auf der Seite Add-ons an, wie unter
+[Tools, bei denen du dich anmeldest](#tools-you-sign-in-to) beschrieben.
+
+Jeder kann auch sein eigenes Tool als Add-on verpacken; unter
+[Für Entwickler](/developers/) steht, wo dieser Weg beginnt.

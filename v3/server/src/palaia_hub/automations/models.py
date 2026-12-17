@@ -73,8 +73,69 @@ class NotificationAction(BaseModel):
     body_template: str = ""
 
 
+#: The default content an automation hands to an agent: what happened, and
+#: the event's data as JSON.
+DEFAULT_FORWARD_TEMPLATE = "palaia event {{event}}\n{{data}}"
+
+#: How many calls one automation may make to an agent target per hour,
+#: unless its owner says otherwise (issue #1103's cost and loop guard).
+DEFAULT_RULE_CALLS_PER_HOUR = 20
+
+
+class TargetAction(BaseModel):
+    """Hand the event to an agent target (issue #1103): a Claude Code
+    routine, a Managed Agents session, a ChatGPT workspace agent, or any
+    HTTP service, configured once under :attr:`target`'s name
+    (:mod:`palaia_hub.targets`). The rendered text arrives labelled as
+    untrusted content."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["target"] = "target"
+    #: The target's name.
+    target: str
+    text_template: str = Field(DEFAULT_FORWARD_TEMPLATE, max_length=20_000)
+    #: The most calls this automation makes per hour; further matches are
+    #: dropped (and logged) instead of called.
+    max_calls_per_hour: int = Field(DEFAULT_RULE_CALLS_PER_HOUR, ge=1, le=1000)
+
+
+class AgentAction(BaseModel):
+    """Start a run of a palaia agent (SPEC-704) with the event as its input
+    (issue #1103). The agent reads it as untrusted input, like a Telegram
+    message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["agent"] = "agent"
+    #: The palaia agent's name.
+    agent: str
+    text_template: str = Field(DEFAULT_FORWARD_TEMPLATE, max_length=20_000)
+
+
+class MessengerAction(BaseModel):
+    """Send a message through palaia's messenger as the owner (issue
+    #1103): any MCP client picks it up, including claude.ai and ChatGPT
+    through ``palaia_messages_list``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["messenger"] = "messenger"
+    #: A recipient handle, or a broadcast query (``*``, ``capability:<tag>``).
+    to: str
+    message_type: Literal["request", "inform", "question", "handoff", "broadcast"] = "inform"
+    urgency: Literal["low", "normal", "high"] = "normal"
+    subject_template: str = Field("palaia event {{event}}", max_length=500)
+    body_template: str = Field("{{data}}", max_length=20_000)
+
+
 Action = Annotated[
-    MemoryWriteAction | StashSetAction | NotificationAction,
+    MemoryWriteAction
+    | StashSetAction
+    | NotificationAction
+    | TargetAction
+    | AgentAction
+    | MessengerAction,
     Field(discriminator="kind"),
 ]
 
@@ -100,7 +161,8 @@ class AutomationInfo(BaseModel):
     """The REST-facing view of an :class:`AutomationRecord`.
 
     Unlike :class:`~palaia_hub.hooks.models.HookRecord`, nothing here is a
-    secret — an automation's action config never carries credentials — so
+    secret — an automation's action config never carries credentials (a
+    ``target`` action names a target, whose own record names its secrets) — so
     this is a plain pass-through, kept as its own type for the same reason
     ``HookInfo`` is: a stable contract independent of internal storage
     shape.
@@ -150,7 +212,12 @@ class DeliveryLogEntry(BaseModel):
 
 
 __all__ = [
+    "DEFAULT_FORWARD_TEMPLATE",
+    "DEFAULT_RULE_CALLS_PER_HOUR",
     "Action",
+    "AgentAction",
+    "MessengerAction",
+    "TargetAction",
     "AutomationInfo",
     "AutomationRecord",
     "ConditionClause",

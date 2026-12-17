@@ -27,22 +27,28 @@ import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
 
 from ..events.schema import Envelope
 from ..gateway.vault_protocol import VaultServiceError
 from ..gateway.wiring import EngineVaultService
+from ..messenger.models import MessengerError
 from ..notifications.store import NotificationStore
 from ..stash.models import StashError
 from ..stash.service import StashService
+from ..targets.framing import Forward
+from ..targets.service import TargetService
 from ..vault import VaultNotFoundError, VaultRegistry
 from . import conditions
 from .models import (
     Action,
+    AgentAction,
     AutomationRecord,
     MemoryWriteAction,
+    MessengerAction,
     NotificationAction,
     StashSetAction,
+    TargetAction,
 )
 from .outbox import AutomationOutbox, DeliveryRow, PendingDelivery
 from .store import LOOP_GUARD_PREFIX, AutomationStore
@@ -95,15 +101,44 @@ DISABLED_RECHECK_SECONDS = 60.0
 #: delivery is stale enough to dead-letter rather than keep forever.
 DISABLED_DEAD_LETTER_SECONDS = 7 * 24 * 3600.0
 
-#: Failures that no retry can fix (issue #366): a stash value over its
-#: limit, an invalid namespace or key. Retrying them five times over half a
-#: minute only delays the honest answer.
-_PERMANENT_FAILURES: tuple[type[Exception], ...] = (StashError,)
-
 
 class ActionError(RuntimeError):
     """A rendered action could not be executed. Always a plain-language
     message — never a bare exception repr."""
+
+
+class PermanentActionError(ActionError):
+    """An action no retry can fix (issue #1103): a target that refused the
+    credential, an hourly limit reached, a call that may have arrived at a
+    service that would act twice on a retry."""
+
+
+#: Failures that no retry can fix (issue #366): a stash value over its
+#: limit, an invalid namespace or key. Retrying them five times over half a
+#: minute only delays the honest answer. Issue #1103 adds the actions that
+#: say so themselves.
+_PERMANENT_FAILURES: tuple[type[Exception], ...] = (StashError, PermanentActionError)
+
+
+class AgentStarter(Protocol):
+    """What an ``agent`` action needs of the agent service (SPEC-704)."""
+
+    async def on_automation(self, agent: str, automation: str, text: str) -> str: ...
+
+
+class OwnerMessenger(Protocol):
+    """What a ``messenger`` action needs of the messenger (SPEC-403)."""
+
+    async def send_as_owner(
+        self,
+        *,
+        message_type: Any,
+        to: str,
+        subject: str,
+        body: str = "",
+        urgency: Any = "normal",
+        expects_reply: bool = False,
+    ) -> Any: ...
 
 
 def _age_seconds(created_at: str) -> float:
@@ -131,10 +166,34 @@ def _matches_trigger(trigger_event: str, envelope: Envelope) -> bool:
     return trigger_event == "*" and envelope.event != HEARTBEAT_EVENT
 
 
-def render_action(action: Action, envelope: Envelope) -> dict[str, Any]:
+def render_action(action: Action, envelope: Envelope, *, automation_id: str = "") -> dict[str, Any]:
     """Render ``action``'s templates against ``envelope`` into a plain dict
     the dispatcher can persist and later execute without needing the
     original envelope again."""
+    if isinstance(action, TargetAction):
+        return {
+            "target": action.target,
+            "text": render(action.text_template, envelope),
+            "event": envelope.event,
+            "max_calls_per_hour": action.max_calls_per_hour,
+            # The same on every retry of this delivery, so a target that
+            # recognises retries acts once (issue #1103).
+            "call_id": f"palaia-automation-{automation_id}-{envelope.id}",
+        }
+    if isinstance(action, AgentAction):
+        return {
+            "agent": action.agent,
+            "text": render(action.text_template, envelope),
+            "event": envelope.event,
+        }
+    if isinstance(action, MessengerAction):
+        return {
+            "to": action.to,
+            "message_type": action.message_type,
+            "urgency": action.urgency,
+            "subject": render(action.subject_template, envelope),
+            "body": render(action.body_template, envelope),
+        }
     if isinstance(action, MemoryWriteAction):
         return {
             "vault": action.vault,
@@ -168,10 +227,17 @@ class AutomationDispatcher:
         vault_registry: VaultRegistry | None = None,
         stash_service: StashService | None = None,
         notification_store: NotificationStore | None = None,
+        targets: TargetService | None = None,
+        agents: AgentStarter | None = None,
+        messenger: OwnerMessenger | None = None,
         emit: Emit | None = None,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     ) -> None:
         self._store = store
+        self._targets = targets
+        #: SPEC-704's agent service; set by the hub after it is built.
+        self.agents = agents
+        self._messenger = messenger
         self._outbox = outbox
         self._vault_registry = vault_registry
         self._stash_service = stash_service
@@ -210,7 +276,7 @@ class AutomationDispatcher:
             if self._throttled(automation.id):
                 continue
             try:
-                rendered = render_action(automation.action, envelope)
+                rendered = render_action(automation.action, envelope, automation_id=automation.id)
             except Exception:  # noqa: BLE001 - a bad template must not break the publish
                 logger.exception(
                     "automation %s failed to render its action for event %r",
@@ -277,7 +343,9 @@ class AutomationDispatcher:
             return
         attempt = row.attempts + 1
         try:
-            await self._execute_as(automation.id, row.action_kind, row.rendered_action)
+            await self._execute_as(
+                automation, row.action_kind, row.rendered_action, first_attempt=attempt == 1
+            )
         except _PERMANENT_FAILURES as exc:
             self._fail(row, attempt, automation, error=str(exc), permanent=True)
             return
@@ -343,25 +411,117 @@ class AutomationDispatcher:
     # ------------------------------------------------------------- execution
 
     async def _execute_as(
-        self, automation_id: str, action_kind: str, rendered: dict[str, Any]
+        self,
+        automation: AutomationRecord,
+        action_kind: str,
+        rendered: dict[str, Any],
+        *,
+        first_attempt: bool = True,
+        test: bool = False,
     ) -> None:
         """Run the action with :data:`_ACTING` naming its automation, so the
         events it causes are recognised as its own (issue #338)."""
-        token = _ACTING.set(automation_id)
+        token = _ACTING.set(automation.id)
         try:
-            await self._execute(action_kind, rendered)
+            await self._execute(
+                automation, action_kind, rendered, first_attempt=first_attempt, test=test
+            )
         finally:
             _ACTING.reset(token)
 
-    async def _execute(self, action_kind: str, rendered: dict[str, Any]) -> None:
+    async def _execute(
+        self,
+        automation: AutomationRecord,
+        action_kind: str,
+        rendered: dict[str, Any],
+        *,
+        first_attempt: bool,
+        test: bool,
+    ) -> None:
         if action_kind == "memory_write":
             await self._execute_memory_write(rendered)
         elif action_kind == "stash_set":
             await self._execute_stash_set(rendered)
         elif action_kind == "notification":
             self._execute_notification(rendered)
+        elif action_kind == "target":
+            await self._execute_target(automation, rendered, first_attempt=first_attempt, test=test)
+        elif action_kind == "agent":
+            await self._execute_agent(automation, rendered)
+        elif action_kind == "messenger":
+            await self._execute_messenger(rendered)
         else:  # pragma: no cover - closed union enforced at store level
             raise ActionError(f"unknown action kind {action_kind!r}")
+
+    async def _execute_target(
+        self,
+        automation: AutomationRecord,
+        rendered: dict[str, Any],
+        *,
+        first_attempt: bool,
+        test: bool,
+    ) -> None:
+        """Hand the event to an agent target (issue #1103). The automation's
+        own outbox carries the retries; whether one may be made is the
+        target kind's rule (a routine is never retried once the call may
+        have arrived)."""
+        if self._targets is None:
+            raise PermanentActionError(
+                "this automation hands events to an agent target, but this hub has no "
+                "targets configured."
+            )
+        forward = Forward(
+            text=str(rendered.get("text", "")),
+            source=f"the palaia event {rendered.get('event', '?')!r} "
+            f"(automation {automation.name!r})",
+            conversation=f"automation:{automation.id}",
+            call_id=str(rendered.get("call_id") or f"palaia-automation-{automation.id}"),
+            event=str(rendered.get("event", "")) or None,
+        )
+        result = await self._targets.call(
+            str(rendered.get("target", "")),
+            forward,
+            rule=f"automation:{automation.id}",
+            rule_limit=int(rendered.get("max_calls_per_hour") or 0) or None,
+            first_attempt=first_attempt,
+            test=test,
+        )
+        if result.ok:
+            return
+        if result.retryable:
+            raise ActionError(result.detail)
+        raise PermanentActionError(result.detail)
+
+    async def _execute_agent(self, automation: AutomationRecord, rendered: dict[str, Any]) -> None:
+        if self.agents is None:
+            raise PermanentActionError(
+                "this automation starts a palaia agent, but this hub runs no palaia agents."
+            )
+        try:
+            await self.agents.on_automation(
+                str(rendered.get("agent", "")), automation.name, str(rendered.get("text", ""))
+            )
+        except LookupError as exc:
+            raise PermanentActionError(str(exc)) from exc
+
+    async def _execute_messenger(self, rendered: dict[str, Any]) -> None:
+        if self._messenger is None:
+            raise PermanentActionError(
+                "this automation sends a message, but this hub has no messenger."
+            )
+        try:
+            await self._messenger.send_as_owner(
+                message_type=rendered.get("message_type", "inform"),
+                to=str(rendered.get("to", "")),
+                subject=str(rendered.get("subject", "")),
+                body=str(rendered.get("body", "")),
+                urgency=rendered.get("urgency", "normal"),
+                expects_reply=False,
+            )
+        except MessengerError as exc:
+            # The messenger's own refusals (no such recipient, a body over
+            # its limit) say what to fix; no retry changes them.
+            raise PermanentActionError(str(exc)) from exc
 
     async def _execute_memory_write(self, rendered: dict[str, Any]) -> None:
         if self._vault_registry is None:
@@ -430,9 +590,9 @@ class AutomationDispatcher:
                 last_error="the sample data did not satisfy this automation's condition.",
                 test=True,
             )
-        rendered = render_action(automation.action, envelope)
+        rendered = render_action(automation.action, envelope, automation_id=automation.id)
         try:
-            await self._execute_as(automation.id, automation.action.kind, rendered)
+            await self._execute_as(automation, automation.action.kind, rendered, test=True)
         except (ActionError, VaultServiceError, VaultNotFoundError, StashError) as exc:
             return self._outbox.record_resolved(
                 automation_id=automation.id,
@@ -484,6 +644,9 @@ __all__ = [
     "HEARTBEAT_EVENT",
     "MAX_FIRES_PER_MINUTE",
     "ActionError",
+    "AgentStarter",
+    "OwnerMessenger",
+    "PermanentActionError",
     "AutomationDispatcher",
     "render_action",
 ]

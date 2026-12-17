@@ -123,6 +123,7 @@ function NewHookDialog({
   onCreated: (created: CreatedHook) => void;
 }) {
   const t = useMessages(automationsMessages);
+  const locale = useLocale();
   const [url, setUrl] = useState("");
   const [events, setEvents] = useState("");
   const [saving, setSaving] = useState(false);
@@ -188,7 +189,7 @@ function NewHookDialog({
         hint={
           <>
             {t.eventsHint}{" "}
-            <a href={docsUrl("/automations/")} target="_blank" rel="noreferrer">
+            <a href={docsUrl("/automations/", locale)} target="_blank" rel="noreferrer">
               {t.whichEventsExist}
             </a>
           </>

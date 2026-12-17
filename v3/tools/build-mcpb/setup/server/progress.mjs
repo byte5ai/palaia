@@ -31,6 +31,27 @@ export function blockerFromFacts(facts) {
 }
 
 /**
+ * Whether palaia's check (PALAIA_CHECK=1) ran to its end: "" when it did,
+ * else why not, in plain words. Complete means it ended by itself with
+ * status 0 and printed its closing line ("palaia check: options: …", the one
+ * that names the installer's options). `curl … | sh` ends with status 0 even
+ * when the download failed, since `sh` then reads nothing, so the status
+ * alone does not tell.
+ */
+export function checkOutcome(result) {
+  if (result.timedOut) return "it did not finish within two minutes.";
+  if (result.code !== 0) {
+    return result.code === null
+      ? "the connection ended before it finished."
+      : `it ended with exit status ${result.code}.`;
+  }
+  if (!/^palaia check: options: /m.test(String(result.output))) {
+    return "it stopped before its last line, so palaia's check did not run through (often the download of https://get.palaia.ai failed).";
+  }
+  return "";
+}
+
+/**
  * The bytes of `buf` up to its last complete UTF-8 character, so a log read
  * cut in the middle of one continues with that whole character next time.
  */

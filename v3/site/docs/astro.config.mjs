@@ -3,36 +3,29 @@
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { LOCALE_LABELS, TRANSLATED_LOCALES } from "./scripts/lib/locales.mjs";
+import { remarkBaseAbsoluteLinks, remarkHeadingIds } from "./scripts/lib/markdown-plugins.mjs";
+import SIDEBAR_LABELS from "./src/i18n/sidebar.json" with { type: "json" };
 
 const BASE = "/docs";
 
-// Content here was authored with root-absolute internal links (e.g.
-// `/install/`, `/connect/`) from when the site would have lived at a domain
-// root. Served under `base`, those links must carry the `/docs` prefix or they
-// point outside the docs site. Astro prefixes the base to its own generated
-// links and assets and to relative Markdown links — but NOT to absolute URLs
-// written by hand in Markdown. This remark plugin does that, once, for every
-// content link/image, so authors can keep writing `/foo/` and stay correct.
-// (`scripts/check-links.mjs` verifies the result: no `/docs/...` link is left
-// dangling.)
-function remarkBaseAbsoluteLinks() {
-  const withBase = (url) => {
-    if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) return url;
-    if (url === BASE || url.startsWith(`${BASE}/`)) return url;
-    return `${BASE}${url}`;
-  };
-  const walk = (node) => {
-    if (!node || typeof node !== "object") return;
-    if (
-      (node.type === "link" || node.type === "image" || node.type === "definition") &&
-      typeof node.url === "string"
-    ) {
-      node.url = withBase(node.url);
-    }
-    if (Array.isArray(node.children)) node.children.forEach(walk);
-  };
-  return (tree) => walk(tree);
-}
+// Issue #746: the docs in every language the dashboard speaks. English stays
+// at the site's root (its addresses do not change); every other language
+// lives in its own folder, `src/content/docs/<locale>/`, served at
+// `/docs/<locale>/…`. Starlight translates its own words (search, "On this
+// page", the language picker) and shows the English page, with a note, where
+// a translation is missing; tests/translations.test.ts keeps that from
+// happening for long by failing on any English page without a translation.
+const LOCALES = {
+  root: { label: LOCALE_LABELS.en, lang: "en" },
+  ...Object.fromEntries(
+    TRANSLATED_LOCALES.map((locale) => [locale, { label: LOCALE_LABELS[locale], lang: locale }]),
+  ),
+};
+
+// A sidebar label with its translations (src/i18n/sidebar.json, keyed by the
+// English label; tests/translations.test.ts checks every label has them).
+const label = (english) => ({ label: english, translations: SIDEBAR_LABELS[english] });
 
 export default defineConfig({
   // The docs are served as a subpath of the palaia homepage: the
@@ -44,10 +37,27 @@ export default defineConfig({
   // Astro 7 deprecated the top-level `markdown.remarkPlugins`; the plugin
   // rides on the configured processor instead (issue 399). `scripts/
   // check-links.mjs` is what would catch this plugin ever silently dropping.
-  markdown: { processor: unified({ remarkPlugins: [remarkBaseAbsoluteLinks] }) },
+  // remarkBaseAbsoluteLinks: see scripts/lib/markdown-plugins.mjs.
+  // remarkHeadingIds keeps a translated heading's anchor the English one.
+  markdown: {
+    processor: unified({
+      remarkPlugins: [
+        [remarkBaseAbsoluteLinks, { base: BASE, locales: TRANSLATED_LOCALES }],
+        remarkHeadingIds,
+      ],
+    }),
+  },
+  // The localized onboarding pages moved under their language's folder
+  // (src/pages/[lang]/onboarding.astro); their earlier addresses still work.
+  // Astro prefixes the source with `base` but not the target, so the target
+  // carries it.
+  redirects: Object.fromEntries(
+    TRANSLATED_LOCALES.map((locale) => [`/onboarding/${locale}`, `${BASE}/${locale}/onboarding/`]),
+  ),
   integrations: [
     starlight({
-      title: "palaia docs",
+      title: { en: "palaia docs", ...SIDEBAR_LABELS["palaia docs"] },
+      locales: LOCALES,
       description:
         "Set up palaia and connect your AI tools to one shared memory — the user guide for 3.0.",
       // Default to dark, matching palaia.ai (which is dark-only), while
@@ -77,24 +87,24 @@ export default defineConfig({
       },
       sidebar: [
         {
-          label: "Start here",
+          ...label("Start here"),
           items: [
-            { label: "What is palaia?", slug: "index" },
+            { ...label("What is palaia?"), slug: "index" },
             // SPEC-504: the onboarding page — not a content-collection
             // entry (see src/pages/onboarding.astro's own docstring), so
             // it is linked by its literal route here rather than `slug`.
-            { label: "Get palaia running", link: "/onboarding/" },
-            { label: "Install it (the full version)", slug: "install" },
+            { ...label("Get palaia running"), link: "/onboarding/" },
+            { ...label("Install it (the full version)"), slug: "install" },
             // SPEC-602: generated (see scripts/lib/synology.mjs) — its
             // pasted compose block comes straight out of
             // v3/deploy/docker-compose.yml, never a hand-typed copy.
-            { label: "Synology (no terminal)", slug: "install-synology" },
-            { label: "Your first shared memory", slug: "first-shared-memory" },
+            { ...label("Synology (no terminal)"), slug: "install-synology" },
+            { ...label("Your first shared memory"), slug: "first-shared-memory" },
             // Issue 744: every source and its status, kept in step with the
             // hub's migration guide by server/tests/importers/test_migration_guide.py.
-            { label: "Bring your existing memory", slug: "bring-your-memory" },
+            { ...label("Bring your existing memory"), slug: "bring-your-memory" },
             {
-              label: "Moving from v2?",
+              ...label("Moving from v2?"),
               // The guide itself lives with the rest of the engineering docs
               // (v3/docs/), not in this site's own content — same pattern as
               // the "For developers" links below, one canonical copy.
@@ -104,28 +114,28 @@ export default defineConfig({
           ],
         },
         {
-          label: "Connect your AI",
+          ...label("Connect your AI"),
           items: [
-            { label: "Overview", slug: "connect" },
-            { label: "The palaia skill", slug: "skills" },
-            { label: "Every tool", items: [{ autogenerate: { directory: "connect/clients" } }] },
+            { ...label("Overview"), slug: "connect" },
+            { ...label("The palaia skill"), slug: "skills" },
+            { ...label("Every tool"), items: [{ autogenerate: { directory: "connect/clients" } }] },
           ],
         },
-        { label: "Your memory", slug: "memory" },
-        { label: "Tidy up your memory", slug: "tidy-up" },
-        { label: "Edit in Obsidian", slug: "edit-in-obsidian" },
-        { label: "Add-ons", slug: "marketplace" },
-        { label: "Profiles & access", slug: "access" },
-        { label: "Let your AI manage palaia", slug: "manage-palaia" },
-        { label: "Agents & messages", slug: "agents-messages" },
-        { label: "Telegram", slug: "telegram" },
-        { label: "Credentials", slug: "credentials" },
-        { label: "Automations", slug: "automations" },
-        { label: "palaia agents", slug: "palaia-agents" },
-        { label: "AI tools on your server", slug: "ai-tools" },
-        { label: "Back up & restore", slug: "backup-restore" },
-        { label: "Troubleshooting & FAQ", slug: "troubleshooting" },
-        { label: "For developers", slug: "developers" },
+        { ...label("Your memory"), slug: "memory" },
+        { ...label("Tidy up your memory"), slug: "tidy-up" },
+        { ...label("Edit in Obsidian"), slug: "edit-in-obsidian" },
+        { ...label("Add-ons"), slug: "marketplace" },
+        { ...label("Profiles & access"), slug: "access" },
+        { ...label("Let your AI manage palaia"), slug: "manage-palaia" },
+        { ...label("Agents & messages"), slug: "agents-messages" },
+        { ...label("Telegram"), slug: "telegram" },
+        { ...label("Credentials"), slug: "credentials" },
+        { ...label("Automations"), slug: "automations" },
+        { ...label("palaia agents"), slug: "palaia-agents" },
+        { ...label("AI tools on your server"), slug: "ai-tools" },
+        { ...label("Back up & restore"), slug: "backup-restore" },
+        { ...label("Troubleshooting & FAQ"), slug: "troubleshooting" },
+        { ...label("For developers"), slug: "developers" },
       ],
     }),
   ],
