@@ -42,6 +42,11 @@ capability a user would notice.
 - **Approve Claude Code's tool use from Telegram.** When a rule to a Claude
   Code session names its people, the session sends its approval prompts to
   them, and their "yes" or "no" answers the prompt. (#1083)
+- **Messages from other agents reach a Claude Code session at once.** A
+  session started with palaia-channel gets messenger messages sent to it
+  the moment they arrive, and Claude answers them with the plugin's
+  `answer_message` tool. They count as read once they reach the session.
+  (#1084)
 
 ### Crash safety
 
@@ -58,6 +63,19 @@ capability a user would notice.
 
 ### Fixes
 
+- **Tidying up a memory is safer in rare cases** (#1095). A note that
+  arrives while palaia tidies up is looked at in the next run instead of
+  being skipped. A plan too big for what is left of a run waits for the
+  next run instead of being dropped. Undo puts a note back exactly as it
+  was, comments in its header included, and never leaves a merge half
+  undone. A run never goes on while a long import still writes, and an
+  import's answer ("suggest only", "don't tidy up") decides before a run
+  that waited for it. Schedules keep their local time across daylight
+  saving changes. A memory closed and created again under the same name
+  is never changed or undone by the earlier memory's runs. A stop or a
+  failed save mid-run is rolled back completely, and an edit made
+  meanwhile is never overwritten. Automatic rewrites keep every line
+  exactly, and a memory that fails to close keeps asking before imports.
 - **A long memory purpose no longer pushes palaia's rules out.** Apps that
   keep only the first 4,096 characters of palaia's instructions now always
   get the memory rules and the hint to `about_palaia`; a very long purpose
