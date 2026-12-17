@@ -144,6 +144,22 @@ def relay_approvals(settings: TelegramSettings) -> frozenset[tuple[Any, ...]]:
     return frozenset(rights)
 
 
+def relay_secret_names(settings: TelegramSettings) -> frozenset[str]:
+    """The secret names — token and webhook echo secret — of every bot a
+    ``kind: session`` rule that names its senders rides on
+    (:func:`relay_approvals`). Whoever holds one could write in a named
+    sender's name, so ``/api/secrets`` asks for the owner before replacing
+    or removing it."""
+    relay_bots = {entry[0] for entry in relay_approvals(settings)}
+    names: set[str] = set()
+    for bot in settings.bots:
+        if bot.key in relay_bots:
+            names.add(bot.token_secret)
+            if bot.webhook_secret is not None:
+                names.add(bot.webhook_secret)
+    return frozenset(names)
+
+
 def render_telegram_section(settings: TelegramSettings) -> str:
     """The ``telegram:`` section body as ``config.yaml`` holds it —
     indented under the header, header excluded — the same shape
@@ -882,5 +898,6 @@ __all__ = [
     "default_webhook_secret",
     "persist_telegram_settings",
     "relay_approvals",
+    "relay_secret_names",
     "render_telegram_section",
 ]

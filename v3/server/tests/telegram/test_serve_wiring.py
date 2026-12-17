@@ -505,3 +505,55 @@ async def test_a_dashboard_token_for_a_telegram_profile_can_use_the_tools(
     assert refused.is_error
     text = refused.content[0].text if refused.content else ""  # type: ignore[union-attr]
     assert "telegram:read" in text
+
+
+async def test_the_secrets_of_a_bot_that_carries_tool_approvals_need_the_owner(
+    tmp_path: Path,
+) -> None:
+    """Review rc19 ("Freigaberecht über das Dashboard änderbar"): whoever
+    knows a webhook bot's echo secret can post updates to the hub in any
+    sender's name. On a bot whose ``session`` rule names who may approve a
+    Claude Code session's tool use, replacing or removing that secret — or
+    the bot's token — through ``/api/secrets`` is handing out that right, so
+    it needs the signed-in owner like the rule itself. Other secrets stay
+    open in the ``locked`` posture."""
+    await _prepare_home(tmp_path)
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(
+        config_path.read_text(encoding="utf-8").replace(
+            "    - bot: hooked\n"
+            '      chat: "*"\n'
+            "      destination:\n"
+            "        kind: inbox\n"
+            "        vault: work\n",
+            "    - bot: hooked\n"
+            '      chat: "*"\n'
+            "      senders: [7]\n"
+            "      destination:\n"
+            "        kind: session\n"
+            "        profile: default\n"
+            "        session: laptop\n",
+        ),
+        encoding="utf-8",
+    )
+    config = load_config(home=tmp_path, create_if_missing=False)
+    production = await build_production_app(config, home=tmp_path, telegram_api=FakeBotApi())
+    _store_secrets(production)
+    store = production.secret_store
+    assert store is not None
+    try:
+        async with production.app.router.lifespan_context(production.app):
+            async with _http(production) as http:
+                for name in ("telegram_hooked_hook", "telegram_hooked"):
+                    replaced = await http.put(f"/api/secrets/{name}", json={"value": "mine"})
+                    assert replaced.status_code == 403, replaced.text
+                    assert "signed-in owner" in replaced.json()["detail"]
+                    removed = await http.delete(f"/api/secrets/{name}")
+                    assert removed.status_code == 403, removed.text
+                assert store.get("telegram_hooked_hook") == HOOK_SECRET
+                assert store.get("telegram_hooked") == BOT_B_TOKEN
+                # A bot no such rule uses keeps its open secret surface.
+                other = await http.put("/api/secrets/telegram_support", json={"value": "new"})
+                assert other.status_code == 200, other.text
+    finally:
+        await _close(production)
