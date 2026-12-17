@@ -55,6 +55,7 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { execFile } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 
 // --------------------------------------------------------------------------
@@ -130,6 +131,29 @@ export class HttpError extends Error {
   }
 }
 
+/** The connection broke after a request that may have changed something
+ * had reached the hub (issue #1094): it may or may not have run, so it is
+ * not sent again — a lost answer to a Telegram send must not send the
+ * message twice. */
+export class OutcomeUnknownError extends Error {
+  constructor(message, cause) {
+    const tool = message?.params?.name ? ` (${message.params.name})` : "";
+    super(
+      `the connection to the hub broke after the request${tool} reached it, so it is ` +
+        "unknown whether it ran. It was not sent again, so it cannot happen twice. " +
+        "Check whether it took effect (for a message: look in the chat) before trying again.",
+    );
+    this.name = "OutcomeUnknownError";
+    this.cause = cause;
+  }
+}
+
+/** Whether `message` may be sent again after it reached the hub and the
+ * answer was lost: everything but a tool call, which may write. */
+export function safeToRepeat(message) {
+  return !(message && message.method === "tools/call");
+}
+
 function isSuccess(statusCode) {
   return Boolean(statusCode) && statusCode >= 200 && statusCode < 300;
 }
@@ -190,6 +214,9 @@ export class HubConnection {
         return await this._sendOnce(message, { deliver });
       } catch (err) {
         if (err instanceof HttpError) throw err; // not a connection failure
+        // A request that reached the hub is repeated only when repeating
+        // it cannot do anything twice.
+        if (err.reachedHub && !safeToRepeat(message)) throw new OutcomeUnknownError(message, err);
         lastError = err;
         const delay = backoffDelayMs(attempt);
         log(
@@ -203,7 +230,25 @@ export class HubConnection {
     throw lastError;
   }
 
-  async _sendOnce(message, { deliver = true } = {}) {
+  /** One POST. A connection-level failure is thrown with `reachedHub`
+   * set once the connection to the hub was up — from then on the hub may
+   * have read and acted on the request. A request that is not safe to
+   * repeat always goes over a fresh connection, so "the connection never
+   * came up" is a reliable sign that the hub never saw it (a reused
+   * keep-alive connection the hub had just closed is not). */
+  async _sendOnce(message, options = {}) {
+    const state = { reached: false };
+    try {
+      return await this._post(message, options, state);
+    } catch (err) {
+      if (!(err instanceof HttpError) && err && typeof err === "object") {
+        err.reachedHub = state.reached;
+      }
+      throw err;
+    }
+  }
+
+  async _post(message, { deliver = true } = {}, state = { reached: false }) {
     const body = Buffer.from(JSON.stringify(message), "utf8");
     const headers = {
       "content-type": "application/json",
@@ -214,12 +259,18 @@ export class HubConnection {
     if (auth) headers.authorization = auth;
     if (this.sessionId) headers["mcp-session-id"] = this.sessionId;
 
+    const fresh = !safeToRepeat(message);
+    const connected = this.url.protocol === "https:" ? "secureConnect" : "connect";
     const response = await new Promise((resolve, reject) => {
       const req = this._transport.request(
         this.url,
-        { method: "POST", headers },
+        { method: "POST", headers, ...(fresh ? { agent: false } : {}) },
         (res) => resolve(res),
       );
+      req.on("socket", (socket) => {
+        if (!socket.connecting) state.reached = true;
+        else socket.once(connected, () => (state.reached = true));
+      });
       req.on("error", reject);
       req.write(body);
       req.end();
@@ -264,6 +315,9 @@ export class HubConnection {
    * response must not make the client wait for the whole thing. */
   async _consumeSse(response, deliverTo = this.onMessage) {
     let buffer = "";
+    // A character's UTF-8 bytes can arrive split over two chunks; the
+    // decoder holds the first part back until the rest is there (#1094).
+    const decoder = new StringDecoder("utf8");
     for await (const chunk of response) {
       // The SSE line terminator is CRLF, CR, or LF (the spec allows all
       // three; sse-starlette — what mcp's Python SDK uses server-side —
@@ -271,7 +325,7 @@ export class HubConnection {
       // the newest chunk) on every append means a CRLF split across two
       // chunk boundaries still ends up correct once the second chunk
       // arrives, rather than leaving a stray bare `\r` behind.
-      buffer = (buffer + chunk.toString("utf8")).replace(/\r\n/g, "\n");
+      buffer = (buffer + decoder.write(chunk)).replace(/\r\n/g, "\n");
       let sep;
       // SSE frames are separated by a blank line.
       while ((sep = buffer.indexOf("\n\n")) !== -1) {
@@ -381,8 +435,12 @@ async function registerClient(metadata, redirectUri) {
  * that #233, fixed server-side, made work on the default path). Exposes
  * the assigned port before the callback lands (the authorize URL needs
  * that port in its `redirect_uri` before the browser is opened), and
- * resolves `code` once a request lands on `/callback`. */
-function startCallbackServer() {
+ * resolves `code` once the redirect lands on `/callback` carrying
+ * `expectedState`. Any other request — another path, or a `state` that is
+ * not this sign-in's — is answered and ignored, and the server keeps
+ * waiting for the real one (issue #1094): a stray local request must not
+ * end the sign-in. */
+export function startCallbackServer(expectedState) {
   let resolveCode;
   let rejectCode;
   const codePromise = new Promise((resolve, reject) => {
@@ -391,6 +449,16 @@ function startCallbackServer() {
   });
   const server = createHttpServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
+    if (req.method !== "GET" || url.pathname !== "/callback") {
+      res.writeHead(404, { "content-type": "text/plain" });
+      res.end("not found");
+      return;
+    }
+    if (!expectedState || url.searchParams.get("state") !== expectedState) {
+      res.writeHead(400, { "content-type": "text/plain" });
+      res.end("this sign-in link is not the one palaia is waiting for");
+      return;
+    }
     res.writeHead(200, { "content-type": "text/html" });
     res.end("<p>palaia: you can close this window and return to your MCP client.</p>");
     const code = url.searchParams.get("code");
@@ -444,13 +512,13 @@ function openBrowser(url) {
  * URL into any browser by hand. */
 async function loginWithOAuth({ issuer, profile }) {
   const metadata = await discoverAuthServer(issuer);
-  const { port, code } = startCallbackServer();
+  const state = base64url(crypto.randomBytes(16));
+  const { port, code } = startCallbackServer(state);
   const boundPort = await port;
   const redirectUri = `http://127.0.0.1:${boundPort}/callback`;
   const clientId = await registerClient(metadata, redirectUri);
 
   const verifier = newCodeVerifier();
-  const state = base64url(crypto.randomBytes(16));
   const authorizeUrl = new URL(metadata.authorization_endpoint);
   authorizeUrl.searchParams.set("response_type", "code");
   authorizeUrl.searchParams.set("client_id", clientId);
@@ -640,6 +708,7 @@ export async function run(config, { stdin = process.stdin, stdout = process.stdo
 }
 
 export function describeError(err) {
+  if (err instanceof OutcomeUnknownError) return err.message;
   if (err instanceof HttpError) {
     if (err.status === 401) {
       return "the hub rejected this token or session (401 Unauthorized). Check the credentials in " +

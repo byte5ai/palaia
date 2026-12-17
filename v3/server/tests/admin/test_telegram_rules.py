@@ -52,6 +52,9 @@ class _SilentBotApi:
     async def get_me(self, token: str) -> dict[str, Any]:
         return {"id": 1, "is_bot": True, "username": "palaia_test_bot"}
 
+    async def get_chat(self, token: str, **_: Any) -> dict[str, Any]:
+        raise AssertionError("no chat is looked up in this test")
+
 
 @pytest.fixture
 async def telegram_hub(tmp_path: Path) -> AsyncIterator[ProductionApp]:

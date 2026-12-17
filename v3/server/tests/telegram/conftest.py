@@ -83,6 +83,10 @@ class FakeBotApi:
         self.closed = False
         #: How many connection checks reached "Telegram" (issue #439).
         self.get_me_calls = 0
+        #: What ``getChat`` reports as each chat id's public name now
+        #: (issue #1094); a chat not listed has none.
+        self.chat_usernames: dict[str, str] = {}
+        self.get_chat_calls: list[str] = []
 
     async def get_updates(
         self, token: str, *, offset: int | None, timeout: float, allowed_updates: tuple[str, ...]
@@ -161,6 +165,15 @@ class FakeBotApi:
         if self.fail_with is not None:
             raise self.fail_with
         return {"id": 42, "username": "fake_bot", "is_bot": True}
+
+    async def get_chat(self, token: str, *, chat_id: str) -> dict[str, Any]:
+        self.get_chat_calls.append(chat_id)
+        if self.fail_with is not None:
+            raise self.fail_with
+        chat: dict[str, Any] = {"id": int(chat_id), "type": "supergroup"}
+        if chat_id in self.chat_usernames:
+            chat["username"] = self.chat_usernames[chat_id]
+        return chat
 
 
 class FakeMessenger:
