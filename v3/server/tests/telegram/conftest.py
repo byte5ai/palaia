@@ -221,8 +221,10 @@ def message_update(
     chat_title: str | None = "Ops",
     chat_username: str | None = None,
     key: str = "message",
+    sender: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One raw Telegram update carrying a message, in the shape the API sends."""
+    """One raw Telegram update carrying a message, in the shape the API sends.
+    ``sender`` replaces the default author (Ada, user id 7)."""
     chat: dict[str, Any] = {"id": chat_id, "type": chat_type}
     if chat_title:
         chat["title"] = chat_title
@@ -234,7 +236,8 @@ def message_update(
             "message_id": message_id,
             "date": 1_700_000_000,
             "chat": chat,
-            "from": {"id": 7, "username": "ada", "first_name": "Ada", "last_name": "Lovelace"},
+            "from": sender
+            or {"id": 7, "username": "ada", "first_name": "Ada", "last_name": "Lovelace"},
             "text": text,
         },
     }
