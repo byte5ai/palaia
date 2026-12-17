@@ -12,7 +12,7 @@ On the same private network as your hub, use [ChatGPT desktop / Codex](/connect/
 ## What has to be true first
 
 - **If your palaia is Private:** ChatGPT connects from the internet, so it needs cloud access. Turn it on in setup or in Settings › Access & sign-in; your dashboard stays on your private network.
-- **If your palaia is Cloud or Public:** ChatGPT signs in to palaia with your account, so palaia's sign-in has to be on. If it is not on yet, finish turning on cloud access in Settings › Access & sign-in. For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have to add palaia or allow you to. On Pro, ChatGPT can only look things up; OpenAI does not list Plus, Go or Free (OpenAI help center, checked 2026-11-28).
+- **If your palaia is Cloud or Public:** ChatGPT signs in to palaia with your account, so palaia's sign-in has to be on. If it is not on yet, finish turning on cloud access in Settings › Access & sign-in. For the web connection, saving notes needs a ChatGPT Business, Enterprise or Edu workspace, where an admin may have to add palaia or allow you to. For personal plans, use Codex in the desktop app (OpenAI help center, checked 2026-12-21).
 
 ## Once sign-in is on
 
@@ -36,4 +36,4 @@ Skills and connectors live in one plugin directory, shared with Codex.
 
 ## Check it worked
 
-With write access, ask ChatGPT to save a test note and read it back. On Pro, ask it to search palaia and report the result, even when the search finds nothing.
+With write access, ask ChatGPT to save a test note and read it back. With read-only access, ask it to search palaia and report the result, even when the search finds nothing.

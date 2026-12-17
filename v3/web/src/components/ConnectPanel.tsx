@@ -11,10 +11,10 @@
  *
  * Two ways in:
  * - Sign-in, for an app that can sign in with the owner's palaia account in
- *   the browser (`client.signIn`, Claude Code) while this palaia's sign-in
+ *   the browser (Claude Code or ChatGPT desktop) while this palaia's sign-in
  *   is on (`signInIssuer`). It is offered first, unless the app already has
  *   a key that worked: the paste carries no secret, and the panel is
- *   connected once the app finished signing in (`GET /api/auth/sign-ins`).
+ *   connected after sign-in for Claude Code or first use for ChatGPT desktop.
  *   palaia cannot see the app drop its sign-in (removing palaia from Claude
  *   Code does not tell it), so a sign-in found on opening says when it
  *   happened and offers both ways on: Connect again (the paste, waiting for
@@ -24,8 +24,8 @@
  *   sees that key in use. The status belongs to the key on screen: after a
  *   replacement it waits for the new key, whatever the old one did.
  *
- * If a live key for this app already exists (matched by name), the panel
- * finds it on mount: no second key is created because the page was opened
+ * If a live key for this app already exists (matched by name; for ChatGPT
+ * desktop also by tool set, issue 1111), the panel finds it on mount: no second key is created because the page was opened
  * again. The key's plaintext lives only in this component's state, for as
  * long as it is mounted; a panel that only *found* an unused key cannot
  * show it again, so it asks the app to try the connection and offers a new
@@ -51,7 +51,7 @@ import "../routes/apps.css";
 
 import type { CreatedToken, GatewayProfile, SignedInApp, TokenInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
-import { type GuidedClient, signInAddress } from "../lib/clients";
+import { type GuidedClient, mcpAddress, requestSinceSignIn, signInAddress } from "../lib/clients";
 import { clientMessages, clientText } from "../lib/clients.messages";
 import { nearbyCode } from "../lib/clipboard";
 import { describeApiError } from "../lib/errors";
@@ -61,6 +61,7 @@ import { nextPollDelay, POLL_INITIAL_MS } from "../lib/polling";
 import { useCopy } from "../lib/useCopy";
 import { CheckIcon, CopyIcon } from "../shell/icons";
 import { Button } from "./Button";
+import { buttonClass } from "./buttonClass";
 import { Card, CardBody, CardFoot, CardHeader } from "./Card";
 import { connectPanelMessages } from "./ConnectPanel.messages";
 import { ConfirmDialog } from "./Dialog";
@@ -70,7 +71,7 @@ import { StatusPill } from "./StatusPill";
 import { Tabs } from "./Tabs";
 import { useToast } from "./Toast";
 
-type DesktopTab = "file" | "command";
+type DesktopTab = "native" | "file" | "command";
 type Way = "signIn" | "key";
 type Confirm = "revoke" | "replace" | "signOut";
 
@@ -85,12 +86,14 @@ export function ToolSetPicker({
   value,
   onChange,
   appName,
+  disabled = false,
 }: {
   id: string;
   profiles: GatewayProfile[];
   value: string;
   onChange: (path: string) => void;
   appName: string;
+  disabled?: boolean;
 }) {
   const t = useMessages(connectPanelMessages);
   return (
@@ -102,6 +105,7 @@ export function ToolSetPicker({
         id={id}
         className="input input--short"
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
       >
         {profiles.map((p) => (
@@ -154,6 +158,7 @@ export function ConnectPanel({
   client,
   defaultProfile = "default",
   signInIssuer = null,
+  hasKeyStore = true,
   onTokenIssued,
   onTokenRevoked,
   onSignedIn,
@@ -165,6 +170,7 @@ export function ConnectPanel({
    * apps is on (https only), so an app that can sign in is offered that
    * first. `null`: access keys only. */
   signInIssuer?: string | null;
+  hasKeyStore?: boolean;
   /** Called once an access key for this app is known — freshly created,
    * found already existing on mount, or seen in use — so a parent showing
    * its own list of apps can update its status without a separate fetch. */
@@ -188,7 +194,7 @@ export function ConnectPanel({
   const [plaintext, setPlaintext] = useState<string | null>(null);
   const [token, setToken] = useState<TokenInfo | null>(null);
   const desktop = client.desktopSetup;
-  const [desktopTab, setDesktopTab] = useState<DesktopTab>("file");
+  const [desktopTab, setDesktopTab] = useState<DesktopTab>("native");
   const [error, setError] = useState<string | null>(null);
   const [profiles, setProfiles] = useState<GatewayProfile[] | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -204,31 +210,6 @@ export function ConnectPanel({
   // "Connect again": the sign-in shown until then is not the new one, so
   // only a sign-in after it counts (issue 703, as a new key after Replace).
   const [signedInBefore, setSignedInBefore] = useState<string | null>(null);
-
-  // Look for a live key for this app on mount, scoped to `client.name`, so a
-  // panel opened again does not create a second key.
-  useEffect(() => {
-    let cancelled = false;
-    api
-      .listTokens()
-      .then((tokens) => {
-        if (cancelled) return;
-        const mine = tokens.find((key) => key.name === client.name && !key.revoked_at);
-        if (mine) {
-          setToken(mine);
-          onTokenIssued?.(mine);
-        }
-      })
-      .catch(() => {
-        // No key store, or a passing failure: start at the first step.
-      });
-    return () => {
-      cancelled = true;
-    };
-    // Intentionally scoped to `client.name`: re-run when the app changes, not
-    // when the parent passes a new `onTokenIssued` closure.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client.name]);
 
   // The tool sets and the memories each one includes, for the picker.
   useEffect(() => {
@@ -246,17 +227,6 @@ export function ConnectPanel({
     };
   }, []);
 
-  // A different tool set has different memories: what was unchecked for the
-  // previous one must not narrow the next (reset during render, as React's
-  // docs recommend for "reset state when a value changes").
-  const [previousChoice, setPreviousChoice] = useState(profileChoice);
-  if (profileChoice !== previousChoice) {
-    setPreviousChoice(profileChoice);
-    setUnchecked(new Set());
-    setSignIn(null);
-    setSignedInBefore(null);
-  }
-
   // Only a tool set that exists: when the suggested one is not among them,
   // the first one that is.
   const toolSet =
@@ -266,6 +236,54 @@ export function ConnectPanel({
   const targetProfile = profiles?.find((candidate) => candidate.path === toolSet) ?? null;
   const memories = targetProfile?.vaults ?? [];
   const canPickToolSet = (profiles?.length ?? 0) > 1 && targetProfile !== null;
+
+  // A different tool set has different memories: what was unchecked for the
+  // previous one must not narrow the next (reset during render, as React's
+  // docs recommend for "reset state when a value changes").
+  const [previousChoice, setPreviousChoice] = useState(toolSet);
+  if (toolSet !== previousChoice) {
+    setPreviousChoice(toolSet);
+    if (desktop) {
+      setToken(null);
+      setPlaintext(null);
+      setManagePalaia(false);
+      setDesktopTab("native");
+    }
+    setUnchecked(new Set());
+    setSignIn(null);
+    setSignedInBefore(null);
+  }
+
+  // A desktop sign-in can switch tool sets before falling back to a key.
+  // Never reuse another tool set's key or its connection status.
+  const keyProfile = desktop ? toolSet : null;
+  const [checkedProfile, setCheckedProfile] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listTokens()
+      .then((tokens) => {
+        if (cancelled) return;
+        const mine = tokens.find((key) =>
+          key.name === client.name && !key.revoked_at && (!keyProfile || key.profile === keyProfile)
+        );
+        if (mine) {
+          setToken(mine);
+          onTokenIssued?.(mine);
+        }
+      })
+      .catch(() => {
+        // No key store, or a passing failure: start at the first step.
+      })
+      .finally(() => {
+        if (!cancelled) setCheckedProfile(keyProfile);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Ignore changes to the parent callback identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client.name, keyProfile]);
 
   function isChecked(memory: string, permission: "read" | "write"): boolean {
     return !unchecked.has(`${memory}:${permission}`);
@@ -295,11 +313,13 @@ export function ConnectPanel({
   // Sign-in first where the app and this palaia both can; a key the app
   // already used keeps the panel on the key, unless the person switches. A
   // key that never worked does not: the sign-in needs none.
-  const signInSetup = client.signIn && signInIssuer ? client.signIn : null;
-  const way: Way = signInSetup
+  const signInSetup = client.signIn;
+  const signInClientId = signInIssuer ? (desktop?.clientId ?? signInSetup?.clientId) : null;
+  const way: Way = signInClientId
     ? (wayChoice ?? (token?.last_used_at ? "key" : "signIn"))
     : "key";
-  const signInUrl = signInSetup && signInIssuer ? signInAddress(signInIssuer, toolSet) : null;
+  const addressForSignIn = desktop ? mcpAddress : signInAddress;
+  const signInUrl = signInClientId && signInIssuer ? addressForSignIn(signInIssuer, toolSet) : null;
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const profile = token?.profile ?? toolSet;
@@ -329,6 +349,7 @@ export function ConnectPanel({
   }, [configFileHref]);
 
   async function createKey() {
+    setWayChoice("key");
     setIssuing(true);
     setError(null);
     try {
@@ -351,11 +372,14 @@ export function ConnectPanel({
     }
   }
 
-  /** Every live key of this app except `keep`. */
+  /** Keys managed by this panel, excluding a newly issued replacement. */
   async function liveKeysOfThisApp(keep?: string): Promise<string[]> {
     const all = await api.listTokens();
     return all
-      .filter((key) => key.name === client.name && !key.revoked_at && key.id !== keep)
+      .filter((key) =>
+        key.name === client.name && !key.revoked_at && key.id !== keep &&
+        (!keyProfile || key.profile === keyProfile)
+      )
       .map((key) => key.id);
   }
 
@@ -401,7 +425,7 @@ export function ConnectPanel({
     // last request said "Connected" while the new one never arrived).
     setToken(result.info);
     setPlaintext(result.token);
-    setDesktopTab("file");
+    setDesktopTab("native");
     onTokenIssued?.(result.info);
     const revoked: string[] = [];
     try {
@@ -460,8 +484,9 @@ export function ConnectPanel({
   // this tool set (after `signedInBefore`, on Connect again). A palaia
   // without a sign-in server answers 404 — nothing can sign in there, so
   // stop asking.
-  const signInClientId = signInSetup?.clientId ?? null;
-  const signedIn = signIn !== null;
+  // Desktop authorization can finish before the first authenticated MCP request.
+  const lastRequest = signIn ? requestSinceSignIn(signIn) : null;
+  const signedIn = signIn !== null && (!desktop || Boolean(lastRequest));
   useEffect(() => {
     if (way !== "signIn" || !signInClientId || signedIn) return;
     const after = signedInBefore ? Date.parse(signedInBefore) : null;
@@ -483,7 +508,7 @@ export function ConnectPanel({
             setSignIn(mine);
             onSignedIn?.(mine);
           }
-          if (!mine) schedule();
+          if (!mine || (desktop && !requestSinceSignIn(mine))) schedule();
         })
         .catch((err: unknown) => {
           if (cancelled || (err instanceof ApiError && err.status === 404)) return;
@@ -500,7 +525,7 @@ export function ConnectPanel({
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [way, signInClientId, signedIn, toolSet, signedInBefore]);
+  }, [way, signInClientId, signedIn, toolSet, signedInBefore, desktop]);
 
   function connectAgain() {
     if (!signIn) return;
@@ -580,6 +605,7 @@ export function ConnectPanel({
         profiles={profiles}
         value={toolSet}
         onChange={setProfileChoice}
+        disabled={issuing || busy}
         appName={app}
       />
     ) : null;
@@ -611,7 +637,7 @@ export function ConnectPanel({
         confirmLabel={t.replaceKey}
         busy={busy}
       >
-        <p>{t.replaceBody(app)}</p>
+        <p>{desktop ? t.desktopReplace : t.replaceBody(app)}</p>
       </ConfirmDialog>
       <ConfirmDialog
         open={confirm === "signOut"}
@@ -622,12 +648,71 @@ export function ConnectPanel({
         destructive
         busy={busy}
       >
-        <p>{t.signOutBody(app)}</p>
+        <p>{desktop ? t.desktopSignOut : t.signOutBody(app)}</p>
       </ConfirmDialog>
     </>
   );
 
   const title = t.title(desktop ? clientText(desktop.label, ct) : app);
+
+  function desktopInstructions(address: string, key?: string) {
+    return (
+      <div className="stack stack--3">
+        <div>
+          <a className={buttonClass({ variant: "primary" })} href="codex://settings" rel="noreferrer">
+            {t.openSettings}
+          </a>
+        </div>
+        <p>{t.desktopAdd}</p>
+        {snippet(address, "URL")}
+        {key ? (
+          <>
+            <p>{t.desktopHeader}</p>
+            {snippet(`Bearer ${key}`, "Authorization")}
+            <p className="t-sm t-muted">{t.keepKeyLocal}</p>
+          </>
+        ) : null}
+        <p>{key ? t.desktopSave : t.desktopAuthenticate}</p>
+        <p className="t-sm t-muted">{t.desktopHelp}</p>
+      </div>
+    );
+  }
+
+  if (desktop && way === "signIn" && signInUrl) {
+    return (
+      <Card>
+        <CardHeader title={title} description={t.signInIntro(app)} />
+        <CardBody className="stack stack--3">
+          {toolSetPicker}
+          {!signedIn ? desktopInstructions(signInUrl) : null}
+          <StatusLine
+            connectedAt={lastRequest}
+            waitingFor={t.waitingFor(app)}
+            describe={t.lastRequest}
+          />
+          <p className="t-sm t-muted">{t.desktopTestThen}</p>
+          {snippet(ct.writeCheck, t.testPrompt)}
+          <Disclosure summary={t.desktopReadOnly}>{snippet(ct.readCheck, t.testPrompt)}</Disclosure>
+          {errorLine}
+          {hasKeyStore ? (
+            <Disclosure summary={t.more}>
+              <p className="t-sm t-muted">{t.keyInsteadHint}</p>
+              <Button size="sm" onClick={() => setWayChoice("key")}>{t.useKeyInstead}</Button>
+            </Disclosure>
+          ) : null}
+        </CardBody>
+        {signIn ? (
+          <CardFoot>
+            <Button size="sm" onClick={connectAgain} disabled={busy}>{t.connectAgain}</Button>
+            <Button size="sm" variant="destructive" onClick={() => setConfirm("signOut")} disabled={busy}>
+              {t.signOut}
+            </Button>
+          </CardFoot>
+        ) : null}
+        {dialogs}
+      </Card>
+    );
+  }
 
   // ---- The sign-in way ---------------------------------------------------
   if (way === "signIn" && signInSetup && signInUrl) {
@@ -722,7 +807,7 @@ export function ConnectPanel({
       </Button>
     </div>
   );
-  const signInInstead = signInSetup ? (
+  const signInInstead = signInClientId ? (
     <div className="stack stack--2">
       <p className="t-sm t-muted">{t.signInInsteadHint(app)}</p>
       <div>
@@ -742,13 +827,13 @@ export function ConnectPanel({
           <StepNumber n={1} />
           <div className="connect-step__body">
             <p className="connect-step__title">{t.createKeyTitle(app)}</p>
-            <p className="t-sm t-muted">{t.createKeyHint}</p>
+            <p className="t-sm t-muted">{desktop ? t.keepKeyLocal : t.createKeyHint}</p>
             <div className="row row--wrap">
               <Button
                 variant="primary"
                 onClick={createKey}
                 loading={issuing}
-                disabled={wouldGrantNothing}
+                disabled={wouldGrantNothing || keyProfile !== checkedProfile}
               >
                 {issuing ? t.creatingKey : t.createKey}
               </Button>
@@ -815,6 +900,7 @@ export function ConnectPanel({
       <Card>
         <CardHeader title={title} />
         <CardBody className="stack stack--3">
+          {desktop ? toolSetPicker : null}
           <StatusLine connectedAt={keyUsedAt} waitingFor={t.waitingFor(app)} describe={t.lastRequest} />
           {desktop ? (
             <>
@@ -849,9 +935,10 @@ export function ConnectPanel({
         <div className="connect-step">
           <StepNumber n={2} />
           <div className="connect-step__body">
+            {desktop ? toolSetPicker : null}
             <p className="connect-step__title">{t.alreadySetUp(app)}</p>
             {desktop ? snippet(prompt, t.testPrompt) : <p className="t-sm t-muted">{t.askIt(app)}</p>}
-            <p className="t-sm t-muted">{t.replaceToContinue}</p>
+            <p className="t-sm t-muted">{desktop ? t.desktopReplaceToContinue : t.replaceToContinue}</p>
             <div className="row row--wrap">
               <Button onClick={() => setConfirm("replace")} disabled={busy}>
                 {t.replaceKey}
@@ -878,7 +965,8 @@ export function ConnectPanel({
 
   // Step 2: the key was just created (or replaced) — paste it in.
   const desktopTabs: { id: DesktopTab; label: string }[] = [
-    { id: "file", label: t.desktopSettingsTab },
+    { id: "native", label: t.desktopSettingsTab },
+    { id: "file", label: t.desktopFile },
     { id: "command", label: t.codexCliTab },
   ];
   return (
@@ -903,7 +991,9 @@ export function ConnectPanel({
                 aria-labelledby={`${idPrefix}-${desktopTab}`}
                 className="stack stack--3"
               >
-                {desktopTab === "file" && configFile ? (
+                {desktopTab === "native" ? (
+                  desktopInstructions(mcpAddress(origin, profile), plaintext)
+                ) : desktopTab === "file" && configFile ? (
                   <>
                     <ol className="numbered">
                       {clientText(desktop.steps, ct).map((step) => (
@@ -955,6 +1045,7 @@ export function ConnectPanel({
                   </span>
                 </div>
               ) : null}
+              {signInInstead}
               {keyLine}
               {keyButtons}
             </div>

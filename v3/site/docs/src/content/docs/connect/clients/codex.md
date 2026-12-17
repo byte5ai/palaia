@@ -7,11 +7,22 @@ description: "Connect Codex to your shared memory."
 
 ## Connect from the desktop app
 
-On the computer running ChatGPT, open your palaia dashboard and choose **ChatGPT desktop / Codex**. Create an access key and copy the settings for your own hub.
+On the computer running ChatGPT, open your palaia dashboard and choose **ChatGPT desktop / Codex**. Copy the URL for the tool set you want to use.
+
+1. Open **Settings › MCP servers** in ChatGPT and choose **Add server**. If palaia is already listed, edit its entry instead.
+2. Name the server **palaia**, choose **Streamable HTTP** and paste the URL.
+3. If the dashboard offers browser sign-in, choose **Save**, then **Restart**. Next to palaia, choose **Authenticate** and allow access in your browser. If you cancel, choose **Authenticate** again.
+4. If the dashboard asks you to create an access key, do that first. Under **Headers**, choose **Add header**, enter `Authorization` as the name and paste the complete value, `Bearer ` included. Leave **Bearer token env var** empty. Choose **Save**, then **Restart**.
+
+Open a new local Codex chat and run the [connection check](#check-it-worked). With read-only access, ask Codex to search palaia instead. If **MCP servers** is missing, update ChatGPT and check your workspace permissions.
+
+## Set up the connection with the settings file
+
+To set it up by hand, choose the access key in palaia and open **Settings file**.
 
 1. In the desktop app, switch to Codex. In Settings › Configuration, select User config and open `config.toml`.
 2. Paste these settings into that file and save it. If palaia is already listed there, replace only its server entry.
-3. Restart the ChatGPT desktop app and start a chat that can use this computer. Use local Work when available, or choose Codex (including on Free and Go).
+3. Restart ChatGPT and start a local Codex chat (including on Free and Go).
 
 ```toml
 [mcp_servers.palaia]

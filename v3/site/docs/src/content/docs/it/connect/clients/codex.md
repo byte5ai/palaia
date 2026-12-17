@@ -7,11 +7,22 @@ description: "Collega Codex alla tua memoria condivisa."
 
 ## Collegati dall'app desktop {#connect-from-the-desktop-app}
 
-Sul computer su cui gira ChatGPT, apri la tua dashboard di palaia e scegli **ChatGPT desktop / Codex**. Crea una chiave di accesso e copia le impostazioni per il tuo hub.
+Sul computer su cui gira ChatGPT, apri la tua dashboard di palaia e scegli **ChatGPT desktop / Codex**. Copia l'URL del set di strumenti che vuoi usare.
+
+1. In ChatGPT apri **Settings › MCP servers** e scegli **Add server**. Se palaia è già presente, modifica invece la sua voce.
+2. Chiama il server **palaia**, scegli **Streamable HTTP** e incolla l'URL.
+3. Se la dashboard offre l'accesso nel browser, scegli **Save** e poi **Restart**. Accanto a palaia scegli **Authenticate** e consenti l'accesso nel browser. Se annulli, scegli di nuovo **Authenticate**.
+4. Se la dashboard ti chiede di creare una chiave di accesso, creala prima. In **Headers** scegli **Add header**, scrivi `Authorization` come nome e incolla il valore completo, `Bearer ` compreso. Lascia vuoto **Bearer token env var**. Scegli **Save** e poi **Restart**.
+
+Apri una nuova chat locale di Codex e fai la [verifica della connessione](#check-it-worked). Con l'accesso in sola lettura, chiedi invece a Codex di cercare in palaia. Se manca **MCP servers**, aggiorna ChatGPT e controlla i tuoi permessi nello spazio di lavoro.
+
+## Configura la connessione con il file delle impostazioni {#set-up-the-connection-with-the-settings-file}
+
+Per configurarla a mano, scegli la chiave di accesso in palaia e apri **File delle impostazioni**.
 
 1. Nell'app desktop passa a Codex. In Settings › Configuration scegli User config e apri `config.toml`.
 2. Incolla queste impostazioni in quel file e salvalo. Se palaia c'è già, sostituisci solo la sua voce del server.
-3. Riavvia l'app desktop di ChatGPT e avvia una chat che può usare questo computer. Usa local Work, se disponibile, altrimenti Codex (anche con Free e Go).
+3. Riavvia ChatGPT e avvia una chat locale di Codex (anche con Free e Go).
 
 ```toml
 [mcp_servers.palaia]

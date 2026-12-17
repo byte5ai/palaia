@@ -7,11 +7,22 @@ description: "Connecte Codex à ta mémoire partagée."
 
 ## Se connecter depuis l'app de bureau {#connect-from-the-desktop-app}
 
-Sur l'ordinateur où tourne ChatGPT, ouvre ton tableau de bord palaia et choisis **ChatGPT desktop / Codex**. Crée une clé d'accès et copie les réglages pour ton propre hub.
+Sur l'ordinateur où tourne ChatGPT, ouvre ton tableau de bord palaia et choisis **ChatGPT desktop / Codex**. Copie l'URL du jeu d'outils que tu veux utiliser.
+
+1. Dans ChatGPT, ouvre **Settings › MCP servers** et choisis **Add server**. Si palaia y figure déjà, modifie plutôt son entrée.
+2. Nomme le serveur **palaia**, choisis **Streamable HTTP** et colle l'URL.
+3. Si le tableau de bord propose la connexion dans le navigateur, choisis **Save**, puis **Restart**. À côté de palaia, choisis **Authenticate** et autorise l'accès dans ton navigateur. Si tu annules, choisis à nouveau **Authenticate**.
+4. Si le tableau de bord te demande de créer une clé d'accès, fais-le d'abord. Sous **Headers**, choisis **Add header**, saisis `Authorization` comme nom et colle la valeur complète, `Bearer ` compris. Laisse **Bearer token env var** vide. Choisis **Save**, puis **Restart**.
+
+Ouvre une nouvelle conversation Codex locale et fais le [test de connexion](#check-it-worked). Avec un accès en lecture seule, demande plutôt à Codex de chercher dans palaia. Si **MCP servers** n'apparaît pas, mets ChatGPT à jour et vérifie tes droits dans l'espace de travail.
+
+## Configurer la connexion avec le fichier de réglages {#set-up-the-connection-with-the-settings-file}
+
+Pour la configurer à la main, choisis la clé d'accès dans palaia et ouvre **Fichier de réglages**.
 
 1. Dans l'app de bureau, passe à Codex. Dans Settings › Configuration, choisis User config et ouvre `config.toml`.
 2. Colle ces réglages dans ce fichier et enregistre-le. Si palaia y figure déjà, remplace seulement son entrée de serveur.
-3. Redémarre l'app de bureau ChatGPT et lance une conversation qui peut utiliser cet ordinateur. Prends local Work si disponible, sinon Codex (aussi avec Free et Go).
+3. Redémarre ChatGPT et lance une conversation Codex locale (aussi avec Free et Go).
 
 ```toml
 [mcp_servers.palaia]

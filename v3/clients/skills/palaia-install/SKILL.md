@@ -72,7 +72,7 @@ nothing here, so ask about neither. Recommend **cloud access**: apps on the inte
 connection only, each signing in; the dashboard stays on their private network
 (Tailscale). Ask: "Should your AI apps on the internet reach palaia? I recommend yes."
 **Private only** is the opt-out: only tools on their own devices in that network (Claude
-Desktop, Claude Code, local ChatGPT Work, Codex). Remember the answer. Then ask whether the server exists
+Desktop, Claude Code, ChatGPT desktop with Codex). Remember the answer. Then ask whether the server exists
 already or is about to be created:
 
 - **Not yet created** — easiest, no commands: a setup file pasted in at creation. Step 2a.
@@ -435,12 +435,12 @@ what it shows; never read palaia's code to guess. One step at a time, in this or
    hold a key (never in chat). "Connected" (de: "Verbunden", es: "Conectado", fr: "Connecté", it: "Collegato") follows the first request
    or sign-in.
 
-   ChatGPT on their computer: ChatGPT desktop / Codex (private network), its access key in
-   their local settings, never a chat; test in local Work if offered, else Codex (any plan).
+   ChatGPT on their computer: ChatGPT desktop / Codex. In Settings › MCP servers add palaia
+   (Streamable HTTP); the dashboard shows sign-in or the Authorization header. Keep keys out of chat. Test in local Codex (any plan).
 
    **ChatGPT on the web.** Ask the ChatGPT plan only when connecting ChatGPT there:
-   Business, Enterprise and Edu save notes if the workspace allows it; Pro searches and
-   reads; OpenAI lists no Plus, Go or Free for direct cloud connections (checked 2026-11-28,
+   Business, Enterprise and Edu save notes if the workspace allows it. For Pro, Plus,
+   Go and Free, offer local Codex (checked 2026-12-21,
    https://help.openai.com/en/articles/12584461). Where it cannot save, offer desktop.
 
 Then the test, in a new chat of the app they connected; say in one sentence why: only a

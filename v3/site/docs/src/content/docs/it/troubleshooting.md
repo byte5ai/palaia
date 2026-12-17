@@ -6,7 +6,7 @@ translated_from:
   _intro: "e4cd60cacd"
   first-let-the-hub-check-itself: "55f7288ae8"
   sign-in-fails-immediately-every-time-for-every-ai-tool: "4a2367e8db"
-  chatgpt-can-look-things-up-but-wont-save-anything: "afb460c248"
+  chatgpt-can-look-things-up-but-wont-save-anything: "2a1bae4c0a"
   palaialocal-doesnt-resolve-on-my-network: "93abebddb3"
   is-my-ai-app-still-using-palaia: "3e76624d64"
   how-do-i-know-a-save-actually-happened: "697dbcd0ed"
@@ -58,19 +58,16 @@ il controllo in generale.
 
 È OpenAI a stabilire i permessi per le connessioni cloud dirette. La sua pagina di
 assistenza [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461)
-(verificata il 28/11/2026) indica questi limiti:
+(verificata il 21/12/2026) indica il supporto completo, salvataggio compreso, per
+Business, Enterprise ed Edu. In uno spazio di lavoro Business solo un admin o il
+proprietario può aggiungere palaia; in Enterprise ed Edu un admin può permetterlo ad
+altri membri. Aggiungi la connessione cloud su [chatgpt.com](/connect/clients/chatgpt/).
 
-- **Business, Enterprise ed Edu** hanno il supporto completo, salvataggio compreso. In
-  uno spazio di lavoro Business solo un admin o il proprietario può aggiungere palaia;
-  in Enterprise ed Edu un admin può permetterlo ad altri membri.
-- **Pro** può aggiungere palaia solo con permessi di lettura e recupero: la
-  consultazione funziona, il salvataggio no.
-- **Plus, Go e Free** non sono citati in quella pagina.
-
-Aggiungi la connessione cloud su [chatgpt.com](/connect/clients/chatgpt/). Su un
-computer che raggiunge il tuo hub attraverso la tua rete privata, usa la [connessione
-desktop di ChatGPT](/connect/clients/codex/). Può salvare note nel Codex locale anche
-con Free e Go. Local Work può usare le stesse impostazioni, se il tuo account lo offre.
+Con un piano personale, anche Free e Go, usa la [connessione desktop di
+ChatGPT](/connect/clients/codex/) da un computer che raggiunge il tuo hub e provala in
+una nuova chat locale di Codex. Se continua a non salvare, verifica che il set di
+strumenti scelto consenta il salvataggio. Con una chiave di accesso, controlla anche i
+suoi permessi e che il valore di Authorization inizi con `Bearer `.
 
 ## "`palaia.local` non si risolve nella mia rete" {#palaialocal-doesnt-resolve-on-my-network}
 

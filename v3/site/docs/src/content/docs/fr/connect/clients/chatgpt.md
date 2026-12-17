@@ -12,7 +12,7 @@ Sur le même réseau privé que ton hub, utilise [ChatGPT desktop / Codex](/conn
 ## Ce qu'il faut d'abord {#what-has-to-be-true-first}
 
 - **Si ton palaia est en mode Privé :** ChatGPT se connecte depuis Internet, il faut donc l'accès cloud. Active-le dans la configuration ou dans Réglages › Accès et connexion ; ton tableau de bord reste sur ton réseau privé.
-- **Si ton palaia est en mode Cloud ou Public :** ChatGPT se connecte à palaia avec ton compte, donc la connexion de palaia doit être activée. Si elle ne l'est pas encore, termine l'activation de l'accès cloud dans Réglages › Accès et connexion. Pour enregistrer des notes via la connexion web, il faut un espace de travail ChatGPT Business, Enterprise ou Edu, où un admin doit peut-être ajouter palaia ou te le permettre. Avec Pro, ChatGPT peut seulement consulter ; OpenAI ne mentionne pas Plus, Go ni Free (centre d'aide OpenAI, vérifié le 2026-11-28).
+- **Si ton palaia est en mode Cloud ou Public :** ChatGPT se connecte à palaia avec ton compte, donc la connexion de palaia doit être activée. Si elle ne l'est pas encore, termine l'activation de l'accès cloud dans Réglages › Accès et connexion. Pour enregistrer des notes via la connexion web, il faut un espace de travail ChatGPT Business, Enterprise ou Edu, où un admin doit peut-être ajouter palaia ou te le permettre. Avec un forfait personnel, utilise Codex dans l'app de bureau (centre d'aide OpenAI, vérifié le 2026-12-21).
 
 ## Une fois la connexion activée {#once-sign-in-is-on}
 
@@ -36,4 +36,4 @@ Les skills et les connecteurs vivent dans un seul répertoire de plugins, partag
 
 ## Vérifier que ça marche {#check-it-worked}
 
-Avec l'accès en écriture, demande à ChatGPT d'enregistrer une note de test et de la relire. Avec Pro, demande-lui de chercher dans palaia et de rapporter le résultat, même si la recherche ne trouve rien.
+Avec l'accès en écriture, demande à ChatGPT d'enregistrer une note de test et de la relire. Avec un accès en lecture seule, demande-lui de chercher dans palaia et de rapporter le résultat, même si la recherche ne trouve rien.

@@ -46,7 +46,33 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       "Not set up yet, or the key is lost? palaia shows a key only once, so replace it: you get " +
       "a new command, and the old key stops working.",
     askIt: (app: string) => `Ask ${app}: “What do you remember about this project?”`,
-    desktopTestThen: "Then start a chat and send this:",
+    openSettings: "Open ChatGPT settings",
+    desktopAdd:
+      "In Settings › MCP servers, choose Add server. Enter palaia as the name, select " +
+      "Streamable HTTP and paste this URL. If palaia is already listed, edit its entry instead.",
+    desktopHeader:
+      "Under Headers, choose Add header. Enter Authorization as the name and paste the full " +
+      "value below. Leave Bearer token env var empty.",
+    desktopSave: "Choose Save, then Restart.",
+    desktopAuthenticate:
+      "Choose Save, then Restart. Next to palaia, choose Authenticate and allow access in your " +
+      "browser. If you cancel, choose Authenticate again.",
+    desktopHelp:
+      "Can’t connect? Check that this computer can reach this palaia. If MCP servers is " +
+      "missing, update ChatGPT and check your workspace permissions.",
+    desktopFile: "Settings file",
+    desktopTestThen: "In a new local Codex chat, send this test message.",
+    desktopReadOnly: "Test read-only access",
+    desktopReplace:
+      "palaia creates a new key with the same permissions and turns the old one off. Then " +
+      "replace the Authorization value in ChatGPT with the new one.",
+    desktopReplaceToContinue:
+      "Not set up yet, or the key is lost? palaia shows a key only once, so replace it and " +
+      "paste the new Authorization value into ChatGPT. The old key stops working.",
+    desktopSignOut:
+      "ChatGPT can no longer renew its sign-in. It stops reading and saving your memories " +
+      "once the current one runs out, within 15 minutes by default. To connect again, choose " +
+      "Authenticate next to palaia in ChatGPT.",
     replacedDesktop: "New access key created. Update your local settings.",
     replaced: "New access key created. Paste the new command into the app.",
     replacedOldMayWork: (detail: string) =>
@@ -148,7 +174,36 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       "einmal, also ersetz ihn: Du bekommst einen neuen Befehl, und der alte Schlüssel " +
       "funktioniert nicht mehr.",
     askIt: (app: string) => `Frag ${app}: „Was weißt du über dieses Projekt?“`,
-    desktopTestThen: "Beginne dann einen Chat und schick das hier:",
+    openSettings: "ChatGPT-Einstellungen öffnen",
+    desktopAdd:
+      "Wähl unter Settings › MCP servers den Punkt Add server. Gib palaia als Namen ein, wähl " +
+      "Streamable HTTP und füg diese URL ein. Steht palaia dort schon, bearbeite stattdessen " +
+      "seinen Eintrag.",
+    desktopHeader:
+      "Wähl unter Headers den Punkt Add header. Gib Authorization als Namen ein und füg den " +
+      "ganzen Wert von unten ein. Lass Bearer token env var leer.",
+    desktopSave: "Wähl Save und dann Restart.",
+    desktopAuthenticate:
+      "Wähl Save und dann Restart. Wähl neben palaia Authenticate und erlaub den Zugriff im " +
+      "Browser. Hast du abgebrochen, wähl noch einmal Authenticate.",
+    desktopHelp:
+      "Keine Verbindung? Prüf, ob dieser Computer dieses palaia erreicht. Fehlt MCP servers, " +
+      "aktualisier ChatGPT und prüf deine Rechte im Workspace.",
+    desktopFile: "Einstellungsdatei",
+    desktopTestThen: "Schick diese Testnachricht in einem neuen lokalen Codex-Chat.",
+    desktopReadOnly: "Nur Lesezugriff testen",
+    desktopReplace:
+      "palaia erstellt einen neuen Schlüssel mit denselben Rechten und schaltet den alten ab. " +
+      "Ersetz danach den Wert bei Authorization in ChatGPT durch den neuen.",
+    desktopReplaceToContinue:
+      "Noch nicht eingerichtet, oder der Schlüssel ist weg? palaia zeigt einen Schlüssel nur " +
+      "einmal, also ersetz ihn und füg den neuen Wert bei Authorization in ChatGPT ein. Der " +
+      "alte Schlüssel funktioniert dann nicht mehr.",
+    desktopSignOut:
+      "ChatGPT kann seine Anmeldung nicht mehr erneuern. Sobald die aktuelle abläuft, " +
+      "standardmäßig nach höchstens 15 Minuten, kann es deine Gedächtnisse nicht mehr lesen " +
+      "und nichts mehr darin speichern. Um es wieder zu verbinden, wähl in ChatGPT neben " +
+      "palaia Authenticate.",
     replacedDesktop: "Neuer Zugangsschlüssel erstellt. Aktualisier deine lokalen Einstellungen.",
     replaced: "Neuer Zugangsschlüssel erstellt. Füg den neuen Befehl in die App ein.",
     replacedOldMayWork: (detail: string) =>
@@ -250,7 +305,34 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       "¿Aún no está configurado, o se perdió la clave? palaia muestra una clave solo una vez, " +
       "así que sustitúyela: recibes un comando nuevo y la clave antigua deja de funcionar.",
     askIt: (app: string) => `Pregunta a ${app}: «¿Qué recuerdas de este proyecto?»`,
-    desktopTestThen: "Luego empieza un chat y envía esto:",
+    openSettings: "Abrir los ajustes de ChatGPT",
+    desktopAdd:
+      "En Settings › MCP servers, elige Add server. Escribe palaia como nombre, selecciona " +
+      "Streamable HTTP y pega esta URL. Si palaia ya aparece, edita su entrada.",
+    desktopHeader:
+      "En Headers, elige Add header. Escribe Authorization como nombre y pega el valor " +
+      "completo de abajo. Deja vacío Bearer token env var.",
+    desktopSave: "Elige Save y después Restart.",
+    desktopAuthenticate:
+      "Elige Save y después Restart. Junto a palaia, elige Authenticate y permite el acceso " +
+      "en el navegador. Si cancelas, vuelve a elegir Authenticate.",
+    desktopHelp:
+      "¿No conecta? Comprueba que este ordenador llega a este palaia. Si no aparece MCP " +
+      "servers, actualiza ChatGPT y revisa tus permisos en el espacio de trabajo.",
+    desktopFile: "Archivo de ajustes",
+    desktopTestThen: "Envía este mensaje de prueba en un chat local nuevo de Codex.",
+    desktopReadOnly: "Probar el acceso de solo lectura",
+    desktopReplace:
+      "palaia crea una clave nueva con los mismos permisos y desactiva la antigua. Después, " +
+      "sustituye el valor de Authorization en ChatGPT por el nuevo.",
+    desktopReplaceToContinue:
+      "¿Aún no está configurado, o se perdió la clave? palaia muestra una clave solo una vez, " +
+      "así que sustitúyela y pega el nuevo valor de Authorization en ChatGPT. La clave antigua " +
+      "deja de funcionar.",
+    desktopSignOut:
+      "ChatGPT ya no puede renovar su inicio de sesión. En cuanto caduque el actual, por " +
+      "defecto en 15 minutos como máximo, deja de leer y de guardar tus memorias. Para volver " +
+      "a conectarlo, elige Authenticate junto a palaia en ChatGPT.",
     replacedDesktop: "Se creó una nueva clave de acceso. Actualiza tus ajustes locales.",
     replaced: "Se creó una nueva clave de acceso. Pega el nuevo comando en la app.",
     replacedOldMayWork: (detail: string) =>
@@ -352,7 +434,34 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       "alors remplace-la : tu obtiens une nouvelle commande, et l'ancienne clé cesse de " +
       "fonctionner.",
     askIt: (app: string) => `Demande à ${app} : « Que sais-tu de ce projet ? »`,
-    desktopTestThen: "Puis lance une conversation et envoie ceci :",
+    openSettings: "Ouvrir les réglages de ChatGPT",
+    desktopAdd:
+      "Dans Settings › MCP servers, choisis Add server. Saisis palaia comme nom, choisis " +
+      "Streamable HTTP et colle cette URL. Si palaia y figure déjà, modifie plutôt son entrée.",
+    desktopHeader:
+      "Sous Headers, choisis Add header. Saisis Authorization comme nom et colle la valeur " +
+      "complète ci-dessous. Laisse Bearer token env var vide.",
+    desktopSave: "Choisis Save, puis Restart.",
+    desktopAuthenticate:
+      "Choisis Save, puis Restart. À côté de palaia, choisis Authenticate et autorise l'accès " +
+      "dans ton navigateur. Si tu annules, choisis à nouveau Authenticate.",
+    desktopHelp:
+      "Pas de connexion ? Vérifie que cet ordinateur peut joindre ce palaia. Si MCP servers " +
+      "n'apparaît pas, mets ChatGPT à jour et vérifie tes droits dans l'espace de travail.",
+    desktopFile: "Fichier de réglages",
+    desktopTestThen: "Envoie ce message de test dans une nouvelle conversation Codex locale.",
+    desktopReadOnly: "Tester l'accès en lecture seule",
+    desktopReplace:
+      "palaia crée une nouvelle clé avec les mêmes droits et désactive l'ancienne. Remplace " +
+      "ensuite la valeur Authorization dans ChatGPT par la nouvelle.",
+    desktopReplaceToContinue:
+      "Pas encore configuré, ou la clé est perdue ? palaia n'affiche une clé qu'une fois, " +
+      "alors remplace-la et colle la nouvelle valeur Authorization dans ChatGPT. L'ancienne " +
+      "clé cesse de fonctionner.",
+    desktopSignOut:
+      "ChatGPT ne peut plus renouveler sa connexion. Dès que la connexion actuelle expire, par " +
+      "défaut dans les 15 minutes, il ne lit plus et n'enregistre plus tes mémoires. Pour le " +
+      "reconnecter, choisis Authenticate à côté de palaia dans ChatGPT.",
     replacedDesktop: "Nouvelle clé d'accès créée. Mets à jour tes réglages locaux.",
     replaced: "Nouvelle clé d'accès créée. Colle la nouvelle commande dans l'app.",
     replacedOldMayWork: (detail: string) =>
@@ -455,7 +564,34 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       "volta, quindi sostituiscila: ottieni un nuovo comando e la vecchia chiave smette di " +
       "funzionare.",
     askIt: (app: string) => `Chiedi a ${app}: «Cosa ricordi di questo progetto?»`,
-    desktopTestThen: "Poi avvia una chat e invia questo:",
+    openSettings: "Apri le impostazioni di ChatGPT",
+    desktopAdd:
+      "In Settings › MCP servers scegli Add server. Scrivi palaia come nome, scegli Streamable " +
+      "HTTP e incolla questo URL. Se palaia è già presente, modifica invece la sua voce.",
+    desktopHeader:
+      "In Headers scegli Add header. Scrivi Authorization come nome e incolla il valore " +
+      "completo qui sotto. Lascia vuoto Bearer token env var.",
+    desktopSave: "Scegli Save e poi Restart.",
+    desktopAuthenticate:
+      "Scegli Save e poi Restart. Accanto a palaia scegli Authenticate e consenti l'accesso " +
+      "nel browser. Se annulli, scegli di nuovo Authenticate.",
+    desktopHelp:
+      "Non si collega? Verifica che questo computer raggiunga questo palaia. Se manca MCP " +
+      "servers, aggiorna ChatGPT e controlla i tuoi permessi nello spazio di lavoro.",
+    desktopFile: "File delle impostazioni",
+    desktopTestThen: "Invia questo messaggio di prova in una nuova chat locale di Codex.",
+    desktopReadOnly: "Prova l'accesso in sola lettura",
+    desktopReplace:
+      "palaia crea una nuova chiave con gli stessi permessi e disattiva quella vecchia. Poi " +
+      "sostituisci il valore di Authorization in ChatGPT con quello nuovo.",
+    desktopReplaceToContinue:
+      "Non ancora configurato, o la chiave è persa? palaia mostra una chiave una sola volta, " +
+      "quindi sostituiscila e incolla il nuovo valore di Authorization in ChatGPT. La vecchia " +
+      "chiave smette di funzionare.",
+    desktopSignOut:
+      "ChatGPT non può più rinnovare il suo accesso. Quando quello attuale scade, per " +
+      "impostazione predefinita entro 15 minuti, non legge più né salva le tue memorie. Per " +
+      "collegarlo di nuovo, scegli Authenticate accanto a palaia in ChatGPT.",
     replacedDesktop: "Nuova chiave di accesso creata. Aggiorna le tue impostazioni locali.",
     replaced: "Nuova chiave di accesso creata. Incolla il nuovo comando nell'app.",
     replacedOldMayWork: (detail: string) =>
