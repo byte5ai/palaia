@@ -72,6 +72,15 @@ export const SKILL_TEXTS = {
   genericNote:
     "If your tool reads SKILL.md folders (about forty do), these files work as they are: one folder per skill, SKILL.md inside it, in whichever directory your tool scans. If it does not, the memory still works without them.",
   unknownNote: "We have not checked whether this client loads SKILL.md packages.",
+  /** See `SKILL_FILES_WHERE`. */
+  filesWhere:
+    "The skill files are in your palaia dashboard: open **AI apps** and choose the app. " +
+    "**Install skill** has the main one, with **Copy the skill** and a download (**Download ZIP** " +
+    "for the Claude apps, **Download SKILL.md** for the others); **More skills** has the others. " +
+    "Each release also carries them as ZIPs, and they are in the palaia repository, under " +
+    "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
+    "An app that shows MCP prompts also finds the main one on palaia's memory connection, " +
+    "as the prompt `palaia-memory`.",
 };
 export type SkillTexts = typeof SKILL_TEXTS;
 
@@ -132,16 +141,10 @@ export const SKILLS: SkillPackage[] = [
 ];
 
 /** Issue 1053: where the skill files come from, for the docs site's connect
- * pages (Markdown). The dashboard shows the files right next to the steps,
- * under these labels (`components/SkillPanel.tsx`). */
-export const SKILL_FILES_WHERE =
-  "The skill files are in your palaia dashboard: open **AI apps** and choose the app. " +
-  "**Install skill** has the main one, with **Copy the skill** and a download (**Download ZIP** " +
-  "for the Claude apps, **Download SKILL.md** for the others); **More skills** has the others. " +
-  "Each release also carries them as ZIPs, and they are in the palaia repository, under " +
-  "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
-  "An app that shows MCP prompts also finds the main one on palaia's memory connection, " +
-  "as the prompt `palaia-memory`.";
+ * pages (Markdown), in every language (`SKILL_TEXTS.filesWhere`, issue 746).
+ * The dashboard shows the files right next to the steps, under these labels
+ * (`components/SkillPanel.tsx`). */
+export const SKILL_FILES_WHERE = SKILL_TEXTS.filesWhere;
 
 /** Issue 1074: where the hub serves a skill as the ZIP Claude's upload takes
  * (`palaia_hub/client_skills_api.py`). */

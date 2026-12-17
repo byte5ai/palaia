@@ -31,6 +31,8 @@ _EN = {
         "(palaia_addon_install), or check palaia_tools_available."
     ),
     "mount_failed": "could not set up the agent's tools: {error}",
+    "no_messenger": "this palaia has no messenger, so an agent cannot get a handle there.",
+    "handle_failed": "could not give the agent its messenger handle {handle}: {error}",
     "step_data": (
         "could not remove the data of the agent's script steps: {error}. Nothing was "
         "deleted; try again once the add-on supervisor runs."
@@ -87,12 +89,22 @@ _EN = {
         "tools.telegram to true, or remove the chats."
     ),
     "step_names": "script steps need different names.",
+    "script_only_steps": (
+        'a script-only agent needs at least one script step. Fix: add one, or set mode to "model".'
+    ),
+    "script_only_model": (
+        'a script-only agent runs no model. Fix: leave model out, or set mode to "model".'
+    ),
     "yaml_parse": "{path}: could not parse YAML ({error}). Fix: correct the syntax.",
     "yaml_list": "{path}: expected an 'agents:' list.",
     "yaml_invalid": "{path}: agent #{index} is invalid ({problems}). Fix: correct or remove it.",
     # ----------------------------------------------------------- summary
     "sum_head": "Agent “{name}”: {purpose}",
     "sum_model_settings": "Model: the one chosen in Settings › Model.",
+    "sum_model_script_only": (
+        "Model: none. Its script steps are the whole run; the last one's output goes to its runs "
+        "journal."
+    ),
     "sum_model_tool": (
         "Model: the AI tool {tool} on the palaia server (runs count against that "
         "subscription's own limits)."
@@ -106,12 +118,14 @@ _EN = {
     "sum_on_event": "when {event} happens",
     "sum_on_event_if": "when {event} happens with {condition}",
     "sum_on_telegram": "when someone writes in Telegram chat {bot}/{chat}",
+    "sum_on_messenger": "when someone writes to its messenger handle {handle}",
     "sum_on_manual": "when you start it (dashboard or palaia_agent_run)",
     "sum_runs": "Runs: {when}.",
     "sum_off": "It is switched off: nothing starts it until it is switched on.",
     "sum_memory": "the memory {memory!r} (it can read and change all of it)",
     "sum_no_memory": "no memory (it forgets everything between runs)",
     "sum_stash": "the stash",
+    "sum_messenger": "the messenger (handle {handle})",
     "sum_addon": "the add-on {key!r}",
     "sum_tools": "Tools: {tools}. Nothing else; it can never manage palaia.",
     "sum_net_on": "with internet access",
@@ -122,6 +136,7 @@ _EN = {
     ),
     "sum_speak_chat": "Telegram chat {bot}/{chat}",
     "sum_speak_asking": "the Telegram chat that wrote to it (answers)",
+    "sum_speak_messenger": "who wrote to {handle} in the messenger (answers)",
     "sum_speak_dashboard": "the dashboard's notifications (failures)",
     "sum_nowhere": "nowhere",
     "sum_speaks": "Speaks up in: {where}; at most {count} messages a day on its own.",
@@ -155,6 +170,9 @@ _DE = {
         "Installiere es zuerst (palaia_addon_install) oder sieh in palaia_tools_available nach."
     ),
     "mount_failed": "Die Werkzeuge des Agenten konnten nicht eingerichtet werden: {error}",
+    "no_messenger": "Dieses palaia hat keinen Messenger, also kann ein Agent dort kein "
+    "Handle bekommen.",
+    "handle_failed": "Der Agent konnte sein Messenger-Handle {handle} nicht bekommen: {error}",
     "step_data": (
         "Die Daten der Skript-Schritte des Agenten konnten nicht entfernt werden: {error}. "
         "Nichts wurde gelöscht; versuch es wieder, sobald der Add-on-Supervisor läuft."
@@ -214,6 +232,14 @@ _DE = {
         "Lösung: Setz tools.telegram auf true oder entferne die Chats."
     ),
     "step_names": "Skript-Schritte brauchen verschiedene Namen.",
+    "script_only_steps": (
+        "Ein Agent nur mit Skript braucht mindestens einen Skript-Schritt. Lösung: Füg einen hinzu "
+        'oder setz mode auf "model".'
+    ),
+    "script_only_model": (
+        "Ein Agent nur mit Skript nutzt kein Modell. Lösung: Lass model weg oder setz mode auf "
+        '"model".'
+    ),
     "yaml_parse": (
         "{path}: YAML konnte nicht gelesen werden ({error}). Lösung: Korrigiere die Syntax."
     ),
@@ -223,6 +249,10 @@ _DE = {
     ),
     "sum_head": "Agent „{name}“: {purpose}",
     "sum_model_settings": "Modell: das unter Einstellungen › Modell gewählte.",
+    "sum_model_script_only": (
+        "Modell: keins. Die Skript-Schritte sind der ganze Lauf; die Ausgabe des letzten steht in "
+        "seinen Läufen."
+    ),
     "sum_model_tool": (
         "Modell: das KI-Werkzeug {tool} auf dem palaia Server (Läufe zählen gegen die "
         "Grenzen dieses Abos)."
@@ -236,12 +266,14 @@ _DE = {
     "sum_on_event": "wenn {event} eintritt",
     "sum_on_event_if": "wenn {event} eintritt mit {condition}",
     "sum_on_telegram": "wenn jemand im Telegram-Chat {bot}/{chat} schreibt",
+    "sum_on_messenger": "wenn jemand seinem Messenger-Handle {handle} schreibt",
     "sum_on_manual": "wenn du ihn startest (Dashboard oder palaia_agent_run)",
     "sum_runs": "Läuft: {when}.",
     "sum_off": "Er ist ausgeschaltet: Nichts startet ihn, bis er eingeschaltet wird.",
     "sum_memory": "das Gedächtnis {memory!r} (er kann alles darin lesen und ändern)",
     "sum_no_memory": "kein Gedächtnis (er vergisst zwischen den Läufen alles)",
     "sum_stash": "den Stash",
+    "sum_messenger": "den Messenger (Handle {handle})",
     "sum_addon": "das Add-on {key!r}",
     "sum_tools": "Werkzeuge: {tools}. Sonst nichts; palaia verwalten kann er nie.",
     "sum_net_on": "mit Internetzugang",
@@ -252,6 +284,7 @@ _DE = {
     ),
     "sum_speak_chat": "Telegram-Chat {bot}/{chat}",
     "sum_speak_asking": "den Telegram-Chat, der ihm geschrieben hat (Antworten)",
+    "sum_speak_messenger": "wer {handle} im Messenger geschrieben hat (Antworten)",
     "sum_speak_dashboard": "die Benachrichtigungen im Dashboard (Fehler)",
     "sum_nowhere": "nirgends",
     "sum_speaks": "Meldet sich in: {where}; höchstens {count} Nachrichten am Tag von sich aus.",
@@ -284,6 +317,9 @@ _ES = {
         "instálalo primero (palaia_addon_install) o consulta palaia_tools_available."
     ),
     "mount_failed": "No se pudieron configurar las herramientas del agente: {error}",
+    "no_messenger": "Este palaia no tiene messenger, así que un agente no puede tener un "
+    "handle allí.",
+    "handle_failed": "No se pudo dar al agente su handle del messenger {handle}: {error}",
     "step_data": (
         "No se pudieron eliminar los datos de los pasos de script del agente: {error}. No se "
         "eliminó nada; inténtalo de nuevo cuando el supervisor de complementos esté en marcha."
@@ -342,6 +378,14 @@ _ES = {
         "Telegram. Solución: pon tools.telegram en true o quita los chats."
     ),
     "step_names": "Los pasos de script necesitan nombres distintos.",
+    "script_only_steps": (
+        "Un agente solo de script necesita al menos un paso de script. Solución: añade uno o pon "
+        'mode en "model".'
+    ),
+    "script_only_model": (
+        "Un agente solo de script no usa ningún modelo. Solución: quita model o pon mode en "
+        '"model".'
+    ),
     "yaml_parse": "{path}: no se pudo leer el YAML ({error}). Solución: corrige la sintaxis.",
     "yaml_list": "{path}: se esperaba una lista 'agents:'.",
     "yaml_invalid": (
@@ -349,6 +393,10 @@ _ES = {
     ),
     "sum_head": "Agente «{name}»: {purpose}",
     "sum_model_settings": "Modelo: el elegido en Ajustes › Modelo.",
+    "sum_model_script_only": (
+        "Modelo: ninguno. Sus pasos de script son toda la ejecución; la salida del último queda en "
+        "sus ejecuciones."
+    ),
     "sum_model_tool": (
         "Modelo: la herramienta de IA {tool} en el servidor de palaia (las ejecuciones cuentan "
         "para los límites de esa suscripción)."
@@ -362,12 +410,14 @@ _ES = {
     "sum_on_event": "cuando ocurre {event}",
     "sum_on_event_if": "cuando ocurre {event} con {condition}",
     "sum_on_telegram": "cuando alguien escribe en el chat de Telegram {bot}/{chat}",
+    "sum_on_messenger": "cuando alguien escribe a su handle del messenger {handle}",
     "sum_on_manual": "cuando lo inicias tú (panel o palaia_agent_run)",
     "sum_runs": "Se ejecuta: {when}.",
     "sum_off": "Está desactivado: nada lo inicia hasta que se active.",
     "sum_memory": "la memoria {memory!r} (puede leer y cambiar todo lo que contiene)",
     "sum_no_memory": "ninguna memoria (lo olvida todo entre ejecuciones)",
     "sum_stash": "el stash",
+    "sum_messenger": "el messenger (handle {handle})",
     "sum_addon": "el complemento {key!r}",
     "sum_tools": "Herramientas: {tools}. Nada más; nunca puede administrar palaia.",
     "sum_net_on": "con acceso a internet",
@@ -378,6 +428,7 @@ _ES = {
     ),
     "sum_speak_chat": "chat de Telegram {bot}/{chat}",
     "sum_speak_asking": "el chat de Telegram que le escribió (respuestas)",
+    "sum_speak_messenger": "quien escribió a {handle} en el messenger (respuestas)",
     "sum_speak_dashboard": "las notificaciones del panel (fallos)",
     "sum_nowhere": "en ningún sitio",
     "sum_speaks": "Habla en: {where}; como máximo {count} mensajes al día por su cuenta.",
@@ -409,6 +460,8 @@ _FR = {
         "d'abord (palaia_addon_install), ou regarde palaia_tools_available."
     ),
     "mount_failed": "Impossible de configurer les outils de l'agent : {error}",
+    "no_messenger": "Ce palaia n'a pas de messagerie, un agent ne peut donc pas y avoir de handle.",
+    "handle_failed": "Impossible de donner à l'agent son handle de messagerie {handle} : {error}",
     "step_data": (
         "Impossible de supprimer les données des étapes de script de l'agent : {error}. Rien "
         "n'a été supprimé ; réessaie quand le superviseur des modules tourne."
@@ -466,6 +519,14 @@ _FR = {
         "Solution : mets tools.telegram à true, ou retire les chats."
     ),
     "step_names": "Les étapes de script doivent avoir des noms différents.",
+    "script_only_steps": (
+        "Un agent uniquement script a besoin d'au moins une étape de script. Solution : "
+        'ajoutes-en une ou mets mode sur "model".'
+    ),
+    "script_only_model": (
+        "Un agent uniquement script n'utilise aucun modèle. Solution : retire model ou mets mode "
+        'sur "model".'
+    ),
     "yaml_parse": "{path} : impossible de lire le YAML ({error}). Solution : corrige la syntaxe.",
     "yaml_list": "{path} : une liste 'agents:' était attendue.",
     "yaml_invalid": (
@@ -474,6 +535,10 @@ _FR = {
     ),
     "sum_head": "Agent « {name} » : {purpose}",
     "sum_model_settings": "Modèle : celui choisi dans Réglages › Modèle.",
+    "sum_model_script_only": (
+        "Modèle : aucun. Ses étapes de script sont toute l'exécution ; la sortie de la dernière va "
+        "dans ses exécutions."
+    ),
     "sum_model_tool": (
         "Modèle : l'outil d'IA {tool} sur le serveur palaia (les exécutions comptent dans les "
         "limites de cet abonnement)."
@@ -487,12 +552,14 @@ _FR = {
     "sum_on_event": "quand {event} se produit",
     "sum_on_event_if": "quand {event} se produit avec {condition}",
     "sum_on_telegram": "quand quelqu'un écrit dans le chat Telegram {bot}/{chat}",
+    "sum_on_messenger": "quand quelqu'un écrit à son handle de messagerie {handle}",
     "sum_on_manual": "quand tu le lances (tableau de bord ou palaia_agent_run)",
     "sum_runs": "Exécutions : {when}.",
     "sum_off": "Il est désactivé : rien ne le lance tant qu'il n'est pas activé.",
     "sum_memory": "la mémoire {memory!r} (il peut tout y lire et tout y modifier)",
     "sum_no_memory": "aucune mémoire (il oublie tout entre les exécutions)",
     "sum_stash": "le stash",
+    "sum_messenger": "la messagerie (handle {handle})",
     "sum_addon": "le module {key!r}",
     "sum_tools": "Outils : {tools}. Rien d'autre ; il ne peut jamais gérer palaia.",
     "sum_net_on": "avec accès à internet",
@@ -503,6 +570,7 @@ _FR = {
     ),
     "sum_speak_chat": "chat Telegram {bot}/{chat}",
     "sum_speak_asking": "le chat Telegram qui lui a écrit (réponses)",
+    "sum_speak_messenger": "qui a écrit à {handle} dans la messagerie (réponses)",
     "sum_speak_dashboard": "les notifications du tableau de bord (échecs)",
     "sum_nowhere": "nulle part",
     "sum_speaks": "S'exprime dans : {where} ; au plus {count} messages par jour de lui-même.",
@@ -534,6 +602,8 @@ _IT = {
         "Soluzione: installalo prima (palaia_addon_install) o controlla palaia_tools_available."
     ),
     "mount_failed": "Impossibile configurare gli strumenti dell'agente: {error}",
+    "no_messenger": "Questo palaia non ha un messenger, quindi un agente non può avervi un handle.",
+    "handle_failed": "Impossibile dare all'agente il suo handle del messenger {handle}: {error}",
     "step_data": (
         "Impossibile rimuovere i dati dei passi di script dell'agente: {error}. Non è stato "
         "eliminato nulla; riprova quando il supervisore dei componenti è in funzione."
@@ -590,6 +660,14 @@ _IT = {
         "imposta tools.telegram a true o togli le chat."
     ),
     "step_names": "I passi di script hanno bisogno di nomi diversi.",
+    "script_only_steps": (
+        "Un agente solo script ha bisogno di almeno un passo di script. Soluzione: aggiungine uno "
+        'o imposta mode su "model".'
+    ),
+    "script_only_model": (
+        "Un agente solo script non usa alcun modello. Soluzione: togli model o imposta mode su "
+        '"model".'
+    ),
     "yaml_parse": "{path}: impossibile leggere lo YAML ({error}). Soluzione: correggi la sintassi.",
     "yaml_list": "{path}: era atteso un elenco 'agents:'.",
     "yaml_invalid": (
@@ -597,6 +675,10 @@ _IT = {
     ),
     "sum_head": "Agente «{name}»: {purpose}",
     "sum_model_settings": "Modello: quello scelto in Impostazioni › Modello.",
+    "sum_model_script_only": (
+        "Modello: nessuno. I suoi passi di script sono tutta l'esecuzione; l'output dell'ultimo "
+        "finisce nelle sue esecuzioni."
+    ),
     "sum_model_tool": (
         "Modello: lo strumento di IA {tool} sul server palaia (le esecuzioni contano nei "
         "limiti di quell'abbonamento)."
@@ -610,12 +692,14 @@ _IT = {
     "sum_on_event": "quando avviene {event}",
     "sum_on_event_if": "quando avviene {event} con {condition}",
     "sum_on_telegram": "quando qualcuno scrive nella chat Telegram {bot}/{chat}",
+    "sum_on_messenger": "quando qualcuno scrive al suo handle del messenger {handle}",
     "sum_on_manual": "quando lo avvii tu (dashboard o palaia_agent_run)",
     "sum_runs": "Esecuzioni: {when}.",
     "sum_off": "È disattivato: niente lo avvia finché non viene attivato.",
     "sum_memory": "la memoria {memory!r} (può leggere e modificare tutto)",
     "sum_no_memory": "nessuna memoria (dimentica tutto tra un'esecuzione e l'altra)",
     "sum_stash": "lo stash",
+    "sum_messenger": "il messenger (handle {handle})",
     "sum_addon": "il componente aggiuntivo {key!r}",
     "sum_tools": "Strumenti: {tools}. Nient'altro; non può mai gestire palaia.",
     "sum_net_on": "con accesso a internet",
@@ -626,6 +710,7 @@ _IT = {
     ),
     "sum_speak_chat": "chat Telegram {bot}/{chat}",
     "sum_speak_asking": "la chat Telegram che gli ha scritto (risposte)",
+    "sum_speak_messenger": "chi ha scritto a {handle} nel messenger (risposte)",
     "sum_speak_dashboard": "le notifiche della dashboard (errori)",
     "sum_nowhere": "da nessuna parte",
     "sum_speaks": (

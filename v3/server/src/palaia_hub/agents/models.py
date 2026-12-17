@@ -72,8 +72,9 @@ class AgentTools(BaseModel):
     #: ``telegram_send``/``telegram_reply``, limited to ``reports_to`` and
     #: the chat that wrote to it.
     telegram: bool = False
-    # No messenger: an agent has no messenger handle of its own yet (a
-    # run-bound identity), so it could not send there (issue #1086).
+    #: A handle of its own in palaia's messenger, ``agent-<name>``: a message
+    #: there starts a run, which may answer only who wrote to it (#1086).
+    messenger: bool = False
     #: Installed add-ons and connected servers (e.g. the managed browser), by key.
     addons: list[str] = Field(default_factory=list)
 
@@ -163,6 +164,11 @@ class AgentLimits(BaseModel):
     max_proactive_messages_per_day: int = Field(default=5, ge=0, le=100)
 
 
+#: How a run works: ``model`` runs the script steps (if any), then the
+#: model; ``script_only`` runs only the script steps, no model at all.
+AgentMode = Literal["model", "script_only"]
+
+
 class AgentSpec(BaseModel):
     """Everything a person sets about an agent (create and full update)."""
 
@@ -170,6 +176,9 @@ class AgentSpec(BaseModel):
 
     purpose: str = Field(min_length=1, max_length=300)
     instructions: str = Field(min_length=1, max_length=20000)
+    #: ``script_only``: the script steps are the whole run; no model runs
+    #: and none is needed (#1090).
+    mode: AgentMode = "model"
     #: ``None``: the model chosen in Settings › Model.
     model: ModelSettings | None = None
     tools: AgentTools = Field(default_factory=AgentTools)
@@ -204,6 +213,11 @@ class AgentSpec(BaseModel):
         names = [step.name for step in self.steps]
         if len(set(names)) != len(names):
             raise ValueError(T("step_names"))
+        if self.mode == "script_only":
+            if not self.steps:
+                raise ValueError(T("script_only_steps"))
+            if self.model is not None:
+                raise ValueError(T("script_only_model"))
         return self
 
 
@@ -259,6 +273,7 @@ __all__ = [
     "NEVER_TRIGGERS",
     "AgentDefinition",
     "AgentLimits",
+    "AgentMode",
     "AgentSpec",
     "AgentTools",
     "AgentTriggers",

@@ -58,7 +58,7 @@ import type {
 import { api, ApiError } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
-import { useMessages } from "../lib/i18n";
+import { useLocale, useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import { MarketplaceIcon, SearchIcon } from "../shell/icons";
 import { SignInControls, SignInDialog } from "./AddonSignIn";
@@ -406,6 +406,18 @@ function formValuesOf(addon: InstalledAddon): ConfigFormValues {
   return values;
 }
 
+/** The values the owner changed in the settings form (issue 1092): only these
+ * are sent, so a second dialog opened on the same values never sends back a
+ * value another one changed meanwhile. An empty field and an unset one are
+ * the same. */
+function editedValues(values: ConfigFormValues, initial: ConfigFormValues): ConfigFormValues {
+  const edited: ConfigFormValues = {};
+  for (const [key, value] of Object.entries(values)) {
+    if ((value ?? "") !== (initial[key] ?? "")) edited[key] = value;
+  }
+  return edited;
+}
+
 /** Issue 844: change an installed add-on's settings without reinstalling it. */
 function SettingsDialog({
   addon,
@@ -418,7 +430,8 @@ function SettingsDialog({
 }) {
   const t = useMessages(marketplaceMessages);
   const toast = useToast();
-  const [values, setValues] = useState<ConfigFormValues>(() => formValuesOf(addon));
+  const [initial] = useState<ConfigFormValues>(() => formValuesOf(addon));
+  const [values, setValues] = useState<ConfigFormValues>(initial);
   const [cleared, setCleared] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -435,7 +448,10 @@ function SettingsDialog({
     setSaving(true);
     setError(null);
     try {
-      await api.changeAddonSettings(addon.upstream_key, { config: values, clear: cleared });
+      await api.changeAddonSettings(addon.upstream_key, {
+        config: editedValues(values, initial),
+        clear: cleared,
+      });
       toast.show(t.settingsSavedToast(addon.name));
       onSaved();
     } catch (err) {
@@ -782,6 +798,7 @@ function BrowseView({
   onInstalled: (addon: InstalledAddon) => void;
 }) {
   const t = useMessages(marketplaceMessages);
+  const locale = useLocale();
   // The add-on MCP App's "Install and connect" deep-links here instead of
   // installing anything itself (MASTERPLAN §5.7).
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
@@ -855,7 +872,7 @@ function BrowseView({
         actions={
           <>
             <Link to="/apps">{t.manageLink}</Link>
-            <a href={docsUrl("/marketplace/")} target="_blank" rel="noreferrer">
+            <a href={docsUrl("/marketplace/", locale)} target="_blank" rel="noreferrer">
               {t.learnMore}
             </a>
           </>

@@ -36,6 +36,7 @@ from fastapi import FastAPI
 
 from .admin import AdminToolkit
 from .agents import AgentJournal, AgentService, AgentStore
+from .agents.messenger import AgentHandles
 from .agents.model import build_runner_factory
 from .agents.service import routes_to_agents
 from .agents.store import JOURNAL_RELATIVE_PATH as AGENT_JOURNAL_RELATIVE_PATH
@@ -102,6 +103,7 @@ from .oauth.verifier import (
     HubAuth,
     build_hub_auth,
     build_profile_auth,
+    build_run_token_auth,
     oauth_client_connected_hook,
 )
 from .stash.service import StashService
@@ -580,12 +582,12 @@ async def build_production_app(
         on_oauth_used=on_oauth_used,
     )
     # SPEC-702: the consolidation profile is no OAuth resource and serves only
-    # the short-lived token of a run, so it checks this hub's tokens and
-    # nothing else, in every mode — also with `auth_enabled: false`. Its own
-    # guard (`ReadOnlyProfileMiddleware`) then admits only a live run token.
-    consolidation_auth = build_profile_auth([CONSOLIDATION_PROFILE_PATH], token_store=token_store)[
-        CONSOLIDATION_PROFILE_PATH
-    ]
+    # the short-lived token of a run, so its entry admits a live run token
+    # issued for it and nothing else, in every mode — also with
+    # `auth_enabled: false` — for every MCP request, `initialize` included
+    # (issue #1095). Its own guard (`ReadOnlyProfileMiddleware`) checks the
+    # same again and narrows the tools to the memory the token reads.
+    consolidation_auth = build_run_token_auth(CONSOLIDATION_PROFILE_PATH, token_store)
     if any(p.path == CONSOLIDATION_PROFILE_PATH for p in profiles):
         token_verifiers[CONSOLIDATION_PROFILE_PATH] = consolidation_auth
 
@@ -696,8 +698,9 @@ async def build_production_app(
 
     # SPEC-704: palaia agents. Each runs on a profile of its own on this
     # gateway, through the same model runners as the curator, with a
-    # short-lived token per run; Telegram messages routed to an agent start
-    # a run, and its sends go through the agent's own fence.
+    # short-lived token per run; Telegram messages routed to an agent, and
+    # messages to its messenger handle, start a run, and its sends go
+    # through the agent's own fence.
     def _publish_agent_event(event: str, data: dict[str, Any]) -> None:
         publish_from_hook(event_bus, event, data, origin="agents")
 
@@ -724,6 +727,7 @@ async def build_production_app(
         ),
         hub_model=lambda: model_selection.current,
         telegram_routes=lambda: routes_to_agents(telegram_runtime.service.settings),
+        handles=AgentHandles(directory_service, messenger_service),
     )
     telegram_runtime.service.agents = agent_service
     telegram_runtime.service.fence = agent_service.fence

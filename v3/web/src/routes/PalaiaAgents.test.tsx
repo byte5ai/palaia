@@ -47,8 +47,9 @@ const VIEW: AgentView = {
     name: "page-watch",
     purpose: "Watch a web page and tell me when it changes.",
     instructions: "…",
+    mode: "model",
     model: null,
-    tools: { memory: "watch", stash: false, telegram: true, addons: [] },
+    tools: { memory: "watch", stash: false, telegram: true, messenger: true, addons: [] },
     triggers: { schedule: ["0 * * * *"], events: [] },
     steps: [],
     reports_to: { telegram: [{ bot: "ops", chat: "-100" }], dashboard: true },
@@ -69,6 +70,7 @@ const VIEW: AgentView = {
   last_run: RUN,
   next_run: "2026-12-15T08:00:00Z",
   telegram_chats: [{ bot: "ops", chat: "-555" }],
+  messenger_handle: "agent-page-watch",
   model: null,
   spent_this_month_usd: 0,
   summary: "Agent “page-watch”: …",
@@ -141,6 +143,7 @@ describe("Agents (SPEC-704)", () => {
     mount();
     expect(await screen.findByText("page-watch")).toBeInTheDocument();
     expect(screen.getByText(/Answers in Telegram: ops\/-555/)).toBeInTheDocument();
+    expect(screen.getByText("Answers in the messenger as agent-page-watch")).toBeInTheDocument();
     expect(screen.getByText(/Last run failed/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Runs" }));

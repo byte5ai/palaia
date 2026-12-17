@@ -130,7 +130,7 @@ def test_an_agent_never_gets_hub_admin_and_only_its_tools() -> None:
     assert profile.vaults == ["watch"]
     assert profile.telegram is True
     assert profile.stash is False
-    assert profile.messenger is False  # no run-bound messenger identity yet (#1086)
+    assert profile.messenger is False  # only when given (#1086)
     assert profile.upstreams == ["browser"]
     scopes = agent_scopes(agent)
     assert "hub:admin" not in scopes
@@ -168,16 +168,20 @@ def test_the_journal_counts_runs_and_proactive_messages(tmp_path: Path) -> None:
         test = journal.start_run("w", "test", "dry run", day="2026-03-02", test=True)
         journal.finish_run(test, outcome="ok", detail="", duration=1.0)
         journal.record_skipped("w", "schedule", "s", "skipped", day="2026-03-02")
-        # Dry runs and skipped runs do not use up the day's runs.
-        assert journal.runs_on("w", "2026-03-02") == 1
+        # Skipped runs do not use up the day's runs; dry runs do (#1090).
+        assert journal.runs_on("w", "2026-03-02") == 2
         assert [r.outcome for r in journal.runs("w")] == ["skipped", "ok", "ok"]
         assert journal.run(first) is not None
         assert journal.run(first).tools_called == ["a"]  # type: ignore[union-attr]
 
         assert journal.proactive_count("w", "2026-03-02") == 0
-        journal.count_proactive("w", "2026-03-02")
-        journal.count_proactive("w", "2026-03-02")
+        assert journal.reserve_proactive("w", "2026-03-02", 2)
+        assert journal.reserve_proactive("w", "2026-03-02", 2)
+        # The cap is checked and counted in one step: nothing left.
+        assert not journal.reserve_proactive("w", "2026-03-02", 2)
         assert journal.proactive_count("w", "2026-03-02") == 2
+        journal.release_proactive("w", "2026-03-02")
+        assert journal.proactive_count("w", "2026-03-02") == 1
         assert journal.proactive_count("w", "2026-03-03") == 0
 
         still = journal.start_run("w", "manual", "", day="2026-03-02", test=False)

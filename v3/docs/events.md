@@ -80,7 +80,7 @@ deliveries carry the same JSON as the POST body (§4).
 | `memory.entry.moved` | `vault` | `path`, `previous_path`, `checksum`, `external`, `kind`, `actor` | A note changes path while keeping its identity — including watcher-observed external renames. |
 | `inbox.captured` | `inbox` | `permalink`, `capture_id`, `title`, `source`, `duplicate` | A `capture` tool call lands (or acknowledges a duplicate of) an `inbox/` note. Fires *in addition to* the `memory.entry.created` the underlying write itself produces — this event is the semantic "something was captured" signal; the other is the general "a file changed" signal. |
 | `index.reindexed` | `index` | `count` | A vault's index finishes a full rebuild from files. |
-| `index.embed_backlog_drained` | `index` | `embedded` | The embed backlog reaches zero after a batch of work (not fired on every batch — only once the backlog is actually caught up). |
+| `index.embed_backlog_drained` | `index` | `embedded`, `actors` | The embed backlog reaches zero after a batch of work (not fired on every batch — only once the backlog is actually caught up). `actors` names who made the changes it embedded (a palaia agent is never started by the indexing of its own notes). |
 | `doctor.finding` | `index` | `code`, `severity`, `detail` | One `verify()` finding — fired once per finding, not once per `verify()` call. |
 
 `actor` on a `memory.entry.*` event is the AI app whose call made the change, as its access key names it ("Claude Code CLI"). It is absent for palaia's own writes, for an external edit, and for a connection that signed in with the owner's account instead of an access key.
@@ -240,7 +240,7 @@ or a `systemd` timer around it reads.
 |---|---|---|
 | `backup.target.succeeded` | `target`, `kind`, `destination`, `artifact`, `bytes_written`, `pruned`, `duration_seconds`, `trigger` | A destination received a complete archive. `pruned` names the older archives that destination's retention deleted. |
 | `backup.target.failed` | `target`, `kind`, `destination`, `reason`, `trigger` | The run did not complete — an unmounted share, a full disk, a destination refused by the secret-safety rule. `reason` is the same plain-language message the CLI prints and the REST route returns. |
-| `backup.vault_remote.pushed` | `vault`, `url`, `branch`, `commit`, `trigger` | A vault was pushed to the git repository the owner configured (issue #438). `commit` is the vault's HEAD that is now on that branch. |
+| `backup.vault_remote.pushed` | `vault`, `url`, `branch`, `commit`, `trigger` | A vault was pushed to the git repository the owner configured (issue #438). `commit` is the vault's HEAD that is now on that branch. The envelope names the vault too. |
 | `backup.vault_remote.failed` | `vault`, `url`, `branch`, `reason`, `trigger` | The push did not happen: the repository refused the token, has commits the vault does not have, or could not be reached. `reason` is scrubbed of the token; the token is never on the bus. |
 | `backup.password_set` | `change` (`set`, `changed` or `replaced`) | The backup password was set, changed with the current one, or replaced by a new key pair after it was lost (SPEC-705). Never the password, never a key. |
 

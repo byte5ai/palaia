@@ -70,7 +70,9 @@ Assistant's add-on store."
    the newly pinned image (ADR-008), dashboard badge. No auto-update in v1.
    **Settings after install** (#844): `POST /api/market/installed/{key}/settings`
    takes new values for the fields of the installed version's form (kept in
-   the install record), validated like an install; a secret left empty keeps
+   the install record), validated like an install, and the form's required
+   fields keep a value; the dashboard sends only the fields the owner
+   changed (#1092); a secret left empty keeps
    its value and a replaced one goes under a new name, the old one deleted
    after the commit. A container add-on restarts with them and keeps its
    volume; a remote add-on's server gets the new headers and key. Crash-safe

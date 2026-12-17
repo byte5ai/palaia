@@ -116,6 +116,13 @@ _T = define_messages(
     "dashboard_api",
     {
         "en": {
+            "not_undone": "palaia could not create the memory {name!r}, and could not take "
+            "all of it back yet. Nothing is lost. Fix: free disk space or make palaia's data "
+            "folder writable, then restart palaia: the start takes back the rest, and you can "
+            "create the memory again.",
+            "path_not_absolute": "the folder {path!r} is not a full path, so palaia cannot "
+            "tell where it would be. Fix: give the whole path (for example /srv/notes/work), "
+            "or leave the folder out to keep the memory in palaia's data folder.",
             "disk_full": "palaia could not save the change: the disk is full. Nothing was "
             "changed. Fix: free disk space, then try again.",
             "not_saved": "palaia could not save the change ({reason}). Nothing was "
@@ -147,6 +154,15 @@ _T = define_messages(
             "no_note": "no note matching {permalink!r}",
         },
         "de": {
+            "not_undone": "palaia konnte das Gedächtnis {name!r} nicht anlegen und noch nicht "
+            "alles davon zurücknehmen. Es ist nichts verloren. Lösung: schaff Platz auf der "
+            "Festplatte oder mach den Datenordner von palaia beschreibbar und starte palaia "
+            "dann neu: der Start nimmt den Rest zurück, und du kannst das Gedächtnis erneut "
+            "anlegen.",
+            "path_not_absolute": "Der Ordner {path!r} ist kein vollständiger Pfad, deshalb "
+            "weiß palaia nicht, wo er liegen soll. Lösung: gib den ganzen Pfad an (zum "
+            "Beispiel /srv/notes/work) oder lass den Ordner weg, dann liegt das Gedächtnis "
+            "im Datenordner von palaia.",
             "disk_full": "palaia konnte die Änderung nicht speichern: Der Speicherplatz ist "
             "voll. Es wurde nichts geändert. Lösung: gib Speicherplatz frei und versuch es "
             "noch einmal.",
@@ -185,6 +201,14 @@ _T = define_messages(
             "no_note": "Keine Notiz passt zu {permalink!r}.",
         },
         "es": {
+            "not_undone": "palaia no pudo crear la memoria {name!r} y todavía no pudo "
+            "deshacerla del todo. No se ha perdido nada. Solución: libera espacio en el disco "
+            "o haz que la carpeta de datos de palaia se pueda escribir y reinicia palaia: el "
+            "inicio deshace el resto y podrás crear la memoria de nuevo.",
+            "path_not_absolute": "La carpeta {path!r} no es una ruta completa, así que palaia "
+            "no sabe dónde estaría. Solución: indica la ruta entera (por ejemplo "
+            "/srv/notes/work) o deja la carpeta en blanco para guardar la memoria en la "
+            "carpeta de datos de palaia.",
             "disk_full": "palaia no pudo guardar el cambio: el disco está lleno. No se "
             "cambió nada. Solución: libera espacio en disco y vuelve a intentarlo.",
             "not_saved": "palaia no pudo guardar el cambio ({reason}). No se cambió nada. "
@@ -220,6 +244,14 @@ _T = define_messages(
             "no_note": "Ninguna nota coincide con {permalink!r}.",
         },
         "fr": {
+            "not_undone": "palaia n'a pas pu créer la mémoire {name!r} et n'a pas encore pu "
+            "tout annuler. Rien n'est perdu. Solution : libère de l'espace disque ou rends le "
+            "dossier de données de palaia accessible en écriture, puis redémarre palaia : le "
+            "démarrage annule le reste, et tu pourras créer la mémoire à nouveau.",
+            "path_not_absolute": "Le dossier {path!r} n'est pas un chemin complet, palaia ne "
+            "sait donc pas où il se trouverait. Solution : indique le chemin entier (par "
+            "exemple /srv/notes/work) ou laisse le dossier vide pour garder la mémoire dans "
+            "le dossier de données de palaia.",
             "disk_full": "palaia n'a pas pu enregistrer la modification : le disque est "
             "plein. Rien n'a été modifié. Solution : libère de l'espace disque, puis "
             "réessaie.",
@@ -257,6 +289,14 @@ _T = define_messages(
             "no_note": "Aucune note ne correspond à {permalink!r}.",
         },
         "it": {
+            "not_undone": "palaia non è riuscito a creare la memoria {name!r} e non è ancora "
+            "riuscito ad annullarla del tutto. Non si è perso nulla. Soluzione: libera spazio "
+            "sul disco o rendi scrivibile la cartella dei dati di palaia, poi riavvia palaia: "
+            "l'avvio annulla il resto e potrai creare di nuovo la memoria.",
+            "path_not_absolute": "La cartella {path!r} non è un percorso completo, quindi "
+            "palaia non sa dove si troverebbe. Soluzione: indica il percorso intero (per "
+            "esempio /srv/notes/work) oppure lascia vuota la cartella per tenere la memoria "
+            "nella cartella dei dati di palaia.",
             "disk_full": "palaia non ha potuto salvare la modifica: il disco è pieno. Non è "
             "stato cambiato nulla. Soluzione: libera spazio su disco e riprova.",
             "not_saved": "palaia non ha potuto salvare la modifica ({reason}). Non è stato "
@@ -646,7 +686,11 @@ def build_dashboard_router(
                 status_code=400,
                 detail=_T("ttl_needs_ephemeral"),
             )
-        path = Path(body.path) if body.path else registry.home / "vaults" / body.key
+        path = Path(body.path).expanduser() if body.path else registry.home / "vaults" / body.key
+        if not path.is_absolute():
+            # Issue #1091: a relative folder would be marked under the hub
+            # home while the engine works under the current directory.
+            raise HTTPException(status_code=400, detail=_T("path_not_absolute", path=body.path))
         expires = (
             datetime.now(tz=UTC) + timedelta(days=body.ttl_days)
             if body.ttl_days is not None
@@ -658,17 +702,40 @@ def build_dashboard_router(
         # failure or cancellation here undoes every step taken.
         # Issue #1046: what would refuse the creation is checked before the
         # journal names it, so an undo never acts on another vault; the
-        # journal and the folder's mark carry this creation's own id.
+        # journal, the folder's mark and the registration carry this
+        # creation's own id. Issue #1091: the name and the folder stay held
+        # for this creation until it is committed or fully undone, so a
+        # second creation of either is refused instead of racing it.
+        tx = Transaction(registry.home, f"create the memory {body.key!r}")
         try:
-            registry.check_new(body.key, path)
+            registry.reserve(body.key, path, tx.id)
         except VaultConfigError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        tx = Transaction(registry.home, f"create the memory {body.key!r}")
+        engine = await _create_reserved(body, path, expires, tx)
+
+        if event_bus is not None:
+            publish_event(
+                event_bus,
+                "memory.vault.created",
+                origin="dashboard",
+                vault=body.key,
+                data={"key": body.key, "purpose": body.purpose},
+            )
+
+        return _vault_out(body.key, engine.info(), home=registry.home)
+
+    async def _create_reserved(
+        body: CreateVaultRequest, path: Path, expires: datetime | None, tx: Transaction
+    ) -> VaultEngine:
+        """The journaled steps of :func:`create_vault`, under its hold
+        (:meth:`VaultRegistry.reserve`), which this releases once the
+        creation is committed or fully undone."""
         intent = creation_intent(registry.home, body.key, path, tx.id)
         try:
             tx.intent(UNDO_CREATE, intent)
         except OSError as exc:
             tx.rollback()
+            registry.release(body.key, tx.id)
             raise _not_saved(exc) from exc
         undo: list[Callable[[], Awaitable[object]]] = []
         try:
@@ -685,6 +752,7 @@ def build_dashboard_router(
                     purpose=body.purpose,
                     ephemeral=body.ephemeral,
                     expires=expires,
+                    creation=tx.id,
                 )
             except VaultConfigError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -717,9 +785,7 @@ def build_dashboard_router(
             if dynamic_gateway is not None:
                 # The same caller lookup the vaults mounted at startup got,
                 # so a memory created later attributes its writes too.
-                service = EngineVaultService(
-                    engine, index, attribution=attribution, consolidation=consolidation
-                )
+                service = _vault_service(engine, index)
                 mount = VaultMountConfig(
                     key=body.key,
                     name=body.key,
@@ -741,26 +807,33 @@ def build_dashboard_router(
                 await dynamic_gateway.add_vault(mount, service, profile_paths=profile_paths)
             tx.commit()
         except BaseException as exc:
+            undone = True
             for step in reversed(undo):
                 try:
                     await step()
                 except Exception:
+                    undone = False
                     logger.exception("could not undo a step of creating the memory %r", body.key)
-            tx.rollback()
+            # Issue #1091: the journal goes only once every step is undone;
+            # otherwise it stays, and the next start finishes the undo. The
+            # name stays held until then.
+            tx.rollback(finished=undone)
+            if not undone:
+                logger.error(
+                    "the memory %r was not created and is not fully taken back yet; the "
+                    "next start of palaia takes back the rest",
+                    body.key,
+                )
+                full = isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT)
+                raise HTTPException(
+                    status_code=507 if full else 500, detail=_T("not_undone", name=body.key)
+                ) from exc
+            registry.release(body.key, tx.id)
             if isinstance(exc, OSError):
                 raise _not_saved(exc) from exc
             raise
-
-        if event_bus is not None:
-            publish_event(
-                event_bus,
-                "memory.vault.created",
-                origin="dashboard",
-                vault=body.key,
-                data={"key": body.key, "purpose": body.purpose},
-            )
-
-        return _vault_out(body.key, engine.info(), home=registry.home)
+        registry.release(body.key, tx.id)
+        return engine
 
     @router.post("/api/vaults/{vault_key}/promote", response_model=PromoteOut)
     async def promote_notes(vault_key: str, body: PromoteRequest) -> PromoteOut:
@@ -915,6 +988,15 @@ def build_dashboard_router(
             ) from exc
         return CloseVaultOut(key=vault_key, archived_to=str(archived))
 
+    def _vault_service(engine: VaultEngine, index: VaultIndex | None) -> EngineVaultService:
+        """A memory's MCP service as this router builds it — for a new memory
+        and for one a failed close gives back alike: the same caller lookup
+        and the same consolidation (SPEC-702), so an import over MCP still
+        asks the consolidation question."""
+        return EngineVaultService(
+            engine, index, attribution=attribution, consolidation=consolidation
+        )
+
     async def _reattach(
         vault_key: str,
         mount: VaultMountConfig | None,
@@ -945,7 +1027,7 @@ def build_dashboard_router(
                     await curator.add_vault(engine, mount)
                 await dynamic_gateway.add_vault(
                     mount,
-                    EngineVaultService(engine, reopened),
+                    _vault_service(engine, reopened),
                     profile_paths=profile_paths or [DEFAULT_GATEWAY_PROFILE],
                 )
         except Exception:

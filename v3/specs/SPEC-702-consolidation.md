@@ -225,13 +225,16 @@ Where the build differs from or settles what is written above:
   note counts as keeping what it carries. In `auto` mode a `replace_body`
   must also keep every line of the text it replaces (reordered, regrouped
   and added to is fine): a note of plain prose has no facts to compare, so
-  a rewrite that drops text needs a person's approval (`suggest`). Plan
+  a rewrite that drops text needs a person's approval (`suggest`). Lines
+  are compared with their case and counted: a path whose case changes or
+  a line written twice that is kept once counts as dropped. Plan
   references are resolved once, before the checks, in the engine's order
   (permalink, path, a title only one group note has); the checks, the
   proposal and the apply all use that resolved plan. Every link written in
   the memory that leads to a group note today must lead to it afterwards,
   resolved the way the vault resolves links (permalink, alias, title, path
-  suffix). A rename keeps the old title as an alias, a move or retire the
+  suffix), with the vault's own resolver, so an exact path wins over a
+  longer path that ends the same way. A rename keeps the old title as an alias, a move or retire the
   old path. In `auto` without `include_human_notes`, only a note whose last
   commit palaia wrote itself (it carries `Palaia-Operation` and not
   `Origin: human`) counts as a machine's; any other last commit — `Origin:
@@ -240,36 +243,63 @@ Where the build differs from or settles what is written above:
   start of a run; if that fails, the run changes nothing and the next run
   tries again. A group with a note whose history cannot be read is not
   judged and waits for the next run.
+- **Budget.** A plan that passes every check but has more operations
+  than the run may still make is not rejected: the group waits for the
+  next run with room for it (issue #1095).
+- **Seen.** A run remembers as looked at only the versions its scan saw
+  and what its own changes wrote (while the note still is that); a note
+  created or edited by someone else during the run is looked at next run.
 - **Apply.** `retire` reuses the curator's new `supersede` operation
   (`status: superseded`, `superseded_by`, moved under `archive/`). Commits
   are attributed to `palaia-consolidation` with the run id as session.
-  Every note of the group must still have the checksum it had when the
-  model judged it, and every write states the checksum it expects; a note
-  changed meanwhile defers the group to the next run. Each operation is
-  journaled with its pre-images before its first write and its progress
-  after each write; an operation a stop interrupted is rolled back when
-  the hub starts again (a note edited since is left, with a
-  `doctor.finding` `consolidation-interrupted`). Undo writes with the
-  checksum the journal recorded, so an edit made while it runs is kept.
+  Every note of the group must still have the checksum and the path it
+  had when the model judged it (a note moved meanwhile, even unchanged,
+  was checked at another place), and every write states the checksum it
+  expects; a note changed meanwhile defers the group to the next run.
+  Each operation is journaled with its pre-images before its first write
+  and its progress after each write, taken from that write's own result
+  (also when only its git commit failed), never from reading the note
+  again. A group's operations stay pending until the whole group is
+  applied: a failure rolls back every step, and a stop anywhere in the
+  group is rolled back step by step when the hub starts again. Recovery
+  restores a note the journal did not catch up with only when the file is
+  byte for byte what the run's own last commit wrote (a note edited since,
+  also in an editor while the hub was stopped, is left, with a
+  `doctor.finding` `consolidation-interrupted`). Undo writes the stored
+  pre-image back unchanged (frontmatter comments and formatting included),
+  with the checksum the journal recorded, so an edit made while it runs is
+  kept; when one of its writes fails, the notes it already restored are
+  put back, so a merge is never left half undone.
+- **Memory identity.** Runs, the after-import timer of one-shot MCP
+  imports, undo and recovery are bound to the memory's durable identity
+  (its first git commit, which carries a random `Palaia-Vault-Id`
+  trailer): a memory closed and created anew under the same name is never
+  changed, run on or undone by the earlier memory's runs.
 - **Suggest mode** writes one `review/consolidation-<run>-<n>.md` proposal
   per group in the curator's plan format (a merge becomes `append` plus
   `supersede`), so the curator's apply pass executes it once approved.
   Proposals are not undone from the journal; they are decided in the review
   queue. Each step of a proposal is written from the state the steps before
   it leave (the simulation the checks ran), and the plan carries
-  `expected` checksums: the curator's apply writes nothing when a note
-  changed after the proposal was made.
+  `expected` checksums and `expected_paths`: the curator's apply writes
+  nothing when a note changed or moved after the proposal was made, and
+  after each step expects what that step's own writes returned.
 - **Triggers.** Dashboard "Run now", `POST /api/vaults/<m>/consolidation/run`,
   the MCP tool `<memory>_memory_consolidate_run`, the schedule (checked every
-  minute, each slot once), the end of an import job (its answer, else the
+  minute, each slot once, in the hub's local time with its daylight saving
+  rules read at every tick), the end of an import job (its answer, else the
   memory's `after_import`), and for one-shot MCP import batches 60 seconds
   after the last batch. `palaia consolidate <memory>` and `palaia import`
   run outside the hub: they leave a request in the store that the hub's
   next tick (within a minute) starts. Switching the mode after a run was
   asked for (also while it waits for an import) stops it before its next
-  group. An import answer given while a run of the memory is going runs
-  after it, in the mode the answer names. A memory created under the name
-  of an earlier one starts unanswered.
+  group. A run waits at most six hours for an import into its memory; when
+  the import still writes then, the run stops visibly and changes nothing.
+  An import answer that arrives while a run of the memory still waits for
+  that import decides that run (`off` stops it, `suggest`/`auto` set its
+  mode); one given while a run is already judging runs after it, in the
+  mode the answer names. A memory created under the name of an earlier one
+  starts unanswered.
 - **Surfaces for the setting.** Dashboard (setup step, import screen,
   Memories › Consolidation), REST, CLI (`palaia consolidate <m> --mode`,
   `--runs`, `--undo <run>`, `palaia import --consolidate`). Over MCP a

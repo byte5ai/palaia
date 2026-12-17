@@ -12,6 +12,38 @@ capability a user would notice.
 
 ## Unreleased
 
+### Agents
+
+- **palaia agents: the gaps from the rc18 reviews are closed** (#1090). Two
+  messages sent at the same moment can no longer both take the last one of
+  the day; switching an agent off drops the runs that were waiting; dry
+  runs count against the runs per day; the server-wide API spending limit
+  holds while Settings › Model shows an AI tool; a damaged spending record
+  no longer leaves an agent stuck as running; deleting an agent always
+  removes its script steps' data. New: `mode: script_only` for an agent
+  whose script steps do all the work, without a model. Also: a key changed
+  in Settings › Model during a run never goes to the old address, an
+  agent's tool set answers only its current run's key for everything it
+  offers, events of one memory never reach an agent of another, the
+  indexing of an agent's own notes no longer starts it again, a run is
+  built for the model it checked, a script step stopped while its image
+  downloads never starts, and an agent and a person creating the same
+  connection at once no longer collide.
+- **A palaia agent can have its own handle in palaia's messenger** (#1086).
+  Give it the messenger and it appears in the session directory as
+  `agent-<name>`; your AI apps write to it there like to any other
+  session. A message starts a run, and the agent answers the one who wrote,
+  nobody else. palaia keeps the handle's secret to itself; a broadcast or a
+  message from another agent starts no run.
+
+### Memory
+
+- **A tidy-up run sees only the memory it tidies.** The model judging a
+  memory's notes no longer learns the names and purposes of your other
+  memories, and the internal connection it uses now opens only for the
+  short-lived pass palaia gives each run, not for any saved access key.
+  (#1095)
+
 ### Install and update
 
 - **The installer no longer calls a server new when it cannot read its nftables rules**: a failing `nft list ruleset` now says it is unclear whether a firewall is in effect, as the iptables checks already do (#1091).
@@ -56,6 +88,15 @@ capability a user would notice.
 
 ### Crash safety
 
+- **Creating a memory holds up in races and crashes (#1091).** A second
+  request for the same memory while the first is still being made is
+  refused at once and can no longer take back the first one's success. A
+  creation cut off by a process end is taken back at the next start also
+  when the backup was restored on another computer, and a folder palaia
+  did not make is never removed. If the disk refuses even the taking back,
+  the next start finishes it instead of leaving a memory that blocks the
+  retry. A memory folder given as a relative path is refused with a
+  message, and a new memory's folder survives a power cut.
 - **Sign-ins, push tokens and the AI tools helper hold up in races (#1091).**
   Signing out of an add-on while palaia was about to renew its sign-in, or
   while a new sign-in was still being prepared, no longer brings the old
@@ -67,8 +108,31 @@ capability a user would notice.
   `Accept-Language` header that weighs a language higher further down now
   picks that language.
 
+### Languages
+
+- **The docs come in German, Spanish, French and Italian too.** Every page of
+  palaia.byte5.ai/docs, the setup guide and the app pages included, is at
+  `/docs/de/…`, `/docs/es/…`, `/docs/fr/…` and `/docs/it/…`, with the
+  dashboard's own words for its buttons and menus; the English addresses
+  stay as they are. A language picker switches between them, and the
+  dashboard's links lead to the docs in its language. `about_palaia` answers
+  in the language your AI app asks for. (#746)
+
 ### Fixes
 
+- **Tidying up a memory is safer in rare cases** (#1095). A note that
+  arrives while palaia tidies up is looked at in the next run instead of
+  being skipped. A plan too big for what is left of a run waits for the
+  next run instead of being dropped. Undo puts a note back exactly as it
+  was, comments in its header included, and never leaves a merge half
+  undone. A run never goes on while a long import still writes, and an
+  import's answer ("suggest only", "don't tidy up") decides before a run
+  that waited for it. Schedules keep their local time across daylight
+  saving changes. A memory closed and created again under the same name
+  is never changed or undone by the earlier memory's runs. A stop or a
+  failed save mid-run is rolled back completely, and an edit made
+  meanwhile is never overwritten. Automatic rewrites keep every line
+  exactly, and a memory that fails to close keeps asking before imports.
 - **A long memory purpose no longer pushes palaia's rules out.** Apps that
   keep only the first 4,096 characters of palaia's instructions now always
   get the memory rules and the hint to `about_palaia`; a very long purpose
@@ -81,6 +145,13 @@ capability a user would notice.
   "Cancel this import". (#1091)
 - **The backup folder example on the Backups page** now shows `/backups`,
   the folder an installer or Raspberry Pi install gives palaia. (#1091)
+- **Changing an add-on's settings:** a required setting can no longer be
+  cleared, a second settings window no longer undoes the first one's
+  change, a key the add-on's server refuses is never kept, and a change
+  cut off by a restart or a failed undo ends with the settings palaia
+  reported. (#1092)
+- **`find_tool` finds tools by words in Chinese, Japanese and other
+  scripts written without spaces** again. (#1092)
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 

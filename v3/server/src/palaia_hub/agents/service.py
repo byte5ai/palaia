@@ -3,7 +3,8 @@
 **One run** (the spec's "One run"):
 
 1. a trigger fires — a schedule, an event, a Telegram message routed to the
-   agent, a click or an MCP call. Runs of one agent never overlap: a
+   agent, a message to its messenger handle (:mod:`.messenger`), a click or
+   an MCP call. Runs of one agent never overlap: a
    trigger during a run waits for it (one schedule/event/manual trigger is
    kept; later ones collapse into it; messages from one chat are gathered
    into one run);
@@ -38,6 +39,7 @@ from zoneinfo import ZoneInfo
 
 from fastmcp.server.dependencies import get_access_token
 
+from ..aitools.model_settings import ModelSettings
 from ..aitools.providers import provider_info, resolve_base_url
 from ..auth.store import TokenStore
 from ..automations.conditions import ConditionError, evaluate, validate_condition
@@ -46,6 +48,7 @@ from ..events.schema import Envelope
 from ..gateway.config import ProfileConfig
 from ..telegram.models import InboundMessage
 from .cron import CronSchedule, parse_timezone
+from .messenger import AgentHandles, Taken, agent_handle, agent_of_handle
 from .model import (
     RunnerFactory,
     agent_ledger_usage,
@@ -124,6 +127,11 @@ class _Pending:
     done: asyncio.Future[TestOutcome] | None = None
     #: Messages from this chat left out because too many arrived meanwhile.
     dropped: int = 0
+    #: Started by a message to the agent's messenger handle: the run takes
+    #: what is in its inbox when it starts (#1086).
+    messenger: bool = False
+    #: The handles whose messages the run took: the only ones it may answer.
+    senders: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -140,6 +148,9 @@ class _Queue:
 
 
 TriggerState = Literal["started", "queued", "collapsed", "disabled", "full"]
+
+#: Triggers that start a run on their own; an agent switched off takes none.
+AUTOMATIC: frozenset[TriggerKind] = frozenset({"schedule", "event", "message"})
 
 _MENTION = re.compile(r"@([a-z0-9][a-z0-9-]{0,31})\b", re.IGNORECASE)
 
@@ -166,6 +177,7 @@ class AgentService:
         notify: Notify | None = None,
         hub_model: Callable[[], Any] | None = None,
         telegram_routes: Callable[[], list[tuple[str, str, list[str]]]] | None = None,
+        handles: AgentHandles | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self.store = store
@@ -186,6 +198,8 @@ class AgentService:
         self._notify = notify
         self._hub_model = hub_model
         self._telegram_routes = telegram_routes
+        #: The agents' messenger handles; ``None``: this hub has no messenger.
+        self._handles = handles
         self._clock = clock or (lambda: datetime.now(UTC))
         self._queues: dict[str, _Queue] = {}
         self._scheduler: asyncio.Task[None] | None = None
@@ -204,6 +218,12 @@ class AgentService:
                 await self._mount(agent)
             except Exception:  # noqa: BLE001 - one broken agent must not stop the hub
                 logger.exception("agents: could not mount the profile of %r", agent.name)
+        # The handles come back with new secrets; mail already in them stays
+        # and is answered now.
+        await self._keep_handles()
+        for agent in self.store.list():
+            if agent.enabled and agent.tools.messenger:
+                await self._answer_waiting(agent.name)
         self._scheduler = asyncio.create_task(self._schedule_loop(), name="palaia-agents")
 
     async def aclose(self) -> None:
@@ -220,9 +240,14 @@ class AgentService:
 
     async def _mount(self, agent: AgentDefinition) -> None:
         path = agent_profile_path(agent.name)
-        await self._profiles.upsert(
-            agent_profile_config(agent), RunGuardMiddleware(path, self.runs, self.fence)
+        name = agent.name
+        guard = RunGuardMiddleware(
+            path,
+            self.runs,
+            self.fence,
+            identity=lambda: self._handles.identity(name) if self._handles else None,
         )
+        await self._profiles.upsert(agent_profile_config(agent), guard)
         self._mounted.add(path)
 
     # --------------------------------------------------------- definitions
@@ -248,12 +273,17 @@ class AgentService:
         if not create and existing is None:
             raise AgentNotFound(T("no_agent", name=name))
         self._check_references(spec)
+        if spec.tools.messenger and self._handles is None:
+            raise AgentError(T("no_messenger"))
         path = agent_profile_path(name)
         if self._profiles.user_profile_exists(path):
             raise AgentError(T("own_profile", path=path, name=name))
         hub = self._current_hub_model()
-        problem = endpoint_problem(spec.model, hub) or turns_problem(
-            spec, spec.model if spec.model is not None else hub
+        problem = (
+            None
+            if spec.mode == "script_only"
+            else endpoint_problem(spec.model, hub)
+            or turns_problem(spec, spec.model if spec.model is not None else hub)
         )
         if problem:
             raise AgentError(problem)
@@ -271,6 +301,8 @@ class AgentService:
     async def save(self, agent: AgentDefinition) -> AgentDefinition:
         async with self._lock:
             previous = self.store.get(agent.name)
+            # The handle first: when it cannot be had, nothing changed yet.
+            await self._sync_handle(agent, strict=True)
             self.store.put(agent)
             try:
                 await self._mount(agent)
@@ -279,9 +311,36 @@ class AgentService:
                     self.store.delete(agent.name)
                 else:
                     self.store.put(previous)
+                await self._sync_handle(previous, name=agent.name)
                 raise AgentError(T("mount_failed", error=exc)) from exc
         self._emit("agent.saved", {"agent": agent.name})
         return agent
+
+    async def _sync_handle(
+        self, agent: AgentDefinition | None, *, name: str = "", strict: bool = False
+    ) -> None:
+        """Give ``agent`` its messenger handle, with what it says about it
+        now, or take it away (no messenger, or no agent: ``name``'s)."""
+        if self._handles is None:
+            return
+        try:
+            if agent is not None and agent.tools.messenger:
+                await self._handles.ensure(agent)
+            else:
+                await self._handles.drop(agent.name if agent is not None else name)
+        except Exception as exc:
+            if strict:
+                handle = agent_handle(agent.name if agent is not None else name)
+                raise AgentError(T("handle_failed", handle=handle, error=exc)) from exc
+            logger.exception("agents: could not update the messenger handle of %r", name)
+
+    async def _keep_handles(self) -> None:
+        if self._handles is None:
+            return
+        # Under the lock: a handle an agent's delete or update just took
+        # away is never registered again from a list read before it.
+        async with self._lock:
+            await self._handles.keep_alive([a for a in self.store.list() if a.tools.messenger])
 
     async def create(self, name: str, spec: AgentSpec) -> AgentDefinition:
         return await self.save(await self.prepare(name, spec, create=True))
@@ -293,7 +352,34 @@ class AgentService:
         agent = self.store.require(name)
         updated = agent.model_copy(update={"enabled": enabled})
         self.store.put(updated)
+        if updated.tools.messenger:
+            # The directory says whether it answers now.
+            await self._sync_handle(updated)
+        if not enabled:
+            # Switched off: what a schedule, an event or a message queued
+            # behind the current run does not run any more (#1090). A click
+            # or a dry run still does, as it would have started now.
+            queue = self._queues.get(name)
+            if queue is not None:
+                queue.pending[:] = [p for p in queue.pending if p.kind not in AUTOMATIC]
+        elif updated.tools.messenger:
+            # Messages written to it while it was off are answered now.
+            await self._answer_waiting(name)
         return updated
+
+    async def _answer_waiting(self, name: str) -> None:
+        """Start a run for messages waiting in ``name``'s messenger inbox."""
+        if self._handles is None:
+            return
+        try:
+            waiting = await self._handles.waiting(name)
+        except Exception:  # noqa: BLE001 - they wait for the next message
+            logger.exception("agents: could not look into the messenger inbox of %r", name)
+            return
+        if waiting:
+            await self.trigger(
+                name, _Pending(kind="message", detail="messenger, waiting", messenger=True)
+            )
 
     async def delete(self, name: str) -> None:
         async with self._lock:
@@ -303,12 +389,18 @@ class AgentService:
                 queue.task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await queue.task
-            if agent.steps and self._jobs is not None:
+            if self._jobs is not None:
+                # By the agent's name, whatever its steps are now: steps
+                # removed before the delete still left their volume (#1090).
+                had_steps = bool(agent.steps) or self.journal.has_step_data(name)
                 try:
                     await self._jobs.remove_job_data(job_key(name))
                 except Exception as exc:  # noqa: BLE001 - said plainly, nothing removed
-                    raise AgentError(T("step_data", error=exc)) from exc
+                    if had_steps:
+                        raise AgentError(T("step_data", error=exc)) from exc
+                    logger.info("agents: %r never ran a script step; no step data to remove", name)
             self.store.delete(name)
+            await self._sync_handle(None, name=name)
             with contextlib.suppress(KeyError):
                 await self._profiles.remove(agent_profile_path(name))
             self._mounted.discard(agent_profile_path(name))
@@ -345,7 +437,13 @@ class AgentService:
         nxt = self.next_run(agent)
         queue = self._queues.get(agent.name)
         hub_model = self._hub_model() if self._hub_model is not None else None
-        model = effective_model(agent, hub_model) if hub_model is not None else agent.model
+        model = (
+            None
+            if agent.mode == "script_only"
+            else effective_model(agent, hub_model)
+            if hub_model is not None
+            else agent.model
+        )
         return {
             "agent": agent.model_dump(mode="json"),
             "running": bool(queue and queue.running),
@@ -353,10 +451,10 @@ class AgentService:
             "last_run": last[0].model_dump(mode="json") if last else None,
             "next_run": nxt.isoformat() if nxt else None,
             "telegram_chats": self.telegram_chats_of(agent.name),
+            "messenger_handle": agent_handle(agent.name) if agent.tools.messenger else None,
             "model": model.model_dump(mode="json") if model is not None else None,
-            "spent_this_month_usd": round(
-                agent_ledger_usage(self._agents_home, agent.name).cost_usd, 4
-            ),
+            # Unreadable (a damaged spending journal, said in the log): 0.
+            "spent_this_month_usd": round(self._spent(agent.name) or 0.0, 4),
             "summary": self.summary(agent),
         }
 
@@ -365,7 +463,9 @@ class AgentService:
         in plain words (SPEC-704: shown to the person before ``confirm: true``)."""
         lines = [T("sum_head", name=agent.name, purpose=agent.purpose)]
         model = agent.model
-        if model is None:
+        if agent.mode == "script_only":
+            lines.append(T("sum_model_script_only"))
+        elif model is None:
             lines.append(T("sum_model_settings"))
         elif model.choice == "tool":
             lines.append(T("sum_model_tool", tool=model.tool))
@@ -391,6 +491,9 @@ class AgentService:
             )
         chats = self.telegram_chats_of(agent.name)
         when += [T("sum_on_telegram", bot=c["bot"], chat=c["chat"]) for c in chats]
+        handle = agent_handle(agent.name)
+        if agent.tools.messenger:
+            when.append(T("sum_on_messenger", handle=handle))
         when.append(T("sum_on_manual"))
         lines.append(T("sum_runs", when="; ".join(when)))
         if not agent.enabled:
@@ -404,6 +507,8 @@ class AgentService:
             tools.append(T("sum_stash"))
         if agent.tools.telegram:
             tools.append("Telegram")
+        if agent.tools.messenger:
+            tools.append(T("sum_messenger", handle=handle))
         tools += [T("sum_addon", key=key) for key in agent.tools.addons]
         lines.append(T("sum_tools", tools=", ".join(tools)))
         for step in agent.steps:
@@ -423,6 +528,8 @@ class AgentService:
             ]
         if agent.tools.telegram:
             speak.append(T("sum_speak_asking"))
+        if agent.tools.messenger:
+            speak.append(T("sum_speak_messenger", handle=handle))
         if agent.reports_to.dashboard:
             speak.append(T("sum_speak_dashboard"))
         lines.append(
@@ -457,6 +564,8 @@ class AgentService:
                 "stash": "a small key/value store for state between runs",
                 "telegram": "telegram_send / telegram_reply, only to reports_to chats and the "
                 "chat that wrote to it",
+                "messenger": "a handle of its own in palaia's messenger, agent-<name>: a "
+                "message there starts a run, and the agent answers only who wrote to it",
             },
             "telegram_chats_routed": [
                 {"bot": bot, "chat": chat, "agents": agents}
@@ -476,7 +585,7 @@ class AgentService:
 
     async def trigger(self, name: str, pending: _Pending) -> TriggerState:
         agent = self.store.require(name)
-        if not agent.enabled and pending.kind not in ("manual", "test"):
+        if not agent.enabled and pending.kind in AUTOMATIC:
             return "disabled"
         queue = self._queues.setdefault(name, _Queue())
         if queue.running:
@@ -497,6 +606,9 @@ class AgentService:
                     waiting.asking = pending.asking
                     waiting.reply_hint = pending.reply_hint
                     return "collapsed"
+                if pending.messenger and waiting.messenger:
+                    # The waiting run takes the whole inbox when it starts.
+                    return "collapsed"
                 if pending.kind != "message" and waiting.kind != "message":
                     return "collapsed"
             if len(queue.pending) >= MAX_WAITING_RUNS:
@@ -515,9 +627,17 @@ class AgentService:
         current: _Pending | None = first
         try:
             while current is not None:
-                outcome = await self._execute(name, current)
-                if current.done is not None and not current.done.done():
-                    current.done.set_result(outcome)
+                agent = self.store.get(name)
+                if agent is not None and (agent.enabled or current.kind not in AUTOMATIC):
+                    outcome = await self._execute(name, current)
+                    if outcome is not None and current.done is not None and not current.done.done():
+                        current.done.set_result(outcome)
+                else:
+                    # Switched off while it waited: an automatic run is
+                    # dropped, checked again right before it would start.
+                    logger.info(
+                        "agents: %r is off; a waiting %s run was dropped", name, current.kind
+                    )
                 current = queue.pending.pop(0) if queue.pending else None
         finally:
             queue.running = False
@@ -598,14 +718,23 @@ class AgentService:
         event = envelope.event
         if event.startswith(LOOP_GUARD_PREFIX) or event in NEVER_TRIGGERS:
             return
-        caused_by = self._causing_agent(envelope)
+        if event == "message.sent" and isinstance(envelope.data, dict):
+            self._on_messenger_message(envelope.data)
+        data_vault = envelope.data.get("vault") if isinstance(envelope.data, dict) else None
+        if envelope.vault is None and data_vault:
+            # A memory's event that does not say so in its envelope cannot
+            # be kept to the agent given that memory: it reaches none (#1090).
+            logger.warning("agents: %s names a memory only in its data; not handed on", event)
+            return
+        caused_by = self._causing_agents(envelope)
         for agent in self.store.list():
             if not agent.enabled:
                 continue
             # What an agent's own run caused (its memory writes, its stash,
-            # its messages, its failure finding) never starts it again;
-            # anything else does, also during a run (it then waits once).
-            if caused_by == agent.name:
+            # its messages, its failure finding, the indexing of its notes)
+            # never starts it again; anything else does, also during a run
+            # (it then waits once).
+            if agent.name in caused_by:
                 continue
             # A memory's events reach only an agent given that memory: the
             # agent sees no more of other memories than its tools could.
@@ -628,13 +757,37 @@ class AgentService:
                     asyncio.get_running_loop().create_task(self.trigger(agent.name, pending))
                 break
 
-    def _causing_agent(self, envelope: Envelope) -> str | None:
-        """The agent whose run caused ``envelope``, if one did.
+    def _on_messenger_message(self, data: dict[str, Any]) -> None:
+        """A message to an agent's handle starts a run (#1086).
+
+        Not a broadcast (an agent answers what was written to it), and
+        never a message from another agent, so agents cannot keep each
+        other running."""
+        name = agent_of_handle(str(data.get("recipient") or ""))
+        if name is None or self._handles is None or self._handles.identity(name) is None:
+            return
+        agent = self.store.get(name)
+        if agent is None or not agent.tools.messenger or data.get("type") == "broadcast":
+            return
+        sender = str(data.get("from") or "")
+        other = agent_of_handle(sender)
+        if other is not None and self._handles.identity(other) is not None:
+            logger.info("agents: %r got a message from agent %r; it starts no run", name, other)
+            return
+        pending = _Pending(kind="message", detail=f"messenger, from {sender}", messenger=True)
+        with contextlib.suppress(RuntimeError):
+            asyncio.get_running_loop().create_task(self.trigger(name, pending))
+
+    def _causing_agents(self, envelope: Envelope) -> set[str]:
+        """The agents whose runs caused ``envelope``.
 
         Events are published while the tool call that caused them runs, so
         the call's access token names the run; a memory change also names
-        it as its actor; a failure finding names the agent.
+        it as its actor; an event produced later from such changes (the
+        index caught up with them) names their ``actors``; a failure
+        finding names the agent.
         """
+        found: set[str] = set()
         token = None
         with contextlib.suppress(Exception):
             token = get_access_token()
@@ -642,15 +795,21 @@ class AgentService:
             for profile in list(self._mounted):
                 run = self.runs.get(profile)
                 if run is not None and run.token_id == token.client_id:
-                    return run.agent.name
-        actor = envelope.data.get("actor") if isinstance(envelope.data, dict) else None
-        if isinstance(actor, str) and actor.startswith(RUN_TOKEN_PREFIX):
-            return actor[len(RUN_TOKEN_PREFIX) :]
-        if envelope.event == "doctor.finding" and isinstance(envelope.data, dict):
-            agent = envelope.data.get("agent")
-            if isinstance(agent, str):
-                return agent
-        return None
+                    found.add(run.agent.name)
+        data = envelope.data if isinstance(envelope.data, dict) else {}
+        actors = [data.get("actor")]
+        if isinstance(data.get("actors"), list):
+            actors += data["actors"]
+        for actor in actors:
+            if isinstance(actor, str) and actor.startswith(RUN_TOKEN_PREFIX):
+                found.add(actor[len(RUN_TOKEN_PREFIX) :])
+        if envelope.event == "doctor.finding" and isinstance(data.get("agent"), str):
+            found.add(data["agent"])
+        if envelope.event.startswith("message.") and isinstance(data.get("from"), str):
+            sender = agent_of_handle(data["from"])
+            if sender is not None:
+                found.add(sender)
+        return found
 
     # ----------------------------------------------------------- schedule
 
@@ -673,7 +832,9 @@ class AgentService:
         return None
 
     async def tick(self) -> list[str]:
-        """One scheduler pass: start every agent whose schedule is due."""
+        """One scheduler pass: keep the messenger handles live and start
+        every agent whose schedule is due."""
+        await self._keep_handles()
         now = self._clock()
         started: list[str] = []
         for agent in self.store.list():
@@ -699,35 +860,49 @@ class AgentService:
 
     # ---------------------------------------------------------------- runs
 
-    async def _execute(self, name: str, pending: _Pending) -> TestOutcome:
+    async def _execute(self, name: str, pending: _Pending) -> TestOutcome | None:
         agent = self.store.require(name)
         tz = parse_timezone(agent.timezone)
         day = _day(self._clock(), tz)
-        if not pending.test and self.journal.runs_on(name, day) >= agent.limits.max_runs_per_day:
+        # A dry run costs what a run costs (its steps and its model), so it
+        # counts against the same daily cap (#1090).
+        if self.journal.runs_on(name, day) >= agent.limits.max_runs_per_day:
             reason = (
                 f"skipped: the agent already ran {agent.limits.max_runs_per_day} times today "
-                "(limits.max_runs_per_day)"
+                "(limits.max_runs_per_day; dry runs count too)"
             )
             run_id = self.journal.record_skipped(
-                name, pending.kind, pending.detail, reason, day=day
+                name, pending.kind, pending.detail, reason, day=day, test=pending.test
             )
             record = self.journal.run(run_id)
             assert record is not None
             return TestOutcome(run=record, messages=[])
+        if pending.messenger and not await self._take_messages(name, pending):
+            # Another run took them already (they arrived during it).
+            logger.info("agents: %r has no messenger message left; no run", name)
+            return None
         run_id = self.journal.start_run(
             name, pending.kind, pending.detail, day=day, test=pending.test
         )
         profile = agent_profile_path(name)
         context = RunContext(
-            agent=agent, run_id=run_id, day=day, test=pending.test, asking=pending.asking
+            agent=agent,
+            run_id=run_id,
+            day=day,
+            test=pending.test,
+            asking=pending.asking,
+            messenger_senders=set(pending.senders),
         )
         self.runs.begin(profile, context)
-        self._emit("agent.run.started", {"agent": name, "run": run_id, "trigger": pending.kind})
         started = time.monotonic()
-        cost_before = agent_ledger_usage(self._agents_home, name).cost_usd
         outcome: RunOutcome = "failed"
         detail = ""
+        cost_before: float | None = None
+        # Everything after begin() is inside the block that always ends the
+        # run: whatever fails here, the agent is never left marked running.
         try:
+            self._emit("agent.run.started", {"agent": name, "run": run_id, "trigger": pending.kind})
+            cost_before = self._spent(name)
             async with asyncio.timeout(agent.limits.max_run_seconds + GRACE_SECONDS):
                 outcome, detail = await self._pipeline(agent, pending, context)
         except TimeoutError:
@@ -746,7 +921,12 @@ class AgentService:
             outcome, detail = "failed", f"internal error ({type(exc).__name__}); see the hub log"
         finally:
             self.runs.end(profile)
-            cost = max(0.0, agent_ledger_usage(self._agents_home, name).cost_usd - cost_before)
+            spent_after = self._spent(name)
+            cost = (
+                max(0.0, spent_after - cost_before)
+                if cost_before is not None and spent_after is not None
+                else 0.0
+            )
             self.journal.finish_run(
                 run_id,
                 outcome=outcome,
@@ -762,22 +942,70 @@ class AgentService:
         self._after_run(agent, record)
         return TestOutcome(run=record, messages=list(context.kept_messages))
 
+    async def _take_messages(self, name: str, pending: _Pending) -> bool:
+        """Hand ``pending`` what is in the agent's messenger inbox now."""
+        if self._handles is None:
+            return False
+        try:
+            taken = await self._handles.take(name)
+        except Exception:  # noqa: BLE001 - the messages stay in the inbox for the next run
+            logger.exception("agents: could not read the messenger inbox of %r", name)
+            return False
+        if not taken:
+            return False
+        inputs = [_messenger_input(item) for item in taken]
+        pending.dropped = _trim_waiting(inputs)
+        kept = taken[len(taken) - len(inputs) :]
+        pending.inputs = inputs
+        pending.senders = {item.sender for item in kept}
+        newest = kept[-1]
+        pending.reply_hint = (
+            "Someone wrote to you in palaia's messenger. Answer with messenger_send(to="
+            f"{newest.sender!r}, reply_to={newest.id!r}, subject=..., body=...), and the "
+            "same way to each message below you answer; you may answer only "
+            f"{', '.join(sorted(pending.senders))}."
+        )
+        return True
+
+    def _spent(self, name: str) -> float | None:
+        """This month's API spending of ``name``; ``None`` when its spending
+        journal cannot be read (the run still ends and is journaled)."""
+        try:
+            return agent_ledger_usage(self._agents_home, name).cost_usd
+        except Exception:  # noqa: BLE001 - a damaged journal must not stop a run's end
+            logger.exception("agents: could not read the spending journal of %r", name)
+            return None
+
     async def _pipeline(
         self, agent: AgentDefinition, pending: _Pending, context: RunContext
     ) -> tuple[RunOutcome, str]:
-        hub = self._current_hub_model()
-        model = agent.model if agent.model is not None else hub
-        problem = endpoint_problem(agent.model, hub) or turns_problem(agent, model)
-        if problem:
-            return "failed", problem
+        model: ModelSettings | None = None
+        if agent.mode == "model":
+            hub = self._current_hub_model()
+            model = agent.model if agent.model is not None else hub
+            problem = endpoint_problem(agent.model, hub) or turns_problem(agent, model)
+            if problem:
+                return "failed", problem
         inputs = list(pending.inputs)
         deadline = time.monotonic() + agent.limits.max_run_seconds
-        for step_name, output in await run_steps(agent, self._jobs, deadline=deadline):
+        if agent.steps:
+            self.journal.mark_step_data(agent.name)
+        outputs = await run_steps(
+            agent, self._jobs, deadline=deadline, run=f"{agent.name}-{context.run_id}"
+        )
+        if agent.mode == "script_only":
+            # No model: the steps are the work; the last one's words are
+            # what the journal keeps (#1090).
+            said = outputs[-1][1].strip() if outputs else ""
+            return "ok", said[-1000:]
+        assert model is not None
+        for step_name, output in outputs:
             inputs.append(UntrustedInput(f"script step {step_name}", output))
         hint = pending.reply_hint
         if pending.dropped:
+            where = "for you in the messenger" if pending.messenger else "from this chat"
             hint = (
-                f"{pending.dropped} earlier message(s) from this chat arrived while you were "
+                f"{pending.dropped} earlier message(s) {where} arrived while you were "
                 "busy and were left out; only the newest are below. " + hint
             ).strip()
         trigger = RunTrigger(
@@ -801,7 +1029,9 @@ class AgentService:
                 endpoint=f"{self._base}/mcp/{profile}",
                 token=token,
             )
-            result = await self._runner_factory(agent).run(request)
+            # The runner is built for the model checked above, not for what
+            # Settings › Model says by now (#1090).
+            result = await self._runner_factory(agent, model).run(request)
         finally:
             context.token_id = None
             self._tokens.revoke_ephemeral(token_id)
@@ -867,6 +1097,15 @@ class AgentService:
     def runs_of(self, name: str, *, limit: int = 50, before: int | None = None) -> list[RunRecord]:
         self.store.require(name)
         return self.journal.runs(name, limit=limit, before=before)
+
+
+def _messenger_input(item: Taken) -> UntrustedInput:
+    text = item.body or "(no text)"
+    if item.refs:
+        text += "\nrefs: " + ", ".join(item.refs)
+    return UntrustedInput(
+        f"messenger message {item.id} from {item.sender} ({item.type}): {item.subject}", text
+    )
 
 
 def _trim_waiting(inputs: list[UntrustedInput]) -> int:

@@ -596,15 +596,21 @@ export interface AgentLimits {
   max_proactive_messages_per_day: number;
 }
 
+/** `script_only`: the script steps are the whole run, no model (#1090). */
+export type AgentMode = "model" | "script_only";
+
 /** What a person sets about an agent (create, preview). */
 export interface AgentSpecIn {
   purpose: string;
   instructions: string;
+  mode?: AgentMode;
   model?: Record<string, unknown> | null;
   tools?: {
     memory?: string | null;
     stash?: boolean;
     telegram?: boolean;
+    /** A handle of its own in palaia's messenger, `agent-<name>` (#1086). */
+    messenger?: boolean;
     addons?: string[];
   };
   triggers?: {
@@ -622,11 +628,13 @@ export interface AgentDefinition {
   name: string;
   purpose: string;
   instructions: string;
+  mode: AgentMode;
   model: Record<string, unknown> | null;
   tools: {
     memory: string | null;
     stash: boolean;
     telegram: boolean;
+    messenger: boolean;
     addons: string[];
   };
   triggers: {
@@ -669,6 +677,8 @@ export interface AgentView {
   last_run: AgentRun | null;
   next_run: string | null;
   telegram_chats: AgentTelegramChat[];
+  /** Its handle in palaia's messenger, when it has the messenger (#1086). */
+  messenger_handle: string | null;
   model: Record<string, unknown> | null;
   spent_this_month_usd: number;
   summary: string;
@@ -1481,6 +1491,9 @@ export interface ConsolidationRun {
   summary: string;
   counts: ConsolidationCounts;
   error: string | null;
+  /** The memory's identity when the run started; a memory created anew
+   * under the same name has another one (the run never touches it). */
+  memory_id?: string | null;
   /** Empty in the list answer; the run's own answer carries them. */
   changes: ConsolidationChange[];
 }
