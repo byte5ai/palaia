@@ -58,6 +58,7 @@ from ..oauth.secrets_util import hash_secret, new_secret, verify_hash
 from ..security.files import harden_sqlite_database
 from .models import (
     DirectoryError,
+    HandleTakenError,
     ReportedStatus,
     SessionNotFoundError,
     SessionRecord,
@@ -123,7 +124,8 @@ CREATE TABLE IF NOT EXISTS session_registry (
     last_seen_at REAL NOT NULL,
     ttl_seconds REAL NOT NULL,
     stale_notified INTEGER NOT NULL DEFAULT 0,
-    pruned_at REAL
+    pruned_at REAL,
+    hub_owned INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_session_last_seen_at ON session_registry(last_seen_at);
 -- Issue #494: a session the Telegram connector registered as a Claude Code
@@ -141,6 +143,12 @@ CREATE TABLE IF NOT EXISTS channel_binding (
 #: before them (``CREATE TABLE IF NOT EXISTS`` leaves an existing table alone).
 _MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("pruned_at", "ALTER TABLE session_registry ADD COLUMN pruned_at REAL"),
+    # Issue #1086: a session the hub registered for one of its own palaia
+    # agents, under a handle it chose. Only the hub sets it.
+    (
+        "hub_owned",
+        "ALTER TABLE session_registry ADD COLUMN hub_owned INTEGER NOT NULL DEFAULT 0",
+    ),
 )
 
 
@@ -361,6 +369,82 @@ class DirectoryStore:
             assert row is not None
             record = _row_to_record(row, now=current)
         return record, secret, newly_stale
+
+    def register_owned(
+        self,
+        handle: str,
+        *,
+        scope: str,
+        platform: str,
+        agent_kind: str,
+        model: str,
+        capabilities: Sequence[str] = (),
+        ttl_seconds: float = DEFAULT_TTL_SECONDS,
+        status: ReportedStatus = "active",
+        now: float | None = None,
+    ) -> tuple[SessionRecord, str, list[str]]:
+        """Register (or register again) a session of the hub's own under the
+        handle it chose (issue #1086: a palaia agent's handle). Returns
+        ``(record, session_secret, newly_stale_handles)``.
+
+        A fresh secret every time: the hub keeps it in memory only, so after
+        a restart it registers again and the old secret is gone. Mail
+        already addressed to the handle stays in its inbox. A handle that a
+        session registered on its own (``directory_register``) is never
+        taken over: :class:`HandleTakenError`.
+        """
+        current = self._now(now)
+        ttl_seconds = clamp_ttl(ttl_seconds)
+        secret = new_secret()
+        with self._lock:
+            newly_stale = self._sweep_locked(current)
+            row = self._get_row_locked(handle, include_pruned=True)
+            if row is not None and not row["hub_owned"]:
+                raise HandleTakenError(
+                    f"the handle {handle!r} belongs to a session registered on its own"
+                )
+            self._conn.execute("DELETE FROM session_registry WHERE handle = ?", (handle,))
+            self._conn.execute("DELETE FROM channel_binding WHERE handle = ?", (handle,))
+            self._conn.execute(
+                "INSERT INTO session_registry "
+                "(handle, secret_hash, scope, host, platform, agent_kind, model, "
+                " reported_status, capabilities_json, registered_at, last_seen_at, "
+                " ttl_seconds, stale_notified, hub_owned) "
+                "VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)",
+                (
+                    handle,
+                    hash_secret(secret),
+                    scope,
+                    platform,
+                    agent_kind,
+                    model,
+                    status,
+                    json.dumps(list(capabilities)),
+                    current,
+                    current,
+                    ttl_seconds,
+                ),
+            )
+            self._conn.commit()
+            row = self._get_row_locked(handle)
+            assert row is not None
+            record = _row_to_record(row, now=current)
+        return record, secret, [h for h in newly_stale if h != handle]
+
+    def deregister_owned(self, handle: str, *, now: float | None = None) -> tuple[bool, list[str]]:
+        """Remove a session of the hub's own (:meth:`register_owned`); a
+        session registered on its own under that handle is left alone.
+        Returns ``(deregistered, newly_stale_handles)``."""
+        current = self._now(now)
+        with self._lock:
+            newly_stale = self._sweep_locked(current)
+            row = self._get_row_locked(handle, include_pruned=True)
+            if row is None or not row["hub_owned"]:
+                return False, newly_stale
+            self._conn.execute("DELETE FROM session_registry WHERE handle = ?", (handle,))
+            self._conn.execute("DELETE FROM channel_binding WHERE handle = ?", (handle,))
+            self._conn.commit()
+        return True, [h for h in newly_stale if h != handle]
 
     def heartbeat(
         self, handle: str, session_secret: str, *, now: float | None = None

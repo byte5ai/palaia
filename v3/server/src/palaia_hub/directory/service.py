@@ -95,6 +95,43 @@ class DirectoryService:
         self._emit_stale(newly_stale)
         return RegisterResult(session=session, session_secret=secret)
 
+    async def register_owned(
+        self,
+        handle: str,
+        *,
+        scope: str,
+        platform: str,
+        agent_kind: str,
+        model: str = "",
+        capabilities: Sequence[str] = (),
+        ttl_seconds: float = DEFAULT_TTL_SECONDS,
+        status: ReportedStatus = "active",
+    ) -> RegisterResult:
+        """A session of the hub's own under a handle it chose (issue #1086);
+        see :meth:`~palaia_hub.directory.store.DirectoryStore.register_owned`."""
+        session, secret, newly_stale = await asyncio.to_thread(
+            self._store.register_owned,
+            handle,
+            scope=scope,
+            platform=platform,
+            agent_kind=agent_kind,
+            model=model,
+            capabilities=capabilities,
+            ttl_seconds=ttl_seconds,
+            status=status,
+        )
+        self._emit("session.registered", _session_data(session))
+        self._emit_stale(newly_stale)
+        return RegisterResult(session=session, session_secret=secret)
+
+    async def deregister_owned(self, handle: str) -> DeregisterResult:
+        """Remove a session of the hub's own; never one registered on its own."""
+        deregistered, newly_stale = await asyncio.to_thread(self._store.deregister_owned, handle)
+        if deregistered:
+            self._emit("session.deregistered", {"handle": handle})
+        self._emit_stale(newly_stale)
+        return DeregisterResult(handle=handle, deregistered=deregistered)
+
     async def heartbeat(self, handle: str, session_secret: str) -> HeartbeatResult:
         session, newly_stale = await asyncio.to_thread(
             self._store.heartbeat, handle, session_secret

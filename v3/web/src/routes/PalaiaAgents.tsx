@@ -357,6 +357,9 @@ function AgentRow({
               {t.chats(view.telegram_chats.map((c) => `${c.bot}/${c.chat}`).join(", "))}
             </span>
           )}
+          {view.messenger_handle && (
+            <span className="listrow__meta">{t.handle(view.messenger_handle)}</span>
+          )}
         </div>
         <div className="automations-row__actions">
           {status}
