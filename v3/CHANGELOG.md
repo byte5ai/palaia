@@ -147,6 +147,10 @@ capability a user would notice.
 - **`find_tool` finds tools by words in Chinese, Japanese and other
   scripts written without spaces** again. (#1092)
 
+### Setup
+
+- The setup extension for Claude Desktop no longer puts the setup code into a command other users on the server could see; the installer makes it and the extension reads it from the root-only log. It goes on to the installer only after a check that ran through, answers only a single password prompt (a one-time-code prompt stops the login), takes the password and passphrase exactly as typed, stops a command the server never confirms, and keeps its list of server keys safe when two chats connect at once. An accepted changed server key counts only for the change it reported, once. (#1093)
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a
