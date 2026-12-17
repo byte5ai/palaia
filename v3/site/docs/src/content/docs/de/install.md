@@ -394,6 +394,8 @@ hast: Vergleich den Fingerabdruck mit dem, den die Konsole deines
 Server-Anbieters zeigt, trag ihn in den Einstellungen der Erweiterung unter
 **Accept a changed server key** ein, beende dann die Claude-App und öffne
 sie neu.
+Das übernimmt genau diese eine Änderung, einmal; danach kannst du das Feld
+leeren.
 
 Sobald palaia läuft, leere das Passwortfeld der Erweiterung und entferne die
 Erweiterung unter **Settings › Extensions**. Die Sicherheitshinweise stehen

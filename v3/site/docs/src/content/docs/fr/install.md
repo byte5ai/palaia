@@ -391,7 +391,8 @@ mot de passe et t'indique sa nouvelle empreinte. Claude ne peut pas accepter
 cette clé à ta place. Seulement si tu as réinstallé le serveur : compare
 l'empreinte avec celle qu'affiche la console de ton fournisseur, saisis-la
 dans les réglages de l'extension sous **Accept a changed server key**, puis
-quitte et rouvre l'app Claude.
+quitte et rouvre l'app Claude. Cela accepte ce seul changement, une fois ;
+ensuite tu peux vider le champ.
 
 Une fois palaia en marche, vide le champ du mot de passe de l'extension et
 supprime l'extension dans **Settings › Extensions**. Les notes de sécurité se
