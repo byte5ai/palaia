@@ -1,6 +1,16 @@
 ---
 title: Fai gestire palaia alla tua AI
 description: Permetti a un'app di AI di cambiare le impostazioni di palaia e avviarne le azioni (installare un aggiornamento, fare un backup, collegare uno strumento) chiedendoglielo a parole tue.
+translated_from:
+  _frontmatter: "efa4438dc7"
+  _intro: "c33f3a1878"
+  what-an-allowed-app-can-do: "6cf524e14e"
+  only-you-in-the-dashboard: "6a3d150b4e"
+  it-says-what-happens-before-it-happens: "801a467891"
+  allow-an-app: "91a1924814"
+  see-what-it-did: "e75c4d2650"
+  take-it-back: "b2316ed4ad"
+  things-to-know: "8f36bd09c7"
 ---
 
 palaia collega le tue app di AI alla tua memoria e ai tuoi strumenti. Può anche
@@ -58,7 +68,7 @@ nella dashboard:
   [Strumenti a cui accedi con il tuo account](/marketplace/#tools-you-sign-in-to)).
   Rimuovere uno strumento del genere o cambiarne l'indirizzo termina l'accesso, quindi
   anche questo spetta a te.
-- **Rispondere a una richiesta di accesso**: la pagina in cui clicca su **Consenti**
+- **Rispondere a una richiesta di accesso**: la pagina in cui clicchi su **Consenti**
   quando un'app si collega con il tuo account palaia.
 
 ## Dice cosa succede prima che succeda {#it-says-what-happens-before-it-happens}
@@ -83,7 +93,7 @@ descrizione lo dice. Puoi sempre annullarla dalla dashboard.
 
 Scegli uno di tre posti:
 
-- **Quando un'app accede con il tuo account palaia.** La pagina in cui clicca su
+- **Quando un'app accede con il tuo account palaia.** La pagina in cui clicchi su
   **Consenti** ha una casella a parte, *Lascia che questa app gestisca palaia:
   aggiornamenti, impostazioni, backup, connessioni*. Non viene mai spuntata al posto
   tuo, nemmeno quando l'app lo chiede.

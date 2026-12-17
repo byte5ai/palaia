@@ -1,6 +1,14 @@
 ---
 title: Utiliser les outils d'IA sur ton serveur palaia
 description: Laisse palaia ranger ta mémoire avec Claude Code, Codex, Antigravity ou Grok Build, connectés sur ton serveur avec ton propre forfait, ou avec une clé d'API.
+translated_from:
+  _frontmatter: "5ffea00879"
+  _intro: "d1f28988bd"
+  which-tools: "88c6d05752"
+  install-and-sign-in-from-the-dashboard: "3646ad52b3"
+  what-palaia-never-touches: "a7cff2003f"
+  what-runs-cost: "cb1d89c4c4"
+  if-something-doesnt-work: "11aedf0fbc"
 ---
 
 palaia peut classer les nouvelles notes et ranger ta mémoire en arrière-plan.

@@ -1,6 +1,11 @@
 ---
 title: Qu'est-ce que palaia ?
 description: Une seule mémoire pour tous tes outils d'IA — ce qu'est palaia et pourquoi il existe.
+translated_from:
+  _frontmatter: "e115d31aa5"
+  _intro: "f395125578"
+  what-it-actually-does: "ff767e5ce8"
+  how-the-pieces-fit-together: "238ad7ed62"
 ---
 
 Chaque outil d'IA que tu utilises commence chaque conversation à zéro. Tu

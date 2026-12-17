@@ -11,7 +11,10 @@
 //   files stay as they are; only `text` blocks, which hold sentences to send
 //   to an AI, are translated);
 // - the same HTML comments (screenshot markers, the release-candidate note's
-//   marker) and the same links.
+//   marker) and the same links;
+// - and, since none of that sees a sentence added to English (issue #1136),
+//   a record of the English text each section was translated from
+//   (translation-record.mjs), which must match today's English.
 //
 // tests/translations.test.ts runs it over the whole site (`npm test`, so CI);
 // `npm run check:translations` prints every problem, and with
@@ -23,8 +26,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOCALE_LABELS, TRANSLATED_LOCALES } from "./locales.mjs";
 import { remarkHeadingIds } from "./markdown-plugins.mjs";
+import {
+  compareRecord,
+  jsonSections,
+  markdownSections,
+  RECORD_KEY,
+  recordOf,
+  translationUnits,
+} from "./translation-record.mjs";
 
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+export const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 export const CONTENT_ROOT = path.join(PROJECT_ROOT, "src", "content", "docs");
 
 /** Every language folder name, translated yet or not, so a folder of a
@@ -117,7 +128,9 @@ export async function compareTranslation(english, translated) {
   const enMeta = parseFrontmatter(english).frontmatter ?? {};
   const trMeta = parseFrontmatter(translated).frontmatter ?? {};
   const enKeys = Object.keys(enMeta).sort();
-  const trKeys = Object.keys(trMeta).sort();
+  const trKeys = Object.keys(trMeta)
+    .filter((key) => key !== RECORD_KEY)
+    .sort();
   if (enKeys.join() !== trKeys.join()) {
     problems.push(`frontmatter has ${trKeys.join(", ") || "nothing"}, English has ${enKeys.join(", ")}`);
   }
@@ -180,15 +193,47 @@ export async function compareTranslation(english, translated) {
   return problems;
 }
 
+/** The sections of one translation unit's source (translation-record.mjs). */
+export async function sectionsOf(kind, source) {
+  if (kind === "json") return jsonSections(JSON.parse(source));
+  return markdownSections(
+    source,
+    (await headingsOf(source)).map((h) => h.slug),
+  );
+}
+
+/**
+ * What one translation unit's record (translation-record.mjs) says is behind
+ * English; `unit` paths are relative to the project root.
+ */
+export async function checkRecord(unit) {
+  const englishSource = readFileSync(path.join(PROJECT_ROOT, unit.english), "utf8");
+  const translatedPath = path.join(PROJECT_ROOT, unit.translated);
+  if (!existsSync(translatedPath)) return [];
+  const translatedSource = readFileSync(translatedPath, "utf8");
+  return compareRecord({
+    englishSections: await sectionsOf(unit.kind, englishSource),
+    record: recordOf(translatedSource, unit.kind),
+    english: unit.english,
+    translated: unit.translated,
+  });
+}
+
 /**
  * Every problem of `locales`' translations of the site's pages, as
  * `{ locale, page, problem }`. `dirFor(locale)` is where a language's pages
- * are (by default the site's own `src/content/docs/<locale>/`).
+ * are (by default the site's own `src/content/docs/<locale>/`). `records`
+ * also checks each translation's record of its English source; it is off
+ * for pages still being written outside the site (`dirFor`), which get
+ * their record once they are in it. With `onlyPages`, records are checked
+ * for those pages only (not the JSON catalogs).
  */
 export async function checkTranslations({
   locales = TRANSLATED_LOCALES,
   dirFor = (locale) => path.join(CONTENT_ROOT, locale),
   pages = englishPages(),
+  records = true,
+  onlyPages = false,
 } = {}) {
   const found = [];
   for (const locale of locales) {
@@ -208,6 +253,14 @@ export async function checkTranslations({
     }
     for (const page of translatedPages(root)) {
       if (!english.has(page)) found.push({ locale, page, problem: "no English page of this name" });
+    }
+    if (!records) continue;
+    for (const unit of translationUnits(locale, { englishPages: [...english] })) {
+      if (unit.page ? !pages.includes(unit.page) : onlyPages) continue;
+      const shown = unit.translated.startsWith(path.join("src", "content", "docs", locale) + path.sep)
+        ? unit.page
+        : unit.translated.split(path.sep).join("/");
+      for (const problem of await checkRecord(unit)) found.push({ locale, page: shown, problem });
     }
   }
   return found;

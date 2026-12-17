@@ -1,6 +1,18 @@
 ---
 title: Componenti aggiuntivi
 description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un colpo solo, da un catalogo da sfogliare, con un passaggio di consenso prima che venga installato qualsiasi cosa.
+translated_from:
+  _frontmatter: "9671039d86"
+  _intro: "92068fc22f"
+  browsing-and-installing: "bcc6c61d79"
+  changing-a-tools-settings: "3fa5fbb9aa"
+  tools-you-sign-in-to: "e44525139d"
+  a-few-kinds-one-list: "4a5058aa46"
+  keeping-tools-current: "f1cbb4bec1"
+  the-browser: "cf3281ebb8"
+  finance: "25ec79faed"
+  x: "ff2af41569"
+  if-nothing-here-fits: "cfcdcdca0e"
 ---
 
 La tua memoria è un tipo di strumento che un'AI può usare. In **Componenti aggiuntivi**

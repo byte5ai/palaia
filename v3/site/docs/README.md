@@ -55,7 +55,25 @@ English page has a translation in each language with the same shape:
   send to an AI, are);
 - the same HTML comments and the same links. Internal links stay as they
   are in English (`/install/`): the site points them at the reader's
-  language by itself (`scripts/lib/markdown-plugins.mjs`).
+  language by itself (`scripts/lib/markdown-plugins.mjs`);
+- the English text it was made from (issue #1136). Each translation records
+  a short hash of every English section in its frontmatter
+  (`translated_from`: the title and description, the text before the first
+  heading, each heading's section by its anchor); the JSON catalogs
+  (`src/i18n/connect/`, `src/i18n/onboarding/`) record one per text under
+  `_translated_from`, and the Synology guide's in its template
+  (`src/i18n/synology/<lang>.md`). A sentence added to an English section
+  names that section in each language, with the command to run once the
+  translation says the same again:
+
+  ```bash
+  npm run stamp:translation -- src/content/docs/de/tidy-up.md --section what-a-run-does
+  npm run stamp:translation -- src/content/docs/de/tidy-up.md --all   # a page translated or checked as a whole
+  ```
+
+  Only that command writes the record, only for the parts you name, and
+  only while the page's shape matches English. Rewrapping English lines
+  changes nothing; any changed word does.
 
 Write translations for someone who is not technical, in plain words and the
 dashboard's tone ("du", "tú", "tu"), and name palaia's buttons and menus
