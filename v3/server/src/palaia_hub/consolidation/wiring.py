@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -201,7 +200,9 @@ def build_consolidation(
         import_busy=import_busy,
         purpose_for=purpose_for,
         publish=publish,
-        timezone=datetime.now().astimezone().tzinfo,
+        # No fixed time zone: the schedule reads the hub's local time with
+        # its rules at every tick, so daylight saving moves no run.
+        timezone=None,
     )
     connect_import_jobs(service, import_jobs)
     return service
@@ -212,9 +213,12 @@ def connect_import_jobs(service: ConsolidationService, jobs: ImportJobManager) -
     tasks: set[asyncio.Task[Any]] = set()
 
     def on_done(job: ImportJob) -> None:
-        task = asyncio.get_running_loop().create_task(
-            service.after_import(job.vault, job.consolidation or None)
-        )
+        answer = job.consolidation or None
+        # Synchronously, in the same step the job became "done": a run that
+        # waits for this import takes the answer before it can go on.
+        if service.import_answered(job.vault, answer):
+            return
+        task = asyncio.get_running_loop().create_task(service.after_import(job.vault, answer))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 

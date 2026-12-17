@@ -717,9 +717,7 @@ def build_dashboard_router(
             if dynamic_gateway is not None:
                 # The same caller lookup the vaults mounted at startup got,
                 # so a memory created later attributes its writes too.
-                service = EngineVaultService(
-                    engine, index, attribution=attribution, consolidation=consolidation
-                )
+                service = _vault_service(engine, index)
                 mount = VaultMountConfig(
                     key=body.key,
                     name=body.key,
@@ -915,6 +913,15 @@ def build_dashboard_router(
             ) from exc
         return CloseVaultOut(key=vault_key, archived_to=str(archived))
 
+    def _vault_service(engine: VaultEngine, index: VaultIndex | None) -> EngineVaultService:
+        """A memory's MCP service as this router builds it — for a new memory
+        and for one a failed close gives back alike: the same caller lookup
+        and the same consolidation (SPEC-702), so an import over MCP still
+        asks the consolidation question."""
+        return EngineVaultService(
+            engine, index, attribution=attribution, consolidation=consolidation
+        )
+
     async def _reattach(
         vault_key: str,
         mount: VaultMountConfig | None,
@@ -945,7 +952,7 @@ def build_dashboard_router(
                     await curator.add_vault(engine, mount)
                 await dynamic_gateway.add_vault(
                     mount,
-                    EngineVaultService(engine, reopened),
+                    _vault_service(engine, reopened),
                     profile_paths=profile_paths or [DEFAULT_GATEWAY_PROFILE],
                 )
         except Exception:

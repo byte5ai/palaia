@@ -32,7 +32,7 @@ import json
 import logging
 import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from datetime import datetime, timedelta, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 from ..curator.models import SessionResult
@@ -44,6 +44,7 @@ from .apply import ApplyFailed, GroupChanged, PlanApplier, UndoRefused, attribut
 from .candidates import Similar, body_hash, find_candidates
 from .checks import (
     CatalogName,
+    OverBudget,
     PlanRejected,
     SimNote,
     apply_sim,
@@ -138,6 +139,7 @@ class ConsolidationService:
         publish: Publish | None = None,
         timezone: tzinfo | None = None,
         clock: Callable[[], datetime] | None = None,
+        utc_now: Callable[[], datetime] = lambda: datetime.now(UTC),
         poll_seconds: float = POLL_SECONDS,
     ) -> None:
         self.store = store
@@ -151,10 +153,19 @@ class ConsolidationService:
         self._import_busy = import_busy
         self._purpose_for = purpose_for
         self._publish = publish
+        #: ``None``: the hub's local time zone with its rules (daylight
+        #: saving), resolved again for every moment — never a fixed offset
+        #: taken once at start.
         self._tz = timezone
-        self._clock = clock or (lambda: datetime.now(self._tz).astimezone(self._tz))
+        self._utc_now = utc_now
+        self._clock = clock or (lambda: local_time(self._utc_now(), self._tz))
         self._poll = poll_seconds
         self._running: dict[str, asyncio.Task[RunRecord]] = {}
+        #: Memories whose run still waits for an import to end.
+        self._waiting: set[str] = set()
+        #: An import's answer that arrived while the memory's run waited for
+        #: that import: the run takes it over before it judges anything.
+        self._import_answers: dict[str, ImportAnswer] = {}
         self._schedule_task: asyncio.Task[None] | None = None
 
     # ------------------------------------------------------------ settings
@@ -272,11 +283,32 @@ class ConsolidationService:
             raise ConsolidationRefused(_T.later("already_running", vault=vault))
         return settings
 
-    async def start(self, vault: str, trigger: Trigger, *, mode: str | None = None) -> RunRecord:
-        """Start a run in the background; returns it as it starts."""
+    async def start(
+        self,
+        vault: str,
+        trigger: Trigger,
+        *,
+        mode: str | None = None,
+        memory_id: str | None = None,
+    ) -> RunRecord:
+        """Start a run in the background; returns it as it starts.
+
+        The run is bound to the memory's durable identity
+        (:meth:`~palaia_hub.vault.VaultEngine.identity`): it changes that
+        memory only, never a later one of the same name. With
+        ``memory_id``, a memory that is no longer that one refuses."""
+        self._check_runnable(vault, mode)
+        current_id = await (await self._engine_for(vault)).identity()
+        if memory_id is not None and current_id != memory_id:
+            raise ConsolidationRefused(_T.later("memory_replaced", vault=vault))
+        # Again after the await: another start may have taken the slot.
         settings = self._check_runnable(vault, mode)
         run = self._new_run(vault, trigger, mode or settings.mode, settings)
+        run.memory_id = current_id
         self.store.save_run(run)
+        # Until it is past the wait for imports, an import's answer is this
+        # run's to take (:meth:`import_answered`).
+        self._waiting.add(vault)
         self._running[vault] = asyncio.create_task(self._run_guarded(run, settings.mode))
         return run
 
@@ -311,11 +343,15 @@ class ConsolidationService:
         try:
             await self._run(run, baseline)
         except asyncio.CancelledError:
+            self._waiting.discard(run.vault)
+            self._import_answers.pop(run.vault, None)
             run.state = "stopped"
             run.error = "the palaia server stopped during this run"
             self._finish(run)
             raise
         except Exception as exc:  # noqa: BLE001 - a run's failure is its outcome
+            self._waiting.discard(run.vault)
+            self._import_answers.pop(run.vault, None)
             logger.exception("consolidation run %s of %r failed", run.id, run.vault)
             run.state = "failed"
             run.error = str(exc) or type(exc).__name__
@@ -350,19 +386,58 @@ class ConsolidationService:
             self.store.set_state(run.vault, "failures", None)
             self._emit("consolidation.run.finished", _event(run))
 
-    async def _wait_for_imports(self, vault: str) -> None:
+    async def _wait_for_imports(self, vault: str) -> bool:
+        """Wait while an import writes into ``vault``; ``False`` when it
+        still writes after :data:`IMPORT_WAIT_SECONDS`."""
         waited = 0.0
-        while self._import_busy(vault) and waited < IMPORT_WAIT_SECONDS:
-            await asyncio.sleep(self._poll)
-            waited += self._poll
+        try:
+            while self._import_busy(vault):
+                if waited >= IMPORT_WAIT_SECONDS:
+                    return False
+                await asyncio.sleep(self._poll)
+                waited += self._poll
+            return True
+        finally:
+            self._waiting.discard(vault)
 
     async def _run(self, run: RunRecord, baseline: str) -> None:
         """One run. ``baseline`` is the memory's mode when the run was asked
         for: a change of it from then on (also while the run waits for an
         import) stops the run before its next group."""
         vault = run.vault
-        await self._wait_for_imports(vault)
+        if not await self._wait_for_imports(vault):
+            # Never judged or written while an import still writes: the run
+            # ends here, visibly; the import's end starts the next one.
+            run.state = "stopped"
+            run.error = (
+                f"an import into this memory was still running after "
+                f"{IMPORT_WAIT_SECONDS / 3600:g} hours, so nothing was changed; the next run "
+                "starts once the import has finished"
+            )
+            return
+        answer = self._import_answers.pop(vault, None)
+        if answer is not None:
+            # The import this run waited for came with its own answer: that
+            # answer decides what happens to the imported notes, before
+            # anything the waiting run was asked for.
+            if answer == "off":
+                run.state = "stopped"
+                run.error = (
+                    "the import this run waited for was answered with 'no tidying up', "
+                    "so the run did not go on"
+                )
+                return
+            run.mode = answer
+            run.trigger = "import"
+            self.store.save_run(run)
         engine = await self._engine_for(vault)
+        if run.memory_id is not None and await engine.identity() != run.memory_id:
+            run.state = "stopped"
+            run.error = (
+                "the memory was closed and created anew under the same name; this run "
+                "belonged to the earlier one and changed nothing"
+            )
+            return
         settings = self.store.settings(vault)
         if settings.mode != baseline:
             run.state = "stopped"
@@ -395,6 +470,7 @@ class ConsolidationService:
             # SPEC-702 "an unchanged memory: a scheduled run makes no model call".
             self.store.replace_seen(vault, scan.seen)
             return
+        run_changes: list[ChangeRecord] = []
         runner = self._runner_for(settings)
         applier = PlanApplier(engine, self.store)
         budget = settings.max_changes_per_run
@@ -501,11 +577,20 @@ class ConsolidationService:
                     keep_every_line=run.mode == "auto",
                     links=links,
                     catalog=catalog,
+                    vault=vault,
                 )
+            except OverBudget as exc:
+                # Not wrong, only larger than what this run may still change:
+                # judged again by a run with room for it, never remembered
+                # as rejected.
+                unprocessed.update(note.path for note in group.notes)
+                logger.info("consolidation %s: group deferred: %s", run.id, exc)
+                continue
             except PlanRejected as exc:
                 self._leave(run, group, f"plan rejected: {exc}", rejected=True)
                 continue
-            expected = {(note.permalink or note.path): note.checksum for note in notes}
+            # What was checked: each note's text *and* place.
+            expected = {(note.permalink or note.path): (note.path, note.checksum) for note in notes}
             # Numbered after every change journaled so far, also one a failed
             # group journaled and rolled back again.
             index = max(index, self.store.next_index(run.id))
@@ -524,6 +609,7 @@ class ConsolidationService:
                     run.counts.rejected += 1
                     logger.warning("consolidation %s: group not applied: %s", run.id, exc)
                     continue
+                run_changes.extend(changes)
                 for change in changes:
                     run.counts.add(change.op)
                 index += len(changes)
@@ -542,7 +628,7 @@ class ConsolidationService:
                 run.counts.add("proposal")
                 index += 1
                 budget -= len(plan.operations)
-        await self._update_seen(engine, vault, scan.seen, unprocessed)
+        await self._update_seen(engine, vault, scan.seen, unprocessed, run_changes)
         if self.store.next_index(run.id):
             await self._write_journal_note(engine, run)
 
@@ -588,21 +674,33 @@ class ConsolidationService:
         vault: str,
         scanned: Mapping[str, tuple[str, str]],
         unprocessed: set[str],
+        changes: Sequence[ChangeRecord],
     ) -> None:
+        """Remember what this run looked at: the versions its scan saw, and
+        what its own changes wrote — nothing else.
+
+        A note created or edited by someone else while the run went on is
+        not among them, so the next run looks at it. A note this run wrote
+        is remembered as its write left it, and only while it is still
+        that: an edit right after is looked at next run."""
         await engine.refresh()
-        seen: dict[str, tuple[str, str]] = {}
-        for path, entry in engine.catalog.items():
-            if path in unprocessed or entry.meta or is_reserved(path):
-                continue
-            previous = scanned.get(path)
-            if previous is not None and previous[0] == entry.checksum:
-                seen[path] = previous
+        seen = {path: value for path, value in scanned.items() if path not in unprocessed}
+        written: dict[str, tuple[str, str]] = {}
+        for change in changes:
+            for item in change.touched:
+                seen.pop(item.path_before, None)
+                written[item.permalink] = (item.path_after, item.checksum_after)
+        for permalink, (path, checksum) in written.items():
+            seen.pop(path, None)
+            entry = engine.catalog.get(path)
+            if entry is None or entry.checksum != checksum or is_reserved(path):
                 continue
             try:
                 note = await engine.read_note(path)
             except VaultError:  # pragma: no cover - vanished
                 continue
-            seen[path] = (entry.checksum, body_hash(note.body))
+            if note.checksum == checksum and (note.permalink or note.path) == permalink:
+                seen[path] = (checksum, body_hash(note.body))
         self.store.replace_seen(vault, seen)
 
     async def _propose(
@@ -612,7 +710,7 @@ class ConsolidationService:
         index: int,
         plan: ConsolidationPlan,
         sim: Mapping[str, SimNote],
-        expected: Mapping[str, str],
+        expected: Mapping[str, tuple[str, str]],
     ) -> ChangeRecord:
         """``suggest`` mode: a ``review/`` proposal the curator's apply runs
         once a person approves it (format spec §8).
@@ -676,7 +774,11 @@ class ConsolidationService:
                 "",
                 "```json plan",
                 json.dumps(
-                    {"operations": operations, "expected": dict(expected)},
+                    {
+                        "operations": operations,
+                        "expected": {key: checksum for key, (_path, checksum) in expected.items()},
+                        "expected_paths": {key: path for key, (path, _sum) in expected.items()},
+                    },
                     indent=2,
                     ensure_ascii=False,
                 ),
@@ -763,6 +865,10 @@ class ConsolidationService:
     async def _undo(self, engine: VaultEngine, run: RunRecord, changes: list[ChangeRecord]) -> None:
         if self.is_running(run.vault):
             raise UndoRefused(_T.later("undo_while_running"))
+        if run.memory_id is not None and await engine.identity() != run.memory_id:
+            # A memory of the same name created after this run is another
+            # memory: its notes are never "restored" from this journal.
+            raise UndoRefused(_T.later("undo_other_memory", vault=run.vault, run=run.id))
         await engine.refresh()
         await PlanApplier(engine, self.store).undo(changes)
         undone = [c for c in changes if c.undoable and not c.undone]
@@ -786,9 +892,36 @@ class ConsolidationService:
 
     # ------------------------------------------------------------- triggers
 
-    async def after_import(self, vault: str, answer: str | None) -> RunRecord | None:
+    def import_answered(self, vault: str, answer: str | None) -> bool:
+        """An import into ``vault`` ended with ``answer``: when a run of the
+        memory is waiting for that import, the answer is handed to it, to
+        decide before it judges anything (``True``). Synchronous, so it is
+        in place before the waiting run can notice the import ended."""
+        if answer not in ("off", "suggest", "auto") or vault not in self._waiting:
+            return False
+        self._import_answers[vault] = answer  # type: ignore[assignment]
+        return True
+
+    async def after_import(
+        self, vault: str, answer: str | None, *, memory_id: str | None = None
+    ) -> RunRecord | None:
         """An import into ``vault`` finished: run if its answer (or, with no
-        answer, the memory's ``after_import`` setting) says so."""
+        answer, the memory's ``after_import`` setting) says so.
+
+        ``memory_id`` binds the answer to the memory the import went into:
+        a memory of the same name created since never gets it."""
+        if memory_id is not None:
+            try:
+                current_id = await (await self._engine_for(vault)).identity()
+            except LookupError:
+                return None
+            if current_id != memory_id:
+                logger.info(
+                    "consolidation after import of %r dropped: the memory was created anew", vault
+                )
+                return None
+        if self.import_answered(vault, answer):
+            return None
         settings = self.store.settings(vault)
         if answer is not None:
             mode = answer if answer in ("suggest", "auto") else None
@@ -797,12 +930,12 @@ class ConsolidationService:
         if mode is None:
             return None
         if self.is_running(vault):
-            # A run is already going (or waiting for this very import): the
-            # answer waits for it, and runs after it with the mode it names.
+            # A run is already judging: the answer waits for it, and runs
+            # after it with the mode it names.
             self.store.set_state(vault, AFTER_IMPORT_STATE, answer or "")
             return None
         try:
-            return await self.start(vault, "import", mode=mode)
+            return await self.start(vault, "import", mode=mode, memory_id=memory_id)
         except ConsolidationRefused as exc:
             logger.info("consolidation after import of %r not started: %s", vault, exc)
             return None
@@ -843,6 +976,12 @@ class ConsolidationService:
                 engine = await self._engine_for(vault)
             except LookupError:
                 continue
+            run = self.store.run(change.run_id, with_changes=False)
+            if run is not None and run.memory_id is not None:
+                if await engine.identity() != run.memory_id:
+                    # The memory was created anew: its notes are not the
+                    # ones this change wrote, and are never rolled back.
+                    continue
             try:
                 await PlanApplier(engine, self.store).recover(change)
                 logger.info(
@@ -889,6 +1028,9 @@ class ConsolidationService:
         now = self._clock()
         for vault in list(self._vault_names()):
             if self.is_running(vault):
+                requested = self.store.get_state(vault, AFTER_IMPORT_STATE)
+                if requested and self.import_answered(vault, requested):
+                    self.store.set_state(vault, AFTER_IMPORT_STATE, None)
                 continue
             requested = self.store.get_state(vault, AFTER_IMPORT_STATE)
             if requested is not None:
@@ -928,6 +1070,13 @@ class ConsolidationService:
             self._publish(event, data)
         except Exception:  # noqa: BLE001 - an event never fails a run
             logger.exception("consolidation event publish failed")
+
+
+def local_time(instant: datetime, timezone: tzinfo | None = None) -> datetime:
+    """``instant`` in ``timezone``, or — with ``None`` — in the hub's local
+    time zone with the offset its rules give for that very moment, so a
+    daylight saving change moves no schedule."""
+    return instant.astimezone(timezone) if timezone is not None else instant.astimezone()
 
 
 def due_slot(settings: ConsolidationSettings, now: datetime) -> str | None:
@@ -1076,6 +1225,7 @@ __all__ = [
     "ConsolidationUnanswered",
     "UnknownRun",
     "due_slot",
+    "local_time",
     "refused_message",
     "unanswered_message",
 ]

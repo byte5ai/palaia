@@ -12,6 +12,14 @@ capability a user would notice.
 
 ## Unreleased
 
+### Memory
+
+- **A tidy-up run sees only the memory it tidies.** The model judging a
+  memory's notes no longer learns the names and purposes of your other
+  memories, and the internal connection it uses now opens only for the
+  short-lived pass palaia gives each run, not for any saved access key.
+  (#1095)
+
 ### Install and update
 
 - **The Raspberry Pi image starts palaia.** The image held Docker's daemon but not the `docker` command (Debian 13 ships it as `docker-cli`, which the build left out), so palaia and its add-ons failed at every start and the hub never answered. The build now installs it and checks every program palaia's units start. On a card written without a user, `http://palaia.local/` no longer waits for someone to finish Raspberry Pi OS's first-user wizard at a screen (#443).
@@ -64,6 +72,19 @@ capability a user would notice.
 
 ### Fixes
 
+- **Tidying up a memory is safer in rare cases** (#1095). A note that
+  arrives while palaia tidies up is looked at in the next run instead of
+  being skipped. A plan too big for what is left of a run waits for the
+  next run instead of being dropped. Undo puts a note back exactly as it
+  was, comments in its header included, and never leaves a merge half
+  undone. A run never goes on while a long import still writes, and an
+  import's answer ("suggest only", "don't tidy up") decides before a run
+  that waited for it. Schedules keep their local time across daylight
+  saving changes. A memory closed and created again under the same name
+  is never changed or undone by the earlier memory's runs. A stop or a
+  failed save mid-run is rolled back completely, and an edit made
+  meanwhile is never overwritten. Automatic rewrites keep every line
+  exactly, and a memory that fails to close keeps asking before imports.
 - **A long memory purpose no longer pushes palaia's rules out.** Apps that
   keep only the first 4,096 characters of palaia's instructions now always
   get the memory rules and the hint to `about_palaia`; a very long purpose
