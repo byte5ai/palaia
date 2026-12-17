@@ -148,7 +148,7 @@ class Model:
     log: list[str] = field(default_factory=list)
     probes: dict[str, Any] = field(default_factory=dict)
 
-    def factory(self, agent: Any) -> Model:
+    def factory(self, agent: Any, model: Any) -> Model:
         return self
 
     async def run(self, request: SessionRequest) -> SessionResult:
@@ -280,6 +280,19 @@ async def _finished(service: AgentService, count: int) -> None:
         if asyncio.get_running_loop().time() > deadline:
             raise AssertionError(f"runs never finished: {runs}")
         await asyncio.sleep(0.02)
+
+
+async def _entry_refused(production: ProductionApp, token: str) -> bool:
+    """Whether the agent's profile turns ``token`` away at its entry: no
+    tool list, no resources, no prompts (a 401 ends the client)."""
+    transport = mcp_client_transport(production.app, AGENT_URL, token=token)
+    try:
+        async with Client(transport) as client:
+            await client.list_resources()
+            await client.list_prompts()
+    except Exception:  # noqa: BLE001 - a 401 surfaces as a transport error
+        return True
+    return False
 
 
 def _payload(result: Any) -> Any:
@@ -419,19 +432,13 @@ async def test_outside_a_run_the_agent_profile_answers_nothing(
             }
         ),
     )
-    # Even a lasting token made for the agent's profile gets nothing done.
+    # Even a lasting token made for the agent's profile gets nothing done:
+    # the profile's entry refuses it for every MCP method, so neither its
+    # tools nor the resources and prompts of what is mounted on it answer.
     token = production.token_store.create(
         "stray", "palaia-agent-watcher", ["vault:watch:read", "vault:watch:write"]
     )
-    transport = mcp_client_transport(production.app, AGENT_URL, token=token.token)
-    async with Client(transport) as client:
-        for name, arguments in (
-            ("watch_memory_write", {"title": "x", "body": "y"}),
-            ("telegram_send", {"bot": "ops", "chat": REPORT_CHAT, "text": "hi"}),
-        ):
-            result = await client.call_tool(name, arguments, raise_on_error=False)
-            assert result.is_error, name
-            assert "not running" in str(result.content)
+    assert await _entry_refused(production, token.token)
     assert api.sent == []
     # Its tool set is listed as managed by palaia, and a person cannot edit
     # or delete it (only the agent's own definition changes it).
@@ -463,17 +470,13 @@ async def test_during_a_run_only_the_runs_own_token_reaches_the_agents_tools(
         async with Client(own) as client:
             mine = await client.call_tool("watch_memory_list", {}, raise_on_error=False)
             seen["own_ok"] = not mine.is_error
-        other = mcp_client_transport(production.app, AGENT_URL, token=stray.token)
-        async with Client(other) as client:
-            for name, arguments in (
-                ("watch_memory_write", {"title": "x", "body": "y"}),
-                ("telegram_send", {"bot": "ops", "chat": str(ASKING_CHAT), "text": "hi"}),
-            ):
-                result = await client.call_tool(name, arguments, raise_on_error=False)
-                seen[name] = (result.is_error, str(result.content))
+            await client.list_resources()
+            await client.list_prompts()
+            seen["own_lists"] = True
+        seen["stray_refused"] = await _entry_refused(production, stray.token)
         return SessionResult(exit_code=0, stdout="done")
 
-    service._runner_factory = lambda agent: _Scripted(model)  # noqa: SLF001 - the test seam
+    service._runner_factory = lambda agent, model_: _Scripted(model)  # noqa: SLF001 - the test seam
     await service.create(
         "watcher",
         AgentSpec.model_validate(
@@ -489,11 +492,8 @@ async def test_during_a_run_only_the_runs_own_token_reaches_the_agents_tools(
         "ops", message_update(60, chat_id=ASKING_CHAT, text="hello", message_id=78)
     )
     await _finished(service, 1)
-    assert seen["own_ok"] is True
-    for name in ("watch_memory_write", "telegram_send"):
-        refused, text = seen[name]
-        assert refused, name
-        assert "short-lived token of its current run" in text
+    assert seen["own_ok"] is True and seen["own_lists"] is True
+    assert seen["stray_refused"] is True
     assert api.sent == []
 
 

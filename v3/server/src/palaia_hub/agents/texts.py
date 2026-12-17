@@ -87,12 +87,22 @@ _EN = {
         "tools.telegram to true, or remove the chats."
     ),
     "step_names": "script steps need different names.",
+    "script_only_steps": (
+        'a script-only agent needs at least one script step. Fix: add one, or set mode to "model".'
+    ),
+    "script_only_model": (
+        'a script-only agent runs no model. Fix: leave model out, or set mode to "model".'
+    ),
     "yaml_parse": "{path}: could not parse YAML ({error}). Fix: correct the syntax.",
     "yaml_list": "{path}: expected an 'agents:' list.",
     "yaml_invalid": "{path}: agent #{index} is invalid ({problems}). Fix: correct or remove it.",
     # ----------------------------------------------------------- summary
     "sum_head": "Agent “{name}”: {purpose}",
     "sum_model_settings": "Model: the one chosen in Settings › Model.",
+    "sum_model_script_only": (
+        "Model: none. Its script steps are the whole run; the last one's output goes to its runs "
+        "journal."
+    ),
     "sum_model_tool": (
         "Model: the AI tool {tool} on the palaia server (runs count against that "
         "subscription's own limits)."
@@ -214,6 +224,14 @@ _DE = {
         "Lösung: Setz tools.telegram auf true oder entferne die Chats."
     ),
     "step_names": "Skript-Schritte brauchen verschiedene Namen.",
+    "script_only_steps": (
+        "Ein Agent nur mit Skript braucht mindestens einen Skript-Schritt. Lösung: Füg einen hinzu "
+        'oder setz mode auf "model".'
+    ),
+    "script_only_model": (
+        "Ein Agent nur mit Skript nutzt kein Modell. Lösung: Lass model weg oder setz mode auf "
+        '"model".'
+    ),
     "yaml_parse": (
         "{path}: YAML konnte nicht gelesen werden ({error}). Lösung: Korrigiere die Syntax."
     ),
@@ -223,6 +241,10 @@ _DE = {
     ),
     "sum_head": "Agent „{name}“: {purpose}",
     "sum_model_settings": "Modell: das unter Einstellungen › Modell gewählte.",
+    "sum_model_script_only": (
+        "Modell: keins. Die Skript-Schritte sind der ganze Lauf; die Ausgabe des letzten steht in "
+        "seinen Läufen."
+    ),
     "sum_model_tool": (
         "Modell: das KI-Werkzeug {tool} auf dem palaia Server (Läufe zählen gegen die "
         "Grenzen dieses Abos)."
@@ -342,6 +364,14 @@ _ES = {
         "Telegram. Solución: pon tools.telegram en true o quita los chats."
     ),
     "step_names": "Los pasos de script necesitan nombres distintos.",
+    "script_only_steps": (
+        "Un agente solo de script necesita al menos un paso de script. Solución: añade uno o pon "
+        'mode en "model".'
+    ),
+    "script_only_model": (
+        "Un agente solo de script no usa ningún modelo. Solución: quita model o pon mode en "
+        '"model".'
+    ),
     "yaml_parse": "{path}: no se pudo leer el YAML ({error}). Solución: corrige la sintaxis.",
     "yaml_list": "{path}: se esperaba una lista 'agents:'.",
     "yaml_invalid": (
@@ -349,6 +379,10 @@ _ES = {
     ),
     "sum_head": "Agente «{name}»: {purpose}",
     "sum_model_settings": "Modelo: el elegido en Ajustes › Modelo.",
+    "sum_model_script_only": (
+        "Modelo: ninguno. Sus pasos de script son toda la ejecución; la salida del último queda en "
+        "sus ejecuciones."
+    ),
     "sum_model_tool": (
         "Modelo: la herramienta de IA {tool} en el servidor de palaia (las ejecuciones cuentan "
         "para los límites de esa suscripción)."
@@ -466,6 +500,14 @@ _FR = {
         "Solution : mets tools.telegram à true, ou retire les chats."
     ),
     "step_names": "Les étapes de script doivent avoir des noms différents.",
+    "script_only_steps": (
+        "Un agent uniquement script a besoin d'au moins une étape de script. Solution : "
+        'ajoutes-en une ou mets mode sur "model".'
+    ),
+    "script_only_model": (
+        "Un agent uniquement script n'utilise aucun modèle. Solution : retire model ou mets mode "
+        'sur "model".'
+    ),
     "yaml_parse": "{path} : impossible de lire le YAML ({error}). Solution : corrige la syntaxe.",
     "yaml_list": "{path} : une liste 'agents:' était attendue.",
     "yaml_invalid": (
@@ -474,6 +516,10 @@ _FR = {
     ),
     "sum_head": "Agent « {name} » : {purpose}",
     "sum_model_settings": "Modèle : celui choisi dans Réglages › Modèle.",
+    "sum_model_script_only": (
+        "Modèle : aucun. Ses étapes de script sont toute l'exécution ; la sortie de la dernière va "
+        "dans ses exécutions."
+    ),
     "sum_model_tool": (
         "Modèle : l'outil d'IA {tool} sur le serveur palaia (les exécutions comptent dans les "
         "limites de cet abonnement)."
@@ -590,6 +636,14 @@ _IT = {
         "imposta tools.telegram a true o togli le chat."
     ),
     "step_names": "I passi di script hanno bisogno di nomi diversi.",
+    "script_only_steps": (
+        "Un agente solo script ha bisogno di almeno un passo di script. Soluzione: aggiungine uno "
+        'o imposta mode su "model".'
+    ),
+    "script_only_model": (
+        "Un agente solo script non usa alcun modello. Soluzione: togli model o imposta mode su "
+        '"model".'
+    ),
     "yaml_parse": "{path}: impossibile leggere lo YAML ({error}). Soluzione: correggi la sintassi.",
     "yaml_list": "{path}: era atteso un elenco 'agents:'.",
     "yaml_invalid": (
@@ -597,6 +651,10 @@ _IT = {
     ),
     "sum_head": "Agente «{name}»: {purpose}",
     "sum_model_settings": "Modello: quello scelto in Impostazioni › Modello.",
+    "sum_model_script_only": (
+        "Modello: nessuno. I suoi passi di script sono tutta l'esecuzione; l'output dell'ultimo "
+        "finisce nelle sue esecuzioni."
+    ),
     "sum_model_tool": (
         "Modello: lo strumento di IA {tool} sul server palaia (le esecuzioni contano nei "
         "limiti di quell'abbonamento)."
