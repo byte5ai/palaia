@@ -120,7 +120,7 @@ export const skillMessages = defineMessages("skills", {
       "LM Studio es un host MCP, no un cargador de skills: no tiene dónde poner un SKILL.md. La memoria funciona igualmente; pon las mismas indicaciones en el prompt de sistema del modelo o pídelas directamente.",
     genericNote:
       "Si tu herramienta lee carpetas SKILL.md (unas cuarenta lo hacen), estos archivos sirven tal cual: una carpeta por skill, con SKILL.md dentro, en el directorio que escanee tu herramienta. Si no lo hace, la memoria funciona igualmente sin ellos.",
-    unknownNote: "No hemos comprobado si este cliente carga paquetes SKILL.md.",
+    unknownNote: "No hemos comprobado si esta app de IA carga paquetes SKILL.md.",
     filesWhere:
       "Los archivos de las skills están en tu panel de palaia: abre **Apps de IA** y elige la " +
       "app. **Instalar la skill** tiene la principal, con **Copiar la skill** y una descarga " +
@@ -180,7 +180,7 @@ export const skillMessages = defineMessages("skills", {
       "LM Studio est un hôte MCP, pas un chargeur de skills — il n'a aucun endroit où mettre un SKILL.md. La mémoire fonctionne quand même ; mets les mêmes consignes dans le prompt système du modèle, ou demande-les directement.",
     genericNote:
       "Si ton outil lit des dossiers SKILL.md (une quarantaine le font), ces fichiers marchent tels quels : un dossier par skill, avec SKILL.md dedans, dans le répertoire que ton outil analyse. Sinon, la mémoire fonctionne quand même sans eux.",
-    unknownNote: "Nous n'avons pas vérifié si ce client charge des paquets SKILL.md.",
+    unknownNote: "Nous n'avons pas vérifié si cette app d'IA charge des paquets SKILL.md.",
     filesWhere:
       "Les fichiers des skills sont dans ton tableau de bord palaia : ouvre **Apps d'IA** et " +
       "choisis l'app. **Installer la skill** contient la principale, avec **Copier la skill** " +
@@ -240,7 +240,7 @@ export const skillMessages = defineMessages("skills", {
       "LM Studio è un host MCP, non un caricatore di skill: non ha un posto dove mettere un SKILL.md. La memoria funziona comunque; metti le stesse istruzioni nel prompt di sistema del modello oppure chiedile direttamente.",
     genericNote:
       "Se il tuo strumento legge cartelle SKILL.md (una quarantina lo fanno), questi file funzionano così come sono: una cartella per skill, con dentro SKILL.md, nella cartella che il tuo strumento analizza. Se non lo fa, la memoria funziona comunque senza.",
-    unknownNote: "Non abbiamo verificato se questo client carica pacchetti SKILL.md.",
+    unknownNote: "Non abbiamo verificato se questa app di AI carica pacchetti SKILL.md.",
     filesWhere:
       "I file delle skill sono nella tua dashboard di palaia: apri **App di AI** e scegli " +
       "l'app. **Installa la skill** contiene quella principale, con **Copia la skill** e un " +

@@ -380,8 +380,8 @@ _T = define_messages(
             "no_profile": "No hay ningún conjunto de herramientas en la ruta {path!r}.",
             "default_profile": (
                 "El conjunto de herramientas predeterminado no se puede eliminar: es donde "
-                "se conectan los clientes cuando no hay nada más configurado. Crea otro "
-                "conjunto de herramientas y apunta los clientes a él."
+                "se conectan las apps de IA cuando no hay nada más configurado. Crea otro "
+                "conjunto de herramientas y apunta las apps de IA a él."
             ),
         },
         "fr": {
@@ -403,8 +403,8 @@ _T = define_messages(
             "no_profile": "Aucun jeu d'outils au chemin {path!r}.",
             "default_profile": (
                 "Le jeu d'outils par défaut ne peut pas être supprimé : c'est là que se "
-                "connectent les clients quand rien d'autre n'est configuré. Crée un autre jeu "
-                "d'outils et pointe les clients dessus."
+                "connectent les apps d'IA quand rien d'autre n'est configuré. Crée un autre "
+                "jeu d'outils et pointe les apps d'IA dessus."
             ),
         },
         "it": {
@@ -426,8 +426,8 @@ _T = define_messages(
             "no_profile": "Nessun set di strumenti al percorso {path!r}.",
             "default_profile": (
                 "Il set di strumenti predefinito non può essere eliminato: è dove si collegano "
-                "i client quando non è configurato altro. Crea un altro set di strumenti e "
-                "punta i client su quello."
+                "le app di AI quando non è configurato altro. Crea un altro set di strumenti "
+                "e punta le app di AI su quello."
             ),
         },
     },

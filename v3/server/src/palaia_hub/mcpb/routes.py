@@ -91,9 +91,9 @@ _T = define_messages(
         },
         "es": {
             "no_auth": (
-                "No hay ningún método de autenticación de clientes configurado (ni OAuth ni "
-                "tokens): un paquete descargado no tendría cómo autenticarse. Activa OAuth "
-                "(Ajustes › Acceso e inicio de sesión) o la autenticación con token."
+                "No hay ningún método de autenticación configurado para las apps de IA (ni "
+                "OAuth ni tokens): un paquete descargado no tendría cómo autenticarse. Activa "
+                "OAuth (Ajustes › Acceso e inicio de sesión) o la autenticación con token."
             ),
             "bad_profile": (
                 "{profile!r} no es una ruta del conjunto de herramientas (letras minúsculas, "
@@ -103,9 +103,9 @@ _T = define_messages(
         },
         "fr": {
             "no_auth": (
-                "Aucune méthode d'authentification des clients n'est configurée (ni OAuth ni "
-                "jeton) : un paquet téléchargé n'aurait aucun moyen de s'authentifier. Active "
-                "OAuth (Réglages › Accès et connexion) ou l'authentification par jeton."
+                "Aucune méthode d'authentification n'est configurée pour les apps d'IA (ni "
+                "OAuth ni jeton) : un paquet téléchargé n'aurait aucun moyen de s'authentifier. "
+                "Active OAuth (Réglages › Accès et connexion) ou l'authentification par jeton."
             ),
             "bad_profile": (
                 "{profile!r} n'est pas un chemin de jeu d'outils (lettres minuscules, "
@@ -115,8 +115,8 @@ _T = define_messages(
         },
         "it": {
             "no_auth": (
-                "Nessun metodo di autenticazione dei client è configurato (né OAuth né token): "
-                "un pacchetto scaricato non avrebbe modo di autenticarsi. Attiva OAuth "
+                "Nessun metodo di autenticazione è configurato per le app di AI (né OAuth né "
+                "token): un pacchetto scaricato non avrebbe modo di autenticarsi. Attiva OAuth "
                 "(Impostazioni › Accesso e login) o l'autenticazione con token."
             ),
             "bad_profile": (
