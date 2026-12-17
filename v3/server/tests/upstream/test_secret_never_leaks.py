@@ -135,4 +135,6 @@ async def test_the_status_shape_has_nowhere_to_put_a_value(
         "tools",
         # The same one-line detail as a catalog text (issue 718): no value in it either.
         "detail_text",
+        # Whether the server refused the credentials (#1092): a flag, no value.
+        "sign_in_refused",
     }

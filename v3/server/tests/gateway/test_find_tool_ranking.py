@@ -49,3 +49,21 @@ def test_a_part_of_the_name_as_written_still_finds_it() -> None:
 def test_a_short_word_matches_whole_words_only() -> None:
     assert _score("to", _tool("x", "a tool")) == 0
     assert _score("setting", _tool("x", "change settings")) == 1
+
+
+def test_a_query_in_a_script_without_spaces_finds_its_words_inside_a_phrase() -> None:
+    """#1092: the description "搜索笔记" is one run of letters; "搜索"
+    (search) and "笔记" (notes) are still found in it, as written."""
+    search = _tool("work_memory_search", "搜索笔记。")
+    assert _score("搜索", search) == 1
+    assert _score("笔记", search) == 1
+    assert _ranked("搜索", STATUS, WORDY, search)[0] == "work_memory_search"
+    assert _score("搜索", _tool("x", "Search notes.")) == 0
+
+
+def test_words_in_other_latin_scripts_count_whole() -> None:
+    """#1092: "über" and "änderung" are words, not the bare "ber"."""
+    notes = _tool("x", "Notizen über Änderungen")
+    assert _score("über", notes) == 1
+    assert _score("Änderung", notes) == 1
+    assert _score("ber", notes) == 0

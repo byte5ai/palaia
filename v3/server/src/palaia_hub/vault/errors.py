@@ -17,6 +17,9 @@ _T = define_messages(
     "vault.errors",
     {
         "en": {
+            "being_created": "the memory {name!r} or its folder {path} is being created "
+            "right now by another request. Fix: wait a moment, then reload the list of "
+            "memories; try again only if it is not there.",
             "invalid_name": "vault name {name!r} is invalid. Fix: use 1-32 characters of "
             "[a-z0-9-], starting with a letter or digit (it becomes the "
             "vault's MCP tool-family name).",
@@ -59,6 +62,9 @@ _T = define_messages(
             "Fix: nothing to delete — refresh the catalog with engine.refresh().",
         },
         "de": {
+            "being_created": "Das Gedächtnis {name!r} oder sein Ordner {path} wird gerade "
+            "von einer anderen Anfrage angelegt. Lösung: warte einen Moment und lade dann "
+            "die Liste der Gedächtnisse neu; versuch es nur erneut, wenn es dort fehlt.",
             "invalid_name": "Der Gedächtnis-Name {name!r} ist ungültig. Lösung: nimm 1 bis 32 "
             "Zeichen aus [a-z0-9-], beginnend mit einem Buchstaben oder einer Ziffer "
             "(er wird zum Namen der MCP-Tool-Familie des Gedächtnisses).",
@@ -107,6 +113,9 @@ _T = define_messages(
             "Lösung: es gibt nichts zu löschen — lade den Katalog mit engine.refresh() neu.",
         },
         "es": {
+            "being_created": "Otra solicitud está creando ahora mismo la memoria {name!r} o "
+            "su carpeta {path}. Solución: espera un momento y vuelve a cargar la lista de "
+            "memorias; inténtalo de nuevo solo si no aparece.",
             "invalid_name": "El nombre de memoria {name!r} no es válido. Solución: usa de 1 a "
             "32 caracteres de [a-z0-9-], empezando por una letra o un dígito (pasa a ser "
             "el nombre de la familia de herramientas MCP de la memoria).",
@@ -155,6 +164,9 @@ _T = define_messages(
             "engine.refresh().",
         },
         "fr": {
+            "being_created": "Une autre demande est en train de créer la mémoire {name!r} ou "
+            "son dossier {path}. Solution : attends un instant, puis recharge la liste des "
+            "mémoires ; réessaie seulement si elle n'y est pas.",
             "invalid_name": "Le nom de mémoire {name!r} n'est pas valide. Solution : utilise de "
             "1 à 32 caractères parmi [a-z0-9-], en commençant par une lettre ou un chiffre "
             "(il devient le nom de la famille d'outils MCP de la mémoire).",
@@ -203,6 +215,9 @@ _T = define_messages(
             "engine.refresh().",
         },
         "it": {
+            "being_created": "Un'altra richiesta sta creando proprio ora la memoria {name!r} "
+            "o la sua cartella {path}. Soluzione: aspetta un momento, poi ricarica l'elenco "
+            "delle memorie; riprova solo se non c'è.",
             "invalid_name": "Il nome di memoria {name!r} non è valido. Soluzione: usa da 1 a 32 "
             "caratteri tra [a-z0-9-], iniziando con una lettera o una cifra (diventa il nome "
             "della famiglia di strumenti MCP della memoria).",
