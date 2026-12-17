@@ -16,6 +16,14 @@ capability a user would notice.
 
 - **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
 
+### Memory
+
+- **A tidy-up run sees only the memory it tidies.** The model judging a
+  memory's notes no longer learns the names and purposes of your other
+  memories, and the internal connection it uses now opens only for the
+  short-lived pass palaia gives each run, not for any saved access key.
+  (#1095)
+
 ### Install and update
 
 - **The installer no longer calls a server new when it cannot read its nftables rules**: a failing `nft list ruleset` now says it is unclear whether a firewall is in effect, as the iptables checks already do (#1091).
