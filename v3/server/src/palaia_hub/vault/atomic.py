@@ -111,7 +111,11 @@ def replace_file_bytes(path: Path, data: bytes) -> None:
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
-            os.fchmod(handle.fileno(), stat.S_IMODE(before.st_mode))
+            mode = stat.S_IMODE(before.st_mode)
+            if hasattr(os, "fchmod"):
+                os.fchmod(handle.fileno(), mode)
+            else:  # Windows before Python 3.13 (issue #1091)
+                os.chmod(tmp_path, mode)
             created = os.fstat(handle.fileno())
             if (created.st_uid, created.st_gid) != (before.st_uid, before.st_gid):
                 os.fchown(handle.fileno(), before.st_uid, before.st_gid)
