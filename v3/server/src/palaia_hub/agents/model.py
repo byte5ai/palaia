@@ -29,7 +29,9 @@ from .models import DEFAULT_TURNS, AgentDefinition, AgentSpec
 from .profile import agent_profile_path
 from .texts import T
 
-RunnerFactory = Callable[[AgentDefinition], SessionRunner]
+#: Builds one run's model session for an agent and the model its run checked
+#: (never what Settings › Model says by the time the steps are done).
+RunnerFactory = Callable[[AgentDefinition, ModelSettings], SessionRunner]
 
 
 class AgentLedger(SpendingLedger):
@@ -128,11 +130,10 @@ def build_runner_factory(
     helper_base_url: str,
 ) -> RunnerFactory:
     """Production: one :class:`ModelSessionRunner` per run, for the agent's
-    profile, model and limits. The run's token is the agent service's
-    (``tokens=None`` keeps it)."""
+    profile, the model its run checked and its limits. The run's token is
+    the agent service's (``tokens=None`` keeps it)."""
 
-    def factory(agent: AgentDefinition) -> SessionRunner:
-        model = effective_model(agent, selection.current)
+    def factory(agent: AgentDefinition, model: ModelSettings) -> SessionRunner:
         limits = agent.limits
 
         def tool() -> ToolName | None:
@@ -144,8 +145,16 @@ def build_runner_factory(
             return model.api.model_copy(update={"monthly_limit_usd": limits.monthly_budget_usd})
 
         def hub_api() -> ApiModelSettings | None:
-            current = selection.current
-            return current.api if current.choice == "api" else None
+            # The hub's monthly limit holds whenever API settings are
+            # stored, also while Settings › Model shows an AI tool (#1090).
+            return selection.current.api
+
+        def endpoint_check(settings: ApiModelSettings) -> str | None:
+            # The endpoint the run checked and the stored key are checked
+            # as a pair right at the call, against Settings › Model as it
+            # is then: a key changed there meanwhile never goes to the old
+            # address (#1090).
+            return endpoint_problem(ModelSettings(choice="api", api=settings), selection.current)
 
         api: SessionRunner | None = None
         if key_provider is not None and hub_ledger is not None:
@@ -156,6 +165,7 @@ def build_runner_factory(
                 ledger,
                 timeout=float(limits.max_run_seconds),
                 max_turns=limits.max_turns or DEFAULT_TURNS,
+                endpoint_check=endpoint_check,
             )
         return ModelSessionRunner(
             selection=ModelSelection(model),

@@ -280,6 +280,13 @@ class OutboundFence(Protocol):
     def check(self, profile: str, bot: str, chat: str) -> None:
         """Raise :class:`NotPermittedError` when ``profile`` may not send there."""
 
+    def reserve(self, profile: str, bot: str, chat: str) -> None:
+        """Check a send and take what it counts against before it goes out
+        (raise :class:`NotPermittedError` when nothing is left)."""
+
+    def release(self, profile: str, bot: str, chat: str) -> None:
+        """Give back what :meth:`reserve` took: the send clearly failed."""
+
     def sent(self, profile: str, bot: str, chat: str) -> None:
         """Count one message ``profile`` sent there."""
 
@@ -970,12 +977,23 @@ class TelegramService:
         token = self._token(config)
         if learned is not None:
             await self._confirm_chat_name(token, bot, chat_ref, learned)
-        raw = await self._api.send_message(
-            token, chat_id=chat_ref, text=body, reply_to_message_id=reply_to_message_id
-        )
+        fence = self.fence if self.fence is not None and self.fence.covers(profile) else None
+        if fence is not None:
+            # A capped send takes its slot before the network call (#1090).
+            fence.reserve(profile, bot, chat_ref)
+        try:
+            raw = await self._api.send_message(
+                token, chat_id=chat_ref, text=body, reply_to_message_id=reply_to_message_id
+            )
+        except TelegramApiError as exc:
+            # Telegram answered and refused: nothing went out. Without an
+            # answer (network, 5xx) the message may have arrived; it counts.
+            if fence is not None and exc.status is not None and 400 <= exc.status < 500:
+                fence.release(profile, bot, chat_ref)
+            raise
         sent = _sent_from(bot, raw, chat_ref, reply_to_message_id, len(body))
-        if self.fence is not None and self.fence.covers(profile):
-            self.fence.sent(profile, bot, chat_ref)
+        if fence is not None:
+            fence.sent(profile, bot, chat_ref)
         self._ledger.record(
             bot=bot,
             chat_id=sent.chat_id,
