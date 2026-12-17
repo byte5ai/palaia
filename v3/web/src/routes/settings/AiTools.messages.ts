@@ -69,7 +69,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     title: "KI-Werkzeuge",
     settings: "Einstellungen",
     description:
-      "KI-Werkzeuge auf dem palaia-Server, die deine Erinnerungen mit deinem eigenen Abo aufräumen können.",
+      "KI-Werkzeuge auf dem palaia-Server, die deine Gedächtnisse mit deinem eigenen Tarif aufräumen können.",
     privacy:
       "palaia sieht und speichert deine Anmeldungen nie: Jedes Werkzeug verwaltet seine eigene, und jeder Lauf zählt auf die Nutzungsgrenzen deines eigenen Tarifs.",
     checkAgain: "Erneut prüfen",
@@ -99,7 +99,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     textSignedIn: "Angemeldet.",
     plan: (plan: string) => `Angemeldet · Tarif: ${plan}`,
     textChecking:
-      "Prüft, ob es sich auf palaias eigene Werkzeuge beschränken lässt. Das dauert einen Moment.",
+      "Prüft, ob es sich auf palaias eigene Tools beschränken lässt. Das dauert einen Moment.",
     cannotConfine: (reason: string) =>
       `Gefunden, aber palaia kann es nicht davon abhalten, andere Programme zu starten oder Dateien zu ändern: ${reason}`,
     cannotConfineNoReason:
@@ -135,7 +135,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     title: "Herramientas de IA",
     settings: "Ajustes",
     description:
-      "Herramientas de IA en el servidor de palaia que pueden ordenar tus memorias con tu propia suscripción.",
+      "Herramientas de IA en el servidor de palaia que pueden ordenar tus memorias con tu propio plan.",
     privacy:
       "palaia nunca ve ni guarda tus inicios de sesión: cada herramienta guarda el suyo, y cada ejecución cuenta para los límites de uso de tu propio plan.",
     checkAgain: "Comprobar de nuevo",
@@ -199,7 +199,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     title: "Outils d'IA",
     settings: "Réglages",
     description:
-      "Des outils d'IA sur le serveur palaia qui peuvent ranger tes mémoires avec ton propre abonnement.",
+      "Des outils d'IA sur le serveur palaia qui peuvent ranger tes mémoires avec ton propre forfait.",
     privacy:
       "palaia ne voit ni ne stocke jamais tes connexions : chaque outil garde la sienne, et chaque exécution compte dans les limites d'utilisation de ton propre forfait.",
     checkAgain: "Vérifier à nouveau",
@@ -263,7 +263,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     title: "Strumenti di AI",
     settings: "Impostazioni",
     description:
-      "Strumenti di AI sul server palaia che possono riordinare le tue memorie con il tuo abbonamento personale.",
+      "Strumenti di AI sul server palaia che possono riordinare le tue memorie con il tuo piano personale.",
     privacy:
       "palaia non vede né salva mai i tuoi accessi: ogni strumento conserva il suo, e ogni esecuzione conta nei limiti di utilizzo del tuo piano.",
     checkAgain: "Controlla di nuovo",

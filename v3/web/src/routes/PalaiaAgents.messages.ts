@@ -461,7 +461,7 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     offText: "Aggiorna palaia a una versione con gli agenti.",
     emptyTitle: "Ancora nessun agente",
     emptyText:
-      "Parti da una ricetta o chiedi alla tua app di IA di configurarne uno (usa palaia_agent_create).",
+      "Parti da una ricetta o chiedi alla tua app di AI di configurarne uno (usa palaia_agent_create).",
     recipeWatch: "Controllare le modifiche di una pagina web",
     recipeDigest: "Riepilogo giornaliero su Telegram",
 

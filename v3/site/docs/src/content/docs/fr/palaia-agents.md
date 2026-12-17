@@ -184,7 +184,7 @@ autant.
 ## Étapes de script {#script-steps}
 
 Une étape de script, c'est du Python qui tourne avant le modèle, dans un
-conteneur verrouillé lancé par le service auxiliaire des modules de
+conteneur verrouillé lancé par le superviseur des modules de
 palaia : pas d'accès aux fichiers du serveur, pas de droits particuliers,
 mémoire et temps limités, et pas de réseau sauf si tu l'autorises
 (récupérer une page en a besoin). Elle n'a pas de clé palaia et ne peut
@@ -194,7 +194,7 @@ l'agent comme texte venu de l'extérieur. Elle peut garder des fichiers dans
 Supprimer l'agent supprime aussi `/data`, même si ses étapes de script
 avaient été retirées avant.
 
-Les étapes de script ont besoin du service auxiliaire des modules que met
+Les étapes de script ont besoin du superviseur des modules que met
 en place l'installateur de palaia (le même que celui qu'utilisent les
 modules). Sans lui, un agent avec des étapes de script ne peut pas être
 enregistré.

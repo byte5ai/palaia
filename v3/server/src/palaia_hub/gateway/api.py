@@ -349,16 +349,16 @@ _T = define_messages(
                 "es noch einmal."
             ),
             "curator_managed": (
-                "Das Kurator-Profil wird automatisch aus den Einstellungen unter `curator:` "
+                "Das Tool-Set des Kurators wird automatisch aus den Einstellungen unter `curator:` "
                 "verwaltet, nicht über diese API. Ändere den Abschnitt `curator:` in der "
                 "config.yaml oder füge ein Gedächtnis über den Assistenten hinzu (es kommt von "
-                "selbst ins Kurator-Profil)."
+                "selbst ins Tool-Set des Kurators)."
             ),
-            "no_profile": "Es gibt kein Profil mit dem Pfad {path!r}.",
+            "no_profile": "Es gibt kein Tool-Set mit dem Pfad {path!r}.",
             "default_profile": (
-                "Das Standardprofil lässt sich nicht löschen — dort verbinden sich Clients, "
-                "wenn nichts anderes eingerichtet ist. Lege ein anderes Profil an und richte "
-                "die Clients stattdessen darauf aus."
+                "Das Standard-Tool-Set lässt sich nicht löschen — dort verbinden sich KI-Apps, "
+                "wenn nichts anderes eingerichtet ist. Lege ein anderes Tool-Set an und richte "
+                "die KI-Apps stattdessen darauf aus."
             ),
         },
         "es": {
@@ -372,16 +372,16 @@ _T = define_messages(
                 "intentarlo."
             ),
             "curator_managed": (
-                "El perfil de curador se gestiona automáticamente desde los ajustes de "
-                "`curator:`, no a través de esta API. Edita la sección `curator:` de "
-                "config.yaml o añade una memoria con el asistente (se une sola al perfil de "
-                "curador)."
+                "El conjunto de herramientas del curador se gestiona automáticamente desde "
+                "los ajustes de `curator:`, no a través de esta API. Edita la sección "
+                "`curator:` de config.yaml o añade una memoria con el asistente (se une sola "
+                "al conjunto de herramientas del curador)."
             ),
-            "no_profile": "No hay ningún perfil en la ruta {path!r}.",
+            "no_profile": "No hay ningún conjunto de herramientas en la ruta {path!r}.",
             "default_profile": (
-                "El perfil predeterminado no se puede eliminar: es donde se conectan los "
-                "clientes cuando no hay nada más configurado. Crea otro perfil y apunta los "
-                "clientes a él."
+                "El conjunto de herramientas predeterminado no se puede eliminar: es donde "
+                "se conectan los clientes cuando no hay nada más configurado. Crea otro "
+                "conjunto de herramientas y apunta los clientes a él."
             ),
         },
         "fr": {
@@ -395,16 +395,16 @@ _T = define_messages(
                 "écriture, puis réessaie."
             ),
             "curator_managed": (
-                "Le profil de curateur est géré automatiquement à partir des réglages "
+                "Le jeu d'outils du curateur est géré automatiquement à partir des réglages "
                 "`curator:`, pas via cette API. Modifie la section `curator:` de config.yaml "
-                "ou ajoute une mémoire avec l'assistant (elle rejoint toute seule le profil de "
-                "curateur)."
+                "ou ajoute une mémoire avec l'assistant (elle rejoint toute seule le jeu "
+                "d'outils du curateur)."
             ),
-            "no_profile": "Aucun profil au chemin {path!r}.",
+            "no_profile": "Aucun jeu d'outils au chemin {path!r}.",
             "default_profile": (
-                "Le profil par défaut ne peut pas être supprimé : c'est là que se connectent "
-                "les clients quand rien d'autre n'est configuré. Crée un autre profil et "
-                "pointe les clients dessus."
+                "Le jeu d'outils par défaut ne peut pas être supprimé : c'est là que se "
+                "connectent les clients quand rien d'autre n'est configuré. Crée un autre jeu "
+                "d'outils et pointe les clients dessus."
             ),
         },
         "it": {
@@ -418,16 +418,16 @@ _T = define_messages(
                 "riprova."
             ),
             "curator_managed": (
-                "Il profilo curatore è gestito automaticamente dalle impostazioni `curator:`, "
-                "non tramite questa API. Modifica la sezione `curator:` di config.yaml oppure "
-                "aggiungi una memoria con la procedura guidata (si unisce da sola al profilo "
-                "curatore)."
+                "Il set di strumenti del curatore è gestito automaticamente dalle impostazioni "
+                "`curator:`, non tramite questa API. Modifica la sezione `curator:` di "
+                "config.yaml oppure aggiungi una memoria con la procedura guidata (si unisce "
+                "da sola al set di strumenti del curatore)."
             ),
-            "no_profile": "Nessun profilo al percorso {path!r}.",
+            "no_profile": "Nessun set di strumenti al percorso {path!r}.",
             "default_profile": (
-                "Il profilo predefinito non può essere eliminato: è dove si collegano i client "
-                "quando non è configurato altro. Crea un altro profilo e punta i client su "
-                "quello."
+                "Il set di strumenti predefinito non può essere eliminato: è dove si collegano "
+                "i client quando non è configurato altro. Crea un altro set di strumenti e "
+                "punta i client su quello."
             ),
         },
     },

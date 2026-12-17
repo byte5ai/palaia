@@ -100,7 +100,7 @@ async def test_bundle_without_authentication_follows_the_requests_language(tmp_p
     )
     response = await _get(app, "/api/connect/mcpb", "de")
     assert response.status_code == 501
-    assert response.json()["detail"].startswith("Es ist keine Anmeldemethode für Clients")
+    assert response.json()["detail"].startswith("Es ist keine Anmeldemethode für KI-Apps")
 
 
 def test_gateway_save_failure_follows_the_requests_language() -> None:

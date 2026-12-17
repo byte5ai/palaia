@@ -52,7 +52,7 @@ Starte danach eine neue Sitzung. Nach einem palaia-Release holt
 Das Plugin enthält auch `palaia-install`, die Schritt-für-Schritt-Anleitung,
 der eine KI folgt, um palaia für dich einzurichten.
 
-## Claude im Web, Claude Desktop, mobil {#claude-on-the-web-claude-desktop-mobile}
+## Claude im Browser, Claude Desktop, mobil {#claude-on-the-web-claude-desktop-mobile}
 
 Die Claude-Apps teilen sich eine Skill-Einstellung in deinem Claude-Konto,
 und sie nehmen einen Skill als ZIP an:

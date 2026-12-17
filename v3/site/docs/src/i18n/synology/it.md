@@ -43,7 +43,7 @@ La cartella che hai scelto due passaggi fa contiene il file compose del progetto
 
 ## Avvialo {#start-it}
 
-Prosegui oltre le eventuali schermate di configurazione rimaste (Container Manager può proporti di configurare anche un accesso web rapido: puoi saltarlo, non serve) e completa la creazione del progetto. Container Manager scarica l'immagine e avvia i suoi due container: `palaia`, l'hub, e `palaia-addons`, l'aiutante che fa girare i componenti aggiuntivi che installi. Lo stato del progetto mostra **Running** quando entrambi sono attivi.
+Prosegui oltre le eventuali schermate di configurazione rimaste (Container Manager può proporti di configurare anche un accesso web rapido: puoi saltarlo, non serve) e completa la creazione del progetto. Container Manager scarica l'immagine e avvia i suoi due container: `palaia`, l'hub, e `palaia-addons`, il supervisore dei componenti aggiuntivi, che fa girare i componenti aggiuntivi che installi. Lo stato del progetto mostra **Running** quando entrambi sono attivi.
 
 <!-- screenshot: the finished project showing status Running, with its two containers (palaia, palaia-addons) listed -->
 

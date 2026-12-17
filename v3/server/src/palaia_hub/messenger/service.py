@@ -172,7 +172,7 @@ _T = define_messages(
                 "schick eine neue Rundmeldung ohne reply_to."
             ),
             "owner_to_owner": (
-                "Der Besitzer kann nicht an 'owner' senden. Lösung: Adressiere ein "
+                "Der Inhaber kann nicht an 'owner' senden. Lösung: Adressiere ein "
                 "Sitzungs-Handle aus dem Verzeichnis oder sende eine Rundmeldung an einen "
                 "Bereich."
             ),
@@ -195,7 +195,7 @@ _T = define_messages(
             ),
             "to_empty": (
                 "to ist leer. Lösung: Adressiere die Nachricht an ein Handle aus "
-                "directory_list/directory_query, an 'owner' für den Besitzer des Hubs, oder "
+                "directory_list/directory_query, an 'owner' für den Inhaber des Hubs, oder "
                 "setze type='broadcast' und gib in to eine Verzeichnis-Abfrage an."
             ),
             "unknown_recipient": (

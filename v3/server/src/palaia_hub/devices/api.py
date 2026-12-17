@@ -112,7 +112,7 @@ _T = define_messages(
             "decided": "This sign-in was already decided.",
         },
         "de": {
-            "owner_only": "Nur ein angemeldeter Eigentümer kann Geräte freigeben oder "
+            "owner_only": "Nur ein angemeldeter Inhaber kann Geräte freigeben oder "
             "abmelden, und in diesem Dashboard ist niemand angemeldet: Ohne Anmeldung "
             "könnte jeder in deinem Netzwerk einen Computer deine gespeicherten "
             "Schlüssel nutzen lassen. Lösung: schalte die Anmeldung unter "
@@ -150,7 +150,7 @@ _T = define_messages(
         "it": {
             "owner_only": "Solo un proprietario che ha effettuato l'accesso può "
             "approvare i dispositivi o disconnetterli, e nessuno ha effettuato "
-            "l'accesso a questo dashboard: senza accesso, chiunque nella tua rete "
+            "l'accesso a questa dashboard: senza accesso, chiunque nella tua rete "
             "potrebbe far usare a un computer le tue chiavi salvate. Soluzione: attiva "
             "l'accesso in Impostazioni › Accesso e login, poi accedi.",
             "no_code": "Non esiste nessun accesso con questo codice. Controlla il "

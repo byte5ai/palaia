@@ -157,7 +157,7 @@ tra le esecuzioni al giorno come qualsiasi altra esecuzione, perché costa lo st
 ## Passaggi di script {#script-steps}
 
 Un passaggio di script è codice Python che gira prima del modello, in un container
-blindato avviato dall'aiutante per i componenti aggiuntivi di palaia: nessun accesso ai
+blindato avviato dal supervisore dei componenti aggiuntivi di palaia: nessun accesso ai
 file del server, nessun diritto speciale, memoria e tempo limitati, e nessuna rete a meno
 che tu non la consenta (per scaricare una pagina serve). Non ha una chiave di palaia e
 non può usare gli strumenti di palaia. Ciò che stampa viene passato all'agente come testo
@@ -165,14 +165,14 @@ esterno. Può tenere file in `/data`, che appartiene a quell'agente e resta tra
 un'esecuzione e l'altra. Eliminare l'agente elimina anche `/data`, anche se i suoi
 passaggi di script erano stati rimossi prima.
 
-I passaggi di script hanno bisogno dell'aiutante per i componenti aggiuntivi che
+I passaggi di script hanno bisogno del supervisore dei componenti aggiuntivi che
 l'installer di palaia configura (lo stesso che usano i componenti aggiuntivi). Senza di
 esso, un agente con passaggi di script non si può salvare.
 
 ## Quanto costa {#what-it-costs}
 
 Con uno strumento di AI sul server (Claude Code, Codex), le esecuzioni contano sui limiti
-di quell'abbonamento. Con una chiave API, il costo di ogni esecuzione viene conteggiato:
+di quel piano. Con una chiave API, il costo di ogni esecuzione viene conteggiato:
 ogni agente ha un suo budget mensile (5 dollari USA, se non imposti diversamente), e in
 più vale il limite di tutto il server in **Impostazioni › Modello**. Un'esecuzione che
 raggiunge un limite si ferma e lo scrive nel registro.

@@ -78,7 +78,7 @@ _T = define_messages(
         },
         "de": {
             "owner_only_admin_key": (
-                "Nur ein angemeldetes Besitzerkonto kann einer App erlauben, palaia zu "
+                "Nur ein angemeldetes Inhaber-Konto kann einer App erlauben, palaia zu "
                 "verwalten: Ein solcher Schlüssel kann jede Einstellung ändern. Lösung: melde "
                 "dich im Dashboard an oder schalte die Anmeldung unter Einstellungen \u203a "
                 "Zugang & Anmeldung ein."

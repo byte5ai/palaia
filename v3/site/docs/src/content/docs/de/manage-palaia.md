@@ -35,10 +35,10 @@ steht [weiter unten](#only-you-in-the-dashboard)):
 - **Add-ons und Tools** — Add-ons installieren, aktualisieren, ihre
   Einstellungen ändern, ein- oder ausschalten und entfernen, Tool-Sets
   ändern, fremde Server verbinden, Geheimnisse speichern.
-- **KI-Tools und Modell** — ein KI-Tool auf deinem Server installieren,
+- **KI-Werkzeuge und Modell** — ein KI-Werkzeug auf deinem Server installieren,
   es bei deinem Konto anmelden (die App gibt dir den Link und den Code), es
   abmelden und wählen, welches Modell deine Gedächtnisse einsortiert und
-  aufräumt. Siehe [KI-Tools auf deinem Server](/ai-tools/).
+  aufräumt. Siehe [KI-Werkzeuge auf deinem Server](/ai-tools/).
 - **Nachrichten, Telegram, Automationen und Webhooks** — dasselbe wie auf
   ihren Seiten im Dashboard.
 
@@ -74,7 +74,7 @@ machst du selbst im Dashboard:
 Manche Änderungen lassen sich schwer rückgängig machen oder unterbrechen
 palaia kurz, zum Beispiel: ein Update installieren, neu starten, ändern, wer
 palaia erreichen kann, ein Add-on installieren, aktualisieren oder entfernen
-oder seine Einstellungen ändern, ein KI-Tool installieren oder abmelden, auf
+oder seine Einstellungen ändern, ein KI-Werkzeug installieren oder abmelden, auf
 einen bezahlten API-Schlüssel umstellen, ein Gedächtnis schließen, Notizen
 importieren, eine Git-Kopie stoppen, eine Verbindung widerrufen, ein
 Tool-Set, ein Geheimnis, eine Automation oder einen Webhook löschen, einen

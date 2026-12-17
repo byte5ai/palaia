@@ -8,7 +8,7 @@ description: Ein Knopf lädt eine Kopie deiner Gedächtnisse und Einstellungen h
 Im Dashboard speichert **Einstellungen › Backups › Backup herunterladen**
 eine Datei mit allem, was palaia für dich gespeichert hat: jedes Gedächtnis
 im Datenordner von palaia samt Verlauf, die Einstellungen von palaia, dein
-Besitzer-Konto, der Zugangsschlüssel jeder KI-App, gespeicherte Schlüssel
+Inhaber-Konto, der Zugangsschlüssel jeder KI-App, gespeicherte Schlüssel
 für Add-ons und verbundene Tools sowie deine Automationen und Webhooks.
 
 Ein Gedächtnis, das du in einem eigenen Ordner angelegt hast (die Option
@@ -278,7 +278,7 @@ woanders liegt. Nur die Notizen kommen dorthin: keine Schlüssel, keine
 Passwörter, keine Einstellungen von palaia selbst. Deshalb darf das zu einem
 gehosteten Dienst gehen, wo ein vollständiges Backup das nicht sollte.
 
-Dafür brauchst du die Anmeldung am Dashboard: Nur ein angemeldeter Besitzer
+Dafür brauchst du die Anmeldung am Dashboard: Nur ein angemeldeter Inhaber
 kann es einrichten, weil das hier eingegebene Zugriffstoken in dein
 Repository schreiben kann.
 

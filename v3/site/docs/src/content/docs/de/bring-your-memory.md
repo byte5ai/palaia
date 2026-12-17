@@ -1,9 +1,9 @@
 ---
 title: Dein bisheriges Gedächtnis mitbringen
-description: Hol nach palaia, was deine KI-Tools und Notiz-Apps schon wissen. Am einfachsten bittest du deine KI darum.
+description: Hol nach palaia, was deine KI-Apps und Notiz-Apps schon wissen. Am einfachsten bittest du deine KI darum.
 ---
 
-Deine KI-Tools und Notiz-Apps wissen schon eine Menge über dich und deine
+Deine KI-Apps und Notiz-Apps wissen schon eine Menge über dich und deine
 Arbeit. palaia kann das meiste davon mitnehmen, aus mehreren Tools
 gleichzeitig, ohne dort etwas zu ändern.
 
@@ -43,7 +43,7 @@ dieselbe Anleitung, du musst die Details unten also nicht kennen.
   Hintergrundprozess sortiert sie in Notizen ein (siehe
   [Dein Gedächtnis](/memory/)). Dieser Prozess nutzt ein KI-Modell und
   startet deshalb erst, wenn du eines unter **Einstellungen › Modell**
-  wählst (siehe [KI-Tools auf deinem Server](/ai-tools/)); bis dahin
+  wählst (siehe [KI-Werkzeuge auf deinem Server](/ai-tools/)); bis dahin
   bleiben diese Einträge unter **Einzusortieren**. MemPalace, Mem0, Zep und
   OpenClaws LanceDB-Gedächtnis können stattdessen als fertige Notizen
   ankommen: Bitte deine KI darum, oder häng auf der Kommandozeile
@@ -97,7 +97,7 @@ Deine KI wählt den passenden; du kannst auch selbst einen nehmen.
   [Deploy-Anleitung](https://github.com/byte5ai/palaia/blob/main/v3/deploy/README.md#importing-memory-from-another-tool-issue-739)
   zeigt die Schritte.
 
-KI-Tools wie Claude Code legen Dateien mit demselben Namen in mehreren
+KI-Apps wie Claude Code legen Dateien mit demselben Namen in mehreren
 Ordnern ab: eine `CLAUDE.md` in deinem Home-Ordner und eine in jedem
 Projekt. Deine KI schickt sie mit ihrem Pfad ab deinem Home-Ordner, sodass
 sie getrennt bleiben; eine von außerhalb deines Home-Ordners behält ihren

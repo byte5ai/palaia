@@ -22,7 +22,7 @@ Ogni automazione ha le stesse tre parti:
    dashboard), **Salvare una nota nella posta in arrivo di una memoria**,
    **Salvare un valore nel blocco appunti**, **Avviare uno dei miei agenti
    palaia**, **Inviare un messaggio tramite il messenger di palaia** (a una
-   sessione di IA, anche a una sessione di Claude Code) oppure **Passarlo a
+   sessione di AI, anche a una sessione di Claude Code) oppure **Passarlo a
    un agente esterno (destinazione agente)**; vedi
    [Destinazioni agente](#agent-targets). Per mandare ogni evento a un altro
    sistema, usa un [webhook](#webhooks).

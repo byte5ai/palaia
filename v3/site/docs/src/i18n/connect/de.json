@@ -38,7 +38,7 @@
   "addToClaude": "Im Dashboard von palaia öffnet der Knopf **Zu Claude hinzufügen** den Dialog „Add custom connector“ von {name}, mit dem Namen und dieser Adresse schon ausgefüllt. Prüf beides und bestätige; {name} fügt nichts hinzu, bevor du das tust. Der Knopf erscheint, sobald der Cloud-Zugang an ist.",
   "chatgptCheck": "Mit Schreibzugriff bittest du ChatGPT, eine Testnotiz zu speichern und wieder vorzulesen. Mit Pro bittest du es, in palaia zu suchen und das Ergebnis zu nennen, auch wenn die Suche nichts findet.",
   "indexTitle": "Deine KI verbinden",
-  "indexDescription": "Jedes KI-Tool, mit dem sich palaia verbinden kann, und wie das geht.",
+  "indexDescription": "Jede KI-App, mit der sich palaia verbinden kann, und wie das geht.",
   "indexIntro": "Wähl das Tool, das du nutzt. Verbundene Tools können sich dasselbe Gedächtnis teilen, im Rahmen der Rechte, die du ihnen gibst, und der Funktionen, die ihre Tarife bieten.",
   "indexReadyHeading": "Funktioniert sofort",
   "indexNeedsHeading": "Vorher eine Sache einschalten",

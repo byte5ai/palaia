@@ -7,7 +7,7 @@ palaia speichert jedes Gedächtnis als einfache Markdown-Dateien in einem
 Git-Repository — nicht in einer Datenbank, die nur palaia lesen kann. Deshalb
 kannst du dein Gedächtnis in [Obsidian](https://obsidian.md) (oder jedem
 anderen Markdown-Editor) öffnen und dieselben Notizen bearbeiten wie deine
-KI-Tools. Nichts wird exportiert oder kopiert: Du bearbeitest die echten
+KI-Apps. Nichts wird exportiert oder kopiert: Du bearbeitest die echten
 Dateien.
 
 Es gibt zwei Wege, von Hand mit deinem Gedächtnis zu arbeiten, und palaia
@@ -25,7 +25,7 @@ ist für beide gemacht:
 ## Der Normalfall: Hub in deinem Netzwerk, Obsidian auf deinem Rechner {#the-normal-setup-hub-on-your-network-obsidian-on-your-machine}
 
 palaia lohnt sich als Hub, der immer läuft — ein gemeinsames Gedächtnis, das
-jedes KI-Tool und jedes Gerät unter einer Adresse erreicht, so wie Home
+jede KI-App und jedes Gerät unter einer Adresse erreicht, so wie Home
 Assistant in deinem Netzwerk steht. Deshalb läuft es fast immer auf einem
 **eigenen Gerät** (einem NAS, einem Homelab-Server, einem Raspberry Pi),
 nicht auf dem Laptop, an dem du gerade tippst. Obsidian läuft auf diesem
@@ -60,8 +60,8 @@ ins Repository; palaia übernimmt nie Änderungen daraus. Eine Änderung, die
 du dort committest, kommt bei palaia nicht an, und sobald der Branch einen
 Commit hat, der nicht von palaia stammt, hört palaia auf, dorthin zu
 kopieren, statt etwas zu überschreiben. Schalte deshalb Commit und Push von
-Obsidian Git für diesen Klon aus. Um eine Notiz zu ändern, bitte eins deiner
-KI-Tools darum oder lass palaia auf dem Rechner laufen, auf dem du
+Obsidian Git für diesen Klon aus. Um eine Notiz zu ändern, bitte eine deiner
+KI-Apps darum oder lass palaia auf dem Rechner laufen, auf dem du
 bearbeitest (nächster Abschnitt).
 
 ## Die Abkürzung: palaia auf demselben Rechner wie Obsidian {#the-shortcut-palaia-on-the-same-machine-as-obsidian}

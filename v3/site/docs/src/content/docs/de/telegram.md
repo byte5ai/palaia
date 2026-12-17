@@ -1,11 +1,11 @@
 ---
 title: Telegram
-description: Sprich über deine eigenen Telegram-Bots mit deinen KI-Tools; der Hub entscheidet, wohin jede Nachricht geht und wer antworten darf.
+description: Sprich über deine eigenen Telegram-Bots mit deinen KI-Apps; der Hub entscheidet, wohin jede Nachricht geht und wer antworten darf.
 ---
 
 palaia kann deine Telegram-Bots betreiben. Eine Nachricht, die jemand an
 einen davon schickt, landet an der richtigen Stelle in deinem Hub, und deine
-KI-Tools können über den Bot antworten, aber nur in den Chats, die du
+KI-Apps können über den Bot antworten, aber nur in den Chats, die du
 erlaubt hast. Alles richtest du im Dashboard unter **Einstellungen ›
 Telegram** ein; du bearbeitest dafür nie eine Datei und startest palaia nie
 neu.
@@ -37,7 +37,7 @@ Eine Nachricht aus einem Chat ohne Regel wird nirgendwohin zugestellt. Sie
 erscheint unter *Letzte Nachrichten* als „Keine Regel passt“, zusammen mit
 den Chat-Schlüsseln, die eine Regel nutzen könnte.
 
-Deine KI-Tools können deine Telegram-Chats **nicht** lesen. Nachrichten
+Deine KI-Apps können deine Telegram-Chats **nicht** lesen. Nachrichten
 erreichen sie nur auf dem Weg, den du ihnen vorgegeben hast.
 
 ## Einen Bot einrichten {#set-up-a-bot}
@@ -86,14 +86,14 @@ Zahl). Nachrichten von allen anderen in diesem Chat werden nicht zugestellt;
 *Letzte Nachrichten* zeigt ihre ID, damit du sie hinzufügen kannst, wenn sie
 durchkommen sollen. Lass das Feld leer, um alle im Chat anzunehmen.
 
-## Ein KI-Tool antworten lassen {#let-an-ai-tool-answer}
+## Eine KI-App antworten lassen {#let-an-ai-tool-answer}
 
 Senden ist **standardmäßig aus**. Klick unter *Wer senden darf* auf **Ein
 Tool-Set senden lassen** und wähle, welches [Tool-Set](/access/#tool-sets)
 über welchen Bot in welche Chats senden darf. Unter **Einstellungen ›
 Erweitert › Tool-Sets** muss bei diesem Tool-Set außerdem **Telegram-Tools
-einbeziehen** eingeschaltet sein. Ein KI-Tool mit diesem Tool-Set kann dann
-genau in diesen Chats senden, antworten und seine eigenen Nachrichten
+einbeziehen** eingeschaltet sein. Eine KI-App mit diesem Tool-Set kann dann
+genau in diesen Chats senden, antworten und ihre eigenen Nachrichten
 bearbeiten oder löschen, und nirgendwo sonst.
 
 ## Behalte es im Blick {#keep-an-eye-on-it}

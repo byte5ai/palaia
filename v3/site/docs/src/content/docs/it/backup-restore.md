@@ -7,8 +7,8 @@ description: Un pulsante scarica una copia delle tue memorie e impostazioni. Ecc
 
 Nella dashboard, **Impostazioni › Backup › Scarica il backup** salva un solo
 file con tutto ciò che palaia ha salvato per te: ogni memoria nella cartella
-dei dati di palaia con la sua cronologia, le impostazioni di palaia, il tuo
-account di proprietario, la chiave di accesso di ogni app di AI, le chiavi
+dei dati di palaia con la sua cronologia, le impostazioni di palaia,
+l'account del proprietario, la chiave di accesso di ogni app di AI, le chiavi
 salvate per i componenti aggiuntivi e gli strumenti collegati, e le tue
 automazioni e i tuoi webhook.
 
@@ -27,7 +27,7 @@ cifrato, e una copia è inutile senza la password.
 Per scaricarne uno devi aver effettuato l'accesso alla dashboard. Se la
 dashboard non chiede a nessuno di accedere (l'impostazione predefinita quando
 palaia gira solo nella tua rete), Impostazioni › Backup ti offre invece
-**Attiva l'accesso al dashboard**, e mostra come scrivere lo stesso file sul
+**Attiva l'accesso alla dashboard**, e mostra come scrivere lo stesso file sul
 server: `palaia backup` su un'installazione semplice, oppure per
 l'installazione Docker
 

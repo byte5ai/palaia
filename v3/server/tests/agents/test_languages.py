@@ -58,7 +58,7 @@ async def test_a_bad_schedule_and_the_summary_follow_the_language(harness: Harne
     assert german.status_code == plain.status_code == 200, german.text
     assert german.json()["summary"].startswith("Agent „watcher“")
     assert plain.json()["summary"].startswith("Agent “watcher”")
-    assert "Werkzeuge" in german.json()["summary"]
+    assert "Sonst nichts" in german.json()["summary"]
     assert "Tools:" in plain.json()["summary"]
 
 

@@ -38,7 +38,7 @@ export const skillMessages = defineMessages("skills", {
       "Claude Desktop übernimmt ihn mit demselben Konto — das Gedächtnis selbst braucht weiter die Erweiterung.",
     claudeAiHeadline: "Füg ihn deinem Claude-Konto als Skill hinzu.",
     claudeAiStep3:
-      "Er gilt dann im Web, auf dem Desktop, auf dem Handy und in Cowork — das Gedächtnis selbst braucht weiter den Connector.",
+      "Er gilt dann im Browser, auf dem Desktop, auf dem Handy und in Cowork — das Gedächtnis selbst braucht weiter den Connector.",
     saveIntoFolder: "Speichere SKILL.md in einem Ordner, der wie der Skill heißt.",
     codexHeadline: "Codex liest Agent Skills aus seinem eigenen Skills-Verzeichnis.",
     codexStep2:
@@ -60,7 +60,7 @@ export const skillMessages = defineMessages("skills", {
     genericNote:
       "Wenn dein Tool SKILL.md-Ordner liest (etwa vierzig tun das), funktionieren diese Dateien unverändert: ein Ordner pro Skill, darin die SKILL.md, in dem Verzeichnis, das dein Tool durchsucht. Wenn nicht, funktioniert das Gedächtnis auch ohne sie.",
     unknownNote:
-      "Wir haben nicht geprüft, ob dieser Client SKILL.md-Pakete lädt.",
+      "Wir haben nicht geprüft, ob diese KI-App SKILL.md-Pakete lädt.",
     filesWhere:
       "Die Skill-Dateien findest du in deinem palaia-Dashboard: Öffne **KI-Apps** und wähl die " +
       "App. **Skill installieren** hat den wichtigsten, mit **Skill kopieren** und einem " +
@@ -169,7 +169,7 @@ export const skillMessages = defineMessages("skills", {
       "Les skills et les connecteurs vivent dans un seul répertoire de plugins, partagé avec Codex.",
     chatgptStep2: "Ajoute-la au répertoire de plugins que ChatGPT et Codex partagent.",
     chatgptStep3:
-      "La mémoire elle-même a toujours besoin du connecteur, et y enregistrer des notes dépend de ton abonnement ChatGPT.",
+      "La mémoire elle-même a toujours besoin du connecteur, et y enregistrer des notes dépend de ton forfait ChatGPT.",
     geminiHeadline: "Gemini CLI prend en charge les Agent Skills.",
     geminiStep2:
       "Mets ce dossier dans le répertoire de skills que lit ta version de Gemini CLI (sa documentation donne le chemin).",

@@ -172,7 +172,7 @@ día como cualquier otra, porque cuesta lo mismo.
 ## Pasos de script {#script-steps}
 
 Un paso de script es Python que se ejecuta antes del modelo, en un contenedor
-aislado que arranca el ayudante de complementos de palaia: sin acceso a los
+aislado que arranca el supervisor de complementos de palaia: sin acceso a los
 archivos del servidor, sin permisos especiales, con memoria y tiempo
 limitados y sin red salvo que se la permitas (descargar una página la
 necesita). No tiene clave de palaia y no puede usar las herramientas de
@@ -181,14 +181,14 @@ guardar archivos en `/data`, que pertenece a ese agente y se conserva entre
 ejecuciones. Al borrar el agente también se borra `/data`, incluso si antes
 se quitaron sus pasos de script.
 
-Los pasos de script necesitan el ayudante de complementos que configura el
+Los pasos de script necesitan el supervisor de complementos que configura el
 instalador de palaia (el mismo que usan los complementos). Sin él, no se
 puede guardar un agente con pasos de script.
 
 ## Lo que cuesta {#what-it-costs}
 
 Con una herramienta de IA del servidor (Claude Code, Codex), las ejecuciones
-cuentan contra los límites de esa suscripción. Con una clave de API, se
+cuentan contra los límites de ese plan. Con una clave de API, se
 cuenta el coste de cada ejecución: cada agente tiene su propio presupuesto
 mensual (5 dólares estadounidenses, salvo que indiques otro), y además se
 aplica el límite de todo el servidor de **Ajustes › Modelo**. Una ejecución

@@ -94,7 +94,7 @@ und führt dich Schritt für Schritt durch:
    enden, sobald palaia ihre erste Anfrage bekommt.
 6. **Aufräumen** — ob palaia deine Gedächtnisse im Hintergrund mit einem
    KI-Modell aufräumt (Doppeltes zusammenführen, Zusammengehöriges
-   verknüpfen) und mit welchem: ein KI-Tool auf dem palaia-Server, ein
+   verknüpfen) und mit welchem: ein KI-Werkzeug auf dem palaia-Server, ein
    API-Schlüssel oder gar kein Modell.
 
 Die Einrichtung merkt sich, wo du bist: Nach einem Neuladen, einem Neustart
@@ -215,7 +215,7 @@ sagt, ob ein Server als neu gilt; ist sie sich nicht sicher, gilt er als
 einer, der schon vorher eingerichtet war, und nichts ändert sich.
 
 Auf einem abgesicherten Server läuft der Helfer von palaia für die
-[KI-Tools auf deinem Server](/ai-tools/) unter dem eigenen Benutzer von
+[KI-Werkzeuge auf deinem Server](/ai-tools/) unter dem eigenen Benutzer von
 palaia. Lief er vorher unter deinem Konto, installiert der Installer die
 Tools aus deinem Konto noch einmal für den Benutzer von palaia, und das Ende
 der Installation, die Übersicht und **Einstellungen › KI-Werkzeuge** nennen
@@ -271,7 +271,7 @@ stehen nebeneinander, zum Beispiel
 - **`PALAIA_FRESH=1`** — neu anfangen statt aktualisieren (siehe unten).
 - **`PALAIA_CLOUD=0`** — palaia privat halten: kein Cloud-Zugang für
   ChatGPT und Claude. Spätere Läufe und Updates halten es privat, so wie nach
-  „Privat halten“ auf der Einrichtungsseite, bis ein Lauf mit
+  „Privat lassen“ auf der Einrichtungsseite, bis ein Lauf mit
   `PALAIA_CLOUD=1` kommt.
   Ein vorher eingerichteter Cloud-Zugang bleibt, und der Installer sagt das:
   Wähl im Dashboard von palaia unter Einstellungen › Zugang & Anmeldung
@@ -499,7 +499,7 @@ liegen im Volume `palaia_home`, getrennt vom Programm.
   Ein Pi, der mit einem Image von `3.0.0-rc12` bis `3.0.0-rc14` beschrieben
   wurde, hat keinen Updater. Er wird mit
   `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia`
-  aktualisiert; der Knopf und der Add-on-Helfer kommen erst mit einem
+  aktualisiert; der Knopf und der Add-on-Supervisor kommen erst mit einem
   neueren Pi-Image.
 - **Gestartet mit den beiden `docker run`-Befehlen** aus
   [Der eine Befehl](#the-one-command): Lade die neue Version herunter und

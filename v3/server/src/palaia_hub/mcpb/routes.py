@@ -79,15 +79,15 @@ _T = define_messages(
         },
         "de": {
             "no_auth": (
-                "Es ist keine Anmeldemethode für Clients eingerichtet (weder OAuth noch "
+                "Es ist keine Anmeldemethode für KI-Apps eingerichtet (weder OAuth noch "
                 "Token) — ein heruntergeladenes Paket könnte sich nirgends anmelden. Schalte "
                 "OAuth (Einstellungen › Zugang & Anmeldung) oder die Token-Anmeldung ein."
             ),
             "bad_profile": (
-                "{profile!r} ist kein Profilpfad (Kleinbuchstaben, Ziffern, '-' und '_'). "
+                "{profile!r} ist kein Tool-Set-Pfad (Kleinbuchstaben, Ziffern, '-' und '_'). "
                 "Wähl eines auf der Verbindungsseite aus."
             ),
-            "no_profile": "Es gibt kein Profil mit dem Pfad {profile!r}.",
+            "no_profile": "Es gibt kein Tool-Set mit dem Pfad {profile!r}.",
         },
         "es": {
             "no_auth": (
@@ -96,10 +96,10 @@ _T = define_messages(
                 "(Ajustes › Acceso e inicio de sesión) o la autenticación con token."
             ),
             "bad_profile": (
-                "{profile!r} no es una ruta de perfil (letras minúsculas, dígitos, '-' y "
-                "'_'). Elige una en la página de conexión."
+                "{profile!r} no es una ruta del conjunto de herramientas (letras minúsculas, "
+                "dígitos, '-' y '_'). Elige una en la página de conexión."
             ),
-            "no_profile": "No hay ningún perfil en la ruta {profile!r}.",
+            "no_profile": "No hay ningún conjunto de herramientas en la ruta {profile!r}.",
         },
         "fr": {
             "no_auth": (
@@ -108,10 +108,10 @@ _T = define_messages(
                 "OAuth (Réglages › Accès et connexion) ou l'authentification par jeton."
             ),
             "bad_profile": (
-                "{profile!r} n'est pas un chemin de profil (lettres minuscules, chiffres, "
-                "'-' et '_'). Choisis-en un sur la page de connexion."
+                "{profile!r} n'est pas un chemin de jeu d'outils (lettres minuscules, "
+                "chiffres, '-' et '_'). Choisis-en un sur la page de connexion."
             ),
-            "no_profile": "Aucun profil au chemin {profile!r}.",
+            "no_profile": "Aucun jeu d'outils au chemin {profile!r}.",
         },
         "it": {
             "no_auth": (
@@ -120,10 +120,10 @@ _T = define_messages(
                 "(Impostazioni › Accesso e login) o l'autenticazione con token."
             ),
             "bad_profile": (
-                "{profile!r} non è un percorso di profilo (lettere minuscole, cifre, '-' e "
-                "'_'). Scegline uno dalla pagina di collegamento."
+                "{profile!r} non è un percorso del set di strumenti (lettere minuscole, cifre, "
+                "'-' e '_'). Scegline uno dalla pagina di collegamento."
             ),
-            "no_profile": "Nessun profilo al percorso {profile!r}.",
+            "no_profile": "Nessun set di strumenti al percorso {profile!r}.",
         },
     },
 )

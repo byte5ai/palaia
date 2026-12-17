@@ -43,7 +43,7 @@ Der Ordner, den du zwei Schritte vorher gewählt hast, enthält die Compose-Date
 
 ## Starten {#start-it}
 
-Klick dich durch die restlichen Einrichtungsschritte (Container Manager bietet vielleicht an, zusätzlich einen schnellen Webzugriff einzurichten — das kannst du ruhig überspringen, es wird nicht gebraucht) und schließ das Anlegen des Projekts ab. Container Manager lädt das Image herunter und startet seine beiden Container: `palaia`, den Hub, und `palaia-addons`, den Helfer, der die Add-ons ausführt, die du installierst. Sobald beide laufen, zeigt das Projekt den Status **Running**.
+Klick dich durch die restlichen Einrichtungsschritte (Container Manager bietet vielleicht an, zusätzlich einen schnellen Webzugriff einzurichten — das kannst du ruhig überspringen, es wird nicht gebraucht) und schließ das Anlegen des Projekts ab. Container Manager lädt das Image herunter und startet seine beiden Container: `palaia`, den Hub, und `palaia-addons`, den Add-on-Supervisor, der die Add-ons ausführt, die du installierst. Sobald beide laufen, zeigt das Projekt den Status **Running**.
 
 <!-- screenshot: the finished project showing status Running, with its two containers (palaia, palaia-addons) listed -->
 

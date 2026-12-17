@@ -125,7 +125,7 @@ versteckt den Unterschied, wo sie kann:
   verbinden, den palaia dann für dich startet und stoppt.
 - Manche kommen als Container-Image, wie palaias eigener
   [Browser](#the-browser). Jedes läuft in einem eigenen Container, den
-  palaias Add-on-Helfer (`palaia-addons`, der bei jedem Installationsweg
+  palaias Add-on-Supervisor (`palaia-addons`, der bei jedem Installationsweg
   neben palaia gestartet wird) startet und stoppt. Es ist auf genau den
   Build festgelegt, dem du zugestimmt hast, bekommt eigenen Speicher und ein
   eigenes Netzwerk, öffnet keinen Port auf deinem Server und erreicht das

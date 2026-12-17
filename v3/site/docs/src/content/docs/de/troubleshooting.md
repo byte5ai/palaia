@@ -11,7 +11,7 @@ was du tatsächlich gesehen hast.
 ## Zuerst: Lass den Hub sich selbst prüfen {#first-let-the-hub-check-itself}
 
 Auf dem Rechner, auf dem dein Hub läuft, prüft ein einziger Befehl den
-ganzen Hub: deine Gedächtnisse, die Suche, verbundene KI-Tools, die
+ganzen Hub: deine Gedächtnisse, die Suche, verbundene KI-Apps, die
 Konfiguration und den Speicher. Er sagt, was er gefunden hat und was du
 jeweils dagegen tun kannst:
 
@@ -25,7 +25,7 @@ oder die Suche aus deinen Notizen neu aufbauen, und meldet dann, was er
 getan hat. Im Container führst du ihn als
 `docker exec palaia palaia doctor` aus.
 
-## „Die Anmeldung schlägt sofort fehl, jedes Mal, bei jedem KI-Tool“ {#sign-in-fails-immediately-every-time-for-every-ai-tool}
+## „Die Anmeldung schlägt sofort fehl, jedes Mal, bei jeder KI-App“ {#sign-in-fails-immediately-every-time-for-every-ai-tool}
 
 Läuft dein Hub an einem Ort, der seinen eigenen ausgehenden
 Internetverkehr über einen Proxy einer Firma oder Organisation leitet, kann
@@ -104,8 +104,8 @@ bewegt sich dann nicht mehr.
 
 ## „Woher weiß ich, dass wirklich gespeichert wurde?“ {#how-do-i-know-a-save-actually-happened}
 
-Frag das KI-Tool direkt. Ein gut verbundenes sagt dir gleich nach dem
-Speichern in einer kurzen Zeile, was es gespeichert hat. Um es unabhängig
+Frag die KI-App direkt. Eine gut verbundene sagt dir gleich nach dem
+Speichern in einer kurzen Zeile, was sie gespeichert hat. Um es unabhängig
 davon zu prüfen, öffne dein Gedächtnis im Dashboard unter
 **Gedächtnisse**: Ganz neue Einträge erscheinen zuerst in seinem Ordner
 `inbox` (oben im Baum als **Einzusortieren** aufgeführt) und bleiben dort,
@@ -117,7 +117,7 @@ Speicheraktion wahrscheinlich gar nicht aufgerufen. Dann lohnt sich ein
 zweiter Blick in den Abschnitt von [Deine KI verbinden](/connect/) für
 dieses Tool, der erklärt, wie es von selbst nachschlägt und speichert.
 
-## „Zwei KI-Tools, die ich verbunden habe, scheinen nicht dasselbe zu wissen“ {#two-ai-tools-i-connected-dont-seem-to-know-the-same-things}
+## „Zwei KI-Apps, die ich verbunden habe, scheinen nicht dasselbe zu wissen“ {#two-ai-tools-i-connected-dont-seem-to-know-the-same-things}
 
 Prüf, ob beide wirklich auf *dasselbe* Gedächtnis zeigen. Hast du mehr als
 eins (etwa Arbeit und Privat), passiert es leicht, dass du aus Versehen

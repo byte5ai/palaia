@@ -270,9 +270,9 @@ export const telegramMessages = defineMessages("telegram", {
     displayNameHint: "Wird nur hier angezeigt.",
     transportLabel: "Wie Nachrichten zu palaia kommen",
     transportPollingHint:
-      "palaia fragt Telegram nach neuen Nachrichten. Funktioniert hinter einer Firewall und im Modus Private.",
+      "palaia fragt Telegram nach neuen Nachrichten. Funktioniert hinter einer Firewall und im Modus Privat.",
     transportWebhookHint:
-      "Telegram liefert jede Nachricht an die öffentliche Adresse von palaia. Braucht den Modus Cloud oder Public.",
+      "Telegram liefert jede Nachricht an die öffentliche Adresse von palaia. Braucht den Modus Cloud oder Öffentlich.",
     transportPollingOption: "palaia holt sie ab",
     transportWebhookOption: "Telegram schickt sie",
     switchedOn: "Eingeschaltet",
@@ -319,11 +319,11 @@ export const telegramMessages = defineMessages("telegram", {
     kindMessenger: "Der Posteingang eines Agenten",
     kindInbox: "Ein Gedächtnis, zum Ablegen",
     kindEvent: "Ein Ereignis für Automationen",
-    kindAgent: "Ein palaia Agent",
+    kindAgent: "Ein palaia-Agent",
     agentsField: "Agenten",
     agentsHint:
-      "Der palaia Agent, mit dem dieser Chat spricht (siehe Agenten). Mehrere, durch Kommas getrennt: eine Nachricht nennt dann einen mit @name. Der Agent antwortet in diesem Chat.",
-    destAgent: (names: string) => `palaia Agent ${names}`,
+      "Der palaia-Agent, mit dem dieser Chat spricht (siehe Agenten). Mehrere, durch Kommas getrennt: eine Nachricht nennt dann einen mit @name. Der Agent antwortet in diesem Chat.",
+    destAgent: (names: string) => `palaia-Agent ${names}`,
     kindTarget: "Ein Agenten-Ziel",
     targetField: "Agenten-Ziel",
     chooseTarget: "Agenten-Ziel wählen …",
@@ -332,11 +332,11 @@ export const telegramMessages = defineMessages("telegram", {
     targetCallsHint: "Eine Sicherung gegen Kosten und Endlosschleifen. Weitere Nachrichten werden nicht übergeben.",
     targetReplies: "Seine Antwort kommt in diesen Chat zurück.",
     targetNoReply:
-      "Es kann hier nicht von selbst antworten; es kann mit den Telegram-Werkzeugen von palaia antworten, wenn palaia mit ihm verbunden ist.",
+      "Es kann hier nicht von selbst antworten; es kann mit den Telegram-Tools von palaia antworten, wenn palaia mit ihm verbunden ist.",
     destTarget: (name: string) => `Agenten-Ziel ${name}`,
     toField: "An",
     toHintMessenger:
-      "Der Name des Agenten oder * für alle — weitergeleitet in deinem Namen, als Eigentümer.",
+      "Der Name des Agenten oder * für alle — weitergeleitet in deinem Namen, als Inhaber.",
     toHintNoMessenger:
       "palaia läuft hier ohne seinen Messenger, deshalb kann diese Regel nicht zustellen.",
     typeField: "Art",
@@ -478,9 +478,9 @@ export const telegramMessages = defineMessages("telegram", {
     displayNameHint: "Solo se muestra aquí.",
     transportLabel: "Cómo llegan los mensajes a palaia",
     transportPollingHint:
-      "palaia pide a Telegram los mensajes nuevos. Funciona detrás de un cortafuegos y en modo Private.",
+      "palaia pide a Telegram los mensajes nuevos. Funciona detrás de un cortafuegos y en modo Privado.",
     transportWebhookHint:
-      "Telegram entrega cada mensaje a la dirección pública de palaia. Necesita el modo Cloud o Public.",
+      "Telegram entrega cada mensaje a la dirección pública de palaia. Necesita el modo Nube o Público.",
     transportPollingOption: "palaia los recoge",
     transportWebhookOption: "Telegram los envía",
     switchedOn: "Activado",
@@ -686,7 +686,7 @@ export const telegramMessages = defineMessages("telegram", {
     displayNameHint: "Affiché uniquement ici.",
     transportLabel: "Comment les messages arrivent à palaia",
     transportPollingHint:
-      "palaia demande à Telegram les nouveaux messages. Marche derrière un pare-feu et en mode Private.",
+      "palaia demande à Telegram les nouveaux messages. Marche derrière un pare-feu et en mode Privé.",
     transportWebhookHint:
       "Telegram livre chaque message à l'adresse publique de palaia. Demande le mode Cloud ou Public.",
     transportPollingOption: "palaia va les chercher",
@@ -894,7 +894,7 @@ export const telegramMessages = defineMessages("telegram", {
     displayNameHint: "Si vede solo qui.",
     transportLabel: "Come i messaggi arrivano a palaia",
     transportPollingHint:
-      "palaia chiede a Telegram i nuovi messaggi. Funziona dietro un firewall e in modalità Private.",
+      "palaia chiede a Telegram i nuovi messaggi. Funziona dietro un firewall e in modalità Privato.",
     transportWebhookHint:
       "Telegram consegna ogni messaggio all'indirizzo pubblico di palaia. Richiede la modalità Cloud o Public.",
     transportPollingOption: "palaia li preleva",

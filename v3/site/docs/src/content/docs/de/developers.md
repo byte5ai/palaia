@@ -31,9 +31,9 @@ palaias eigener Code nicht laufen.
 
 ## Das Verbindungsprotokoll {#the-connection-protocol}
 
-Jedes KI-Tool unter [Deine KI verbinden](/connect/) spricht mit palaia
+Jede KI-App unter [Deine KI verbinden](/connect/) spricht mit palaia
 über `MCP` (das Model Context Protocol). Das ist ein offener,
-herstellerübergreifender Standard dafür, wie ein KI-Tool Tools findet
+herstellerübergreifender Standard dafür, wie eine KI-App Tools findet
 und aufruft, nichts speziell für palaia. Alles, was ihn spricht, kann sich
 verbinden, auch ein Tool, das du selbst schreibst. Unter
 [Eine andere KI-App](/connect/clients/generic/) findest du die reinen

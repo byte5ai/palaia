@@ -499,7 +499,7 @@ programma.
   Un Pi scritto con un'immagine da `3.0.0-rc12` a `3.0.0-rc14` non ha il
   programma di aggiornamento. Si aggiorna con
   `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia`;
-  il pulsante e l'aiutante dei componenti aggiuntivi arrivano solo con
+  il pulsante e il supervisore dei componenti aggiuntivi arrivano solo con
   un'immagine per Pi più recente.
 - **Avviato con i due comandi `docker run`** di
   [Il comando unico](#the-one-command): scarica la nuova versione e, solo

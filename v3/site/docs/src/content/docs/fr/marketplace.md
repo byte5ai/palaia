@@ -129,7 +129,7 @@ Modules cache la différence quand elle le peut :
   que palaia démarre et arrête ensuite pour toi.
 - Certains se présentent sous forme d'image de conteneur, comme le propre
   [navigateur](#the-browser) de palaia. Chacun tourne dans son propre
-  conteneur, que le service auxiliaire des modules de palaia
+  conteneur, que le superviseur des modules de palaia
   (`palaia-addons`, lancé à côté de palaia par toutes les méthodes
   d'installation) démarre et arrête. Il est figé sur la version exacte que
   tu as acceptée, reçoit son propre stockage et son propre réseau, n'ouvre
@@ -137,7 +137,7 @@ Modules cache la différence quand elle le peut :
   avoir besoin. Le retirer supprime son conteneur et son stockage. Si
   palaia dit que le superviseur des modules ne tourne pas, relance
   l'installation avec ses instructions actuelles : un palaia installé avant
-  `3.0.0-rc15` démarrait sans ce service auxiliaire.
+  `3.0.0-rc15` démarrait sans ce superviseur.
 - Certains sont des supports d'apprentissage plutôt qu'un programme qui
   tourne : un ensemble d'instructions que l'IA d'un client lit pour mieux
   travailler avec ta mémoire (le même genre de chose que celui décrit dans

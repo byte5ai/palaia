@@ -1,15 +1,15 @@
 ---
 title: Was ist palaia?
-description: Ein Gedächtnis für jedes KI-Tool, das du nutzt — was palaia ist und warum es das gibt.
+description: Ein Gedächtnis für jede KI-App, die du nutzt — was palaia ist und warum es das gibt.
 ---
 
-Jedes KI-Tool, das du nutzt, fängt jedes Gespräch bei null an. Erzählst du
+Jede KI-App, die du nutzt, fängt jedes Gespräch bei null an. Erzählst du
 Claude am Montag von einer Entscheidung, hat Codex am Dienstag noch nie davon
 gehört. Erklärst du einem Assistenten eine Hausregel, macht der nächste
 denselben Fehler, den der erste gemacht hat, bevor du ihn korrigiert hast.
 
-palaia ist ein Gedächtnis, aus dem jedes verbundene KI-Tool lesen und in das
-es schreiben kann. Speichere etwas einmal — eine Entscheidung, eine
+palaia ist ein Gedächtnis, aus dem jede verbundene KI-App lesen und in das
+sie schreiben kann. Speichere etwas einmal — eine Entscheidung, eine
 Konvention, eine Person, ein Detail aus einem Projekt — und jeder Assistent,
 den du danach nutzt, weiß es schon. Es läuft auf deinem eigenen Rechner, als
 einfache Dateien, die du öffnen, lesen und sichern kannst wie jedes andere
@@ -37,17 +37,17 @@ und nichts verlässt deinen Rechner, solange du nichts verbindest, das es liest.
 
 - Ein kleines Programm (der **Hub**) läuft auf deinem Rechner oder auf einem
   kleinen Server, den du selbst verwaltest, und hält dein Gedächtnis.
-- Jedes KI-Tool — Claude Code, Codex, claude.ai, ChatGPT und andere — verbindet
-  sich mit demselben Hub, als ein weiteres Werkzeug, das es nutzen kann, so
-  wie es vielleicht eine Websuche oder einen Taschenrechner nutzt.
+- Jede KI-App — Claude Code, Codex, claude.ai, ChatGPT und andere — verbindet
+  sich mit demselben Hub, als ein weiteres Tool, das sie nutzen kann, so
+  wie sie vielleicht eine Websuche oder einen Taschenrechner nutzt.
 - Du kannst mehr als ein Gedächtnis haben (etwa eins für die Arbeit und eins
   privat) und festlegen, welche Tools welches sehen.
 - Ein Dashboard in deinem Browser zeigt dir, was gespeichert ist, lässt dich
-  ein neues KI-Tool hinzufügen und festlegen, wie weit dein Gedächtnis reicht
+  eine neue KI-App hinzufügen und festlegen, wie weit dein Gedächtnis reicht
   — nur Geräte in deinem Netzwerk oder VPN oder auch KI-Apps im Internet.
 
 Lust, es auszuprobieren? [palaia zum Laufen bringen](/onboarding/) — wähl
 deine Plattform, füg eine Sache ein, etwa fünf Minuten von Anfang bis Ende.
 Oder lies [Installieren](/install/) für die ausführliche Fassung und
 [Dein erstes gemeinsames Gedächtnis](/first-shared-memory/), um zu sehen, wie
-es aussieht, wenn zwei KI-Tools verbunden sind und sich ein Wissen teilen.
+es aussieht, wenn zwei KI-Apps verbunden sind und sich ein Wissen teilen.

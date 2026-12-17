@@ -495,7 +495,7 @@ viven en el volumen `palaia_home`, separados del programa.
   Una Pi grabada con una imagen de `3.0.0-rc12` a `3.0.0-rc14` no tiene
   actualizador. Se actualiza con
   `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia`;
-  el botón y el ayudante de complementos solo llegan con una imagen más
+  el botón y el supervisor de complementos solo llegan con una imagen más
   reciente para la Pi.
 - **Iniciado con los dos comandos `docker run`** de
   [El comando](#the-one-command): descarga la versión nueva y, solo cuando

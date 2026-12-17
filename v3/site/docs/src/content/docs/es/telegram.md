@@ -3,7 +3,7 @@ title: Telegram
 description: Habla con tus herramientas de IA a través de tus propios bots de Telegram; el hub decide a dónde va cada mensaje y quién puede responder.
 ---
 
-palaia puede gestionar tus bots de Telegram. Un mensaje que alguien envía a
+palaia puede administrar tus bots de Telegram. Un mensaje que alguien envía a
 uno de ellos llega al sitio correcto de tu hub, y tus herramientas de IA
 pueden responder a través del bot, pero solo en los chats que hayas
 permitido. Todo se configura en el panel, en **Ajustes › Telegram**; para

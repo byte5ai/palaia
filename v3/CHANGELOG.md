@@ -124,6 +124,15 @@ capability a user would notice.
   stay as they are. A language picker switches between them, and the
   dashboard's links lead to the docs in its language. `about_palaia` answers
   in the language your AI app asks for. (#746)
+- **One word for one thing, in every language.** The dashboard, the hub's
+  messages and the docs now call each thing by the name the dashboard's
+  menu and page titles use (the setup page and the install guide already
+  did): for example
+  "Aktive Sitzungen", "Tool-Set" and "Inhaber-Konto" in German, "jeu
+  d'outils" and "Sessions en cours" in French, "Sesiones activas" in
+  Spanish, "la dashboard" and "Accesso e login" in Italian, and "add-on
+  supervisor" in English. A check keeps the old words from coming back.
+  (#1135)
 
 ### Fixes
 

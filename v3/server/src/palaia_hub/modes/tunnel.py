@@ -80,8 +80,8 @@ _T = define_messages(
             "le DNS et le tunnel en place.",
         },
         "it": {
-            "scope_open": "tutto l'hub, dashboard compreso",
-            "scope_cloud": "solo la connessione AI di palaia (il dashboard e la sua "
+            "scope_open": "tutto l'hub, dashboard compresa",
+            "scope_cloud": "solo la connessione AI di palaia (la dashboard e la sua "
             "API rispondono 404 lì)",
             "tailscale_note": "Rende {scope} raggiungibile su https://{hostname}/. Se "
             "Tailscale stampa un link, aprilo e consenti Funnel per il tuo tailnet, "
