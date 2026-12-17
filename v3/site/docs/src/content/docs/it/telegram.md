@@ -9,7 +9,7 @@ translated_from:
   decide-where-messages-go: "f9a1cdb0bf"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
-  talk-to-a-claude-code-session: "a874c12e36"
+  talk-to-a-claude-code-session: "64d8a5be2f"
 ---
 
 palaia può gestire i tuoi bot Telegram. Un messaggio che qualcuno manda a uno di essi
