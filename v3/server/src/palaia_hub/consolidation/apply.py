@@ -23,12 +23,22 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from ..curator.apply import supersede_note
+from ..curator.apply import Written, supersede_note, written_by
+from ..curator.apply import written as written_of
 from ..i18n import Text
-from ..vault import ENGINE, Attribution, Note, VaultEngine, VaultError
-from ..vault import frontmatter as fm
+from ..vault import (
+    ENGINE,
+    Attribution,
+    ChecksumConflictError,
+    Note,
+    UncommittedWriteError,
+    VaultEngine,
+    VaultError,
+    WriteResult,
+)
 from .models import (
     AppendOp,
     ChangeRecord,
@@ -107,16 +117,22 @@ class PlanApplier:
         run_id: str,
         plan: ConsolidationPlan,
         *,
-        expected: Mapping[str, str],
+        expected: Mapping[str, tuple[str, str]],
         first_index: int,
     ) -> list[ChangeRecord]:
         """Apply a resolved, checked ``plan`` (references are permalinks).
 
-        ``expected`` is ``{permalink: checksum}`` of the group's notes as the
-        model judged them and the checks saw them. Every note must still be
-        exactly that before the first write, and every write states the
-        checksum it expects — a note someone changed meanwhile is never
-        overwritten with a plan made for its older text.
+        ``expected`` is ``{permalink: (path, checksum)}`` of the group's notes
+        as the model judged them and the checks saw them. Every note must
+        still be exactly that — same text *and* same place: a note moved
+        since was checked at another path — before the first write, and
+        every write states the checksum it expects. After each write, the
+        next step expects what that write itself returned, never what a
+        read afterwards finds (that could be someone's edit).
+
+        The group's changes stay *pending* in the journal until the whole
+        group is applied: a stop anywhere in between rolls back every step
+        of the group at the next start, not only the one it interrupted.
 
         Raises:
             GroupChanged: a note of the group changed since it was judged;
@@ -124,14 +140,17 @@ class PlanApplier:
             ApplyFailed: an operation failed; the group's earlier operations
                 were undone again.
         """
-        known = dict(expected)
-        for permalink, checksum in known.items():
+        known: dict[str, str] = {}
+        for permalink, (path, checksum) in expected.items():
             try:
                 note = await self._engine.read_note(permalink)
             except VaultError as exc:
                 raise GroupChanged(f"{permalink!r} is gone: {exc}") from exc
             if note.checksum != checksum:
                 raise GroupChanged(f"{permalink!r} changed since it was judged")
+            if note.path != path:
+                raise GroupChanged(f"{permalink!r} moved since it was judged")
+            known[permalink] = checksum
         applied: list[ChangeRecord] = []
         for offset, operation in enumerate(plan.operations):
             index = first_index + offset
@@ -147,11 +166,16 @@ class PlanApplier:
                     try:
                         await self.undo(rollback)
                     except (UndoRefused, VaultError):
+                        # Left pending in the journal: the next start tries
+                        # again (and raises a finding if it cannot).
                         logger.exception("consolidation %s: rollback incomplete", run_id)
                 if isinstance(exc, GroupChanged):
                     raise
                 raise ApplyFailed(f"{operation.op} failed: {exc}") from exc
             applied.append(change)
+        for change in applied:
+            change.pending = False
+            self._store.update_change(self.vault, change)
         return applied
 
     async def _apply_one(
@@ -190,84 +214,115 @@ class PlanApplier:
         )
         self._store.add_change(self.vault, change)
 
-        async def progress(permalink: str) -> Note:
-            note = await self._engine.read_note(permalink)
+        def record(permalink: str, outcome: Written) -> None:
             for item in change.touched:
                 if item.permalink == permalink:
-                    item.path_after = note.path
-                    item.checksum_after = note.checksum
+                    item.path_after, item.checksum_after = outcome
+            known[permalink] = outcome[1]
             self._store.update_change(self.vault, change)
-            return note
+
+        async def step(permalink: str, write: Awaitable[WriteResult]) -> Written:
+            """One write; journaled from its own result — also when only
+            its commit failed and the text is on disk all the same."""
+            try:
+                outcome = await written_of(write)
+            except UncommittedWriteError as exc:
+                partial = written_by(exc)
+                if partial is not None:
+                    record(permalink, partial)
+                raise
+            record(permalink, outcome)
+            return outcome
 
         if isinstance(op, MergeOp):
             source, target = pre[op.source], pre[op.target]
             body = merged_body(target.body, source.body, source.title)
             if body != target.body:
-                await self._engine.edit_note(
+                await step(
                     op.target,
-                    body=body,
-                    expected_checksum=target.checksum,
-                    attribution=who,
-                    summary=f"consolidation: merge {op.source} into {op.target}",
+                    self._engine.edit_note(
+                        op.target,
+                        body=body,
+                        expected_checksum=known[op.target],
+                        attribution=who,
+                        summary=f"consolidation: merge {op.source} into {op.target}",
+                    ),
                 )
-                await progress(op.target)
-            await self._retire(source, op.target, who, progress)
+            await self._retire(source, op.target, who, record)
             summary = f"Merged “{source.title}” into “{target.title}”"
         elif isinstance(op, RetireOp):
             note = pre[op.target]
-            await self._retire(note, op.replaced_by, who, progress)
+            await self._retire(note, op.replaced_by, who, record)
             summary = f"Marked “{note.title}” superseded by {op.replaced_by}"
         elif isinstance(op, MoveOp):
             note = pre[op.target]
             new_path = moved_path(note.path, op.folder)
             if new_path != note.path:
-                note = await self._add_alias(note, path_alias(note.path), who)
-                await progress(op.target)
-                await self._engine.move_note(
-                    op.target, new_path, attribution=who, summary=f"consolidation: move {op.target}"
-                )
-                await progress(op.target)
+                alias = path_alias(note.path)
+                if alias.lower() not in {a.lower() for a in note.aliases}:
+                    await step(
+                        op.target,
+                        self._engine.edit_note(
+                            op.target,
+                            frontmatter={"aliases": [*note.aliases, alias]},
+                            expected_checksum=known[op.target],
+                            attribution=who,
+                            summary=(
+                                f"consolidation: keep the old path of {op.target} as an alias"
+                            ),
+                        ),
+                    )
+                await self._move(op.target, new_path, who, known, step)
             where = new_path.rsplit("/", 1)[0] if "/" in new_path else "the top folder"
             summary = f"Moved “{note.title}” to {where}"
         elif isinstance(op, RetitleOp):
             note = pre[op.target]
-            await self._engine.edit_note(
+            await step(
                 op.target,
-                title=op.title.strip(),
-                frontmatter={
-                    "aliases": retitled_aliases(list(note.aliases), note.title, op.title.strip())
-                    or None
-                },
-                expected_checksum=note.checksum,
-                attribution=who,
-                summary=f"consolidation: retitle {op.target}",
+                self._engine.edit_note(
+                    op.target,
+                    title=op.title.strip(),
+                    frontmatter={
+                        "aliases": retitled_aliases(
+                            list(note.aliases), note.title, op.title.strip()
+                        )
+                        or None
+                    },
+                    expected_checksum=known[op.target],
+                    attribution=who,
+                    summary=f"consolidation: retitle {op.target}",
+                ),
             )
             summary = f"Retitled “{note.title}” to “{op.title.strip()}”"
         elif isinstance(op, AppendOp):
             note = pre[op.target]
-            await self._engine.edit_note(
+            await step(
                 op.target,
-                body=appended_body(note.body, op.text),
-                expected_checksum=note.checksum,
-                attribution=who,
-                summary=f"consolidation: append to {op.target}",
+                self._engine.edit_note(
+                    op.target,
+                    body=appended_body(note.body, op.text),
+                    expected_checksum=known[op.target],
+                    attribution=who,
+                    summary=f"consolidation: append to {op.target}",
+                ),
             )
             summary = f"Added to “{note.title}”"
         elif isinstance(op, ReplaceBodyOp):
             note = pre[op.target]
-            await self._engine.edit_note(
+            await step(
                 op.target,
-                body=op.body,
-                expected_checksum=note.checksum,
-                attribution=who,
-                summary=f"consolidation: rewrite {op.target}",
+                self._engine.edit_note(
+                    op.target,
+                    body=op.body,
+                    expected_checksum=known[op.target],
+                    attribution=who,
+                    summary=f"consolidation: rewrite {op.target}",
+                ),
             )
             summary = f"Rewrote “{note.title}”"
         else:  # pragma: no cover - the plan model admits nothing else
             raise ValueError(f"unknown operation {op!r}")
 
-        for permalink in pre:
-            await progress(permalink)
         change.touched = [
             item
             for item in change.touched
@@ -275,19 +330,40 @@ class PlanApplier:
             != (item.path_before, checksum_of(item.text_before))
         ]
         change.summary = summary
-        change.pending = False
+        # Still pending: the group as a whole is done only when its last
+        # operation is (see :meth:`apply`).
         self._store.update_change(self.vault, change)
-        for item in change.touched:
-            known[item.permalink] = item.checksum_after
         return change
+
+    async def _move(
+        self,
+        permalink: str,
+        new_path: str,
+        who: Attribution,
+        known: Mapping[str, str],
+        step: Callable[[str, Awaitable[WriteResult]], Awaitable[Written]],
+    ) -> None:
+        # A move states no checksum to the engine: the note must still be
+        # exactly what the step before it wrote.
+        current = await self._engine.read_note(permalink)
+        if current.checksum != known[permalink]:
+            raise GroupChanged(f"{permalink!r} changed while the group was applied")
+        await step(
+            permalink,
+            self._engine.move_note(
+                permalink, new_path, attribution=who, summary=f"consolidation: move {permalink}"
+            ),
+        )
 
     async def recover(self, change: ChangeRecord) -> None:
         """Roll back an operation a stop interrupted (``change.pending``).
 
-        Notes still as the journal last recorded them, or as their
-        pre-image, are restored or left; a note whose last commit is this
-        run's own (written before the journal caught up) is restored too.
-        Anything else was edited since and is left alone.
+        A note still as the journal last recorded it, or as its pre-image,
+        is restored or left. A note the journal did not catch up with is
+        restored only when it is byte for byte what this run's own last
+        commit wrote for it (the step's own post-state) — an edit made
+        while the hub was stopped, also one not committed yet, is never
+        adopted and never overwritten.
 
         Raises:
             UndoRefused: a note was edited after the interruption.
@@ -300,7 +376,7 @@ class PlanApplier:
             if current == (item.path_before, checksum_of(item.text_before)):
                 continue  # never reached
             if current != (item.path_after, item.checksum_after) and not (
-                await self._last_commit_is(item.permalink, change.run_id)
+                await self._own_post_state(item.permalink, change.run_id)
             ):
                 raise UndoRefused(
                     _T.later(
@@ -319,51 +395,56 @@ class PlanApplier:
         else:
             self._store.mark_undone(change.run_id, change.index, self._clock())
 
-    async def _last_commit_is(self, permalink: str, run_id: str) -> bool:
+    async def _own_post_state(self, permalink: str, run_id: str) -> bool:
+        """The note is exactly what this run's last commit of it wrote."""
         try:
             history = await self._engine.history(permalink, limit=1)
         except VaultError:
             return False
-        if not history:
-            return False
         # Trailer names come lowercased without their ``Palaia-`` prefix.
-        return history[0].trailers.get("session") == run_id
-
-    async def _add_alias(self, note: Note, alias: str, who: Attribution) -> Note:
-        if alias.lower() in {a.lower() for a in note.aliases}:
-            return note
-        result = await self._engine.edit_note(
-            note.permalink or note.path,
-            frontmatter={"aliases": [*note.aliases, alias]},
-            expected_checksum=note.checksum,
-            attribution=who,
-            summary=f"consolidation: keep the old path of {note.permalink} as an alias",
-        )
-        return result.note or await self._engine.read_note(note.permalink or note.path)
+        if not history or history[0].trailers.get("session") != run_id:
+            return False
+        try:
+            return await self._engine.file_matches_commit(permalink, history[0].sha)
+        except VaultError:
+            return False
 
     async def _retire(
         self,
         note: Note,
         replacement: str,
         who: Attribution,
-        progress: Callable[[str], Awaitable[Note]],
+        record: Callable[[str, Written], None],
     ) -> None:
         # The curator's own deterministic supersede (SPEC-206 rule 4):
         # archive, alias the old path, link the replacement. Never a delete.
         permalink = note.permalink or note.path
+
+        async def journal(outcome: Written) -> None:
+            record(permalink, outcome)
+
         await supersede_note(
             self._engine,
             permalink,
             replacement,
             attribution=who,
             expected_checksum=note.checksum,
-            on_step=lambda: progress(permalink),
+            on_step=journal,
         )
 
     # ------------------------------------------------------------------- undo
 
     async def undo(self, changes: Sequence[ChangeRecord]) -> None:
-        """Undo ``changes``, newest first (the caller's order).
+        """Undo ``changes``, newest first (the caller's order) — all of them
+        or none.
+
+        Every touched note is checked first; then each is restored to its
+        pre-image text, byte for byte (frontmatter comments and formatting
+        included), with the checksum the journal recorded. When a write
+        fails half-way — a note edited between the check and its write —
+        the notes this undo already restored are put back as they were, so
+        a merge is never left half undone (its source active again while
+        the target still carries it).
 
         Raises:
             UndoRefused: a touched note changed after the change it would
@@ -399,11 +480,20 @@ class PlanApplier:
                 )
         when = self._clock()
         written: dict[str, str] = {}
+        done: list[_Restored] = []
+        try:
+            for change in pending:
+                for touched in change.touched:
+                    written[touched.permalink] = await self._restore(
+                        touched,
+                        change,
+                        written.get(touched.permalink, touched.checksum_after),
+                        done,
+                    )
+        except (UndoRefused, VaultError):
+            await self._put_back(done)
+            raise
         for change in pending:
-            for touched in change.touched:
-                written[touched.permalink] = await self._restore(
-                    touched, change, written.get(touched.permalink, touched.checksum_after)
-                )
             self._store.mark_undone(change.run_id, change.index, when)
 
     # ``_restore`` writes with the checksum the journal recorded for the
@@ -432,36 +522,84 @@ class PlanApplier:
             return _T.later("changed_again", note=permalink, number=index + 1, run=run_id)
         return _T.later("edited_outside", note=permalink, change=_change_name(change))
 
-    async def _restore(self, touched: TouchedNote, change: ChangeRecord, expected: str) -> str:
+    async def _restore(
+        self,
+        touched: TouchedNote,
+        change: ChangeRecord,
+        expected: str,
+        done: list[_Restored],
+    ) -> str:
+        """Restore one note; returns its new checksum. ``done`` learns about
+        the note before its first write, so a failure can put it back."""
         current = await self._engine.read_note(touched.permalink)
         if current.checksum != expected:
             raise UndoRefused(self._blocker(change, touched.permalink, set()))
+        undone = _Restored(touched.permalink, current.path, current.text, expected)
+        done.append(undone)
         summary = f"consolidation undo: run {change.run_id} change {change.index + 1}"
-        if current.path != touched.path_before:
-            await self._engine.move_note(
-                touched.permalink, touched.path_before, attribution=ENGINE, summary=summary
+        try:
+            if current.path != touched.path_before:
+                await self._engine.move_note(
+                    touched.permalink, touched.path_before, attribution=ENGINE, summary=summary
+                )
+                moved = await self._engine.read_note(touched.permalink)
+                if moved.checksum != expected:
+                    raise UndoRefused(self._blocker(change, touched.permalink, set()))
+            # The pre-image as it was, byte for byte: parsing and rendering
+            # it again would lose the frontmatter's comments and formatting.
+            result = await self._engine.restore_text(
+                touched.permalink,
+                touched.text_before,
+                expected_checksum=expected,
+                attribution=ENGINE,
+                summary=summary,
             )
-            current = await self._engine.read_note(touched.permalink)
-            if current.checksum != expected:
-                raise UndoRefused(self._blocker(change, touched.permalink, set()))
-        parsed = fm.parse(touched.text_before)
-        restored: dict[str, object] = dict(parsed.frontmatter)
-        for key in current.frontmatter:
-            if key not in restored:
-                restored[key] = None
-        title = restored.get("title")
-        result = await self._engine.write_note(
-            touched.path_before,
-            body=parsed.body,
-            title=str(title) if isinstance(title, str) and title else None,
-            frontmatter=restored,
-            expected_checksum=expected,
-            attribution=ENGINE,
-            summary=summary,
-        )
+        except ChecksumConflictError as exc:
+            raise UndoRefused(self._blocker(change, touched.permalink, set())) from exc
         if result.note is not None:
-            return result.note.checksum
-        return (await self._engine.read_note(touched.permalink)).checksum
+            undone.checksum = result.note.checksum
+        else:  # pragma: no cover - a restore always returns its note
+            undone.checksum = (await self._engine.read_note(touched.permalink)).checksum
+        return undone.checksum
+
+    async def _put_back(self, done: Sequence[_Restored]) -> None:
+        """Return notes this undo restored to what they were before it."""
+        for item in reversed(done):
+            try:
+                current = await self._engine.read_note(item.permalink)
+                if current.checksum != item.checksum:
+                    logger.warning(
+                        "consolidation undo: %s changed again; not put back", item.permalink
+                    )
+                    continue
+                if current.text != item.text_before_undo:
+                    await self._engine.restore_text(
+                        item.permalink,
+                        item.text_before_undo,
+                        expected_checksum=item.checksum,
+                        attribution=ENGINE,
+                        summary=f"consolidation undo stopped: {item.permalink} put back",
+                    )
+                if current.path != item.path_before_undo:
+                    await self._engine.move_note(
+                        item.permalink,
+                        item.path_before_undo,
+                        attribution=ENGINE,
+                        summary=f"consolidation undo stopped: {item.permalink} put back",
+                    )
+            except VaultError:
+                logger.exception("consolidation undo: could not put %s back", item.permalink)
+
+
+@dataclass(slots=True)
+class _Restored:
+    """One note an undo restored, and what it was just before."""
+
+    permalink: str
+    path_before_undo: str
+    text_before_undo: str
+    #: Its checksum now (the restored text's once written).
+    checksum: str
 
 
 def _moved_on(touched: Sequence[TouchedNote]) -> list[TouchedNote]:

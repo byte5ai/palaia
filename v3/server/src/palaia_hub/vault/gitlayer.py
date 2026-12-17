@@ -364,6 +364,31 @@ class GitRepo:
             return set()  # unborn HEAD: no history yet
         return {path.strip("\n") for path in result.stdout.split("\0") if path.strip("\n")}
 
+    def root_commit(self) -> str | None:
+        """The repository's first commit — the vault's durable identity: a
+        vault created anew under the same name starts another history.
+        ``None`` while nothing is committed yet."""
+        result = self._run(["rev-list", "--max-parents=0", "HEAD"], check=False, read_only=True)
+        if result.returncode != 0:
+            return None
+        roots = sorted(line.strip() for line in result.stdout.splitlines() if line.strip())
+        return roots[0] if roots else None
+
+    def file_matches_commit(self, path: str, sha: str) -> bool:
+        """True when the file at ``path`` on disk is byte for byte what
+        commit ``sha`` holds at ``path``."""
+        committed = self._run(
+            ["rev-parse", "--verify", "--quiet", f"{sha}:{path}"], check=False, read_only=True
+        )
+        if committed.returncode != 0 or not committed.stdout.strip():
+            return False
+        current = self._run(
+            ["hash-object", "--no-filters", "--", path], check=False, read_only=True
+        )
+        if current.returncode != 0:
+            return False
+        return current.stdout.strip() == committed.stdout.strip()
+
     def path_at_head(self, path: str) -> bool:
         """True when ``path`` is tracked in the current commit."""
         result = self._run(["cat-file", "-e", f"HEAD:{path}"], check=False, read_only=True)

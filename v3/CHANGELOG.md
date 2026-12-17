@@ -10,6 +10,24 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Fixes
+
+- **Tidying up a memory is safer in rare cases** (#1095). A note that
+  arrives while palaia tidies up is looked at in the next run instead of
+  being skipped. A plan too big for what is left of a run waits for the
+  next run instead of being dropped. Undo puts a note back exactly as it
+  was, comments in its header included, and never leaves a merge half
+  undone. A run never goes on while a long import still writes, and an
+  import's answer ("suggest only", "don't tidy up") decides before a run
+  that waited for it. Schedules keep their local time across daylight
+  saving changes. A memory closed and created again under the same name
+  is never changed or undone by the earlier memory's runs. A stop or a
+  failed save mid-run is rolled back completely, and an edit made
+  meanwhile is never overwritten. Automatic rewrites keep every line
+  exactly, and a memory that fails to close keeps asking before imports.
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a
