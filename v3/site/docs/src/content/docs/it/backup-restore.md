@@ -81,8 +81,9 @@ password.
   servizi, perché quelle chiavi sono in ogni backup.
 - Una cartella chiamata `.palaia-restore-old-…` nei dati di palaia contiene i
   file di prima di un ripristino fallito in una versione precedente. I
-  backup la includono. Se contiene chiavi per altri servizi, palaia non
-  scrive nessun backup finché non imposti una password del backup, oppure
+  backup la includono. Se contiene segreti o chiavi salvati (chiavi per altri
+  servizi, un token di un bot Telegram, la chiave del backup di una
+  password), palaia non scrive nessun backup finché non imposti una password del backup, oppure
   finché non sposti indietro ciò che ti serve da quella cartella e la
   cancelli.
 
