@@ -196,7 +196,8 @@ describe("Settings › Updates", () => {
   it("an older hub that sends no Windows commands still shows the instructions", async () => {
     // Issue #1091: an open tab asking a hub rolled back to before
     // `windows_commands` existed got a guidance without the field.
-    const { windows_commands: _absent, ...older } = AVAILABLE.guidance;
+    const older: Partial<UpdateCheckResponse["guidance"]> = { ...AVAILABLE.guidance };
+    delete older.windows_commands;
     vi.spyOn(api, "updateStatus").mockResolvedValue({ ...STATUS, deployment: "compose" });
     vi.spyOn(api, "updateCheck").mockResolvedValue({
       ...AVAILABLE,
