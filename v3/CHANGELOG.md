@@ -12,6 +12,10 @@ capability a user would notice.
 
 ## Unreleased
 
+### Install and update
+
+- **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).
+
 ### Telegram
 
 - **A second Claude Code session no longer takes Telegram messages from the

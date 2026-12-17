@@ -207,6 +207,36 @@ COMPOSE_UPDATE_POWERSHELL = "docker compose pull; if ($?) { docker compose up -d
 COMPOSE_FILE = "docker-compose.yml"
 
 
+def _compose(file: str | None) -> str:
+    """``docker compose``, with ``-f`` and the file quoted for ``sh`` when
+    the person named a compose file of their own (issue #1091): without it
+    every call works on the project in the current folder instead."""
+    if file is None:
+        return "docker compose"
+    return f"docker compose -f {shlex.quote(file)}"
+
+
+def _compose_powershell(file: str | None) -> str:
+    """:func:`_compose` for PowerShell, the file in single quotes (a quote
+    inside doubled), which PowerShell takes literally."""
+    if file is None:
+        return "docker compose"
+    quoted = file.replace("'", "''")
+    return f"docker compose -f '{quoted}'"
+
+
+def compose_pull_line(file: str | None = None) -> str:
+    """:data:`COMPOSE_UPDATE_LINE` for the compose file ``file``."""
+    compose = _compose(file)
+    return f"{compose} pull && {compose} up -d"
+
+
+def compose_pull_powershell(file: str | None = None) -> str:
+    """:data:`COMPOSE_UPDATE_POWERSHELL` for the compose file ``file``."""
+    compose = _compose_powershell(file)
+    return f"{compose} pull; if ($?) {{ {compose} up -d }}"
+
+
 def _compose_retag_line(tag: str) -> str:
     """The ``sed`` call that points every ``IMAGE_REPO:<tag>`` in the compose
     file at ``tag``: both palaia services, whatever tag or version they
@@ -215,7 +245,7 @@ def _compose_retag_line(tag: str) -> str:
     return f"sed -i.bak -E 's#({repo}):[A-Za-z0-9_.-]+#\\1:{tag}#' {COMPOSE_FILE}"
 
 
-def compose_check_line(tag: str) -> str:
+def compose_check_line(tag: str, file: str | None = None) -> str:
     """The shell step that stops a compose update unless compose itself
     resolves every palaia image to ``IMAGE_REPO:<tag>`` (issue #1049).
 
@@ -225,16 +255,19 @@ def compose_check_line(tag: str) -> str:
     it would start the version before. ``docker compose config --images``
     prints each service's image as compose resolves it (variables filled
     in), so this compares what will actually run. At least one service must
-    name palaia; every one that does must name exactly the target.
+    name palaia; every one that does must name exactly the target. The bare
+    repository name (no tag, which Docker reads as ``latest``) names palaia
+    too (issue #1091).
     """
     want = f"{IMAGE_REPO}:{tag}"
     refusal = _compose_refusal(want)
     program = (
-        'index($0, repo ":") == 1 || index($0, repo "@") == 1 { n++; if ($0 != want) bad = 1 } '
+        '$0 == repo || index($0, repo ":") == 1 || index($0, repo "@") == 1 '
+        "{ n++; if ($0 != want) bad = 1 } "
         'END { if (bad || n == 0) { print msg > "/dev/stderr"; exit 1 } }'
     )
     return (
-        "docker compose config --images | awk"
+        f"{_compose(file)} config --images | awk"
         f" -v repo={shlex.quote(IMAGE_REPO)} -v want={shlex.quote(want)}"
         f" -v msg={shlex.quote(refusal)} {shlex.quote(program)}"
     )
@@ -242,31 +275,41 @@ def compose_check_line(tag: str) -> str:
 
 def _compose_refusal(want: str) -> str:
     return (
-        "palaia: a variable or a digest in the compose file still picks another palaia "
-        f"version. Nothing was downloaded. Set both palaia images to {want}, then run "
-        "this again."
+        "palaia: a variable, a digest or a missing tag in the compose file still picks "
+        "another palaia version. Nothing was downloaded. Set both palaia images to "
+        f"{want}, then run this again."
     )
 
 
-def compose_update_line(tag: str) -> str:
+def compose_update_line(tag: str, file: str | None = None) -> str:
     """The pull and restart for ``tag``, run only once compose resolves the
     palaia images to it (:func:`compose_check_line`)."""
-    return f"{compose_check_line(tag)} && {COMPOSE_UPDATE_LINE}"
+    return f"{compose_check_line(tag, file)} && {compose_pull_line(file)}"
 
 
-def compose_update_powershell(tag: str) -> str:
+def compose_update_powershell(tag: str, file: str | None = None) -> str:
     """:func:`compose_update_line` for Windows PowerShell, which has no
     ``awk`` (and Windows PowerShell 5.1 no ``&&``): the same check of what
     ``docker compose config --images`` resolves, written in PowerShell
     itself, then the pull and, only once it worked, the restart. Runs in
-    Windows PowerShell 5.1 and PowerShell 7 alike."""
+    Windows PowerShell 5.1 and PowerShell 7 alike.
+
+    Issue #1091: the images are read only from a ``config`` that worked,
+    compared case-sensitively as the ``awk`` check does (``-clike``,
+    ``-ceq``, ``-cne``; PowerShell's plain operators ignore case), and a
+    refusal ``throw``s, so the command fails instead of ending as if it
+    had worked."""
     want = f"{IMAGE_REPO}:{tag}"
+    compose = _compose_powershell(file)
+    unreadable = "palaia: docker compose could not read the compose file. Nothing was downloaded."
     return (
-        "$p = @(docker compose config --images | Where-Object "
-        f"{{ $_ -like '{IMAGE_REPO}:*' -or $_ -like '{IMAGE_REPO}@*' }}); "
-        f"if ($p.Count -gt 0 -and @($p | Where-Object {{ $_ -ne '{want}' }}).Count -eq 0) "
-        f"{{ {COMPOSE_UPDATE_POWERSHELL} }} "
-        f"else {{ Write-Host '{_compose_refusal(want)}' }}"
+        f"$i = @({compose} config --images); "
+        f"if ($LASTEXITCODE -ne 0) {{ throw '{unreadable}' }}; "
+        f"$p = @($i | Where-Object {{ $_ -ceq '{IMAGE_REPO}' -or "
+        f"$_ -clike '{IMAGE_REPO}:*' -or $_ -clike '{IMAGE_REPO}@*' }}); "
+        f"if ($p.Count -eq 0 -or @($p | Where-Object {{ $_ -cne '{want}' }}).Count -gt 0) "
+        f"{{ throw '{_compose_refusal(want)}' }}; "
+        f"{compose_pull_powershell(file)}"
     )
 
 
