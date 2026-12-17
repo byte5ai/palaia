@@ -5,7 +5,7 @@ title: "ChatGPT"
 description: "Verbinde ChatGPT mit deinem gemeinsamen Gedächtnis."
 ---
 
-ChatGPT im Web verbindet sich über die Cloud-Adresse deines eigenen Hubs.
+ChatGPT im Browser verbindet sich über die Cloud-Adresse deines eigenen Hubs.
 
 Im selben privaten Netzwerk wie dein Hub nimm [ChatGPT Desktop / Codex](/connect/clients/codex/) für den direkten Zugriff. Die Schritte unten sind für ChatGPT im Browser.
 

@@ -157,9 +157,9 @@ _DE = {
     ),
     "exists": "Ein Agent namens {name!r} existiert schon. Lösung: Ändere ihn stattdessen.",
     "own_profile": (
-        "Ein eigenes Profil heißt schon {path!r}; das ist das Profil, das ein Agent namens "
+        "Ein eigenes Tool-Set heißt schon {path!r}; das ist das Tool-Set, das ein Agent namens "
         "{name!r} nutzen würde. Lösung: Wähle einen anderen Namen für den Agenten oder "
-        "benenne das Profil um."
+        "benenne das Tool-Set um."
     ),
     "no_memory": (
         "Es gibt kein Gedächtnis {memory!r}. Lösung: Leg es zuerst an (palaia_memory_create "
@@ -169,7 +169,7 @@ _DE = {
         "{addons} ist kein installiertes Add-on und kein verbundener Server. Lösung: "
         "Installiere es zuerst (palaia_addon_install) oder sieh in palaia_tools_available nach."
     ),
-    "mount_failed": "Die Werkzeuge des Agenten konnten nicht eingerichtet werden: {error}",
+    "mount_failed": "Die Tools des Agenten konnten nicht eingerichtet werden: {error}",
     "no_messenger": "Dieses palaia hat keinen Messenger, also kann ein Agent dort kein "
     "Handle bekommen.",
     "handle_failed": "Der Agent konnte sein Messenger-Handle {handle} nicht bekommen: {error}",
@@ -228,7 +228,7 @@ _DE = {
         "das Modell aus Einstellungen › Modell zu nutzen."
     ),
     "reports_needs_telegram": (
-        "reports_to nennt Telegram-Chats, aber der Agent hat keine Telegram-Werkzeuge. "
+        "reports_to nennt Telegram-Chats, aber der Agent hat keine Telegram-Tools. "
         "Lösung: Setz tools.telegram auf true oder entferne die Chats."
     ),
     "step_names": "Skript-Schritte brauchen verschiedene Namen.",
@@ -255,7 +255,7 @@ _DE = {
     ),
     "sum_model_tool": (
         "Modell: das KI-Werkzeug {tool} auf dem palaia Server (Läufe zählen gegen die "
-        "Grenzen dieses Abos)."
+        "Grenzen dieses Tarifs)."
     ),
     "sum_model_api": (
         "Modell: die {provider}-API unter {host} mit dem gespeicherten Schlüssel, höchstens "
@@ -272,10 +272,10 @@ _DE = {
     "sum_off": "Er ist ausgeschaltet: Nichts startet ihn, bis er eingeschaltet wird.",
     "sum_memory": "das Gedächtnis {memory!r} (er kann alles darin lesen und ändern)",
     "sum_no_memory": "kein Gedächtnis (er vergisst zwischen den Läufen alles)",
-    "sum_stash": "den Stash",
+    "sum_stash": "den Notizblock",
     "sum_messenger": "den Messenger (Handle {handle})",
     "sum_addon": "das Add-on {key!r}",
-    "sum_tools": "Werkzeuge: {tools}. Sonst nichts; palaia verwalten kann er nie.",
+    "sum_tools": "Tools: {tools}. Sonst nichts; palaia verwalten kann er nie.",
     "sum_net_on": "mit Internetzugang",
     "sum_net_off": "ohne Netzwerk",
     "sum_step": (
@@ -304,9 +304,9 @@ _ES = {
     ),
     "exists": "Ya existe un agente llamado {name!r}. Solución: modifícalo en su lugar.",
     "own_profile": (
-        "Un perfil tuyo ya se llama {path!r}, que es el perfil que usaría un agente llamado "
-        "{name!r}. Solución: elige otro nombre para el agente o cambia el nombre de ese "
-        "perfil."
+        "Un conjunto de herramientas tuyo ya se llama {path!r}, que es el conjunto de "
+        "herramientas que usaría un agente llamado {name!r}. Solución: elige otro nombre "
+        "para el agente o cambia el nombre de ese conjunto de herramientas."
     ),
     "no_memory": (
         "No hay ninguna memoria {memory!r}. Solución: créala primero (palaia_memory_create, "
@@ -416,7 +416,7 @@ _ES = {
     "sum_off": "Está desactivado: nada lo inicia hasta que se active.",
     "sum_memory": "la memoria {memory!r} (puede leer y cambiar todo lo que contiene)",
     "sum_no_memory": "ninguna memoria (lo olvida todo entre ejecuciones)",
-    "sum_stash": "el stash",
+    "sum_stash": "el bloc de notas",
     "sum_messenger": "el messenger (handle {handle})",
     "sum_addon": "el complemento {key!r}",
     "sum_tools": "Herramientas: {tools}. Nada más; nunca puede administrar palaia.",
@@ -448,8 +448,9 @@ _FR = {
     ),
     "exists": "Un agent nommé {name!r} existe déjà. Solution : modifie-le plutôt.",
     "own_profile": (
-        "Un de tes profils s'appelle déjà {path!r}, le profil qu'utiliserait un agent nommé "
-        "{name!r}. Solution : choisis un autre nom pour l'agent, ou renomme ce profil."
+        "Un de tes jeux d'outils s'appelle déjà {path!r}, le jeu d'outils qu'utiliserait un "
+        "agent nommé {name!r}. Solution : choisis un autre nom pour l'agent, ou renomme ce "
+        "jeu d'outils."
     ),
     "no_memory": (
         "Il n'y a pas de mémoire {memory!r}. Solution : crée-la d'abord (palaia_memory_create, "
@@ -541,7 +542,7 @@ _FR = {
     ),
     "sum_model_tool": (
         "Modèle : l'outil d'IA {tool} sur le serveur palaia (les exécutions comptent dans les "
-        "limites de cet abonnement)."
+        "limites de ce forfait)."
     ),
     "sum_model_api": (
         "Modèle : l'API {provider} à {host} avec la clé enregistrée, au plus ${budget} par mois "
@@ -590,8 +591,9 @@ _IT = {
     ),
     "exists": "Esiste già un agente di nome {name!r}. Soluzione: modificalo invece.",
     "own_profile": (
-        "Un tuo profilo si chiama già {path!r}, cioè il profilo che userebbe un agente di "
-        "nome {name!r}. Soluzione: scegli un altro nome per l'agente o rinomina quel profilo."
+        "Un tuo set di strumenti si chiama già {path!r}, cioè il set di strumenti che "
+        "userebbe un agente di nome {name!r}. Soluzione: scegli un altro nome per l'agente o "
+        "rinomina quel set di strumenti."
     ),
     "no_memory": (
         "Non c'è nessuna memoria {memory!r}. Soluzione: creala prima (palaia_memory_create, o "
@@ -623,7 +625,7 @@ _IT = {
     "endpoint_unset": "nessun indirizzo per ora (impostane uno in Impostazioni › Modello)",
     "no_address": "nessun indirizzo",
     "turns": (
-        "Lo strumento di IA {tool} non può rispettare limits.max_turns, quindi un agente che "
+        "Lo strumento di AI {tool} non può rispettare limits.max_turns, quindi un agente che "
         "lo imposta non gira con esso. Soluzione: togli limits.max_turns (la durata limita "
         "comunque ogni esecuzione) o scegli Claude Code, Grok o una chiave API."
     ),
@@ -652,7 +654,7 @@ _IT = {
         "agent.* (concatenerebbe le esecuzioni) né sul battito della dashboard."
     ),
     "model_none": (
-        "Il modello di un agente è uno strumento di IA o un fornitore di API; lascialo vuoto "
+        "Il modello di un agente è uno strumento di AI o un fornitore di API; lascialo vuoto "
         "per usare il modello scelto in Impostazioni › Modello."
     ),
     "reports_needs_telegram": (
@@ -680,8 +682,8 @@ _IT = {
         "finisce nelle sue esecuzioni."
     ),
     "sum_model_tool": (
-        "Modello: lo strumento di IA {tool} sul server palaia (le esecuzioni contano nei "
-        "limiti di quell'abbonamento)."
+        "Modello: lo strumento di AI {tool} sul server palaia (le esecuzioni contano nei "
+        "limiti di quel piano)."
     ),
     "sum_model_api": (
         "Modello: l'API {provider} su {host} con la chiave salvata, al massimo ${budget} al "

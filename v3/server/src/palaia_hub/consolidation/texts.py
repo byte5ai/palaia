@@ -191,7 +191,7 @@ TEXTS = define_messages(
                 "termine; su registro muestra el resultado."
             ),
             "proposal_not_undoable": (
-                "una propuesta no es un cambio en la memoria; recházala en la cola de revisión."
+                "una propuesta no es un cambio en la memoria; recházala en «Por revisar»."
             ),
             "undo_while_running": (
                 "hay una consolidación de esta memoria en marcha. Solución: deshaz cuando "

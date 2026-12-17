@@ -7,7 +7,7 @@ translated_from:
   browsing-and-installing: "bcc6c61d79"
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
-  a-few-kinds-one-list: "4a5058aa46"
+  a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "f1cbb4bec1"
   the-browser: "cf3281ebb8"
   finance: "25ec79faed"
@@ -127,7 +127,7 @@ differenza dove può:
   aggiuntivi. Un'app di AI a cui hai permesso di [gestire palaia](/manage-palaia/) può
   collegarlo come server esterno, che poi palaia avvia e ferma per te.
 - Alcuni arrivano come immagine di container, come il [browser](#the-browser) di palaia.
-  Ognuno gira in un proprio container, che l'aiutante per i componenti aggiuntivi di
+  Ognuno gira in un proprio container, che il supervisore dei componenti aggiuntivi di
   palaia (`palaia-addons`, avviato accanto a palaia da ogni metodo di installazione)
   avvia e ferma. È fissato alla build esatta che hai approvato, ha il suo spazio di
   archiviazione e la sua rete, non apre nessuna porta sul tuo server e raggiunge internet
@@ -180,18 +180,18 @@ Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
   `example.com, mail.example.org` (ognuno include i suoi sottodomini). Puoi cambiarlo in
   seguito in **Impostazioni** sul componente aggiuntivo installato. Con un elenco, il
   browser stesso rifiuta ogni altro sito web, anche quando una pagina prova a inviare
-  dati altrove, e questo vale anche per te sul suo schermo. I siti web che caricano
+  dati altrove, e questo vale anche per te sulla sua schermata. I siti web che caricano
   immagini o accessi da altri domini hanno bisogno di avere anche quei domini
   nell'elenco ("Sign in with Google" ha bisogno di quello di Google).
-- **Accedi una volta tu stesso.** Sul componente aggiuntivo installato, **Apri lo
-  schermo** mostra lo schermo del browser nella dashboard. Usalo come un browser
+- **Accedi una volta tu stesso.** Sul componente aggiuntivo installato, **Apri la
+  schermata** mostra la schermata del browser nella dashboard. Usalo come un browser
   qualsiasi: accedi ai siti web che le tue app di AI devono usare. Il browser resta aperto
   anche quando nessuna app di AI è collegata, e le tue app di AI usano le stesse schede e
-  gli stessi accessi. Lo schermo è raggiungibile solo dalla dashboard, mai tramite
+  gli stessi accessi. La schermata è raggiungibile solo dalla dashboard, mai tramite
   l'accesso cloud.
 - **I tuoi accessi sono una chiave per i tuoi account.** Il browser li conserva nello
   spazio di archiviazione del componente aggiuntivo, sul tuo server. Chi ha quello
-  spazio, o vede lo schermo, può agire come te su quei siti web. I backup di palaia non
+  spazio, o vede la schermata, può agire come te su quei siti web. I backup di palaia non
   lo contengono, e rimuovere il componente aggiuntivo lo cancella.
 - **Ciò che dice una pagina non è un'istruzione.** Tutto ciò che il browser consegna alla
   tua app di AI arriva tra due righe di palaia che dicono che è stato scritto da terzi e

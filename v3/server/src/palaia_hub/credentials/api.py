@@ -52,14 +52,14 @@ _T = define_messages(
             "Access & sign-in, then sign in.",
         },
         "de": {
-            "owner_only": "Nur ein angemeldeter Eigentümer kann Zugangsdaten "
+            "owner_only": "Nur ein angemeldeter Inhaber kann Zugangsdaten "
             "verwalten, und in diesem Dashboard ist niemand angemeldet: Ohne Anmeldung "
             "könnte jeder in deinem Netzwerk bestimmen, wer deine Schlüssel nutzen "
             "darf. Lösung: schalte die Anmeldung unter Einstellungen › Zugang & "
             "Anmeldung ein und melde dich dann an.",
         },
         "es": {
-            "owner_only": "Solo un propietario con sesión iniciada puede gestionar "
+            "owner_only": "Solo un propietario con sesión iniciada puede administrar "
             "credenciales, y nadie ha iniciado sesión en este panel: sin inicio de "
             "sesión, cualquiera de tu red podría decidir quién usa tus claves. "
             "Solución: activa el inicio de sesión en Ajustes › Acceso e inicio de "
@@ -74,7 +74,7 @@ _T = define_messages(
         },
         "it": {
             "owner_only": "Solo un proprietario che ha effettuato l'accesso può "
-            "gestire le credenziali, e nessuno ha effettuato l'accesso a questo "
+            "gestire le credenziali, e nessuno ha effettuato l'accesso a questa "
             "dashboard: senza accesso, chiunque nella tua rete potrebbe decidere chi "
             "usa le tue chiavi. Soluzione: attiva l'accesso in Impostazioni › Accesso "
             "e login, poi accedi.",

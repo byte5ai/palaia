@@ -643,7 +643,7 @@ export const targetsMessages = defineMessages("targets", {
     routineNote:
       "Chaque appel lance une nouvelle session de la routine. Le prompt enregistré de la routine doit lui dire d'agir sur le texte transmis.",
 
-    apiKey: "Clé API Anthropic",
+    apiKey: "Clé d'API Anthropic",
     apiKeyHint: "Sert à lancer l'agent.",
     agentId: "Agent",
     agentIdHint: "L'identifiant de l'agent (agent_…).",

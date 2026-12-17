@@ -159,7 +159,7 @@ since it costs the same.
 ## Script steps
 
 A script step is Python that runs before the model, in a locked-down
-container started by palaia's add-on helper: no access to the server's
+container started by palaia's add-on supervisor: no access to the server's
 files, no special rights, limited memory and time, and no network unless
 you allow it (fetching a page needs it). It has no palaia key and cannot
 use palaia's tools. What it prints is handed to the agent as outside text.
@@ -167,7 +167,7 @@ It may keep files in `/data`, which belongs to that agent and survives
 between runs. Deleting the agent deletes `/data` too, also when its script
 steps were removed before.
 
-Script steps need the add-on helper that palaia's installer sets up (the
+Script steps need the add-on supervisor that palaia's installer sets up (the
 same one add-ons use). Without it, an agent with script steps cannot be
 saved.
 

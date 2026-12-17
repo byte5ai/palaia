@@ -7,7 +7,7 @@ translated_from:
   browsing-and-installing: "bcc6c61d79"
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
-  a-few-kinds-one-list: "4a5058aa46"
+  a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "f1cbb4bec1"
   the-browser: "cf3281ebb8"
   finance: "25ec79faed"
@@ -137,7 +137,7 @@ versteckt den Unterschied, wo sie kann:
   verbinden, den palaia dann für dich startet und stoppt.
 - Manche kommen als Container-Image, wie palaias eigener
   [Browser](#the-browser). Jedes läuft in einem eigenen Container, den
-  palaias Add-on-Helfer (`palaia-addons`, der bei jedem Installationsweg
+  palaias Add-on-Supervisor (`palaia-addons`, der bei jedem Installationsweg
   neben palaia gestartet wird) startet und stoppt. Es ist auf genau den
   Build festgelegt, dem du zugestimmt hast, bekommt eigenen Speicher und ein
   eigenes Netzwerk, öffnet keinen Port auf deinem Server und erreicht das

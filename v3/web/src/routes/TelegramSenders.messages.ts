@@ -16,7 +16,7 @@ export const telegramSendersMessages = defineMessages("telegramSenders", {
     label: "Nur diese Personen",
     hint: "Optional. Telegram-Nutzer-IDs, durch Kommas getrennt. Nachrichten von allen anderen werden nicht zugestellt, und die Liste der letzten Nachrichten zeigt ihre ID. Leer lassen für alle im Chat.",
     sessionHint:
-      "Die hier genannten Personen können außerdem in Telegram erlauben oder ablehnen, dass die Claude-Code-Sitzung ein Werkzeug benutzt.",
+      "Die hier genannten Personen können außerdem in Telegram erlauben oder ablehnen, dass die Claude-Code-Sitzung ein Tool benutzt.",
     invalid: "Gib Telegram-Nutzer-IDs ein: Zahlen, durch Kommas getrennt.",
     only: (count: number) =>
       count === 1 ? "nur 1 Person" : `nur ${count} Personen`,
@@ -32,11 +32,11 @@ export const telegramSendersMessages = defineMessages("telegramSenders", {
   },
   fr: {
     label: "Seulement ces personnes",
-    hint: "Facultatif. Identifiants d’utilisateurs Telegram, séparés par des virgules. Les messages de toute autre personne ne sont pas livrés, et la liste des messages récents affiche son identifiant. Laissez vide pour tout le monde dans le chat.",
+    hint: "Facultatif. Identifiants d’utilisateurs Telegram, séparés par des virgules. Les messages de toute autre personne ne sont pas livrés, et la liste des messages récents affiche son identifiant. Laisse vide pour tout le monde dans le chat.",
     sessionHint:
       "Les personnes indiquées ici peuvent aussi autoriser ou refuser depuis Telegram qu’une session Claude Code utilise un outil.",
     invalid:
-      "Saisissez des identifiants d’utilisateurs Telegram : des nombres, séparés par des virgules.",
+      "Saisis des identifiants d’utilisateurs Telegram : des nombres, séparés par des virgules.",
     only: (count: number) =>
       count === 1 ? "seulement 1 personne" : `seulement ${count} personnes`,
   },
