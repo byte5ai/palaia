@@ -193,6 +193,29 @@ describe("Settings › Updates", () => {
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
   });
 
+  it("shows the command from an older hub that sends no command for Windows", async () => {
+    // Issue 1091: an open tab asking a hub rolled back to before rc18 got
+    // guidance without `windows_commands`, and the page broke.
+    const older = {
+      kind: "command",
+      message: "Run this command in the folder with your compose file.",
+      commands: ["docker compose pull && docker compose up -d"],
+      docs_url: "https://palaia.byte5.ai/docs/install/#later-updating",
+    } as unknown as UpdateCheckResponse["guidance"];
+    vi.spyOn(api, "updateStatus").mockResolvedValue({ ...STATUS, deployment: "compose" });
+    vi.spyOn(api, "updateCheck").mockResolvedValue({
+      ...AVAILABLE,
+      deployment: "compose",
+      guidance: older,
+    });
+
+    mount();
+
+    const command = await screen.findByText("docker compose pull && docker compose up -d");
+    expect(command.tagName).toBe("CODE");
+    expect(screen.queryByText("On Windows, in PowerShell:")).not.toBeInTheDocument();
+  });
+
   it("without an updater on an install palaia doesn't know, links the update guide", async () => {
     vi.spyOn(api, "updateStatus").mockResolvedValue(STATUS);
     vi.spyOn(api, "updateCheck").mockResolvedValue(AVAILABLE);
