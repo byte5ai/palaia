@@ -1658,7 +1658,7 @@ dev = [
 
 [[package]]
 name = "palaia-addon-sdk"
-version = "3.0.0rc18"
+version = "3.0.0rc19"
 source = { directory = "sdk" }
 dependencies = [
     { name = "pydantic" },

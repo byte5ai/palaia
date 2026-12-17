@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc18` unless it says it is planned; the full list is in
+ships in `3.0.0-rc19` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -176,7 +176,13 @@ ships in `3.0.0-rc18` unless it says it is planned; the full list is in
   [how the gateway works](credential-gateway.md)).
 - **An event bus with a rules editor.** A new note, a capture, a message, an idle
   session: hook any of it to webhooks, notifications, tool runs or memory writes
-  ([events](events.md)). Recall is not on the bus — retrieval happens when an agent
+  ([events](events.md)). An automation can also start a palaia agent, send a
+  messenger message or hand the event to an agent outside palaia: a Claude Code
+  routine, a Claude Managed Agent, a ChatGPT workspace agent or any web service,
+  set up once as a target with its token kept in palaia's secret store (this needs
+  the dashboard sign-in turned on), limited per hour and retried only where a retry cannot run the agent twice
+  ([agent targets](../site/docs/src/content/docs/automations.md#agent-targets)).
+  Recall is not on the bus — retrieval happens when an agent
   calls the `recall` tool, and emits no event today.
 - **An SDK for add-on authors**, with local testing and a submission flow
   ([`sdk/`](../sdk/README.md)).
@@ -189,7 +195,10 @@ ships in `3.0.0-rc18` unless it says it is planned; the full list is in
   chat to an agent session, a running Claude Code session (through the
   `palaia-channel` plugin, which Claude Code loads with its development-channels
   flag or an organisation's allowlist), a palaia agent, a note in memory, or an
-  event that can start an automation; agents reply only where you allowed it.
+  event that can start an automation, or to an agent target outside palaia, whose
+  answer comes back into the chat where it gives one; agents reply only where you
+  allowed it. A rule can name the people it accepts messages from, and those
+  people can approve a Claude Code session's tool use from the chat.
   Bots, routing and send permissions are set up on the dashboard
   ([Telegram](telegram.md)).
 - **palaia agents.** Small helpers that run on your palaia server on a schedule,
@@ -197,10 +206,14 @@ ships in `3.0.0-rc18` unless it says it is planned; the full list is in
   tools you give it, limits on run time, runs, model turns, spending and messages
   per day, and a run journal; it never gets palaia's admin tools. Your AI app sets
   one up after you confirm a plain summary; optional script steps run in a
-  locked-down container
+  locked-down container. With the messenger, an agent gets its own handle
+  (`agent-<name>`) that your AI apps write to; it answers only whoever wrote
   ([palaia agents](../site/docs/src/content/docs/palaia-agents.md)).
 - **Structured messages between sessions**, including a `handoff` type that carries a
   reference *into memory* instead of duplicating the text ([messenger](messenger.md)).
+  A Claude Code session started with `palaia-channel` gets its messages the moment
+  they arrive; a message counts as read only once Claude answered it or marked it
+  read.
 - **Skills that make tools check their inbox and hand off work unprompted**, plus a
   team screen showing who is doing what.
 
@@ -215,7 +228,9 @@ ships in `3.0.0-rc18` unless it says it is planned; the full list is in
   the hub sends (errors, start-up problems) follow the browser's language: English,
   German, Spanish, French or Italian (English for any other). The dashboard sends
   its language as `Accept-Language`; the hub's texts follow that header (issue
-  #718).
+  #718). The docs site comes in the same five languages, with the dashboard's own
+  words for its buttons and menus, and `about_palaia` answers in the language the
+  AI app asks for (issue #746).
 - **An installer that moves aside for what already runs.**
   `curl -fsSL https://get.palaia.ai | sh` sets up Docker, Tailscale and the hub on a
   new server or one in use. It shares Docker and the server's Tailscale connection

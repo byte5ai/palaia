@@ -10,70 +10,87 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc19 — 2026-12-17 (release candidate)
 
-### Agents
+Automations and Telegram hand work to agents outside palaia: a Claude Code
+routine, a Claude Managed Agent, a ChatGPT workspace agent or any web
+service, with the answer back in the chat where the agent gives one. A
+Telegram rule can name the people it accepts messages from, and those
+people can approve a Claude Code session's tool use from Telegram.
+Messages from other agents reach a Claude Code session at once, and every
+palaia agent can have its own handle in palaia's messenger. palaia's docs
+come in German, Spanish, French and Italian too, and `about_palaia`
+answers in your app's language. The Raspberry Pi image starts palaia
+again. Plus the fixes from the rc18 reviews, for restores, memory
+creation, add-ons, sign-ins, memory tidy-up, palaia agents, the setup
+extension and the install guide. Still a pre-release — the `:beta`
+channel.
 
-- **palaia agents: the gaps from the rc18 reviews are closed** (#1090). Two
-  messages sent at the same moment can no longer both take the last one of
-  the day; switching an agent off drops the runs that were waiting; dry
-  runs count against the runs per day; the server-wide API spending limit
-  holds while Settings › Model shows an AI tool; a damaged spending record
-  no longer leaves an agent stuck as running; deleting an agent always
-  removes its script steps' data. New: `mode: script_only` for an agent
-  whose script steps do all the work, without a model. Also: a key changed
-  in Settings › Model during a run never goes to the old address, an
-  agent's tool set answers only its current run's key for everything it
-  offers, events of one memory never reach an agent of another, the
-  indexing of an agent's own notes no longer starts it again, a run is
-  built for the model it checked, a script step stopped while its image
-  downloads never starts, and an agent and a person creating the same
-  connection at once no longer collide.
-- **A palaia agent can have its own handle in palaia's messenger** (#1086).
-  Give it the messenger and it appears in the session directory as
-  `agent-<name>`; your AI apps write to it there like to any other
-  session. A message starts a run, and the agent answers the one who wrote,
-  nobody else. palaia keeps the handle's secret to itself; a broadcast or a
-  message from another agent starts no run.
-- **palaia agents: three gaps from the rc19 review are closed.** When two
-  sessions write to an agent in the same run, its answer to one of them
-  can no longer reach the other: every answer names the message it answers
-  and goes to whoever wrote that message. An agent whose name a profile of
-  your own took while palaia was stopped no longer runs at all; its runs
-  fail and say why, instead of getting a key for your profile. An agent
-  with its own OpenAI-compatible endpoint keeps running while Settings ›
-  Model shows an AI tool, and a key set up there for a custom endpoint
-  never goes to the provider's own address.
+### Agent targets
 
-### Memory
+- **Automations hand events to outside agents**: a Claude Code routine, a
+  Claude Managed Agents session, a ChatGPT workspace agent or any web
+  service (n8n, Make, Zapier, your own), set up once as a target with its
+  token kept in palaia's secret store. Automations can also start a palaia
+  agent or send a messenger message. Calls are limited per hour, retried
+  only where a retry cannot run the agent twice, and each target has a
+  test button and MCP admin tools. An automation that starts a palaia
+  agent counts as done only once the agent took the order (a busy agent is
+  asked again later, a switched-off one shows as failed), and another
+  automation can report an automation's failed target call. (#1103)
+- **Telegram rules hand messages to these agents.** Where the agent can
+  answer (Claude Managed Agents), the answer comes back into the chat as a
+  reply; the others learn how to answer with `telegram_reply`. An answer
+  goes back only when it provably answers that chat's message, also when
+  several chats share one session. A message Telegram delivers twice is
+  handed on once, also after a restart, and every edit of a message is
+  handed on as its own. Each rule has its own hourly limit. (#1103)
+- **The dashboard sets agent targets up**: Automations has an Agent
+  targets tab to add, test, switch off and delete targets, the automation
+  editor offers the new actions, and a Telegram rule can name a target.
+  (#1103)
+- **Agent targets keep your keys in.** Adding or changing a target, or a
+  secret a target uses, needs dashboard sign-in, since a target decides
+  where a stored key is sent; the dashboard offers to turn sign-in on. A
+  refused target, the admin journal, the hub's log and a failed call's
+  message never repeat a token, a secret address or what a service wrote
+  back. Telegram display names and group titles stay inside the forwarded
+  content, and a form or XML body is encoded field by field, so forwarded
+  text cannot add fields. (#1103)
 
-- **A tidy-up run sees only the memory it tidies.** The model judging a
-  memory's notes no longer learns the names and purposes of your other
-  memories, and the internal connection it uses now opens only for the
-  short-lived pass palaia gives each run, not for any saved access key.
-  (#1095)
+### Telegram and Claude Code sessions
 
-### Install and update
-
-- **The Raspberry Pi image starts palaia.** The image held Docker's daemon but not the `docker` command (Debian 13 ships it as `docker-cli`, which the build left out), so palaia and its add-ons failed at every start and the hub never answered. The build now installs it and checks every program palaia's units start. On a card written without a user, `http://palaia.local/` no longer waits for someone to finish Raspberry Pi OS's first-user wizard at a screen (#443).
-- **The installer no longer calls a server new when it cannot read its nftables rules**: a failing `nft list ruleset` now says it is unclear whether a firewall is in effect, as the iptables checks already do (#1091).
-- **palaia's source archive builds the same package as the repository**: it now carries the docs pages and client skills the built hub serves (#1091).
-- **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).
-
-### Automations and agents
-
-- **Automations hand events to outside agents**: a Claude Code routine, a Claude Managed Agents session, a ChatGPT workspace agent or any web service (n8n, Make, Zapier, your own), set up once as a target with its token kept in palaia's secret store. Automations can also start a palaia agent or send a messenger message. Calls are limited per hour, retried only where a retry cannot run the agent twice, and each target has a test button and MCP admin tools (#1103). An automation that starts a palaia agent counts as done only once the agent took the order (a busy agent is asked again later, a switched-off one shows as failed), and another automation can report an automation's failed target call.
-- **Telegram rules hand messages to these agents.** Where the agent can answer (Claude Managed Agents), the answer comes back into the chat as a reply; the others learn how to answer with `telegram_reply`. An answer goes back only when it provably answers that chat's message, also when several chats share one session. A message Telegram delivers twice is handed on once, also after a restart, and every edit of a message is handed on as its own. Each rule has its own hourly limit (#1103).
-- **The dashboard sets agents up**: Automations has an Agent targets tab to add, test, switch off and delete targets, the automation editor offers the new actions, and a Telegram rule can name a target (#1103).
-- **Agent targets keep your keys in.** Adding or changing a target, or a secret a target uses, needs dashboard sign-in, since a target decides where a stored key is sent; the dashboard offers to turn sign-in on. A refused target, the admin journal, the hub's log and a failed call's message never repeat a token, a secret address or what a service wrote back. Telegram display names and group titles stay inside the forwarded content, and a form or XML body is encoded field by field, so forwarded text cannot add fields (#1103).
-
-### Telegram
-
-- **A second Claude Code session no longer takes Telegram messages from the
-  one that listens.** It waits and takes over when that session ends, or at
-  once when you ask Claude to (`take_over_channel`). A session that opened
-  the channel and quit at once no longer counts as listening, so messages
-  are not lost to it. (#1094)
+- **A Telegram rule can name the people it accepts messages from** (Only
+  these people, by Telegram user id). Messages from anyone else are not
+  delivered, and the recent list shows their id so you can add them.
+  (#1083)
+- **Approve Claude Code's tool use from Telegram.** When a rule to a
+  Claude Code session names its people, the session sends its approval
+  prompts to them, and their "yes" or "no" answers the prompt. (#1083)
+- **Who may approve Claude Code's tool use is the owner's decision.**
+  Adding, changing or removing the people on a rule to a Claude Code
+  session, moving such a rule, or changing the bot it uses now needs the
+  signed-in owner (or an admin key), also when anyone on the network may
+  otherwise use the dashboard. A prompt goes only to people the rule still
+  names, and only from the session that holds the channel; an answer counts
+  once, for a prompt still open, from a chat the prompt went to and written
+  after it. (#1083)
+- **Messages from other agents reach a Claude Code session at once.** A
+  session started with palaia-channel gets messenger messages sent to it
+  the moment they arrive, and Claude answers them with the plugin's
+  `answer_message` tool. A message counts as read only once Claude has
+  answered it or marked it read (`acknowledge_message`), not when it
+  reaches the session: Claude Code does not confirm what it receives, and
+  drops it unseen where it did not register the plugin as a channel. Until
+  then the sender sees it as delivered. (#1084, #1125)
+- **A tool set without the messenger no longer gets messenger messages
+  through the Claude Code channel**; they stay in the messenger, unread.
+  (#1084)
+- **A second Claude Code session no longer takes Telegram messages from
+  the one that listens.** It waits and takes over when that session ends,
+  or at once when you ask Claude to (`take_over_channel`). A session that
+  opened the channel and quit at once no longer counts as listening, so
+  messages are not lost to it. (#1094)
 - **The Claude Code channel works with tool sets that use semantic tool
   routing**, and a reply whose answer from palaia got lost is not sent a
   second time. Long replies are no longer split inside an emoji, and
@@ -84,115 +101,163 @@ capability a user would notice.
 - **Browser sign-in for the desktop bundle and the Claude Code channel
   waits for its own redirect**: another request to the local sign-in page
   no longer ends it. (#1094)
-- **A Telegram rule can name the people it accepts messages from** (Only
-  these people, by Telegram user id). Messages from anyone else are not
-  delivered, and the recent list shows their id so you can add them.
-  (#1083)
-- **Approve Claude Code's tool use from Telegram.** When a rule to a Claude
-  Code session names its people, the session sends its approval prompts to
-  them, and their "yes" or "no" answers the prompt. (#1083)
-- **Who may approve Claude Code's tool use is the owner's decision.**
-  Adding, changing or removing the people on a rule to a Claude Code
-  session, moving such a rule, or changing the bot it uses now needs the
-  signed-in owner (or an admin key), also when anyone on the network may
-  otherwise use the dashboard. A prompt goes only to people the rule still
-  names, and only from the session that holds the channel; an answer counts
-  once, for a prompt still open, from a chat the prompt went to and written
-  after it. (#1083)
-- **A tool set without the messenger no longer gets messenger messages
-  through the Claude Code channel**; they stay in the messenger, unread.
-  (#1084)
-- **Messages from other agents reach a Claude Code session at once.** A
-  session started with palaia-channel gets messenger messages sent to it
-  the moment they arrive, and Claude answers them with the plugin's
-  `answer_message` tool. A message counts as read only once Claude has
-  answered it or marked it read (`acknowledge_message`), not when it reaches
-  the session: Claude Code does not confirm what it receives, and drops it
-  unseen where it did not register the plugin as a channel. Until then the
-  sender sees it as delivered. (#1084, #1125)
 
-### Add-ons
+### palaia agents
 
-- **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
-- **Container add-ons come back when the add-on supervisor starts late.** palaia keeps checking until the supervisor answers, at first every few seconds and then at most once a minute, instead of giving up after two minutes and leaving the add-ons off until the next restart. A new install after an install the start took back connects at once instead of staying off (#1091).
-
-### Crash safety
-
-- **A restore and a start of palaia no longer run into one folder at once**: a start or a second restore while a restore is unpacking now stops with a message instead of deleting the folder it unpacks into. A restore with `--replace` no longer fails when the backup and the target both hold a rescue folder of one name; both are kept (#1091).
-- **A restore cut off while it ran as `root` no longer stops palaia from starting.** The lock that keeps two restores apart is now held on the data folder itself and ends with the process, so nothing is left behind that palaia's own account cannot open (#1091).
-- **A backup without a password never carries a kept restore folder's secrets**: a folder an earlier restore left in palaia's data now needs a backup password as soon as it holds a secret store (a Telegram bot token too), the key that opens it or a backup key, not only when it holds credentials or sign-ins (#1091).
-- **Creating a memory holds up in races and crashes (#1091).** A second
-  request for the same memory while the first is still being made is
-  refused at once and can no longer take back the first one's success. A
-  creation cut off by a process end is taken back at the next start also
-  when the backup was restored on another computer, and a folder palaia
-  did not make is never removed. If the disk refuses even the taking back,
-  the next start finishes it instead of leaving a memory that blocks the
-  retry. A memory folder given as a relative path is refused with a
-  message, and a new memory's folder survives a power cut.
-- **Sign-ins, push tokens and the AI tools helper hold up in races (#1091).**
-  Signing out of an add-on while palaia was about to renew its sign-in, or
-  while a new sign-in was still being prepared, no longer brings the old
-  sign-in back. An old vault push token stays locked for its owner even
-  when the start could not list the stored secrets. The AI tools helper no
-  longer replaces or deletes a file that is not its own socket.
-  `palaia signout` on a device stops with a message instead of removing
-  the device certificate while it cannot take its lock. An
-  `Accept-Language` header that weighs a language higher further down now
-  picks that language.
+- **A palaia agent can have its own handle in palaia's messenger.** Give
+  it the messenger and it appears in the session directory as
+  `agent-<name>`; your AI apps write to it there like to any other
+  session. A message starts a run, and the agent answers the one who
+  wrote, nobody else. palaia keeps the handle's secret to itself; a
+  broadcast or a message from another agent starts no run. (#1086)
+- **The gaps from the rc18 reviews are closed.** Two messages sent at the
+  same moment can no longer both take the last one of the day; switching
+  an agent off drops the runs that were waiting; dry runs count against
+  the runs per day; the server-wide API spending limit holds while
+  Settings › Model shows an AI tool; a damaged spending record no longer
+  leaves an agent stuck as running; deleting an agent always removes its
+  script steps' data. New: `mode: script_only` for an agent whose script
+  steps do all the work, without a model. Also: a key changed in
+  Settings › Model during a run never goes to the old address, an agent's
+  tool set answers only its current run's key for everything it offers,
+  events of one memory never reach an agent of another, the indexing of an
+  agent's own notes no longer starts it again, a run is built for the
+  model it checked, a script step stopped while its image downloads never
+  starts, and an agent and a person creating the same connection at once
+  no longer collide. (#1090)
+- **An agent answers only the one who wrote.** When two sessions write to
+  an agent in the same run, its answer to one of them can no longer reach
+  the other: every answer names the message it answers and goes to
+  whoever wrote that message. An agent whose name a profile of your own
+  took while palaia was stopped no longer runs at all; its runs fail and
+  say why, instead of getting a key for your profile. An agent with its
+  own OpenAI-compatible endpoint keeps running while Settings › Model
+  shows an AI tool, and a key set up there for a custom endpoint never
+  goes to the provider's own address.
 
 ### Languages
 
-- **The docs come in German, Spanish, French and Italian too.** Every page of
-  palaia.byte5.ai/docs, the setup guide and the app pages included, is at
-  `/docs/de/…`, `/docs/es/…`, `/docs/fr/…` and `/docs/it/…`, with the
+- **The docs come in German, Spanish, French and Italian too.** Every page
+  of palaia.byte5.ai/docs, the setup guide and the app pages included, is
+  at `/docs/de/…`, `/docs/es/…`, `/docs/fr/…` and `/docs/it/…`, with the
   dashboard's own words for its buttons and menus; the English addresses
   stay as they are. A language picker switches between them, and the
-  dashboard's links lead to the docs in its language. `about_palaia` answers
-  in the language your AI app asks for. (#746)
+  dashboard's links lead to the docs in its language. `about_palaia`
+  answers in the language your AI app asks for. (#746)
 - **A translated docs page can no longer fall behind the English one
   unnoticed.** Each translation records which English text it was made
   from, section by section; when an English section changes, the docs
   check names that section in each language until its translation is
-  updated. All translations were checked against today's English first, and
-  the few places that had fallen behind or named a dashboard button
+  updated. All translations were checked against today's English first,
+  and the few places that had fallen behind or named a dashboard button
   differently now match. (#1136)
 - **One word for one thing, in every language.** The dashboard, the hub's
   messages and the docs now call each thing by the name the dashboard's
   menu and page titles use (the setup page and the install guide already
   did): for example "Aktive Sitzungen", "Tool-Set" and "Inhaber-Konto" in
   German, "jeu d'outils" and "Sessions en cours" in French, "Sesiones
-  activas" in Spanish, "la dashboard" and "Accesso e login" in Italian, and
-  "add-on supervisor" in English. A check keeps the old words from coming back.
-  (#1135)
+  activas" in Spanish, "la dashboard" and "Accesso e login" in Italian,
+  and "add-on supervisor" in English. A check keeps the old words from
+  coming back. (#1135)
 
-### Fixes
+### Install and update
 
-- **Tidying up a memory is safer in rare cases** (#1095). A note that
-  arrives while palaia tidies up is looked at in the next run instead of
-  being skipped. A plan too big for what is left of a run waits for the
-  next run instead of being dropped. Undo puts a note back exactly as it
-  was, comments in its header included, and never leaves a merge half
-  undone. A run never goes on while a long import still writes, and an
-  import's answer ("suggest only", "don't tidy up") decides before a run
-  that waited for it. Schedules keep their local time across daylight
-  saving changes. A memory closed and created again under the same name
-  is never changed or undone by the earlier memory's runs. A stop or a
-  failed save mid-run is rolled back completely, and an edit made
-  meanwhile is never overwritten. Automatic rewrites keep every line
-  exactly, and a memory that fails to close keeps asking before imports.
+- **The Raspberry Pi image starts palaia.** The image held Docker's daemon
+  but not the `docker` command (Debian 13 ships it as `docker-cli`, which
+  the build left out), so palaia and its add-ons failed at every start and
+  the hub never answered. The build now installs it and checks every
+  program palaia's units start. On a card written without a user,
+  `http://palaia.local/` no longer waits for someone to finish Raspberry
+  Pi OS's first-user wizard at a screen. (#443)
+- **`palaia update` starts on Windows**, and `--file` reaches every step:
+  the printed line checks, downloads and restarts the compose file you
+  named, not the one in the current folder. The compose update line also
+  stops for a palaia image without a tag, the Windows line compares tags
+  exactly and fails on a refusal or a compose file compose cannot read,
+  and the repair line for a mirror image runs in Windows PowerShell.
+  Settings › Updates no longer breaks when it asks a hub rolled back to an
+  older version. (#1091)
+- **The installer no longer calls a server new when it cannot read its
+  nftables rules**: a failing `nft list ruleset` now says it is unclear
+  whether a firewall is in effect, as the iptables checks already do.
+  (#1091)
+- **palaia's source archive builds the same package as the repository**:
+  it now carries the docs pages and client skills the built hub serves.
+  (#1091)
+
+### Setup
+
+- **The setup extension for Claude Desktop keeps the setup code to
+  itself.** It no longer puts the code into a command other users on the
+  server could see; the installer makes it and the extension reads it
+  from the root-only log. It goes on to the installer only after a check
+  that ran through, answers only a single password prompt (a one-time-code
+  prompt stops the login), takes the password and passphrase exactly as
+  typed, stops a command the server never confirms, and keeps its list of
+  server keys safe when two chats connect at once. An accepted changed
+  server key counts only for the change it reported, once. (#1093)
+- **The install guide for AI apps keeps the setup code off the server's
+  command line**, where other users of the server could read it: the
+  installer makes the code and shows it, and the AI app tells it to you
+  from there. (#1131)
+- **On Windows, the install guide's cleanup also removes the
+  `.palaia-setup` folder** when you stop while the install still runs: it
+  first ends the hidden connection it started, which held two files open;
+  the install on the server goes on. (#1130)
+
+### Memory
+
+- **A tidy-up run sees only the memory it tidies.** The model judging a
+  memory's notes no longer learns the names and purposes of your other
+  memories, and the internal connection it uses now opens only for the
+  short-lived pass palaia gives each run, not for any saved access key.
+  (#1095)
+- **Tidying up a memory is safer in rare cases.** A note that arrives
+  while palaia tidies up is looked at in the next run instead of being
+  skipped. A plan too big for what is left of a run waits for the next
+  run instead of being dropped. Undo puts a note back exactly as it was,
+  comments in its header included, and never leaves a merge half undone.
+  A run never goes on while a long import still writes, and an import's
+  answer ("suggest only", "don't tidy up") decides before a run that
+  waited for it. Schedules keep their local time across daylight saving
+  changes. A memory closed and created again under the same name is never
+  changed or undone by the earlier memory's runs. A stop or a failed save
+  mid-run is rolled back completely, and an edit made meanwhile is never
+  overwritten. Automatic rewrites keep every line exactly, and a memory
+  that fails to close keeps asking before imports. (#1095)
+- **Creating a memory holds up in races and crashes.** A second request
+  for the same memory while the first is still being made is refused at
+  once and can no longer take back the first one's success. A creation
+  cut off by a process end is taken back at the next start also when the
+  backup was restored on another computer, and a folder palaia did not
+  make is never removed. If the disk refuses even the taking back, the
+  next start finishes it instead of leaving a memory that blocks the
+  retry. A memory folder given as a relative path is refused with a
+  message, and a new memory's folder survives a power cut. (#1091)
 - **A long memory purpose no longer pushes palaia's rules out.** Apps that
   keep only the first 4,096 characters of palaia's instructions now always
   get the memory rules and the hint to `about_palaia`; a very long purpose
   is shortened there (`memory_status` still shows it whole). With semantic
   tool search on, connected apps get the memory rules too. (#1091)
-- **The "grant again" notice on the Overview goes away** as soon as the
-  credential is granted again, without a restart. (#1091)
-- **Imports:** a duplicated browser tab no longer cancels the import the
-  first tab has open, and the tool choice and a failed check now offer
-  "Cancel this import". (#1091)
-- **The backup folder example on the Backups page** now shows `/backups`,
-  the folder an installer or Raspberry Pi install gives palaia. (#1091)
+
+### Add-ons
+
+- **Add-ons come back safely after a cut-off change.** After a restart,
+  palaia connects a container add-on only once it has checked that the
+  container runs the version you approved; until then it is not asked for
+  tools. A failed update whose previous version did not start again stays
+  open, so the next start brings that version back instead of leaving the
+  add-on off. A failed install no longer returns as a connected server
+  when another add-on was installed at the same moment, and an uninstall
+  or update during the start-up check is no longer undone. A new update
+  after an unfinished one replaces it, so the add-on's screen opens again.
+  (#1091)
+- **Container add-ons come back when the add-on supervisor starts late.**
+  palaia keeps checking until the supervisor answers, at first every few
+  seconds and then at most once a minute, instead of giving up after two
+  minutes and leaving the add-ons off until the next restart. A new
+  install after an install the start took back connects at once instead
+  of staying off. (#1091)
 - **Changing an add-on's settings:** a required setting can no longer be
   cleared, a second settings window no longer undoes the first one's
   change, a key the add-on's server refuses is never kept, and a change
@@ -201,11 +266,42 @@ capability a user would notice.
 - **`find_tool` finds tools by words in Chinese, Japanese and other
   scripts written without spaces** again. (#1092)
 
-### Setup
+### Restores, backups and sign-ins
 
-- The setup extension for Claude Desktop no longer puts the setup code into a command other users on the server could see; the installer makes it and the extension reads it from the root-only log. It goes on to the installer only after a check that ran through, answers only a single password prompt (a one-time-code prompt stops the login), takes the password and passphrase exactly as typed, stops a command the server never confirms, and keeps its list of server keys safe when two chats connect at once. An accepted changed server key counts only for the change it reported, once. (#1093)
-- The install guide for AI apps no longer puts the setup code into the installer command on your server, where other users of the server could read it: the installer makes the code and shows it, and the AI app tells it to you from there. (#1131)
-- On Windows, the install guide's cleanup now also removes the `.palaia-setup` folder when you stop while the install still runs: it first ends the hidden connection it started, which held two files open; the install on the server goes on. (#1130)
+- **A restore and a start of palaia no longer run into one folder at
+  once**: a start or a second restore while a restore is unpacking now
+  stops with a message instead of deleting the folder it unpacks into. A
+  restore with `--replace` no longer fails when the backup and the target
+  both hold a rescue folder of one name; both are kept. (#1091)
+- **A restore cut off while it ran as `root` no longer stops palaia from
+  starting.** The lock that keeps two restores apart is now held on the
+  data folder itself and ends with the process, so nothing is left behind
+  that palaia's own account cannot open. (#1091)
+- **A backup without a password never carries a kept restore folder's
+  secrets**: a folder an earlier restore left in palaia's data now needs a
+  backup password as soon as it holds a secret store (a Telegram bot token
+  too), the key that opens it or a backup key, not only when it holds
+  credentials or sign-ins. (#1091)
+- **Sign-ins, push tokens and the AI tools helper hold up in races.**
+  Signing out of an add-on while palaia was about to renew its sign-in, or
+  while a new sign-in was still being prepared, no longer brings the old
+  sign-in back. An old vault push token stays locked for its owner even
+  when the start could not list the stored secrets. The AI tools helper no
+  longer replaces or deletes a file that is not its own socket.
+  `palaia signout` on a device stops with a message instead of removing
+  the device certificate while it cannot take its lock. An
+  `Accept-Language` header that weighs a language higher further down now
+  picks that language. (#1091)
+
+### Smaller fixes
+
+- **The "grant again" notice on the Overview goes away** as soon as the
+  credential is granted again, without a restart. (#1091)
+- **Imports:** a duplicated browser tab no longer cancels the import the
+  first tab has open, and the tool choice and a failed check now offer
+  "Cancel this import". (#1091)
+- **The backup folder example on the Backups page** now shows `/backups`,
+  the folder an installer or Raspberry Pi install gives palaia. (#1091)
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
