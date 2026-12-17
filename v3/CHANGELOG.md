@@ -33,6 +33,13 @@ capability a user would notice.
 - **Browser sign-in for the desktop bundle and the Claude Code channel
   waits for its own redirect**: another request to the local sign-in page
   no longer ends it. (#1094)
+- **A Telegram rule can name the people it accepts messages from** (Only
+  these people, by Telegram user id). Messages from anyone else are not
+  delivered, and the recent list shows their id so you can add them.
+  (#1083)
+- **Approve Claude Code's tool use from Telegram.** When a rule to a Claude
+  Code session names its people, the session sends its approval prompts to
+  them, and their "yes" or "no" answers the prompt. (#1083)
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 

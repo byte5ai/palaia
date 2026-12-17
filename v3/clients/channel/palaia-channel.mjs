@@ -23,6 +23,12 @@
  *      answer passes the profile's Telegram grant, as any other send does;
  *   4. closes the channel when Claude Code closes stdin.
  *
+ * When a rule pointing at the channel names the people it accepts
+ * (`senders`, issue #1083), it also relays Claude Code's tool approvals:
+ * it declares `claude/channel/permission`, sends each prompt to the chat
+ * such a person last wrote from, and turns their "yes <id>" or "no <id>"
+ * into the verdict. The hub marks which messages come from those people.
+ *
  * Which chats reach this session, and which it may answer, is decided on
  * the hub (the Telegram screen's rules and send permissions), not here.
  *
@@ -93,6 +99,20 @@ const WAIT_SECONDS = 25;
 /** How often a session that found its channel name in use by another,
  * listening session tries again (issue #1094). */
 export const BUSY_RETRY_MS = 10_000;
+
+/** An answer to a relayed permission prompt: "yes abcde", "n abcde". The
+ * id alphabet is Claude Code's: five lowercase letters without "l"
+ * (code.claude.com/docs/en/channels-reference, "Relay permission
+ * prompts"). Case-insensitive, for phone autocorrect. */
+export const PERMISSION_REPLY_RE = /^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$/i;
+
+/** How many chats a permission prompt goes to: the ones an approver wrote
+ * from most recently. */
+export const MAX_RELAY_CHATS = 5;
+
+/** How long the handshake waits for the hub to say whether the relay
+ * applies before it declares the channel without it. */
+export const RELAY_CHECK_MS = 5_000;
 
 const LOG_LEVEL = (process.env.PALAIA_LOG_LEVEL || "info").toLowerCase();
 
@@ -494,6 +514,97 @@ export class Channel {
     /** Whether Claude Code was started with this plugin as a channel. */
     this.listens = false;
     this._wake = null;
+    /** Issue #1083: whether this session relays Claude Code's permission
+     * prompts — decided once, at the handshake, by the hub's rules. */
+    this.relay = false;
+    /** `bot/chat` → {bot, chat}: where approvers last wrote from, newest
+     * last. In memory only, for this session. */
+    this.relayChats = new Map();
+  }
+
+  /** Asks the hub whether a rule pointing at this channel names its
+   * senders (issue #1083); only then may the session relay permission
+   * prompts. Any trouble means no relay: the prompt stays in the terminal. */
+  async checkRelay(timeoutMs = RELAY_CHECK_MS) {
+    let timer;
+    try {
+      const result = await Promise.race([
+        this.hub.callTool("telegram_channel_info", { name: this.name }),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), timeoutMs);
+        }),
+      ]);
+      if (!result) {
+        log("info", "the hub did not answer in time; tool approvals stay in the terminal.");
+      } else if (result.isError) {
+        log("info", `${resultText(result)} Tool approvals stay in the terminal.`);
+      } else {
+        this.relay = result.structuredContent?.permission_relay === true;
+      }
+    } catch (err) {
+      log("info", `${hubProblem(err)} Tool approvals stay in the terminal.`);
+    } finally {
+      clearTimeout(timer);
+    }
+    return this.relay;
+  }
+
+  /** One message from the hub: a verdict on a relayed prompt, or a chat
+   * message for Claude. */
+  _deliver(message) {
+    if (message.approver) {
+      const key = `${message.bot}/${message.chat_id}`;
+      this.relayChats.delete(key);
+      this.relayChats.set(key, { bot: String(message.bot), chat: String(message.chat_id) });
+      while (this.relayChats.size > MAX_RELAY_CHATS) {
+        this.relayChats.delete(this.relayChats.keys().next().value);
+      }
+    }
+    const verdict = this.relay ? PERMISSION_REPLY_RE.exec(message.text || "") : null;
+    if (verdict) {
+      if (!message.approver) {
+        // Someone the rule does not name answered a prompt: not theirs to
+        // decide, and not a message for Claude either.
+        log("info", `ignored an answer to a tool approval from a sender the rule does not name.`);
+        return;
+      }
+      this.emit({
+        jsonrpc: "2.0",
+        method: "notifications/claude/channel/permission",
+        params: {
+          request_id: verdict[2].toLowerCase(),
+          behavior: verdict[1].toLowerCase().startsWith("y") ? "allow" : "deny",
+        },
+      });
+      return;
+    }
+    this.emit(channelNotification(message));
+  }
+
+  /** Claude Code's `permission_request`: send the prompt to the chats an
+   * approver wrote from. */
+  async relayPermission(params) {
+    if (!this.relay) return;
+    const chats = [...this.relayChats.values()];
+    if (!chats.length) {
+      log(
+        "info",
+        "a tool approval is waiting, but nobody the rule names has written in this " +
+          "session yet, so it is answered in the terminal only.",
+      );
+      return;
+    }
+    const text = permissionPrompt(params);
+    for (const { bot, chat } of chats) {
+      for (const part of chunkText(text)) {
+        try {
+          const result = await this.hub.callTool("telegram_send", { bot, chat, text: part });
+          if (result.isError) log("info", `could not send the tool approval: ${resultText(result)}`);
+        } catch (err) {
+          log("info", `could not send the tool approval: ${hubProblem(err)}`);
+        }
+      }
+    }
   }
 
   /** Opens the channel; false while another session listens on the name
@@ -585,7 +696,7 @@ export class Channel {
         }
         attempt = 0;
         for (const message of result.structuredContent?.messages ?? []) {
-          this.emit(channelNotification(message));
+          this._deliver(message);
         }
       } catch (err) {
         if (this.stopped) break;
@@ -611,6 +722,17 @@ export class Channel {
       log("debug", `closing the channel: ${hubProblem(err)}`);
     }
   }
+}
+
+/** A relayed permission prompt as a Telegram message (issue #1083). The
+ * fields come from Claude Code, which strips and masks them; they are shown
+ * as they are, never acted on. */
+export function permissionPrompt({ request_id, tool_name, description, input_preview }) {
+  const id = String(request_id || "");
+  const lines = [`Claude wants to use ${tool_name || "a tool"}: ${description || ""}`.trim()];
+  if (input_preview) lines.push("", String(input_preview));
+  lines.push("", `Reply "yes ${id}" to allow it or "no ${id}" to deny it.`);
+  return lines.join("\n");
 }
 
 /** The plugin's own word to the session, not a Telegram message: the
@@ -719,9 +841,16 @@ export async function run(
     const { id, method, params } = message;
     if (method === "initialize") {
       const asked = params?.protocolVersion;
+      const experimental = { "claude/channel": {} };
+      // Issue #1083: the permission relay only where a rule pointing at
+      // this channel names who may write, and only in a session started
+      // with the plugin as a channel.
+      if (activated && (await channel.checkRelay())) {
+        experimental["claude/channel/permission"] = {};
+      }
       return {
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[1],
-        capabilities: { tools: {}, experimental: { "claude/channel": {} } },
+        capabilities: { tools: {}, experimental },
         serverInfo: { name: SERVER_NAME, version: VERSION },
         instructions: INSTRUCTIONS,
       };
@@ -764,6 +893,12 @@ export async function run(
         return;
       }
       channel.run().catch((err) => log("info", `the channel stopped: ${err.message}`));
+      return;
+    }
+    if (message.method === "notifications/claude/channel/permission_request") {
+      channel
+        .relayPermission(message.params || {})
+        .catch((err) => log("info", `relaying a tool approval failed: ${err.message}`));
       return;
     }
     if (message.id === undefined || !message.method) return; // a notification

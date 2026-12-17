@@ -58,7 +58,7 @@ from typing import Any, Protocol
 
 import yaml
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..gateway.config import MODEL_SESSION_PROFILE_PATHS
 from ..i18n import define_messages
@@ -210,6 +210,9 @@ class RouteStatus(BaseModel):
     destination: str
     #: The destination as configured, for the editor to start from.
     target: TelegramDestination
+    #: Issue #1083: the Telegram user ids this rule delivers from; empty
+    #: for everyone in the chat.
+    senders: list[int] = Field(default_factory=list)
 
 
 class TelegramStatus(BaseModel):
@@ -357,6 +360,7 @@ def build_telegram_dashboard_router(
                     kind=route.destination.kind,
                     destination=route.destination.describe(),
                     target=route.destination,
+                    senders=list(route.senders),
                 )
                 for route in service.routes.routes
             ],
