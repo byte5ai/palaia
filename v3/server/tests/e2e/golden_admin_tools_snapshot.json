@@ -293,6 +293,15 @@
           "title": "AgentLimits",
           "type": "object"
         },
+        "mode": {
+          "default": "model",
+          "enum": [
+            "model",
+            "script_only"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
         "model": {
           "anyOf": [
             {
@@ -912,6 +921,22 @@
             }
           ],
           "default": null
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "enum": [
+                "model",
+                "script_only"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mode"
         },
         "model": {
           "anyOf": [
