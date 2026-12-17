@@ -16,7 +16,7 @@
 |---|---|---|---|
 | palaia agent | built in (SPEC-704) | yes, in the Telegram chat it came from | — |
 | Messenger / inbox | built in: a messenger message as the owner, or a note in a memory's inbox (`memory_write`) | through the messenger | durable |
-| Claude Code session on a device | the palaia-channel plugin (Telegram rule `kind: session`, [telegram.md §11](telegram.md)) | yes, with `telegram_reply` | — |
+| Claude Code session on a device | Telegram rule: the palaia-channel plugin (`kind: session`, [telegram.md §11](telegram.md)); automation: a messenger message to the session's handle, which the session reads from its inbox (live push into the session: issue #1084) | yes, with `telegram_reply` or the messenger | — |
 | **Claude Code routine** | `POST /v1/claude_code/routines/{id}/fire` | no API for it; the session can answer through palaia's tools | only when the call certainly did not arrive |
 | **Claude Managed Agents** | Sessions API: create or continue a session, send a `user.message` | yes: palaia waits for the turn to end | only when the call certainly did not arrive |
 | **ChatGPT workspace agent** | `POST api.chatgpt.com/v1/workspace_agents/{id}/trigger` | no (OpenAI: "cannot currently be retrieved through the API") | yes, with an `Idempotency-Key` |
