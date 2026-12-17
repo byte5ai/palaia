@@ -558,8 +558,38 @@ export interface NotificationAction {
   body_template?: string;
 }
 
+/** Issue 1103: hand the event to an agent target (`TargetInfo`, below). */
+export interface TargetAction {
+  kind: "target";
+  target: string;
+  text_template: string;
+  max_calls_per_hour: number;
+}
+
+/** Issue 1103: start a run of a palaia agent with the event as its input. */
+export interface AgentAction {
+  kind: "agent";
+  agent: string;
+  text_template: string;
+}
+
+/** Issue 1103: send a message through palaia's messenger. */
+export interface MessengerAction {
+  kind: "messenger";
+  to: string;
+  message_type: TelegramMessageType;
+  urgency: TelegramUrgency;
+  subject_template: string;
+  body_template: string;
+}
+
 export type AutomationAction =
-  MemoryWriteAction | StashSetAction | NotificationAction;
+  | MemoryWriteAction
+  | StashSetAction
+  | NotificationAction
+  | TargetAction
+  | AgentAction
+  | MessengerAction;
 
 export interface AutomationInfo {
   id: string;
@@ -569,6 +599,100 @@ export interface AutomationInfo {
   action: AutomationAction;
   enabled: boolean;
   created_at: string;
+}
+
+/** Issue 1103's agent targets — the outside agents and services palaia hands
+ * work to. Hand-written like the Telegram types: mirrors
+ * `palaia_hub.targets.models`. No field here can carry a credential: a
+ * target names the secrets that hold its token or key (`*_secret`), the
+ * value goes to `storeSecret`. */
+export type TargetKind =
+  "http" | "claude_routine" | "claude_managed_agent" | "chatgpt_workspace_agent";
+
+export type TargetSessionMode = "per_conversation" | "new" | "fixed";
+
+export type HttpMethod = "POST" | "PUT" | "PATCH" | "GET";
+
+/** A header an HTTP target sends: a plain value, or a stored secret. */
+export type TargetHeader =
+  | { name: string; value: string }
+  | { name: string; secret: string; prefix?: string };
+
+interface TargetBase {
+  name: string;
+  label?: string | null;
+  enabled: boolean;
+  max_calls_per_hour: number;
+}
+
+export interface HttpTarget extends TargetBase {
+  kind: "http";
+  method: HttpMethod;
+  url?: string | null;
+  url_secret?: string | null;
+  headers: TargetHeader[];
+  body_template: string;
+  content_type: string;
+  private_network: boolean;
+  retry: boolean;
+  timeout_seconds: number;
+}
+
+export interface ClaudeRoutineTarget extends TargetBase {
+  kind: "claude_routine";
+  routine_id: string;
+  token_secret: string;
+}
+
+export interface ClaudeManagedAgentTarget extends TargetBase {
+  kind: "claude_managed_agent";
+  api_key_secret: string;
+  agent_id: string;
+  agent_version?: number | null;
+  environment_id: string;
+  session: TargetSessionMode;
+  session_id?: string | null;
+  reply_timeout_seconds: number;
+}
+
+export interface ChatGptWorkspaceAgentTarget extends TargetBase {
+  kind: "chatgpt_workspace_agent";
+  trigger_id: string;
+  token_secret: string;
+  conversation: TargetSessionMode;
+  conversation_key?: string | null;
+}
+
+export type TargetConfig =
+  | HttpTarget
+  | ClaudeRoutineTarget
+  | ClaudeManagedAgentTarget
+  | ChatGptWorkspaceAgentTarget;
+
+export interface TargetCapabilities {
+  kind: TargetKind;
+  /** Whether the target's answer can come back into a Telegram chat. */
+  can_reply: boolean;
+  retry: string;
+  new_run_per_call: boolean;
+}
+
+export interface TargetInfo {
+  target: TargetConfig;
+  capabilities: TargetCapabilities;
+  /** Secrets the target names that are not stored (yet). */
+  missing_secrets: string[];
+}
+
+export interface TargetTestResult {
+  ok: boolean;
+  detail: string;
+  target: string;
+  kind: TargetKind;
+  link: string | null;
+  reply: string | null;
+  retryable: boolean;
+  limited: boolean;
 }
 
 /** SPEC-704's palaia agents — opt-in on the hub (present only when an
@@ -1066,7 +1190,7 @@ export interface TelegramBotStatus {
 }
 
 export type TelegramDestinationKind =
-  "messenger" | "inbox" | "event" | "agent" | "session";
+  "messenger" | "inbox" | "event" | "agent" | "session" | "target";
 
 export type TelegramMessageType =
   "request" | "inform" | "question" | "handoff" | "broadcast";
@@ -1092,6 +1216,10 @@ export interface TelegramDestination {
   session?: string | null;
   /** Issue 494: the tool set whose Claude Code session receives. */
   profile?: string | null;
+  /** `target` (issue 1103): the agent target's name. */
+  target?: string | null;
+  /** `target`: the most calls this rule makes per hour. */
+  max_calls_per_hour?: number;
 }
 
 export interface TelegramRoute {
@@ -2260,6 +2388,23 @@ export const api = {
       message: message || null,
     }),
   agentRuns: (name: string) => getJson<AgentRun[]>(`/api/agents/${seg(name)}/runs`),
+
+  // ---- issue 1103: agent targets ----
+  listTargets: () => getJson<TargetInfo[]>("/api/targets"),
+  createTarget: (target: TargetConfig) =>
+    postJson<TargetInfo>("/api/targets", { target }),
+  /** Name and kind cannot change. */
+  replaceTarget: (name: string, target: TargetConfig) =>
+    putJson<TargetInfo>(`/api/targets/${seg(name)}`, { target }),
+  setTargetEnabled: (name: string, enabled: boolean) =>
+    patchJson<TargetInfo>(`/api/targets/${seg(name)}`, { enabled }),
+  /** 409 with a plain `detail` while an automation or Telegram rule uses it. */
+  deleteTarget: (name: string) => deleteRequest(`/api/targets/${seg(name)}`),
+  testTarget: (name: string, text?: string) =>
+    postJson<TargetTestResult>(
+      `/api/targets/${seg(name)}/test`,
+      text ? { text } : {},
+    ),
 
   // ---- SPEC-307's automations editor ----
   listAutomations: () => getJson<AutomationInfo[]>("/api/automations"),
