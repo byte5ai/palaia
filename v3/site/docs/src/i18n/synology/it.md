@@ -8,7 +8,7 @@ translated_from:
   open-container-manager-and-start-a-new-project: "678b053d92"
   paste-the-compose-file: "dbd763699a"
   about-that-shared-folder-and-where-your-memory-actually-lives: "d46fbd9341"
-  start-it: "1dd200216f"
+  start-it: "e6fa4eb7d6"
   open-the-hub: "554b56bd1f"
   later-updating: "652a9466a4"
 ---
@@ -53,7 +53,7 @@ La cartella che hai scelto due passaggi fa contiene il file compose del progetto
 
 ## Avvialo {#start-it}
 
-Prosegui oltre le eventuali schermate di configurazione rimaste (Container Manager può proporti di configurare anche un accesso web rapido: puoi saltarlo, non serve) e completa la creazione del progetto. Container Manager scarica l'immagine e avvia i suoi due container: `palaia`, l'hub, e `palaia-addons`, l'aiutante che fa girare i componenti aggiuntivi che installi. Lo stato del progetto mostra **Running** quando entrambi sono attivi.
+Prosegui oltre le eventuali schermate di configurazione rimaste (Container Manager può proporti di configurare anche un accesso web rapido: puoi saltarlo, non serve) e completa la creazione del progetto. Container Manager scarica l'immagine e avvia i suoi due container: `palaia`, l'hub, e `palaia-addons`, il supervisore dei componenti aggiuntivi, che fa girare i componenti aggiuntivi che installi. Lo stato del progetto mostra **Running** quando entrambi sono attivi.
 
 <!-- screenshot: the finished project showing status Running, with its two containers (palaia, palaia-addons) listed -->
 

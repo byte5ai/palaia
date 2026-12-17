@@ -730,7 +730,7 @@ export const credentialsMessages = defineMessages("credentials", {
     recentUses: "Usi recenti",
     recentDescription: "Chi ha usato quale credenziale, e per cosa. Mai cosa è stato inviato o ricevuto.",
 
-    needsSignInTitle: "Le credenziali richiedono l'accesso al dashboard",
+    needsSignInTitle: "Le credenziali richiedono l'accesso alla dashboard",
     needsSignInReason:
       "Chi può usare le tue chiavi API si decide qui, quindi palaia lo offre solo dopo che hai effettuato l'accesso. Altrimenti chiunque sulla tua rete potrebbe cambiarlo.",
     loadFailed: "Impossibile caricare le tue credenziali",

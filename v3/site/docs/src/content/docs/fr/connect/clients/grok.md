@@ -20,7 +20,7 @@ Dans Grok, ajoute un connecteur personnalisé avec cette adresse. Quand il te le
 https://palaia.example.com/mcp/default
 ```
 
-« default » dans l'adresse est le profil d'outils par défaut de palaia, pas une mémoire. Il inclut toutes tes mémoires, sauf si tu changes cela dans Réglages › Avancé.
+« default » dans l'adresse est le jeu d'outils par défaut de palaia, pas une mémoire. Il inclut toutes tes mémoires, sauf si tu changes cela dans Réglages › Avancé.
 
 ## Lui apprendre à chercher et à enregistrer tout seul {#teach-it-to-look-things-up-and-save-things-on-its-own}
 

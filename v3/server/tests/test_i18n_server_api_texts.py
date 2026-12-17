@@ -73,4 +73,4 @@ def test_ungated_backup_routes_refuse_in_the_language(tmp_path: Path) -> None:
     english = _detail(client, "GET", "/api/backup/password", None)
     german = _detail(client, "GET", "/api/backup/password", "de")
     assert english.startswith("Only a signed-in owner can set the backup password")
-    assert german.startswith("Nur ein angemeldeter Eigentümer kann das Backup-Passwort setzen")
+    assert german.startswith("Nur ein angemeldeter Inhaber kann das Backup-Passwort setzen")

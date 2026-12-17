@@ -142,7 +142,7 @@ _T = define_messages(
             ),
         },
         "it": {
-            "not_a_proposal": "{permalink!r} non è una proposta da rivedere.",
+            "not_a_proposal": "{permalink!r} non è una proposta da controllare.",
             "not_awaiting_review": (
                 "La proposta {permalink!r} non è in attesa di revisione (stato: "
                 "{status!r}, previsto: 'proposed')."

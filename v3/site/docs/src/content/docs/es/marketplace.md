@@ -7,7 +7,7 @@ translated_from:
   browsing-and-installing: "bcc6c61d79"
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
-  a-few-kinds-one-list: "4a5058aa46"
+  a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "f1cbb4bec1"
   the-browser: "cf3281ebb8"
   finance: "25ec79faed"
@@ -135,7 +135,7 @@ diferencia siempre que puede:
   externo, que palaia arranca y detiene por ti.
 - Algunas vienen como imagen de contenedor, como el [navegador](#the-browser)
   de palaia. Cada una se ejecuta en su propio contenedor, que arranca y
-  detiene el ayudante de complementos de palaia (`palaia-addons`, que todas
+  detiene el supervisor de complementos de palaia (`palaia-addons`, que todas
   las formas de instalación ponen en marcha junto a palaia). Queda fijada a
   la versión exacta que aceptaste, tiene su propio almacenamiento y su propia
   red, no abre ningún puerto en tu servidor y solo llega a internet si

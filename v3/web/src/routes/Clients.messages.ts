@@ -171,7 +171,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     connectsFromInternet: "Se conecta desde internet",
     signsInWithAccount: "Inicia sesión con tu cuenta de palaia",
     readyToConnect: "Lista para conectar",
-    needsCloudMode: "Necesita el modo Cloud",
+    needsCloudMode: "Necesita el modo Nube",
     needsSignIn: "Necesita inicio de sesión",
     turnOnSignInFirst: "Activa primero el inicio de sesión para apps de IA",
     oneClickDownload: "Descarga con un clic",
@@ -182,7 +182,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     waitingForFirstUse: "Esperando el primer uso",
     keyCreatedNoRequest: "Clave de acceso creada, aún sin solicitudes",
     notConnected: "No conectada",
-    manage: "Gestionar",
+    manage: "Administrar",
     howToConnect: "Cómo conectarla",
     connect: "Conectar",
     rowAction: (action: string, app: string) => `${action}: ${app}`,
@@ -217,15 +217,15 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     copy: "Copiar",
     addressCopied: "Dirección copiada.",
     addressCopyFailed: "No se pudo copiar. Selecciona la dirección y cópiala tú.",
-    needsCloudTitle: (app: string) => `${app} necesita el modo Cloud`,
-    setUpCloudMode: "Configurar el modo Cloud",
+    needsCloudTitle: (app: string) => `${app} necesita el modo Nube`,
+    setUpCloudMode: "Configurar el modo Nube",
     needsCloudBody: (app: string) =>
-      `${app} se conecta desde internet. Configura el modo Cloud para darle una dirección pública; tu panel sigue siendo privado.`,
+      `${app} se conecta desde internet. Configura el modo Nube para darle una dirección pública; tu panel sigue siendo privado.`,
     connectsFromInternetTitle: (app: string) => `${app} se conecta desde internet`,
     needsSignInTitle: (app: string) => `${app} necesita el inicio de sesión para apps de IA`,
     openAccess: "Abrir Acceso e inicio de sesión",
     needsBoth:
-      "Necesita el modo Cloud y el inicio de sesión para apps de IA. En Acceso e inicio de sesión ves qué ha activado este palaia.",
+      "Necesita el modo Nube y el inicio de sesión para apps de IA. En Acceso e inicio de sesión ves qué ha activado este palaia.",
     needsSignInBody: (app: string) =>
       `${app} inicia sesión con tu cuenta de palaia. Activa el inicio de sesión para apps de IA y vuelve aquí.`,
 
@@ -383,9 +383,9 @@ export const clientsPageMessages = defineMessages("clientsPage", {
       `${app} si collega da internet. Configura la modalità Cloud per dargli un indirizzo pubblico; la tua dashboard resta privata.`,
     connectsFromInternetTitle: (app: string) => `${app} si collega da internet`,
     needsSignInTitle: (app: string) => `${app} richiede l'accesso per le app di AI`,
-    openAccess: "Apri Accesso e autenticazione",
+    openAccess: "Apri Accesso e login",
     needsBoth:
-      "Richiede la modalità Cloud e l'accesso per le app di AI. In Accesso e autenticazione vedi che cosa ha attivato questo palaia.",
+      "Richiede la modalità Cloud e l'accesso per le app di AI. In Accesso e login vedi che cosa ha attivato questo palaia.",
     needsSignInBody: (app: string) =>
       `${app} accede con il tuo account palaia. Attiva l'accesso per le app di AI, poi torna qui.`,
 

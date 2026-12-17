@@ -61,7 +61,7 @@ _T = define_messages(
         },
         "fr": {
             "not_signed_in": (
-                "Cette app n'est pas connectée à cet ensemble d'outils. Solution : vérifie la "
+                "Cette app n'est pas connectée à ce jeu d'outils. Solution : vérifie la "
                 "liste des apps connectées."
             ),
         },

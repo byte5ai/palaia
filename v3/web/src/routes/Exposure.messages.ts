@@ -283,7 +283,7 @@ export const exposureMessages = defineMessages("exposure", {
     saveFailed: "palaia no guardó esto",
     saving: "Guardando…",
     switchToPrivate: "Cambiar a Privado",
-    cloudSaved: "Acceso Cloud guardado.",
+    cloudSaved: "Acceso en la nube guardado.",
     publicSaved: "Acceso público guardado.",
     privateSaved: "Acceso privado guardado.",
     switchPrivateTitle: "¿Cambiar a Privado?",
@@ -307,9 +307,9 @@ export const exposureMessages = defineMessages("exposure", {
     noAddressYet: "Todavía no tengo una dirección pública",
     acknowledge:
       "Entiendo que este panel, mis memorias y las claves de acceso se pueden alcanzar desde internet, detrás del inicio de sesión del propietario.",
-    cloudIsSetUp: "Cloud está configurado",
-    publicIsSetUp: "Público está configurado",
-    switchToCloud: "Cambiar a Cloud",
+    cloudIsSetUp: "El modo Nube está configurado",
+    publicIsSetUp: "El modo Público está configurado",
+    switchToCloud: "Cambiar a Nube",
     switchToPublic: "Cambiar a Público",
     restartsOnce: "palaia se reinicia una vez para aplicarlo.",
 
@@ -499,7 +499,7 @@ export const exposureMessages = defineMessages("exposure", {
       "Quiconque sur ton réseau pourrait lire et modifier tes mémoires. Les clés d'accès que tu as créées ne sont plus vérifiées.",
   },
   it: {
-    title: "Accesso e autenticazione",
+    title: "Accesso e login",
     description: "Chi può raggiungere palaia e chi deve accedere.",
     backToSettings: "Impostazioni",
     loadErrorTitle: "Impossibile caricare come si raggiunge palaia",
@@ -538,9 +538,9 @@ export const exposureMessages = defineMessages("exposure", {
     setUpAddress: "Configura un indirizzo pubblico",
     setUpAddressEverything: "Configura un indirizzo pubblico per tutto",
     cloudExplain:
-      "Le app di AI su internet si collegano a palaia tramite un indirizzo https sicuro. Quell'indirizzo porta solo alla connessione di AI di palaia; questa dashboard resta sulla tua rete privata. Ogni app accede con il tuo account di proprietario.",
+      "Le app di AI su internet si collegano a palaia tramite un indirizzo https sicuro. Quell'indirizzo porta solo alla connessione AI di palaia; questa dashboard resta sulla tua rete privata. Ogni app accede con l'account del proprietario.",
     publicExplain:
-      "L'indirizzo porta a tutto palaia, questa dashboard compresa. Chiunque lo apra deve accedere con l'account di proprietario.",
+      "L'indirizzo porta a tutto palaia, questa dashboard compresa. Chiunque lo apra deve accedere con l'account del proprietario.",
     addressLabel: "Indirizzo pubblico",
     addressHintInstall: "Configurato durante l'installazione.",
     addressHint: "L'indirizzo https che il tuo tunnel o proxy dà a palaia.",
@@ -570,7 +570,7 @@ export const exposureMessages = defineMessages("exposure", {
     passed: "Superato",
     failed: "Non superato",
     checkDiscovery: "Dettagli di accesso",
-    checkMcp: "Connessione di AI",
+    checkMcp: "Connessione AI",
     checkAdminPrivate: "L'amministrazione resta privata",
     checkDashboardPrivate: "La dashboard resta privata",
 

@@ -422,11 +422,11 @@ _T = define_messages(
                 "{other!r}. Deinstalliere zuerst jenes."
             ),
             "curator_profile": (
-                "Das Kurator-Profil bindet nie einen externen Server ein: Es lässt ein Modell "
-                "über deine eigenen Notizen laufen, und ein externes Tool in dieser Sitzung "
+                "Das Tool-Set des Kurators bindet nie einen externen Server ein: Es lässt ein "
+                "Modell über deine eigenen Notizen laufen, und ein externes Tool in dieser Sitzung "
                 "könnte sie abgreifen."
             ),
-            "no_profile": "Es gibt kein Profil mit dem Pfad {path!r}.",
+            "no_profile": "Es gibt kein Tool-Set mit dem Pfad {path!r}.",
             "not_installed": "Unter {key!r} ist kein Add-on installiert.",
             "only_container": (
                 "Nur ein Container-Add-on lässt sich mit einem Klick aktualisieren — verbinde "
@@ -576,11 +576,11 @@ _T = define_messages(
                 "{other!r}. Desinstala primero ese."
             ),
             "curator_profile": (
-                "El perfil de curador nunca monta un servidor externo: ejecuta un modelo sobre "
-                "tus propias notas, y una herramienta externa en esa sesión podría "
-                "exfiltrarlas."
+                "El conjunto de herramientas del curador nunca monta un servidor externo: "
+                "ejecuta un modelo sobre tus propias notas, y una herramienta externa en esa "
+                "sesión podría exfiltrarlas."
             ),
-            "no_profile": "No hay ningún perfil en la ruta {path!r}.",
+            "no_profile": "No hay ningún conjunto de herramientas en la ruta {path!r}.",
             "not_installed": "No hay ningún complemento instalado bajo {key!r}.",
             "only_container": (
                 "Solo un complemento de contenedor se puede actualizar con un clic: vuelve a "
@@ -726,11 +726,11 @@ _T = define_messages(
                 "Désinstalle d'abord celui-ci."
             ),
             "curator_profile": (
-                "Le profil de curateur ne monte jamais de serveur externe : il fait tourner un "
-                "modèle sur tes propres notes, et un outil externe dans cette session pourrait "
-                "les exfiltrer."
+                "Le jeu d'outils du curateur ne monte jamais de serveur externe : il fait "
+                "tourner un modèle sur tes propres notes, et un outil externe dans cette "
+                "session pourrait les exfiltrer."
             ),
-            "no_profile": "Aucun profil au chemin {path!r}.",
+            "no_profile": "Aucun jeu d'outils au chemin {path!r}.",
             "not_installed": "Aucun module n'est installé sous {key!r}.",
             "only_container": (
                 "Seul un module en conteneur peut être mis à jour en un clic : reconnecte un "
@@ -881,11 +881,11 @@ _T = define_messages(
                 "{other!r}. Disinstalla prima quello."
             ),
             "curator_profile": (
-                "Il profilo curatore non monta mai un server esterno: esegue un modello sulle "
-                "tue note, e uno strumento esterno in quella sessione potrebbe "
+                "Il set di strumenti del curatore non monta mai un server esterno: esegue un "
+                "modello sulle tue note, e uno strumento esterno in quella sessione potrebbe "
                 "esfiltrarle."
             ),
-            "no_profile": "Nessun profilo al percorso {path!r}.",
+            "no_profile": "Nessun set di strumenti al percorso {path!r}.",
             "not_installed": "Nessun componente aggiuntivo installato con {key!r}.",
             "only_container": (
                 "Solo un componente aggiuntivo in container si aggiorna con un clic: ricollega "

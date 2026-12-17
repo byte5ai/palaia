@@ -7,7 +7,7 @@ description: "Collega Claude Desktop alla tua memoria condivisa."
 
 L'app di Claude su un computer della tua rete privata — un'estensione da scaricare con un clic
 
-Serve solo senza accesso al cloud. Con l'accesso cloud attivo, usa invece il connettore [Claude](/connect/clients/claude-ai/).
+Serve solo senza accesso cloud. Con l'accesso cloud attivo, usa invece il connettore [Claude](/connect/clients/claude-ai/).
 
 ## Scaricala e aprila {#download-and-open-it}
 

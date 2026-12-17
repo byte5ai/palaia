@@ -190,7 +190,7 @@ _T = define_messages(
             ),
             "held": (
                 "{name!r} könnte das Zugriffstoken für den Git-Push eines Gedächtnisses sein. "
-                "Nur ein angemeldeter Besitzer ändert es, im Bereich Backups, bis er gesagt "
+                "Nur ein angemeldeter Inhaber ändert es, im Bereich Backups, bis er gesagt "
                 "hat, was es ist."
             ),
             "token_empty": "Das Zugriffstoken wäre leer.",

@@ -11,7 +11,7 @@ Scegli lo strumento che usi. Gli strumenti collegati possono condividere la stes
 
 - **[Claude Code CLI](/connect/clients/claude-code-cli/)** — circa un incolla · 1 min
 - **[ChatGPT desktop / Codex](/connect/clients/codex/)** — Accesso diretto attraverso la tua rete privata
-- **[Claude Desktop](/connect/clients/claude-desktop/)** — L'app di Claude su un computer della tua rete privata — un'estensione da scaricare con un clic. Serve solo senza accesso al cloud.
+- **[Claude Desktop](/connect/clients/claude-desktop/)** — L'app di Claude su un computer della tua rete privata — un'estensione da scaricare con un clic. Serve solo senza accesso cloud.
 - **[Antigravity / Gemini CLI](/connect/clients/gemini-cli/)** — circa un comando · 1 min
 - **[LM Studio](/connect/clients/lm-studio/)** — circa un comando · 1 min
 - **[Un'altra app di AI](/connect/clients/generic/)** — circa un paio di minuti

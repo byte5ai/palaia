@@ -70,7 +70,7 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     signOut: "Abmelden",
     signOutTitle: (name: string) => `Von ${name} abmelden?`,
     signOutText:
-      "palaia vergisst diese Anmeldung. Seine Werkzeuge funktionieren erst wieder, wenn du dich erneut anmeldest.",
+      "palaia vergisst diese Anmeldung. Seine Tools funktionieren erst wieder, wenn du dich erneut anmeldest.",
     signedOutToast: (name: string) => `Von ${name} abgemeldet.`,
 
     title: (name: string) => `Bei ${name} anmelden`,
@@ -105,7 +105,7 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     check: "Ich habe mich angemeldet",
     checking: "Prüfe …",
     notYet: "Noch nicht angemeldet. Schließe die Anmeldung zuerst auf der Seite des Dienstes ab.",
-    signedInToast: (name: string) => `Bei ${name} angemeldet. Seine Werkzeuge funktionieren jetzt.`,
+    signedInToast: (name: string) => `Bei ${name} angemeldet. Seine Tools funktionieren jetzt.`,
     cancel: "Abbrechen",
 
     clientTitle: "Dieser Dienst braucht einen Client, den du selbst registrierst",
