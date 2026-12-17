@@ -113,6 +113,30 @@ export const clientMessages = defineMessages("clients", {
       `palaia“ ist in Ordnung):\n${commands}\n` +
       "Sag mir danach, dass ich eine neue Sitzung starten, /mcp eingeben, palaia und dann " +
       "Authenticate wählen und mich im Browser mit meinem palaia-Konto anmelden soll.",
+    geminiSnippetWhere:
+      "Füg den Eintrag `palaia` in `~/.gemini/settings.json` ein, in den Abschnitt " +
+      "`mcpServers` (leg diesen Abschnitt an, wenn die Datei noch keinen hat), und starte " +
+      "Gemini CLI dann neu.",
+    lmStudioSnippetWhere:
+      "Öffne in LM Studio `mcp.json` (Program › mcp.json) und füg den Eintrag `palaia` in den " +
+      "Abschnitt `mcpServers` ein.",
+    genericSnippetWhere:
+      "Trag dort, wo deine App einen Server über seine Adresse hinzufügt, die erste Zeile als " +
+      "Adresse ein und die zweite als Header, den sie bei jeder Anfrage mitschickt.",
+    claudeCodeTelegram:
+      "Eine laufende Claude-Code-Sitzung kann auch Nachrichten aus einem Telegram-Chat " +
+      "bekommen und dort antworten: Leite den Chat an **Eine Claude-Code-Sitzung** weiter und " +
+      "starte Claude Code mit dem Plugin `palaia-channel`. Die Schritte stehen unter " +
+      "[Telegram](/telegram/#talk-to-a-claude-code-session).\n\nIn einer Organisation mit einem " +
+      "Team- oder Enterprise-Tarif von claude.ai oder in einer Console-Organisation mit " +
+      "verwalteten Einstellungen kann ein Admin das Plugin für alle erlauben, statt des " +
+      "Entwickler-Schalters: Er trägt es in den verwalteten Einstellungen von Claude Code " +
+      "unter `allowedChannelPlugins` ein, mit eingeschaltetem `channelsEnabled`. Diese Liste " +
+      "ersetzt die von Anthropic, also lass die offiziellen Channel-Plugins darauf, die deine " +
+      "Mitglieder nutzen.\n\n```json\n{\n  \"channelsEnabled\": true,\n  \"allowedChannelPlugins\": [\n  " +
+      "  { \"marketplace\": \"palaia\", \"plugin\": \"palaia-channel\" }\n  ]\n}\n```\n\nDie Mitglieder " +
+      "starten es dann mit `claude --channels plugin:palaia-channel@palaia` ([Claude Code " +
+      "channels](https://code.claude.com/docs/en/channels#restrict-which-channel-plugins-can-run)).",
   },
   es: {
     oneCommand: "un comando · 1 min",
@@ -213,6 +237,30 @@ export const clientMessages = defineMessages("clients", {
       `un problema):\n${commands}\n` +
       "Después dime que inicie una sesión nueva, escriba /mcp, elija palaia, elija Authenticate " +
       "e inicie sesión con mi cuenta de palaia en el navegador.",
+    geminiSnippetWhere:
+      "Añade la entrada `palaia` a `~/.gemini/settings.json`, dentro de su sección " +
+      "`mcpServers` (añade esa sección si el archivo no la tiene), y luego vuelve a iniciar " +
+      "Gemini CLI.",
+    lmStudioSnippetWhere:
+      "En LM Studio, abre `mcp.json` (Program › mcp.json) y añade la entrada `palaia` dentro " +
+      "de su sección `mcpServers`.",
+    genericSnippetWhere:
+      "Donde tu app añade un servidor por su dirección, pon la primera línea como dirección y " +
+      "la segunda como una cabecera que envía con cada solicitud.",
+    claudeCodeTelegram:
+      "Una sesión de Claude Code en marcha también puede recibir mensajes de un chat de " +
+      "Telegram y responder allí: dirige el chat a **Una sesión de Claude Code** y arranca " +
+      "Claude Code con el plugin `palaia-channel`. " +
+      "[Telegram](/telegram/#talk-to-a-claude-code-session) tiene los pasos.\n\nEn una " +
+      "organización con un plan Team o Enterprise de claude.ai, o en una organización de " +
+      "Console con ajustes gestionados, un administrador puede permitir el plugin para todos " +
+      "en lugar de usar la opción de desarrollo: añádelo a `allowedChannelPlugins` en los " +
+      "ajustes gestionados de Claude Code, con `channelsEnabled` activado. Esa lista sustituye " +
+      "a la de Anthropic, así que mantén en ella los plugins de canal oficiales que usen tus " +
+      "miembros.\n\n```json\n{\n  \"channelsEnabled\": true,\n  \"allowedChannelPlugins\": [\n    { " +
+      "\"marketplace\": \"palaia\", \"plugin\": \"palaia-channel\" }\n  ]\n}\n```\n\nDespués, los miembros " +
+      "lo arrancan con `claude --channels plugin:palaia-channel@palaia` ([Claude Code " +
+      "channels](https://code.claude.com/docs/en/channels#restrict-which-channel-plugins-can-run)).",
   },
   fr: {
     oneCommand: "une commande · 1 min",
@@ -314,6 +362,29 @@ export const clientMessages = defineMessages("clients", {
       `normal) :\n${commands}\n` +
       "Dis-moi ensuite de démarrer une nouvelle session, de taper /mcp, de choisir palaia, de " +
       "choisir Authenticate et de me connecter avec mon compte palaia dans le navigateur.",
+    geminiSnippetWhere:
+      "Ajoute l'entrée `palaia` dans `~/.gemini/settings.json`, à l'intérieur de sa section " +
+      "`mcpServers` (ajoute cette section si le fichier n'en a pas), puis redémarre Gemini CLI.",
+    lmStudioSnippetWhere:
+      "Dans LM Studio, ouvre `mcp.json` (Program › mcp.json) et ajoute l'entrée `palaia` à " +
+      "l'intérieur de sa section `mcpServers`.",
+    genericSnippetWhere:
+      "Là où ton app ajoute un serveur par son adresse, saisis la première ligne comme adresse " +
+      "et la deuxième comme en-tête qu'elle envoie avec chaque requête.",
+    claudeCodeTelegram:
+      "Une session Claude Code en cours peut aussi recevoir les messages d'un chat Telegram et " +
+      "y répondre : dirige le chat vers **Une session Claude Code** et démarre Claude Code " +
+      "avec le plugin `palaia-channel`. [Telegram](/telegram/#talk-to-a-claude-code-session) " +
+      "donne les étapes.\n\nDans une organisation avec un forfait claude.ai Team ou Enterprise, " +
+      "ou une organisation Console avec des réglages gérés, un admin peut autoriser le plugin " +
+      "pour tout le monde au lieu du flag de développement : ajoute-le à " +
+      "`allowedChannelPlugins` dans les réglages gérés de Claude Code, avec `channelsEnabled` " +
+      "activé. Cette liste remplace celle d'Anthropic, garde-y donc les plugins de canal " +
+      "officiels qu'utilisent tes membres.\n\n```json\n{\n  \"channelsEnabled\": true,\n  " +
+      "\"allowedChannelPlugins\": [\n    { \"marketplace\": \"palaia\", \"plugin\": \"palaia-channel\" }\n " +
+      " ]\n}\n```\n\nLes membres le démarrent ensuite avec `claude --channels " +
+      "plugin:palaia-channel@palaia` ([Claude Code " +
+      "channels](https://code.claude.com/docs/en/channels#restrict-which-channel-plugins-can-run)).",
   },
   it: {
     oneCommand: "un comando · 1 min",
@@ -415,6 +486,29 @@ export const clientMessages = defineMessages("clients", {
       `bene):\n${commands}\n` +
       "Poi dimmi di avviare una nuova sessione, digitare /mcp, scegliere palaia, scegliere " +
       "Authenticate e accedere con il mio account palaia nel browser.",
+    geminiSnippetWhere:
+      "Aggiungi la voce `palaia` a `~/.gemini/settings.json`, dentro la sua sezione " +
+      "`mcpServers` (aggiungi quella sezione se il file non ce l'ha), poi riavvia Gemini CLI.",
+    lmStudioSnippetWhere:
+      "In LM Studio apri `mcp.json` (Program › mcp.json) e aggiungi la voce `palaia` dentro la " +
+      "sua sezione `mcpServers`.",
+    genericSnippetWhere:
+      "Dove la tua app aggiunge un server tramite il suo indirizzo, inserisci la prima riga " +
+      "come indirizzo e la seconda come header che invia con ogni richiesta.",
+    claudeCodeTelegram:
+      "Una sessione di Claude Code in esecuzione può anche ricevere messaggi da una chat di " +
+      "Telegram e rispondere lì: indirizza la chat a **Una sessione di Claude Code** e avvia " +
+      "Claude Code con il plugin `palaia-channel`. In " +
+      "[Telegram](/telegram/#talk-to-a-claude-code-session) trovi i passaggi.\n\nIn " +
+      "un'organizzazione con un piano claude.ai Team o Enterprise, o in un'organizzazione " +
+      "Console con impostazioni gestite, un admin può consentire il plugin per tutti invece " +
+      "del flag di sviluppo: aggiungilo a `allowedChannelPlugins` nelle impostazioni gestite " +
+      "di Claude Code, con `channelsEnabled` attivo. Quell'elenco sostituisce quello di " +
+      "Anthropic, quindi tienici anche i plugin di canale ufficiali che usano i tuoi " +
+      "membri.\n\n```json\n{\n  \"channelsEnabled\": true,\n  \"allowedChannelPlugins\": [\n    { " +
+      "\"marketplace\": \"palaia\", \"plugin\": \"palaia-channel\" }\n  ]\n}\n```\n\nPoi i membri lo " +
+      "avviano con `claude --channels plugin:palaia-channel@palaia` ([Claude Code " +
+      "channels](https://code.claude.com/docs/en/channels#restrict-which-channel-plugins-can-run)).",
   },
 });
 

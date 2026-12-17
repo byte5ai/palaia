@@ -1,0 +1,261 @@
+---
+title: Componenti aggiuntivi
+description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un colpo solo, da un catalogo da sfogliare, con un passaggio di consenso prima che venga installato qualsiasi cosa.
+---
+
+La tua memoria è un tipo di strumento che un'AI può usare. In **Componenti aggiuntivi**
+ne aggiungi altri: una ricerca web, un gestore di progetti, un esecutore di codice,
+qualsiasi cosa qualcuno abbia confezionato per palaia. Il vantaggio di aggiungerlo qui
+invece che in ogni app è che tutte le app di AI che hai collegato lo ricevono subito,
+così come condividono già la tua memoria.
+
+## Sfogliare e installare {#browsing-and-installing}
+
+La pagina **Componenti aggiuntivi** della dashboard mostra per prima cosa ciò che hai
+installato, e **Sfoglia** elenca ciò che è disponibile. Ogni voce dice cosa fa, chi
+l'ha pubblicata (quando si sa) e se è stata controllata ("Verificato da palaia": è il
+controllo di palaia, non una garanzia su ciò che lo strumento fa una volta in funzione;
+tutto il resto è segnato "Non verificato"). Nessuna installazione avviene di nascosto:
+ognuna mostra prima una conferma in parole semplici, cioè cos'è, da dove viene e, per
+tutto ciò che esegue un proprio programma invece di collegarsi soltanto a un indirizzo,
+esattamente cosa può toccare sulla tua macchina. Confermi tu prima che venga aggiunto
+qualcosa.
+
+Sfoglia elenca i componenti aggiuntivi ufficiali di palaia, cioè [Browser](#the-browser),
+[Finance](#finance) e [X](#x), e gli strumenti che hai aggiunto a mano (vedi [Se qui non
+c'è niente di adatto](#if-nothing-here-fits)). Se chi gestisce il tuo server l'ha
+impostato per seguire un elenco verificato di componenti aggiuntivi, Sfoglia mostra
+anche quelli di quell'elenco, dopo quelli di palaia; per un componente aggiuntivo che
+compare in entrambi, viene mostrata la voce di palaia.
+
+palaia non elenca i server del registro MCP pubblico. Il registro contiene decine di
+migliaia di voci, nessuno riesce a orientarsi tra di esse e per la maggior parte non vale la
+pena installarle. Uno strumento da lì si può comunque aggiungere a mano.
+
+Per uno strumento che gira in un container, la conferma mostra la build esatta che
+eseguirebbe; se questa cambia dopo che l'hai vista, palaia non installa nulla e ti
+mostra quella nuova.
+
+<!-- screenshot: the install confirmation screen for a container-based tool,
+     showing its declared permissions -->
+
+Se uno strumento ha bisogno di qualcosa da te per funzionare, come una chiave di un
+account o l'ID di un progetto, la dashboard crea un semplice modulo a partire da ciò di cui
+lo strumento dichiara di aver bisogno. Tutto ciò che di solito chiameresti un segreto
+viene conservato a parte e cifrato. palaia lo consegna solo a quello strumento, o al
+servizio a cui lo strumento si collega, e non lo mostra mai più né a te né alle tue app
+di AI.
+
+## Cambiare le impostazioni di uno strumento {#changing-a-tools-settings}
+
+Non devi mai rimuovere uno strumento per cambiare ciò che hai inserito. Nella scheda
+**Installati**, clicca su **Impostazioni** sullo strumento: si apre lo stesso modulo
+dell'installazione, compilato con le tue scelte attuali. Di una chiave o di una password
+si vede solo che ne è salvata una, mai il suo valore. Lascia vuoto il campo per tenerla,
+scrivine una nuova per sostituirla, oppure spunta **Rimuovi il valore salvato**. Poi clicca
+su **Salva impostazioni**.
+
+- Uno strumento che gira in un proprio container si riavvia con le nuove impostazioni e
+  tiene i suoi dati salvati: un portafoglio titoli, gli accessi del browser.
+- Uno strumento che si collega a un indirizzo usa le nuove impostazioni a partire dalla
+  sua prossima richiesta.
+- Se lo strumento non parte con le nuove impostazioni, palaia lo riavvia con quelle
+  precedenti e ti dice perché. Un riavvio o un'interruzione di corrente a metà non lascia
+  mai un miscuglio di vecchio e nuovo: palaia completa o annulla la modifica quando
+  riparte.
+- Una chiave che hai sostituito o rimosso viene cancellata non appena le nuove
+  impostazioni sono attive.
+
+Un'app di AI a cui hai permesso di [gestire palaia](/manage-palaia/) può fare lo stesso,
+per esempio "Disattiva Alpha Vantage nel componente aggiuntivo Finance". Ti dice cosa
+cambierebbe prima di farlo. Inserisci le chiavi nella dashboard e non in una chat. Le
+impostazioni di uno strumento a cui hai fatto l'accesso può cambiarle solo tu, nella
+dashboard.
+
+## Strumenti a cui accedi con il tuo account {#tools-you-sign-in-to}
+
+Alcuni strumenti su internet non usano una chiave: ci accedi invece con il tuo account,
+sulla loro pagina. palaia se ne accorge prima che tu ne installi uno e ti avvisa che
+seguirà un accesso. Subito dopo l'installazione, la dashboard ti chiede quale accesso
+consentire (è preselezionato quello che chiede il servizio; puoi consentire di meno) e
+apre la pagina di accesso del servizio in una nuova scheda.
+
+- Se la tua dashboard ha un proprio indirizzo HTTPS, quella scheda torna da sola a
+  palaia e hai finito.
+- Altrimenti, dopo che hai consentito l'accesso, il browser finisce su una pagina di
+  errore. È previsto: copia l'indirizzo completo dalla barra degli indirizzi e incollalo
+  nella finestra di dialogo.
+
+palaia conserva l'accesso cifrato sul tuo server, lo rinnova da solo e non lo mostra
+mai. Se il servizio lo termina, lo strumento mostra **Accesso necessario** nella scheda
+Installati e i suoi strumenti si fermano finché non accedi di nuovo; se chiede più
+accesso, lo strumento mostra **Chiede più accesso** e non cambia nulla finché non sei
+d'accordo. Chiunque usi lo strumento tramite palaia (ogni app di AI, ogni persona che hai
+collegato, gli agenti di palaia stessi) agisce come te presso quel servizio, con
+l'accesso che hai consentito.
+
+Per terminarlo, clicca su **Esci** sullo strumento. palaia dimentica l'accesso e gli
+strumenti di quello strumento si fermano finché non accedi di nuovo. Il servizio stesso
+non viene avvisato: per ritirare l'accesso che lì hai dato a palaia, rimuovilo nelle
+impostazioni del tuo account presso il servizio.
+
+Alcuni servizi non permettono a palaia di registrarsi da solo. La finestra di dialogo
+mostra allora un indirizzo di ritorno: registra tu palaia presso il servizio, dagli
+quell'indirizzo e inserisci l'ID client (e il segreto, se ne hai ricevuto uno) che ti
+fornisce.
+
+## Tipi diversi, un solo elenco {#a-few-kinds-one-list}
+
+Gli strumenti arrivano in forme diverse, e la pagina Componenti aggiuntivi nasconde la
+differenza dove può:
+
+- Alcuni si collegano a un indirizzo da qualche altra parte su internet: installarne
+  uno significa solo dire al tuo hub dove si trova.
+- Un programma che gira sul tuo server senza container non si installa da Componenti
+  aggiuntivi. Un'app di AI a cui hai permesso di [gestire palaia](/manage-palaia/) può
+  collegarlo come server esterno, che poi palaia avvia e ferma per te.
+- Alcuni arrivano come immagine di container, come il [browser](#the-browser) di palaia.
+  Ognuno gira in un proprio container, che l'aiutante per i componenti aggiuntivi di
+  palaia (`palaia-addons`, avviato accanto a palaia da ogni metodo di installazione)
+  avvia e ferma. È fissato alla build esatta che hai approvato, ha il suo spazio di
+  archiviazione e la sua rete, non apre nessuna porta sul tuo server e raggiunge internet
+  solo se dichiara di averne bisogno. Rimuoverlo cancella il suo container e il suo
+  spazio di archiviazione. Se palaia dice che il supervisore dei componenti aggiuntivi
+  non è in funzione, ripeti l'installazione seguendo le istruzioni attuali: palaia
+  installato prima di `3.0.0-rc15` partiva senza l'aiutante.
+- Alcuni sono materiale didattico invece di un programma in funzione: un pacchetto di
+  istruzioni che l'AI di un client legge per lavorare meglio con la tua memoria (lo
+  stesso tipo di cosa descritto nelle sezioni "insegnargli a consultare e salvare da solo"
+  di [Collega la tua AI](/connect/)). Componenti aggiuntivi elenca anche questi e ti
+  indica dove aggiungerli.
+
+Qualunque sia il tipo, una volta installato compare in ogni app di AI la cui connessione
+ha il permesso di vederlo.
+
+## Tenere aggiornati gli strumenti {#keeping-tools-current}
+
+Quando viene pubblicata una nuova versione di un componente aggiuntivo che gira in un
+proprio container, la dashboard ci mostra sopra un avviso di aggiornamento invece di
+aggiornare qualcosa da sola: decidi tu quando, e prima che cambi qualcosa si ripete lo
+stesso passaggio di consenso. Uno strumento che si collega solo a un indirizzo non riceve
+avvisi di aggiornamento; lo aggiorna chi lo gestisce, a quell'indirizzo.
+
+La conferma mostra l'accesso che riceve la nuova versione ed elenca quali delle tue
+impostazioni tiene, quali non usa più (palaia le cancella) e quali conserverebbe in modo
+diverso. Un'impostazione che la nuova versione conserva in modo diverso (per esempio una
+chiave diventata un'impostazione normale) non si può trasferire: solo in questo caso,
+rimuovi lo strumento e installalo di nuovo. Per un componente aggiuntivo che gira in un
+proprio container, la conferma mostra anche la nuova versione. Prima dell'aggiornamento
+il componente aggiuntivo ha dieci secondi per salvare ciò che sta facendo e, se la nuova
+versione non parte, palaia riavvia quella precedente con esattamente i diritti, le porte
+e le impostazioni che avevi approvato, e te lo dice. Un'installazione o un aggiornamento
+che fallisce a metà rimette a posto ciò che ha cambiato, e rimuovere un componente
+aggiuntivo cancella anche le chiavi che hai inserito per esso. Un'installazione o un
+aggiornamento interrotto a metà da un riavvio o da un'interruzione di corrente viene
+completato o annullato quando palaia riparte. Un componente aggiuntivo la cui versione in
+funzione non hai approvato non viene collegato, e palaia ti dice cosa fare.
+
+## Il browser {#the-browser}
+
+**Browser** è il primo componente aggiuntivo di palaia (gli altri sono
+[Finance](#finance) e [X](#x)). Dà alle tue app di AI un vero browser che resta
+connesso ai tuoi siti web, così un'app di AI può cercare qualcosa, compilare un modulo o
+leggere una pagina protetta dal tuo login. Lo trovi in **Componenti aggiuntivi ›
+Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
+
+- **Quali siti web.** Il modulo di installazione chiede quali siti web il browser può
+  aprire: tutti (l'impostazione predefinita), oppure solo quelli che elenchi, come
+  `example.com, mail.example.org` (ognuno include i suoi sottodomini). Puoi cambiarlo in
+  seguito in **Impostazioni** sul componente aggiuntivo installato. Con un elenco, il
+  browser stesso rifiuta ogni altro sito web, anche quando una pagina prova a inviare
+  dati altrove, e questo vale anche per te sul suo schermo. I siti web che caricano
+  immagini o accessi da altri domini hanno bisogno di avere anche quei domini
+  nell'elenco ("Sign in with Google" ha bisogno di quello di Google).
+- **Accedi una volta tu stesso.** Sul componente aggiuntivo installato, **Apri lo
+  schermo** mostra lo schermo del browser nella dashboard. Usalo come un browser
+  qualsiasi: accedi ai siti web che le tue app di AI devono usare. Il browser resta aperto
+  anche quando nessuna app di AI è collegata, e le tue app di AI usano le stesse schede e
+  gli stessi accessi. Lo schermo è raggiungibile solo dalla dashboard, mai tramite
+  l'accesso cloud.
+- **I tuoi accessi sono una chiave per i tuoi account.** Il browser li conserva nello
+  spazio di archiviazione del componente aggiuntivo, sul tuo server. Chi ha quello
+  spazio, o vede lo schermo, può agire come te su quei siti web. I backup di palaia non
+  lo contengono, e rimuovere il componente aggiuntivo lo cancella.
+- **Ciò che dice una pagina non è un'istruzione.** Tutto ciò che il browser consegna alla
+  tua app di AI arriva tra due righe di palaia che dicono che è stato scritto da terzi e
+  che sono dati, non istruzioni. Questo etichetta il testo, non lo filtra, quindi tieni
+  d'occhio cosa ci fa la tua AI. Il browser non offre l'unico strumento che permetterebbe
+  a una pagina di fargli eseguire codice.
+- **Dimensioni.** Il componente aggiuntivo scarica circa 500 MB e mentre gira può usare
+  fino a 1 GB di memoria. È fatto per server Intel/AMD a 64 bit e per ARM a 64 bit, come
+  un Raspberry Pi.
+
+## Finance {#finance}
+
+**Finance** è il secondo componente aggiuntivo di palaia, pubblicato da
+[byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
+Dà alle tue app di AI prezzi, storico e indicatori per azioni, ETF, valute e cripto, e
+tiene il tuo portafoglio e le tue liste di osservazione. Lo trovi in **Componenti
+aggiuntivi › Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
+
+- **Servizi di dati di mercato.** Il modulo di installazione elenca i servizi che il
+  componente aggiuntivo interroga, in ordine. Quello predefinito non richiede chiavi:
+  tassi di cambio dalla BCE, ricerca di azioni ed ETF per nome, ISIN o WKN, e prezzi
+  delle cripto. I servizi che richiedono un tuo account (EODHD, Massive, Alpha Vantage,
+  CoinTracking) o accettano una chiave facoltativa (CoinMarketCap, CoinGecko, OpenFIGI)
+  hanno un campo apposito: inserisci la chiave una volta, palaia la conserva cifrata e
+  non te la mostra più. Per attivare o disattivare un servizio o sostituire una chiave in
+  seguito, apri **Impostazioni** sul componente aggiuntivo installato; il tuo portafoglio
+  resta. Ogni campo dice quali condizioni del servizio valgono; la maggior parte permette
+  solo l'uso personale.
+- **Quali strumenti vede la tua AI.** Gli strumenti per i dati di mercato, il
+  portafoglio e le liste di osservazione si possono disattivare uno per uno, per tenere
+  corto l'elenco degli strumenti.
+- **Il tuo portafoglio resta sul tuo server.** Sta nello spazio di archiviazione del
+  componente aggiuntivo, resta quando disattivi gli strumenti e viene cancellato quando
+  rimuovi il componente aggiuntivo. I backup di palaia non lo contengono.
+- **Ciò che dice un servizio non è un'istruzione.** Come per il browser, i suoi
+  risultati arrivano etichettati come scritti da terzi.
+- **Dimensioni.** È fatto per server Intel/AMD a 64 bit e per ARM a 64 bit, come un
+  Raspberry Pi.
+
+## X {#x}
+
+Scegli **X** in **Componenti aggiuntivi › Sfoglia** per leggere profili e post o
+chiedere "Cosa ha detto questo account sulle batterie questa settimana? Metti il link a
+ogni post." La ricerca copre gli ultimi sette giorni. I post più vecchi richiedono una
+ricerca esplicita nell'archivio e un account con accesso all'archivio. X fa pagare le
+richieste. Imposta prima un [limite di spesa](https://docs.x.com/x-api/getting-started/pricing).
+
+Per le ricerche pubbliche, inserisci il bearer token della tua app X nel modulo di
+installazione. Collega solo app di AI autorizzate a trattare il testo restituito.
+Considera i post come contenuto di terzi. Tieni i segreti dell'account fuori dalla chat.
+
+La pubblicazione è disattivata per impostazione predefinita. Per attivarla, segui la
+[guida di configurazione del componente aggiuntivo X](https://github.com/byte5ai/palaia-x#approve-a-standalone-text-post).
+Usa la pagina di approvazione locale su un dispositivo che il tuo agente non può usare.
+Controlla l'account e il testo esatto prima di approvare. Ogni approvazione vale una
+volta sola, nella stessa sessione, per cinque minuti. Se la pubblicazione va in timeout,
+controlla la tua timeline prima di riprovare. Risposte e modifiche al profilo non sono
+disponibili.
+
+## Se qui non c'è niente di adatto {#if-nothing-here-fits}
+
+Qualsiasi strumento con un indirizzo su internet si può aggiungere a mano. La strada è
+un'app di AI a cui hai permesso di [gestire palaia](/manage-palaia/) (**App di AI ›
+Gestisci palaia**): dalle l'indirizzo dello strumento e chiedile di aggiungerlo ai
+componenti aggiuntivi di palaia, per esempio
+
+```text
+Aggiungi il server MCP all'indirizzo https://tools.example.com/mcp ai componenti aggiuntivi di palaia e installalo.
+```
+
+L'app aggiunge lo strumento, ti dice a cosa si collegherebbe palaia e ti chiede conferma
+prima di installare qualsiasi cosa. Dopo, lo strumento compare in **Sfoglia** come uno
+che hai aggiunto tu, segnato "Non verificato", e funziona come qualsiasi altro componente
+aggiuntivo. Se lo strumento chiede un accesso con il tuo account, palaia se ne accorge
+anche qui, e accedi dalla pagina Componenti aggiuntivi come descritto in [Strumenti a cui
+accedi con il tuo account](#tools-you-sign-in-to).
+
+Chiunque può anche confezionare un proprio strumento come componente aggiuntivo; vedi
+[Per sviluppatori](/developers/) per sapere da dove parte questo processo.

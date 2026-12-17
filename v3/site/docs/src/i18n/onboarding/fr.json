@@ -1,80 +1,80 @@
 {
   "meta": {
     "title": "Mettre palaia en route",
-    "description": "Le plus simple, c'est de laisser un assistant IA l'installer pour vous. Les options serveur cloud, NAS, Docker et Compose sont aussi ici."
+    "description": "Le plus simple, c'est de laisser un assistant d'IA l'installer pour toi. Les options serveur cloud, NAS, Docker et Compose sont aussi ici."
   },
-  "lede": "palaia vit sur un appareil toujours allumé que vos outils IA peuvent atteindre depuis n'importe où — un petit serveur cloud, un NAS, un mini-PC inutilisé. Le plus simple pour l'installer, c'est de laisser un assistant IA le faire pour vous ; toutes les méthodes à faire soi-même sont plus bas.",
+  "lede": "palaia vit sur un appareil toujours allumé que tes outils d'IA peuvent atteindre depuis n'importe où — un petit serveur cloud, un NAS, un mini-PC inutilisé. Le plus simple pour l'installer, c'est de laisser un assistant d'IA le faire pour toi ; toutes les méthodes à faire soi-même sont plus bas.",
   "ai": {
-    "h2": "Laissez votre IA l'installer",
-    "intro": "Vous n'avez pas besoin de toucher à un terminal. Copiez l'instruction ci-dessous, collez-la dans un assistant IA que vous utilisez déjà, et il lit le guide d'installation et vous accompagne — une étape à la fois, en langage simple.",
-    "promptLabel": "Collez ceci dans votre assistant IA",
+    "h2": "Laisse ton IA l'installer",
+    "intro": "Tu n'as pas besoin de toucher à un terminal. Copie l'instruction ci-dessous, colle-la dans un assistant d'IA que tu utilises déjà, et il lit le guide d'installation et t'accompagne — une étape à la fois, en langage simple.",
+    "promptLabel": "Colle ceci dans ton assistant d'IA",
     "prompt": "Installe palaia pour moi. Lis d'abord get.palaia.ai/skill en entier — si tu peux exécuter des commandes, utilise curl, car une récupération web ne te donnera peut-être qu'un résumé. Puis guide-moi étape par étape — je ne suis pas technique, alors explique-moi tout simplement.",
     "copy": "Copier l'instruction",
-    "copied": "Copié — collez-la maintenant",
+    "copied": "Copié — colle-la maintenant",
     "worksWith": "Fonctionne dans",
-    "hint": "L'assistant vous demande où palaia doit tourner et fait le reste."
+    "hint": "L'assistant te demande où palaia doit tourner et fait le reste."
   },
   "manual": {
-    "h2": "Vous préférez l'installer vous-même ?",
+    "h2": "Tu préfères l'installer toi-même ?",
     "intro": "Toutes ces méthodes aboutissent au même hub. La méthode serveur cloud ne demande aucun terminal ; les autres s'adressent aux personnes à l'aise avec une ligne de commande ou Docker."
   },
   "jump": {
     "cloudTitle": "Serveur cloud",
-    "cloudSub": "aucun terminal · collez un fichier",
+    "cloudSub": "aucun terminal · colle un fichier",
     "existingTitle": "Serveur existant",
     "existingSub": "une commande via SSH",
-    "ownedTitle": "Votre propre machine",
+    "ownedTitle": "Ta propre machine",
     "ownedSub": "Pi · NAS · Mac",
     "devTitle": "Docker et Compose",
     "devSub": "pour les développeurs"
   },
   "cloud": {
     "h2": "Un serveur cloud en trois étapes",
-    "fine": "Aucun terminal, aucun SSH. Vous collez un fichier au moment de créer le serveur et il s'installe tout seul. N'importe quel petit fournisseur convient — Hetzner Cloud et DigitalOcean sont de bons choix, peu coûteux ; la plus petite taille suffit amplement.",
-    "step1H3": "Commencez à créer un serveur",
-    "step1Body": "Connectez-vous à votre fournisseur et commencez à créer un nouveau serveur (un « Cloud Server » ou un « Droplet »). Choisissez une image Ubuntu ou Debian récente et la plus petite taille — laissez la page ouverte à l'étape où elle propose un champ <strong>Cloud config</strong> ou <strong>User data</strong>. C'est dans ce champ que va le fichier de l'étape 3.",
-    "step2H3": "Inventez un code de configuration",
-    "step2Body": "palaia rejoint un <em>tailnet</em> — un petit réseau privé composé uniquement de vos propres appareils (via <a href=\"https://tailscale.com/\">Tailscale</a>, gratuit pour un usage personnel) : votre tableau de bord est joignable depuis votre téléphone et votre ordinateur, jamais depuis l'internet ouvert. Si vous activez l'accès cloud pour ChatGPT et Claude sur la page de configuration, seule la connexion IA de palaia est joignable depuis internet, en HTTPS. Il vous faut un compte Tailscale gratuit et l'application Tailscale sur l'appareil que vous utiliserez. Aucune clé à créer : inventez simplement un code de 12 lettres et chiffres, par exemple <code>K7QM-R2XD-9FTP</code>. Vous le saisirez une seule fois, sur la page de configuration de palaia.",
-    "step3H3": "Collez ce fichier, saisissez votre code, créez le serveur",
-    "step3Body": "Copiez le fichier ci-dessous dans le champ <strong>Cloud config</strong> / <strong>User data</strong> de votre fournisseur. Modifiez la seule ligne indiquée — <code>PALAIA_SETUP_CODE=\"setup-code-REPLACE_ME\"</code>, vers le haut — avec votre code de l'étape 2. Rien d'autre à modifier. Puis créez le serveur.",
-    "afterNote": "Quelques minutes après le démarrage du serveur, ouvrez <code>http://&lt;adresse-du-serveur&gt;:8420/</code>, saisissez votre code, cliquez sur <strong>Connecter avec Tailscale</strong> et connectez-vous. La page affiche l'adresse privée de votre hub — en général <code>http://palaia/</code> — puis se ferme définitivement. Vous l'avez manquée (elle attend votre code 30 minutes) ? Redémarrez le serveur depuis le panneau de votre hébergeur : tant que l'installation n'est pas terminée, chaque démarrage rouvre la page, avec le même code. S'il ne démarre pas, le fichier <code>/var/log/cloud-init-output.log</code> du serveur contient le journal complet."
+    "fine": "Aucun terminal, aucun SSH. Tu colles un fichier au moment de créer le serveur et il s'installe tout seul. N'importe quel petit fournisseur convient — Hetzner Cloud et DigitalOcean sont de bons choix, peu coûteux ; la plus petite taille suffit amplement.",
+    "step1H3": "Commence à créer un serveur",
+    "step1Body": "Connecte-toi chez ton fournisseur et commence à créer un nouveau serveur (un « Cloud Server » ou un « Droplet »). Choisis une image Ubuntu ou Debian récente et la plus petite taille — laisse la page ouverte à l'étape où elle propose un champ <strong>Cloud config</strong> ou <strong>User data</strong>. C'est dans ce champ que va le fichier de l'étape 3.",
+    "step2H3": "Invente un code de configuration",
+    "step2Body": "palaia rejoint un <em>tailnet</em> — un petit réseau privé composé uniquement de tes propres appareils (via <a href=\"https://tailscale.com/\">Tailscale</a>, gratuit pour un usage personnel) : ton tableau de bord est joignable depuis ton téléphone et ton ordinateur, jamais depuis l'internet ouvert. Si tu actives l'accès cloud pour ChatGPT et Claude sur la page de configuration, seule la connexion d'IA de palaia est joignable depuis internet, en HTTPS. Il te faut un compte Tailscale gratuit et l'app Tailscale sur l'appareil que tu utiliseras. Aucune clé à créer : invente simplement un code de 12 lettres et chiffres, par exemple <code>K7QM-R2XD-9FTP</code>. Tu le saisiras une seule fois, sur la page de configuration de palaia.",
+    "step3H3": "Colle ce fichier, saisis ton code, crée le serveur",
+    "step3Body": "Copie le fichier ci-dessous dans le champ <strong>Cloud config</strong> / <strong>User data</strong> de ton fournisseur. Modifie la seule ligne indiquée — <code>PALAIA_SETUP_CODE=\"setup-code-REPLACE_ME\"</code>, vers le haut — avec ton code de l'étape 2. Rien d'autre à modifier. Puis crée le serveur.",
+    "afterNote": "Quelques minutes après le démarrage du serveur, ouvre <code>http://&lt;adresse-du-serveur&gt;:8420/</code>, saisis ton code, clique sur <strong>Connecter avec Tailscale</strong> et connecte-toi. La page affiche l'adresse privée de ton hub — en général <code>http://palaia/</code> — puis se ferme définitivement. Tu l'as manquée (elle attend ton code 30 minutes) ? Redémarre le serveur depuis le panneau de ton hébergeur : tant que l'installation n'est pas terminée, chaque démarrage rouvre la page, avec le même code. S'il ne démarre pas, le fichier <code>/var/log/cloud-init-output.log</code> du serveur contient le journal complet."
   },
   "existing": {
-    "h2": "Vous avez déjà un serveur ? Une commande via SSH",
-    "body": "Le fichier ci-dessus ne s'exécute qu'au <em>premier</em> démarrage d'un serveur : le coller dans une machine déjà en marche ne fait rien. Pour un serveur existant, connectez-vous en SSH et lancez cette ligne — l'installateur met en place Docker, Tailscale et le hub durci, avec le tableau de bord joignable seulement depuis votre tailnet (avec l'accès cloud, seule la connexion IA est joignable depuis internet, en HTTPS), laisse tout le reste du serveur tel quel, puis ouvre la même page de configuration à usage unique et affiche son adresse et son code :"
+    "h2": "Tu as déjà un serveur ? Une commande via SSH",
+    "body": "Le fichier ci-dessus ne s'exécute qu'au <em>premier</em> démarrage d'un serveur : le coller dans une machine déjà en marche ne fait rien. Pour un serveur existant, connecte-toi en SSH et lance cette ligne — l'installateur met en place Docker, Tailscale et le hub durci, avec le tableau de bord joignable seulement depuis ton tailnet (avec l'accès cloud, seule la connexion d'IA est joignable depuis internet, en HTTPS), laisse tout le reste du serveur tel quel, puis ouvre la même page de configuration à usage unique et affiche son adresse et son code :"
   },
   "owned": {
-    "h2": "Ou une machine que vous possédez déjà",
+    "h2": "Ou une machine que tu possèdes déjà",
     "fine": "Les options pour développeurs ci-dessous installent le même hub sur chacune d'elles :",
-    "machineRaspberry": "<strong>Raspberry Pi</strong> 4 ou 5 — Raspberry Pi OS 64 bits avec Docker installé et la commande Docker ci-dessous, comme sur tout autre petit appareil Linux toujours allumé. Chaque <a href=\"https://github.com/byte5ai/palaia/releases\">version publiée</a> est aussi livrée avec une image de carte (voir <a href=\"%BASE%/install/#raspberry-pi\">Installez-le</a>), mais elle est <strong>expérimentale</strong> : elle n'a encore jamais été démarrée sur un vrai Pi. Ne l'utilisez que pour essayer, jusqu'à ce que ce test soit réussi.",
-    "machineSynology": "<strong>Synology NAS</strong> — son Container Manager exécute un fichier Compose sous forme de « projet » ; aucun terminal sur le NAS lui-même. Consultez le <a href=\"%BASE%/install-synology/\">guide pas à pas pour Synology</a>.",
-    "machineDesktop": "<strong>Mac ou Windows</strong> — installez <a href=\"https://www.docker.com/products/docker-desktop/\">Docker Desktop</a> une fois, puis la commande Docker Desktop ci-dessous constitue toute l'installation. (Idéal pour essayer palaia — pour un usage quotidien, un appareil qui reste allumé l'emporte.)"
+    "machineRaspberry": "<strong>Raspberry Pi</strong> 4 ou 5 — Raspberry Pi OS 64 bits avec Docker installé et la commande Docker ci-dessous, comme sur tout autre petit appareil Linux toujours allumé. Chaque <a href=\"https://github.com/byte5ai/palaia/releases\">version publiée</a> est aussi livrée avec une image pour carte (voir <a href=\"%BASE%/install/#raspberry-pi\">Installer palaia</a>), mais elle est <strong>expérimentale</strong> : elle n'a encore jamais été démarrée sur un vrai Pi. Ne l'utilise que pour essayer, jusqu'à ce que ce test soit réussi.",
+    "machineSynology": "<strong>Synology NAS</strong> — son Container Manager exécute un fichier Compose sous forme de « projet » ; aucun terminal sur le NAS lui-même. Consulte le <a href=\"%BASE%/install-synology/\">guide pas à pas pour Synology</a>.",
+    "machineDesktop": "<strong>Mac ou Windows</strong> — installe <a href=\"https://www.docker.com/products/docker-desktop/\">Docker Desktop</a> une fois, puis la commande Docker Desktop ci-dessous constitue toute l'installation. (Idéal pour essayer palaia — pour un usage quotidien, un appareil qui reste allumé l'emporte.)"
   },
   "dev": {
     "h2": "Pour les développeurs : Docker et Compose",
-    "fine": "Vous faites déjà tourner des conteneurs ? Installez le hub directement depuis l'image.",
-    "rcNote": "<strong>Version candidate.</strong> Les commandes Docker et le script ici téléchargent déjà <code>:beta</code>, le canal de cette version candidate. Seul le fichier compose nomme encore <code>:stable</code>, qui n'est publiée qu'une fois la version 3.0.0 finalisée — en attendant, remplacez-la par <code>ghcr.io/byte5ai/palaia:beta</code>. Le fichier serveur cloud et la commande en une ligne <code>get.palaia.ai</code> ci-dessus n'ont pas non plus besoin d'être modifiés.",
+    "fine": "Tu fais déjà tourner des conteneurs ? Installe le hub directement depuis l'image.",
+    "rcNote": "<strong>Version candidate.</strong> Les commandes Docker et le script ici téléchargent déjà <code>:beta</code>, le canal de cette version candidate. Seul le fichier compose nomme encore <code>:stable</code>, qui n'est publiée qu'une fois la version 3.0.0 finalisée — en attendant, remplace-la par <code>ghcr.io/byte5ai/palaia:beta</code>. Le fichier serveur cloud et la commande en une ligne <code>get.palaia.ai</code> ci-dessus n'ont pas non plus besoin d'être modifiés.",
     "tabDocker": "Docker",
     "tabCompose": "Fichier Compose",
     "tabStores": "Boutiques d'applications d'auto-hébergement",
     "dockerH3": "Une seule commande",
-    "dockerBody": "Sur une machine Linux avec Docker Engine (un serveur à la maison, un NAS, un Raspberry Pi), voici toute l'installation — palaia répond ensuite à http://palaia.local:8420/ depuis chaque appareil de votre réseau :",
-    "dockerDesktopBody": "Avec Docker Desktop sur macOS ou Windows, utilisez plutôt celle-ci et ouvrez http://localhost:8420/ sur cet ordinateur — depuis Docker Desktop, un nom comme palaia.local ne peut pas atteindre votre réseau :",
-    "curlFine": "Vous voulez un script qui installe Docker et Tailscale pour vous et affiche l'adresse à la fin ? C'est la <a href=\"#already-have-a-server\">commande unique via SSH</a> ci-dessus — <code>curl … get.palaia.ai | sh</code>.",
-    "composeH3": "Un fichier que vous conservez",
-    "composeBody": "Vous préférez un fichier de configuration que vous pouvez modifier et versionner, ou vous faites déjà tourner d'autres conteneurs de cette façon ? Clonez le dépôt et lancez-le avec Compose :",
-    "composeFine": "Un fichier <code>docker-compose.yml</code> prêt à l'emploi est fourni dans ce dépôt, dans <code>v3/deploy/</code> — rien à écrire vous-même.",
+    "dockerBody": "Sur une machine Linux avec Docker Engine (un serveur à la maison, un NAS, un Raspberry Pi), voici toute l'installation — palaia répond ensuite à http://palaia.local:8420/ depuis chaque appareil de ton réseau :",
+    "dockerDesktopBody": "Avec Docker Desktop sur macOS ou Windows, utilise plutôt celle-ci et ouvre http://localhost:8420/ sur cet ordinateur — depuis Docker Desktop, un nom comme palaia.local ne peut pas atteindre ton réseau :",
+    "curlFine": "Tu veux un script qui installe Docker et Tailscale pour toi et affiche l'adresse à la fin ? C'est la <a href=\"#already-have-a-server\">commande unique via SSH</a> ci-dessus — <code>curl … get.palaia.ai | sh</code>.",
+    "composeH3": "Un fichier que tu conserves",
+    "composeBody": "Tu préfères un fichier de configuration que tu peux modifier et versionner, ou tu fais déjà tourner d'autres conteneurs de cette façon ? Clone le dépôt et lance-le avec Compose :",
+    "composeFine": "Un fichier <code>docker-compose.yml</code> prêt à l'emploi est fourni dans ce dépôt, dans <code>v3/deploy/</code> — rien à écrire toi-même.",
     "storesH3": "Boutiques d'applications d'auto-hébergement",
     "storesBody": "Les paquets pour ces plateformes sont créés et tenus à jour dans le dépôt, mais aucun n'est encore répertorié dans un catalogue d'applications officiel — une étape de soumission reste à venir, suivie publiquement. En attendant qu'une fiche soit en ligne, Docker ou Compose ci-dessus installent la même image sur chacune d'elles, puisqu'elles font toutes tourner des conteneurs en dessous.",
     "storesStatus": "pas encore répertorié",
     "storesLink": "source du paquet"
   },
   "open": {
-    "h2": "Ouvrez ensuite votre hub",
-    "body": "Sur une installation cloud ou SSH, ouvrez l'adresse affichée par l'installation une fois terminée — en général <code>http://palaia/</code> — depuis n'importe quel appareil de votre tailnet. Sur une machine Linux de votre propre réseau, ouvrez <code>http://palaia.local:8420/</code> depuis n'importe quel appareil de ce réseau — ou, si ce nom ne se résout pas (certains réseaux le bloquent ; voir <a href=\"%BASE%/install/#finding-it-on-your-network-palaialocal\">Installez-le</a>), l'adresse IP de la machine avec <code>:8420</code> : <code>docker logs palaia</code> l'affiche dans la ligne qui commence par <code>mdns_announce: advertising</code>. Avec l'image Raspberry Pi, ouvrez <code>http://palaia.local/</code>. Avec Docker Desktop, ouvrez <code>http://localhost:8420/</code>."
+    "h2": "Ouvre ensuite ton hub",
+    "body": "Sur une installation cloud ou SSH, ouvre l'adresse affichée par l'installation une fois terminée — en général <code>http://palaia/</code> — depuis n'importe quel appareil de ton tailnet. Sur une machine Linux de ton propre réseau, ouvre <code>http://palaia.local:8420/</code> depuis n'importe quel appareil de ce réseau — ou, si ce nom ne se résout pas (certains réseaux le bloquent ; voir <a href=\"%BASE%/install/#finding-it-on-your-network-palaialocal\">Installer palaia</a>), l'adresse IP de la machine avec <code>:8420</code> : <code>docker logs palaia</code> l'affiche dans la ligne qui commence par <code>mdns_announce: advertising</code>. Avec l'image Raspberry Pi, ouvre <code>http://palaia.local/</code>. Avec Docker Desktop, ouvre <code>http://localhost:8420/</code>."
   },
   "wizard": {
     "h2": "L'assistant prend le relais",
-    "body": "À partir de là, la configuration de palaia s'ouvre d'elle-même dans le navigateur : comment vous utiliserez palaia, votre première mémoire, votre compte, l'accès cloud pour ChatGPT et Claude si vous le souhaitez, votre première app d'IA, et si palaia range vos mémoires en arrière-plan avec un modèle d'IA — aucune modification de fichier, aucune commande supplémentaire. Consultez <a href=\"%BASE%/first-shared-memory/\">Votre première mémoire partagée</a> pour voir à quoi cela ressemble de bout en bout, ou <a href=\"%BASE%/install/\">Installez-le</a> pour la version détaillée de tout ce qui figure sur cette page."
+    "body": "À partir de là, la configuration de palaia s'ouvre d'elle-même dans le navigateur : comment tu utiliseras palaia, ta première mémoire, ton compte, l'accès cloud pour ChatGPT et Claude si tu le souhaites, ta première app d'IA, et si palaia range tes mémoires en arrière-plan avec un modèle d'IA — aucune modification de fichier, aucune commande supplémentaire. Consulte <a href=\"%BASE%/first-shared-memory/\">Ta première mémoire partagée</a> pour voir à quoi cela ressemble de bout en bout, ou <a href=\"%BASE%/install/\">Installer palaia</a> pour la version détaillée de tout ce qui figure sur cette page."
   }
 }

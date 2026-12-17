@@ -93,7 +93,8 @@ export interface GuidedClient extends WhenToUse {
    * value, so the page can show it in its own language). */
   terminalHint?: string;
   /** Issue 1053: where the snippet goes when it is not a terminal command
-   * (a settings file, an app's form), for the docs site (Markdown). The
+   * (a settings file, an app's form), for the docs site (Markdown; a
+   * `CLIENT_TEXTS` value, so each language's page has it, issue 746). The
    * dashboard's panel names the app instead. */
   snippetWhere?: string;
   /** Issue 703: what to do where an earlier setup of the app still sits in
@@ -105,7 +106,7 @@ export interface GuidedClient extends WhenToUse {
    * palaia's sign-in is on; the access key stays the way in without it. */
   signIn?: SignInSetup;
   /** Issue 494: how a running session of this app is reached from Telegram
-   * through palaia, for the docs site (Markdown). */
+   * through palaia, for the docs site (Markdown; a `CLIENT_TEXTS` value). */
   telegramChannel?: string;
 }
 
@@ -289,6 +290,32 @@ export const CLIENT_TEXTS = {
     `${commands}\n` +
     "Then tell me to start a new session, type /mcp, choose palaia, choose Authenticate and " +
     "sign in with my palaia account in the browser.",
+  /** Issue 746: where a settings snippet goes (`snippetWhere`) and how Telegram
+   * reaches a running session (`telegramChannel`), for the docs site's connect
+   * pages in every language (Markdown; the dashboard's panel names the app
+   * instead). */
+  geminiSnippetWhere:
+    "Add the `palaia` entry to `~/.gemini/settings.json`, inside its `mcpServers` section " +
+    "(add that section if the file has none), then start Gemini CLI again.",
+  lmStudioSnippetWhere:
+    "In LM Studio, open `mcp.json` (Program › mcp.json) and add the `palaia` entry inside its " +
+    "`mcpServers` section.",
+  genericSnippetWhere:
+    "Where your app adds a server by its address, enter the first line as the address and " +
+    "the second as a header it sends with every request.",
+  claudeCodeTelegram:
+    "A running Claude Code session can also get messages from a Telegram chat and answer " +
+    "there: route the chat to **A Claude Code session** and start Claude Code with the " +
+    "`palaia-channel` plugin. [Telegram](/telegram/#talk-to-a-claude-code-session) has the " +
+    "steps.\n\nIn an organisation on a claude.ai Team or Enterprise plan, or a Console " +
+    "organisation with managed settings, an admin can allow the plugin for everyone instead " +
+    "of the development flag: add it to `allowedChannelPlugins` in Claude Code's managed " +
+    "settings, with `channelsEnabled` on. That list replaces Anthropic's own, so keep the " +
+    "official channel plugins your members use on it.\n\n" +
+    "```json\n{\n  \"channelsEnabled\": true,\n  \"allowedChannelPlugins\": [\n" +
+    "    { \"marketplace\": \"palaia\", \"plugin\": \"palaia-channel\" }\n  ]\n}\n```\n\n" +
+    "Members then start it with `claude --channels plugin:palaia-channel@palaia` " +
+    "([Claude Code channels](https://code.claude.com/docs/en/channels#restrict-which-channel-plugins-can-run)).",
 };
 export type ClientTexts = typeof CLIENT_TEXTS;
 
@@ -466,19 +493,7 @@ export const CLIENTS: ClientEntry[] = [
     },
     // Issue 494: Claude Code's channels push messages into a running
     // session through a local plugin (code.claude.com/docs/en/channels).
-    telegramChannel:
-      "A running Claude Code session can also get messages from a Telegram chat and answer " +
-      "there: route the chat to **A Claude Code session** and start Claude Code with the " +
-      "`palaia-channel` plugin. [Telegram](/telegram/#talk-to-a-claude-code-session) has the " +
-      "steps.\n\nIn an organisation on a claude.ai Team or Enterprise plan, or a Console " +
-      "organisation with managed settings, an admin can allow the plugin for everyone instead " +
-      "of the development flag: add it to `allowedChannelPlugins` in Claude Code's managed " +
-      "settings, with `channelsEnabled` on. That list replaces Anthropic's own, so keep the " +
-      "official channel plugins your members use on it.\n\n" +
-      "```json\n{\n  \"channelsEnabled\": true,\n  \"allowedChannelPlugins\": [\n" +
-      "    { \"marketplace\": \"palaia\", \"plugin\": \"palaia-channel\" }\n  ]\n}\n```\n\n" +
-      "Members then start it with `claude --channels plugin:palaia-channel@palaia` " +
-      "([Claude Code channels](https://code.claude.com/docs/en/channels#restrict-which-channel-plugins-can-run)).",
+    telegramChannel: CLIENT_TEXTS.claudeCodeTelegram,
   },
   {
     kind: "guided",
@@ -562,9 +577,7 @@ export const CLIENTS: ClientEntry[] = [
       `# add to ~/.gemini/settings.json under "mcpServers"\n` +
       `{"palaia": {"httpUrl": "${origin}/mcp/${profile}", ` +
       `"headers": {"Authorization": "${authHeader(token)}"}}}`,
-    snippetWhere:
-      "Add the `palaia` entry to `~/.gemini/settings.json`, inside its `mcpServers` section " +
-      "(add that section if the file has none), then start Gemini CLI again.",
+    snippetWhere: CLIENT_TEXTS.geminiSnippetWhere,
     prompt: connectPrompt,
     // A real, complete ~/.gemini/settings.json — not just the snippet to
     // merge in, since a settings.json with only this key is itself valid.
@@ -609,9 +622,7 @@ export const CLIENTS: ClientEntry[] = [
       `# LM Studio → Program → mcp.json\n` +
       `{"mcpServers": {"palaia": {"type": "streamable-http", "url": "${origin}/mcp/${profile}", ` +
       `"headers": {"Authorization": "${authHeader(token)}"}}}}`,
-    snippetWhere:
-      "In LM Studio, open `mcp.json` (Program › mcp.json) and add the `palaia` entry inside its " +
-      "`mcpServers` section.",
+    snippetWhere: CLIENT_TEXTS.lmStudioSnippetWhere,
     prompt: connectPrompt,
     configFile: (origin, profile, token) => ({
       filename: "palaia-lmstudio-mcp.json",
@@ -641,9 +652,7 @@ export const CLIENTS: ClientEntry[] = [
     when: CLIENT_TEXTS.genericWhen,
     // No vendor syntax to follow here: the address, and the one header
     // every request to it must carry.
-    snippetWhere:
-      "Where your app adds a server by its address, enter the first line as the address and " +
-      "the second as a header it sends with every request.",
+    snippetWhere: CLIENT_TEXTS.genericSnippetWhere,
     command: (origin, profile, token) =>
       `${origin}/mcp/${profile}\nAuthorization: ${authHeader(token)}`,
     prompt: connectPrompt,

@@ -1,7 +1,7 @@
 ---
 // The onboarding page body, shared by every language. The English page
 // (src/pages/onboarding.astro) and the localized routes
-// (src/pages/onboarding/[lang].astro) both render this with a per-locale
+// (src/pages/[lang]/onboarding.astro) both render this with a per-locale
 // dictionary from src/i18n/onboarding/<lang>.json — so the markup, styles and
 // copy-button script live once and only the words change per language.
 //
@@ -39,11 +39,11 @@ const prerelease = isPrerelease();
 const installCommand = loadGetPalaiaCommand();
 
 const REPO = "https://github.com/byte5ai/palaia";
-// Site base, normalized without a trailing slash. In-site links in the
-// dictionaries are written with a %BASE% token; resolve it here. Those links
-// point at the English docs pages (the rest of the docs site is English-only),
-// the same targets in every language.
-const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+// Site base, normalized without a trailing slash, and the page's language
+// folder (issue #746: the docs pages are translated, `/docs/de/install/`).
+// In-site links in the dictionaries are written with a %BASE% token; resolve
+// it here, so a link leads to the docs page in the reader's language.
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "") + (lang === "en" ? "" : `/${lang}`);
 const html = (s: string): string => (s ?? "").replaceAll("%BASE%", BASE);
 
 const STORES = [
