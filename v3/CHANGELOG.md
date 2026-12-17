@@ -10,6 +10,13 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Install and update
+
+- **The installer no longer calls a server new when it cannot read its nftables rules**: a failing `nft list ruleset` now says it is unclear whether a firewall is in effect, as the iptables checks already do (#1091).
+- **palaia's source archive builds the same package as the repository**: it now carries the docs pages and client skills the built hub serves (#1091).
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a
