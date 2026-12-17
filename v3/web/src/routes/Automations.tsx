@@ -22,7 +22,7 @@ import {
   Tabs,
   useToast,
 } from "../components";
-import type { AutomationInfo, CreatedHook, HookInfo } from "../lib/api/client";
+import type { AutomationInfo, CreatedHook, HookInfo, TargetInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { nearbyCode } from "../lib/clipboard";
 import { docsUrl } from "../lib/docs";
@@ -34,19 +34,21 @@ import { useTabParam } from "../lib/useTabParam";
 import { CopyIcon, LinkIcon } from "../shell/icons";
 import { AutomationDialog, AutomationList, type Recipe } from "./AutomationEditor";
 import { automationsMessages } from "./Automations.messages";
+import { TargetDialog, TargetList } from "./Targets";
 import "./automations.css";
 
 /** An example address, not language: the same in every language. */
 const EVENTS_ADDRESS_EXAMPLE = "https://example.com/palaia-events";
 
-const VIEWS = ["automations", "webhooks"] as const;
+const VIEWS = ["automations", "targets", "webhooks"] as const;
 type View = (typeof VIEWS)[number];
 
 /** A list that is loading, ready, turned off on this server (404) or
  * failed — with the failure's own words. */
 type Load<T> = { data: T | null; state: "loading" | "ready" | "off" | "error"; error: string | null };
 
-function useList<T>(load: () => Promise<T>): [Load<T>, () => void] {
+/** `active` false holds the first load back until the list's tab is opened. */
+function useList<T>(load: () => Promise<T>, active = true): [Load<T>, () => void] {
   const [value, setValue] = useState<Load<T>>({ data: null, state: "loading", error: null });
   const refresh = useCallback(() => {
     load()
@@ -62,7 +64,9 @@ function useList<T>(load: () => Promise<T>): [Load<T>, () => void] {
     // `load` is a stable module-level call in both uses below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(refresh, [refresh]);
+  useEffect(() => {
+    if (active) refresh();
+  }, [active, refresh]);
   return [value, refresh];
 }
 
@@ -364,6 +368,10 @@ export function Automations() {
   const [view, setView] = useTabParam(VIEWS);
   const [automations, refreshAutomations] = useList(() => api.listAutomations());
   const [hooks, refreshHooks] = useList(() => api.listHooks());
+  const [targets, refreshTargets] = useList(() => api.listTargets(), view === "targets");
+  const [targetDialog, setTargetDialog] = useState<{ info: TargetInfo | null; n: number } | null>(
+    null,
+  );
   const [dialog, setDialog] = useState<{ recipe: Recipe | null; n: number } | null>(null);
   const [hookDialog, setHookDialog] = useState(false);
   const [justCreated, setJustCreated] = useState<CreatedHook | null>(null);
@@ -375,11 +383,22 @@ export function Automations() {
     setDialog({ recipe, n: openings.current });
   }
 
+  function openTarget(info: TargetInfo | null) {
+    openings.current += 1;
+    setTargetDialog({ info, n: openings.current });
+  }
+
   const primary =
     view === "automations" ? (
       automations.state !== "off" ? (
         <Button variant="primary" onClick={() => openNew(null)}>
           {t.newAutomation}
+        </Button>
+      ) : null
+    ) : view === "targets" ? (
+      targets.state !== "off" ? (
+        <Button variant="primary" onClick={() => openTarget(null)}>
+          {t.addTarget}
         </Button>
       ) : null
     ) : hooks.state !== "off" ? (
@@ -402,6 +421,7 @@ export function Automations() {
         onChange={setView}
         items={[
           { id: "automations", label: t.tabAutomations },
+          { id: "targets", label: t.tabTargets },
           { id: "webhooks", label: t.tabWebhooks },
         ]}
       />
@@ -412,6 +432,8 @@ export function Automations() {
             onRefresh={refreshAutomations}
             onUseRecipe={(recipe) => openNew(recipe)}
           />
+        ) : view === "targets" ? (
+          <TargetList targets={targets} onRefresh={refreshTargets} onEdit={openTarget} />
         ) : (
           <WebhooksView
             hooks={hooks}
@@ -432,6 +454,17 @@ export function Automations() {
             setDialog(null);
             toast.show(t.isOn(created.name));
             refreshAutomations();
+          }}
+        />
+      ) : null}
+      {targetDialog ? (
+        <TargetDialog
+          key={targetDialog.n}
+          info={targetDialog.info}
+          onClose={() => setTargetDialog(null)}
+          onSaved={() => {
+            setTargetDialog(null);
+            refreshTargets();
           }}
         />
       ) : null}

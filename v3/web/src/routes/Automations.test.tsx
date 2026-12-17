@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
-import type { AutomationInfo, CreatedHook, HookInfo } from "../lib/api/client";
+import type { AgentView, AutomationInfo, CreatedHook, HookInfo, TargetInfo } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { Automations } from "./Automations";
 
@@ -238,6 +238,164 @@ describe("Automations — failures are shown, never swallowed (issues 376, 377, 
   });
 });
 
+const A_TARGET: TargetInfo = {
+  target: {
+    kind: "claude_routine",
+    name: "triage",
+    label: "Triage routine",
+    enabled: true,
+    max_calls_per_hour: 20,
+    routine_id: "trig_abc",
+    token_secret: "target-triage-token",
+  },
+  capabilities: { kind: "claude_routine", can_reply: false, retry: "uncertain", new_run_per_call: true },
+  missing_secrets: [],
+};
+
+describe("Automations — handing an event to an agent (issue 1103)", () => {
+  function openEditor(kind: string) {
+    fireEvent.click(screen.getByRole("button", { name: "New automation" }));
+    const dialog = screen.getByRole("dialog", { name: "New automation" });
+    fireEvent.change(within(dialog).getByLabelText(/^name$/i), { target: { value: "forward" } });
+    fireEvent.change(within(dialog).getByLabelText("Then"), { target: { value: kind } });
+    return dialog;
+  }
+
+  async function mountEmpty() {
+    vi.spyOn(api, "listAutomations").mockResolvedValue([]);
+    vi.spyOn(api, "listHooks").mockRejectedValue(NOT_MOUNTED);
+    vi.spyOn(api, "listVaults").mockResolvedValue([]);
+    const create = vi.spyOn(api, "createAutomation").mockResolvedValue(ENABLED);
+    mount();
+    await screen.findByText("No automations yet");
+    return create;
+  }
+
+  it("builds an agent target action with the default text and call limit", async () => {
+    vi.spyOn(api, "listTargets").mockResolvedValue([A_TARGET]);
+    const create = await mountEmpty();
+    const dialog = openEditor("target");
+
+    fireEvent.change(await within(dialog).findByLabelText("Agent target"), {
+      target: { value: "triage" },
+    });
+    expect(within(dialog).getByLabelText("Text to hand over")).toHaveValue(
+      "palaia event {{event}}\n{{data}}",
+    );
+    expect(dialog).toHaveTextContent("everything about it, as text");
+    fireEvent.change(within(dialog).getByLabelText("Most calls per hour"), { target: { value: "3" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /create automation/i }));
+
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith({
+        name: "forward",
+        trigger_event: "memory.entry.created",
+        condition: [],
+        action: {
+          kind: "target",
+          target: "triage",
+          text_template: "palaia event {{event}}\n{{data}}",
+          max_calls_per_hour: 3,
+        },
+      }),
+    );
+  });
+
+  it("says where to add a target when there is none", async () => {
+    vi.spyOn(api, "listTargets").mockResolvedValue([]);
+    await mountEmpty();
+    const dialog = openEditor("target");
+
+    expect(await within(dialog).findByText(/no agent targets yet/i)).toBeInTheDocument();
+  });
+
+  it("builds a palaia agent action", async () => {
+    vi.spyOn(api, "listAgents").mockResolvedValue([
+      { agent: { name: "scout" } } as unknown as AgentView,
+    ]);
+    const create = await mountEmpty();
+    const dialog = openEditor("agent");
+
+    fireEvent.change(await within(dialog).findByLabelText("palaia agent"), { target: { value: "scout" } });
+    fireEvent.change(within(dialog).getByLabelText("Text to hand over"), {
+      target: { value: "look at {{data}}" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /create automation/i }));
+
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: { kind: "agent", agent: "scout", text_template: "look at {{data}}" },
+        }),
+      ),
+    );
+  });
+
+  it("builds a messenger action", async () => {
+    const create = await mountEmpty();
+    const dialog = openEditor("messenger");
+
+    fireEvent.change(within(dialog).getByLabelText("Send to"), { target: { value: "claude-code" } });
+    fireEvent.change(within(dialog).getByLabelText("Kind of message"), { target: { value: "handoff" } });
+    fireEvent.change(within(dialog).getByLabelText("Priority"), { target: { value: "high" } });
+    fireEvent.change(within(dialog).getByLabelText("Subject"), { target: { value: "check {{event}}" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /create automation/i }));
+
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: {
+            kind: "messenger",
+            to: "claude-code",
+            message_type: "handoff",
+            urgency: "high",
+            subject_template: "check {{event}}",
+            body_template: "{{data}}",
+          },
+        }),
+      ),
+    );
+  });
+
+  it("names the inbox connection so it is understood, and explains {{data}}", async () => {
+    await mountEmpty();
+    const dialog = openEditor("memory_write");
+
+    expect(
+      within(dialog).getByRole("option", { name: "Save a note in a memory's inbox" }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByText("Details you can insert"));
+    expect(dialog).toHaveTextContent("{{data}}");
+  });
+
+  it("describes each kind of automation in one plain line", async () => {
+    vi.spyOn(api, "listHooks").mockRejectedValue(NOT_MOUNTED);
+    vi.spyOn(api, "listAutomations").mockResolvedValue([
+      { ...ENABLED, id: "t", name: "to target", action: { kind: "target", target: "triage", text_template: "x", max_calls_per_hour: 20 } },
+      { ...ENABLED, id: "g", name: "to agent", action: { kind: "agent", agent: "scout", text_template: "x" } },
+      {
+        ...ENABLED,
+        id: "m",
+        name: "to messenger",
+        action: {
+          kind: "messenger",
+          to: "claude-code",
+          message_type: "inform",
+          urgency: "normal",
+          subject_template: "s",
+          body_template: "b",
+        },
+      },
+    ]);
+
+    mount();
+
+    expect(await screen.findByText(/hand it to the agent target triage/)).toBeInTheDocument();
+    expect(screen.getByText(/start the agent scout/)).toBeInTheDocument();
+    expect(screen.getByText(/send a message to claude-code/)).toBeInTheDocument();
+  });
+});
+
 /**
  * SPEC-307 acceptance criterion #6: "jargon lint on all screen copy".
  * principles §0.1 — no protocol name, standard, acronym, transport or
@@ -291,7 +449,9 @@ describe("Automations copy — no jargon in the surface (system.md §3)", () => 
     fireEvent.click(within(dialog).getByRole("button", { name: /add a condition/i }));
     scan();
     const then = within(dialog).getByLabelText("Then");
-    for (const kind of ["memory_write", "stash_set", "notification"]) {
+    vi.spyOn(api, "listTargets").mockResolvedValue([A_TARGET]);
+    vi.spyOn(api, "listAgents").mockResolvedValue([]);
+    for (const kind of ["memory_write", "stash_set", "notification", "target", "agent", "messenger"]) {
       fireEvent.change(then, { target: { value: kind } });
       scan();
     }
