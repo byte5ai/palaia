@@ -784,16 +784,19 @@ def create_app(
             await curator.start()
         if consolidation is not None:
             consolidation.start_schedule()
+        # ADR-008: reconnect container add-ons where the supervisor says
+        # they are now (a replaced hub is joined to their networks again).
+        # Before the first probe pass (#1091): each container add-on is held
+        # until its container was checked, so the monitor never asks one
+        # that runs another version or other settings for its tools.
+        if install_service is not None:
+            install_service.start_reconcile()
         # SPEC-302: the first external-server probe pass runs here, in the
         # background — after the gateway has already mounted every profile,
         # so a hub whose upstream is unreachable still starts instantly and
         # the profile picks the server up on the pass that finds it.
         if upstream_monitor is not None:
             await upstream_monitor.start()
-        # ADR-008: reconnect container add-ons where the supervisor says
-        # they are now (a replaced hub is joined to their networks again).
-        if install_service is not None:
-            install_service.start_reconcile()
         # Issue #439: the Telegram long-poll tasks, same "in the background,
         # after the gateway has mounted" posture as the probe above — a hub
         # whose Telegram is unreachable still starts instantly.

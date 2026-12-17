@@ -873,13 +873,25 @@ Controls, each with its test (`v3/tools/build-mcpb/setup/test/…`):
    (`accept_host_key`), after comparing it with their provider's console.
    The tests show the stand-in server with a new key receives no password
    and no command, also when the chat passes the fingerprint back
-   (`server.test.mjs`, `hostkeys.test.mjs`).
+   (`server.test.mjs`, `hostkeys.test.mjs`). The fingerprint in the
+   settings accepts only the change the extension reported (same server,
+   port and old key, noted in `key-changes.json`) and only once; left in
+   the field, it accepts nothing later. A known_hosts that is a link to
+   nothing stops the connection like an unreadable one. The extension's own
+   list is changed under a lock shared by every copy of the extension,
+   after reading it again, and replaced by a rename, so two first
+   connections at once cannot both remember a key (issue #1093).
 4. **Secrets stay out of the chat (S3).** The password and the passphrase
    are `sensitive` settings, which Claude Desktop keeps in the system's
    secure storage (Keychain, Credential Manager); they reach the extension
    as environment variables and never appear in a tool's answer or error
    (`server.test.mjs` checks both a good and a wrong password). The tools
-   have no argument for a secret.
+   have no argument for a secret. Neither does a command: its text is the
+   remote process's arguments, which any user on the server can read, so
+   the setup code is made by the installer and read back from its log,
+   which only root can read (issue #1093). Keyboard-interactive logins get
+   the password for one hidden prompt, once; a server that asks more (a
+   one-time code) gets no answer and the login stops.
 5. **Keys before passwords.** A key file named in the settings, else the
    person's SSH agent and their usual key files are tried first; the
    password goes out only when no key is accepted (`server.test.mjs`, "a
@@ -887,7 +899,11 @@ Controls, each with its test (`v3/tools/build-mcpb/setup/test/…`):
 6. **Nothing runs that cannot finish safely.** Before the installer, the
    facts read refuses a login that is neither root nor allowed password-free
    sudo, and a server without curl, so the installer never stops halfway
-   on a sudo prompt (`server.test.mjs`, `progress.test.mjs`). Starting a
+   on a sudo prompt (`server.test.mjs`, `progress.test.mjs`). The check
+   leads to the installer only when it ran through to its closing line;
+   a failed download, an error or a timeout says so and stops there. A
+   command the server never confirms fails when its time is up instead of
+   hanging the chat (`remote.test.mjs`). Starting a
    fresh install (data deleted after a backup) is a separate argument the
    tool description reserves for the person's explicit yes.
 

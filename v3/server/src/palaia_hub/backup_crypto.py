@@ -91,7 +91,7 @@ _T = define_messages(
     "backup_crypto",
     {
         "en": {
-            "kept_folder": "{path} holds credentials or sign-ins to outside servers: an "
+            "kept_folder": "{path} holds secrets, keys, credentials or sign-ins: an "
             "earlier restore kept the files from before it there. palaia will not write a "
             "backup without a password that would carry them unencrypted. Fix: set a backup "
             "password in the dashboard (Settings › Backups), or move back from that folder "
@@ -127,8 +127,8 @@ _T = define_messages(
             "before keep needing the password they were written with.",
         },
         "de": {
-            "kept_folder": "{path} enthält Zugangsdaten oder Anmeldungen bei fremden "
-            "Servern: Eine frühere Wiederherstellung hat dort die Dateien von vor ihr "
+            "kept_folder": "{path} enthält Geheimnisse, Schlüssel, Zugangsdaten oder "
+            "Anmeldungen: Eine frühere Wiederherstellung hat dort die Dateien von vor ihr "
             "aufbewahrt. palaia schreibt kein Backup ohne Passwort, das sie unverschlüsselt "
             "enthielte. Lösung: setz im Dashboard (Einstellungen › Backups) ein "
             "Backup-Passwort oder hol dir aus diesem Ordner zurück, was du brauchst, und "
@@ -167,8 +167,8 @@ _T = define_messages(
             "mit dem sie geschrieben wurden.",
         },
         "es": {
-            "kept_folder": "{path} contiene credenciales o inicios de sesión en servidores "
-            "externos: una restauración anterior guardó allí los archivos de antes. palaia no "
+            "kept_folder": "{path} contiene secretos, claves, credenciales o inicios de "
+            "sesión: una restauración anterior guardó allí los archivos de antes. palaia no "
             "escribirá una copia sin contraseña que los llevaría sin cifrar. Solución: fija "
             "una contraseña en el panel (Ajustes › Copias de seguridad) o recupera de esa "
             "carpeta lo que necesites y bórrala.",
@@ -206,8 +206,8 @@ _T = define_messages(
             "las copias anteriores siguen necesitando la contraseña con la que se escribieron.",
         },
         "fr": {
-            "kept_folder": "{path} contient des identifiants ou des connexions vers des "
-            "serveurs extérieurs : une restauration antérieure y a gardé les fichiers d'avant. "
+            "kept_folder": "{path} contient des secrets, des clés, des identifiants ou des "
+            "connexions : une restauration antérieure y a gardé les fichiers d'avant. "
             "palaia n'écrira pas de sauvegarde sans mot de passe qui les contiendrait en "
             "clair. Solution : définis un mot de passe de sauvegarde dans le tableau de bord "
             "(Réglages › Sauvegardes), ou récupère dans ce dossier ce dont tu as besoin, puis "
@@ -248,7 +248,7 @@ _T = define_messages(
             "continuent d'exiger le mot de passe avec lequel elles ont été écrites.",
         },
         "it": {
-            "kept_folder": "{path} contiene credenziali o accessi a server esterni: un "
+            "kept_folder": "{path} contiene segreti, chiavi, credenziali o accessi: un "
             "ripristino precedente vi ha conservato i file di prima. palaia non scrive un "
             "backup senza password che li conterrebbe in chiaro. Soluzione: imposta una "
             "password dei backup nel dashboard (Impostazioni › Backup) oppure recupera da "

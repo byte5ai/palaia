@@ -84,8 +84,10 @@ nada a nadie sin la contraseña.
   seguridad.
 - Una carpeta llamada `.palaia-restore-old-…` en los datos de palaia
   contiene los archivos de antes de una restauración que falló en una
-  versión anterior. Las copias de seguridad la incluyen. Si contiene claves
-  de otros servicios, palaia no escribe ninguna copia de seguridad hasta que
+  versión anterior. Las copias de seguridad la incluyen. Si contiene
+  secretos o claves guardados (claves de otros servicios, un token de bot de
+  Telegram, la clave de copia de seguridad de una contraseña), palaia no
+  escribe ninguna copia de seguridad hasta que
   pongas una contraseña de copia de seguridad, o hasta que recuperes lo que
   necesites de esa carpeta y la borres.
 

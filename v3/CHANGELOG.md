@@ -86,8 +86,14 @@ capability a user would notice.
   `answer_message` tool. They count as read once they reach the session.
   (#1084)
 
+### Add-ons
+
+- **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
+
 ### Crash safety
 
+- **A restore and a start of palaia no longer run into one folder at once**: a start or a second restore while a restore is unpacking now stops with a message instead of deleting the folder it unpacks into. A restore with `--replace` no longer fails when the backup and the target both hold a rescue folder of one name; both are kept (#1091).
+- **A backup without a password never carries a kept restore folder's secrets**: a folder an earlier restore left in palaia's data now needs a backup password as soon as it holds a secret store (a Telegram bot token too), the key that opens it or a backup key, not only when it holds credentials or sign-ins (#1091).
 - **Creating a memory holds up in races and crashes (#1091).** A second
   request for the same memory while the first is still being made is
   refused at once and can no longer take back the first one's success. A
@@ -152,6 +158,10 @@ capability a user would notice.
   reported. (#1092)
 - **`find_tool` finds tools by words in Chinese, Japanese and other
   scripts written without spaces** again. (#1092)
+
+### Setup
+
+- The setup extension for Claude Desktop no longer puts the setup code into a command other users on the server could see; the installer makes it and the extension reads it from the root-only log. It goes on to the installer only after a check that ran through, answers only a single password prompt (a one-time-code prompt stops the login), takes the password and passphrase exactly as typed, stops a command the server never confirms, and keeps its list of server keys safe when two chats connect at once. An accepted changed server key counts only for the change it reported, once. (#1093)
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
