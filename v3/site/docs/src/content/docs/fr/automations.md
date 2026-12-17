@@ -7,7 +7,7 @@ translated_from:
   the-shape-of-a-rule: "0e820bd7ec"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
-  agent-targets: "f2d1f20907"
+  agent-targets: "21efaa6050"
   webhooks: "832df82e01"
 ---
 
