@@ -72,8 +72,9 @@ class AgentTools(BaseModel):
     #: ``telegram_send``/``telegram_reply``, limited to ``reports_to`` and
     #: the chat that wrote to it.
     telegram: bool = False
-    # No messenger: an agent has no messenger handle of its own yet (a
-    # run-bound identity), so it could not send there (issue #1086).
+    #: A handle of its own in palaia's messenger, ``agent-<name>``: a message
+    #: there starts a run, which may answer only who wrote to it (#1086).
+    messenger: bool = False
     #: Installed add-ons and connected servers (e.g. the managed browser), by key.
     addons: list[str] = Field(default_factory=list)
 

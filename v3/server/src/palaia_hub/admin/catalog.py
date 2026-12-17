@@ -2084,13 +2084,15 @@ def agents_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "agents",
             (
                 "Set up a palaia agent: instructions and a model, the palaia tools it may use "
-                "(its own memory; stash, Telegram and add-ons such as the browser "
-                "only when named), triggers (cron-style schedules, events), optional Python "
-                "script steps run in a sandbox, the Telegram chats it may report to, and its "
-                "limits. Without confirm it changes nothing and answers with a plain summary: "
+                "(its own memory; stash, Telegram, the messenger and add-ons such as the "
+                "browser only when named), triggers (cron-style schedules, events), optional "
+                "Python script steps run in a sandbox, the Telegram chats it may report to, and "
+                "its limits. Without confirm it changes nothing and answers with a plain summary: "
                 "show it to the user and ask before calling again with confirm: true. To let "
                 "people talk to it on Telegram, route a chat to it with "
-                "palaia_telegram_route_add (destination kind 'agent')."
+                "palaia_telegram_route_add (destination kind 'agent'). With the messenger it "
+                "gets the handle agent-<name>: a message there starts a run, and it answers "
+                "only who wrote to it."
             ),
             "POST",
             "/api/agents",
