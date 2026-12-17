@@ -66,6 +66,10 @@ _T = define_messages(
         "en": {
             "not_configured": "no external server configured under {key!r}",
             "not_checked": "Not checked yet.",
+            "held": (
+                "Not connected yet — palaia connects it once it has checked that its "
+                "container runs the version you approved."
+            ),
             "switched_off": "Switched off — nothing is connected.",
             "sign_in_needed": "Sign-in needed — sign in to it on the Add-ons page.",
             "no_answer": (
@@ -91,6 +95,10 @@ _T = define_messages(
         "de": {
             "not_configured": "Unter {key!r} ist kein externer Server eingerichtet.",
             "not_checked": "Noch nicht geprüft.",
+            "held": (
+                "Noch nicht verbunden — palaia verbindet es, sobald es geprüft hat, dass sein "
+                "Container die Version ausführt, die du freigegeben hast."
+            ),
             "switched_off": "Ausgeschaltet — nichts ist verbunden.",
             "sign_in_needed": "Anmeldung nötig — melde dich auf der Seite Add-ons dort an.",
             "no_answer": (
@@ -117,6 +125,10 @@ _T = define_messages(
         "es": {
             "not_configured": "No hay ningún servidor externo configurado bajo {key!r}.",
             "not_checked": "Aún sin comprobar.",
+            "held": (
+                "Aún sin conectar: palaia lo conecta en cuanto haya comprobado que su "
+                "contenedor ejecuta la versión que aprobaste."
+            ),
             "switched_off": "Apagado: no hay nada conectado.",
             "sign_in_needed": (
                 "Hace falta iniciar sesión: inicia sesión en él en la página Complementos."
@@ -144,6 +156,10 @@ _T = define_messages(
         "fr": {
             "not_configured": "Aucun serveur externe n'est configuré sous {key!r}.",
             "not_checked": "Pas encore vérifié.",
+            "held": (
+                "Pas encore connecté : palaia le connecte dès qu'il a vérifié que son "
+                "conteneur exécute la version que tu as approuvée."
+            ),
             "switched_off": "Désactivé : rien n'est connecté.",
             "sign_in_needed": ("Connexion nécessaire : connecte-toi-y sur la page Modules."),
             "no_answer": (
@@ -169,6 +185,10 @@ _T = define_messages(
         "it": {
             "not_configured": "Nessun server esterno configurato con {key!r}.",
             "not_checked": "Non ancora controllato.",
+            "held": (
+                "Non ancora collegato: palaia lo collega appena ha verificato che il suo "
+                "container esegue la versione che hai approvato."
+            ),
             "switched_off": "Spento: nulla è collegato.",
             "sign_in_needed": ("Serve l'accesso: accedi sulla pagina Componenti aggiuntivi."),
             "no_answer": (
@@ -198,6 +218,7 @@ _T = define_messages(
 _NOT_CHECKED = _T.later("not_checked")
 _SWITCHED_OFF = _T.later("switched_off")
 _SIGN_IN_NEEDED = _T.later("sign_in_needed")
+_HELD = _T.later("held")
 
 #: What a status looks like before the first probe has run (English; the
 #: status itself also keeps a :class:`~palaia_hub.i18n.Text` for the dashboard).
@@ -414,6 +435,9 @@ class UpstreamService:
         }
         self._connections: dict[str, _Connection] = {}
         self._lock = asyncio.Lock()
+        #: Keys kept disconnected until their owner releases them: a
+        #: container add-on palaia has not checked yet (#1091).
+        self._held: set[str] = set()
 
     # ------------------------------------------------------------- registry
 
@@ -446,6 +470,26 @@ class UpstreamService:
         status = self._status.get(key)
         return status is not None and status.up
 
+    def hold(self, key: str) -> None:
+        """Keep ``key`` disconnected until :meth:`release`: no probe connects
+        to it, so no profile mounts it (#1091).
+
+        A container add-on is held from the start until palaia has checked
+        that its container runs the approved version; until then whatever
+        answers at its address is not asked for tools. A hold outlives a
+        re-registration and goes with :meth:`unregister`.
+        """
+        self._held.add(key)
+        if key in self._configs:
+            self._replace_status(key, up=False, detail=_HELD, tools=())
+
+    def release(self, key: str) -> None:
+        """End a :meth:`hold`; the next probe connects again."""
+        self._held.discard(key)
+
+    def is_held(self, key: str) -> bool:
+        return key in self._held
+
     async def register(self, upstream: UpstreamConfig) -> UpstreamStatus:
         """Add or replace an upstream, dropping any cached connection to it."""
         async with self._lock:
@@ -459,6 +503,7 @@ class UpstreamService:
         async with self._lock:
             self._configs.pop(key, None)
             self._status.pop(key, None)
+            self._held.discard(key)
             await self._drop_connection(key)
             if self._oauth is not None:
                 self._oauth.forget(key)
@@ -476,6 +521,8 @@ class UpstreamService:
         if not config.enabled:
             status = self._replace_status(key, up=False, detail=_SWITCHED_OFF, tools=())
             return status
+        if key in self._held:
+            return self._replace_status(key, up=False, detail=_HELD, tools=())
         if config.oauth is not None and (
             self._oauth is None or not self._oauth.is_signed_in(config.key)
         ):
@@ -505,6 +552,9 @@ class UpstreamService:
             ):
                 return self._replace_status(key, up=False, detail=_SIGN_IN_NEEDED, tools=())
             return self._replace_status(key, up=False, detail=_one_line(exc), tools=())
+        if key in self._held:
+            # Held while this probe was out: what answered is not connected.
+            return self._replace_status(key, up=False, detail=_HELD, tools=())
         names = tuple(sorted(tool.name for tool in tools))
         elapsed = time.time() - started
         ms = f"{elapsed * 1000:.0f}"

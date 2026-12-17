@@ -265,7 +265,9 @@ async def test_a_record_without_fingerprint_does_not_connect_other_settings(
     restarted = await _restart(tmp_path, fake)
     async with _running(restarted):
         await _reconciled(restarted)
-        assert restarted.upstream_service.config(KEY).enabled is False
+        # Held, not switched off (#1091): nothing of it is connected.
+        assert restarted.upstream_service.is_held(KEY)
+        assert not restarted.upstream_service.is_up(KEY)
         assert any("did not approve" in str(p) for p in PROBLEMS)
         # Its screen stays closed too.
         with pytest.raises(ScreenUnavailable, match="did not approve"):
