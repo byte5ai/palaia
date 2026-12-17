@@ -16,8 +16,9 @@
  * (issue 923). An open job of this page's own that another file replaces
  * is cancelled once the new one is created, so its staged copy does not
  * stay on the hub (issue 904); a job another browser window or an MCP
- * client opened is never cancelled that way, only with its own button
- * (issue 1049). The end is also reported in the notification center.
+ * client opened, or a tab this one was duplicated from, is never cancelled
+ * that way, only with its own button (issues 1049, 1091), which the format
+ * choice and a failed check show as well. The end is also reported in the notification center.
  *
  * The page speaks the browser's language (issue 704) and is its own page
  * rather than a tab, so the English Memories tabs never sit above German.
@@ -417,6 +418,11 @@ export function ImportMemories() {
         {t.cancelImport}
       </Button>
     ) : null;
+  const otherOpen = job !== null && job.state === "open" && !own(job) && !busy;
+  const cutOwn = halfUploaded && !busy && job !== null && own(job);
+  // The format choice and a failed check offer the way out too (issue
+  // 1091), unless the notice above them already does.
+  const cancelAtProblem = (otherOpen && !previewed) || cutOwn ? null : cancelButton;
 
   return (
     <div className="stack">
@@ -485,18 +491,18 @@ export function ImportMemories() {
         </CardBody>
       </Card>
 
-      {job && job.state === "open" && !own(job) && !busy ? (
+      {otherOpen ? (
         <Callout tone="info" title={t.otherOpenTitle} actions={previewed ? null : cancelButton}>
           {t.otherOpenText(job.upload_name || job.origin)}
         </Callout>
       ) : null}
       {halfUploaded && !busy && job ? (
-        <Callout tone="info" title={t.uploadCutTitle} actions={own(job) ? cancelButton : null}>
+        <Callout tone="info" title={t.uploadCutTitle} actions={cutOwn ? cancelButton : null}>
           {t.uploadCutText(job.upload_name, size(job.upload_received, locale), size(job.upload_size, locale))}
         </Callout>
       ) : null}
       {job?.candidates && job.state === "open" ? (
-        <Callout tone="warn" title={t.ambiguousTitle} role="alert">
+        <Callout tone="warn" title={t.ambiguousTitle} role="alert" actions={cancelAtProblem}>
           <div className="stack stack--2">
             <span>{t.ambiguousText(job.candidates.map((c) => c.label).join(" / "))}</span>
             <div className="row">
@@ -509,7 +515,7 @@ export function ImportMemories() {
           </div>
         </Callout>
       ) : job?.error && job.state !== "failed" ? (
-        <Callout tone="error" title={t.errorTitle} role="alert">
+        <Callout tone="error" title={t.errorTitle} role="alert" actions={cancelAtProblem}>
           {job.error}
         </Callout>
       ) : null}
@@ -641,11 +647,44 @@ async function continues(job: ImportJob, chosen: File, source: string): Promise<
 
 /** Where this tab keeps the ids of the import jobs it created: only those
  * are cancelled when another file replaces them (#1049). A tab's session
- * storage survives a reload, and no other tab, browser or client shares it. */
+ * storage survives a reload, and no other browser or client shares it; a
+ * duplicated tab starts with a copy of it, which `forgetCopiedJobs` drops
+ * (#1091). */
 const OWN_JOBS = "palaia.import.ownJobs";
 const OWN_JOBS_KEPT = 50;
+/** Holds the id of the page load open in this tab; taken away when the tab
+ * leaves the page (also for a reload). */
+const PAGE_OPEN = "palaia.import.pageOpen";
+const PAGE_LOAD = Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    try {
+      window.sessionStorage.removeItem(PAGE_OPEN);
+    } catch {
+      // Nothing to take away without storage.
+    }
+  });
+}
+
+/** A session storage that names another page load as open was copied from
+ * a tab still open, by duplicating it (issue 1091). The jobs it lists are
+ * that tab's: this one forgets them, so it cancels them only on the user's
+ * word. A tab the browser restored after a crash forgets them as well —
+ * the safe side. */
+function forgetCopiedJobs(): void {
+  try {
+    const open = window.sessionStorage.getItem(PAGE_OPEN);
+    if (open === PAGE_LOAD) return;
+    if (open !== null) window.sessionStorage.removeItem(OWN_JOBS);
+    window.sessionStorage.setItem(PAGE_OPEN, PAGE_LOAD);
+  } catch {
+    // Without storage no job counts as this tab's: none is cancelled for it.
+  }
+}
 
 function ownJobs(): string[] {
+  forgetCopiedJobs();
   try {
     const raw: unknown = JSON.parse(window.sessionStorage.getItem(OWN_JOBS) ?? "[]");
     return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];

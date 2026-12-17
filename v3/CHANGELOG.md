@@ -59,6 +59,21 @@ capability a user would notice.
   `Accept-Language` header that weighs a language higher further down now
   picks that language.
 
+### Fixes
+
+- **A long memory purpose no longer pushes palaia's rules out.** Apps that
+  keep only the first 4,096 characters of palaia's instructions now always
+  get the memory rules and the hint to `about_palaia`; a very long purpose
+  is shortened there (`memory_status` still shows it whole). With semantic
+  tool search on, connected apps get the memory rules too. (#1091)
+- **The "grant again" notice on the Overview goes away** as soon as the
+  credential is granted again, without a restart. (#1091)
+- **Imports:** a duplicated browser tab no longer cancels the import the
+  first tab has open, and the tool choice and a failed check now offer
+  "Cancel this import". (#1091)
+- **The backup folder example on the Backups page** now shows `/backups`,
+  the folder an installer or Raspberry Pi install gives palaia. (#1091)
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a

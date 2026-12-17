@@ -243,8 +243,8 @@ Configured under `backup.targets` in `config.yaml`
 backup:
   targets:
     - type: local_directory
-      name: nas
-      path: /mnt/nas/palaia-backups
+      name: server
+      path: /backups
       keep_last: 7
 ```
 
@@ -304,8 +304,8 @@ backup:
   interval_hours: 24
   targets:
     - type: local_directory
-      name: nas
-      path: /mnt/nas/palaia-backups
+      name: server
+      path: /backups
       keep_last: 7
 ```
 
