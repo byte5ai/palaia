@@ -83,9 +83,10 @@ also as the server's "hostname", is it: use it and never ask again. Else ask: "W
 palaia be called in your network? Without a preference: palaia." It becomes its address
 (`http://<name>/`): lowercase letters, digits, dashes.
 
-**The setup code.** The setup page (Step 4) opens only with a one-time code. Make one
-up: 12 capital letters and digits without 0, O, 1 or I, in three groups like
-`K7QM-R2XD-9FTP`. Tell them; it is not a password and stops working once setup is done.
+**The setup code.** The setup page (Step 4) opens only with a one-time code; it is not a
+password and stops working once setup is done. For the setup file (2a), make one up: 12
+capital letters and digits without 0, O, 1 or I, in three groups like `K7QM-R2XD-9FTP`;
+tell them. On an existing server (Step 3) the installer makes it and shows it.
 
 **Tailscale first.** Before the server is created or the installer runs, they get a free
 account at tailscale.com and the Tailscale app, signed in, on the device they will open
@@ -123,9 +124,8 @@ runs commands on their computer (checked 2026-11-26): the Claude app's **Code** 
 the top of the sidebar, in a local session (Pro plan or higher), or **Codex** in the
 ChatGPT app for Mac or Windows, working locally (every plan, Free included). Give them
 one message to paste there: read `https://get.palaia.ai/skill`, continue at Step 3, with
-the server address, setup code, palaia's name if given, and their Step 2 choice.
-Neither app: 3c. A key you cannot see does not mean they have none; never move a secret
-via such a folder.
+the server address, palaia's name if given, and their Step 2 choice. Neither app: 3c.
+A key you cannot see does not mean they have none; never move a secret via such a folder.
 
 **In the Claude app's chat** (Mac or Windows), the palaia setup extension comes before
 the Code tab: its tools check_server, start_install and install_progress are Step 3. Not
@@ -171,8 +171,7 @@ ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostK
 **On Windows** (PowerShell, as Codex and the Code tab use without Git Bash): 3a, the
 check line above and 3d's check work as written; 3b runs this line, the same way, with the
 same answers ("This computer has no ssh" (de: "kein ssh"): they add the optional Windows
-feature "OpenSSH Client", you run it again), 3c with `$env:PALAIA_KEY_TERMINAL = 1` and a
-semicolon before it.
+feature "OpenSSH Client", you run it again), 3c with `$env:PALAIA_KEY_TERMINAL = 1` and a semicolon before it.
 
 ```
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; & ([scriptblock]::Create((irm https://get.palaia.ai/key.ps1))) <user>@<address>
@@ -183,17 +182,18 @@ terminal like this one, type the server password at ssh's own prompt (nothing sh
 while typing) and tell you what each shows:
 
 ```
-ssh -t <user>@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<name> sh'
+ssh -t <user>@<address> 'curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=<name> sh'
 ```
 
 After Step 5, or if they stop halfway, remove the key from the server (at `<tailnet-ip>`
-if SSH was closed) and here; on Windows with the last two lines instead:
+if SSH was closed) and here; on Windows with the last two lines instead (the last ends
+3d's hidden ssh first, which Windows needs to delete its files; the install goes on):
 
 ```
 ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> 'sed -i "/ palaia-setup$/d" .ssh/authorized_keys'
 rm -rf ~/.palaia-setup
 ssh -i ~/.palaia-setup/key -o IdentitiesOnly=yes -o BatchMode=yes <user>@<address> 'sed -i ''/ palaia-setup$/d'' .ssh/authorized_keys'
-Remove-Item -Recurse -Force ~/.palaia-setup
+Get-Content ~/.palaia-setup/install.pid -ErrorAction Ignore | ForEach-Object { $id, $t = -split $_; Get-Process -Id $id -ErrorAction Ignore | Where-Object { [Math]::Abs($_.StartTime.Ticks - $t) -lt 1e7 } } | Stop-Process -PassThru | Wait-Process; Remove-Item -Recurse -Force ~/.palaia-setup
 ```
 
 **3c — No password window, or not on their computer.** On their computer, with a Run
@@ -213,18 +213,18 @@ curl -fsSL https://get.palaia.ai | PALAIA_CHECK=1 sh
   palaia's memories, settings and account; a backup file comes first)?" Add
   `PALAIA_FRESH=1` only after a yes to exactly that, and name the backup it reports.
 - **Other programs run there:** they keep running unchanged and palaia moves aside. Say
-  what it shares (Docker, Tailscale) and what changes for it, with the check's reason;
-  add its `options:` line to the installer line. Never add `PALAIA_FIREWALL=on` there
-  without asking.
+  what it shares (Docker, Tailscale) and what changes for it, with the check's reason; add
+  its `options:` line to the installer line. Never add `PALAIA_FIREWALL=on` there without asking.
 - **Already on a Tailscale network:** it keeps the name the check shows (other services
   use it): ask none, say why a name they gave is unused. Else Step 2's name: theirs, or ask.
 - **Its `server:` line:** "Securing a new server" below, before the installer line.
 
 The installer line is the first one in `v3/deploy/get-palaia.sh`,
-`curl -fsSL https://get.palaia.ai | sh`. Run it with your setup code and palaia's name:
+`curl -fsSL https://get.palaia.ai | sh`. Run it with palaia's name, never a setup code: the
+installer makes one, and a code in the line is readable by every user of the server.
 
 ```
-curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=<code> PALAIA_TS_HOSTNAME=<name> sh
+curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=<name> sh
 ```
 
 For **private only** (Step 2), add `PALAIA_CLOUD=0` before `sh`. It installs what is
@@ -243,7 +243,7 @@ check line's words between `ssh` and `<user>@<address>`); read the files again w
 `Get-Content -Encoding UTF8 "$HOME/.palaia-setup/install.log", "$HOME/.palaia-setup/install.err"`:
 
 ```
-$d = "$HOME/.palaia-setup"; $null = New-Item -ItemType Directory -Force $d; Start-Process ssh -WindowStyle Hidden -RedirectStandardOutput "$d/install.log" -RedirectStandardError "$d/install.err" -ArgumentList '-n <options> <user>@<address> "<line>"'
+$d = "$HOME/.palaia-setup"; $null = New-Item -ItemType Directory -Force $d; $p = Start-Process ssh -WindowStyle Hidden -PassThru -RedirectStandardOutput "$d/install.log" -RedirectStandardError "$d/install.err" -ArgumentList '-n <options> <user>@<address> "<line>"'; Add-Content "$d/install.pid" "$($p.Id) $($p.StartTime.Ticks)"
 $i = 0; while (-not (Select-String -Quiet -Pattern '^ +Code |palaia: done|ERROR:' -Path "$d/install.log", "$d/install.err") -and $i -lt 60) { Start-Sleep 5; $i++ }; Get-Date -Format HH:mm; Get-Content -Encoding UTF8 "$d/install.log", "$d/install.err"
 ```
 
@@ -494,8 +494,8 @@ Name the likely cause in plain words.
 - **"That code is not right."** (de: **"Dieser Code stimmt nicht."**, es: **"Ese código no es correcto."**, fr: **"Ce code n'est pas le bon."**, it: **"Questo codice non è corretto."**) — a typo; dashes
   and case do not matter.
 - **Closed before they finished** — it gives up after 30 minutes without a step on it. Run the
-  installer line again; setup file: they restart the server in the provider's
-  control panel. A fresh page opens a few minutes later, same code.
+  installer line again (it shows a new code), or with the setup file they restart the server
+  in the provider's control panel (same code). A fresh page opens a few minutes later.
 
 **The installer** prints errors starting `palaia: ERROR:` that say what to do. Translate:
 

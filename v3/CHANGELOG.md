@@ -170,6 +170,8 @@ capability a user would notice.
 ### Setup
 
 - The setup extension for Claude Desktop no longer puts the setup code into a command other users on the server could see; the installer makes it and the extension reads it from the root-only log. It goes on to the installer only after a check that ran through, answers only a single password prompt (a one-time-code prompt stops the login), takes the password and passphrase exactly as typed, stops a command the server never confirms, and keeps its list of server keys safe when two chats connect at once. An accepted changed server key counts only for the change it reported, once. (#1093)
+- The install guide for AI apps no longer puts the setup code into the installer command on your server, where other users of the server could read it: the installer makes the code and shows it, and the AI app tells it to you from there. (#1131)
+- On Windows, the install guide's cleanup now also removes the `.palaia-setup` folder when you stop while the install still runs: it first ends the hidden connection it started, which held two files open; the install on the server goes on. (#1130)
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 

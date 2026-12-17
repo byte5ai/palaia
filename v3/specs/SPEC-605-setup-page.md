@@ -206,9 +206,11 @@ way in after setup is only what the setup itself checked.
    until `tailscale ip -4` answers, then "Done — open http://<tailnet-ip>:8420/
    from a device on your Tailscale network". Python 3 standard library only.
 2. One-time code, per path:
-   - installer run by an AI with a shell: the AI passes
-     `PALAIA_SETUP_CODE`; otherwise the installer generates one and prints
-     it prominently;
+   - installer run by an AI with a shell: the installer generates one and
+     prints it prominently, and the AI tells the person that code. The AI
+     never passes `PALAIA_SETUP_CODE` in a command on the server: a
+     command's words are its process's arguments, which every user of the
+     server can read while the install runs (issues #1093, #1131);
    - console paste: printed by the installer;
    - cloud-init: the file carries a `PALAIA_SETUP_CODE="..."` line the AI
      (or the onboarding page) fills with a fresh random code — this replaces
