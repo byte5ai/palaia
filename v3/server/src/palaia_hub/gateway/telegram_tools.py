@@ -51,7 +51,13 @@ from pydantic import AliasChoices, Field
 from starlette.types import ASGIApp
 
 from ..auth.enforcement import missing_telegram_scope_error
-from ..telegram.channels import DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS
+from ..telegram.channels import (
+    DEFAULT_WAIT_SECONDS,
+    MAX_WAIT_SECONDS,
+    ChannelBusyError,
+    ChannelSessionError,
+    ChannelSupersededError,
+)
 from ..telegram.models import ChatInfo, TelegramError
 from ..telegram.service import TelegramService
 
@@ -136,6 +142,26 @@ SecretParam = Annotated[
 
 def _error_result(exc: TelegramError) -> ToolResult:
     return ToolResult(content=str(exc), is_error=True)
+
+
+#: What a channel tool's refusal means, for the plugin to act on without
+#: reading the sentence (issue #1094): ``busy`` — another session listens on
+#: the name; ``superseded`` — a newer session took it; ``closed`` — the
+#: session is gone, open the channel again.
+_CHANNEL_REASONS: tuple[tuple[type[TelegramError], str], ...] = (
+    (ChannelBusyError, "busy"),
+    (ChannelSupersededError, "superseded"),
+    (ChannelSessionError, "closed"),
+)
+
+
+def _channel_error_result(exc: TelegramError) -> ToolResult:
+    for kind, reason in _CHANNEL_REASONS:
+        if isinstance(exc, kind):
+            return ToolResult(
+                content=str(exc), structured_content={"reason": reason}, is_error=True
+            )
+    return _error_result(exc)
 
 
 def _chats_summary(rows: list[ChatInfo]) -> str:
@@ -352,6 +378,15 @@ def build_telegram_server(
             str, Field(description="What this session is working on, for the directory.")
         ] = "",
         host: Annotated[str, Field(description="The computer it runs on, for the directory.")] = "",
+        takeover: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Take the name from a session that is listening on it now. Only "
+                    "on the person's explicit request."
+                )
+            ),
+        ] = False,
     ) -> ToolResult:
         if (err := scope_error("telegram_channel_open")) is not None:
             return err
@@ -359,9 +394,11 @@ def build_telegram_server(
         if channels is None:
             return no_directory()
         try:
-            opened = await channels.open(profile=profile, name=name, scope=scope, host=host)
+            opened = await channels.open(
+                profile=profile, name=name, scope=scope, host=host, takeover=takeover
+            )
         except TelegramError as exc:
-            return _error_result(exc)
+            return _channel_error_result(exc)
         taken = f"; took it over from {', '.join(opened.superseded)}" if opened.superseded else ""
         return ToolResult(
             content=f"opened channel {opened.name!r} as session {opened.handle}{taken}",
@@ -405,7 +442,7 @@ def build_telegram_server(
                 wait_seconds=wait_seconds,
             )
         except TelegramError as exc:
-            return _error_result(exc)
+            return _channel_error_result(exc)
         return ToolResult(
             content=f"{len(batch.messages)} Telegram message(s) on channel {batch.name!r}",
             structured_content=batch,

@@ -49,11 +49,23 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   registration and cannot live in `config.yaml`. Names are per profile: a
   session of another profile opening the same name neither receives nor
   displaces anything.
-- **Newest opening wins, within the profile.** Opening a name registers a
-  fresh SPEC-402 session (platform `claude-code`, agent kind
-  `telegram-channel`, capability `telegram-channel:<name>`). An older
-  listener of the same profile on the same name is told it was superseded
-  once its queue is empty, and stops.
+- **Newest opening wins, within the profile — over a listener only when
+  asked.** Opening a name registers a fresh SPEC-402 session (platform
+  `claude-code`, agent kind `telegram-channel`, capability
+  `telegram-channel:<name>`). An older session of the same profile on the
+  same name that is no longer listening is superseded. One that *is*
+  listening is superseded only by an opening with `takeover` set; any
+  other opening is refused (`reason: busy`) and registers nothing
+  (issue #1094: a plugin Claude Code started without registering it as a
+  channel — say, the organisation allowlist lacks it — cannot tell, and
+  must not displace the session that listens). The plugin retries a busy
+  name every 10 s, so a restart still gets its route back once the old
+  listener's grace ends, and its `take_over_channel` tool sets `takeover`
+  on the person's request. A superseded listener is told so once its
+  queue is empty, and stops until it is asked to take the name back.
+- **Listening starts with the first wait.** A session that opened a name
+  but never called `wait` is not listening; the 20 s grace counts from the
+  end of a real wait (issue #1094).
 - **The directory records the binding.** The registration stores the
   opening profile and the channel name in the directory's
   `channel_binding` table, in the same transaction and out of reach of any
@@ -74,7 +86,19 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
 - **The relay is thin.** `palaia-channel` holds no bot token and no state.
   It speaks MCP to Claude Code over stdio and to the hub over the profile's
   ordinary MCP endpoint (the desktop bundle's `HubConnection`, vendored
-  byte-identically), and only translates.
+  byte-identically), and only translates. On a profile with semantic tool
+  routing it calls every hub tool through `invoke_tool` (issue #1094).
+- **A tool call is never sent twice.** The vendored connection retries a
+  `tools/call` only when the connection to the hub never came up (each
+  goes over a fresh connection, so that is certain); once the hub may have
+  read it, a lost answer is reported as "outcome unknown" instead
+  (issue #1094).
+- **A public `@name` is confirmed before it is relied on.** A grant that
+  covers a numeric chat id only through the `@name` Telegram reported for
+  it is checked with `getChat` before a send, edit or delete; a name that
+  moved to another chat refuses the send and drops the old mapping, and
+  learning a name for one chat forgets any other chat remembered under it
+  (issue #1094).
 - **Only an activated channel listens.** The plugin opens the hub channel
   only when the command that started it names it after `--channels` or
   `--dangerously-load-development-channels`; Claude Code sends a channel
@@ -102,7 +126,8 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
 5. `v3/clients/channel/`: the `palaia-channel` plugin (Node 18 or later):
    `plugin.json`, `.mcp.json`, `palaia-channel.mjs` and the vendored
    proxy. Tools `reply` (split at Telegram's 4096-character limit, the
-   first part threaded) and `edit_message`. Settings from the environment
+   first part threaded, never inside a character), `edit_message` and
+   `take_over_channel`. Settings from the environment
    or `~/.claude/channels/palaia/.env`: `PALAIA_HUB_URL`, `PALAIA_TOKEN` or
    the bundle's OAuth variables, `PALAIA_CHANNEL` (default `claude-code`).
    Listed in the repository's root `.claude-plugin/marketplace.json`.
