@@ -147,6 +147,17 @@ class PendingChange:
     keep_data: bool = True
     #: The settings form of the version the change starts (#844).
     config_schema: dict[str, Any] | None = None
+    #: A remote add-on's settings change: the setting its server gets as
+    #: its key once the change is committed, kept even while that setting
+    #: is cleared (#1092).
+    auth_env: str | None = None
+    #: A remote add-on's settings change: its server's headers and key
+    #: before the change, so an undo the next start finishes puts back
+    #: exactly them (#1092).
+    previous: dict[str, Any] | None = None
+    #: The change failed and is being undone (#1092): the next start puts
+    #: the settings before it back instead of completing it.
+    undo: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -159,6 +170,9 @@ class PendingChange:
             "secret_env": dict(self.secret_env),
             "keep_data": self.keep_data,
             "config_schema": self.config_schema,
+            "auth_env": self.auth_env,
+            "previous": self.previous,
+            "undo": self.undo,
         }
 
     @classmethod
@@ -168,7 +182,13 @@ class PendingChange:
         if not isinstance(data, dict) or data.get("action") not in PENDING_ACTIONS:
             raise ValueError("an unfinished change is not one")
         keep = data.get("keep_data", True)
-        if not isinstance(keep, bool):
+        undo = data.get("undo", False)
+        previous = data.get("previous")
+        if (
+            not isinstance(keep, bool)
+            or not isinstance(undo, bool)
+            or (previous is not None and not isinstance(previous, dict))
+        ):
             raise ValueError("an unfinished change is not one")
         return cls(
             action=data["action"],
@@ -180,6 +200,9 @@ class PendingChange:
             secret_env=_names(data, "secret_env"),
             keep_data=keep,
             config_schema=_schema(data),
+            auth_env=_text(data, "auth_env", optional=True),
+            previous=previous,
+            undo=undo,
         )
 
 
