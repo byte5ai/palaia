@@ -251,3 +251,40 @@ def test_a_second_restore_while_one_unpacks_stops_and_changes_nothing(
         thread.join(30)
     assert not isinstance(outcome[0], BaseException), outcome
     assert (into / "config.yaml").read_text() == "version: backup\n"
+
+
+@pytest.mark.parametrize("left", ["root-owned file", "folder"])
+def test_a_lock_file_an_ended_restore_left_never_blocks_the_start(
+    tmp_path: Path, left: str
+) -> None:
+    """A restore run as root and cut off right after it took its lock left
+    `.palaia-restore.lock` behind, mode 0600 and owned by root: the hub's
+    own account cannot open it. Nothing holds a lock any more and the home
+    is unchanged, so the start (and a later restore) must go ahead. Here
+    the file cannot be opened by this process either: mode 000 (for a
+    process that is not root), or a folder at that path (for any process).
+    """
+    source = tmp_path / "source"
+    _home(source, "backup")
+    archive, _ = write_archive_file(source, tmp_path / "palaia-backup.tar.gz", mode=0o600)
+    into = tmp_path / "home"
+    _home(into, "old")
+    lock = into / restore.LOCK_NAME
+    if left == "folder":
+        lock.mkdir()
+    else:
+        lock.write_bytes(b"")
+        lock.chmod(0)
+    try:
+        assert finish_interrupted(into) is False
+        assert (into / "config.yaml").read_text() == "version: old\n"
+
+        restore_archive(archive, into, password=lambda: "", replace=True)
+        assert (into / "config.yaml").read_text() == "version: backup\n"
+        assert not (into / "only-old.txt").exists()
+        assert not (into / JOURNAL_NAME).exists()
+    finally:
+        if lock.is_dir():
+            lock.rmdir()
+        elif lock.exists():
+            lock.chmod(0o600)
