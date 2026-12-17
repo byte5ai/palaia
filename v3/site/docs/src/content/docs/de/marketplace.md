@@ -1,6 +1,18 @@
 ---
 title: Add-ons
 description: Füg jeder verbundenen KI-App auf einmal ein neues Tool hinzu, aus einem Katalog zum Stöbern, mit einem Zustimmungsschritt, bevor etwas installiert wird.
+translated_from:
+  _frontmatter: "9671039d86"
+  _intro: "92068fc22f"
+  browsing-and-installing: "bcc6c61d79"
+  changing-a-tools-settings: "3fa5fbb9aa"
+  tools-you-sign-in-to: "e44525139d"
+  a-few-kinds-one-list: "4a5058aa46"
+  keeping-tools-current: "f1cbb4bec1"
+  the-browser: "cf3281ebb8"
+  finance: "25ec79faed"
+  x: "ff2af41569"
+  if-nothing-here-fits: "cfcdcdca0e"
 ---
 
 Dein Gedächtnis ist eine Art Tool, das eine KI nutzen kann. Unter

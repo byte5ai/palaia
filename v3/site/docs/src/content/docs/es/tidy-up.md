@@ -1,6 +1,14 @@
 ---
 title: Ordena tu memoria
 description: Cómo une palaia los duplicados, coloca las notas importadas y marca las desfasadas, lo que nunca hace y cómo deshacerlo.
+translated_from:
+  _frontmatter: "654c47ad92"
+  _intro: "62b9e08533"
+  you-decide-per-memory: "04639dd624"
+  what-a-run-does: "658e0600c8"
+  what-it-never-does: "605ea271cb"
+  the-journal-and-undo: "91a6d93a82"
+  which-model-and-what-it-costs: "5677f581f7"
 ---
 
 Con el tiempo, una memoria se desordena. El mismo dato acaba en tres notas,

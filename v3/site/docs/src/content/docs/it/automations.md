@@ -1,6 +1,14 @@
 ---
 title: Automazioni
 description: "Quando succede questo, fai quello: piccole regole che reagiscono a ciò che accade nella tua memoria, senza scrivere nulla."
+translated_from:
+  _frontmatter: "174011e1b9"
+  _intro: "3d90bd74b6"
+  the-shape-of-a-rule: "0e820bd7ec"
+  a-few-to-start-from: "73219c70f0"
+  trying-a-rule-before-its-live: "6e8305fb4f"
+  agent-targets: "f2d1f20907"
+  webhooks: "832df82e01"
 ---
 
 Un'automazione è una semplice regola "quando succede questo, allora fai quello", che
@@ -22,7 +30,7 @@ Ogni automazione ha le stesse tre parti:
    dashboard), **Salvare una nota nella posta in arrivo di una memoria**,
    **Salvare un valore nel blocco appunti**, **Avviare uno dei miei agenti
    palaia**, **Inviare un messaggio tramite il messenger di palaia** (a una
-   sessione di IA, anche a una sessione di Claude Code) oppure **Passarlo a
+   sessione di AI, anche a una sessione di Claude Code) oppure **Passarlo a
    un agente esterno (destinazione agente)**; vedi
    [Destinazioni agente](#agent-targets). Per mandare ogni evento a un altro
    sistema, usa un [webhook](#webhooks).

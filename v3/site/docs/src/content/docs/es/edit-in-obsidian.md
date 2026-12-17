@@ -1,6 +1,12 @@
 ---
 title: Editar en Obsidian
 description: "Tu memoria es una carpeta de archivos Markdown en un repositorio git, así que puedes abrirla en Obsidian. Aquí ves cómo leerla desde un hub de tu red y cómo editarla cuando palaia funciona en tu propio equipo."
+translated_from:
+  _frontmatter: "f036e8b9b2"
+  _intro: "a18af2f2b9"
+  the-normal-setup-hub-on-your-network-obsidian-on-your-machine: "1a23f15ceb"
+  the-shortcut-palaia-on-the-same-machine-as-obsidian: "588d53e09f"
+  good-to-know: "a2c524e8de"
 ---
 
 palaia guarda cada memoria como archivos Markdown normales en un repositorio

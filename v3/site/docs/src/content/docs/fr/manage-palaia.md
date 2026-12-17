@@ -1,6 +1,16 @@
 ---
 title: Laisser ton IA gérer palaia
 description: "Autorise une app d'IA à modifier les réglages de palaia et à lancer ses actions (installer une mise à jour, faire une sauvegarde, connecter un outil) en le lui demandant avec des mots simples."
+translated_from:
+  _frontmatter: "efa4438dc7"
+  _intro: "c33f3a1878"
+  what-an-allowed-app-can-do: "6cf524e14e"
+  only-you-in-the-dashboard: "6a3d150b4e"
+  it-says-what-happens-before-it-happens: "801a467891"
+  allow-an-app: "91a1924814"
+  see-what-it-did: "e75c4d2650"
+  take-it-back: "b2316ed4ad"
+  things-to-know: "8f36bd09c7"
 ---
 
 palaia connecte tes apps d'IA à ta mémoire et à tes outils. Il peut aussi

@@ -1,6 +1,14 @@
 ---
 title: Automatizaciones
 description: "Cuando pase esto, haz aquello: pequeñas reglas que reaccionan a lo que ocurre en tu memoria, sin tener que escribir nada."
+translated_from:
+  _frontmatter: "174011e1b9"
+  _intro: "3d90bd74b6"
+  the-shape-of-a-rule: "0e820bd7ec"
+  a-few-to-start-from: "73219c70f0"
+  trying-a-rule-before-its-live: "6e8305fb4f"
+  agent-targets: "f2d1f20907"
+  webhooks: "832df82e01"
 ---
 
 Una automatización es una regla sencilla del tipo «cuando pase esto, haz
@@ -20,7 +28,8 @@ Todas las automatizaciones tienen las mismas tres partes:
    para la memoria `work`», por ejemplo.
 3. **Entonces**: lo que pasa. **Enviarme una notificación** (se muestra
    en el panel), **Guardar una nota en la bandeja de entrada de una
-   memoria**, **Guardar un valor en el bloc de notas**, **Iniciar uno de mis
+   memoria** (con las notas nuevas que palaia tiene que ordenar),
+   **Guardar un valor en el bloc de notas**, **Iniciar uno de mis
    agentes de palaia**, **Enviar un mensaje por el mensajero de palaia** (a
    una sesión de IA, también a una sesión de Claude Code) o **Pasarlo a un
    agente externo (destino de agente)**; mira

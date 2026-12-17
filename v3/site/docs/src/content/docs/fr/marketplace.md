@@ -1,6 +1,18 @@
 ---
 title: Modules
 description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un coup, depuis un catalogue à parcourir, avec une étape de consentement avant toute installation.
+translated_from:
+  _frontmatter: "9671039d86"
+  _intro: "92068fc22f"
+  browsing-and-installing: "bcc6c61d79"
+  changing-a-tools-settings: "3fa5fbb9aa"
+  tools-you-sign-in-to: "e44525139d"
+  a-few-kinds-one-list: "4a5058aa46"
+  keeping-tools-current: "f1cbb4bec1"
+  the-browser: "cf3281ebb8"
+  finance: "25ec79faed"
+  x: "ff2af41569"
+  if-nothing-here-fits: "cfcdcdca0e"
 ---
 
 Ta mémoire est une sorte d'outil qu'une IA peut utiliser. **Modules** est

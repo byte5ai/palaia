@@ -1,6 +1,14 @@
 ---
 title: Automationen
 description: "Wenn das passiert, tu dies: kleine Regeln, die auf das reagieren, was in deinem Gedächtnis passiert, ganz ohne Tippen."
+translated_from:
+  _frontmatter: "174011e1b9"
+  _intro: "3d90bd74b6"
+  the-shape-of-a-rule: "0e820bd7ec"
+  a-few-to-start-from: "73219c70f0"
+  trying-a-rule-before-its-live: "6e8305fb4f"
+  agent-targets: "f2d1f20907"
+  webhooks: "832df82e01"
 ---
 
 Eine Automation ist eine einfache Regel nach dem Muster „wenn das passiert,
@@ -22,7 +30,7 @@ Jede Automation hat dieselben drei Teile:
    `work`“.
 3. **Dann**: was passiert. **Mir eine Benachrichtigung schicken** (im
    Dashboard angezeigt), **Eine Notiz im Eingang eines Gedächtnisses
-   speichern**, **Einen Wert im Notizblock speichern**, **Einen meiner
+   speichern** (bei den neuen Notizen, die palaia einordnet), **Einen Wert im Notizblock speichern**, **Einen meiner
    palaia-Agenten starten**, **Über den Messenger von palaia eine Nachricht
    senden** (an eine KI-Sitzung, auch an eine Claude-Code-Sitzung) oder
    **An einen externen Agenten übergeben (Agenten-Ziel)**, siehe

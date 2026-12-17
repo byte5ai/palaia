@@ -1,6 +1,17 @@
 ---
 title: Agents palaia
 description: "De petits assistants qui tournent tout seuls sur ton serveur palaia : selon un horaire, quand quelque chose se passe, ou quand quelqu'un leur écrit dans Telegram ou dans la messagerie de palaia."
+translated_from:
+  _frontmatter: "222a83ecf9"
+  _intro: "803b08c971"
+  setting-one-up: "71b6c1a08b"
+  what-an-agent-can-never-do: "9bf99991bd"
+  talking-to-an-agent-in-telegram: "8df681141a"
+  talking-to-an-agent-in-palaias-messenger: "c58089fd7b"
+  runs: "edd3df45a6"
+  script-steps: "9aac6f8e11"
+  what-it-costs: "060a909fd4"
+  the-tools-for-ai-apps: "ccf48ff4b6"
 ---
 
 Un agent palaia est un petit assistant qui vit sur ton serveur palaia et

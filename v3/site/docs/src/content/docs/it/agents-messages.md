@@ -1,6 +1,12 @@
 ---
 title: Agenti e messaggi
 description: Guarda quali sessioni di AI sono attive in questo momento e lascia che si passino il lavoro tramite la tua memoria.
+translated_from:
+  _frontmatter: "17f8114202"
+  _intro: "4eada4495d"
+  whos-active-right-now: "bc5a2baf6e"
+  letting-sessions-hand-work-to-each-other: "4b2c3be93c"
+  what-you-can-do-about-it: "b698fd6ec8"
 ---
 
 La tua memoria non è solo un posto dove si salvano le cose: le sessioni di AI collegate

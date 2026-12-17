@@ -1,6 +1,15 @@
 ---
 title: Per sviluppatori
 description: Il formato dei file, il protocollo di connessione e l'SDK per creare un tuo strumento, cioè i dettagli tecnici che il resto di questa guida tralascia.
+translated_from:
+  _frontmatter: "61536d2d7d"
+  _intro: "da442d95c5"
+  the-memorys-file-format: "9b6a2b522c"
+  the-connection-protocol: "f5574b3113"
+  building-an-add-on: "6dfe84fe57"
+  automating-and-reacting-to-activity: "6796d0fde8"
+  coming-from-the-previous-version: "688320bcfd"
+  running-the-server-yourself: "5a5ded3de3"
 ---
 
 Il resto di questo sito è scritto apposta per chi usa palaia; questa pagina è
