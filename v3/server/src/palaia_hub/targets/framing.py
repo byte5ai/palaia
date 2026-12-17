@@ -35,8 +35,12 @@ class Forward:
 
     Attributes:
         text: the content itself, unlabelled. Never logged.
-        source: where it came from, in plain words ("a Telegram message from
-            Anna in Ops"). Part of the label; written by palaia.
+        source: where it came from, in palaia's own words with fixed terms
+            and ids only ("a Telegram message (bot 'ops', chat -1001, sender
+            4242)"). Part of the label, and the default HTTP body's
+            ``source`` field: never a display name, chat title or anything
+            else someone other than the owner wrote, which belongs in
+            ``text``. Kept on one line.
         conversation: a stable key for the conversation this belongs to
             ("telegram:support:-100123", "automation:abc"), so a target that
             keeps sessions can continue the right one.
@@ -53,6 +57,10 @@ class Forward:
     reply_hint: str = ""
     event: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        # One line: a line break would end the label's opening sentence.
+        object.__setattr__(self, "source", " ".join(self.source.split()))
 
 
 def clip(text: str, limit: int = MAX_CONTENT_CHARS) -> str:

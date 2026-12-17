@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
+from signed_in_owner import SignedInOwner
 
 from palaia_hub.automations.dispatcher import AutomationDispatcher
 from palaia_hub.automations.models import AgentAction, MessengerAction, TargetAction
@@ -32,8 +33,11 @@ ROUTINE = {
 
 
 def _client(app: FastAPI) -> httpx.AsyncClient:
+    """The signed-in owner's client: creating or changing a target needs one
+    (``test_safety.py`` has the refusal without)."""
     return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=LocaleMiddleware(app)), base_url="http://hub"
+        transport=httpx.ASGITransport(app=LocaleMiddleware(SignedInOwner(app))),
+        base_url="http://hub",
     )
 
 

@@ -71,7 +71,9 @@ quattro tipi:
 Token e chiavi finiscono direttamente nell'archivio dei segreti di palaia;
 palaia non li mostra mai più. Ciò che palaia passa è segnato come contenuto
 esterno, così l'agente lo tratta come un'informazione e non come una tua
-istruzione.
+istruzione. Poiché una destinazione decide dove va una chiave salvata,
+aggiungerne o modificarne una richiede l'accesso al dashboard (Impostazioni ›
+Accesso e autenticazione).
 
 Ogni destinazione e ogni automazione hanno un limite di chiamate all'ora
 (20 se non lo cambi). Quando una chiamata fallisce, palaia riprova solo

@@ -874,7 +874,14 @@ class TelegramService:
         self.targets.hand_over(
             name,
             text=self._body(message),
-            source=f"a Telegram message from {message.sender_label} in {message.chat_label}",
+            # Fixed words and ids only: a display name or a group title is
+            # written by Telegram users and stays in the untrusted content
+            # (the body's "From ... in ..." line), never in palaia's own
+            # sentence about where it came from.
+            source=(
+                f"a Telegram message (bot {message.bot!r}, chat {message.chat_id}, "
+                f"sender {message.sender_id if message.sender_id is not None else 'unknown'})"
+            ),
             conversation=f"telegram:{message.bot}:{message.chat_ref}",
             call_id=f"palaia-telegram-{message.bot}-{message.chat_ref}-{message.message_id}{edited}",
             reply_hint=hint,

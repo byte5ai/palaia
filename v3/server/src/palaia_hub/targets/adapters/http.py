@@ -4,25 +4,36 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import quote_plus
+from xml.sax.saxutils import escape as xml_escape
 
 from ..framing import Forward, frame
-from ..models import HttpTarget, KindInfo
+from ..models import PLACEHOLDER_RE, BodyEncoding, HttpTarget, KindInfo, body_encoding
 from ..texts import T
 from .base import CallContext, CallFailed, CallOutcome, check_status, host_of, send
 
-#: The placeholders a body template knows.
-_PLACEHOLDER_RE = re.compile(r"\{\{\s*(text|source|id|event|conversation)\s*\}\}")
+
+def _encode(value: str, encoding: BodyEncoding) -> str:
+    if encoding == "json":
+        # Inside a JSON string: ``"{{text}}"`` stays one valid string.
+        return json.dumps(value, ensure_ascii=False)[1:-1]
+    if encoding == "form":
+        # One form value: ``&`` and ``=`` cannot start another field.
+        return quote_plus(value)
+    if encoding == "xml":
+        return xml_escape(value, {'"': "&quot;", "'": "&apos;"})
+    return value
 
 
-def render_body(template: str, values: dict[str, str], *, as_json: bool) -> str:
-    """``template`` with each placeholder replaced; JSON-escaped when the
-    body is JSON, so ``"{{text}}"`` stays one valid string."""
+def render_body(template: str, values: dict[str, str], *, encoding: BodyEncoding) -> str:
+    """``template`` with each placeholder replaced by its value, encoded for
+    the body's type (:func:`~palaia_hub.targets.models.body_encoding`), so
+    the forwarded content can never add or change the body's structure."""
 
     def _sub(match: re.Match[str]) -> str:
-        value = values.get(match.group(1), "")
-        return json.dumps(value, ensure_ascii=False)[1:-1] if as_json else value
+        return _encode(values.get(match.group(1), ""), encoding)
 
-    return _PLACEHOLDER_RE.sub(_sub, template)
+    return PLACEHOLDER_RE.sub(_sub, template)
 
 
 class HttpAdapter:
@@ -49,7 +60,9 @@ class HttpAdapter:
                 headers[spec.name] = spec.value or ""
         content: bytes | None = None
         if target.method != "GET":
-            as_json = "json" in target.content_type.lower()
+            # ``None`` only for a template without placeholders: the model
+            # refuses placeholders in a body palaia cannot encode.
+            encoding = body_encoding(target.content_type)
             body = render_body(
                 target.body_template,
                 {
@@ -59,9 +72,9 @@ class HttpAdapter:
                     "event": forward.event or "",
                     "conversation": forward.conversation,
                 },
-                as_json=as_json,
+                encoding=encoding or "plain",
             )
-            if as_json:
+            if encoding == "json":
                 try:
                     json.loads(body)
                 except ValueError as exc:

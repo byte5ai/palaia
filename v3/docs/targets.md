@@ -40,6 +40,21 @@ secret; `prefix` puts a scheme in front (`"Bearer "`).
 An add-on install can never take over a secret a target names, the same
 protection a Telegram bot's token has.
 
+Because a target decides which secret goes to which address, and whether
+palaia may reach its own network, **adding or changing a target needs a
+signed-in owner**, in every mode: in Locked mode without dashboard sign-in,
+everyone on the network uses the dashboard and could otherwise bind a stored
+secret to an address of their own. The dashboard then offers to turn sign-in
+on. An admin tool (`palaia_target_create`, `palaia_target_update`) works
+for a connection the owner let manage palaia. Reading, testing, switching
+and deleting a target stay as they were.
+
+A refused request never repeats what was sent: the answer says what to fix
+in palaia's own words, so a token typed into a plain header value does not
+come back in it. The admin journal hides a target's header `value` and its
+`url` the same way (an address can be the credential itself). The HTTP
+library's own request log is muted for target calls, for the same reason.
+
 ## 3. What arrives at the target
 
 The content (the rendered automation text, or a Telegram message) arrives
@@ -50,6 +65,12 @@ between two lines that label it as untrusted:
 captured Hi
 [palaia] Untrusted content 3f9c2a1b7d40 ends.
 ```
+
+For a Telegram message the label says `a Telegram message (bot 'ops', chat
+-1001234, sender 4242)`: fixed words and ids only. The sender's display name
+and the group's title are written by Telegram users, so they appear only in
+the content (its first line, `From … in …`), never in the label or the HTTP
+body's `source` field.
 
 The marker is drawn at random for every call, so the content cannot fake
 the end of the label. This is the same idea as Claude Code's own
@@ -94,7 +115,7 @@ optional `label`, `enabled` and `max_calls_per_hour`.
 | `url` / `url_secret` | the address, or the secret that holds it (Zapier, Make and n8n webhook addresses are credentials) |
 | `headers` | list of `{name, value}` or `{name, secret, prefix}` |
 | `body_template` | default `{"text": "{{text}}", "source": "{{source}}", "id": "{{id}}", "untrusted": true}` |
-| `content_type` | default `application/json`; with JSON every value is inserted JSON-escaped and the result must be valid JSON |
+| `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
 | `private_network` | allow an address on palaia's own network (off by default) |
 | `retry` | retry a failed call (default on) |
 | `timeout_seconds` | 1–120, default 15 |
@@ -232,7 +253,9 @@ chat on the connection's tool set ([telegram.md §5](telegram.md)).
 `target.called` and `target.failed` (origin `targets`), with `target`,
 `kind`, `rule` (`automation:<id>`, `telegram:<bot>/<chat>` or
 `test:<name>`), `test`, and `replied` or `error`. Never the content and
-never a secret. An automation can react to `target.failed` (a
+never a secret. `error` is palaia's own sentence (the host and the HTTP
+status); what a service writes into its error answer is not repeated, since
+it may echo a token or the forwarded text. An automation can react to `target.failed` (a
 notification, say).
 
 ## 9. Later kinds

@@ -76,7 +76,9 @@ sortes :
 Les jetons et les clés vont directement dans le coffre de secrets de
 palaia ; palaia ne les affiche plus jamais. Ce que palaia transmet est
 marqué comme venant de l'extérieur, pour que l'agent le traite comme une
-information et non comme tes instructions.
+information et non comme tes instructions. Comme une cible décide où va une
+clé enregistrée, ajouter ou modifier une cible demande la connexion au
+tableau de bord (Réglages › Accès et connexion).
 
 Chaque cible et chaque automatisation ont une limite d'appels par heure
 (20 si tu ne la changes pas). Quand un appel échoue, palaia ne réessaie que

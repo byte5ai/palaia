@@ -90,6 +90,7 @@ from .security.cookies import request_cookies
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .config import HubConfig
     from .oauth import AuthorizationServer
+    from .security.quiet_validation import QuietValidationRoute
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[dict[str, Any]]]
@@ -473,25 +474,30 @@ def require_owner_session(detail: str | Text) -> Any:
     return Depends(_owner)
 
 
-def owner_only_route(detail: str | Text) -> type[APIRoute]:
+def owner_only_route(
+    detail: str | Text, base: type[QuietValidationRoute] | None = None
+) -> type[APIRoute]:
     """A route class that refuses without an owner session before anything else.
 
     :class:`~palaia_hub.security.quiet_validation.QuietValidationRoute`
-    (its ``422`` never repeats the input) whose handler first calls
-    :func:`refuse_without_owner`: before FastAPI reads or parses the body,
-    so whatever an anonymous caller sends — broken JSON, a wrong field, a
-    body far too large — the answer is the same ``403``, and it learns
-    nothing about what a valid request looks like (issue #954).
+    (its ``422`` never repeats the input), or the subclass ``base``, whose
+    handler first calls :func:`refuse_without_owner`: before FastAPI reads
+    or parses the body, so whatever an anonymous caller sends — broken JSON,
+    a wrong field, a body far too large — the answer is the same ``403``,
+    and it learns nothing about what a valid request looks like (issue #954).
     """
     from .security.quiet_validation import QuietValidationRoute
 
-    class OwnerOnlyRoute(QuietValidationRoute):
+    parent: type[QuietValidationRoute] = base or QuietValidationRoute
+
+    class OwnerOnlyRoute(parent):  # type: ignore[valid-type,misc]
         def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
             handler = super().get_route_handler()
 
             async def owner_first(request: Request) -> Response:
                 refuse_without_owner(request, detail)
-                return await handler(request)
+                response: Response = await handler(request)
+                return response
 
             return owner_first
 

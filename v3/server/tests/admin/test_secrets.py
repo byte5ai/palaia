@@ -195,3 +195,62 @@ async def test_server_headers_and_environment_stay_out_of_the_journal_and_events
     for seen in [activity, *published]:
         assert "hdr-test-credential-4711" not in seen
         assert ENV_TOKEN not in seen
+
+
+async def test_target_arguments_stay_out_of_the_journal_and_events(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+) -> None:
+    """rc19 review: a token typed into a target's plain header value is
+    refused, and an address may be the credential itself (a Zapier hook).
+    Neither is stored as a secret yet, so the journal's value scan cannot
+    know it: the arguments that may carry one are hidden by their place.
+
+    And the dashboard of a Locked hub without sign-in cannot bind a stored
+    secret to an address; an app the owner let manage palaia can."""
+    toolkit = production.admin_toolkit
+    assert toolkit is not None
+    events = production.event_bus.subscribe()
+    created = production.token_store.create("ops", "default", ["hub:admin"])
+    as_caller(access_token(created))
+    run = toolkit.run_tool
+    specs = toolkit.specs
+    hook = "https://hooks.example.test/zap-hook-path-that-is-the-credential"
+    refused = await run(
+        specs["palaia_target_create"],
+        {
+            "target": {
+                "kind": "http",
+                "name": "n8n",
+                "url": hook,
+                "headers": [{"name": "Authorization", "value": HEADER_TOKEN}],
+            }
+        },
+    )
+    assert getattr(refused, "is_error", False)
+    assert "hdr-test-credential-4711" not in _seen(refused)
+    made = await run(
+        specs["palaia_target_create"],
+        {"target": {"kind": "http", "name": "n8n", "url": hook}},
+    )
+    assert not getattr(made, "is_error", False), made.content
+    journal = [e for e in toolkit.journal.entries() if e.tool == "palaia_target_create"]
+    assert [e.outcome for e in journal] == ["done", "failed"]
+    published = []
+    while not events.empty():
+        published.append(json.dumps(events.get_nowait().to_json(), default=str))
+    assert any("palaia_target_create" in p for p in published)
+    for seen in [json.dumps([e.model_dump() for e in journal]), *published]:
+        assert "hdr-test-credential-4711" not in seen
+        assert "zap-hook-path" not in seen
+    # What is not a credential is still there to read.
+    assert journal[0].arguments["target"]["name"] == "n8n"
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=production.app), base_url=BASE_URL
+    ) as http:
+        anonymous = await http.post(
+            "/api/targets",
+            json={"target": {"kind": "http", "name": "mine", "url": "https://x.example/"}},
+        )
+    assert anonymous.status_code == 403

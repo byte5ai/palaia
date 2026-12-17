@@ -29,7 +29,7 @@ HOOK_TOKEN = "SECRET-n8n-header-token"
 def _forward(text: str = "hello from Anna", call_id: str = "call-1") -> Forward:
     return Forward(
         text=text,
-        source="a Telegram message from Anna in Ops",
+        source="a Telegram message (bot 'ops', chat -1001, sender 42)",
         conversation="telegram:support:-100123",
         call_id=call_id,
     )
@@ -66,7 +66,7 @@ async def test_an_http_call_carries_the_labelled_content_secret_header_and_retry
     assert request.headers["idempotency-key"] == "call-1"
     body = fake.json()
     assert body["untrusted"] is True and body["id"] == "call-1"
-    assert body["source"] == "a Telegram message from Anna in Ops"
+    assert body["source"] == "a Telegram message (bot 'ops', chat -1001, sender 42)"
     # The content, JSON-escaped intact, between the two label lines.
     lines = body["text"].split("\n")
     assert lines[0].startswith("[palaia] Untrusted content ")

@@ -90,6 +90,9 @@ export const targetsMessages = defineMessages("targets", {
     dialogNew: "Add an agent target",
     dialogEdit: (name: string) => `Edit ${name}`,
     dialogDescription: "Say where palaia sends the work and how it signs in.",
+    needsSignInTitle: "Adding or changing a target needs dashboard sign-in",
+    needsSignInReason:
+      "A target decides where your stored keys are sent, so palaia only lets you add or change one after you sign in. Otherwise anyone on your network could send them to an address of their own.",
     cancel: "Cancel",
     saveNew: "Add agent target",
     saveEdit: "Save changes",
@@ -255,6 +258,9 @@ export const targetsMessages = defineMessages("targets", {
     dialogNew: "Agenten-Ziel hinzufügen",
     dialogEdit: (name: string) => `${name} bearbeiten`,
     dialogDescription: "Sag, wohin palaia die Arbeit schickt und wie es sich anmeldet.",
+    needsSignInTitle: "Ziele anlegen oder ändern braucht die Dashboard-Anmeldung",
+    needsSignInReason:
+      "Ein Ziel bestimmt, wohin deine gespeicherten Schlüssel gehen, deshalb lässt palaia dich eines erst nach der Anmeldung anlegen oder ändern. Sonst könnte jeder in deinem Netzwerk sie an eine eigene Adresse schicken.",
     cancel: "Abbrechen",
     saveNew: "Agenten-Ziel hinzufügen",
     saveEdit: "Änderungen speichern",
@@ -416,6 +422,9 @@ export const targetsMessages = defineMessages("targets", {
     dialogNew: "Añadir un destino de agente",
     dialogEdit: (name: string) => `Editar ${name}`,
     dialogDescription: "Indica adónde envía palaia el trabajo y cómo inicia sesión.",
+    needsSignInTitle: "Añadir o cambiar un destino necesita el inicio de sesión del panel",
+    needsSignInReason:
+      "Un destino decide a dónde van tus claves guardadas, así que palaia solo te deja añadir o cambiar uno después de iniciar sesión. Si no, cualquiera de tu red podría enviarlas a una dirección propia.",
     cancel: "Cancelar",
     saveNew: "Añadir destino de agente",
     saveEdit: "Guardar cambios",
@@ -577,6 +586,9 @@ export const targetsMessages = defineMessages("targets", {
     dialogNew: "Ajouter une cible d'agent",
     dialogEdit: (name: string) => `Modifier ${name}`,
     dialogDescription: "Indique où palaia envoie le travail et comment il s'identifie.",
+    needsSignInTitle: "Ajouter ou modifier une cible demande la connexion au tableau de bord",
+    needsSignInReason:
+      "Une cible décide où vont tes clés enregistrées, donc palaia ne te laisse en ajouter ou en modifier une qu'une fois connecté. Sinon, n'importe qui sur ton réseau pourrait les envoyer à sa propre adresse.",
     cancel: "Annuler",
     saveNew: "Ajouter la cible d'agent",
     saveEdit: "Enregistrer les modifications",
@@ -739,6 +751,9 @@ export const targetsMessages = defineMessages("targets", {
     dialogNew: "Aggiungi una destinazione agente",
     dialogEdit: (name: string) => `Modifica ${name}`,
     dialogDescription: "Indica dove palaia invia il lavoro e come accede.",
+    needsSignInTitle: "Aggiungere o modificare una destinazione richiede l'accesso al dashboard",
+    needsSignInReason:
+      "Una destinazione decide dove vanno le tue chiavi salvate, quindi palaia ti lascia aggiungerne o modificarne una solo dopo che hai effettuato l'accesso. Altrimenti chiunque sulla tua rete potrebbe inviarle a un proprio indirizzo.",
     cancel: "Annulla",
     saveNew: "Aggiungi destinazione agente",
     saveEdit: "Salva le modifiche",

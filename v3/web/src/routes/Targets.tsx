@@ -19,6 +19,7 @@ import {
   Field,
   LabeledInput,
   LoadingState,
+  SignInRequired,
   StatusPill,
   Switch,
   SwitchRow,
@@ -33,7 +34,7 @@ import type {
   TargetSessionMode,
   TargetTestResult,
 } from "../lib/api/client";
-import { api } from "../lib/api/client";
+import { ApiError, api } from "../lib/api/client";
 import { describeApiError, describeSaveError } from "../lib/errors";
 import { useMessages } from "../lib/i18n";
 import { AutomationsIcon } from "../shell/icons";
@@ -574,6 +575,9 @@ export function TargetDialog({
   const [form, setForm] = useState<Form>(() => (info ? formFrom(info) : blankForm(TARGET_KINDS[0]!)));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 403: nobody is signed in to this dashboard. Adding or changing a target
+  // decides where a stored key goes, so the hub asks for a signed-in owner.
+  const [needsSignIn, setNeedsSignIn] = useState(false);
 
   function set(patch: Partial<Form>) {
     setForm((prev) => ({ ...prev, ...patch }));
@@ -615,7 +619,8 @@ export function TargetDialog({
         : await api.createTarget(built.config);
       onSaved(saved);
     } catch (err) {
-      setError(describeSaveError(err));
+      if (err instanceof ApiError && err.status === 403) setNeedsSignIn(true);
+      else setError(describeSaveError(err));
     } finally {
       setSaving(false);
     }
@@ -872,6 +877,13 @@ export function TargetDialog({
         value={form.maxCalls}
         onChange={(event) => set({ maxCalls: event.target.value })}
       />
+      {needsSignIn ? (
+        <SignInRequired
+          testId="targets-need-sign-in"
+          title={t.needsSignInTitle}
+          reason={t.needsSignInReason}
+        />
+      ) : null}
       {error ? (
         <p className="field__error" role="alert">
           {error}
