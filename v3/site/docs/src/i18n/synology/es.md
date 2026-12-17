@@ -8,7 +8,7 @@ translated_from:
   open-container-manager-and-start-a-new-project: "678b053d92"
   paste-the-compose-file: "dbd763699a"
   about-that-shared-folder-and-where-your-memory-actually-lives: "d46fbd9341"
-  start-it: "1dd200216f"
+  start-it: "e6fa4eb7d6"
   open-the-hub: "554b56bd1f"
   later-updating: "652a9466a4"
 ---
@@ -54,7 +54,7 @@ La carpeta que elegiste hace dos pasos contiene el propio archivo Compose del pr
 
 ## Arráncalo {#start-it}
 
-Sigue por las pantallas de configuración que queden (Container Manager puede ofrecerte configurar también un acceso web rápido; puedes saltarlo, no hace falta) y termina de crear el proyecto. Container Manager descarga la imagen e inicia sus dos contenedores: `palaia`, el hub, y `palaia-addons`, el ayudante que ejecuta los complementos que instalas. El estado del proyecto muestra **Running** cuando los dos están en marcha.
+Sigue por las pantallas de configuración que queden (Container Manager puede ofrecerte configurar también un acceso web rápido; puedes saltarlo, no hace falta) y termina de crear el proyecto. Container Manager descarga la imagen e inicia sus dos contenedores: `palaia`, el hub, y `palaia-addons`, el supervisor de complementos, que ejecuta los complementos que instalas. El estado del proyecto muestra **Running** cuando los dos están en marcha.
 
 <!-- screenshot: the finished project showing status Running, with its two containers (palaia, palaia-addons) listed -->
 

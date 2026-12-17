@@ -38,7 +38,7 @@ export const skillMessages = defineMessages("skills", {
       "Claude Desktop übernimmt ihn mit demselben Konto — das Gedächtnis selbst braucht weiter die Erweiterung.",
     claudeAiHeadline: "Füg ihn deinem Claude-Konto als Skill hinzu.",
     claudeAiStep3:
-      "Er gilt dann im Web, auf dem Desktop, auf dem Handy und in Cowork — das Gedächtnis selbst braucht weiter den Connector.",
+      "Er gilt dann im Browser, auf dem Desktop, auf dem Handy und in Cowork — das Gedächtnis selbst braucht weiter den Connector.",
     saveIntoFolder: "Speichere SKILL.md in einem Ordner, der wie der Skill heißt.",
     codexHeadline: "Codex liest Agent Skills aus seinem eigenen Skills-Verzeichnis.",
     codexStep2:
@@ -60,7 +60,7 @@ export const skillMessages = defineMessages("skills", {
     genericNote:
       "Wenn dein Tool SKILL.md-Ordner liest (etwa vierzig tun das), funktionieren diese Dateien unverändert: ein Ordner pro Skill, darin die SKILL.md, in dem Verzeichnis, das dein Tool durchsucht. Wenn nicht, funktioniert das Gedächtnis auch ohne sie.",
     unknownNote:
-      "Wir haben nicht geprüft, ob dieser Client SKILL.md-Pakete lädt.",
+      "Wir haben nicht geprüft, ob diese KI-App SKILL.md-Pakete lädt.",
     filesWhere:
       "Die Skill-Dateien findest du in deinem palaia-Dashboard: Öffne **KI-Apps** und wähl die " +
       "App. **Skill installieren** hat den wichtigsten, mit **Skill kopieren** und einem " +
@@ -120,7 +120,7 @@ export const skillMessages = defineMessages("skills", {
       "LM Studio es un host MCP, no un cargador de skills: no tiene dónde poner un SKILL.md. La memoria funciona igualmente; pon las mismas indicaciones en el prompt de sistema del modelo o pídelas directamente.",
     genericNote:
       "Si tu herramienta lee carpetas SKILL.md (unas cuarenta lo hacen), estos archivos sirven tal cual: una carpeta por skill, con SKILL.md dentro, en el directorio que escanee tu herramienta. Si no lo hace, la memoria funciona igualmente sin ellos.",
-    unknownNote: "No hemos comprobado si este cliente carga paquetes SKILL.md.",
+    unknownNote: "No hemos comprobado si esta app de IA carga paquetes SKILL.md.",
     filesWhere:
       "Los archivos de las skills están en tu panel de palaia: abre **Apps de IA** y elige la " +
       "app. **Instalar la skill** tiene la principal, con **Copiar la skill** y una descarga " +
@@ -169,7 +169,7 @@ export const skillMessages = defineMessages("skills", {
       "Les skills et les connecteurs vivent dans un seul répertoire de plugins, partagé avec Codex.",
     chatgptStep2: "Ajoute-la au répertoire de plugins que ChatGPT et Codex partagent.",
     chatgptStep3:
-      "La mémoire elle-même a toujours besoin du connecteur, et y enregistrer des notes dépend de ton abonnement ChatGPT.",
+      "La mémoire elle-même a toujours besoin du connecteur, et y enregistrer des notes dépend de ton forfait ChatGPT.",
     geminiHeadline: "Gemini CLI prend en charge les Agent Skills.",
     geminiStep2:
       "Mets ce dossier dans le répertoire de skills que lit ta version de Gemini CLI (sa documentation donne le chemin).",
@@ -180,7 +180,7 @@ export const skillMessages = defineMessages("skills", {
       "LM Studio est un hôte MCP, pas un chargeur de skills — il n'a aucun endroit où mettre un SKILL.md. La mémoire fonctionne quand même ; mets les mêmes consignes dans le prompt système du modèle, ou demande-les directement.",
     genericNote:
       "Si ton outil lit des dossiers SKILL.md (une quarantaine le font), ces fichiers marchent tels quels : un dossier par skill, avec SKILL.md dedans, dans le répertoire que ton outil analyse. Sinon, la mémoire fonctionne quand même sans eux.",
-    unknownNote: "Nous n'avons pas vérifié si ce client charge des paquets SKILL.md.",
+    unknownNote: "Nous n'avons pas vérifié si cette app d'IA charge des paquets SKILL.md.",
     filesWhere:
       "Les fichiers des skills sont dans ton tableau de bord palaia : ouvre **Apps d'IA** et " +
       "choisis l'app. **Installer la skill** contient la principale, avec **Copier la skill** " +
@@ -240,7 +240,7 @@ export const skillMessages = defineMessages("skills", {
       "LM Studio è un host MCP, non un caricatore di skill: non ha un posto dove mettere un SKILL.md. La memoria funziona comunque; metti le stesse istruzioni nel prompt di sistema del modello oppure chiedile direttamente.",
     genericNote:
       "Se il tuo strumento legge cartelle SKILL.md (una quarantina lo fanno), questi file funzionano così come sono: una cartella per skill, con dentro SKILL.md, nella cartella che il tuo strumento analizza. Se non lo fa, la memoria funziona comunque senza.",
-    unknownNote: "Non abbiamo verificato se questo client carica pacchetti SKILL.md.",
+    unknownNote: "Non abbiamo verificato se questa app di AI carica pacchetti SKILL.md.",
     filesWhere:
       "I file delle skill sono nella tua dashboard di palaia: apri **App di AI** e scegli " +
       "l'app. **Installa la skill** contiene quella principale, con **Copia la skill** e un " +

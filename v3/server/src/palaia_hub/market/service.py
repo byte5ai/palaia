@@ -63,7 +63,7 @@ _T = define_messages(
                 "complementos oficiales de palaia, la lista revisada que sigue este servidor "
                 "si tiene una y los servidores añadidos a mano; no ofrece servidores del "
                 "registro público de MCP. Para usar otro servidor MCP, añádelo a mano con su "
-                "dirección: una app de IA a la que hayas permitido gestionar palaia (Apps de "
+                "dirección: una app de IA a la que hayas permitido administrar palaia (Apps de "
                 "IA › Administrar palaia) puede hacerlo por ti."
             ),
         },

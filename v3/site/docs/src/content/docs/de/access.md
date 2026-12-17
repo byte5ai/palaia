@@ -24,7 +24,7 @@ unter **Einstellungen › Zugang & Anmeldung** ändern:
 
 - **Privat** — nur Geräte in deinem eigenen Netzwerk oder VPN. Nichts
   außerhalb davon kann ihn erreichen, Punkt. Das ist die sichere
-  Voreinstellung und die richtige Wahl, wenn jedes KI-Tool, das du nutzt,
+  Voreinstellung und die richtige Wahl, wenn jede KI-App, die du nutzt,
   auch auf deinem eigenen Rechner oder in deinem Netzwerk läuft.
 - **Cloud** — KI-Apps können sich aus dem Internet verbinden; das Dashboard
   bleibt privat. Für Tools, die sich vom Dienst einer Firma aus verbinden
@@ -47,7 +47,7 @@ brauchen den eingeschalteten Modus Cloud.
 
 Das Dashboard selbst — der Bildschirm, auf dem du dein Gedächtnis
 durchsiehst, Vorschläge annimmst, Tools hinzufügst und all das hier änderst
-— hat eine eigene Anmeldung, getrennt von allem, womit sich ein KI-Tool
+— hat eine eigene Anmeldung, getrennt von allem, womit sich eine KI-App
 verbindet. Bei der Ersteinrichtung wird eine Person als Administrator
 angelegt, direkt im Browser. palaia hat genau ein solches Konto: Um später
 sein Passwort zu ändern, führ `palaia oauth set-password` dort aus, wo der
@@ -57,7 +57,7 @@ Dienstes, wer sich anmelden darf.
 
 ## Was jedes verbundene Tool tun kann {#what-each-connected-tool-can-do}
 
-Jedes KI-Tool, das du verbindest, bekommt eine eigene, benannte Verbindung
+Jede KI-App, die du verbindest, bekommt eine eigene, benannte Verbindung
 — „Claude Code auf meinem Laptop“, „der Büro-Assistent“ — statt eines
 gemeinsamen Passworts für alle. Jede lässt sich auf genau das beschränken,
 was sie braucht:

@@ -164,7 +164,7 @@ _T = define_messages(
             ),
             "unsupported": (
                 "Questo strumento chiede nella sua finestra di accesso quale account usare, "
-                "quindi si accede dal dashboard di palaia: Impostazioni › Strumenti di AI › "
+                "quindi si accede dalla dashboard di palaia: Impostazioni › Strumenti di AI › "
                 "Accedi."
             ),
             "sign_in_ended": "Questo accesso è già terminato. Avviane uno nuovo se serve.",

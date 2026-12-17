@@ -77,7 +77,7 @@ _T = define_messages(
         },
         "de": {
             "owner_exists": (
-                "Dieser hub hat schon ein Besitzerkonto. Lösung: um sein Passwort zu ändern, "
+                "Dieser hub hat schon ein Inhaber-Konto. Lösung: um sein Passwort zu ändern, "
                 "führ `palaia oauth set-password` dort aus, wo der hub läuft."
             ),
         },
@@ -95,7 +95,7 @@ _T = define_messages(
         },
         "it": {
             "owner_exists": (
-                "Questo hub ha già un account proprietario. Soluzione: per cambiarne la "
+                "Questo hub ha già un account del proprietario. Soluzione: per cambiarne la "
                 "password, esegui `palaia oauth set-password` dove gira l'hub."
             ),
         },

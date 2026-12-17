@@ -27,16 +27,16 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
   },
   de: {
     option: "Eine Claude-Code-Sitzung",
-    profileLabel: "Werkzeug-Set",
+    profileLabel: "Tool-Set",
     profileHint:
-      "Nur eine Claude-Code-Sitzung, die mit einem Zugriffsschlüssel für dieses Werkzeug-Set verbunden ist, bekommt die Nachrichten. Sie antwortet im selben Chat, deshalb braucht das Werkzeug-Set die Erlaubnis, dorthin zu senden (siehe „Wer senden darf“).",
+      "Nur eine Claude-Code-Sitzung, die mit einem Zugangsschlüssel für dieses Tool-Set verbunden ist, bekommt die Nachrichten. Sie antwortet im selben Chat, deshalb braucht das Tool-Set die Erlaubnis, dorthin zu senden (siehe „Wer senden darf“).",
     noProfiles:
-      "Noch darf kein Werkzeug-Set senden. Füg zuerst eines unter „Wer senden darf“ hinzu.",
+      "Noch darf kein Tool-Set senden. Füg zuerst eines unter „Wer senden darf“ hinzu.",
     nameLabel: "Kanalname",
     nameHint:
-      "Der Name, unter dem eine Claude-Code-Sitzung zuhört: PALAIA_CHANNEL im Plugin palaia-channel. Die Sitzung dieses Werkzeug-Sets, die unter diesem Namen zuhört, bekommt die Nachrichten; eine weitere, die in der Zeit startet, wartet, bis sie endet, außer du bittest sie, zu übernehmen.",
+      "Der Name, unter dem eine Claude-Code-Sitzung zuhört: PALAIA_CHANNEL im Plugin palaia-channel. Die Sitzung dieses Tool-Sets, die unter diesem Namen zuhört, bekommt die Nachrichten; eine weitere, die in der Zeit startet, wartet, bis sie endet, außer du bittest sie, zu übernehmen.",
     listening: (host: string, profile: string) =>
-      `Hört gerade zu${host ? ` auf ${host}` : ""}, über das Werkzeug-Set ${profile}.`,
+      `Hört gerade zu${host ? ` auf ${host}` : ""}, über das Tool-Set ${profile}.`,
     notListening:
       "Gerade hört keine Sitzung unter diesem Namen zu. Nachrichten, die in der Zeit ankommen, werden nicht aufbewahrt.",
     unavailable:
@@ -73,16 +73,16 @@ export const telegramSessionMessages = defineMessages("telegramSession", {
   },
   fr: {
     option: "Une session Claude Code",
-    profileLabel: "Ensemble d’outils",
+    profileLabel: "Jeu d’outils",
     profileHint:
-      "Seule une session Claude Code connectée avec une clé d’accès pour cet ensemble d’outils reçoit les messages. Elle répond dans le même chat, donc l’ensemble doit avoir le droit d’y envoyer (voir « Qui peut envoyer »).",
+      "Seule une session Claude Code connectée avec une clé d’accès pour ce jeu d’outils reçoit les messages. Elle répond dans le même chat, donc le jeu d’outils doit avoir le droit d’y envoyer (voir « Qui peut envoyer »).",
     noProfiles:
-      "Aucun ensemble d’outils ne peut encore envoyer. Ajoutez-en d’abord un sous « Qui peut envoyer ».",
+      "Aucun jeu d’outils ne peut encore envoyer. Ajoute-en d’abord un sous « Qui peut envoyer ».",
     nameLabel: "Nom du canal",
     nameHint:
-      "Le nom sous lequel une session Claude Code écoute : PALAIA_CHANNEL dans le plugin palaia-channel. La session de cet ensemble qui écoute sous ce nom reçoit les messages ; une autre démarrée entre-temps attend qu’elle se termine, sauf si vous lui demandez de prendre le relais.",
+      "Le nom sous lequel une session Claude Code écoute : PALAIA_CHANNEL dans le plugin palaia-channel. La session de ce jeu d’outils qui écoute sous ce nom reçoit les messages ; une autre démarrée entre-temps attend qu’elle se termine, sauf si tu lui demandes de prendre le relais.",
     listening: (host: string, profile: string) =>
-      `À l’écoute${host ? ` sur ${host}` : ""}, avec l’ensemble d’outils ${profile}.`,
+      `À l’écoute${host ? ` sur ${host}` : ""}, avec le jeu d’outils ${profile}.`,
     notListening:
       "Aucune session n’écoute sous ce nom pour l’instant. Les messages qui arrivent entre-temps ne sont pas conservés.",
     unavailable:

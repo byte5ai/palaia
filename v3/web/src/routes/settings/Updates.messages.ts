@@ -131,7 +131,7 @@ export const updatesMessages = defineMessages("updates", {
         : `Version ${version} ist verfügbar.`,
     updateNow: "Jetzt aktualisieren",
     updateNowHint:
-      "palaia lädt die neue Version und startet damit neu. Das dauert ein paar Minuten; deine Erinnerungen, Einstellungen und Verbindungen bleiben.",
+      "palaia lädt die neue Version und startet damit neu. Das dauert ein paar Minuten; deine Gedächtnisse, Einstellungen und Verbindungen bleiben.",
     requesting: "Update wird gestartet …",
     instructionsTitle: "So aktualisierst du",
     copy: "Kopieren",

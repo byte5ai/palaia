@@ -109,7 +109,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
   },
   de: {
     title: "Add-ons",
-    description: "Installiere ein Werkzeug einmal, und jede verbundene KI-App kann es nutzen.",
+    description: "Installiere ein Tool einmal, und jede verbundene KI-App kann es nutzen.",
     tabInstalled: "Installiert",
     tabBrowse: "Entdecken",
 
@@ -146,7 +146,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     needsSignIn:
       "Eine Anmeldung beim Dienst. Du meldest dich direkt nach der Installation an, und alle, die ihn über palaia nutzen, handeln dort als du.",
     installedSignInToast: (name: string) => `${name} ist installiert. Melde dich an, um es zu nutzen.`,
-    signedInBackToast: "Angemeldet. Seine Werkzeuge funktionieren jetzt.",
+    signedInBackToast: "Angemeldet. Seine Tools funktionieren jetzt.",
     handedOff:
       "Das richtest du in der KI-App selbst ein, nicht in palaia. Öffne die Seite der App, um es zu installieren.",
     goToApps: "Zu den KI-Apps",
@@ -177,7 +177,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     removeTitle: (name: string) => `${name} entfernen?`,
     removeConfirm: "Add-on entfernen",
     removeText:
-      "Deine KI-Apps können seine Werkzeuge dann nicht mehr nutzen. Du kannst es später wieder installieren.",
+      "Deine KI-Apps können seine Tools dann nicht mehr nutzen. Du kannst es später wieder installieren.",
     removedToast: (name: string) => `${name} ist entfernt.`,
 
     installedErrorTitle: "Deine Add-ons konnten nicht geladen werden",
@@ -185,7 +185,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     installedLoading: "Lade deine Add-ons …",
     noneInstalledTitle: "Keine Add-ons installiert",
     noneInstalledText:
-      "Add-ons sind Werkzeuge, die jede verbundene KI-App nutzen kann, etwa ein Browser, der bei deinen Websites angemeldet bleibt.",
+      "Add-ons sind Tools, die jede verbundene KI-App nutzen kann, etwa ein Browser, der bei deinen Websites angemeldet bleibt.",
     browseButton: "Add-ons entdecken",
     installedSummary: (installed: number, updates: number) =>
       `${installed} ${installed === 1 ? "Add-on" : "Add-ons"} installiert` +
@@ -197,11 +197,11 @@ export const marketplaceMessages = defineMessages("marketplace", {
       "palaia hat gerade nicht jede Quelle erreicht, deshalb sind manche Add-ons vielleicht nicht aktuell.",
     offerTitle: "Was du hier findest",
     offerOfficial:
-      "Die offiziellen Add-ons von palaia, etwa den Browser, und die Werkzeuge, die du hier von Hand hinzugefügt hast.",
+      "Die offiziellen Add-ons von palaia, etwa den Browser, und die Tools, die du hier von Hand hinzugefügt hast.",
     offerIndex:
-      "Die Add-ons der geprüften Liste, der dieser Server folgt, und die Werkzeuge, die du hier von Hand hinzugefügt hast.",
+      "Die Add-ons der geprüften Liste, der dieser Server folgt, und die Tools, die du hier von Hand hinzugefügt hast.",
     addByHand:
-      "Um ein weiteres Werkzeug von Hand hinzuzufügen, gib seine Adresse einer KI-App, die palaia verwalten darf, und bitte sie, das Werkzeug zu den Add-ons von palaia hinzuzufügen.",
+      "Um ein weiteres Tool von Hand hinzuzufügen, gib seine Adresse einer KI-App, die palaia verwalten darf, und bitte sie, das Tool zu den Add-ons von palaia hinzuzufügen.",
     manageLink: "Festlegen, welche KI-Apps palaia verwalten dürfen",
     learnMore: "Mehr erfahren",
     forAdmin: "Für die Server-Verwaltung",
@@ -211,7 +211,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     loading: "Lade Add-ons …",
     noMatchTitle: "Keine passenden Add-ons",
     noMatchText:
-      "Versuch eine andere Suche, oder füg das Werkzeug wie oben beschrieben von Hand hinzu.",
+      "Versuch eine andere Suche, oder füg das Tool wie oben beschrieben von Hand hinzu.",
   },
   es: {
     title: "Complementos",
@@ -305,8 +305,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     offerIndex:
       "Los complementos de la lista revisada que sigue este servidor y las herramientas que añadiste aquí a mano.",
     addByHand:
-      "Para añadir otra herramienta a mano, dale su dirección a una app de IA a la que hayas permitido gestionar palaia y pídele que la añada a los complementos de palaia.",
-    manageLink: "Elegir qué apps de IA pueden gestionar palaia",
+      "Para añadir otra herramienta a mano, dale su dirección a una app de IA a la que hayas permitido administrar palaia y pídele que la añada a los complementos de palaia.",
+    manageLink: "Elegir qué apps de IA pueden administrar palaia",
     learnMore: "Saber más",
     forAdmin: "Para quien administra el servidor",
     loadErrorTitle: "No se pudieron cargar los complementos",
@@ -464,7 +464,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "In esecuzione",
     notRunning: "Non in esecuzione",
-    openScreen: "Apri lo schermo",
+    openScreen: "Apri la schermata",
     update: "Aggiorna",
     remove: "Rimuovi",
     updateTitle: (name: string) => `Aggiornare ${name}?`,

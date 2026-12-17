@@ -310,11 +310,11 @@ export const connectPanelMessages = defineMessages("connectPanel", {
       `${app} deja de funcionar hasta que pegues el nuevo comando.`,
   },
   fr: {
-    toolSet: "Ensemble d'outils",
+    toolSet: "Jeu d'outils",
     toolSetOption: (label: string, tools: number) =>
       `${label} · ${tools} ${tools <= 1 ? "outil" : "outils"}`,
     toolSetHint: (app: string) =>
-      `Un ensemble d'outils limite les mémoires et les outils que voit ${app}. Avec moins ` +
+      `Un jeu d'outils limite les mémoires et les outils que voit ${app}. Avec moins ` +
       "d'outils, une IA choisit plus facilement le bon. Tu peux le changer dans Réglages › Avancé.",
     revoked: (app: string) => `${app} ne peut plus utiliser palaia.`,
     more: "Plus d'options",
@@ -379,7 +379,7 @@ export const connectPanelMessages = defineMessages("connectPanel", {
     uncheckSave: "Décoche Enregistrer pour un accès en lecture seule.",
     selectOne: "Choisis au moins une mémoire.",
     noMemoryYet:
-      "Cet ensemble d'outils n'a pas encore de mémoire. La clé fonctionne dès que tu en crées une.",
+      "Ce jeu d'outils n'a pas encore de mémoire. La clé fonctionne dès que tu en crées une.",
     everyMemory: "Toutes les mémoires, lecture et enregistrement.",
     creatingKey: "Création de la clé d'accès…",
     createKey: "Créer une clé d'accès",

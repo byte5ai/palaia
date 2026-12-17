@@ -230,13 +230,13 @@ _T = define_messages(
             "to_only_messenger": "`to` ist nur für kind: messenger sinnvoll, nicht für {kind!r}.",
             "vault_only_inbox": "`vault` ist nur für kind: inbox sinnvoll, nicht für {kind!r}.",
             "agent_needs_agents": (
-                "Ein Agent-Ziel braucht `agents`: den Namen des palaia Agenten "
+                "Ein agent-Ziel braucht `agents`: den Namen des palaia-Agenten "
                 "(oder mehrere, von denen eine Nachricht dann einen mit @<name> nennt)."
             ),
             "agents_only_agent": "`agents` ist nur für kind: agent sinnvoll, nicht für {kind!r}.",
             "agents_twice": "`agents` nennt einen Agenten zweimal.",
             "target_needs_name": (
-                "Ein target-Ziel braucht `target`: den Namen eines Agent-Ziels (eine "
+                "Ein target-Ziel braucht `target`: den Namen eines Agenten-Ziels (eine "
                 "Claude-Code-Routine, Managed Agents, ein ChatGPT-Workspace-Agent oder ein "
                 "HTTP-Dienst)."
             ),
@@ -259,8 +259,8 @@ _T = define_messages(
                 "Ziffern, '_' oder '-' haben und mit einem Buchstaben oder einer Ziffer beginnen."
             ),
             "session_needs_profile": (
-                "Ein session-Ziel braucht `profile`: das MCP-Profil (Werkzeug-Set), dessen "
-                "Claude-Code-Sitzung empfängt — das Profil des Zugriffsschlüssels, den das "
+                "Ein session-Ziel braucht `profile`: das Tool-Set, dessen "
+                "Claude-Code-Sitzung empfängt — das Tool-Set des Zugangsschlüssels, den das "
                 "Plugin palaia-channel nutzt."
             ),
             "session_only_session": (
@@ -286,7 +286,7 @@ _T = define_messages(
                 "etwas auf sie passen."
             ),
             "grant_unknown_bot": (
-                "Die Telegram-Freigabe für das Profil {profile!r} nennt die Bots {unknown}, "
+                "Die Telegram-Freigabe für das Tool-Set {profile!r} nennt die Bots {unknown}, "
                 "die unter telegram.bots nicht eingerichtet sind (eingerichtet: "
                 "{configured})."
             ),
@@ -353,8 +353,8 @@ _T = define_messages(
                 "minúsculas, dígitos, '_' o '-', y empezar por una letra o un dígito."
             ),
             "session_needs_profile": (
-                "Un destino session necesita `profile`: el perfil MCP (conjunto de "
-                "herramientas) cuya sesión de Claude Code recibe — el perfil de la clave "
+                "Un destino session necesita `profile`: el conjunto de herramientas cuya "
+                "sesión de Claude Code recibe — el conjunto de herramientas de la clave "
                 "de acceso que usa el plugin palaia-channel."
             ),
             "session_only_session": (
@@ -379,8 +379,8 @@ _T = define_messages(
                 "el bot o quita la ruta; tal como está, nada coincidiría nunca con ella."
             ),
             "grant_unknown_bot": (
-                "El permiso de Telegram para el perfil {profile!r} nombra los bots "
-                "{unknown}, que no están configurados en telegram.bots (configurados: "
+                "El permiso de Telegram para el conjunto de herramientas {profile!r} nombra "
+                "los bots {unknown}, que no están configurados en telegram.bots (configurados: "
                 "{configured})."
             ),
             "none": "ninguno",
@@ -445,8 +445,8 @@ _T = define_messages(
                 "minuscules, chiffres, '_' ou '-', et commencer par une lettre ou un chiffre."
             ),
             "session_needs_profile": (
-                "Une destination session a besoin de `profile` : le profil MCP (ensemble "
-                "d'outils) dont la session Claude Code reçoit — le profil de la clé d'accès "
+                "Une destination session a besoin de `profile` : le jeu d'outils dont la "
+                "session Claude Code reçoit — le jeu d'outils de la clé d'accès "
                 "qu'utilise le plugin palaia-channel."
             ),
             "session_only_session": (
@@ -472,7 +472,7 @@ _T = define_messages(
                 "correspondrait jamais."
             ),
             "grant_unknown_bot": (
-                "Le droit Telegram du profil {profile!r} nomme les bots {unknown}, qui ne "
+                "Le droit Telegram du jeu d'outils {profile!r} nomme les bots {unknown}, qui ne "
                 "sont pas configurés sous telegram.bots (configurés : {configured})."
             ),
             "none": "aucun",
@@ -480,7 +480,7 @@ _T = define_messages(
         "it": {
             "bad_chat_ref": (
                 "{ref!r} non è un riferimento di chat utilizzabile. Soluzione: usa l'id "
-                "numerico della chat (es. -1001234567890: lo mostrano il dashboard e "
+                "numerico della chat (es. -1001234567890: lo mostrano la dashboard e "
                 "l'evento telegram.message.dropped), un @nome pubblico, oppure {wildcard!r} "
                 "per ogni chat da cui questo bot riceve."
             ),
@@ -512,7 +512,7 @@ _T = define_messages(
             "agents_only_agent": "`agents` ha senso solo per kind: agent, non per {kind!r}.",
             "agents_twice": "`agents` nomina un agente due volte.",
             "target_needs_name": (
-                "Una destinazione target ha bisogno di `target`: il nome di una destinazione di "
+                "Una destinazione target ha bisogno di `target`: il nome di una destinazione "
                 "agente (una routine di Claude Code, Managed Agents, un agente del workspace "
                 "ChatGPT o un servizio HTTP)."
             ),
@@ -535,8 +535,8 @@ _T = define_messages(
                 "minuscole, cifre, '_' o '-', e iniziare con una lettera o una cifra."
             ),
             "session_needs_profile": (
-                "Una destinazione session richiede `profile`: il profilo MCP (set di "
-                "strumenti) la cui sessione di Claude Code riceve — il profilo della chiave "
+                "Una destinazione session richiede `profile`: il set di strumenti la cui "
+                "sessione di Claude Code riceve — il set di strumenti della chiave "
                 "di accesso usata dal plugin palaia-channel."
             ),
             "session_only_session": "`session` ha senso solo per kind: session, non per {kind!r}.",
@@ -558,8 +558,9 @@ _T = define_messages(
                 "corrisponderebbe mai."
             ),
             "grant_unknown_bot": (
-                "Il permesso Telegram per il profilo {profile!r} indica i bot {unknown}, che "
-                "non sono configurati in telegram.bots (configurati: {configured})."
+                "Il permesso Telegram per il set di strumenti {profile!r} indica i bot "
+                "{unknown}, che non sono configurati in telegram.bots (configurati: "
+                "{configured})."
             ),
             "none": "nessuno",
         },

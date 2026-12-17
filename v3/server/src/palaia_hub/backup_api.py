@@ -100,16 +100,16 @@ _T = define_messages(
             "none_configured": "none are configured",
         },
         "de": {
-            "ungated_password": "Nur ein angemeldeter Eigentümer kann das Backup-Passwort "
+            "ungated_password": "Nur ein angemeldeter Inhaber kann das Backup-Passwort "
             "setzen, und dieses palaia hat keine Dashboard-Anmeldung. Lösung: schalte die "
             "Anmeldung unter Einstellungen › Zugang & Anmeldung ein oder führ `palaia "
             "backup-password` auf dem Server aus, auf dem palaia läuft.",
-            "ungated_download": "Nur ein angemeldeter Eigentümer kann ein Backup "
+            "ungated_download": "Nur ein angemeldeter Inhaber kann ein Backup "
             "herunterladen, und dieses palaia hat keine Dashboard-Anmeldung: Die Datei enthält "
             "jeden Schlüssel, den palaia verwahrt, also könnte jeder sie nehmen, der palaia "
             "erreicht. Lösung: schalte die Anmeldung unter Einstellungen › Zugang & Anmeldung "
             "ein oder führ `palaia backup` auf dem Server aus, auf dem palaia läuft.",
-            "ungated_targets": "Nur ein angemeldeter Eigentümer kann Backup-Ziele nutzen, und "
+            "ungated_targets": "Nur ein angemeldeter Inhaber kann Backup-Ziele nutzen, und "
             "dieses palaia hat keine Dashboard-Anmeldung: Ein Backup enthält jeden Schlüssel, "
             "den palaia verwahrt. Lösung: schalte die Anmeldung unter Einstellungen › Zugang "
             "& Anmeldung ein oder führ `palaia backup --target <name>` auf dem Server aus, "
@@ -171,16 +171,16 @@ _T = define_messages(
         },
         "it": {
             "ungated_password": "Solo un proprietario che ha effettuato l'accesso può "
-            "impostare la password dei backup, e questo palaia non ha l'accesso al "
+            "impostare la password dei backup, e questo palaia non ha l'accesso alla "
             "dashboard. Soluzione: attiva l'accesso in Impostazioni › Accesso e login "
             "oppure esegui `palaia backup-password` sul server su cui gira palaia.",
             "ungated_download": "Solo un proprietario che ha effettuato l'accesso può "
-            "scaricare un backup, e questo palaia non ha l'accesso al dashboard: il file "
+            "scaricare un backup, e questo palaia non ha l'accesso alla dashboard: il file "
             "contiene ogni chiave che palaia custodisce, quindi chiunque raggiunga palaia "
             "potrebbe prenderlo. Soluzione: attiva l'accesso in Impostazioni › Accesso e "
             "login oppure esegui `palaia backup` sul server su cui gira palaia.",
             "ungated_targets": "Solo un proprietario che ha effettuato l'accesso può usare le "
-            "destinazioni di backup, e questo palaia non ha l'accesso al dashboard: un backup "
+            "destinazioni di backup, e questo palaia non ha l'accesso alla dashboard: un backup "
             "contiene ogni chiave che palaia custodisce. Soluzione: attiva l'accesso in "
             "Impostazioni › Accesso e login oppure esegui `palaia backup --target "
             "<name>` sul server su cui gira palaia.",

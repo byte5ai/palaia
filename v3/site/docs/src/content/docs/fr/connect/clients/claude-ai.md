@@ -20,7 +20,7 @@ Dans Claude sur le web ou dans l'app de bureau, ouvre Customize → Connectors, 
 https://palaia.example.com/mcp/default
 ```
 
-« default » dans l'adresse est le profil d'outils par défaut de palaia, pas une mémoire. Il inclut toutes tes mémoires, sauf si tu changes cela dans Réglages › Avancé.
+« default » dans l'adresse est le jeu d'outils par défaut de palaia, pas une mémoire. Il inclut toutes tes mémoires, sauf si tu changes cela dans Réglages › Avancé.
 
 Dans le tableau de bord de palaia, le bouton **Ajouter à Claude** ouvre la boîte de dialogue Add custom connector de Claude, avec le nom et cette adresse déjà remplis. Vérifie les deux et confirme ; Claude n'ajoute rien avant que tu le fasses. Le bouton apparaît dès que l'accès cloud est activé.
 

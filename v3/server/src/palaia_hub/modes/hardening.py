@@ -85,9 +85,9 @@ _T = define_messages(
             "mismo y que no dependes de una credencial por defecto.",
             "owner_auto": "Hay una cuenta de propietario local configurada.",
             "exposed_title": "Entiendes que el propio panel de administración ahora es público",
-            "exposed_detail": "El modo «open» pone el contenido de las memorias, los "
+            "exposed_detail": "El modo Público pone el contenido de las memorias, los "
             "tokens y la gestión de hooks en internet, no solo los endpoints de la "
-            "memoria. Elige este modo solo si lo quieres de verdad — el modo «cloud» "
+            "memoria. Elige este modo solo si lo quieres de verdad — el modo Nube "
             "da acceso desde claude.ai, ChatGPT y el móvil y mantiene el panel en tu "
             "VPN/tailnet.",
         },
@@ -127,15 +127,15 @@ _T = define_messages(
             "tls_checked": "Ultimo autotest su {url}: {result}",
             "tls_ok": "raggiungibile con un handshake TLS valido.",
             "tls_bad": "non raggiungibile ({error})",
-            "owner_title": "L'account proprietario ha una password propria",
+            "owner_title": "L'account del proprietario ha una password propria",
             "owner_manual": "Conferma di aver eseguito tu stesso `palaia oauth "
             "set-password` e di non fare affidamento su credenziali predefinite.",
-            "owner_auto": "È configurato un account proprietario locale.",
-            "exposed_title": "Sai che il dashboard di amministrazione stesso ora è pubblico",
+            "owner_auto": "È configurato un account locale del proprietario.",
+            "exposed_title": "Sai che la dashboard di amministrazione stessa ora è pubblica",
             "exposed_detail": "La modalità «open» mette contenuti delle memorie, token "
             "e gestione degli hook su internet, non solo gli endpoint della memoria. "
             "Scegli questa modalità solo se lo vuoi davvero — la modalità «cloud» dà "
-            "accesso da claude.ai, ChatGPT e dal telefono e tiene il dashboard nella "
+            "accesso da claude.ai, ChatGPT e dal telefono e tiene la dashboard nella "
             "tua VPN/tailnet.",
         },
     },

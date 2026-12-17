@@ -231,7 +231,7 @@ export const backupsMessages = defineMessages("backups", {
 
     whatsIncluded:
       "Jedes Gedächtnis im Datenordner von palaia samt Verlauf, die Einstellungen von palaia, " +
-      "dein Besitzer-Konto, der Zugangsschlüssel jeder KI-App, gespeicherte Schlüssel für " +
+      "dein Inhaber-Konto, der Zugangsschlüssel jeder KI-App, gespeicherte Schlüssel für " +
       "Add-ons und verbundene Tools sowie deine Automationen und Webhooks. Ein Gedächtnis, das " +
       "du in einem anderen Ordner angelegt hast, ist nicht dabei. Der Suchindex fehlt; palaia " +
       "baut ihn nach einer Wiederherstellung aus deinen Notizen neu auf.",
@@ -247,12 +247,12 @@ export const backupsMessages = defineMessages("backups", {
     signInOnRestart:
       "Die Dashboard-Anmeldung ist eingeschaltet. Melde dich nach dem Neustart an und lade dein Backup hier herunter.",
     needsSignInTitle: "Backups brauchen die Dashboard-Anmeldung",
-    createOwner: "Besitzer-Konto anlegen",
+    createOwner: "Inhaber-Konto anlegen",
     turningOn: "Wird eingeschaltet …",
     turnOn: "Dashboard-Anmeldung einschalten",
     needsSignInText:
       "Backups enthalten deine Zugangsschlüssel, deshalb bietet palaia sie erst nach der Anmeldung an.",
-    needsOwnerFirst: "Für die Anmeldung brauchst du zuerst ein Besitzer-Konto.",
+    needsOwnerFirst: "Für die Anmeldung brauchst du zuerst ein Inhaber-Konto.",
     restartsOnce: "palaia startet einmal neu, um das zu übernehmen.",
     backUpFromServer: "Stattdessen vom Server aus sichern",
 
@@ -780,7 +780,7 @@ export const backupsMessages = defineMessages("backups", {
     commandCopied: "Comando copiato.",
     copyFailed: "Impossibile copiare. Seleziona il testo e copialo tu.",
     blockedFootnote:
-      "I backup automatici e le copie su Git si configurano anche qui, quando l'accesso al dashboard è attivo.",
+      "I backup automatici e le copie su Git si configurano anche qui, quando l'accesso alla dashboard è attivo.",
     ranBackup: (name: string, artifact: string) => `Backup salvato in ${name}: ${artifact}`,
 
 
@@ -800,7 +800,7 @@ export const backupsMessages = defineMessages("backups", {
 
     whatsIncluded:
       "Ogni memoria nella cartella dei dati di palaia con la sua cronologia, le impostazioni di " +
-      "palaia, il tuo account proprietario, la chiave di accesso di ogni app di AI, le chiavi " +
+      "palaia, l'account del proprietario, la chiave di accesso di ogni app di AI, le chiavi " +
       "salvate per i componenti aggiuntivi e gli strumenti collegati, e le tue automazioni e i " +
       "tuoi webhook. Una memoria che hai creato in un'altra cartella non è inclusa. L'indice di " +
       "ricerca resta fuori; palaia lo ricostruisce dalle tue note dopo un ripristino.",
@@ -814,14 +814,14 @@ export const backupsMessages = defineMessages("backups", {
       "In entrambi i casi ottieni un file nella cartella da cui l'hai eseguito. Conservalo come una password.",
 
     signInOnRestart:
-      "L'accesso al dashboard è attivo. Dopo il riavvio, accedi e scarica qui il tuo backup.",
-    needsSignInTitle: "I backup richiedono l'accesso al dashboard",
-    createOwner: "Crea l'account proprietario",
+      "L'accesso alla dashboard è attivo. Dopo il riavvio, accedi e scarica qui il tuo backup.",
+    needsSignInTitle: "I backup richiedono l'accesso alla dashboard",
+    createOwner: "Crea l'account del proprietario",
     turningOn: "Attivazione…",
-    turnOn: "Attiva l'accesso al dashboard",
+    turnOn: "Attiva l'accesso alla dashboard",
     needsSignInText:
       "I backup contengono le tue chiavi di accesso, quindi palaia li offre solo dopo che hai effettuato l'accesso.",
-    needsOwnerFirst: "Per accedere ti serve prima un account proprietario.",
+    needsOwnerFirst: "Per accedere ti serve prima un account del proprietario.",
     restartsOnce: "palaia si riavvia una volta per applicarlo.",
     backUpFromServer: "Fai il backup dal server",
 

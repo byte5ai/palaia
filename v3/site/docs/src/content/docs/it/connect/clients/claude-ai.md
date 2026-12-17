@@ -9,8 +9,8 @@ L'app di Claude su Mac, Windows e telefono, e claude.ai — un connettore person
 
 ## Cosa serve prima {#what-has-to-be-true-first}
 
-- **Se il tuo palaia è Privato:** Claude si collega da internet, quindi serve l'accesso al cloud. Attivalo nella configurazione o in Impostazioni › Accesso e login; la tua dashboard resta nella tua rete privata.
-- **Se il tuo palaia è Cloud o Pubblico:** Claude accede a palaia con il tuo account, quindi l'accesso di palaia deve essere attivo. Se non lo è ancora, finisci di attivare l'accesso al cloud in Impostazioni › Accesso e login. Ogni piano (anche Free) può aggiungere palaia come connettore personalizzato.
+- **Se il tuo palaia è Privato:** Claude si collega da internet, quindi serve l'accesso cloud. Attivalo nella configurazione o in Impostazioni › Accesso e login; la tua dashboard resta nella tua rete privata.
+- **Se il tuo palaia è Cloud o Pubblico:** Claude accede a palaia con il tuo account, quindi l'accesso di palaia deve essere attivo. Se non lo è ancora, finisci di attivare l'accesso cloud in Impostazioni › Accesso e login. Ogni piano (anche Free) può aggiungere palaia come connettore personalizzato.
 
 ## Quando l'accesso è attivo {#once-sign-in-is-on}
 
@@ -20,7 +20,7 @@ In Claude sul web o nell'app desktop, apri Customize → Connectors, clicca su A
 https://palaia.example.com/mcp/default
 ```
 
-«default» nell'indirizzo è il profilo di strumenti predefinito di palaia, non una memoria. Include tutte le tue memorie, a meno che tu non lo cambi in Impostazioni › Avanzate.
+«default» nell'indirizzo è il set di strumenti predefinito di palaia, non una memoria. Include tutte le tue memorie, a meno che tu non lo cambi in Impostazioni › Avanzate.
 
 Nella dashboard di palaia, il pulsante **Aggiungi a Claude** apre la finestra Add custom connector di Claude con il nome e questo indirizzo già compilati. Controlla entrambi e conferma; Claude non aggiunge nulla prima che tu lo faccia. Il pulsante compare quando l'accesso cloud è attivo.
 
