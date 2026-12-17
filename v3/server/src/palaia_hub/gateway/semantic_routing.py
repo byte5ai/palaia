@@ -39,7 +39,16 @@ from .config import ProfileConfig
 DEFAULT_FIND_LIMIT = 5
 
 
-_WORD = re.compile(r"[a-z0-9]+")
+#: A word: a run of letters and digits in any script (#1092: "über",
+#: "搜索笔记"), never an underscore, so a tool name splits into its parts.
+_WORD = re.compile(r"[^\W_]+")
+#: Scripts written without spaces between words (Chinese, Japanese, Thai,
+#: Lao, Tibetan, Myanmar, Khmer): there a run of letters is a phrase, so a
+#: query word is found anywhere inside a word of the text, as written.
+_UNSPACED = re.compile(
+    "[\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff"
+    "\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002fa1f]"
+)
 
 #: A query word naming a part of the tool's name counts for more than one
 #: its description merely mentions.
@@ -52,14 +61,17 @@ MIN_PREFIX = 4
 
 
 def _words(text: str) -> list[str]:
-    return _WORD.findall(text.lower())
+    return _WORD.findall(text.casefold())
 
 
 def _matches(word: str, words: set[str]) -> bool:
     """``word`` is one of ``words``, or the start of one ("setting" finds
-    "settings")."""
+    "settings"). In a script without spaces it may stand anywhere inside
+    one ("搜索" finds "搜索笔记" and "笔记" finds it too)."""
     if word in words:
         return True
+    if _UNSPACED.search(word):
+        return any(word in w for w in words)
     return len(word) >= MIN_PREFIX and any(w.startswith(word) for w in words)
 
 
