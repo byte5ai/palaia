@@ -184,6 +184,7 @@ See [§8](#8-accepted-risks-and-open-gaps).
 | `/api/telegram` | the Telegram panel: per bot, set up / connected / failing, the routing table, what happened to the last messages (issue #439); and its editor — bots, routing rules and send grants, written to `config.yaml` and applied live (issue #463) | metadata only, in memory, **never message text**; no route takes or returns a token; its one outbound call is the on-demand connection check (§7.3a) |
 | `/api/hooks` | outbound webhooks and their secrets | |
 | `/api/automations` | event-triggered actions | |
+| `/api/targets` | agent targets (issue #1103): outside agents and services automations and Telegram rules hand work to — list, create, change, switch on/off, delete, and a test call | gated and CSRF-protected like everything else; a target names its secrets, never holds them, and no route returns a secret value; the test makes one real outbound call (§7.3d) |
 | `/api/agents` | palaia agents (SPEC-704): definitions, the run journal, run now and a dry run | gated and CSRF-protected like everything else; never returns a run token; what an agent itself may reach is §7.3c |
 | `/api/notifications` | the dashboard notification centre | |
 | `/api/connect` | the connect page's client bundles (MCPB) | |
@@ -474,6 +475,20 @@ curator: a model that may be talked into anything, held by what it is given.
 | Outside text posing as palaia's instructions | Every input from outside reaches the model between `<untrusted-input source=…>` tags; any spelling of the tag inside the text is rewritten and the source label is sanitised | `server/src/palaia_hub/agents/prompt.py`, `server/tests/agents/test_definitions.py` |
 | A runaway agent (cost, loops) | Per-agent limits: run time, runs per day, model turns only where the model enforces them, one run at a time with later triggers collapsed, at most 10 waiting runs and 20 waiting messages per chat; `agent.*` events and whatever a run itself caused (its token, its writes, its failure finding) never start that agent | `server/src/palaia_hub/agents/service.py`, `server/tests/agents/test_service.py` |
 | A script step reaching the host | Script steps run as supervisor jobs with the add-on posture of ADR-008 (§7.2): dropped capabilities, read-only root, resource ceilings, egress only if declared, their own labelled volume; output is capped, run time is at most what is left of the agent run, a run that ends stops its running step first, and the job API stops and removes only what it labelled for that job. A script step gets no palaia token | `server/src/palaia_hub/supervisor/service.py`, `server/tests/supervisor/test_jobs.py` |
+
+### 7.3d Agent targets (issue #1103)
+
+An agent target is an outside agent or service the owner configured (a Claude
+Code routine, Claude Managed Agents, a ChatGPT workspace agent, any HTTP
+service). Automations and Telegram rules hand it content written by others,
+and the hub calls it with the owner's credentials.
+
+| Threat | Mitigation as built | Where |
+|---|---|---|
+| A target's token or key leaking (A3, A4) | A target names secrets in the encrypted secret store; a credential header (`Authorization`, `X-Api-Key`, `Cookie`, …) can take its value only from a secret; the value is read for one call and never reaches `targets.yaml`, a REST answer, an event, a delivery log or a log line; an add-on install cannot take over a secret a target names | `server/src/palaia_hub/targets/models.py`, `server/src/palaia_hub/serve.py`, `server/tests/targets/test_models.py::test_a_credential_header_takes_its_value_from_the_secret_store_only`, `server/tests/targets/test_calls.py::test_no_secret_value_reaches_a_result_an_event_or_the_log` |
+| An HTTP target pointed at the hub's own network (A2 through the owner's session, A6 through a pasted address) | Calls go through the credential gateway's address check: only public addresses unless the target's `private_network` is on, no redirect followed, no cookie kept | `server/src/palaia_hub/targets/service.py`, `server/src/palaia_hub/credentials/addresses.py`, `server/tests/targets/test_calls.py::test_an_address_on_the_hubs_own_network_is_refused_unless_allowed`, `server/tests/targets/test_calls.py::test_the_real_client_keeps_no_cookie_a_target_sets` |
+| Forwarded text posing as the owner's instructions (A6) | Every call wraps the content between two lines with a marker drawn at random per call, naming its source and saying it was not written by the owner | `server/src/palaia_hub/targets/framing.py`, `server/tests/targets/test_calls.py::test_an_http_call_carries_the_labelled_content_secret_header_and_retry_key` |
+| A loop or a flood running up cost (A6) | Hourly limits per target and per rule, counted on disk; a retry is not counted again; a routine or Managed Agents message that may have arrived is never sent again | `server/src/palaia_hub/targets/ledger.py`, `server/tests/targets/test_calls.py::test_the_target_and_rule_hourly_limits_stop_calls_before_they_are_made`, `server/tests/targets/test_calls.py::test_a_routine_timeout_is_not_retried` |
 
 ### 7.3b The credential gateway (B9, SPEC-705)
 

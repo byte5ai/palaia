@@ -50,6 +50,10 @@ capability a user would notice.
 - **palaia's source archive builds the same package as the repository**: it now carries the docs pages and client skills the built hub serves (#1091).
 - **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).
 
+### Automations and agents
+
+- **Automations hand events to outside agents**: a Claude Code routine, a Claude Managed Agents session, a ChatGPT workspace agent or any web service (n8n, Make, Zapier, your own), set up once as a target with its token kept in palaia's secret store. Automations can also start a palaia agent or send a messenger message. Calls are limited per hour, retried only where a retry cannot run the agent twice, and each target has a test button and MCP admin tools (#1103).
+
 ### Telegram
 
 - **A second Claude Code session no longer takes Telegram messages from the

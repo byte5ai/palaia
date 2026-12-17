@@ -20,10 +20,14 @@ Jede Automation hat dieselben drei Teile:
    was passiert ist, woher es kam, in welchem Gedächtnis es passiert ist
    oder ein Detail des Ereignisses, zum Beispiel „nur für das Gedächtnis
    `work`“.
-3. **Dann**: eine von drei Aktionen: **Benachrichtige mich** (im Dashboard
-   angezeigt), **Notiz in einem Gedächtnis speichern** oder **Wert im
-   Notizblock speichern**. Willst du etwas an ein anderes System außerhalb
-   von palaia schicken, nimm stattdessen einen [Webhook](#webhooks).
+3. **Dann**: was passiert. **Mir eine Benachrichtigung schicken** (im
+   Dashboard angezeigt), **Eine Notiz im Eingang eines Gedächtnisses
+   speichern**, **Einen Wert im Notizblock speichern**, **Einen meiner
+   palaia-Agenten starten**, **Über den Messenger von palaia eine Nachricht
+   senden** (an eine KI-Sitzung, auch an eine Claude-Code-Sitzung) oder
+   **An einen externen Agenten übergeben (Agenten-Ziel)**, siehe
+   [Agenten-Ziele](#agent-targets). Willst du jedes Ereignis an ein anderes
+   System schicken, nimm einen [Webhook](#webhooks).
 
 <!-- screenshot: the automations editor, three cards (when / if / then)
      stacked in a rule -->
@@ -47,6 +51,39 @@ der „Dann“-Teil tut, bevor du testest. Jedes Mal, wenn eine Regel auslöst,
 echt oder als Test, wird das mit dem Ergebnis festgehalten. So siehst du auf
 einen Blick, ob eine Regel, die du vor einer Weile eingerichtet hast,
 überhaupt noch etwas tut.
+
+## Agenten-Ziele {#agent-targets}
+
+Ein Agenten-Ziel ist ein externer Agent oder Dienst, dem palaia Arbeit
+übergeben kann. Du richtest es einmal unter **Automationen › Agenten-Ziele**
+mit **Agenten-Ziel hinzufügen** ein und wählst es dann im *Dann* einer
+Automation oder in einer
+[Telegram-Regel](/telegram/#decide-where-messages-go). Es gibt vier Arten:
+
+- **Claude-Routine**: eine gespeicherte Claude-Code-Routine, die palaia über
+  ihren API-Trigger startet. Jeder Aufruf startet eine neue Sitzung, und der
+  gespeicherte Prompt der Routine muss sagen, was mit dem Text von palaia
+  geschehen soll.
+- **Claude Managed Agent**: ein Agent, den du mit Claude Managed Agents
+  betreibst. palaia hält eine Sitzung pro Automation oder Telegram-Chat, und
+  die Antwort des Agenten kommt in den Telegram-Chat zurück.
+- **ChatGPT-Workspace-Agent**: ein Workspace-Agent in ChatGPT (Business oder
+  Enterprise), den palaia über seinen API-Kanal startet.
+- **Webdienst**: jeder Dienst, der eine Web-Anfrage annimmt, zum Beispiel
+  dein eigener Server, Zapier oder n8n.
+
+Tokens und Schlüssel landen direkt im Geheimnisspeicher von palaia; palaia
+zeigt sie nie wieder an. Was palaia weitergibt, ist als Inhalt von außen
+gekennzeichnet, damit der Agent es als Information behandelt und nicht als
+deine Anweisung.
+
+Jedes Ziel und jede Automation hat eine Grenze für Aufrufe pro Stunde (20,
+solange du nichts änderst). Schlägt ein Aufruf fehl, versucht palaia es nur
+dort erneut, wo das den Agenten nicht doppelt starten kann: Eine
+Claude-Routine oder eine Nachricht an einen Managed Agent, die vielleicht
+schon angekommen ist, wird nicht noch einmal gesendet. **Testen** schickt
+eine kurze Testnachricht als echten Aufruf. Die Einzelheiten zu jeder Art
+stehen in der [Referenz zu Agenten-Zielen](https://github.com/byte5ai/palaia/blob/main/v3/docs/targets.md).
 
 ## Webhooks {#webhooks}
 

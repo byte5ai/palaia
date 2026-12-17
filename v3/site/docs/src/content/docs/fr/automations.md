@@ -20,11 +20,14 @@ Chaque automatisation a les trois mêmes parties :
    vraiment. Elle vérifie ce qui s'est passé, d'où ça vient, la mémoire où
    c'est arrivé, ou un détail de l'événement : par exemple « seulement pour
    la mémoire `work` ».
-3. **Alors** : l'une de trois actions. **M'envoyer une notification**
-   (affichée dans le tableau de bord), **Enregistrer une note dans une
-   mémoire** ou **Enregistrer une valeur dans le bloc-notes**. Pour envoyer
-   quelque chose à un autre système en dehors de palaia, utilise plutôt un
-   [webhook](#webhooks).
+3. **Alors** : ce qui se passe. **M'envoyer une notification** (affichée
+   dans le tableau de bord), **Enregistrer une note dans la boîte de
+   réception d'une mémoire**, **Enregistrer une valeur dans le bloc-notes**,
+   **Lancer un de mes agents palaia**, **Envoyer un message par la
+   messagerie de palaia** (à une session d'IA, y compris une session Claude
+   Code) ou **Le confier à un agent externe (cible d'agent)** ; voir
+   [Cibles d'agents](#agent-targets). Pour envoyer chaque événement à un
+   autre système, utilise un [webhook](#webhooks).
 
 <!-- screenshot: the automations editor, three cards (when / if / then)
      stacked in a rule -->
@@ -48,6 +51,40 @@ vérifie ce que fait la partie « alors » avant de la tester. Chaque fois
 qu'une règle se déclenche, en vrai ou en test, c'est consigné avec le
 résultat : tu vois ainsi d'un coup d'œil si une règle créée il y a un
 moment fait encore quelque chose.
+
+## Cibles d'agents {#agent-targets}
+
+Une cible d'agent est un agent ou un service externe à qui palaia peut
+confier du travail. Tu la configures une fois dans **Automatisations ›
+Cibles d'agents** avec **Ajouter une cible d'agent**, puis tu la choisis
+dans le *Alors* d'une automatisation ou dans une
+[règle Telegram](/telegram/#decide-where-messages-go). Il en existe quatre
+sortes :
+
+- **Routine Claude** : une routine Claude Code enregistrée que palaia lance
+  par son déclencheur API. Chaque appel lance une nouvelle session, et le
+  prompt enregistré de la routine doit dire quoi faire du texte que palaia
+  envoie.
+- **Claude Managed Agent** : un agent que tu héberges avec Claude Managed
+  Agents. palaia garde une session par automatisation ou par discussion
+  Telegram, et la réponse de l'agent revient dans la discussion Telegram.
+- **Agent d'espace de travail ChatGPT** : un agent d'espace de travail
+  ChatGPT (Business ou Enterprise) que palaia lance par son canal API.
+- **Service web** : tout service qui accepte une requête web, comme ton
+  propre serveur, Zapier ou n8n.
+
+Les jetons et les clés vont directement dans le coffre de secrets de
+palaia ; palaia ne les affiche plus jamais. Ce que palaia transmet est
+marqué comme venant de l'extérieur, pour que l'agent le traite comme une
+information et non comme tes instructions.
+
+Chaque cible et chaque automatisation ont une limite d'appels par heure
+(20 si tu ne la changes pas). Quand un appel échoue, palaia ne réessaie que
+là où cela ne peut pas lancer l'agent deux fois : une routine Claude, ou un
+message à un Managed Agent, qui est peut-être déjà arrivé n'est pas renvoyé.
+**Tester** envoie un court message de test comme un vrai appel. Les détails
+de chaque sorte sont dans la
+[référence des cibles d'agents](https://github.com/byte5ai/palaia/blob/main/v3/docs/targets.md).
 
 ## Webhooks {#webhooks}
 

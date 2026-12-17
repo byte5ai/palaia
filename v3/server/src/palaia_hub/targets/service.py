@@ -1,0 +1,378 @@
+"""Calling targets: limits, secrets, retries and events, the same for every
+kind (issue #1103).
+
+:meth:`TargetService.call` makes one attempt: it checks the target is on,
+counts the call against the target's and the rule's hourly limits (first
+attempt only), reads the secrets the target names for this call only, and
+hands the content to the kind's adapter. It never raises for a failed call;
+the :class:`CallResult` says what happened and whether another attempt may
+be made, which follows the kind's retry rule
+(:data:`~palaia_hub.targets.models.RetryKind`): a call that certainly did not
+arrive may always be retried, one that may have arrived only where the
+service recognises a retry.
+
+Automations retry through their own durable outbox and call
+:meth:`TargetService.call` once per attempt. A Telegram rule cannot keep the
+message on disk (ADR-006), so :meth:`TargetService.call_with_retries` retries
+in memory, a few times within minutes, and is lost on a restart.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+from typing import Any, Protocol
+
+import httpx
+
+from ..credentials.addresses import (
+    CheckedBackend,
+    CheckedTransport,
+    environment_proxy_mounts,
+)
+from .adapters import ADAPTERS, CallContext, CallFailed
+from .framing import Forward
+from .ledger import TargetLedger
+from .models import KindInfo, TargetConfig, TargetInfo
+from .store import TargetStore
+from .texts import T
+
+logger = logging.getLogger("palaia_hub.targets.service")
+
+#: In-memory retries of a call no outbox carries (a Telegram rule).
+BACKGROUND_ATTEMPTS = 4
+_BACKGROUND_BACKOFF = (5.0, 30.0, 120.0)
+#: The longest wait a service's ``Retry-After`` may impose on a retry.
+_MAX_RETRY_AFTER = 300.0
+
+#: What a test call sends when the owner typed nothing.
+TEST_TEXT = "This is a test message from palaia. No action is needed."
+
+
+class SecretReader(Protocol):
+    def get(self, name: str) -> str | None: ...
+
+
+Publish = Callable[[str, dict[str, Any]], None]
+ClientFactory = Callable[[bool], httpx.AsyncClient]
+
+
+@dataclass
+class CallResult:
+    """What one call to a target did."""
+
+    ok: bool
+    detail: str
+    target: str
+    kind: str
+    link: str | None = None
+    reply: str | None = None
+    #: Whether another attempt may be made (the kind's retry rule allows it).
+    retryable: bool = False
+    retry_after: float | None = None
+    #: Refused by an hourly limit; never retried.
+    limited: bool = False
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "detail": self.detail,
+            "target": self.target,
+            "kind": self.kind,
+            "link": self.link,
+            "reply": self.reply,
+            "retryable": self.retryable,
+            "limited": self.limited,
+        }
+
+
+def _no_cookies() -> CookieJar:
+    """A cookie jar that accepts none: a target's ``Set-Cookie`` never
+    travels with a later call."""
+    return CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
+
+
+def default_client_factory() -> ClientFactory:
+    """Two HTTP clients, built on first use: one that connects only to
+    public addresses and one that also reaches the hub's own network (for a
+    target its owner allowed there). Both check and pin every address they
+    connect to (:mod:`palaia_hub.credentials.addresses`), follow no
+    redirect, keep no cookie, and go through the outbound proxy the hub's
+    environment names."""
+    clients: dict[bool, httpx.AsyncClient] = {}
+
+    def factory(private_network: bool) -> httpx.AsyncClient:
+        client = clients.get(private_network)
+        if client is None:
+
+            def backend(proxy: httpx.Proxy | None = None) -> CheckedBackend:
+                return CheckedBackend(allow_private=private_network, proxy=proxy)
+
+            client = httpx.AsyncClient(
+                transport=CheckedTransport(verify=True, backend=backend()),
+                mounts=environment_proxy_mounts(True, backend),
+                follow_redirects=False,
+                trust_env=False,
+                cookies=_no_cookies(),
+            )
+            clients[private_network] = client
+        return client
+
+    factory.clients = clients  # type: ignore[attr-defined]
+    return factory
+
+
+class TargetService:
+    """Calls targets for automations and Telegram rules."""
+
+    def __init__(
+        self,
+        store: TargetStore,
+        secrets: SecretReader,
+        ledger: TargetLedger,
+        *,
+        client_factory: ClientFactory | None = None,
+        publish: Publish | None = None,
+        base_urls: Mapping[str, str] | None = None,
+        sleep: Callable[[float], Awaitable[None]] | None = None,
+    ) -> None:
+        self.store = store
+        self.ledger = ledger
+        self._secrets = secrets
+        self._clients = client_factory or default_client_factory()
+        self.publish = publish
+        self._base_urls = dict(base_urls or {})
+        self._sleep = sleep or asyncio.sleep
+        self._tasks: set[asyncio.Task[None]] = set()
+
+    # -------------------------------------------------------------- queries
+
+    @staticmethod
+    def kinds() -> list[KindInfo]:
+        return [adapter.info for adapter in ADAPTERS.values()]
+
+    @staticmethod
+    def kind_info(kind: str) -> KindInfo:
+        return ADAPTERS[kind].info
+
+    def info(self, target: TargetConfig) -> TargetInfo:
+        missing = sorted(
+            name for name in target.secret_names() if not (self._secrets.get(name) or "").strip()
+        )
+        return TargetInfo(
+            target=target, capabilities=self.kind_info(target.kind), missing_secrets=missing
+        )
+
+    def can_reply(self, name: str) -> bool:
+        target = self.store.get(name)
+        return target is not None and self.kind_info(target.kind).can_reply
+
+    # ---------------------------------------------------------------- calls
+
+    def _secret(self, target: TargetConfig) -> Callable[[str], str]:
+        def read(name: str) -> str:
+            value = (self._secrets.get(name) or "").strip()
+            if not value:
+                raise CallFailed(
+                    T("missing_secret", target=target.name, secret=name),
+                    arrived=False,
+                    permanent=True,
+                )
+            return value
+
+        return read
+
+    def _emit(self, event: str, data: dict[str, Any]) -> None:
+        if self.publish is None:
+            return
+        try:
+            self.publish(event, data)
+        except Exception:  # noqa: BLE001 - an event must never break a call
+            logger.warning("could not publish %s", event, exc_info=True)
+
+    async def call(
+        self,
+        name: str,
+        forward: Forward,
+        *,
+        rule: str,
+        rule_limit: int | None = None,
+        first_attempt: bool = True,
+        wait_for_reply: bool = False,
+        test: bool = False,
+        even_if_disabled: bool = False,
+    ) -> CallResult:
+        """One attempt at handing ``forward`` to the target ``name``."""
+        target = self.store.get(name)
+        if target is None:
+            return CallResult(
+                ok=False,
+                detail=T("missing_target", target=name),
+                target=name,
+                kind="",
+            )
+        info = self.kind_info(target.kind)
+        if not target.enabled and not even_if_disabled:
+            return self._failed(target, rule, T("disabled", target=name), test=test)
+        if first_attempt:
+            admission = self.ledger.admit(
+                target=name,
+                rule=rule,
+                target_limit=target.max_calls_per_hour,
+                rule_limit=rule_limit,
+            )
+            if not admission.allowed:
+                key = "limit_target" if admission.limit == "target" else "limit_rule"
+                result = self._failed(
+                    target,
+                    rule,
+                    T(key, target=name, maximum=admission.maximum),
+                    test=test,
+                )
+                result.limited = True
+                return result
+        context = CallContext(
+            target=target,
+            client=self._clients,
+            secret=self._secret(target),
+            ledger=self.ledger,
+            wait_for_reply=wait_for_reply and info.can_reply,
+            sleep=self._sleep,
+            base_urls=self._base_urls,
+        )
+        try:
+            outcome = await ADAPTERS[target.kind].call(forward, context)
+        except CallFailed as exc:
+            retryable = not exc.permanent and (
+                exc.arrived is False or (exc.arrived is None and info.retry in ("safe", "keyed"))
+            )
+            if retryable and target.kind == "http" and not getattr(target, "retry", True):
+                retryable = False
+            result = self._failed(target, rule, str(exc), test=test)
+            result.retryable = retryable
+            result.retry_after = exc.retry_after
+            return result
+        except Exception as exc:  # noqa: BLE001 - one target must not break its caller
+            # The exception's type only: its text may quote an address that
+            # holds a credential.
+            logger.warning("target %r: call failed with %s", name, type(exc).__name__)
+            return self._failed(target, rule, T("unexpected", error=type(exc).__name__), test=test)
+        self._emit(
+            "target.called",
+            {
+                "target": name,
+                "kind": target.kind,
+                "rule": rule,
+                "test": test,
+                "replied": outcome.reply is not None,
+            },
+        )
+        return CallResult(
+            ok=True,
+            detail=outcome.detail,
+            target=name,
+            kind=target.kind,
+            link=outcome.link,
+            reply=outcome.reply,
+        )
+
+    def _failed(self, target: TargetConfig, rule: str, detail: str, *, test: bool) -> CallResult:
+        logger.info("target %r (%s) for %s: %s", target.name, target.kind, rule, detail)
+        self._emit(
+            "target.failed",
+            {
+                "target": target.name,
+                "kind": target.kind,
+                "rule": rule,
+                "test": test,
+                "error": detail,
+            },
+        )
+        return CallResult(ok=False, detail=detail, target=target.name, kind=target.kind)
+
+    async def call_with_retries(
+        self,
+        name: str,
+        forward: Forward,
+        *,
+        rule: str,
+        rule_limit: int | None = None,
+        wait_for_reply: bool = False,
+    ) -> CallResult:
+        """:meth:`call`, retried in memory while the kind's rule allows it."""
+        result = await self.call(
+            name, forward, rule=rule, rule_limit=rule_limit, wait_for_reply=wait_for_reply
+        )
+        for delay in _BACKGROUND_BACKOFF[: BACKGROUND_ATTEMPTS - 1]:
+            if result.ok or not result.retryable:
+                return result
+            wait = min(max(delay, result.retry_after or 0.0), _MAX_RETRY_AFTER)
+            await self._sleep(wait)
+            result = await self.call(
+                name,
+                forward,
+                rule=rule,
+                rule_limit=rule_limit,
+                first_attempt=False,
+                wait_for_reply=wait_for_reply,
+            )
+        return result
+
+    def call_in_background(
+        self,
+        name: str,
+        forward: Forward,
+        *,
+        rule: str,
+        rule_limit: int | None = None,
+        wait_for_reply: bool = False,
+        done: Callable[[CallResult], Awaitable[None]] | None = None,
+    ) -> None:
+        """Start :meth:`call_with_retries` without waiting for it; ``done``
+        gets the result (and relays an answer, for a Telegram rule)."""
+
+        async def run() -> None:
+            result = await self.call_with_retries(
+                name, forward, rule=rule, rule_limit=rule_limit, wait_for_reply=wait_for_reply
+            )
+            if done is not None:
+                try:
+                    await done(result)
+                except Exception:  # noqa: BLE001 - a relay failure is logged, not raised
+                    logger.warning("target %r: handling the result failed", name, exc_info=True)
+
+        task = asyncio.get_running_loop().create_task(run(), name=f"target-{name}")
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def test(self, name: str, text: str | None = None) -> CallResult:
+        """One real call with a test text, also to a switched-off target.
+        It counts against the target's hourly limit like any call."""
+        forward = Forward(
+            text=(text or "").strip() or TEST_TEXT,
+            source="a test message from palaia's owner",
+            conversation=f"test:{name}",
+            call_id=f"test-{time.time_ns()}",
+        )
+        return await self.call(name, forward, rule=f"test:{name}", test=True, even_if_disabled=True)
+
+    async def aclose(self) -> None:
+        for task in list(self._tasks):
+            task.cancel()
+        clients: dict[bool, httpx.AsyncClient] = getattr(self._clients, "clients", {})
+        for client in list(clients.values()):
+            await client.aclose()
+        clients.clear()
+
+
+__all__ = [
+    "BACKGROUND_ATTEMPTS",
+    "TEST_TEXT",
+    "CallResult",
+    "TargetService",
+    "default_client_factory",
+]
