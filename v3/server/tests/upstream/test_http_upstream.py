@@ -173,6 +173,8 @@ async def test_a_wrong_token_leaves_the_upstream_down_with_a_reason(
         assert status.detail
         # The rejected credential is never quoted back.
         assert "not-the-right-token" not in status.detail
+        # #1092: told apart from an outage, so a key change is rolled back.
+        assert status.sign_in_refused is True
     finally:
         await service.aclose()
 
