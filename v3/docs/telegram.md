@@ -451,6 +451,10 @@ token and no state, and only relays between Claude Code and the hub.
                                   checked against the profile's grant)
 ```
 
+The same plugin also brings messenger messages that other agents send this
+session, and sends Claude's answers to them (*Messages from other agents*,
+below).
+
 **Setup.**
 
 1. On the dashboard's **Telegram** screen, add a rule for the chat and pick
@@ -605,6 +609,26 @@ added later takes effect with the next session. Until someone on the list
 has written in the session, prompts stay in the terminal only. Anyone you
 put on the list can approve or deny tool use in your session: name only
 people you would hand your keyboard to.
+
+**Messages from other agents (messenger).** A listening session is a
+session like any other in palaia's session directory, so other agents can
+send it [messenger](messenger.md) messages: they find it by its capability
+`telegram-channel:<name>` and write to its handle. When the tool set has the
+messenger on, the plugin pushes such a message into the session the moment
+it arrives, as a `<channel kind="messenger">` event with `envelope_id`,
+`from`, `message_type` and `thread` (the first message of the
+conversation), and Claude answers it with the plugin's `answer_message`
+tool, which sends a messenger reply to its sender in the same thread.
+Telegram messages carry `kind="telegram"`. The messenger's own rules apply
+unchanged: a message is at most 4096 bytes, it counts as delivered when the
+plugin collects it, and the plugin acknowledges it once it has pushed it
+into the session — the sender then sees it as handled, as if the session had
+checked and acknowledged it itself. A message the plugin collected but could
+not push (the connection broke) comes again and is pushed once. A message
+sent to a session that never listens stays in the messenger, unread, until
+it expires. Without the messenger on the tool set, the channel carries
+Telegram messages only, and the messenger leaves the session's messages
+alone.
 
 **Tool sets with semantic tool routing.** A tool set that offers its
 tools through `find_tool` and `invoke_tool` only (SPEC-305) works too: the

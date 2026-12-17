@@ -28,6 +28,11 @@ itself; instead the message points at where the detail already lives in
 your memory, so the receiving session reads the full thing from the one
 place it's kept rather than from a copy that can drift out of date.
 
+A Claude Code session started with palaia's channel plugin (see
+[Telegram](/telegram/#talk-to-a-claude-code-session)) gets such a message
+the moment it arrives, without checking for it, and Claude can answer it
+right there.
+
 You see this traffic on the same Live sessions tab under **Messages**, one
 row per message (sender, recipient, subject), headline first and the full
 text when you open the row — this is an administrator-only view; the sessions
