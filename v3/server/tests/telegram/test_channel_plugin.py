@@ -37,12 +37,16 @@ from typing import IO, Any
 
 import pytest
 import uvicorn
+from fastmcp import FastMCP
 
 from palaia_hub.directory.service import DirectoryService
 from palaia_hub.directory.store import DirectoryStore
 from palaia_hub.gateway.config import ProfileConfig
+from palaia_hub.gateway.messenger_tools import build_messenger_server
 from palaia_hub.gateway.semantic_routing import build_semantic_routing_server
 from palaia_hub.gateway.telegram_tools import build_telegram_gateway, build_telegram_server
+from palaia_hub.messenger.service import MessengerService
+from palaia_hub.messenger.store import MessengerStore
 from palaia_hub.telegram.channels import CHANNEL_CAPABILITY_PREFIX
 from palaia_hub.telegram.models import MAX_MESSAGE_CHARS, TelegramSettings
 from palaia_hub.telegram.service import TelegramService
@@ -92,10 +96,23 @@ class _Hub:
     """The Telegram tool server on a real socket, in a thread with its own
     event loop — the loop the connector's state lives in."""
 
-    def __init__(self, service: TelegramService, *, semantic_routing: bool = False) -> None:
+    def __init__(
+        self,
+        service: TelegramService,
+        *,
+        semantic_routing: bool = False,
+        messenger: MessengerService | None = None,
+    ) -> None:
         self.service = service
         self.port = _free_port()
-        if semantic_routing:
+        if messenger is not None:
+            # A profile with the messenger on (issue #1084): its tools next to
+            # the Telegram ones, as the gateway mounts both.
+            both = FastMCP(name="profile")
+            both.mount(build_telegram_server(service, profile="default"))
+            both.mount(build_messenger_server(messenger))
+            app = both.http_app(path="/")
+        elif semantic_routing:
             # A profile with semantic tool routing offers find_tool and
             # invoke_tool only (SPEC-305), wrapped around the real tools.
             router = build_semantic_routing_server(
@@ -235,13 +252,17 @@ _RELAY_SETTINGS: dict[str, Any] = {
 
 
 def _service(
-    directory: DirectoryService, fake_api: FakeBotApi, settings: dict[str, Any] = _SETTINGS
+    directory: DirectoryService,
+    fake_api: FakeBotApi,
+    settings: dict[str, Any] = _SETTINGS,
+    messenger: MessengerService | None = None,
 ) -> TelegramService:
     return TelegramService(
         TelegramSettings.model_validate(settings),
         fake_api,
         FakeSecrets({"telegram_personal": "1:AAH-test"}),
         directory=directory,
+        inbox=messenger,
     )
 
 
@@ -254,6 +275,25 @@ def hub(directory: DirectoryService, fake_api: FakeBotApi) -> Iterator[_Hub]:
 @pytest.fixture
 def relay_hub(directory: DirectoryService, fake_api: FakeBotApi) -> Iterator[_Hub]:
     with _Hub(_service(directory, fake_api, _RELAY_SETTINGS)) as running:
+        yield running
+
+
+@pytest.fixture
+def messenger_store() -> MessengerStore:
+    return MessengerStore(":memory:")
+
+
+@pytest.fixture
+def messenger(messenger_store: MessengerStore, directory: DirectoryService) -> MessengerService:
+    return MessengerService(messenger_store, directory)
+
+
+@pytest.fixture
+def messenger_hub(
+    directory: DirectoryService, fake_api: FakeBotApi, messenger: MessengerService
+) -> Iterator[_Hub]:
+    service = _service(directory, fake_api, messenger=messenger)
+    with _Hub(service, messenger=messenger) as running:
         yield running
 
 
@@ -346,7 +386,12 @@ def test_a_routed_telegram_message_reaches_the_session_and_the_answer_goes_back(
     # 4. Claude answers with `reply`; a long answer goes out in parts, the
     #    first threaded under the question, all through the hub's grant.
     tools = plugin.request("tools/list", {})["result"]["tools"]
-    assert {tool["name"] for tool in tools} == {"reply", "edit_message", "take_over_channel"}
+    assert {tool["name"] for tool in tools} == {
+        "reply",
+        "edit_message",
+        "take_over_channel",
+        "answer_message",
+    }
     answer = "y" * (MAX_MESSAGE_CHARS + 10)
     replied = plugin.request(
         "tools/call",
@@ -435,7 +480,12 @@ def test_a_session_not_started_as_a_channel_does_not_listen(hub: _Hub, tmp_path:
         )
         plain.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
         tools = plain.request("tools/list", {})["result"]["tools"]
-        assert {tool["name"] for tool in tools} == {"reply", "edit_message", "take_over_channel"}
+        assert {tool["name"] for tool in tools} == {
+            "reply",
+            "edit_message",
+            "take_over_channel",
+            "answer_message",
+        }
         deadline = time.monotonic() + 3
         while "does not listen" not in plain.log():
             assert time.monotonic() < deadline, plain.log()
@@ -593,6 +643,117 @@ def test_a_long_reply_is_never_split_inside_a_character() -> None:
     assert json.loads(result.stdout) == {"whole": True, "joined": True, "n": 2}
 
 
+def test_an_envelope_handed_over_again_is_pushed_once_and_acked_until_it_sticks() -> None:
+    """Issue #1084: when the wait call that carried an acknowledgement is
+    lost, the hub hands the envelope over again; the plugin keeps asking to
+    acknowledge it and does not push it into the session a second time."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const item = { envelope: { id: 'e1', from: 'peer', type: 'inform',"
+        "    subject: 's', body: 'b', urgency: 'normal', created_at: 1 }, thread: 'e1' };"
+        "  const waits = [];"
+        "  const answers = ["
+        "    () => ({ structuredContent: { messages: [], envelopes: [item] } }),"
+        "    () => { throw new Error('connection reset'); },"
+        "    () => ({ structuredContent: { messages: [],"
+        "      envelopes: [{ ...item, redelivered: true }] } }),"
+        "    () => ({ structuredContent: { messages: [], envelopes: [], acked: ['e1'] } }),"
+        "  ];"
+        "  const pushed = [];"
+        "  let channel;"
+        "  const hub = { callTool: async (name, args) => {"
+        "    if (name === 'telegram_channel_open')"
+        "      return { structuredContent: { handle: 'h', session_secret: 's' } };"
+        "    waits.push(args.acks || []);"
+        "    if (waits.length === answers.length) channel.stopped = true;"
+        "    return answers[waits.length - 1]();"
+        "  } };"
+        "  channel = new m.Channel(hub, { name: 'laptop', emit: (x) => pushed.push(x) });"
+        "  await channel.run();"
+        "  console.log(JSON.stringify({ waits, pushed: pushed.length,"
+        "    pending: channel.pendingAcks }));"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    assert json.loads(result.stdout) == {
+        "waits": [[], ["e1"], ["e1"], ["e1"]],
+        "pushed": 1,
+        "pending": [],
+    }
+
+
+def test_an_answer_goes_out_from_the_session_the_envelope_reached() -> None:
+    """Issue #1084: only an envelope's recipient may answer it, so after the
+    plugin reopened its channel under a new handle, answer_message still
+    sends from the handle the envelope was addressed to."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const calls = [];"
+        "  const hub = { callTool: async (name, args) => {"
+        "    calls.push([name, args]);"
+        "    return { structuredContent: { envelopes: [{ id: 'e9' }] } }; } };"
+        "  const channel = new m.Channel(hub, { name: 'laptop', emit: () => {} });"
+        "  channel.handle = 'old'; channel.secret = 'old-secret';"
+        "  channel._deliverEnvelope({ envelope: { id: 'e1', from: 'peer', type: 'question',"
+        "    subject: 'status', body: 'green?', created_at: 1 }, thread: 'e1' });"
+        "  channel.handle = 'new'; channel.secret = 'new-secret';"
+        "  const result = await m.callTool(hub, 'answer_message',"
+        "    { envelope_id: 'e1', text: 'yes' }, channel);"
+        "  console.log(JSON.stringify({ calls, text: result.content[0].text }));"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    out = json.loads(result.stdout)
+    [[name, args]] = out["calls"]
+    assert name == "messenger_send"
+    assert (args["handle"], args["session_secret"], args["to"], args["reply_to"]) == (
+        "old",
+        "old-secret",
+        "peer",
+        "e1",
+    )
+    assert args["subject"] == "Re: status"
+    assert out["text"] == "sent (envelope e9) to peer"
+
+
+def test_closing_the_session_acknowledges_what_it_pushed_last() -> None:
+    """Issue #1084: an envelope pushed after the last wait is acknowledged
+    when Claude Code closes the plugin, not left unread for its sender."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const calls = [];"
+        "  const hub = { callTool: async (name, args) => {"
+        "    calls.push([name, args]); return {}; } };"
+        "  const channel = new m.Channel(hub, { name: 'laptop', emit: () => {} });"
+        "  channel.handle = 'h'; channel.secret = 's'; channel.pendingAcks = ['e2'];"
+        "  await channel.close();"
+        "  console.log(JSON.stringify(calls));"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    assert json.loads(result.stdout) == [
+        ["telegram_channel_close", {"handle": "h", "session_secret": "s", "acks": ["e2"]}]
+    ]
+
+
 def test_tool_approvals_are_relayed_to_the_named_senders_only(
     relay_hub: _Hub, tmp_path: Path, fake_api: FakeBotApi
 ) -> None:
@@ -669,5 +830,86 @@ def test_tool_approvals_are_relayed_to_the_named_senders_only(
         assert [m for m in seen if m.get("method") == "notifications/claude/channel"] == []
         assert len([m for m in seen if "permission" in str(m.get("method"))]) == 1
         assert "ignored an answer" in plugin.log()
+    finally:
+        _stop(plugin.process)
+
+
+def test_a_messenger_envelope_reaches_the_session_and_the_answer_goes_back(
+    messenger_hub: _Hub,
+    tmp_path: Path,
+    directory: DirectoryService,
+    messenger: MessengerService,
+    messenger_store: MessengerStore,
+) -> None:
+    """Issue #1084: an envelope another agent sends to the channel session's
+    handle is pushed into the session as a channel event, acknowledged once
+    pushed, and answer_message answers it in the same thread."""
+    plugin = _Plugin(messenger_hub.url, tmp_path)
+    try:
+        _initialize(plugin)
+        [session] = _listening(messenger_hub)
+        agent = messenger_hub.run(directory.register(scope="build agent", ttl_seconds=600))
+        sent = messenger_hub.run(
+            messenger.send(
+                sender=agent.session.handle,
+                session_secret=agent.session_secret,
+                message_type="question",
+                to=session.handle,
+                subject="build status",
+                body="is main green?",
+                expects_reply=True,
+            )
+        ).envelopes[0]
+
+        event = plugin.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+        assert event["params"]["content"] == "build status\n\nis main green?"
+        assert event["params"]["meta"] == {
+            "kind": "messenger",
+            "envelope_id": sent.id,
+            "from": agent.session.handle,
+            "message_type": "question",
+            "thread": sent.id,
+            "urgency": "normal",
+            "expects_reply": "true",
+            "ts": event["params"]["meta"]["ts"],
+        }
+
+        # Pushed, so acknowledged through the messenger by the next wait.
+        def state() -> str:
+            item, _ = messenger_store.item(sent.id)
+            assert item is not None
+            return item.state
+
+        deadline = time.monotonic() + _TIMEOUT
+        while state() != "acked":
+            assert time.monotonic() < deadline, f"never acked ({state()}); {plugin.log()}"
+            time.sleep(0.05)
+
+        answered = plugin.request(
+            "tools/call",
+            {"name": "answer_message", "arguments": {"envelope_id": sent.id, "text": "yes"}},
+        )["result"]
+        assert not answered.get("isError"), answered
+        inbox = messenger_hub.run(messenger.check(agent.session.handle, agent.session_secret))
+        [reply] = inbox.envelopes
+        assert (reply.from_, reply.reply_to, reply.subject, reply.body) == (
+            session.handle,
+            sent.id,
+            "Re: build status",
+            "yes",
+        )
+
+        unknown = plugin.request(
+            "tools/call",
+            {"name": "answer_message", "arguments": {"envelope_id": "nope", "text": "x"}},
+        )["result"]
+        assert unknown["isError"]
+
+        # A Telegram message on the same channel is marked as one.
+        update = message_update(1, chat_id=4242, text="ping", chat_type="private")
+        outcome = messenger_hub.run(messenger_hub.service.handle_update("personal", update))
+        assert outcome.delivered, outcome.detail
+        telegram = plugin.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+        assert telegram["params"]["meta"]["kind"] == "telegram"
     finally:
         _stop(plugin.process)
