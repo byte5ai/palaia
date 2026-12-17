@@ -76,7 +76,7 @@ _T = define_messages(
         },
         "de": {
             "owner_only_target_secret": (
-                "Nur ein angemeldeter Eigentümer kann dieses Geheimnis ändern: Ein Agentenziel "
+                "Nur ein angemeldeter Inhaber kann dieses Geheimnis ändern: Ein Agenten-Ziel "
                 "nutzt es, und ein neuer Wert könnte die Schlüssel dieses Ziels woanders "
                 "hinschicken. Melde dich im Dashboard an oder schalte die Anmeldung unter "
                 "Einstellungen › Zugang & Anmeldung ein."
@@ -150,7 +150,7 @@ _T = define_messages(
         "it": {
             "owner_only_target_secret": (
                 "Solo un proprietario che ha effettuato l'accesso può cambiare questo segreto: "
-                "lo usa una destinazione di agente, e un nuovo valore potrebbe inviare le "
+                "lo usa una destinazione agente, e un nuovo valore potrebbe inviare le "
                 "chiavi di quella destinazione altrove. Accedi alla dashboard oppure attiva "
                 "l'accesso in Impostazioni › Accesso e login."
             ),

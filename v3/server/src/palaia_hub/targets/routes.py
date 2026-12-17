@@ -85,7 +85,7 @@ _T = define_messages(
                 "auf ein anderes Ziel oder entferne sie."
             ),
             "owner_only": (
-                "Nur ein angemeldeter Eigentümer kann ein Agentenziel anlegen oder ändern, und "
+                "Nur ein angemeldeter Inhaber kann ein Agenten-Ziel anlegen oder ändern, und "
                 "in diesem Dashboard ist niemand angemeldet: Ein Ziel bestimmt, wohin deine "
                 "gespeicherten Schlüssel gehen, also könnte ohne Anmeldung jeder in deinem "
                 "Netzwerk sie an eine eigene Adresse schicken. Lösung: Schalte die Anmeldung "
@@ -125,7 +125,7 @@ _T = define_messages(
             ),
             "owner_only": (
                 "Solo un proprietario che ha effettuato l'accesso può aggiungere o modificare "
-                "una destinazione di agente, e in questa dashboard non ha effettuato l'accesso "
+                "una destinazione agente, e in questa dashboard non ha effettuato l'accesso "
                 "nessuno: una destinazione decide dove vanno le tue chiavi salvate, quindi "
                 "senza accesso chiunque nella tua rete potrebbe inviarle a un proprio "
                 "indirizzo. Soluzione: attiva l'accesso in Impostazioni › Accesso e login, "
