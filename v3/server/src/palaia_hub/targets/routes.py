@@ -128,8 +128,8 @@ _T = define_messages(
                 "una destinazione di agente, e in questa dashboard non ha effettuato l'accesso "
                 "nessuno: una destinazione decide dove vanno le tue chiavi salvate, quindi "
                 "senza accesso chiunque nella tua rete potrebbe inviarle a un proprio "
-                "indirizzo. Soluzione: attiva l'accesso in Impostazioni › Accesso e "
-                "autenticazione, poi accedi."
+                "indirizzo. Soluzione: attiva l'accesso in Impostazioni › Accesso e login, "
+                "poi accedi."
             ),
         },
     },

@@ -751,7 +751,7 @@ export const targetsMessages = defineMessages("targets", {
     dialogNew: "Aggiungi una destinazione agente",
     dialogEdit: (name: string) => `Modifica ${name}`,
     dialogDescription: "Indica dove palaia invia il lavoro e come accede.",
-    needsSignInTitle: "Aggiungere o modificare una destinazione richiede l'accesso al dashboard",
+    needsSignInTitle: "Aggiungere o modificare una destinazione richiede l'accesso alla dashboard",
     needsSignInReason:
       "Una destinazione decide dove vanno le tue chiavi salvate, quindi palaia ti lascia aggiungerne o modificarne una solo dopo che hai effettuato l'accesso. Altrimenti chiunque sulla tua rete potrebbe inviarle a un proprio indirizzo.",
     cancel: "Annulla",
