@@ -6,7 +6,7 @@ reach only an agent given that memory, a run's own doings never start it
 again while other events still do, a busy chat cannot grow a waiting run
 without bound, a script step gets no more than the run's time and stops
 with the run, a person's own profile is never taken over, and there is no
-messenger option without a messenger identity.
+messenger option on a hub without a messenger.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from pydantic import ValidationError
 
 from palaia_hub.agents.service import MAX_WAITING_MESSAGES
 from palaia_hub.agents.store import AgentError
@@ -245,6 +244,9 @@ async def test_an_agent_never_takes_over_a_profile_of_ones_own(harness: Harness)
 # ---------------------------------------------------------------- messenger
 
 
-def test_there_is_no_messenger_option_without_a_messenger_identity() -> None:
-    with pytest.raises(ValidationError):
-        spec(tools={"memory": "watch", "messenger": True})
+async def test_there_is_no_messenger_option_on_a_hub_without_a_messenger(
+    harness: Harness,
+) -> None:
+    with pytest.raises(AgentError, match="no messenger"):
+        await harness.service.create("watcher", spec(tools={"memory": "watch", "messenger": True}))
+    assert harness.service.store.get("watcher") is None

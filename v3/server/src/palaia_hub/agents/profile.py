@@ -1,7 +1,7 @@
 """Each agent's own gateway profile (SPEC-704 "tools").
 
 An agent's tools are a gateway profile (SPEC-301) named
-``palaia-agent-<name>``: its memory, and the stash, Telegram and add-ons
+``palaia-agent-<name>``: its memory, and the stash, Telegram, messenger and add-ons
 it was given — nothing else, and never the admin tools (Safety 1;
 :func:`palaia_hub.gateway.build._build_profile_server` refuses to mount
 them on such a path). The agent service keeps these profiles in step with
@@ -41,6 +41,7 @@ def agent_profile_config(agent: AgentDefinition) -> ProfileConfig:
         vaults=[tools.memory] if tools.memory else [],
         stash=tools.stash,
         telegram=tools.telegram,
+        messenger=tools.messenger,
         upstreams=list(tools.addons),
     )
 
