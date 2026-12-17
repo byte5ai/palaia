@@ -17,17 +17,33 @@ sees no tool and gets an error for every call: no token, a client's
 persisted token, a revoked or expired run token, another profile's token.
 That holds whether the hub checks MCP tokens or not, and with no token
 store bound the profile serves nothing at all.
+
+The guard covers every MCP request, not only the tool calls (issue #1095):
+without a live run token ``initialize`` itself is refused, and so is every
+later request. The hub's entry for the profile already turns such a request
+away with a 401 (:func:`palaia_hub.oauth.verifier.build_run_token_auth`);
+this is the same check inside MCP, for a profile mounted without it. And a
+run sees nothing of the other memories the profile mounts: it lists no
+resource, resource template or prompt (the memories' guides name them and
+their purposes) and may read or get none, and the profile's server
+instructions name no memory (:mod:`palaia_hub.gateway.build`). The run's
+prompt says which memory it consolidates.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Collection, Mapping, Sequence
+from typing import Any
 
 import mcp.types as mt
+from fastmcp.prompts.base import Prompt, PromptResult
+from fastmcp.resources.base import Resource, ResourceResult
+from fastmcp.resources.template import ResourceTemplate
 from fastmcp.server.dependencies import get_http_request
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools.base import Tool, ToolResult
+from mcp import McpError
 
 from ..auth.scopes import vault_scope
 from ..auth.store import TokenStore
@@ -43,6 +59,17 @@ NO_RUN_TOKEN = (
     "rejected: this profile serves only a consolidation run of this hub, with the "
     "short-lived token the hub issued for that run."
 )
+
+
+#: What a consolidation session gets for a resource or a prompt.
+NOT_SERVED = (
+    "rejected: a consolidation session gets no resources or prompts. It may only "
+    f"use {', '.join(CONSOLIDATION_TOOL_ACTIONS)} on the memory it consolidates."
+)
+
+
+def _refusal(message: str) -> McpError:
+    return McpError(mt.ErrorData(code=mt.INVALID_REQUEST, message=message))
 
 
 def consolidation_profile(vault_keys: Sequence[str]) -> ProfileConfig:
@@ -118,6 +145,56 @@ class ReadOnlyProfileMiddleware(Middleware):
             return None
         return list(record.scopes)
 
+    async def on_request(
+        self,
+        context: MiddlewareContext[mt.Request[Any, Any]],
+        call_next: CallNext[mt.Request[Any, Any], Any],
+    ) -> Any:
+        # Every request, `initialize` first (issue #1095): a session without
+        # a live run token gets nothing from this profile, not even its
+        # server instructions.
+        if self._run_scopes() is None:
+            logger.warning("consolidation profile refused %s: no live run token", context.method)
+            raise _refusal(NO_RUN_TOKEN)
+        return await call_next(context)
+
+    async def on_list_resources(
+        self,
+        context: MiddlewareContext[mt.ListResourcesRequest],
+        call_next: CallNext[mt.ListResourcesRequest, Sequence[Resource]],
+    ) -> Sequence[Resource]:
+        return []
+
+    async def on_list_resource_templates(
+        self,
+        context: MiddlewareContext[mt.ListResourceTemplatesRequest],
+        call_next: CallNext[mt.ListResourceTemplatesRequest, Sequence[ResourceTemplate]],
+    ) -> Sequence[ResourceTemplate]:
+        return []
+
+    async def on_read_resource(
+        self,
+        context: MiddlewareContext[mt.ReadResourceRequestParams],
+        call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
+    ) -> ResourceResult:
+        logger.info("consolidation profile refused resource %s", context.message.uri)
+        raise _refusal(NOT_SERVED)
+
+    async def on_list_prompts(
+        self,
+        context: MiddlewareContext[mt.ListPromptsRequest],
+        call_next: CallNext[mt.ListPromptsRequest, Sequence[Prompt]],
+    ) -> Sequence[Prompt]:
+        return []
+
+    async def on_get_prompt(
+        self,
+        context: MiddlewareContext[mt.GetPromptRequestParams],
+        call_next: CallNext[mt.GetPromptRequestParams, PromptResult],
+    ) -> PromptResult:
+        logger.info("consolidation profile refused prompt %s", context.message.name)
+        raise _refusal(NOT_SERVED)
+
     async def on_list_tools(
         self,
         context: MiddlewareContext[mt.ListToolsRequest],
@@ -168,6 +245,7 @@ def allowed_session_tools(tool_actions: Mapping[str, str], *, server_name: str) 
 __all__ = [
     "CONSOLIDATION_PROFILE_PATH",
     "CONSOLIDATION_TOOL_ACTIONS",
+    "NOT_SERVED",
     "NO_RUN_TOKEN",
     "ReadOnlyProfileMiddleware",
     "bearer_token",

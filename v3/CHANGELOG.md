@@ -10,6 +10,16 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Memory
+
+- **A tidy-up run sees only the memory it tidies.** The model judging a
+  memory's notes no longer learns the names and purposes of your other
+  memories, and the internal connection it uses now opens only for the
+  short-lived pass palaia gives each run, not for any saved access key.
+  (#1095)
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a

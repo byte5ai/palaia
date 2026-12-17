@@ -58,7 +58,12 @@ from .apps.recall_app import RESOURCE_URI as RECALL_EXPLORER_URI
 from .apps.recall_app import render_recall_explorer_html
 from .apps.review_app import RESOURCE_URI as REVIEW_QUEUE_URI
 from .apps.review_app import render_review_queue_html
-from .config import MODEL_SESSION_PROFILE_PATHS, GatewayConfig, ProfileConfig
+from .config import (
+    CONSOLIDATION_PROFILE_PATH,
+    MODEL_SESSION_PROFILE_PATHS,
+    GatewayConfig,
+    ProfileConfig,
+)
 from .directory_tools import build_directory_server
 from .help_tool import TOOL_NAME as HELP_TOOL
 from .help_tool import register_about_palaia
@@ -331,7 +336,15 @@ def _build_profile_server(
     mounted_upstreams = [
         (upstream_mounts or {})[key] for key in profile.upstreams if key in (upstream_mounts or {})
     ]
-    identity_blocks = [vault_identity_block(v) for v in vault_configs]
+    # Issue #1095: one consolidation profile serves every run, but a run reads
+    # one memory (SPEC-702), so its instructions name none: every session
+    # would otherwise learn the names and purposes of all memories mounted.
+    # The run's own prompt says which memory it consolidates.
+    identity_blocks = (
+        [vault_identity_block(v) for v in vault_configs]
+        if profile.path != CONSOLIDATION_PROFILE_PATH
+        else []
+    )
     # Issue #1061: how to use a memory, once per profile, right after the
     # IDENTITY lines (a client that cuts long instructions keeps the start);
     # then where to look up what palaia can do (#746), and the migration
