@@ -132,7 +132,27 @@ def _full_server() -> FastMCP:
     return router.full_server
 
 
-def build_semantic_routing_server(profile: ProfileConfig, full_server: FastMCP) -> FastMCP:
+#: What the router says about itself at ``initialize``.
+ROUTER_INSTRUCTIONS = (
+    "IDENTITY: this is a tool router, not a memory vault directly. "
+    "It stands in for a large tool collection: call find_tool with "
+    "what you are trying to do, in your own words, to see which "
+    "real tools match; then call invoke_tool with the exact name "
+    "one of those matches returned, and its arguments, to run it. "
+    "The full tool surface is intentionally not listed here."
+)
+
+#: Issue #1091: the profile's own instructions follow the router's and name
+#: tools (recall, capture, about_palaia, …) that only the search reaches.
+ROUTER_NAMED_TOOLS = (
+    "Every tool the lines below name is one of those real tools: find it "
+    "with find_tool (its name or what it does) and run it with invoke_tool."
+)
+
+
+def build_semantic_routing_server(
+    profile: ProfileConfig, full_server: FastMCP, *, instructions: str | None = None
+) -> FastMCP:
     """The ``find_tool``/``invoke_tool`` router served in place of ``full_server``.
 
     Args:
@@ -149,19 +169,16 @@ def build_semantic_routing_server(profile: ProfileConfig, full_server: FastMCP) 
     copied — ``full_server.call_tool`` (what ``invoke_tool`` delegates to)
     already runs the profile's middleware chain, so copying it onto the
     router would apply every policy twice per call.
+
+    ``instructions`` replaces the router's own explanation
+    (:data:`ROUTER_INSTRUCTIONS`); the profile builder passes that
+    explanation followed by the profile's memory rules (issue #1091).
     """
     router = SemanticRouter(
         full_server,
         name=f"palaia-gateway-{profile.path}-router",
         auth=full_server.auth,
-        instructions=(
-            "IDENTITY: this is a tool router, not a memory vault directly. "
-            "It stands in for a large tool collection: call find_tool with "
-            "what you are trying to do, in your own words, to see which "
-            "real tools match; then call invoke_tool with the exact name "
-            "one of those matches returned, and its arguments, to run it. "
-            "The full tool surface is intentionally not listed here."
-        ),
+        instructions=instructions or ROUTER_INSTRUCTIONS,
     )
     router.tool(
         name="find_tool",
@@ -225,4 +242,9 @@ async def invoke_tool(
         return ToolResult(content=str(exc), is_error=True)
 
 
-__all__ = ["SemanticRouter", "build_semantic_routing_server"]
+__all__ = [
+    "ROUTER_INSTRUCTIONS",
+    "ROUTER_NAMED_TOOLS",
+    "SemanticRouter",
+    "build_semantic_routing_server",
+]

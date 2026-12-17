@@ -740,7 +740,7 @@ function AutomaticBackupsCard({
           <p>{t.configHelp(<code>config.yaml</code>)}</p>
           <pre className="snippet snippet--block">
             <code>
-              {"backup:\n  interval_hours: 24\n  targets:\n    - type: local_directory\n      name: nas\n      path: /mnt/nas/palaia-backups\n      keep_last: 7"}
+              {"backup:\n  interval_hours: 24\n  targets:\n    - type: local_directory\n      name: server\n      path: /backups\n      keep_last: 7"}
             </code>
           </pre>
           <p>

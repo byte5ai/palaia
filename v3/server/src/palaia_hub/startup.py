@@ -5,7 +5,8 @@ part rather than exiting (issue #561: an exiting hub in a container restarts
 into the same error forever, and the dashboard that could fix it is gone with
 it). Each such decision is recorded here, in plain language with the fix, and
 ``GET /api/setup`` lists them. A problem fixed on a dashboard page names that
-page, so the dashboard links to it (issue #1058).
+page, so the dashboard links to it (issue #1058), and one that can be fixed
+while the hub runs is withdrawn once it is (issue #1091).
 
 A problem is recorded at start-up, with no request to take a language from,
 and shown later to whoever asks: palaia's own sentences are recorded as a
@@ -38,6 +39,14 @@ def report_problem(message: Problem, *, page: str | None = None) -> None:
         PROBLEM_PAGES[message] = page
 
 
+def withdraw_problem(message: Problem) -> None:
+    """Stop listing ``message``: it was fixed while the hub runs (issue
+    #1091), so it no longer waits for the next start to go away."""
+    if message in PROBLEMS:
+        PROBLEMS.remove(message)
+    PROBLEM_PAGES.pop(message, None)
+
+
 __all__ = [
     "BACKUPS_PAGE",
     "CREDENTIALS_PAGE",
@@ -45,4 +54,5 @@ __all__ = [
     "PROBLEM_PAGES",
     "Problem",
     "report_problem",
+    "withdraw_problem",
 ]
