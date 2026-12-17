@@ -26,7 +26,8 @@ from typing import Any
 from .. import backup_crypto
 from ..i18n import define_messages
 from ..profile_generations import Generation
-from ..startup import CREDENTIALS_PAGE, report_problem
+from ..i18n import Text
+from ..startup import CREDENTIALS_PAGE, report_problem, withdraw_problem
 from ..upstream.secrets import SecretStore
 from .devices import DeviceDirectory, DeviceRef
 from .engine import Caller, GatewayEngine, Publish, TestSeam
@@ -156,6 +157,9 @@ class CredentialService:
         #: (:mod:`palaia_hub.gateway.generations`). Without a gateway there
         #: is no connection, so no profile can be granted anything.
         self.profile_generation: ProfileGeneration | None = None
+        #: The start notice naming grants still to be given again (#964),
+        #: and the grants it names; withdrawn once none is left (#1091).
+        self._grants_left: tuple[Text, tuple[str, ...]] | None = None
 
     # -------------------------------------------------------------- links
 
@@ -350,6 +354,7 @@ class CredentialService:
                 "Fix: let it connect only with an access key or palaia sign-in.",
             )
         updated = self.store.save(current.model_copy(update={"grants": unique}))
+        self._grants_changed()
         after = {g.id for g in unique if g.kind == "profile"}
         await self._profiles_changed(before ^ after)
         return updated
@@ -373,6 +378,7 @@ class CredentialService:
         if current is None:
             return False
         self.store.delete(name)
+        self._grants_changed()
         await self._profiles_changed({g.id for g in current.grants if g.kind == "profile"})
         return True
 
@@ -402,9 +408,38 @@ class CredentialService:
                 grants.append(grant)
             if changed:
                 self.store.save(credential.model_copy(update={"grants": grants}))
-        if left:
-            report_problem(_T.later("grants_left", grants=", ".join(left)), page=CREDENTIALS_PAGE)
+        self._state_grants_left()
         return left
+
+    def _legacy_grants_left(self) -> tuple[str, ...]:
+        """Grants to a connection saved before generations and not adopted
+        (:meth:`adopt_legacy_grants`), as ``credential → connection``."""
+        return tuple(
+            f"{credential.name} → {grant.id}"
+            for credential in self.store.all()
+            for grant in credential.grants
+            if grant.kind == "profile" and grant.generation is None
+        )
+
+    def _state_grants_left(self) -> None:
+        """Say which grants are still to be given again, from the grants as
+        they are now: a grant given again, or taken away, leaves the notice
+        at once rather than at the next start (issue #1091)."""
+        left = self._legacy_grants_left()
+        if self._grants_left is not None:
+            if self._grants_left[1] == left:
+                return
+            withdraw_problem(self._grants_left[0])
+            self._grants_left = None
+        if left:
+            notice = _T.later("grants_left", grants=", ".join(left))
+            report_problem(notice, page=CREDENTIALS_PAGE)
+            self._grants_left = (notice, left)
+
+    def _grants_changed(self) -> None:
+        """After any change to grants: restate the start notice, if any."""
+        if self._grants_left is not None:
+            self._state_grants_left()
 
     def profile_generation_of(self, path: str) -> str | None:
         """The current generation of the connection at ``path``, or ``None``."""
@@ -464,6 +499,8 @@ class CredentialService:
                 kept = [g for g in credential.grants if not grant.names(g)]
                 self.store.save(credential.model_copy(update={"grants": kept}))
                 changed.append(credential.name)
+        if changed:
+            self._grants_changed()
         return changed
 
     async def _profiles_changed(self, paths: set[str]) -> None:
