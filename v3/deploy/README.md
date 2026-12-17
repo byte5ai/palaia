@@ -687,7 +687,10 @@ pretend otherwise. What it does ship:
     `awk`, so the guidance also carries `windows_commands`: the same check
     in PowerShell (5.1 and 7, without `&&`) for a file whose tag the user
     set by hand, then the download and, only once it worked, the restart.
-    `palaia update` prints that form when it runs on Windows.
+    It compares the tags case-sensitively, as the `awk` check does, and
+    fails (`throw`) on a refusal or when compose cannot read the file.
+    `palaia update` prints that form when it runs on Windows; the command
+    itself runs there too, without the rest of the CLI.
   - App stores: the store's name; it updates palaia.
   - `unknown`: the update section of the install guide.
 - **`palaia update`** — the compose helper (deliverable #4): edits
@@ -695,12 +698,13 @@ pretend otherwise. What it does ship:
   (`--channel stable|beta`) and prints the one line that installs it:
   ```bash
   palaia update --channel stable --file docker-compose.yml
-  docker compose pull && docker compose up -d
+  docker compose -f docker-compose.yml pull && docker compose -f docker-compose.yml up -d
   ```
-  With `--channel`, the printed line first checks that compose resolves
-  every palaia image to that channel; a file whose palaia image is a
-  variable or carries a digest is refused and left unchanged. It never
-  runs that line itself.
+  With `--file`, every compose call in the printed line names that file
+  with `-f`. With `--channel`, the printed line first checks that compose
+  resolves every palaia image to that channel; a file whose palaia image
+  is a variable, carries a digest or has no tag is refused and left
+  unchanged. It never runs that line itself.
 - **Watchtower.** The image carries
   `com.centurylinklabs.watchtower.enable=true`
   ([label docs](https://containrrr.dev/watchtower/container-selection/))
