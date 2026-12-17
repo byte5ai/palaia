@@ -676,7 +676,7 @@ describe("changing an installed add-on's settings (issue 844)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
     await waitFor(() =>
       expect(save).toHaveBeenLastCalledWith("acme-finance", {
-        config: { region: "eu", api_key: "sk-new" },
+        config: { api_key: "sk-new" },
         clear: [],
       }),
     );
@@ -687,6 +687,33 @@ describe("changing an installed add-on's settings (issue 844)", () => {
     expect(within(again).getByLabelText(/market data key/i)).toBeDisabled();
     // The key is required: without a saved one the form is incomplete.
     expect(within(again).getByRole("button", { name: "Save settings" })).toBeDisabled();
+  });
+
+  it("sends only the settings changed in this dialog (issue 1092)", async () => {
+    // Two dialogs start from the same values: one that changes only the key
+    // must not send the old region back over a region another one changed.
+    listed({ ...INSTALLED_FINANCE, config: { region: "eu", tier: "pro" } });
+    const save = vi.spyOn(api, "changeAddonSettings").mockResolvedValue(INSTALLED_FINANCE);
+
+    mount("/add-ons");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Settings of Finance" });
+    const region = within(dialog).getByLabelText(/^region/i);
+    // Changed and changed back: not an edit.
+    fireEvent.change(region, { target: { value: "us" } });
+    fireEvent.change(region, { target: { value: "eu" } });
+    fireEvent.change(within(dialog).getByLabelText(/market data key/i), {
+      target: { value: "sk-new" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith("acme-finance", {
+        config: { api_key: "sk-new" },
+        clear: [],
+      }),
+    );
   });
 
   it("shows the hub's reason when it refuses the settings, and keeps the dialog open", async () => {
