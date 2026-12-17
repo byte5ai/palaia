@@ -10,6 +10,26 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Agents
+
+- **palaia agents: the gaps from the rc18 reviews are closed** (#1090). Two
+  messages sent at the same moment can no longer both take the last one of
+  the day; switching an agent off drops the runs that were waiting; dry
+  runs count against the runs per day; the server-wide API spending limit
+  holds while Settings › Model shows an AI tool; a damaged spending record
+  no longer leaves an agent stuck as running; deleting an agent always
+  removes its script steps' data. New: `mode: script_only` for an agent
+  whose script steps do all the work, without a model. Also: a key changed
+  in Settings › Model during a run never goes to the old address, an
+  agent's tool set answers only its current run's key for everything it
+  offers, events of one memory never reach an agent of another, the
+  indexing of an agent's own notes no longer starts it again, a run is
+  built for the model it checked, a script step stopped while its image
+  downloads never starts, and an agent and a person creating the same
+  connection at once no longer collide.
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a

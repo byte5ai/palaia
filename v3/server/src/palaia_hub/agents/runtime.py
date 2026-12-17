@@ -99,6 +99,17 @@ class RunGuardMiddleware(Middleware):
         self._runs = runs
         self._fence = fence
 
+    def admits(self, token_id: str) -> bool:
+        """Whether ``token_id`` is the token of the run the profile is in now.
+
+        The profile's entry asks this for every request
+        (:class:`~palaia_hub.agents.wiring.RunTokenVerifier`), so outside a
+        run, or with any other key, nothing on the profile answers: no tool,
+        no resource, no prompt.
+        """
+        run = self._runs.get(self._profile)
+        return run is not None and run.token_id is not None and run.token_id == token_id
+
     async def on_call_tool(
         self,
         context: MiddlewareContext[mt.CallToolRequestParams],
@@ -164,15 +175,16 @@ class AgentTelegramFence:
         asking = run.asking
         return not (asking is not None and asking.bot == bot and asking.chat == chat)
 
-    def check(self, profile: str, bot: str, chat: str) -> None:
+    def _allowed(self, profile: str, bot: str, chat: str) -> tuple[RunContext, bool]:
+        """The run and whether a message there is proactive; refused when the
+        chat is neither a ``reports_to`` chat nor the asking one."""
         run = self._runs.get(profile)
         if run is None:
             raise NotPermittedError("this agent is not running, so it sends nothing.")
-        target = normalise_chat_ref(chat)
-        if not self._proactive(run, bot, target):
-            return
+        if not self._proactive(run, bot, chat):
+            return run, False
         allowed = {(c.bot, c.chat) for c in run.agent.reports_to.telegram}
-        if (bot, target) not in allowed:
+        if (bot, chat) not in allowed:
             where = ", ".join(f"{b}/{c}" for b, c in sorted(allowed)) or "none"
             asking = (
                 f" and the chat that wrote to it ({run.asking.bot}/{run.asking.chat})"
@@ -183,22 +195,50 @@ class AgentTelegramFence:
                 f"agent {run.agent.name!r} may not send to {chat} through bot {bot!r}. It may "
                 f"send only to its reports_to chats ({where}){asking}."
             )
+        return run, True
+
+    @staticmethod
+    def _cap_reached(run: RunContext) -> NotPermittedError:
         cap = run.agent.limits.max_proactive_messages_per_day
-        if self._journal.proactive_count(run.agent.name, run.day) >= cap:
-            raise NotPermittedError(
-                f"agent {run.agent.name!r} has sent its {cap} messages for today on its own "
-                "(limits.max_proactive_messages_per_day). It may still answer a chat that "
-                "writes to it."
-            )
+        return NotPermittedError(
+            f"agent {run.agent.name!r} has sent its {cap} messages for today on its own "
+            "(limits.max_proactive_messages_per_day). It may still answer a chat that "
+            "writes to it."
+        )
+
+    def check(self, profile: str, bot: str, chat: str) -> None:
+        """May ``profile`` address ``chat`` now? Counts nothing (an edit, a
+        delete, a dry run's kept message)."""
+        run, proactive = self._allowed(profile, bot, normalise_chat_ref(chat))
+        cap = run.agent.limits.max_proactive_messages_per_day
+        if proactive and self._journal.proactive_count(run.agent.name, run.day) >= cap:
+            raise self._cap_reached(run)
+
+    def reserve(self, profile: str, bot: str, chat: str) -> None:
+        """Check a send and, when it is proactive, take one of today's
+        messages for it before it goes out (two sends at once cannot both
+        take the last one). :meth:`release` gives it back when the send
+        clearly failed."""
+        run, proactive = self._allowed(profile, bot, normalise_chat_ref(chat))
+        if not proactive:
+            return
+        cap = run.agent.limits.max_proactive_messages_per_day
+        if not self._journal.reserve_proactive(run.agent.name, run.day, cap):
+            raise self._cap_reached(run)
+
+    def release(self, profile: str, bot: str, chat: str) -> None:
+        run = self._runs.get(profile)
+        if run is not None and self._proactive(run, bot, normalise_chat_ref(chat)):
+            self._journal.release_proactive(run.agent.name, run.day)
 
     def sent(self, profile: str, bot: str, chat: str) -> None:
+        """Count a message that went out (its daily slot was reserved before)."""
         run = self._runs.get(profile)
         if run is None:
             return
         run.messages_sent += 1
         if self._proactive(run, bot, normalise_chat_ref(chat)):
             run.proactive_messages += 1
-            self._journal.count_proactive(run.agent.name, run.day)
 
     def chats(self, profile: str) -> list[ChatInfo]:
         run = self._runs.get(profile)

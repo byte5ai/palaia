@@ -596,10 +596,14 @@ export interface AgentLimits {
   max_proactive_messages_per_day: number;
 }
 
+/** `script_only`: the script steps are the whole run, no model (#1090). */
+export type AgentMode = "model" | "script_only";
+
 /** What a person sets about an agent (create, preview). */
 export interface AgentSpecIn {
   purpose: string;
   instructions: string;
+  mode?: AgentMode;
   model?: Record<string, unknown> | null;
   tools?: {
     memory?: string | null;
@@ -622,6 +626,7 @@ export interface AgentDefinition {
   name: string;
   purpose: string;
   instructions: string;
+  mode: AgentMode;
   model: Record<string, unknown> | null;
   tools: {
     memory: string | null;

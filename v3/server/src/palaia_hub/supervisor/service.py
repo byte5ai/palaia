@@ -22,7 +22,7 @@ import asyncio
 import contextlib
 import logging
 import secrets
-from collections import defaultdict
+from collections import defaultdict, deque
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -61,6 +61,13 @@ logger = logging.getLogger("palaia_hub.supervisor")
 
 STOP_SECONDS = 10
 MAX_LOG_LINES = 1000
+
+#: Stopped runs remembered per job owner (a run has at most a few steps).
+STOPPED_RUNS_KEPT = 32
+#: What a job of a stopped run answers instead of running.
+_STOPPED_BEFORE_START = JobResult(
+    exit_code=-1, errors="the run this step belonged to was stopped before the step started."
+)
 
 
 class AddonStatus(BaseModel):
@@ -114,6 +121,11 @@ class AddonSupervisor:
         self.hub_container = hub_container or None
         self.hub_on_daemon_network = hub_on_daemon_network
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        #: Runs whose jobs were stopped, newest last, per job owner: a job of
+        #: such a run that is still fetching its image never starts.
+        self._stopped_runs: defaultdict[str, deque[str]] = defaultdict(
+            lambda: deque(maxlen=STOPPED_RUNS_KEPT)
+        )
         # The egress network is shared by every add-on with the `network`
         # permission: creating it and joining a container to it must not
         # interleave with removing it once no add-on uses it.
@@ -376,15 +388,24 @@ class AddonSupervisor:
         removed. Jobs of one owner run one at a time.
         """
         check_key(key)
+        if self._stopped(key, spec):
+            return _STOPPED_BEFORE_START
         async with self._locks[f"job:{key}"]:
             if await self.engine.inspect_image(spec.image) is None:
                 await self.engine.pull(spec.image)
             await self._ensure_job_volume(key)
+            # The image download can take minutes; a run stopped meanwhile
+            # gets no container (#1090).
+            if self._stopped(key, spec):
+                return _STOPPED_BEFORE_START
             if spec.network:
                 async with self._egress_lock:
                     await self._ensure_egress()
             try:
-                exit_code, output, errors, timed_out = await self._run_job_container(key, spec)
+                started = await self._run_job_container(key, spec)
+                if started is None:
+                    return _STOPPED_BEFORE_START
+                exit_code, output, errors, timed_out = started
             finally:
                 if spec.network:
                     await self._release_egress()
@@ -395,12 +416,19 @@ class AddonSupervisor:
                 timed_out=timed_out,
             )
 
-    async def stop_job(self, key: str) -> None:
+    def _stopped(self, key: str, spec: JobSpec) -> bool:
+        return bool(spec.run) and spec.run in self._stopped_runs[key]
+
+    async def stop_job(self, key: str, run: str = "") -> None:
         """Stop ``key``'s running job containers now (SPEC-704: the run that
         started them ended). Never waits for the job's lock: the job holding
         it is the one being stopped; :meth:`run_job` then reads and removes
-        the container as usual."""
+        the container as usual. With ``run``, a job of that run that has not
+        started yet (its image still downloading, or its request not yet
+        arrived) never starts."""
         check_key(key)
+        if run:
+            self._stopped_runs[key].append(run)
         for item in await self.engine.list_containers(label=f"{JOB_LABEL}={key}"):
             labels = item.get("Labels") or {}
             if labels.get(JOB_LABEL) != key or not is_managed(labels):
@@ -421,14 +449,24 @@ class AddonSupervisor:
                 raise PolicyError(f"a volume named {name} exists and palaia did not create it.")
             await self.engine.remove_volume(name)
 
-    async def _run_job_container(self, key: str, spec: JobSpec) -> tuple[int, str, str, bool]:
+    async def _run_job_container(
+        self, key: str, spec: JobSpec
+    ) -> tuple[int, str, str, bool] | None:
+        """Create, start, wait for and remove one job container; ``None``
+        when its run was stopped before it could start."""
         name = job_container_name(key, secrets.token_hex(4))
         container_id = await self.engine.create_container(
             name, job_container_create_body(key, spec)
         )
         timed_out = False
         try:
+            if self._stopped(key, spec):
+                return None
             await self.engine.start_container(container_id)
+            if self._stopped(key, spec):
+                # Stopped while it was being started: a stop that looked
+                # before the start found nothing to stop.
+                await self.engine.stop_container(container_id, seconds=1)
             try:
                 exit_code = await asyncio.wait_for(
                     self.engine.wait_container(container_id, timeout=spec.timeout_seconds),
