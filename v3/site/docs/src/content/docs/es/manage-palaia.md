@@ -1,6 +1,16 @@
 ---
 title: Deja que tu IA administre palaia
 description: Permite que una app de IA cambie los ajustes de palaia e inicie sus acciones (instalar una actualización, hacer una copia de seguridad, conectar una herramienta) pidiéndoselo con palabras sencillas.
+translated_from:
+  _frontmatter: "efa4438dc7"
+  _intro: "c33f3a1878"
+  what-an-allowed-app-can-do: "6cf524e14e"
+  only-you-in-the-dashboard: "6a3d150b4e"
+  it-says-what-happens-before-it-happens: "801a467891"
+  allow-an-app: "91a1924814"
+  see-what-it-did: "e75c4d2650"
+  take-it-back: "b2316ed4ad"
+  things-to-know: "8f36bd09c7"
 ---
 
 palaia conecta tus apps de IA con tu memoria y tus herramientas. También

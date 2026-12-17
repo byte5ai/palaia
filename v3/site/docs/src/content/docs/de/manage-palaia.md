@@ -1,6 +1,16 @@
 ---
 title: Lass deine KI palaia verwalten
 description: Erlaube einer KI-App, palaias Einstellungen zu ändern und seine Aktionen zu starten — ein Update installieren, ein Backup machen, ein Tool verbinden —, indem du sie einfach in normalen Worten darum bittest.
+translated_from:
+  _frontmatter: "efa4438dc7"
+  _intro: "c33f3a1878"
+  what-an-allowed-app-can-do: "6cf524e14e"
+  only-you-in-the-dashboard: "6a3d150b4e"
+  it-says-what-happens-before-it-happens: "801a467891"
+  allow-an-app: "91a1924814"
+  see-what-it-did: "e75c4d2650"
+  take-it-back: "b2316ed4ad"
+  things-to-know: "8f36bd09c7"
 ---
 
 palaia verbindet deine KI-Apps mit deinem Gedächtnis und deinen Tools. Es
@@ -95,11 +105,11 @@ immer rückgängig machen.
 Wähl eine von drei Stellen:
 
 - **Wenn sich eine App mit deinem palaia-Konto anmeldet.** Die Seite, auf
-  der du **Erlauben** klickst, hat ein eigenes Kästchen, *Diese App palaia
-  verwalten lassen: Updates, Einstellungen, Backups, Verbindungen*. Es wird
+  der du **Erlauben** klickst, hat ein eigenes Kästchen, *Diese App darf palaia
+  verwalten: Updates, Einstellungen, Backups, Verbindungen*. Es wird
   nie für dich angehakt, auch nicht, wenn die App danach fragt.
 - **Wenn du einen Zugangsschlüssel erstellst** unter **KI-Apps**, öffne
-  **Weitere Optionen** und hak *… palaia verwalten lassen* an.
+  **Weitere Optionen** und hak *… darf palaia verwalten* an.
 - **Später**, unter **KI-Apps › palaia verwalten**: Dort steht jede
   verbundene App mit ihrer letzten Anfrage und **Erlauben** oder
   **Entziehen**.

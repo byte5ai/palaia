@@ -1,6 +1,19 @@
 ---
 title: Sichern & wiederherstellen
 description: Ein Knopf lädt eine Kopie deiner Gedächtnisse und Einstellungen herunter. Hier steht, was in dieser Datei steckt und wie du sie zurückholst.
+translated_from:
+  _frontmatter: "1873ccff3f"
+  _intro: "e3b0c44298"
+  back-up: "ebbb1eaf93"
+  encrypt-your-backups-with-a-password: "2d56b2c294"
+  have-palaia-write-the-file-for-you: "6405031cd0"
+  back-up-on-a-schedule: "14f4bd231e"
+  copy-notes-to-git: "47ec6a52b8"
+  restore: "20c90c37d3"
+  where-palaias-data-is: "f1c66ad569"
+  an-encrypted-backup-zip: "3a4ee5c2b4"
+  a-backup-without-a-password-targz: "7dd6449111"
+  not-yet-supported: "cd93988382"
 ---
 
 ## Sichern {#back-up}
@@ -8,7 +21,7 @@ description: Ein Knopf lädt eine Kopie deiner Gedächtnisse und Einstellungen h
 Im Dashboard speichert **Einstellungen › Backups › Backup herunterladen**
 eine Datei mit allem, was palaia für dich gespeichert hat: jedes Gedächtnis
 im Datenordner von palaia samt Verlauf, die Einstellungen von palaia, dein
-Besitzer-Konto, der Zugangsschlüssel jeder KI-App, gespeicherte Schlüssel
+Inhaber-Konto, der Zugangsschlüssel jeder KI-App, gespeicherte Schlüssel
 für Add-ons und verbundene Tools sowie deine Automationen und Webhooks.
 
 Ein Gedächtnis, das du in einem eigenen Ordner angelegt hast (die Option
@@ -278,7 +291,7 @@ woanders liegt. Nur die Notizen kommen dorthin: keine Schlüssel, keine
 Passwörter, keine Einstellungen von palaia selbst. Deshalb darf das zu einem
 gehosteten Dienst gehen, wo ein vollständiges Backup das nicht sollte.
 
-Dafür brauchst du die Anmeldung am Dashboard: Nur ein angemeldeter Besitzer
+Dafür brauchst du die Anmeldung am Dashboard: Nur ein angemeldeter Inhaber
 kann es einrichten, weil das hier eingegebene Zugriffstoken in dein
 Repository schreiben kann.
 

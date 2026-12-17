@@ -1,6 +1,14 @@
 ---
 title: Dein Gedächtnis aufräumen
 description: Wie palaia Doppeltes zusammenführt, importierte Notizen einsortiert und veraltete markiert, was es nie tut und wie du es rückgängig machst.
+translated_from:
+  _frontmatter: "654c47ad92"
+  _intro: "62b9e08533"
+  you-decide-per-memory: "04639dd624"
+  what-a-run-does: "658e0600c8"
+  what-it-never-does: "605ea271cb"
+  the-journal-and-undo: "91a6d93a82"
+  which-model-and-what-it-costs: "5677f581f7"
 ---
 
 Ein Gedächtnis franst mit der Zeit aus. Dieselbe Tatsache steht in drei

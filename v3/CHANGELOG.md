@@ -136,6 +136,13 @@ capability a user would notice.
   stay as they are. A language picker switches between them, and the
   dashboard's links lead to the docs in its language. `about_palaia` answers
   in the language your AI app asks for. (#746)
+- **A translated docs page can no longer fall behind the English one
+  unnoticed.** Each translation records which English text it was made
+  from, section by section; when an English section changes, the docs
+  check names that section in each language until its translation is
+  updated. All translations were checked against today's English first, and
+  the few places that had fallen behind or named a dashboard button
+  differently now match. (#1136)
 
 ### Fixes
 

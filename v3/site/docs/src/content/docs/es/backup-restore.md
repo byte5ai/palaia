@@ -1,6 +1,19 @@
 ---
 title: Copia de seguridad y restauración
 description: Un botón descarga una copia de tus memorias y ajustes. Aquí ves qué contiene ese archivo y cómo recuperarlo.
+translated_from:
+  _frontmatter: "1873ccff3f"
+  _intro: "e3b0c44298"
+  back-up: "ebbb1eaf93"
+  encrypt-your-backups-with-a-password: "2d56b2c294"
+  have-palaia-write-the-file-for-you: "6405031cd0"
+  back-up-on-a-schedule: "14f4bd231e"
+  copy-notes-to-git: "47ec6a52b8"
+  restore: "20c90c37d3"
+  where-palaias-data-is: "f1c66ad569"
+  an-encrypted-backup-zip: "3a4ee5c2b4"
+  a-backup-without-a-password-targz: "7dd6449111"
+  not-yet-supported: "cd93988382"
 ---
 
 ## Hacer una copia de seguridad {#back-up}

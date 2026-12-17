@@ -1,6 +1,14 @@
 ---
 title: La skill di palaia nella tua app di AI
 description: Come ogni app di AI riceve la skill di palaia, la breve guida che le fa consultare la memoria e salvare ciò che conta, e che cosa fai tu in ciascuna.
+translated_from:
+  _frontmatter: "8cdb14cbf3"
+  _intro: "b3536ea2d5"
+  every-connected-app-nothing-to-install: "cbedcbb0b9"
+  claude-code-the-plugin: "61e705a301"
+  claude-on-the-web-claude-desktop-mobile: "5b0f42b326"
+  codex-chatgpt-gemini-cli-and-other-apps-that-read-skillmd: "607e78372d"
+  apps-that-cannot-load-a-skill: "1d33b64cb4"
 ---
 
 Collegare un'app di AI le dà la memoria di palaia. La **skill** di palaia le

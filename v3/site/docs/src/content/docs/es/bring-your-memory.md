@@ -1,6 +1,13 @@
 ---
 title: Trae tu memoria actual
 description: Pasa a palaia lo que ya recuerdan tus herramientas de IA y tus apps de notas. Lo más fácil es pedírselo a tu IA.
+translated_from:
+  _frontmatter: "5de1c9086a"
+  _intro: "a9af8b58c5"
+  the-easiest-way-ask-your-ai: "570b09613e"
+  what-you-can-count-on: "bdac49a8f3"
+  three-ways-in: "07fe3b40a2"
+  every-source: "c37f73c4b7"
 ---
 
 Tus herramientas de IA y tus apps de notas ya saben mucho de ti y de tu

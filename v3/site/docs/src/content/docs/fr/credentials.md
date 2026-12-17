@@ -1,6 +1,18 @@
 ---
 title: Identifiants
 description: Saisis une clé d'API une seule fois dans palaia. Tes apps d'IA et tes scripts peuvent ensuite l'utiliser, sans jamais la voir.
+translated_from:
+  _frontmatter: "6af13c9c85"
+  _intro: "ddc0846648"
+  what-palaia-promises: "939386cbfd"
+  what-it-cannot-prevent: "30bc521623"
+  add-a-credential: "35bd7f79e2"
+  use-it-from-an-ai-app: "0a82d257c4"
+  use-it-from-your-scripts: "6b0e72100b"
+  walkthrough-higgsfield: "22203fe476"
+  when-a-request-is-refused: "6673019bae"
+  behind-an-outbound-proxy: "e0572d850d"
+  the-palaia-command-on-your-computer: "1dd03c0523"
 ---
 
 Les agents redemandent sans cesse les mêmes clés d'API, et une clé n'a rien à

@@ -1,6 +1,13 @@
 ---
 title: Tu primera memoria compartida
 description: "Instala, conecta dos herramientas de IA y mira cómo comparten un mismo dato: todo el sentido de palaia, en un solo recorrido."
+translated_from:
+  _frontmatter: "f00c3b9b31"
+  _intro: "417bc2f9b9"
+  1-install-about-five-minutes: "09d334533e"
+  2-connect-your-first-ai-tool: "07623c19fa"
+  3-connect-a-second-different-ai-tool: "b1f286fe80"
+  4-what-just-happened: "db8d46b763"
 ---
 
 Para este momento existe palaia: dos herramientas de IA distintas, ante la
