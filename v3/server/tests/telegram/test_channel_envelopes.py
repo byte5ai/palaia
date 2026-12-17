@@ -2,14 +2,17 @@
 
 A channel session is a SPEC-402 session, so other agents can send it
 SPEC-403 envelopes. Its wait call hands them over next to the Telegram
-messages, the way ``messenger_check`` would, and acknowledges the ones the
-plugin pushed. The directory and the messenger are the real ones over
-in-memory SQLite; the Bot API is faked (``conftest.py`` says why).
+messages, the way ``messenger_check`` would, and acknowledges none of them:
+Claude Code does not confirm a channel event, so only Claude's own action
+(``messenger_ack`` through the plugin) does (issue #1125). The directory and
+the messenger are the real ones over in-memory SQLite; the Bot API is faked
+(``conftest.py`` says why).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -153,11 +156,47 @@ async def test_an_envelope_comes_with_the_wait_and_behaves_as_a_polled_one(
     again = await _wait(service, opened)
     assert [(e.envelope.id, e.redelivered) for e in again.envelopes] == [(sent.id, True)]
 
-    # Acked by the next call, through the messenger: gone from the inbox.
-    acked = await _wait(service, opened, acks=[sent.id])
-    assert acked.acked == [sent.id]
-    assert acked.envelopes == []
+    # Issue #1125: named as pushed, it is left out — and still not acked:
+    # only Claude's acknowledgement, through the messenger, closes it.
+    held = await _wait(service, opened, pushed=[sent.id])
+    assert held.envelopes == []
+    assert _state(store, sent.id) == "delivered"
+    await messenger.ack(opened.handle, opened.session_secret, sent.id)
+    assert (await _wait(service, opened)).envelopes == []
     assert _state(store, sent.id) == "acked"
+
+
+async def test_only_news_ends_a_wait_early(
+    service: TelegramService, messenger: MessengerService, directory: DirectoryService
+) -> None:
+    """Issue #1125: an envelope the plugin pushed stays unacked until Claude
+    acts on it, so the messenger hands it over on every call. It must not
+    end each wait at once — the plugin would ask in a tight loop."""
+    opened = await _open(service)
+    sender = await _agent(directory)
+    old = await _send(messenger, sender, opened.handle, "read me")
+    await _wait(service, opened)
+
+    for pushed in ([old.id], []):
+        waiting = asyncio.create_task(_wait(service, opened, wait_seconds=30, pushed=pushed))
+        await asyncio.sleep(0.2)
+        assert not waiting.done(), f"a handed-over envelope ended the wait (pushed={pushed})"
+        waiting.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await waiting
+
+    # A new one does end it; the old one comes along only when the plugin
+    # did not say it already pushed it (an answer that got lost).
+    waiting = asyncio.create_task(_wait(service, opened, wait_seconds=30, pushed=[old.id]))
+    await asyncio.sleep(0.05)
+    new = await _send(messenger, sender, opened.handle, "and me")
+    batch = await asyncio.wait_for(waiting, 5)
+    assert [(e.envelope.id, e.redelivered) for e in batch.envelopes] == [(new.id, False)]
+    again = await _wait(service, opened)
+    assert [(e.envelope.id, e.redelivered) for e in again.envelopes] == [
+        (old.id, True),
+        (new.id, True),
+    ]
 
 
 async def test_a_wait_in_progress_returns_when_an_envelope_lands(
@@ -179,7 +218,7 @@ async def test_an_answer_names_the_envelope_its_conversation_started_with(
     opened = await _open(service)
     sender = await _agent(directory)
     first = await _send(messenger, sender, opened.handle, "deploy?")
-    await _wait(service, opened, acks=[])
+    await _wait(service, opened)
     answer = await messenger.send(
         sender=opened.handle,
         session_secret=opened.session_secret,
@@ -190,7 +229,7 @@ async def test_an_answer_names_the_envelope_its_conversation_started_with(
         reply_to=first.id,
     )
     back = await _send(messenger, sender, opened.handle, "main", reply_to=answer.envelopes[0].id)
-    batch = await _wait(service, opened, acks=[first.id])
+    batch = await _wait(service, opened, pushed=[first.id])
     [item] = batch.envelopes
     assert item.envelope.id == back.id
     assert item.thread == first.id
@@ -226,41 +265,6 @@ async def test_without_envelopes_asked_for_the_inbox_is_left_alone(
     assert _state(store, sent.id) == "pending"
 
 
-async def test_an_ack_for_someone_elses_envelope_is_left_out(
-    service: TelegramService,
-    messenger: MessengerService,
-    directory: DirectoryService,
-    store: MessengerStore,
-) -> None:
-    opened = await _open(service)
-    sender = await _agent(directory)
-    bystander = await _agent(directory)
-    theirs = await _send(messenger, sender, bystander.session.handle, "not for the channel")
-    batch = await _wait(service, opened, acks=[theirs.id, "no-such-envelope"])
-    assert batch.acked == []
-    assert _state(store, theirs.id) == "pending"
-
-
-async def test_closing_acknowledges_what_was_pushed_since_the_last_wait(
-    service: TelegramService,
-    messenger: MessengerService,
-    directory: DirectoryService,
-    store: MessengerStore,
-) -> None:
-    opened = await _open(service)
-    sender = await _agent(directory)
-    sent = await _send(messenger, sender, opened.handle, "last words")
-    await _wait(service, opened)
-    assert _state(store, sent.id) == "delivered"
-    await _channels(service).close(
-        profile="default",
-        handle=opened.handle,
-        session_secret=opened.session_secret,
-        acks=[sent.id],
-    )
-    assert _state(store, sent.id) == "acked"
-
-
 async def test_a_superseded_session_hands_over_its_mail_before_it_stops(
     service: TelegramService,
     messenger: MessengerService,
@@ -273,9 +277,13 @@ async def test_a_superseded_session_hands_over_its_mail_before_it_stops(
     sent = await _send(messenger, sender, old.handle, "for the old session")
     batch = await _wait(service, old)
     assert [e.envelope.id for e in batch.envelopes] == [sent.id]
-    with pytest.raises(ChannelSupersededError):
-        await _wait(service, old, acks=[sent.id])
-    assert _state(store, sent.id) == "acked"
+    # Issue #1125: what it was handed and Claude has not acted on does not
+    # keep it going — with or without the plugin naming it as pushed — and
+    # stays delivered, not acked.
+    for pushed in ([sent.id], []):
+        with pytest.raises(ChannelSupersededError):
+            await _wait(service, old, pushed=pushed)
+    assert _state(store, sent.id) == "delivered"
 
 
 async def test_the_wait_tool_hands_envelopes_over_under_the_messenger_scopes(
@@ -302,18 +310,11 @@ async def test_the_wait_tool_hands_envelopes_over_under_the_messenger_scopes(
         plain = await client.call_tool("telegram_channel_wait", args)
         assert plain.structured_content["envelopes"] == []
         assert _state(store, sent.id) == "pending"
-        refused = await client.call_tool(
-            "telegram_channel_wait", {**args, "acks": [sent.id]}, raise_on_error=False
-        )
-        assert refused.is_error
-        assert "messenger:send" in refused.content[0].text  # type: ignore[union-attr]
 
         # With the messenger's scopes the envelope comes along, with the
         # same field names messenger_check uses.
         monkeypatch.setattr(
-            enforcement,
-            "get_access_token",
-            lambda: _Token(["telegram:read", "messenger:read", "messenger:send"]),
+            enforcement, "get_access_token", lambda: _Token(["telegram:read", "messenger:read"])
         )
         waited = await client.call_tool("telegram_channel_wait", args)
         [item] = waited.structured_content["envelopes"]
@@ -321,9 +322,10 @@ async def test_the_wait_tool_hands_envelopes_over_under_the_messenger_scopes(
         assert item["envelope"]["from"] == sender.session.handle
         assert item["envelope"]["body"] == "status?"
         assert item["thread"] == sent.id
-        done = await client.call_tool("telegram_channel_wait", {**args, "acks": [sent.id]})
-        assert done.structured_content["acked"] == [sent.id]
-    assert _state(store, sent.id) == "acked"
+        held = await client.call_tool("telegram_channel_wait", {**args, "pushed": [sent.id]})
+        assert held.structured_content["envelopes"] == []
+        assert "acked" not in held.structured_content
+    assert _state(store, sent.id) == "delivered"
 
 
 async def test_a_watcher_that_fails_does_not_fail_the_send(

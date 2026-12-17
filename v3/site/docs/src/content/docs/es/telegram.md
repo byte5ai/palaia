@@ -161,7 +161,8 @@ ignoran. Pon solo a personas a las que dejarías usar tu teclado.
 también pueden enviar [mensajes](/agents-messages/) a esta sesión. Si el
 conjunto de herramientas tiene el messenger activado, aparecen en la sesión
 de Claude Code en cuanto llegan, y Claude puede responderlos en la misma
-conversación. Quien los envió ve entonces el mensaje como leído.
+conversación. Quien los envió ve un mensaje como leído solo cuando Claude lo
+ha respondido o marcado como leído; hasta entonces figura como entregado.
 
 Conviene saber:
 

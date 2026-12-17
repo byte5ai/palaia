@@ -207,23 +207,36 @@ message's arrival can also reach somewhere other than the next poll:
   Nothing about the envelope changes. The plugin's wait call
   (`telegram_channel_wait`) collects the session's envelopes exactly as
   `messenger_check` would — new ones are marked delivered, ones not acked
-  come back flagged as redelivered — and returns early when one lands, so
-  the push follows the send within a moment. The plugin pushes each one
-  into the session once, as a `<channel kind="messenger">` event with
-  `envelope_id`, `from`, `message_type` and `thread` (the id of the first
-  envelope of the conversation), and its next wait call (or, when the
-  session ends first, its close call) acknowledges it through the
-  messenger: the sender's outbox shows it acked. Claude answers
-  with the plugin's `answer_message` tool, which is `messenger_send` from
-  the session's handle with `reply_to` set — so the 4096-byte body cap,
-  refs and threads work as for every other send. The envelopes stay in the
-  messenger's store; the channel keeps no copy.
+  come back flagged as redelivered — and returns early when a new one
+  lands, so the push follows the send within a moment. The plugin pushes
+  each one into the session once, as a `<channel kind="messenger">` event
+  with `envelope_id`, `from`, `message_type` and `thread` (the id of the
+  first envelope of the conversation). Claude answers with the plugin's
+  `answer_message` tool, which is `messenger_send` from the session's
+  handle with `reply_to` set — so the 4096-byte body cap, refs and threads
+  work as for every other send. The envelopes stay in the messenger's
+  store; the channel keeps no copy.
+
+  **Acked only when Claude acts on it (issue #1125).** Claude Code does not
+  acknowledge a channel event: writing it to Claude Code proves nothing,
+  and where Claude Code did not register the plugin as a channel (say, the
+  organisation's `allowedChannelPlugins` lacks it) it drops the event
+  silently and tells the plugin nothing (code.claude.com/docs/en/channels-reference,
+  "Notification format"; that page's advice is to let Claude report back
+  through a tool). So the plugin acknowledges an envelope (`messenger_ack`,
+  in the inbox of the session it reached) only when Claude answers it with
+  `answer_message` or marks it read with `acknowledge_message`. Until then
+  the sender's outbox shows it `delivered` — collected by the plugin, not
+  confirmed — and it stays so when the session ends. The plugin names the
+  envelopes it pushed and Claude has not acted on in each wait call
+  (`pushed`), and the wait leaves them out; only news (a Telegram message,
+  an envelope not handed over before) ends a wait early.
 
   It takes the messenger on the plugin's tool set: the wait call collects
-  envelopes only for a token with `messenger:read`, acknowledges them only
-  with `messenger:send`, and `answer_message` needs the tool set's
-  `messenger_send`. Without it, the session's envelopes stay in its inbox
-  untouched.
+  envelopes only for a token with `messenger:read`, and `answer_message`
+  and `acknowledge_message` need the tool set's `messenger_send` and
+  `messenger_ack` (`messenger:send`). Without it, the session's envelopes
+  stay in its inbox untouched.
 
 ## 9. See also
 
