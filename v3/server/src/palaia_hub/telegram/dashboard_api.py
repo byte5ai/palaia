@@ -31,6 +31,16 @@ apply it to the running connector
 restart); and publish ``telegram.config.updated``. Written before applied,
 so a disk that refuses the write leaves the running hub as it was.
 
+**Who may approve tool use is the owner's call.** A ``kind: session`` rule
+that names its senders lets those people approve or deny the Claude Code
+session's tool use from Telegram (issue #1083) — the power to run commands
+on the computer that session runs on. In the ``locked`` posture everyone on
+the private network may use this panel, so an edit that changes that right
+(:func:`relay_approvals`: adds, widens, moves or removes such a rule, or
+changes the bot it rides on) needs the signed-in owner, as approving a
+device does (:func:`palaia_hub.admin_session.refuse_without_owner`); the
+admin tools carry that admission too. Every other edit stays open.
+
 A bot's *token* is not part of any of this: the editor stores it through
 the write-only ``PUT /api/secrets/<name>`` and only ever names it here
 (``token_secret``). Every request model forbids unknown fields, so a
@@ -57,9 +67,10 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import yaml
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..admin_session import refuse_without_owner
 from ..gateway.config import MODEL_SESSION_PROFILE_PATHS
 from ..i18n import define_messages
 from ..modes.patch import replace_config_section
@@ -103,6 +114,34 @@ def default_token_secret(key: str) -> str:
 def default_webhook_secret(key: str) -> str:
     """Same, for a webhook bot's echo secret: ``telegram_<key>_webhook``."""
     return f"telegram_{key}_webhook"
+
+
+def relay_approvals(settings: TelegramSettings) -> frozenset[tuple[Any, ...]]:
+    """Who may approve which Claude Code session's tool use, and how their
+    messages reach it: one entry per ``kind: session`` rule that names its
+    senders (issue #1083) — its bot and chat, the profile and channel it
+    delivers to, the senders, and the bot's transport and secrets, since
+    another token or webhook secret on the same bot key could carry messages
+    in a named sender's name. Two settings with the same value grant the
+    same approval rights."""
+    bots = {bot.key: bot for bot in settings.bots}
+    rights: set[tuple[Any, ...]] = set()
+    for route in settings.routes:
+        destination = route.destination
+        if destination.kind != "session" or not route.senders:
+            continue
+        bot = bots.get(route.bot)
+        rights.add(
+            (
+                route.bot,
+                route.chat,
+                destination.profile,
+                destination.session,
+                frozenset(route.senders),
+                None if bot is None else (bot.transport, bot.token_secret, bot.webhook_secret),
+            )
+        )
+    return frozenset(rights)
 
 
 def render_telegram_section(settings: TelegramSettings) -> str:
@@ -399,13 +438,15 @@ def build_telegram_dashboard_router(
         return service.settings.model_dump(mode="json")
 
     async def _save(
-        edited: dict[str, Any], *, subject: str, action: str, key: str
+        request: Request, edited: dict[str, Any], *, subject: str, action: str, key: str
     ) -> TelegramStatus:
         """Validate ``edited`` as ``config.yaml`` would, write it, run it.
 
         Raises:
             HTTPException: ``400`` naming the problem — the schema's own
-                message, or the dangling cross-reference.
+                message, or the dangling cross-reference; ``403`` when the
+                edit changes who may approve a session's tool use
+                (:func:`relay_approvals`) and no owner is signed in.
         """
         try:
             settings = TelegramSettings.model_validate(edited)
@@ -418,6 +459,9 @@ def build_telegram_dashboard_router(
                         validate_secret_name(name)
         except (ValidationError, TelegramConfigError, SecretStoreError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=_one_line(exc)) from exc
+        if relay_approvals(settings) != relay_approvals(service.settings):
+            # Before anything is written: nothing changes without the owner.
+            refuse_without_owner(request, _T("owner_only_relay"))
         persist_telegram_settings(path, settings)
         warnings = await runtime.apply_settings(settings)
         if publish is not None:
@@ -446,7 +490,7 @@ def build_telegram_dashboard_router(
     # ------------------------------------------------------------------ bots
 
     @router.post("/bots", response_model=TelegramStatus)
-    async def create_telegram_bot(body: BotCreate) -> TelegramStatus:
+    async def create_telegram_bot(request: Request, body: BotCreate) -> TelegramStatus:
         """Add a bot. Its token is stored separately, by name."""
         async with lock:
             edited = _dump()
@@ -468,10 +512,10 @@ def build_telegram_dashboard_router(
                     "webhook_secret": webhook_secret,
                 }
             )
-            return await _save(edited, subject="bot", action="created", key=body.key)
+            return await _save(request, edited, subject="bot", action="created", key=body.key)
 
     @router.patch("/bots/{key}", response_model=TelegramStatus)
-    async def update_telegram_bot(key: str, body: BotUpdate) -> TelegramStatus:
+    async def update_telegram_bot(request: Request, key: str, body: BotUpdate) -> TelegramStatus:
         async with lock:
             edited = _dump()
             bot = edited["bots"][_bot_index(edited["bots"], key)]
@@ -491,10 +535,10 @@ def build_telegram_dashboard_router(
                 # A polling bot has no echo secret; keeping a stale name
                 # would only show up as "cannot receive yet" in the panel.
                 bot["webhook_secret"] = None
-            return await _save(edited, subject="bot", action="updated", key=key)
+            return await _save(request, edited, subject="bot", action="updated", key=key)
 
     @router.delete("/bots/{key}", response_model=TelegramStatus)
-    async def delete_telegram_bot(key: str) -> TelegramStatus:
+    async def delete_telegram_bot(request: Request, key: str) -> TelegramStatus:
         """Remove a bot. Refused while a rule or a grant still names it —
         removing those is a decision about where messages go, and the
         operator makes it, not a cascade. Its stored token is left in the
@@ -515,12 +559,12 @@ def build_telegram_dashboard_router(
                     detail=_T("bot_in_use", key=key, named=_T("used_and").join(named)),
                 )
             del edited["bots"][index]
-            return await _save(edited, subject="bot", action="deleted", key=key)
+            return await _save(request, edited, subject="bot", action="deleted", key=key)
 
     # ---------------------------------------------------------------- routes
 
     @router.post("/routes", response_model=TelegramStatus)
-    async def create_telegram_route(body: TelegramRoute) -> TelegramStatus:
+    async def create_telegram_route(request: Request, body: TelegramRoute) -> TelegramStatus:
         """Add a rule. ``body`` is already a validated rule: its chat is
         normalised and its destination has the fields its kind needs."""
         async with lock:
@@ -532,11 +576,13 @@ def build_telegram_dashboard_router(
                 )
             edited["routes"].append(body.model_dump(mode="json"))
             return await _save(
-                edited, subject="route", action="created", key=f"{body.bot}/{body.chat}"
+                request, edited, subject="route", action="created", key=f"{body.bot}/{body.chat}"
             )
 
     @router.put("/routes/{bot}/{chat}", response_model=TelegramStatus)
-    async def replace_telegram_route(bot: str, chat: str, body: TelegramRoute) -> TelegramStatus:
+    async def replace_telegram_route(
+        request: Request, bot: str, chat: str, body: TelegramRoute
+    ) -> TelegramStatus:
         """Replace one rule — its bot and chat may change too."""
         async with lock:
             edited = _dump()
@@ -553,16 +599,17 @@ def build_telegram_dashboard_router(
                 )
             edited["routes"][index] = body.model_dump(mode="json")
             return await _save(
-                edited, subject="route", action="updated", key=f"{body.bot}/{body.chat}"
+                request, edited, subject="route", action="updated", key=f"{body.bot}/{body.chat}"
             )
 
     @router.delete("/routes/{bot}/{chat}", response_model=TelegramStatus)
-    async def delete_telegram_route(bot: str, chat: str) -> TelegramStatus:
+    async def delete_telegram_route(request: Request, bot: str, chat: str) -> TelegramStatus:
         async with lock:
             edited = _dump()
             index = _route_index(edited["routes"], bot, chat)
             removed = edited["routes"].pop(index)
             return await _save(
+                request,
                 edited,
                 subject="route",
                 action="deleted",
@@ -572,7 +619,9 @@ def build_telegram_dashboard_router(
     # ---------------------------------------------------------------- grants
 
     @router.put("/grants/{profile}", response_model=TelegramStatus)
-    async def put_telegram_grant(profile: str, body: GrantUpdate) -> TelegramStatus:
+    async def put_telegram_grant(
+        request: Request, profile: str, body: GrantUpdate
+    ) -> TelegramStatus:
         """Say which bots and chats one MCP profile may send to.
 
         The curator is refused: its profile never carries the Telegram
@@ -603,10 +652,10 @@ def build_telegram_dashboard_router(
             else:
                 edited["grants"].append(grant)
                 action = "created"
-            return await _save(edited, subject="grant", action=action, key=profile)
+            return await _save(request, edited, subject="grant", action=action, key=profile)
 
     @router.delete("/grants/{profile}", response_model=TelegramStatus)
-    async def delete_telegram_grant(profile: str) -> TelegramStatus:
+    async def delete_telegram_grant(request: Request, profile: str) -> TelegramStatus:
         """Remove a profile's grant — which makes it default-deny again."""
         async with lock:
             edited = _dump()
@@ -614,7 +663,7 @@ def build_telegram_dashboard_router(
             if len(kept) == len(edited["grants"]):
                 raise HTTPException(status_code=404, detail=_T("no_grant", profile=profile))
             edited["grants"] = kept
-            return await _save(edited, subject="grant", action="deleted", key=profile)
+            return await _save(request, edited, subject="grant", action="deleted", key=profile)
 
     return router
 
@@ -649,6 +698,13 @@ _T = define_messages(
                 "takes no grant. Fix: grant a profile your agents connect with."
             ),
             "no_grant": "profile {profile!r} has no Telegram grant",
+            "owner_only_relay": (
+                "Only a signed-in owner can change who may approve a Claude Code "
+                "session's tool use from Telegram, and nobody is signed in to this "
+                "dashboard: without sign-in, anyone on your network could let someone "
+                "run commands on that computer. Fix: turn on sign-in in Settings › "
+                "Access & sign-in, then sign in."
+            ),
         },
         "de": {
             "no_bot": "Es ist kein Telegram-Bot als {key!r} eingerichtet.",
@@ -678,6 +734,14 @@ _T = define_messages(
                 "verbinden."
             ),
             "no_grant": "Das Profil {profile!r} hat keine Telegram-Freigabe.",
+            "owner_only_relay": (
+                "Nur ein angemeldeter Eigentümer kann ändern, wer die Werkzeugnutzung "
+                "einer Claude-Code-Sitzung aus Telegram freigeben darf, und in diesem "
+                "Dashboard ist niemand angemeldet: Ohne Anmeldung könnte jeder in deinem "
+                "Netzwerk jemanden Befehle auf diesem Computer ausführen lassen. Lösung: "
+                "schalte die Anmeldung unter Einstellungen › Zugang & Anmeldung ein und "
+                "melde dich dann an."
+            ),
         },
         "es": {
             "no_bot": "No hay ningún bot de Telegram configurado como {key!r}.",
@@ -704,6 +768,14 @@ _T = define_messages(
                 "permisos. Da el permiso a un perfil con el que se conecten tus agentes."
             ),
             "no_grant": "El perfil {profile!r} no tiene ningún permiso de Telegram.",
+            "owner_only_relay": (
+                "Solo un propietario con sesión iniciada puede cambiar quién puede aprobar "
+                "desde Telegram el uso de herramientas de una sesión de Claude Code, y "
+                "nadie ha iniciado sesión en este panel: sin inicio de sesión, cualquiera "
+                "de tu red podría dejar que alguien ejecute órdenes en ese ordenador. "
+                "Solución: activa el inicio de sesión en Ajustes › Acceso e inicio de "
+                "sesión y luego inicia sesión."
+            ),
         },
         "fr": {
             "no_bot": "Aucun bot Telegram n'est configuré sous {key!r}.",
@@ -732,6 +804,14 @@ _T = define_messages(
                 "connectent."
             ),
             "no_grant": "Le profil {profile!r} n'a aucune autorisation Telegram.",
+            "owner_only_relay": (
+                "Seul un propriétaire connecté peut changer qui peut approuver depuis "
+                "Telegram l'utilisation d'outils d'une session Claude Code, et personne "
+                "n'est connecté à ce tableau de bord : sans connexion, n'importe qui sur "
+                "ton réseau pourrait laisser quelqu'un exécuter des commandes sur cet "
+                "ordinateur. Solution : active la connexion dans Réglages › Accès et "
+                "connexion, puis connecte-toi."
+            ),
         },
         "it": {
             "no_bot": "Nessun bot Telegram è configurato come {key!r}.",
@@ -760,6 +840,14 @@ _T = define_messages(
                 "agenti."
             ),
             "no_grant": "Il profilo {profile!r} non ha nessuna autorizzazione Telegram.",
+            "owner_only_relay": (
+                "Solo un proprietario che ha effettuato l'accesso può cambiare chi può "
+                "approvare da Telegram l'uso degli strumenti di una sessione di Claude "
+                "Code, e nessuno ha effettuato l'accesso a questo dashboard: senza "
+                "accesso, chiunque nella tua rete potrebbe far eseguire comandi a "
+                "qualcuno su quel computer. Soluzione: attiva l'accesso in Impostazioni › "
+                "Accesso e login, poi accedi."
+            ),
         },
     },
 )
@@ -793,5 +881,6 @@ __all__ = [
     "default_token_secret",
     "default_webhook_secret",
     "persist_telegram_settings",
+    "relay_approvals",
     "render_telegram_section",
 ]
