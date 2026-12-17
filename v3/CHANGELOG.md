@@ -114,6 +114,13 @@ capability a user would notice.
   "Cancel this import". (#1091)
 - **The backup folder example on the Backups page** now shows `/backups`,
   the folder an installer or Raspberry Pi install gives palaia. (#1091)
+- **Changing an add-on's settings:** a required setting can no longer be
+  cleared, a second settings window no longer undoes the first one's
+  change, a key the add-on's server refuses is never kept, and a change
+  cut off by a restart or a failed undo ends with the settings palaia
+  reported. (#1092)
+- **`find_tool` finds tools by words in Chinese, Japanese and other
+  scripts written without spaces** again. (#1092)
 
 ### Setup
 
