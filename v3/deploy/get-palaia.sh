@@ -5912,6 +5912,7 @@ PAYLOAD_MEMBER = "backup.tar.gz.age"
 CREDENTIALS_DB_NAME = "credentials.sqlite3"
 CREDENTIALS_TABLE = "credentials"
 SECRETS_DB_NAME = "secrets.sqlite3"
+SECRETS_KEY_NAME = "secrets.key"
 CREDENTIAL_VALUES_TABLE = "credential_values"
 UPSTREAM_OAUTH_TABLE = "upstream_oauth"
 
@@ -5920,6 +5921,12 @@ UPSTREAM_OAUTH_TABLE = "upstream_oauth"
 #: One that an earlier restore left there can hold the hub files from before
 #: that restore, credential stores and their key included.
 RESTORE_FOLDER_PREFIX = ".palaia-restore-"
+#: The files that, in a folder an earlier restore kept, oblige every archive
+#: to be encrypted whatever they hold: the secret store (any secret, a
+#: Telegram bot token too), the key that opens it, and the backup key of a
+#: hub that had a backup password. The hub home itself is held to its
+#: credential rows only (:func:`credential_holders`).
+KEPT_SECRET_FILES = (SECRETS_DB_NAME, SECRETS_KEY_NAME, KEY_FILE_NAME)
 
 AGE_HEADER = b"age-encryption.org/v1\n"
 
@@ -6302,13 +6309,24 @@ def _stores_credentials(folder: Path) -> bool:
     )
 
 
+def _keeps_secrets(folder: Path) -> bool:
+    """Whether a folder an earlier restore kept holds a secret store, its
+    key or a backup key (:data:`KEPT_SECRET_FILES`), or a credential."""
+    return (
+        any(os.path.lexists(folder / name) for name in KEPT_SECRET_FILES)
+        or _stores_credentials(folder)
+    )
+
+
 def credential_holders(home: Path) -> list[Path]:
     """The folders that put a credential into an archive of ``home``:
-    ``home`` itself, and every folder an earlier restore left in it
-    (:data:`RESTORE_FOLDER_PREFIX`) that holds one. A restore moves aside
-    everything in its target, the folders an earlier one left included, so
-    these are looked for inside each other too. A folder that cannot be
-    listed counts as holding one."""
+    ``home`` itself when it stores one, and every folder an earlier restore
+    left in it (:data:`RESTORE_FOLDER_PREFIX`) that holds a secret store, its
+    key, a backup key or a credential (:func:`_keeps_secrets`): such a
+    folder is a whole hub home from before that restore, maybe one that had
+    a backup password. A restore moves aside everything in its target, the
+    folders an earlier one left included, so these are looked for inside
+    each other too. A folder that cannot be listed counts as holding one."""
     holders = [home] if _stores_credentials(home) else []
     pending = [home]
     while pending:
@@ -6325,7 +6343,7 @@ def credential_holders(home: Path) -> list[Path]:
                 and not child.is_symlink()
                 and child.is_dir()
             ):
-                if _stores_credentials(child):
+                if _keeps_secrets(child):
                     holders.append(child)
                 pending.append(child)
     return holders

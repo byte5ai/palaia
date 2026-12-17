@@ -555,6 +555,8 @@ def _add_member(
     if rel_posix == backup_crypto.LOCK_FILE_NAME:
         # The empty lock file of the archive running right now.
         return
+    if plain:
+        _refuse_plain_kept_secret(rel_posix)
     if path.is_dir():
         info = tar.gettarinfo(str(path), arcname=rel_posix)
         tar.addfile(info)
@@ -616,6 +618,29 @@ def _credential_store_name(rel_posix: str) -> str:
     if all(folder.startswith(backup_check.RESTORE_FOLDER_PREFIX) for folder in folders):
         return name
     return ""
+
+
+def _refuse_plain_kept_secret(rel_posix: str) -> None:
+    """Refuse a plain archive that reaches a secret store, its key or a
+    backup key in a folder an earlier restore kept
+    (:data:`~palaia_hub.backup_check.KEPT_SECRET_FILES`).
+
+    The plan refuses such a folder already
+    (:func:`palaia_hub.backup_check.credential_holders`); one that appears
+    while the archive is written is caught here, before it goes in.
+    """
+    *folders, name = rel_posix.split("/")
+    if (
+        folders
+        and name in backup_check.KEPT_SECRET_FILES
+        and all(folder.startswith(backup_check.RESTORE_FOLDER_PREFIX) for folder in folders)
+    ):
+        raise BackupError(
+            f"{'/'.join(folders)} holds the secrets of this hub from before an earlier "
+            "restore, so palaia stopped this backup without a password: it would carry "
+            "them unencrypted. Fix: set a backup password in the dashboard (Settings › "
+            "Backups), then start the backup again."
+        )
 
 
 def _refuse_plain_snapshot(rel_posix: str, data: bytes) -> None:

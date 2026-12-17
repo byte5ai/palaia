@@ -481,14 +481,19 @@ must be encrypted is read from the credential store too
 (`backup_crypto.credentials_stored`: a shape in `credentials.sqlite3` or a
 value in the secret store; an unreadable file counts as one), and every
 path refuses until the password is set again (archives written before keep
-needing the old one). The same stores in a folder an earlier restore kept
-in the home (`.palaia-restore-*`, such as the `.palaia-restore-old-*`
-folder in which rc16 kept the files from before a failed restore, and one
-such folder inside another) count too: the archive holds the whole home,
-that folder included, so without a password every path refuses and names
-the folder (`backup_check.credential_holders`). The check of each
-credential store's snapshot right before it goes into a plain archive
-covers those stores as well.
+needing the old one). A folder an earlier restore kept in the home
+(`.palaia-restore-*`, such as the `.palaia-restore-old-*` folder in which
+rc16 kept the files from before a failed restore, and one such folder
+inside another) is a whole hub home from before that restore, maybe one
+that had a password, and is held to a stricter rule: a secret store
+(`secrets.sqlite3`, whatever it holds, a Telegram bot token too), its key
+(`secrets.key`), a backup key (`backup-key.json`) or a credential there
+makes the archive need a password. The archive holds the whole home, that
+folder included, so without a password every path refuses and names the
+folder (`backup_check.credential_holders`). The last check right before a
+member goes into a plain archive covers those folders as well: such a file
+that appeared there meanwhile, or a credential stored in a store's
+snapshot, stops the archive.
 
 A hub without a backup password writes §1's plain `tar.gz`, unchanged.
 Retention (§5.2) counts both `palaia-backup-*.tar.gz` and
