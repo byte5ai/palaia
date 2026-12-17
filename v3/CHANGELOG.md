@@ -45,6 +45,9 @@ capability a user would notice.
 
 ### Crash safety
 
+- **A restore and a start of palaia no longer run into one folder at once**: a start or a second restore while a restore is unpacking now stops with a message instead of deleting the folder it unpacks into. A restore with `--replace` no longer fails when the backup and the target both hold a rescue folder of one name; both are kept (#1091).
+- **A backup without a password never carries a kept restore folder's secrets**: a folder an earlier restore left in palaia's data now needs a backup password as soon as it holds a secret store (a Telegram bot token too), the key that opens it or a backup key, not only when it holds credentials or sign-ins (#1091).
+
 - **Sign-ins, push tokens and the AI tools helper hold up in races (#1091).**
   Signing out of an add-on while palaia was about to renew its sign-in, or
   while a new sign-in was still being prepared, no longer brings the old

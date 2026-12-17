@@ -555,6 +555,14 @@ first move, everything unpacked is synced to disk and a journal
 names. A restore cut off before its journal changed nothing in `DIR`, and
 its private folder is removed then.
 
+One restore runs into `DIR` at a time: it holds a lock
+(`DIR/.palaia-restore.lock`, removed when it ends) from before it looks for
+a cut-off run until its files are moved in. A second `palaia restore`, or a
+start of palaia on `DIR`, while it runs stops with a message instead of
+taking the running restore for a cut-off one. A folder an earlier restore
+left that both the backup and `DIR` hold under one name is kept twice: the
+one from the backup gets a new name ending in a short random suffix.
+
 Without palaia, the standard `age` command:
 
 ```bash

@@ -552,8 +552,9 @@ def _add_member(
     rel_posix = path.relative_to(home).as_posix()
     if _is_left_out(rel_posix):
         return
-    if rel_posix == backup_crypto.LOCK_FILE_NAME:
-        # The empty lock file of the archive running right now.
+    if rel_posix in (backup_crypto.LOCK_FILE_NAME, backup_check.RESTORE_LOCK_NAME):
+        # The empty lock file of the archive running right now, or of a
+        # restore (palaia_hub.restore) a process end cut off.
         return
     if plain:
         _refuse_plain_kept_secret(rel_posix)

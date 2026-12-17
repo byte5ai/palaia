@@ -5921,6 +5921,8 @@ UPSTREAM_OAUTH_TABLE = "upstream_oauth"
 #: One that an earlier restore left there can hold the hub files from before
 #: that restore, credential stores and their key included.
 RESTORE_FOLDER_PREFIX = ".palaia-restore-"
+#: The lock file a running restore holds in that folder: no backup holds it.
+RESTORE_LOCK_NAME = ".palaia-restore.lock"
 #: The files that, in a folder an earlier restore kept, oblige every archive
 #: to be encrypted whatever they hold: the secret store (any secret, a
 #: Telegram bot token too), the key that opens it, and the backup key of a
@@ -6312,9 +6314,8 @@ def _stores_credentials(folder: Path) -> bool:
 def _keeps_secrets(folder: Path) -> bool:
     """Whether a folder an earlier restore kept holds a secret store, its
     key or a backup key (:data:`KEPT_SECRET_FILES`), or a credential."""
-    return (
-        any(os.path.lexists(folder / name) for name in KEPT_SECRET_FILES)
-        or _stores_credentials(folder)
+    return any(os.path.lexists(folder / name) for name in KEPT_SECRET_FILES) or _stores_credentials(
+        folder
     )
 
 

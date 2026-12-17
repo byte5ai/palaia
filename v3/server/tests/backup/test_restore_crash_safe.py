@@ -17,10 +17,17 @@ the journal is on disk (synced with its folder) before the first move.
 from __future__ import annotations
 
 import errno
+import subprocess
+import sys
+import threading
 from pathlib import Path
+from typing import Any
 
+import pytest
+
+from palaia_hub import restore
 from palaia_hub.backup import write_archive_file
-from palaia_hub.restore import RestoreError, finish_interrupted, restore_archive
+from palaia_hub.restore import JOURNAL_NAME, RestoreError, finish_interrupted, restore_archive
 from palaia_hub.state.harness import Scenario, run_matrix
 
 
@@ -112,3 +119,135 @@ def test_a_replace_restore_moves_and_deletes_only_its_own_folders(tmp_path: Path
         ".palaia-restore-def456",
         ".palaia-restore-old-abc123",
     ]
+
+
+def test_a_rescue_folder_in_the_backup_and_in_the_target_are_both_kept(tmp_path: Path) -> None:
+    """#1091: the backup holds a folder an earlier restore left, and the
+    target keeps one of the same name: --replace keeps both."""
+    source = tmp_path / "source"
+    _home(source, "backup")
+    in_backup = source / ".palaia-restore-old-abc123"
+    in_backup.mkdir()
+    (in_backup / "note.md").write_text("# from the backup\n", encoding="utf-8")
+    archive, _ = write_archive_file(source, tmp_path / "palaia-backup.tar.gz", mode=0o600)
+    into = tmp_path / "home"
+    _home(into, "old")
+    rescue = _rescue_copy(into)
+
+    restore_archive(archive, into, password=lambda: "", replace=True)
+
+    assert (into / "config.yaml").read_text() == "version: backup\n"
+    assert (rescue / "vaults" / "work" / "note.md").read_text() == "# the only copy\n"
+    renamed = [c for c in into.iterdir() if c.name.startswith(f"{rescue.name}-")]
+    assert len(renamed) == 1
+    assert (renamed[0] / "note.md").read_text() == "# from the backup\n"
+    assert not (into / JOURNAL_NAME).exists()
+
+
+class _Paused:
+    """A restore held right after it unpacked, before its swap."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.unpacked = threading.Event()
+        self.go_on = threading.Event()
+        real = restore._unpack
+
+        def held(*args: Any, **kwargs: Any) -> int:
+            members = real(*args, **kwargs)
+            self.unpacked.set()
+            assert self.go_on.wait(30)
+            return members
+
+        monkeypatch.setattr(restore, "_unpack", held)
+
+
+def _start_restore(archive: Path, into: Path) -> tuple[threading.Thread, list[object]]:
+    outcome: list[object] = []
+
+    def run() -> None:
+        try:
+            outcome.append(restore_archive(archive, into, password=lambda: "", replace=True))
+        except BaseException as exc:  # noqa: BLE001 - handed to the test
+            outcome.append(exc)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    return thread, outcome
+
+
+def _staging(into: Path) -> list[Path]:
+    return [
+        c
+        for c in into.iterdir()
+        if c.name.startswith(".palaia-restore-")
+        and not c.name.startswith(".palaia-restore-old-")
+        and c.is_dir()
+    ]
+
+
+def test_a_start_while_a_restore_unpacks_stops_and_leaves_it_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1091: `palaia serve` (another process) started while a restore
+    unpacks must not take its journal for a cut-off run and remove the
+    folder it unpacks into; it stops, and the restore completes."""
+    source = tmp_path / "source"
+    _home(source, "backup")
+    archive, _ = write_archive_file(source, tmp_path / "palaia-backup.tar.gz", mode=0o600)
+    into = tmp_path / "home"
+    _home(into, "old")
+    paused = _Paused(monkeypatch)
+    thread, outcome = _start_restore(archive, into)
+    try:
+        assert paused.unpacked.wait(30)
+        staging = _staging(into)
+        assert len(staging) == 1
+        start = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; from pathlib import Path; "
+                "from palaia_hub.restore import RestoreError, finish_interrupted\n"
+                "try:\n    finish_interrupted(Path(sys.argv[1]))\n"
+                "except RestoreError as exc:\n    print(exc); sys.exit(3)\n",
+                str(into),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert start.returncode == 3, start.stdout + start.stderr
+        assert "is running right now" in start.stdout
+        assert staging[0].is_dir() and (staging[0] / "config.yaml").is_file()
+    finally:
+        paused.go_on.set()
+        thread.join(30)
+    assert not isinstance(outcome[0], BaseException), outcome
+    assert (into / "config.yaml").read_text() == "version: backup\n"
+    assert not (into / "only-old.txt").exists()
+    assert not (into / restore.LOCK_NAME).exists()
+
+
+def test_a_second_restore_while_one_unpacks_stops_and_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    _home(source, "backup")
+    archive, _ = write_archive_file(source, tmp_path / "palaia-backup.tar.gz", mode=0o600)
+    into = tmp_path / "home"
+    _home(into, "old")
+    paused = _Paused(monkeypatch)
+    thread, outcome = _start_restore(archive, into)
+    try:
+        assert paused.unpacked.wait(30)
+        staging = _staging(into)
+        with pytest.raises(RestoreError, match="is running right now"):
+            restore_archive(archive, into, password=lambda: "", replace=True)
+        assert _staging(into) == staging
+        assert (into / JOURNAL_NAME).exists()
+    finally:
+        paused.go_on.set()
+        thread.join(30)
+    assert not isinstance(outcome[0], BaseException), outcome
+    assert (into / "config.yaml").read_text() == "version: backup\n"
