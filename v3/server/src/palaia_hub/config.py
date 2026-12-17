@@ -435,8 +435,8 @@ market:
 #   interval_hours: 24
 #   targets:
 #     - type: local_directory
-#       name: nas
-#       path: /mnt/nas/palaia-backups
+#       name: server
+#       path: /backups
 #       keep_last: 7
 
 # SPEC-501: which release stream this image came from, and how it was

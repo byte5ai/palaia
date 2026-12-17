@@ -21,7 +21,12 @@ from pathlib import Path
 import pytest
 from fastmcp import Client
 
-from palaia_hub.gateway.build import build_gateway, help_pointer, upstream_identity_block
+from palaia_hub.gateway.build import (
+    build_gateway,
+    help_pointer,
+    profile_instructions,
+    upstream_identity_block,
+)
 from palaia_hub.gateway.config import (
     CURATOR_PROFILE_PATH,
     GatewayConfig,
@@ -131,3 +136,73 @@ async def test_a_full_profile_fits_the_current_limit() -> None:
     ]
     total = len("\n\n".join([text, *upstreams]))
     assert total <= INSTRUCTIONS_LIMIT, total
+
+
+async def test_a_long_purpose_never_pushes_the_rules_out() -> None:
+    """#1091: a purpose has no length limit. One of 4,096 characters used
+    to fill the whole space a client keeps, so it cut every memory rule and
+    the about_palaia hint. The purposes now get what the rules leave."""
+    vaults = [
+        VaultMountConfig(key="work", name="work", purpose="W" * 4096),
+        VaultMountConfig(key="team", name="team", purpose="Team notes."),
+    ]
+    text = await _instructions(vaults)
+    assert len(text) <= INSTRUCTIONS_LIMIT, len(text)
+    kept = text[:INSTRUCTIONS_LIMIT]
+    for rule in (memory_habits_block(), help_pointer(), "MIGRATION:"):
+        assert rule in kept, rule
+    # The short purpose stays whole; the long one says where the rest is.
+    assert "IDENTITY: this is the 'team' memory vault. Team notes." in kept
+    assert "W" * 1000 in kept and "(memory_status has the rest)" in kept
+
+
+def test_long_purposes_share_the_room_with_outside_services() -> None:
+    """Several long purposes next to outside services: the services'
+    provenance lines (SPEC-302) and the rules still fit."""
+    vaults = [
+        VaultMountConfig(key=key, name=key, purpose=key[0].upper() * 3000)
+        for key in ("work", "personal", "team")
+    ]
+    upstreams = [
+        UpstreamConfig(
+            key=f"tool{n}", kind="http", display_name="T" * 40, url="http://127.0.0.1:9/mcp"
+        )
+        for n in range(3)
+    ]
+    text = profile_instructions(vaults, upstreams, agent_facing=True)
+    assert text is not None
+    assert len(text) <= INSTRUCTIONS_LIMIT, len(text)
+    for upstream in upstreams:
+        assert upstream_identity_block(upstream) in text
+    assert memory_habits_block() in text and help_pointer() in text
+    # Equal shares: no memory loses its purpose to another.
+    for letter in "WPT":
+        assert letter * 300 in text, letter
+
+
+async def test_semantic_routing_keeps_the_memory_rules() -> None:
+    """#1091: with semantic tool search on, the client got only the router's
+    generic text: no memory, no rules, no about_palaia hint. The router now
+    carries the profile's instructions after saying how to reach a tool."""
+    vault = VaultMountConfig(key="work", name="work", purpose="Work notes.")
+    config = GatewayConfig(
+        vaults=[vault],
+        profiles=[ProfileConfig(path="default", vaults=["work"], semantic_routing=True)],
+    )
+    server = build_gateway(config, {"work": FakeVaultService()}).profile_servers["default"]
+    async with Client(server) as client:
+        init = client.initialize_result
+        tools = {t.name for t in await client.list_tools()}
+    assert init is not None
+    text = init.instructions or ""
+    assert tools >= {"find_tool", "invoke_tool"}
+    assert text.startswith("IDENTITY: this is a tool router")
+    assert "find it with find_tool" in text
+    for part in (
+        "IDENTITY: this is the 'work' memory vault. Work notes.",
+        memory_habits_block(),
+        help_pointer(),
+        "MIGRATION:",
+    ):
+        assert part in text, part
+    assert len(text) <= INSTRUCTIONS_LIMIT, len(text)
