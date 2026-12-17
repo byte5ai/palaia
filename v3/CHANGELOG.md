@@ -10,6 +10,12 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Install and update
+
+- **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a
