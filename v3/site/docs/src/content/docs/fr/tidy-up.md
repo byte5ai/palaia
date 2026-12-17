@@ -33,6 +33,13 @@ sur **Lancer maintenant**. Ton IA peut aussi lancer un passage quand tu le
 lui demandes (`<memory>_memory_consolidate_run`), et en ligne de commande
 `palaia consolidate <memory>` fait la même chose.
 
+Les heures sont l'heure locale de ton serveur palaia et suivent l'heure
+d'été. Un passage qui tombe pendant qu'un import dans la mémoire est encore
+en cours l'attend, et c'est d'abord ta réponse pour cet import qui décide :
+avec « Ne pas ranger », le passage en attente s'arrête, avec « Suggérer des
+modifications, je décide », il ne fait que suggérer. Si l'import tourne
+encore au bout de six heures, le passage s'arrête sans rien changer.
+
 ## Ce que fait un passage {#what-a-run-does}
 
 palaia cherche les notes qui vont ensemble : les doublons exacts, les notes
@@ -79,7 +86,8 @@ le lui redemande pas tant qu'aucune de ces notes ne change.
   palaia, voir [Ta mémoire](/memory/).
 - **Il fait au plus 50 modifications par passage** (tu peux régler de 1 à
   500), et ne soumet au modèle que ce nombre de groupes au maximum. Le
-  reste attend le prochain passage.
+  reste attend le prochain passage, de même qu'un groupe dont les
+  modifications ne tiennent plus dans ce qui reste d'un passage.
 - **Il n'écrase jamais une modification plus récente.** Si toi ou l'une de
   tes apps modifiez une note pendant que palaia l'examine, palaia laisse la
   note et la regarde à nouveau la fois suivante. Une suggestion que tu
@@ -96,7 +104,9 @@ le modèle. **Annuler** revient sur une modification ou sur tout le passage.
 palaia n'annule une modification que si personne n'a modifié la note
 depuis. Si toi ou une app d'IA l'avez modifiée ensuite, l'annulation est
 refusée et t'indique quelle modification ultérieure bloque, pour que rien
-de ce que tu as fait plus tard ne soit perdu.
+de ce que tu as fait plus tard ne soit perdu. Une annulation remet chaque
+note exactement dans l'état où elle était, commentaires de son en-tête
+compris, et restaure toutes les notes d'une modification ou aucune.
 
 ## Quel modèle, et ce que ça coûte {#which-model-and-what-it-costs}
 

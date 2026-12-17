@@ -32,6 +32,13 @@ Tu IA también puede iniciar una ejecución cuando se lo pidas
 (`<memory>_memory_consolidate_run`), y en la línea de comandos
 `palaia consolidate <memory>` hace lo mismo.
 
+Las horas son la hora local de tu servidor de palaia y siguen el horario de
+verano. Una ejecución que toca mientras aún se está haciendo una importación
+en la memoria la espera, y primero decide la respuesta que diste para esa
+importación: con «No ordenar» la ejecución que espera se detiene, con
+«Sugerir cambios, yo decido» solo sugiere. Si la importación sigue en marcha
+después de seis horas, la ejecución se detiene sin cambiar nada.
+
 ## Qué hace una ejecución {#what-a-run-does}
 
 palaia busca notas que van juntas: duplicados exactos, notas con el mismo
@@ -73,7 +80,8 @@ como está no se le vuelve a preguntar hasta que cambie una de esas notas.
   consulta [Tu memoria](/memory/).
 - **Hace como mucho 50 cambios por ejecución** (puedes elegir de 1 a 500), y
   le pregunta al modelo como mucho por ese mismo número de grupos. El resto
-  espera a la siguiente ejecución.
+  espera a la siguiente ejecución, también un grupo cuyos cambios no caben en
+  lo que queda de una ejecución.
 - **Nunca sobrescribe un cambio más reciente.** Si tú o una de tus apps
   cambiáis una nota mientras palaia la mira, palaia la deja y vuelve a mirarla
   la próxima vez. Una sugerencia que apruebas más tarde no se aplica si una de
@@ -89,6 +97,8 @@ cambio o toda la ejecución.
 palaia solo deshace un cambio si nadie ha editado la nota desde entonces. Si
 tú o una app de IA la cambiasteis después, no se deshace y se te indica qué
 cambio posterior lo impide, así no se pierde nada de lo que hiciste después.
+Deshacer deja cada nota exactamente como estaba, incluidos los comentarios de
+su encabezado, y restaura todas las notas de un cambio o ninguna.
 
 ## Qué modelo y cuánto cuesta {#which-model-and-what-it-costs}
 

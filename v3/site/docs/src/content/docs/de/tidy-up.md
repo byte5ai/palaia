@@ -32,6 +32,13 @@ ausführen** drückst. Auch deine KI kann einen Lauf starten, wenn du sie
 darum bittest (`<memory>_memory_consolidate_run`), und auf der
 Kommandozeile tut `palaia consolidate <memory>` dasselbe.
 
+Die Zeiten sind die Ortszeit deines palaia-Servers und folgen der Sommerzeit.
+Steht ein Lauf an, während noch ein Import in das Gedächtnis läuft, wartet er
+darauf, und zuerst zählt deine Antwort für diesen Import: Bei „Nicht
+aufräumen“ bricht der wartende Lauf ab, bei „Änderungen vorschlagen, ich
+entscheide“ macht er nur Vorschläge. Läuft der Import nach sechs Stunden
+immer noch, bricht der Lauf ab, ohne etwas zu ändern.
+
 ## Was ein Lauf tut {#what-a-run-does}
 
 palaia sucht nach Notizen, die zusammengehören: exakte Doppel, Notizen mit
@@ -78,7 +85,8 @@ dazu wird es erst wieder gefragt, wenn sich eine dieser Notizen ändert.
   Hintergrundprozess ein, siehe [Dein Gedächtnis](/memory/).
 - **Es macht höchstens 50 Änderungen pro Lauf** (einstellbar von 1 bis 500)
   und fragt das Modell zu höchstens so vielen Gruppen. Der Rest wartet auf
-  den nächsten Lauf.
+  den nächsten Lauf, auch eine Gruppe, deren Änderungen nicht mehr in den
+  Rest eines Laufs passen.
 - **Es überschreibt nie eine neuere Änderung.** Ändern du oder eine deiner
   Apps eine Notiz, während palaia sie ansieht, lässt palaia die Notiz in
   Ruhe und schaut beim nächsten Mal wieder hin. Ein Vorschlag, den du später
@@ -96,7 +104,10 @@ machen** den ganzen Lauf.
 palaia macht eine Änderung nur rückgängig, wenn seitdem niemand die Notiz
 bearbeitet hat. Haben du oder eine KI-App sie danach geändert, wird das
 Rückgängigmachen abgelehnt, und du erfährst, welche spätere Änderung im Weg
-steht. So geht nichts verloren, was du später gemacht hast.
+steht. So geht nichts verloren, was du später gemacht hast. Das
+Rückgängigmachen stellt jede Notiz genau so wieder her, wie sie war, samt den
+Kommentaren in ihrem Kopf, und es stellt entweder alle Notizen einer Änderung
+wieder her oder keine.
 
 ## Welches Modell, und was es kostet {#which-model-and-what-it-costs}
 

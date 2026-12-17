@@ -466,10 +466,8 @@ tool changes. A failed or unsupported import: say so; setup is finished all the 
 Last, a short tour of what palaia can do, in their language and plain words: per item one
 or two sentences, where it is in palaia (as below), and one sentence they can send any
 connected AI app to try it. Name the items in a line, let them pick what to look at, and
-stop when they want no more. Each item's page, at `https://palaia.byte5.ai/docs/<page>/`,
-is what you and any connected AI app explain it from; in German, Spanish, French or Italian
-it is at `https://palaia.byte5.ai/docs/<language>/<page>/`, with de, es, fr or it for the
-language.
+stop when they want no more. Each item's page, at `https://palaia.byte5.ai/docs/<page>/`
+(in German, Spanish, French or Italian `https://palaia.byte5.ai/docs/<language>/<page>/`, with de, es, fr or it for the language), is what you and any connected AI app explain it from.
 
 | What palaia does | Where | Page |
 |---|---|---|

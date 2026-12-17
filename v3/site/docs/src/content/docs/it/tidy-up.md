@@ -30,6 +30,13 @@ a un'ora che scegli tu, oppure solo quando premi **Esegui ora**. Anche la tua AI
 avviare un'esecuzione quando glielo chiedi (`<memory>_memory_consolidate_run`), e sulla
 riga di comando `palaia consolidate <memory>` fa lo stesso.
 
+Gli orari sono l'ora locale del tuo server palaia e seguono l'ora legale.
+Un'esecuzione che arriva mentre è ancora in corso un'importazione nella
+memoria la aspetta, e prima decide la risposta che hai dato per quella
+importazione: con «Non riordinare» l'esecuzione in attesa si ferma, con
+«Suggerisci modifiche, decido io» si limita a suggerire. Se dopo sei ore
+l'importazione è ancora in corso, l'esecuzione si ferma senza cambiare nulla.
+
 ## Cosa fa un'esecuzione {#what-a-run-does}
 
 palaia cerca le note che vanno insieme: doppioni esatti, note con lo stesso titolo, note
@@ -68,7 +75,8 @@ gli viene richiesto di nuovo finché una di quelle note non cambia.
   riordinare** le archivia il processo in background di palaia, vedi
   [La tua memoria](/memory/).
 - **Fa al massimo 50 modifiche per esecuzione** (puoi impostare da 1 a 500), e chiede al
-  modello al massimo di altrettanti gruppi. Il resto aspetta l'esecuzione successiva.
+  modello al massimo di altrettanti gruppi. Il resto aspetta l'esecuzione successiva,
+  anche un gruppo le cui modifiche non stanno in ciò che resta di un'esecuzione.
 - **Non sovrascrive mai una modifica più recente.** Se tu o una delle tue app modificate
   una nota mentre palaia la sta guardando, palaia la lascia stare e la riguarda la volta
   successiva. Un suggerimento che approvi più tardi non viene applicato se nel frattempo
@@ -84,6 +92,8 @@ esecuzione.
 palaia annulla una modifica solo se nessuno ha modificato la nota da allora. Se tu o
 un'app di AI l'avete cambiata dopo, l'annullamento viene rifiutato e ti dice quale
 modifica successiva è d'intralcio, così non perdi nulla di ciò che hai fatto dopo.
+Un annullamento riporta ogni nota esattamente com'era, compresi i commenti nella
+sua intestazione, e ripristina tutte le note di una modifica o nessuna.
 
 ## Quale modello, e quanto costa {#which-model-and-what-it-costs}
 
