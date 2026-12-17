@@ -132,6 +132,10 @@ class _Pending:
     messenger: bool = False
     #: The handles whose messages the run took: the only ones it may answer.
     senders: set[str] = field(default_factory=set)
+    #: An automation's order: it carries input of its own, so it is never
+    #: folded into another waiting run (that would drop the input while the
+    #: automation counts it as taken).
+    keep: bool = False
 
 
 @dataclass
@@ -609,7 +613,7 @@ class AgentService:
                 if pending.messenger and waiting.messenger:
                     # The waiting run takes the whole inbox when it starts.
                     return "collapsed"
-                if pending.kind != "message" and waiting.kind != "message":
+                if pending.kind != "message" and waiting.kind != "message" and not pending.keep:
                     return "collapsed"
             if len(queue.pending) >= MAX_WAITING_RUNS:
                 logger.warning(
@@ -694,9 +698,14 @@ class AgentService:
         state = await self.trigger(name, pending)
         return f"agent {name!r}: run {state}"
 
-    async def on_automation(self, agent: str, automation: str, text: str) -> str:
+    async def on_automation(self, agent: str, automation: str, text: str) -> TriggerState:
         """An automation's ``agent`` action (issue #1103): start a run of
         ``agent`` with ``text`` as its untrusted input.
+
+        Returns whether the agent took the order: ``started`` or ``queued``
+        (it runs with this text), ``disabled`` (the agent is switched off)
+        or ``full`` (too many runs wait already; the automation tries again
+        later). The order is never collapsed into another waiting run.
 
         Raises:
             LookupError: there is no agent of that name.
@@ -709,9 +718,9 @@ class AgentService:
             kind="event",
             detail=f"automation {automation}",
             inputs=[UntrustedInput(f"automation {automation}", text[:MAX_EVENT_CHARS])],
+            keep=True,
         )
-        state = await self.trigger(agent, pending)
-        return f"agent {agent!r}: run {state}"
+        return await self.trigger(agent, pending)
 
     def on_event(self, envelope: Envelope) -> None:
         """The bus subscriber: start agents whose event trigger matches."""

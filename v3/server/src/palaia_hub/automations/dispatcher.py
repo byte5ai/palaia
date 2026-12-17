@@ -69,16 +69,24 @@ _MAX_BACKOFF_SECONDS = 300.0
 #: one-line call in ``palaia_hub.app``, same as the curator/index/stash.
 Emit = Callable[[str, dict[str, Any]], None]
 
-#: The id of the automation whose action is executing right now, on this
-#: task (issue #338). The events an action causes — the
+#: The automations whose action is executing right now, on this task
+#: (issue #338): the one acting last, after the ones whose actions led to
+#: the event it answers. The events an action causes — the
 #: ``memory.entry.created`` of its own ``memory_write``, the ``stash.set`` of
 #: its own ``stash_set`` — are published synchronously, on the same task,
 #: before the action returns, so :meth:`AutomationDispatcher.on_event` sees
-#: this set and does not enqueue anything for them: an automation's output
+#: this chain and does not enqueue anything for them: an automation's output
 #: never becomes any automation's input, whatever its trigger says.
-_ACTING: contextvars.ContextVar[str | None] = contextvars.ContextVar(
-    "palaia_automation_acting", default=None
+_ACTING: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar(
+    "palaia_automation_acting", default=()
 )
+
+#: The one exception: a report that an automation's action failed. Another
+#: automation may answer it (the documented failure notification for a
+#: target call, docs/targets.md §8) — but never one already in the chain
+#: that led to the failure, so automations that answer each other's
+#: failures stop after each has acted once, and a test fire notifies no one.
+REPORTED_TO_OTHER_AUTOMATIONS = frozenset({"target.failed"})
 
 #: The hub's own heartbeat is not something an automation means when it says
 #: "every event": a ``"*"`` trigger skips ``health`` (it fires every 15 s and
@@ -101,6 +109,12 @@ DISABLED_RECHECK_SECONDS = 60.0
 #: delivery is stale enough to dead-letter rather than keep forever.
 DISABLED_DEAD_LETTER_SECONDS = 7 * 24 * 3600.0
 
+#: An ``agent`` order the agent could not take (too many runs waiting) is
+#: handed over again after this long, without counting an attempt...
+AGENT_BUSY_RECHECK_SECONDS = 60.0
+#: ...until it has waited this long.
+AGENT_BUSY_DEAD_LETTER_SECONDS = 24 * 3600.0
+
 
 class ActionError(RuntimeError):
     """A rendered action could not be executed. Always a plain-language
@@ -113,6 +127,12 @@ class PermanentActionError(ActionError):
     service that would act twice on a retry."""
 
 
+class ActionDeferred(ActionError):
+    """The action's receiver cannot take it right now, through no fault of
+    the action (an agent with a full queue): it is handed over again later
+    and the wait counts no attempt."""
+
+
 #: Failures that no retry can fix (issue #366): a stash value over its
 #: limit, an invalid namespace or key. Retrying them five times over half a
 #: minute only delays the honest answer. Issue #1103 adds the actions that
@@ -123,7 +143,10 @@ _PERMANENT_FAILURES: tuple[type[Exception], ...] = (StashError, PermanentActionE
 class AgentStarter(Protocol):
     """What an ``agent`` action needs of the agent service (SPEC-704)."""
 
-    async def on_automation(self, agent: str, automation: str, text: str) -> str: ...
+    async def on_automation(self, agent: str, automation: str, text: str) -> str:
+        """``started`` or ``queued`` once the agent took the order;
+        ``disabled`` or ``full`` when it did not."""
+        ...
 
 
 class OwnerMessenger(Protocol):
@@ -253,13 +276,15 @@ class AutomationDispatcher:
         if envelope.event.startswith(LOOP_GUARD_PREFIX):
             return
         acting = _ACTING.get()
-        if acting is not None:
+        if acting and (
+            envelope.event not in REPORTED_TO_OTHER_AUTOMATIONS or envelope.data.get("test")
+        ):
             # Caused by an automation's own action (see _ACTING): a
             # memory_write's memory.entry.created, a stash_set's stash.set.
             logger.debug(
                 "event %r was caused by automation %s; no automation fires on it",
                 envelope.event,
-                acting,
+                acting[-1],
             )
             return
         # Issue #396: matches are collected and queued in one transaction —
@@ -268,6 +293,9 @@ class AutomationDispatcher:
         pending: list[PendingDelivery] = []
         for automation in self._store.list_info():
             if not automation.enabled:
+                continue
+            if automation.id in acting:
+                # Its own action led here: answering would be a loop.
                 continue
             if not _matches_trigger(automation.trigger_event, envelope):
                 continue
@@ -291,6 +319,7 @@ class AutomationDispatcher:
                     event_name=envelope.event,
                     action_kind=automation.action.kind,
                     rendered_action=rendered,
+                    caused_by=acting,
                 )
             )
         self._outbox.enqueue_many(pending)
@@ -344,8 +373,20 @@ class AutomationDispatcher:
         attempt = row.attempts + 1
         try:
             await self._execute_as(
-                automation, row.action_kind, row.rendered_action, first_attempt=attempt == 1
+                automation,
+                row.action_kind,
+                row.rendered_action,
+                first_attempt=attempt == 1,
+                caused_by=row.caused_by,
             )
+        except ActionDeferred as exc:
+            if _age_seconds(row.created_at) > AGENT_BUSY_DEAD_LETTER_SECONDS:
+                error = f"{exc} It was not taken within a day, so palaia gave up."
+                self._outbox.mark_dead(row.id, error=error)
+                self._emit_event("automation.failed", row, automation=automation, error=error)
+            else:
+                self._outbox.defer(row.id, delay_seconds=AGENT_BUSY_RECHECK_SECONDS, note=str(exc))
+            return
         except _PERMANENT_FAILURES as exc:
             self._fail(row, attempt, automation, error=str(exc), permanent=True)
             return
@@ -418,10 +459,12 @@ class AutomationDispatcher:
         *,
         first_attempt: bool = True,
         test: bool = False,
+        caused_by: tuple[str, ...] = (),
     ) -> None:
-        """Run the action with :data:`_ACTING` naming its automation, so the
-        events it causes are recognised as its own (issue #338)."""
-        token = _ACTING.set(automation.id)
+        """Run the action with :data:`_ACTING` naming its automation after
+        the chain that led to it, so the events it causes are recognised as
+        that chain's own (issue #338)."""
+        token = _ACTING.set((*caused_by, automation.id))
         try:
             await self._execute(
                 automation, action_kind, rendered, first_attempt=first_attempt, test=test
@@ -497,12 +540,26 @@ class AutomationDispatcher:
             raise PermanentActionError(
                 "this automation starts a palaia agent, but this hub runs no palaia agents."
             )
+        name = str(rendered.get("agent", ""))
         try:
-            await self.agents.on_automation(
-                str(rendered.get("agent", "")), automation.name, str(rendered.get("text", ""))
+            state = await self.agents.on_automation(
+                name, automation.name, str(rendered.get("text", ""))
             )
         except LookupError as exc:
             raise PermanentActionError(str(exc)) from exc
+        if state in ("started", "queued"):
+            return
+        if state == "disabled":
+            raise PermanentActionError(
+                f"agent {name!r} is switched off, so it took no run from this automation. "
+                "Fix: switch the agent on, or point the automation at another agent."
+            )
+        if state == "full":
+            raise ActionDeferred(
+                f"agent {name!r} is busy: too many of its runs are waiting already. "
+                "palaia hands this over again in a minute."
+            )
+        raise ActionError(f"agent {name!r} did not take this automation's run ({state}).")
 
     async def _execute_messenger(self, rendered: dict[str, Any]) -> None:
         if self._messenger is None:
@@ -643,6 +700,10 @@ __all__ = [
     "DEFAULT_MAX_ATTEMPTS",
     "HEARTBEAT_EVENT",
     "MAX_FIRES_PER_MINUTE",
+    "AGENT_BUSY_DEAD_LETTER_SECONDS",
+    "AGENT_BUSY_RECHECK_SECONDS",
+    "REPORTED_TO_OTHER_AUTOMATIONS",
+    "ActionDeferred",
     "ActionError",
     "AgentStarter",
     "OwnerMessenger",

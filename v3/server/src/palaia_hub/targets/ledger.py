@@ -8,6 +8,13 @@ row ``(target, rule, at)``. A call is refused when its target has had
 make it (one automation, one Telegram route) has had its own limit. Kept on
 disk, so a restart does not reset the count, and pruned to the last hour.
 
+**Operations**, so one message is handed over once: a caller that can be
+handed the same thing twice (Telegram redelivers an update it saw no answer
+to, also across a hub restart) names it with a key, and the key is kept
+together with the call it took, in the same transaction. A second
+admission under the same key is refused as a duplicate and takes no slot.
+Kept for :data:`OPERATION_WINDOW_SECONDS`: an id, never content.
+
 **Conversations**, for targets that continue a session: ``(target,
 conversation) -> session id``, so the next message from the same Telegram
 chat continues the same Managed Agents session. An id only, never content:
@@ -29,6 +36,9 @@ LEDGER_RELATIVE_PATH = "targets.sqlite3"
 
 #: The window both limits count over.
 WINDOW_SECONDS = 3600.0
+#: How long an operation's key is remembered. Telegram keeps an update for
+#: at most a day before it gives up on it; two days leave a margin.
+OPERATION_WINDOW_SECONDS = 2 * 24 * 3600.0
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS calls (
@@ -39,6 +49,10 @@ CREATE TABLE IF NOT EXISTS calls (
 );
 CREATE INDEX IF NOT EXISTS idx_target_calls_target ON calls(target, at);
 CREATE INDEX IF NOT EXISTS idx_target_calls_rule ON calls(rule, at);
+CREATE TABLE IF NOT EXISTS operations (
+    key TEXT PRIMARY KEY,
+    at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS conversations (
     target TEXT NOT NULL,
     conversation TEXT NOT NULL,
@@ -54,10 +68,12 @@ class Admission:
     """Whether a call may go ahead, and if not, which limit stopped it."""
 
     allowed: bool
-    #: ``"target"`` or ``"rule"`` when refused.
+    #: ``"target"`` or ``"rule"`` when refused by a limit.
     limit: str | None = None
     #: The limit that was reached.
     maximum: int = 0
+    #: Refused because this operation was admitted before.
+    duplicate: bool = False
 
 
 class TargetLedger:
@@ -84,17 +100,36 @@ class TargetLedger:
     # ---------------------------------------------------------------- calls
 
     def admit(
-        self, *, target: str, rule: str, target_limit: int, rule_limit: int | None
+        self,
+        *,
+        target: str,
+        rule: str,
+        target_limit: int,
+        rule_limit: int | None,
+        operation: str | None = None,
     ) -> Admission:
-        """Count one call of ``rule`` to ``target`` if both limits allow it.
+        """Count one call of ``rule`` to ``target`` if both limits allow it,
+        and, when ``operation`` names it, only if that operation was never
+        admitted before.
 
-        The check and the count are one transaction, so two calls racing for
-        the last slot cannot both get it.
+        The checks, the count and the operation's key are one transaction,
+        so two calls racing for the last slot cannot both get it, and a
+        repeated operation neither runs again nor takes a slot.
         """
         now = self._now()
         since = now - WINDOW_SECONDS
         with self._lock:
             self._conn.execute("DELETE FROM calls WHERE at < ?", (since,))
+            if operation is not None:
+                self._conn.execute(
+                    "DELETE FROM operations WHERE at < ?", (now - OPERATION_WINDOW_SECONDS,)
+                )
+                seen = self._conn.execute(
+                    "SELECT 1 FROM operations WHERE key = ?", (operation,)
+                ).fetchone()
+                if seen is not None:
+                    self._conn.commit()
+                    return Admission(False, duplicate=True)
             (target_count,) = self._conn.execute(
                 "SELECT COUNT(*) FROM calls WHERE target = ? AND at >= ?", (target, since)
             ).fetchone()
@@ -111,6 +146,10 @@ class TargetLedger:
             self._conn.execute(
                 "INSERT INTO calls(target, rule, at) VALUES (?, ?, ?)", (target, rule, now)
             )
+            if operation is not None:
+                self._conn.execute(
+                    "INSERT INTO operations(key, at) VALUES (?, ?)", (operation, now)
+                )
             self._conn.commit()
         return Admission(True)
 
@@ -159,4 +198,10 @@ class TargetLedger:
             self._conn.commit()
 
 
-__all__ = ["LEDGER_RELATIVE_PATH", "WINDOW_SECONDS", "Admission", "TargetLedger"]
+__all__ = [
+    "LEDGER_RELATIVE_PATH",
+    "OPERATION_WINDOW_SECONDS",
+    "WINDOW_SECONDS",
+    "Admission",
+    "TargetLedger",
+]

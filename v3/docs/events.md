@@ -499,6 +499,13 @@ matching trigger — so a "log every note" recipe cannot write a note about
 its own note forever. The dispatcher knows which automation is acting
 while its action runs and skips whatever the action publishes.
 
+One exception: `target.failed` from an automation's call to an agent
+target reaches the other automations, so a rule that reports failed calls
+also hears about this one. It never reaches an automation whose own action
+led to it, directly or through other automations, so rules that react to
+each other's failed calls stop after each has acted once. A test fire's
+failure reaches no automation.
+
 **Ceiling.** On top of both guards, one automation fires at most 60 times
 per minute; further matches within that minute are dropped with one
 warning in the log. Hitting it means the trigger or condition is too

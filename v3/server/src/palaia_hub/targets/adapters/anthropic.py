@@ -29,8 +29,24 @@ lists events (``agent.message`` carries the answer's text blocks;
 message is retried only when it certainly did not arrive.
 
 Which ``agent.message`` events answer palaia's message is not spelled out by
-the documentation; palaia takes those after its own ``user.message`` event up
-to the next ``session.status_idle`` (or ``session.status_terminated``).
+the documentation: messages sent to a session queue up and are worked on in
+order, and an ``agent.message`` names no message it answers. So palaia
+relays an answer only where it provably answers palaia's own message
+(rc19 review): it sends one message at a time into a session and waits for
+that turn to end before the next (per session, not per chat: two chats on one
+``fixed`` session take turns), and it takes the ``agent.message`` events
+after its own ``user.message`` up to the next ``session.status_idle`` (or
+``session.status_terminated``) only when
+
+- the service named the event palaia's message became (no starting point,
+  no answer);
+- the turn before it had ended when it arrived (the event right before it is
+  a turn end, or there is none): otherwise the session was still working on
+  an earlier message, from another client or another hub, and what follows
+  may answer that one;
+- no other ``user.message`` arrived before the turn ended.
+
+Otherwise the message counts as sent and the answer is not passed on.
 """
 
 from __future__ import annotations
@@ -38,7 +54,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
-from typing import Any
+from collections.abc import AsyncIterator, Hashable
+from typing import Any, Literal
 
 import httpx
 
@@ -68,7 +85,38 @@ _EVENT_TYPES = ["user.message", "agent.message", *_TURN_END]
 #: Answers to a message for a session that no longer takes one.
 _SESSION_GONE = frozenset({404, 409, 410})
 
-_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
+
+class _OneAtATime:
+    """A lock per key, kept only while someone holds or waits for it."""
+
+    def __init__(self) -> None:
+        self._locks: dict[Hashable, tuple[asyncio.Lock, int]] = {}
+
+    @contextlib.asynccontextmanager
+    async def hold(self, key: Hashable) -> AsyncIterator[None]:
+        lock, users = self._locks.get(key, (asyncio.Lock(), 0))
+        self._locks[key] = (lock, users + 1)
+        try:
+            async with lock:
+                yield
+        finally:
+            lock, users = self._locks[key]
+            if users <= 1:
+                del self._locks[key]
+            else:
+                self._locks[key] = (lock, users - 1)
+
+
+#: One message at a time per kept conversation: two quick messages from one
+#: chat must not each create a session of their own.
+_CONVERSATIONS = _OneAtATime()
+#: One turn at a time per provider session, from sending to its end: the
+#: answer that follows is then this turn's.
+_SESSIONS = _OneAtATime()
+
+_Look = (
+    tuple[Literal["pending"]] | tuple[Literal["unclear"]] | tuple[Literal["done"], list[str], str]
+)
 
 
 def _base(context: CallContext, kind: str) -> str:
@@ -140,45 +188,56 @@ class ClaudeManagedAgentAdapter:
     async def call(self, forward: Forward, context: CallContext) -> CallOutcome:
         target = context.target
         assert isinstance(target, ClaudeManagedAgentTarget)
-        key = (target.name, forward.conversation)
-        lock = _LOCKS.setdefault(key, asyncio.Lock())
-        # One message at a time per kept conversation: two quick messages
-        # from one chat must not each create a session of their own.
-        async with lock:
-            session, event_id = await self._deliver(forward, context, target)
-        if not context.wait_for_reply:
-            return CallOutcome(detail=T("managed_sent", session=session))
-        return await self._await_reply(context, target, session, event_id)
-
-    async def _deliver(
-        self, forward: Forward, context: CallContext, target: ClaudeManagedAgentTarget
-    ) -> tuple[str, str]:
         client = context.client(False)
         headers = self._headers(context, target)
         base = _base(context, "claude_managed_agent")
         kept = target.session == "per_conversation"
-        session: str | None
-        if target.session == "fixed":
-            session = target.session_id
-        elif kept:
-            session = context.ledger.session_for(target.name, forward.conversation)
-        else:
-            session = None
-        if session is None:
-            session = await self._create(client, base, headers, forward, target)
-            if kept:
+        async with _CONVERSATIONS.hold((target.name, forward.conversation)):
+            session: str | None
+            if target.session == "fixed":
+                session = target.session_id
+            elif kept:
+                session = context.ledger.session_for(target.name, forward.conversation)
+            else:
+                session = None
+            if session is None:
+                session = await self._create(client, base, headers, forward, target)
+                if kept:
+                    context.ledger.remember_session(target.name, forward.conversation, session)
+            try:
+                return await self._turn(context, target, base, session, forward)
+            except CallFailed as exc:
+                # A kept session that is gone (deleted, archived) is replaced
+                # once; a fixed one is the owner's to fix.
+                if not (kept and exc.status in _SESSION_GONE):
+                    raise
+                context.ledger.forget_session(target.name, forward.conversation)
+                session = await self._create(client, base, headers, forward, target)
                 context.ledger.remember_session(target.name, forward.conversation, session)
-        try:
-            return session, await self._send(client, base, headers, session, forward)
-        except CallFailed as exc:
-            # A kept session that is gone (deleted, archived) is replaced
-            # once; a fixed one is the owner's to fix.
-            if not (kept and exc.status in _SESSION_GONE):
-                raise
-            context.ledger.forget_session(target.name, forward.conversation)
-            session = await self._create(client, base, headers, forward, target)
-            context.ledger.remember_session(target.name, forward.conversation, session)
-            return session, await self._send(client, base, headers, session, forward)
+                return await self._turn(context, target, base, session, forward)
+
+    async def _turn(
+        self,
+        context: CallContext,
+        target: ClaudeManagedAgentTarget,
+        base: str,
+        session: str,
+        forward: Forward,
+    ) -> CallOutcome:
+        """Send ``forward`` into ``session`` and, where someone waits for
+        the answer, wait for this turn to end before the session takes the
+        next message from palaia."""
+        client = context.client(False)
+        headers = self._headers(context, target)
+        async with _SESSIONS.hold((base, session)):
+            event_id = await self._send(client, base, headers, session, forward)
+            if not context.wait_for_reply:
+                return CallOutcome(detail=T("managed_sent", session=session))
+            if not event_id:
+                # Without its own event there is no telling its answer from
+                # an earlier one.
+                return CallOutcome(detail=T("managed_unclear", session=session))
+            return await self._await_reply(context, target, session, event_id)
 
     async def _create(
         self,
@@ -269,8 +328,11 @@ class ClaudeManagedAgentAdapter:
         while True:
             await sleep(delay)
             with contextlib.suppress(CallFailed):
-                done, texts, reason = await self._look(client, base, headers, session, event_id)
-                if done:
+                look = await self._look(client, base, headers, session, event_id)
+                if look[0] == "unclear":
+                    return CallOutcome(detail=T("managed_unclear", session=session))
+                if look[0] == "done":
+                    _, texts, reason = look
                     reply = "\n\n".join(t for t in texts if t.strip())
                     if reply:
                         return CallOutcome(
@@ -295,12 +357,17 @@ class ClaudeManagedAgentAdapter:
         headers: dict[str, str],
         session: str,
         event_id: str,
-    ) -> tuple[bool, list[str], str]:
-        """Whether the turn after ``event_id`` has ended, the answer's text
-        blocks in order, and the reason it ended."""
+    ) -> _Look:
+        """Whether the turn started by ``event_id`` has ended (``done``,
+        with the answer's text blocks in order and the reason it ended),
+        not yet (``pending``), or cannot be told apart from another
+        message's turn (``unclear``; see the module docstring)."""
         newer: list[dict[str, Any]] = []
         page: str | None = None
         found = False
+        #: The event right before palaia's own, once seen; ``None`` while
+        #: unknown, ``{}`` when there is none (the session's first event).
+        before: dict[str, Any] | None = None
         for _ in range(_MAX_PAGES):
             params: list[tuple[str, str]] = [("order", "desc"), ("limit", "100")]
             params += [("types[]", kind) for kind in _EVENT_TYPES]
@@ -320,31 +387,55 @@ class ClaudeManagedAgentAdapter:
             for event in body.get("data") or []:
                 if not isinstance(event, dict):
                     continue
-                if event_id and event.get("id") == event_id:
-                    found = True
+                if found:
+                    before = event
                     break
+                if event.get("id") == event_id:
+                    found = True
+                    continue
                 newer.append(event)
             next_page = body.get("next_page")
-            if found or not isinstance(next_page, str) or not next_page:
+            if before is not None:
+                break
+            if not isinstance(next_page, str) or not next_page:
+                if found:
+                    before = {}
                 break
             page = next_page
-        if event_id and not found:
-            return False, [], ""
+        if not found:
+            return ("pending",)
+        if before is None or (before and not _ends_turn(before)):
+            # The event before palaia's is unknown (too far back) or the
+            # session was still busy with an earlier message.
+            return ("unclear",)
         texts: list[str] = []
         for event in reversed(newer):
             kind = event.get("type")
             if kind == "agent.message":
                 texts.append(_text_of(event))
             elif kind == "user.message":
-                # A later message from someone else starts its own turn.
-                break
-            elif kind in _TURN_END:
+                # Another message arrived before this turn ended: what
+                # follows may answer either.
+                return ("unclear",)
+            elif _ends_turn(event):
                 stop = event.get("stop_reason")
                 reason = stop.get("type") if isinstance(stop, dict) else kind
-                if kind == "session.status_idle" and reason == "requires_action":
-                    continue
-                return True, texts, str(reason)
-        return False, texts, ""
+                return ("done", texts, str(reason))
+        return ("pending",)
+
+
+def _ends_turn(event: dict[str, Any]) -> bool:
+    """A turn ends at idle (not one waiting for a tool's answer) or when the
+    session is terminated."""
+    kind = event.get("type")
+    if kind not in _TURN_END:
+        return False
+    stop = event.get("stop_reason")
+    return not (
+        kind == "session.status_idle"
+        and isinstance(stop, dict)
+        and stop.get("type") == "requires_action"
+    )
 
 
 __all__ = [

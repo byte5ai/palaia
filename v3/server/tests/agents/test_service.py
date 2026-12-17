@@ -133,6 +133,38 @@ async def test_runs_never_overlap_and_later_triggers_collapse(harness: Harness) 
     assert len(harness.runner.requests) == 2
 
 
+async def test_an_automations_order_waits_as_its_own_run_and_is_never_dropped(
+    harness: Harness,
+) -> None:
+    """rc19 review: a second automation order behind a busy run used to be
+    "collapsed" into the waiting one, and its text was lost while the
+    automation's delivery was marked done."""
+    gate = asyncio.Event()
+
+    async def model(request: SessionRequest) -> SessionResult:
+        await gate.wait()
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    service = harness.service
+    await service.create("watcher", spec())
+    await service.run_now("watcher")
+    await until(lambda: bool(harness.runner.requests))
+    assert await service.on_automation("watcher", "first rule", "text one") == "queued"
+    assert await service.on_automation("watcher", "second rule", "text two") == "queued"
+    gate.set()
+    await until(lambda: len(harness.runner.requests) == 3)
+    prompts = [r.prompt for r in harness.runner.requests[1:]]
+    assert any("text one" in p for p in prompts)
+    assert any("text two" in p for p in prompts)
+
+
+async def test_a_switched_off_agent_refuses_an_automations_order(harness: Harness) -> None:
+    service = harness.service
+    await service.create("watcher", spec(enabled=False))
+    assert await service.on_automation("watcher", "rule", "text") == "disabled"
+
+
 async def test_messages_from_one_chat_merge_into_the_queued_run(harness: Harness) -> None:
     gate = asyncio.Event()
 
