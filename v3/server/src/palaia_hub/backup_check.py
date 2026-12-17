@@ -83,7 +83,8 @@ UPSTREAM_OAUTH_TABLE = "upstream_oauth"
 #: One that an earlier restore left there can hold the hub files from before
 #: that restore, credential stores and their key included.
 RESTORE_FOLDER_PREFIX = ".palaia-restore-"
-#: The lock file a running restore holds in that folder: no backup holds it.
+#: The lock file earlier builds of a restore held in that folder: no backup
+#: holds it.
 RESTORE_LOCK_NAME = ".palaia-restore.lock"
 #: The files that, in a folder an earlier restore kept, oblige every archive
 #: to be encrypted whatever they hold: the secret store (any secret, a

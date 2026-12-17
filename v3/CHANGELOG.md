@@ -227,6 +227,12 @@ channel.
   or update during the start-up check is no longer undone. A new update
   after an unfinished one replaces it, so the add-on's screen opens again.
   (#1091)
+- **Container add-ons come back when the add-on supervisor starts late.**
+  palaia keeps checking until the supervisor answers, at first every few
+  seconds and then at most once a minute, instead of giving up after two
+  minutes and leaving the add-ons off until the next restart. A new
+  install after an install the start took back connects at once instead
+  of staying off. (#1091)
 - **Changing an add-on's settings:** a required setting can no longer be
   cleared, a second settings window no longer undoes the first one's
   change, a key the add-on's server refuses is never kept, and a change
@@ -242,6 +248,10 @@ channel.
   stops with a message instead of deleting the folder it unpacks into. A
   restore with `--replace` no longer fails when the backup and the target
   both hold a rescue folder of one name; both are kept. (#1091)
+- **A restore cut off while it ran as `root` no longer stops palaia from
+  starting.** The lock that keeps two restores apart is now held on the
+  data folder itself and ends with the process, so nothing is left behind
+  that palaia's own account cannot open. (#1091)
 - **A backup without a password never carries a kept restore folder's
   secrets**: a folder an earlier restore left in palaia's data now needs a
   backup password as soon as it holds a secret store (a Telegram bot token
