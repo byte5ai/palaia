@@ -237,6 +237,13 @@ _T = define_messages(
                 "a profile at path {path!r} already exists. Fix: PATCH it instead, or choose "
                 "a different path."
             ),
+            "profile_of_agent": (
+                "the path {path!r} belongs to a palaia agent. Fix: choose a different path."
+            ),
+            "profile_not_agents": (
+                "a profile of your own is already called {path!r}; a palaia agent's profile never "
+                "replaces it. Fix: give the agent another name."
+            ),
             "profile_needs_servers": (
                 "cannot mount profile {path!r}: no external server is configured under "
                 "{missing}. Fix: connect the server first."
@@ -270,6 +277,14 @@ _T = define_messages(
                 "Unter dem Pfad {path!r} gibt es schon ein Profil. Lösung: Ändere es per "
                 "PATCH oder wähl einen anderen Pfad."
             ),
+            "profile_of_agent": (
+                "Der Pfad {path!r} gehört einem palaia-Agenten. Lösung: Wähl einen anderen Pfad."
+            ),
+            "profile_not_agents": (
+                "Ein eigenes Profil heißt schon {path!r}; das Profil eines palaia-Agenten ersetzt "
+                "es "
+                "nie. Lösung: Gib dem Agenten einen anderen Namen."
+            ),
             "profile_needs_servers": (
                 "Das Profil {path!r} lässt sich nicht einbinden: Unter {missing} ist kein "
                 "externer Server eingerichtet. Lösung: Verbinde zuerst den Server."
@@ -302,6 +317,14 @@ _T = define_messages(
                 "Ya existe un perfil en la ruta {path!r}. Solución: modifícalo con PATCH o "
                 "elige otra ruta."
             ),
+            "profile_of_agent": (
+                "La ruta {path!r} pertenece a un agente de palaia. Solución: elige otra ruta."
+            ),
+            "profile_not_agents": (
+                "Ya tienes un perfil propio llamado {path!r}; el perfil de un agente de palaia "
+                "nunca "
+                "lo sustituye. Solución: dale otro nombre al agente."
+            ),
             "profile_needs_servers": (
                 "No se puede montar el perfil {path!r}: no hay ningún servidor externo "
                 "configurado bajo {missing}. Solución: conecta primero el servidor."
@@ -332,6 +355,15 @@ _T = define_messages(
             "profile_exists": (
                 "Un profil existe déjà au chemin {path!r}. Solution : modifie-le avec PATCH ou "
                 "choisis un autre chemin."
+            ),
+            "profile_of_agent": (
+                "Le chemin {path!r} appartient à un agent palaia. Solution : choisis un autre "
+                "chemin."
+            ),
+            "profile_not_agents": (
+                "Un profil à toi s'appelle déjà {path!r} ; le profil d'un agent palaia ne le "
+                "remplace "
+                "jamais. Solution : donne un autre nom à l'agent."
             ),
             "profile_needs_servers": (
                 "Impossible de monter le profil {path!r} : aucun serveur externe n'est "
@@ -364,6 +396,14 @@ _T = define_messages(
             "profile_exists": (
                 "Esiste già un profilo al percorso {path!r}. Soluzione: modificalo con PATCH "
                 "oppure scegli un altro percorso."
+            ),
+            "profile_of_agent": (
+                "Il percorso {path!r} appartiene a un agente palaia. Soluzione: scegli un altro "
+                "percorso."
+            ),
+            "profile_not_agents": (
+                "Un tuo profilo si chiama già {path!r}; il profilo di un agente palaia non lo "
+                "sostituisce mai. Soluzione: dai un altro nome all'agente."
             ),
             "profile_needs_servers": (
                 "Impossibile montare il profilo {path!r}: nessun server esterno è "
@@ -805,6 +845,7 @@ class DynamicGateway:
         auth: TokenVerifier | None = None,
         persist: PersistGateway | None = None,
         create: bool = False,
+        agent_middleware: Sequence[Middleware] | None = None,
     ) -> None:
         """Create a new profile, or fully replace an existing one's shape.
 
@@ -857,6 +898,11 @@ class DynamicGateway:
             persist: writes ``config.yaml`` as part of the same change.
             create: refuse with :class:`ProfileExistsError` if ``path``
                 has a profile already (decided under the change's lock).
+            agent_middleware: given, the profile is a palaia agent's
+                (SPEC-704), built with this middleware and without the
+                admin tools. Who owns ``path`` is decided under the
+                change's lock: an agent never takes a person's profile, a
+                person's new profile never takes an agent's path (#1090).
 
         Raises:
             GatewayConfigError: a vault key in ``vault_keys`` is not
@@ -875,6 +921,11 @@ class DynamicGateway:
                 # #991: checked under the lock the whole change holds, so two
                 # creations of one path cannot both pass it.
                 raise ProfileExistsError(_T.later("profile_exists", path=path))
+            owned_by_agent = path in self._agent_profiles
+            if create and owned_by_agent:
+                raise ProfileExistsError(_T.later("profile_of_agent", path=path))
+            if agent_middleware is not None and path in profiles_by_path and not owned_by_agent:
+                raise ProfileExistsError(_T.later("profile_not_agents", path=path))
             verifiers = dict(self._token_verifiers)
             if auth is not None:
                 verifiers[path] = auth
@@ -919,16 +970,39 @@ class DynamicGateway:
             # is prepared while the old one serves; it switches, and the
             # rights change, only once the files are committed. A failure
             # or cancellation before leaves everything as it was.
-            with Transaction(self._state_root, f"save the AI-app connection {path!r}") as tx:
-                if is_new:
-                    # A new connection, even under a path used before:
-                    # nothing issued or granted to an earlier one reaches it.
-                    self._profile_generations.begin(path, tx)
-                if persist is not None:
-                    persist(tx, plan.config)
-                prepared = await self._prepare_all([new_profile], plan, tx)
-                tx.on_commit(lambda: self._take(plan, prepared))
+            if agent_middleware is not None:
+                # Marked before the first build, so it never carries the
+                # admin tools and never runs without its guard.
+                self._agent_profiles.add(path)
+                self._profile_middleware[path] = list(agent_middleware)
+            try:
+                await self._commit_profile(path, new_profile, plan, persist, is_new=is_new)
+            except BaseException:
+                if agent_middleware is not None and not owned_by_agent:
+                    self._agent_profiles.discard(path)
+                    self._profile_middleware.pop(path, None)
+                raise
         check_gateway_auth_policy(self._mode, self._profile_servers)
+
+    async def _commit_profile(
+        self,
+        path: str,
+        new_profile: ProfileConfig,
+        plan: _Plan,
+        persist: PersistGateway | None,
+        *,
+        is_new: bool,
+    ) -> None:
+        """The one change of :meth:`upsert_profile`. Caller holds ``self._lock``."""
+        with Transaction(self._state_root, f"save the AI-app connection {path!r}") as tx:
+            if is_new:
+                # A new connection, even under a path used before:
+                # nothing issued or granted to an earlier one reaches it.
+                self._profile_generations.begin(path, tx)
+            if persist is not None:
+                persist(tx, plan.config)
+            prepared = await self._prepare_all([new_profile], plan, tx)
+            tx.on_commit(lambda: self._take(plan, prepared))
 
     async def set_profile_upstreams(self, path: str, upstreams: Sequence[str]) -> None:
         """Replace one existing profile's ``upstreams`` and nothing else.
@@ -1119,6 +1193,10 @@ class DynamicGateway:
                 if persist is not None:
                     persist(tx, plan.config)
                 tx.on_commit(lambda: self._take(plan, [], gone=[path]))
+            # Gone for good: the path is nobody's agent profile any more,
+            # decided under the same lock as a new profile at it (#1090).
+            self._agent_profiles.discard(path)
+            self._profile_middleware.pop(path, None)
 
     def forget_profile_grants(self, path: str) -> None:
         """Drop the credential grants to the deleted profile at ``path``."""
