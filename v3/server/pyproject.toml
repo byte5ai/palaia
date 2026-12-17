@@ -48,7 +48,7 @@ dependencies = [
 ]
 
 [project.scripts]
-palaia = "palaia_hub.cli:main"
+palaia = "palaia_hub.entry:main"
 
 [project.optional-dependencies]
 # Local embeddings for the SPEC-104 vector/hybrid lane. Kept an extra rather

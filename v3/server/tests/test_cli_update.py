@@ -4,22 +4,27 @@ parser."""
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+from compose_fakes import run_powershell, run_sh
 
-from palaia_hub import cli
+from palaia_hub import cli_update
 from palaia_hub.cli import main
-from palaia_hub.update import COMPOSE_UPDATE_POWERSHELL, compose_update_powershell
+from palaia_hub.update import compose_pull_powershell, compose_update_powershell
 
 
 def test_update_with_no_channel_just_prints_the_two_commands(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     compose = tmp_path / "docker-compose.yml"
     compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
 
-    main(["update", "--file", str(compose)])
+    main(["update"])
 
     out = capsys.readouterr().out
     assert "docker compose pull" in out
@@ -29,12 +34,13 @@ def test_update_with_no_channel_just_prints_the_two_commands(
 
 
 def test_update_with_a_channel_rewrites_the_file_and_prints_the_commands(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     compose = tmp_path / "docker-compose.yml"
     compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
 
-    main(["update", "--channel", "beta", "--file", str(compose)])
+    main(["update", "--channel", "beta"])
 
     out = capsys.readouterr().out
     assert "beta" in out
@@ -44,11 +50,12 @@ def test_update_with_a_channel_rewrites_the_file_and_prints_the_commands(
 
 
 def test_update_against_the_shipped_compose_file_prints_correct_commands(
-    capsys: pytest.CaptureFixture[str],
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     shipped = Path(__file__).resolve().parents[2] / "deploy" / "docker-compose.yml"
+    monkeypatch.chdir(shipped.parent)
 
-    main(["update", "--file", str(shipped)])
+    main(["update"])
 
     out = capsys.readouterr().out
     lines = [line.strip() for line in out.splitlines() if line.strip()]
@@ -133,12 +140,13 @@ def test_update_refuses_a_file_where_a_variable_or_digest_picks_the_image(
 
 
 def test_update_with_a_channel_prints_the_line_that_checks_the_image_first(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     compose = tmp_path / "docker-compose.yml"
     compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
 
-    main(["update", "--channel", "beta", "--file", str(compose)])
+    main(["update", "--channel", "beta"])
 
     out = capsys.readouterr().out
     assert "docker compose config --images" in out
@@ -153,14 +161,129 @@ def test_update_on_windows_prints_a_line_powershell_runs(
     channel: str | None,
 ) -> None:
     """Windows has no awk, and Windows PowerShell 5.1 no ``&&``."""
-    monkeypatch.setattr(cli, "_on_windows", lambda: True)
+    monkeypatch.setattr(cli_update, "on_windows", lambda: True)
     compose = tmp_path / "docker-compose.yml"
     compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
 
     main(["update", "--file", str(compose), *(["--channel", channel] if channel else [])])
 
     out = capsys.readouterr().out
-    expected = compose_update_powershell(channel) if channel else COMPOSE_UPDATE_POWERSHELL
+    file = str(compose)
+    expected = (
+        compose_update_powershell(channel, file) if channel else compose_pull_powershell(file)
+    )
     assert f"  {expected}\n" in out
     assert "&&" not in out
     assert "awk" not in out
+
+
+def _printed_line(out: str) -> str:
+    """The command ``palaia update`` prints: its last, indented line."""
+    return out.rstrip("\n").splitlines()[-1].strip()
+
+
+@pytest.mark.parametrize("channel", [None, "beta"])
+def test_update_with_a_file_runs_every_compose_call_on_that_file(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    channel: str | None,
+) -> None:
+    """#1091: the file was changed, but the printed line checked, downloaded
+    and restarted the project in the current folder."""
+    folder = tmp_path / "my stack"
+    folder.mkdir()
+    compose = folder / "palaia's compose.yml"
+    compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    main(["update", "--file", str(compose), *(["--channel", channel] if channel else [])])
+
+    calls, code = run_sh(_printed_line(capsys.readouterr().out), elsewhere)
+    assert code == 0
+    expected = ["config --images"] if channel else []
+    assert calls == [f"compose -f {compose} {rest}" for rest in [*expected, "pull", "up -d"]]
+
+
+@pytest.mark.parametrize("channel", [None, "beta"])
+def test_update_with_a_file_on_windows_runs_every_compose_call_on_that_file(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    channel: str | None,
+) -> None:
+    monkeypatch.setattr(cli_update, "on_windows", lambda: True)
+    folder = tmp_path / "my stack"
+    folder.mkdir()
+    compose = folder / "palaia's compose.yml"
+    compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    main(["update", "--file", str(compose), *(["--channel", channel] if channel else [])])
+
+    calls, output, code = run_powershell(_printed_line(capsys.readouterr().out), elsewhere)
+    assert code == 0, output
+    expected = ["config --images"] if channel else []
+    assert calls == [f"compose -f {compose} {rest}" for rest in [*expected, "pull", "up -d"]]
+
+
+def test_the_fix_for_a_mirror_image_on_windows_is_a_line_powershell_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1091: the repair line used `&&`, which Windows PowerShell 5.1 rejects."""
+    monkeypatch.setattr(cli_update, "on_windows", lambda: True)
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text("image: mirror.example.com/byte5ai/palaia:stable\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(SystemExit):
+        main(["update", "--channel", "beta"])
+
+    err = capsys.readouterr().err
+    assert "&&" not in err
+    assert compose_pull_powershell() in err
+
+
+#: Run in a child Python that looks like Windows to palaia: the Unix-only
+#: modules cannot be imported and ``os`` has no ``fchmod``/``fchown``
+#: (Windows' Python before 3.13 has neither). The command is started the
+#: way the installed ``palaia`` script starts it: its console entry point.
+_AS_ON_WINDOWS = """
+import os, sys
+for name in ("fcntl", "pwd", "grp", "termios", "resource"):
+    sys.modules[name] = None
+del os.fchmod, os.fchown
+from importlib.metadata import entry_points
+import palaia_hub.cli_update
+palaia_hub.cli_update.on_windows = lambda: True
+(script,) = entry_points(group="console_scripts", name="palaia")
+script.load()(sys.argv[1:])
+print("loaded the full CLI:", "palaia_hub.cli" in sys.modules)
+"""
+
+
+def test_update_starts_on_windows(tmp_path: Path) -> None:
+    """#1091: the CLI imported ``fcntl`` (backup encryption) before it read
+    its arguments, so ``palaia update`` stopped on native Windows; the
+    channel switch then needed ``os.fchmod``."""
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-c", _AS_ON_WINDOWS, "update", "--channel", "beta"],
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONSAFEPATH": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert compose.read_text(encoding="utf-8") == "image: ghcr.io/byte5ai/palaia:beta\n"
+    assert f"  {compose_update_powershell('beta')}\n" in result.stdout
+    assert "loaded the full CLI: False" in result.stdout
