@@ -5941,6 +5941,13 @@
           ],
           "title": "TelegramDestination",
           "type": "object"
+        },
+        "senders": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Senders",
+          "type": "array"
         }
       },
       "required": [
@@ -6157,6 +6164,13 @@
         "old_chat": {
           "description": "The chat of the rule to change, as it is now (palaia_telegram_status).",
           "type": "string"
+        },
+        "senders": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Senders",
+          "type": "array"
         }
       },
       "required": [

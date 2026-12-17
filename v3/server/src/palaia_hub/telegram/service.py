@@ -44,8 +44,15 @@ from typing import Any, Protocol
 
 from ..i18n import define_messages
 from ..messenger.models import MAX_BODY_BYTES
-from .api import BotApi, summary_line
-from .channels import ChannelError, ChannelMessage, SessionChannels, SessionDirectory
+from .api import BotApi, TelegramApiError, summary_line
+from .channels import (
+    ChannelError,
+    ChannelInfo,
+    ChannelMessage,
+    SessionChannels,
+    SessionDirectory,
+    channel_name,
+)
 from .models import (
     ALLOWED_UPDATES,
     DEFAULT_RECENT_SIZE,
@@ -417,7 +424,12 @@ class TelegramService:
         # Issue #494: the Claude Code sessions a `kind: session` route hands
         # messages to. In memory, like the recent list.
         self._channels = (
-            SessionChannels(directory, may_receive=self._may_receive, now=now)
+            SessionChannels(
+                directory,
+                may_receive=self._may_receive,
+                now=now,
+                approver_of=self._approver_of,
+            )
             if directory is not None
             else None
         )
@@ -631,6 +643,34 @@ class TelegramService:
                 bot_key,
             )
             return DispatchOutcome(bot=bot_key, message=message, routed=False, detail=detail)
+
+        if not route.admits(message.sender_id):
+            # Issue #1083: the rule names who may write, and this sender is
+            # not one of them. Their id — never the text — goes into the
+            # reason, so the owner can add them from the recent list.
+            who = (
+                f"Telegram user {message.sender_id}"
+                if message.sender_id is not None
+                else "a message with no sender"
+            )
+            logger.info(
+                "telegram message %d (bot %r): %s is not on the rule's senders for %s",
+                message.message_id,
+                bot_key,
+                who,
+                route.destination.describe(),
+            )
+            return DispatchOutcome(
+                bot=bot_key,
+                message=message,
+                routed=True,
+                destination=route.destination.describe(),
+                delivered=False,
+                detail=(
+                    f"not delivered: {who} is not among the senders this rule accepts. "
+                    "Fix: add their id to the rule's senders if they may write here."
+                ),
+            )
 
         try:
             detail = await self._dispatch(
@@ -865,24 +905,89 @@ class TelegramService:
             )
 
     def _learn_chat_name(self, message: InboundMessage) -> None:
-        key = (message.bot, message.chat_id)
-        if message.chat_username:
-            self._chat_names[key] = message.chat_username
-            self._chat_names.move_to_end(key)
-            while len(self._chat_names) > CHAT_NAME_CAPACITY:
-                self._chat_names.popitem(last=False)
-        else:
-            self._chat_names.pop(key, None)
+        self._remember_chat_name(message.bot, message.chat_id, message.chat_username)
 
-    def _grant_allows(self, grant: TelegramGrant, bot: str, chat_ref: str) -> bool:
-        """``grant.allows``, plus a numeric chat id whose public ``@name``
-        Telegram reported and the grant names."""
+    def _remember_chat_name(self, bot: str, chat_id: int, username: str | None) -> None:
+        """Record that ``chat_id`` is ``@username`` now. A public name names
+        one chat at a time, so an older chat remembered under the same name
+        is forgotten (issue #1094: a name moved from group A to group B must
+        not keep covering A)."""
+        key = (bot, chat_id)
+        if not username:
+            self._chat_names.pop(key, None)
+            return
+        name = username.lower()
+        for other in [k for k, v in self._chat_names.items() if k[0] == bot and v == name]:
+            if other != key:
+                del self._chat_names[other]
+        self._chat_names[key] = name
+        self._chat_names.move_to_end(key)
+        while len(self._chat_names) > CHAT_NAME_CAPACITY:
+            self._chat_names.popitem(last=False)
+
+    def _grant_allows(self, grant: TelegramGrant, bot: str, chat_ref: str) -> str | bool:
+        """Whether ``grant`` covers ``chat_ref``: ``True`` when it names the
+        chat itself, the learned public name (without ``@``) when it covers a
+        numeric chat id only through the ``@name`` Telegram reported for it —
+        which the caller confirms before sending — and ``False`` otherwise."""
         if grant.allows(bot, chat_ref):
             return True
         if not chat_ref.lstrip("-").isdigit():
             return False
         name = self._chat_names.get((bot, int(chat_ref)))
-        return name is not None and grant.allows(bot, f"@{name}")
+        if name is not None and grant.allows(bot, f"@{name}"):
+            return name
+        return False
+
+    async def _confirm_chat_name(self, token: str, bot: str, chat_ref: str, name: str) -> None:
+        """Ask Telegram whether chat ``chat_ref`` is still ``@name`` — the only
+        reason the grant covers it. A name that moved to another chat, or
+        was dropped, refuses the send and forgets the old mapping."""
+        try:
+            chat = await self._api.get_chat(token, chat_id=chat_ref)
+        except TelegramApiError as exc:
+            raise NotPermittedError(
+                f"the grant covers chat {chat_ref} only through its public name "
+                f"@{name}, and Telegram could not confirm that name now ({exc}). "
+                f"Fix: try again, or grant the chat by its id {chat_ref}."
+            ) from None
+        current = chat.get("username")
+        current_name = str(current).lower() if isinstance(current, str) and current else None
+        self._remember_chat_name(bot, int(chat_ref), current_name)
+        if current_name != name:
+            raise NotPermittedError(
+                f"the grant covers @{name}, and chat {chat_ref} is no longer @{name} "
+                "on Telegram, so nothing was sent there. Fix: send to "
+                f"@{name} to reach the chat that has the name now, or grant chat "
+                f"{chat_ref} by its id."
+            )
+
+    def _approver_of(self, message: ChannelMessage) -> bool | None:
+        """What the rule routing ``message`` now says about its sender
+        (:data:`~palaia_hub.telegram.channels.ApproverOf`)."""
+        route = self._routes.resolve_chat(message.bot, str(message.chat_id), message.chat_username)
+        if route is None or not route.senders:
+            return False
+        return True if route.admits(message.sender_id) else None
+
+    def channel_info(self, profile: str, name: str) -> ChannelInfo:
+        """What the rules pointing at channel ``name`` of ``profile`` say
+        (issue #1083): whether any of them names its senders, which is what
+        lets the palaia-channel plugin relay Claude Code's permission
+        prompts. Reads configuration only."""
+        name = channel_name(name)
+        routes = [
+            route
+            for route in self._routes.routes
+            if route.destination.kind == "session"
+            and route.destination.profile == profile
+            and route.destination.session == name
+        ]
+        return ChannelInfo(
+            name=name,
+            routes=len(routes),
+            permission_relay=any(route.senders for route in routes),
+        )
 
     def _may_receive(self, profile: str, message: ChannelMessage) -> bool:
         """Whether ``profile``'s grant, as it is now, covers ``message``'s
@@ -917,10 +1022,14 @@ class TelegramService:
 
     # -------------------------------------------------------------- outbound
 
-    def _check_grant(self, profile: str, bot: str, chat: str) -> None:
+    def _check_grant(self, profile: str, bot: str, chat: str) -> str | None:
+        """Refuse a send the profile's grant does not cover. Returns the
+        learned public name the grant covers ``chat`` through, if that is the
+        only way it does — confirm it with :meth:`_confirm_chat_name` before
+        sending."""
         if self.fence is not None and self.fence.covers(profile):
             self.fence.check(profile, bot, chat)
-            return
+            return None
         grant = self.settings.grant(profile)
         if grant is None:
             raise NotPermittedError(
@@ -929,12 +1038,14 @@ class TelegramService:
                 "and chats this profile may address — there is no implicit "
                 "permission for an unlisted profile."
             )
-        if not self._grant_allows(grant, bot, chat):
+        allowed = self._grant_allows(grant, bot, chat)
+        if not allowed:
             raise NotPermittedError(
                 f"MCP profile {profile!r} may not send to {chat} through bot "
                 f"{bot!r}. Its grant covers bots {grant.bots} and chats "
                 f"{grant.chats}."
             )
+        return allowed if isinstance(allowed, str) else None
 
     @staticmethod
     def _check_text(text: str) -> str:
@@ -969,9 +1080,11 @@ class TelegramService:
         """
         config = self.require_bot(bot)
         chat_ref = normalise_chat_ref(chat)
-        self._check_grant(profile, bot, chat_ref)
+        learned = self._check_grant(profile, bot, chat_ref)
         body = self._check_text(text)
         token = self._token(config)
+        if learned is not None:
+            await self._confirm_chat_name(token, bot, chat_ref, learned)
         raw = await self._api.send_message(
             token, chat_id=chat_ref, text=body, reply_to_message_id=reply_to_message_id
         )
@@ -1046,7 +1159,7 @@ class TelegramService:
         """Replace the text of a message this profile sent."""
         config = self.require_bot(bot)
         chat_ref = normalise_chat_ref(chat)
-        self._check_grant(profile, bot, chat_ref)
+        learned = self._check_grant(profile, bot, chat_ref)
         body = self._check_text(text)
         self._require_ours(
             profile=profile,
@@ -1055,6 +1168,8 @@ class TelegramService:
             message_id=message_id,
         )
         token = self._token(config)
+        if learned is not None:
+            await self._confirm_chat_name(token, bot, chat_ref, learned)
         raw = await self._api.edit_message_text(
             token, chat_id=chat_ref, message_id=message_id, text=body
         )
@@ -1064,10 +1179,12 @@ class TelegramService:
         """Delete a message this profile sent."""
         config = self.require_bot(bot)
         chat_ref = normalise_chat_ref(chat)
-        self._check_grant(profile, bot, chat_ref)
+        learned = self._check_grant(profile, bot, chat_ref)
         chat_id = self._chat_id(bot, chat_ref)
         self._require_ours(profile=profile, bot=bot, chat_id=chat_id, message_id=message_id)
         token = self._token(config)
+        if learned is not None:
+            await self._confirm_chat_name(token, bot, chat_ref, learned)
         deleted = await self._api.delete_message(token, chat_id=chat_ref, message_id=message_id)
         if deleted:
             self._ledger.forget(bot=bot, chat_id=chat_id, message_id=message_id)

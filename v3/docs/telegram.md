@@ -199,6 +199,27 @@ Nothing matched? The message is dropped, a `telegram.message.dropped` event
 fires naming the three keys that *would* have matched, and the poll offset
 advances anyway. Dropped is a normal outcome, not an error.
 
+### Only some people (`senders`)
+
+A rule can name the people whose messages it delivers, by Telegram user id
+(issue #1083). The dashboard's rule editor calls it **Only these people**:
+
+```yaml
+- bot: personal
+  chat: "-1001234567890"
+  senders: [123456789, 987654321]
+  destination: {kind: session, profile: default, session: laptop}
+```
+
+A message from anyone else — and one with no sender, like a post in a
+channel — is not delivered, whatever the destination. The recent list on
+the dashboard shows it as not delivered, with the sender's id in the
+reason, so adding someone is a matter of copying that id into the rule.
+Ids, not `@names`: a username can change hands, an id cannot. Without
+`senders`, a rule delivers every message in its chat, as before. On a
+`session` rule the list also decides who may answer Claude Code's tool
+approvals from Telegram (§11).
+
 ### Destinations
 
 | `kind` | Lands in | Needs |
@@ -541,10 +562,23 @@ from the command line that started it (`--channels plugin:palaia-channel@…`
 or `--dangerously-load-development-channels plugin:palaia-channel@…`), since
 Claude Code does not tell a channel server whether it registered it.
 
-**What happens on a restart.** Each start of the plugin opens a fresh
-listener on the channel name. The newest one of the same tool set wins: an
-older session still running on the same name is told it was replaced and
-stops listening. When the hub restarts, the plugin reconnects on its own
+A session counts as listening from its first request for messages, not
+from the moment it opened the channel: a plugin that opened the channel and
+exited at once never shows as listening, and nothing is handed to it.
+
+**What happens on a restart, and with a second session.** Each start of the
+plugin opens a fresh listener on the channel name. A session that has
+stopped listening — it exited, or the computer slept — is replaced by the
+next one that opens the name, so a restarted session gets its messages back
+on its own. While a session of the same tool set *is* listening, a second
+one on the same name does not take over: Claude Code may have started that
+second plugin without registering it as a channel (for example when the
+organisation's allowlist lacks it), and the plugin cannot tell. The second
+session waits and takes over once the first ends; Claude sees a short note
+from palaia about it in that session, and when you ask it to, it calls the
+plugin's `take_over_channel` tool to take the name over at once. The
+session that was replaced then receives nothing more until it is asked to
+take the name back. When the hub restarts, the plugin reconnects on its own
 and the same session keeps the name. The session directory records which
 tool set opened a channel session and under which name, so after a restart
 no other tool set can take the session over, and `telegram_channel_close`
@@ -558,14 +592,50 @@ cannot sign out a session that is not a channel.
   Use an `inbox` or `messenger` route for a chat where nothing may be lost.
   A message waiting between two of the plugin's calls is handed over only
   if the tool set may still answer in its chat.
-- **No permission relay.** Claude Code can forward its tool-approval
-  prompts to a channel that vouches for *who* is writing. palaia gates by
-  chat, not by sender — anyone in a routed group could approve — so the
-  plugin does not offer it, and approvals stay in the terminal.
+- **No permission relay without named senders.** A rule open to everyone
+  in its chat cannot vouch for *who* wrote, so a session that only such
+  rules reach keeps its tool approvals in the terminal.
 - **Text only.** Attachments arrive as references, as everywhere in this
   connector (§10).
 - **Not with `claude -p`** or the Agent SDK: Claude Code ignores channels
   there.
+
+**Approve tool use from Telegram.** When a `session` rule pointing at the
+channel names its senders (§4, *Only these people*), the plugin offers
+Claude Code its permission relay (`claude/channel/permission`,
+code.claude.com/docs/en/channels-reference): when Claude wants to run a
+tool that needs your approval, the prompt also goes to the chat a person
+on that list last wrote from in this session, with the tool, Claude's
+description and a preview of its input, and a short code:
+
+```text
+Claude wants to use Bash: Deploy the site
+
+{"command": "make deploy"}
+
+Reply "yes abcde" to allow it or "no abcde" to deny it.
+```
+
+The terminal dialog stays open; whichever answer comes first counts. Only
+an answer from someone on the list counts: the hub marks each message from
+a named sender, and the plugin ignores the same words from anyone else
+(another rule open to everyone may reach the same channel). The plugin asks
+the hub when Claude Code starts it (`telegram_channel_info`), so a list
+added later takes effect with the next session. Until someone on the list
+has written in the session, prompts stay in the terminal only. Anyone you
+put on the list can approve or deny tool use in your session: name only
+people you would hand your keyboard to.
+
+**Tool sets with semantic tool routing.** A tool set that offers its
+tools through `find_tool` and `invoke_tool` only (SPEC-305) works too: the
+plugin sees that when it connects and calls the channel and Telegram tools
+through `invoke_tool`.
+
+**A lost answer is not a second message.** If the connection to the hub
+breaks after a `reply` reached it, the plugin does not send it again — the
+message may already be in the chat — and tells Claude that the outcome is
+unknown, so it can check before it repeats anything. The desktop bundle's
+proxy behaves the same way for every tool call.
 
 Treat a chat routed to a session like a terminal: whoever can write in that
 chat can ask the session to act. Route only chats where every member is

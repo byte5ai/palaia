@@ -254,6 +254,50 @@ async def test_a_rule_is_added_and_routes_the_next_message(
     assert ("support", "-1003") in {(r.bot, r.chat) for r in _saved(config_path).routes}
 
 
+async def test_a_rule_names_who_may_write_and_keeps_it(
+    app: FastAPI, service: TelegramService, vault: FakeVault, config_path: Path
+) -> None:
+    """Issue #1083: a rule's senders are saved, shown, and applied — a
+    message from anyone else is not delivered."""
+    status = await _ok(
+        app,
+        "POST",
+        "/api/telegram/routes",
+        {
+            "bot": "support",
+            "chat": "-1003",
+            "destination": {"kind": "inbox", "vault": "work"},
+            "senders": ["7", 42],
+        },
+    )
+    [rule] = [r for r in status["routes"] if r["chat"] == "-1003"]
+    assert rule["senders"] == [7, 42]
+    assert [r.senders for r in _saved(config_path).routes if r.chat == "-1003"] == [[7, 42]]
+    other = await service.handle_update(
+        "support",
+        message_update(1, chat_id=-1003, sender={"id": 99, "first_name": "Eve"}),
+    )
+    assert other.delivered is False
+    assert "Telegram user 99" in other.detail
+    mine = await service.handle_update("support", message_update(2, chat_id=-1003))
+    assert mine.delivered is True
+    assert len(vault.captures) == 1
+
+    refused = await _call(
+        app,
+        "PUT",
+        "/api/telegram/routes/support/-1003",
+        {
+            "bot": "support",
+            "chat": "-1003",
+            "destination": {"kind": "inbox", "vault": "work"},
+            "senders": ["@ada"],
+        },
+    )
+    assert refused.status_code == 422
+    assert "@ada" in refused.text
+
+
 async def test_a_rule_naming_an_unknown_bot_is_refused(
     app: FastAPI, config_path: Path, service: TelegramService
 ) -> None:
@@ -447,6 +491,7 @@ async def test_render_leaves_the_defaults_out_but_always_says_who() -> None:
     )
     body = render_telegram_section(settings)
     assert "enabled:" not in body and "urgency:" not in body and "transport:" not in body
+    assert "senders:" not in body  # issue #1083: a rule open to everyone says nothing
     assert body.startswith("  bots:\n")
     # A catch-all rule and an open grant say so, rather than by omission.
     assert "  - bot: support\n    chat: '*'\n" in body
