@@ -97,6 +97,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+import yaml
 from fastapi import APIRouter, HTTPException, Request, WebSocket
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -1781,8 +1782,8 @@ class _InstallSteps:
     #: ``{secret name: value before}`` for the secrets about to be written.
     secrets: dict[str, str | None] = field(default_factory=dict)
     #: The add-on's server is in the live gateway config. Any job's write of
-    #: ``config.yaml`` may have saved it from then on, so an undo writes the
-    #: file again once the registration is withdrawn (#1091).
+    #: ``config.yaml`` may have saved it from then on, so an undo cleans the
+    #: file once the registration is withdrawn (#1091).
     registered: bool = False
     recorded: bool = False
     #: The add-on's data volume was there before this attempt (or that cannot
@@ -2089,15 +2090,16 @@ class InstallService:
         complete = True
         if done.registered:
             complete = await self._forget_registration(key) and complete
-            # Written even if this install never wrote it (#1091): another
-            # add-on's install or update in between saved the shared gateway
-            # config with this server in it. Until the file is clean again
-            # the record stays, so the next start finishes the undo.
-            try:
-                self._persist()
-            except Exception:  # noqa: BLE001 - the original error is what matters
-                logger.exception("could not write config.yaml back for %s", key)
-                complete = False
+            # Also when this install never wrote it (#1091): another add-on's
+            # install or update in between saved the shared gateway config
+            # with this server in it. Until the file is clean again the
+            # record stays, so the next start finishes the undo.
+            if self._saved_in_config(key):
+                try:
+                    self._persist()
+                except Exception:  # noqa: BLE001 - the original error is what matters
+                    logger.exception("could not write config.yaml back for %s", key)
+                    complete = False
         if done.applied:
             complete = await self._remove_addon(plan, keep_data=done.keep_data) and complete
         complete = self._restore_secrets(done.secrets) and complete
@@ -2327,6 +2329,22 @@ class InstallService:
             # Issue #324: only the upstream list changes; every other profile
             # field (hidden_tools, messenger, semantic_routing, ...) is kept.
             await self.dynamic_gateway.set_profile_upstreams(path, [*current.upstreams, key])
+
+    def _saved_in_config(self, key: str) -> bool:
+        """Whether ``config.yaml`` names the server ``key``; ``True`` when
+        the file cannot be read, so a caller writes it rather than guess."""
+        try:
+            raw = yaml.safe_load(self.config_path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return False
+        except Exception:  # noqa: BLE001 - unreadable: assume it does
+            logger.exception("could not read %s", self.config_path)
+            return True
+        gateway = raw.get("gateway") if isinstance(raw, dict) else None
+        upstreams = gateway.get("upstreams") if isinstance(gateway, dict) else None
+        if not isinstance(upstreams, list):
+            return False
+        return any(isinstance(u, dict) and u.get("key") == key for u in upstreams)
 
     def _persist(self) -> None:
         persist_gateway_settings(
