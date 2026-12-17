@@ -388,7 +388,8 @@ aceptar esa clave por ti. Solo si has vuelto a configurar el servidor:
 compara la huella con la que muestra la consola de tu proveedor,
 introdúcela en los ajustes de la extensión en
 **Accept a changed server key** y luego cierra y vuelve a abrir la app de
-Claude.
+Claude. Eso acepta este único cambio, una sola vez; después puedes vaciar
+el campo.
 
 Cuando palaia esté funcionando, vacía el campo de contraseña de la extensión
 y quita la extensión en **Settings › Extensions**. Las notas de seguridad

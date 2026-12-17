@@ -8,6 +8,11 @@
  * `${user_config.<name>}` (Claude Desktop substitutes only values it has;
  * see `getMcpConfigForManifest` in the MCPB tooling), so such a value counts
  * as not set.
+ *
+ * The password and the passphrase are taken exactly as typed (issue #1093):
+ * a space at either end, or text that happens to look like `${…}`, is part
+ * of a secret. Only the exact placeholder of their own field counts as
+ * empty.
  */
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +25,13 @@ function value(env, name) {
   const trimmed = raw.trim();
   if (/^\$\{[^}]*\}$/.test(trimmed)) return "";
   return trimmed;
+}
+
+/** A secret setting, unchanged; "" only when the field was left empty. */
+function secret(env, name, field) {
+  const raw = env[name];
+  if (typeof raw !== "string" || raw === `\${user_config.${field}}`) return "";
+  return raw;
 }
 
 /** The folder the extension keeps its list of server keys in. */
@@ -80,8 +92,8 @@ export function readConfig(env = process.env) {
     port,
     user,
     keyFile: value(env, "PALAIA_SETUP_KEY_FILE"),
-    keyPassphrase: value(env, "PALAIA_SETUP_KEY_PASSPHRASE"),
-    password: value(env, "PALAIA_SETUP_PASSWORD"),
+    keyPassphrase: secret(env, "PALAIA_SETUP_KEY_PASSPHRASE", "key_passphrase"),
+    password: secret(env, "PALAIA_SETUP_PASSWORD", "password"),
     sshDir: value(env, "PALAIA_SETUP_SSH_DIR") || path.join(home, ".ssh"),
     agent: value(env, "PALAIA_SETUP_AGENT") || value(env, "SSH_AUTH_SOCK"),
     acceptHostKey,

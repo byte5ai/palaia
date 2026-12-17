@@ -2,7 +2,6 @@
 // server, and that nothing else can. `node --test`.
 
 import assert from "node:assert/strict";
-import crypto from "node:crypto";
 import test from "node:test";
 
 import {
@@ -11,7 +10,6 @@ import {
   factsCommand,
   installCommand,
   isFixedCommand,
-  newSetupCode,
   progressCommand,
 } from "../server/commands.mjs";
 
@@ -27,14 +25,13 @@ test("the installer line carries only the checked options", () => {
   assert.equal(installCommand().text, "sh -c 'curl -fsSL https://get.palaia.ai | sh'");
   assert.equal(
     installCommand({
-      setup_code: "K7QM-R2XD-9FTP",
       name: "palaia",
       cloud: "off",
       install_port: 8430,
       cloud_port: 8432,
       start_fresh: true,
     }).text,
-    "sh -c 'curl -fsSL https://get.palaia.ai | PALAIA_SETUP_CODE=K7QM-R2XD-9FTP PALAIA_TS_HOSTNAME=palaia " +
+    "sh -c 'curl -fsSL https://get.palaia.ai | PALAIA_TS_HOSTNAME=palaia " +
       "PALAIA_CLOUD=0 PALAIA_INSTALL_PORT=8430 PALAIA_CLOUD_PORT=8432 PALAIA_FRESH=1 sh'",
   );
   assert.equal(installCommand({ cloud: "on", start_fresh: false }).text, "sh -c 'curl -fsSL https://get.palaia.ai | PALAIA_CLOUD=1 sh'");
@@ -62,7 +59,6 @@ const HOSTILE = [
 test("a value with anything but its own characters is refused, for every option", () => {
   for (const bad of HOSTILE) {
     assert.throws(() => installCommand({ name: bad }), OptionError, `name ${JSON.stringify(bad)}`);
-    assert.throws(() => installCommand({ setup_code: bad }), OptionError, `code ${JSON.stringify(bad)}`);
     assert.throws(() => installCommand({ cloud: bad }), OptionError, `cloud ${JSON.stringify(bad)}`);
     assert.throws(() => checkCommand({ name: bad }), OptionError);
   }
@@ -116,10 +112,11 @@ test("the facts command only reads", () => {
   assert.equal(text.replace(/2?>\/dev\/null( 2>&1)?/g, "").includes(">"), false, "a redirection other than to /dev/null");
 });
 
-test("setup codes have the install guide's format", () => {
-  for (let i = 0; i < 200; i += 1) {
-    const code = newSetupCode((n) => crypto.randomBytes(n));
-    assert.match(code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
-    installCommand({ setup_code: code }); // accepted
+test("no secret travels in a command: the setup code is the installer's own (#1093)", () => {
+  // A command's text is the remote process's arguments, which every user on
+  // the server can read in the process list while it runs.
+  assert.throws(() => installCommand({ setup_code: "K7QM-R2XD-9FTP" }), /unknown option/);
+  for (const cmd of [installCommand({ name: "x", cloud: "on" }), checkCommand({ name: "x" })]) {
+    assert.doesNotMatch(cmd.text, /SETUP_CODE|TSKEY|PASSWORD/);
   }
 });

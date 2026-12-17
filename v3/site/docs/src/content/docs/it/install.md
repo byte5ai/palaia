@@ -387,6 +387,7 @@ chiave al posto tuo. Solo se hai riconfigurato tu il server: confronta
 l'impronta con quella mostrata dalla console del provider del server,
 inseriscila nelle impostazioni dell'estensione in
 **Accept a changed server key**, poi chiudi e riapri l'app Claude.
+Questo accetta solo questa modifica, una volta; poi puoi svuotare il campo.
 
 Quando palaia è in funzione, svuota il campo della password dell'estensione
 e rimuovi l'estensione in **Settings › Extensions**. Le note sulla sicurezza
