@@ -321,11 +321,13 @@ func Clear() error {
 	}
 	defer d.close()
 	// Not while a device program saves its CA: it would publish what is
-	// removed here. Clear goes ahead without the lock if it cannot be had
-	// (a folder it may not write in), as before.
-	if unlock, err := Lock(CALock); err == nil {
-		defer unlock()
+	// removed here. Without the lock nothing is removed and the sign-out
+	// says why (#1091): a concurrent save could publish the CA again.
+	unlock, err := Lock(CALock)
+	if err != nil {
+		return err
 	}
+	defer unlock()
 	var errs []error
 	for _, name := range []string{"device.json", "ca.pem", "ca-key.pem", "ca.json", "ca-key.pem.next", "ca.pem.next", "ca.json.next"} {
 		if err := d.remove(name); err != nil {
