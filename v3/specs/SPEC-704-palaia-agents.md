@@ -138,6 +138,10 @@ one is routed there.
       (test against ADR-008's policy: `server/tests/supervisor/test_jobs.py`)
 - [x] `palaia_agent_create` without `confirm` returns the summary and
       creates nothing (`test_e2e.py`, `tests/admin/test_tools.py`)
+- [x] an agent with the messenger is in the directory under its own handle
+      while it exists; a message there starts one run (later ones gather
+      into one waiting run) and the answer reaches the sender only; the run
+      token and profile stay as they are (`server/tests/agents/test_messenger.py`)
 - [ ] real smoke run behind an env flag with a real AI tool and the browser
       add-on, excluded from CI. As built: `server/tests/agents/test_real_model_smoke.py`
       (`PALAIA_AGENT_SMOKE=1`) runs one agent with a real API-key model over
@@ -188,8 +192,25 @@ the dashboard (more via spec change).
   model); its run keeps the last step's output (#1090). `limits.max_turns` is optional: set, it is
   accepted only for models that enforce it (Claude Code, Grok, API keys)
   and refused for Codex and Antigravity; unset, those that can use 30.
-- **Tools**: memory, stash, Telegram and add-ons. No messenger: an agent has
-  no messenger identity of its own yet (#1086).
+- **Tools**: memory, stash, Telegram, messenger and add-ons.
+- **Messenger handle** (#1086): an agent with `tools.messenger` is in the
+  session directory (SPEC-402) as `agent-<name>` (`agent_kind`
+  `palaia-agent`, status idle while it is off), registered by the hub
+  itself (`register_owned`: a handle a session registered on its own is
+  never taken over) and removed when the agent loses the messenger or is
+  deleted. The session secret lives only in the hub's memory; after a
+  restart the handle is registered again with a new one, its inbox kept.
+  The scheduler beats for it every 30 s and registers it again if the
+  owner removed it. A `message.sent` to the handle starts a `message` run,
+  except a broadcast and a message from another agent's handle (no loops);
+  waiting messenger runs collapse into one, which takes the inbox when it
+  starts (newest 20, 16,000 characters; the rest acknowledged and counted
+  as left out) as untrusted input and acknowledges it; a run that finds
+  nothing left does not run. Messages that waited (agent off, hub
+  stopped) start a run when it is switched on and at the hub's start. The run guard fills in the handle and secret
+  on `messenger_send`/`messenger_thread` (listed without them), lets a send
+  reach only the senders this run took messages from, never a broadcast,
+  and hides `messenger_check`/`messenger_ack`. No directory tools.
 - **Telegram fence**: the connector asks the agent service instead of a
   grant for agent profiles: `reports_to` chats (counted against
   `max_proactive_messages_per_day`) and the asking chat (not counted). A
@@ -239,7 +260,6 @@ the dashboard (more via spec change).
   run, on/off, delete, and New agent with the two recipes and the summary
   shown before creating. Changing an existing agent is done over MCP or
   REST. The Telegram rule editor offers "A palaia agent".
-- **Not built in 3.0.0**: a messenger handle per agent (deliverable 3's
-  second half, #1086); memory as a folder inside a shared vault (the agent gets a
+- **Not built in 3.0.0**: memory as a folder inside a shared vault (the agent gets a
   whole vault); script steps that call palaia over MCP; the AI-tool and
   browser smoke run.
