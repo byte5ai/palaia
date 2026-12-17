@@ -11,7 +11,7 @@
 - the guard also speaks for the agent in palaia's messenger (#1086): it
   fills in the agent's own handle and secret on ``messenger_send`` and
   ``messenger_thread`` (the model never sees or passes them), lets a send
-  reach only the sessions that wrote to this run, and hides the inbox
+  only answer a message this run took, to its writer, and hides the inbox
   tools, since the hub hands a run its messages (:mod:`.messenger`).
 - :class:`AgentTelegramFence` is the Telegram connector's
   :class:`~palaia_hub.telegram.service.OutboundFence` for agent profiles:
@@ -70,9 +70,9 @@ class RunContext:
     proactive_messages: int = 0
     #: A dry run's messages, for the caller: ``{bot, chat, text}``.
     kept_messages: list[dict[str, Any]] = field(default_factory=list)
-    #: The messenger handles that wrote to this run: the only ones it may
-    #: answer there (#1086).
-    messenger_senders: set[str] = field(default_factory=set)
+    #: The messenger messages this run took, envelope id → who wrote it:
+    #: a run answers one of them, and only to its writer (#1086).
+    messenger_messages: dict[str, str] = field(default_factory=dict)
 
 
 class ActiveRuns:
@@ -250,13 +250,26 @@ class RunGuardMiddleware(Middleware):
                     f"agent {run.agent.name!r} sends no broadcast: it answers only the "
                     "sessions that wrote to it."
                 )
-            if recipient not in run.messenger_senders:
-                who = ", ".join(sorted(run.messenger_senders)) or "nobody wrote to it in this run"
-                return _refusal(
-                    f"agent {run.agent.name!r} may not write to {recipient or '(nobody)'!r} "
-                    f"in the messenger. It may answer only who wrote to it in this run: {who}."
+            # The answer goes to who wrote the message it answers, never to
+            # another writer of the same run.
+            reply_to = str(arguments.get("reply_to") or "").strip()
+            writer = run.messenger_messages.get(reply_to)
+            if writer is None:
+                taken = (
+                    ", ".join(f"{i} from {w}" for i, w in run.messenger_messages.items()) or "none"
                 )
-            arguments[_TO[0]] = recipient
+                return _refusal(
+                    f"agent {run.agent.name!r} only answers messages written to it in this "
+                    "run: set reply_to to the id of the message you answer (messages of "
+                    f"this run: {taken})."
+                )
+            if recipient and recipient != writer:
+                return _refusal(
+                    f"message {reply_to} was written by {writer}, so the answer to it goes "
+                    f"to {writer}, not to {recipient!r}."
+                )
+            arguments[_TO[0]] = writer
+            arguments["reply_to"] = reply_to
         arguments["handle"] = identity.handle
         arguments["session_secret"] = identity.secret
         context = context.copy(message=context.message.model_copy(update={"arguments": arguments}))

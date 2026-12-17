@@ -43,7 +43,7 @@ in the archive (a backup of a home that kept one) gets a new name of its
 own, so both are kept (issue #1091).
 
 **One at a time** (issue #1091). A restore and :func:`finish_interrupted`
-hold a lock on the target (``flock`` on :data:`LOCK_NAME` in it) — the
+hold a lock on the target (``flock`` on the target folder itself) — the
 restore from before it looks for a cut-off run until after its swap. A
 ``palaia serve`` or a second restore started meanwhile would otherwise read
 the running restore's journal as a cut-off one and remove the folder it is
@@ -106,8 +106,10 @@ _STAGING_PREFIX = backup_check.RESTORE_FOLDER_PREFIX
 _OLD_PREFIX = f"{_STAGING_PREFIX}old-"
 #: The journal of a restore that is moving its files in: the commit point.
 JOURNAL_NAME = ".palaia-restore.json"
-#: The lock file a restore holds in its target while it runs; never moved,
-#: never restored, never backed up.
+#: The name of the lock file earlier builds held in the target while a
+#: restore ran. A restore now locks the target folder itself
+#: (:func:`_target_lock`); one such file left behind is never moved, never
+#: restored and never backed up, and nothing opens it any more.
 LOCK_NAME = backup_check.RESTORE_LOCK_NAME
 
 
@@ -115,52 +117,37 @@ LOCK_NAME = backup_check.RESTORE_LOCK_NAME
 def _target_lock(into: Path) -> Iterator[None]:
     """Hold the restore lock of the existing folder ``into``.
 
-    The lock file is removed again on release, by its holder only, so a
-    finished restore leaves nothing behind; whoever locked a file that was
-    removed meanwhile tries again with the one now at the path. Raises
-    :class:`RestoreError` at once if another process holds it.
+    The lock is ``flock`` on the folder itself, not on a file in it: a run
+    that ends, however it ends, leaves nothing behind that could keep a
+    later one from taking the lock. A lock file left by a restore run as
+    ``root`` could not even be opened by the hub's own account, and every
+    start of the hub would stop at it. Raises :class:`RestoreError` at once
+    if another process holds the lock.
     """
-    path = into / LOCK_NAME
-    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    while True:
-        try:
-            fd = os.open(path, flags, 0o600)
-        except OSError as exc:
-            raise RestoreError(
-                f"palaia could not open {path} ({exc.strerror}), which keeps two restores "
-                f"of {into} from running at once. Fix what keeps it from being created, "
-                "then try again."
-            ) from exc
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(into, flags)
+    except OSError as exc:
+        raise RestoreError(
+            f"palaia could not open {into} ({exc.strerror}) to keep two restores of it "
+            "from running at once."
+        ) from exc
+    try:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            os.close(fd)
-            if isinstance(exc, BlockingIOError):
-                raise RestoreError(
-                    f"A restore into {into} is running right now (or palaia is finishing "
-                    "one there). Wait until it has ended, then try again."
-                ) from None
+        except BlockingIOError:
             raise RestoreError(
-                f"palaia could not lock {path} ({exc.strerror}), which keeps two restores "
-                f"of {into} from running at once."
+                f"A restore into {into} is running right now (or palaia is finishing "
+                "one there). Wait until it has ended, then try again."
+            ) from None
+        except OSError as exc:
+            raise RestoreError(
+                f"palaia could not lock {into} ({exc.strerror}), which keeps two restores "
+                "of it from running at once."
             ) from exc
-        try:
-            held = os.fstat(fd)
-            current = os.stat(path, follow_symlinks=False)
-            same = (held.st_dev, held.st_ino) == (current.st_dev, current.st_ino)
-        except FileNotFoundError:
-            same = False
-        if same:
-            break
-        os.close(fd)
-    try:
         yield
     finally:
-        try:
-            os.unlink(path)
-        except OSError as exc:
-            logger.warning("could not remove the restore lock %s (%s)", path, exc.strerror)
-        os.close(fd)
+        os.close(fd)  # releases the lock
 
 
 def _remove(path: Path) -> None:

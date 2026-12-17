@@ -246,6 +246,60 @@ async def test_a_message_starts_a_run_and_only_the_sender_gets_the_answer(
     assert all(secret not in prompt for prompt in prompts)
 
 
+async def test_an_answer_goes_only_to_who_wrote_the_message_it_answers(
+    tmp_path: Path,
+) -> None:
+    """Two sessions write into one run: an answer to one's message never
+    reaches the other, and an answer names the message it answers (rc19
+    review)."""
+    seen: dict[str, Any] = {}
+    envelope = re.compile(r"messenger message (\S+) from (\S+) ")
+
+    async with _running_hub(tmp_path) as (production, _api), _person(production) as person:
+        service = _service(production)
+        alice = await person.register("alice's app")
+        bob = await person.register("bob's app")
+
+        async def model(request: SessionRequest) -> SessionResult:
+            ids = {sender: id_ for id_, sender in envelope.findall(request.prompt)}
+            transport = mcp_client_transport(production.app, AGENT_URL, token=request.token)
+            async with Client(transport) as client:
+
+                async def send(**arguments: Any) -> bool:
+                    result = await client.call_tool(
+                        "messenger_send", {"subject": "re", **arguments}, raise_on_error=False
+                    )
+                    return not result.is_error
+
+                seen["crossed"] = await send(to=bob.handle, reply_to=ids[alice.handle])
+                seen["no_reply_to"] = await send(to=bob.handle)
+                seen["unknown"] = await send(to=bob.handle, reply_to="not-an-envelope")
+                seen["alice"] = await send(to=alice.handle, reply_to=ids[alice.handle])
+                seen["bob"] = await send(to=bob.handle, reply_to=ids[bob.handle])
+            return SessionResult(exit_code=0, stdout="answered")
+
+        service._runner_factory = lambda agent, model_: _Scripted(model)  # noqa: SLF001
+        await service.create("watcher", _spec())
+        await service.set_enabled("watcher", False)
+        from_alice = await person.send(alice, HANDLE, "alice asks", "for alice only")
+        from_bob = await person.send(bob, HANDLE, "bob asks", "for bob only")
+        await service.set_enabled("watcher", True)
+        await _finished(service, 1)
+
+        alice_inbox = await person.inbox(alice)
+        bob_inbox = await person.inbox(bob)
+
+    assert seen == {
+        "crossed": False,
+        "no_reply_to": False,
+        "unknown": False,
+        "alice": True,
+        "bob": True,
+    }
+    assert [a["reply_to"] for a in alice_inbox] == [from_alice]
+    assert [a["reply_to"] for a in bob_inbox] == [from_bob]
+
+
 async def test_a_broadcast_or_another_agent_starts_no_run(tmp_path: Path) -> None:
     prompts: list[str] = []
 

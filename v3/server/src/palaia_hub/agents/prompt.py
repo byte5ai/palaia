@@ -81,9 +81,9 @@ def build_prompt(agent: AgentDefinition, trigger: RunTrigger, *, dry_run: bool =
     if agent.tools.messenger:
         rules.append(
             f"palaia's messenger: your handle is {agent_handle(agent.name)}, filled in for "
-            "you. You may answer only the sessions that wrote to you in this run, with "
-            "messenger_send "
-            "(reply_to the message you answer); you start no conversation and send no broadcast."
+            "you. You may answer only the messages written to you in this run, each with "
+            "messenger_send to its writer and reply_to its id; you start no conversation and "
+            "send no broadcast."
         )
     rules.append("When you are done, end with one or two plain sentences on what you did.")
     if dry_run:
