@@ -1,6 +1,15 @@
 ---
 title: Pour les développeurs
 description: Le format des fichiers, le protocole de connexion et le SDK pour créer ton propre outil, soit les détails techniques que ce guide laisse de côté ailleurs.
+translated_from:
+  _frontmatter: "61536d2d7d"
+  _intro: "da442d95c5"
+  the-memorys-file-format: "9b6a2b522c"
+  the-connection-protocol: "f5574b3113"
+  building-an-add-on: "6dfe84fe57"
+  automating-and-reacting-to-activity: "6796d0fde8"
+  coming-from-the-previous-version: "688320bcfd"
+  running-the-server-yourself: "5a5ded3de3"
 ---
 
 Le reste de ce site est écrit volontairement pour les personnes qui

@@ -1,6 +1,14 @@
 ---
 title: Automazioni
 description: "Quando succede questo, fai quello: piccole regole che reagiscono a ciò che accade nella tua memoria, senza scrivere nulla."
+translated_from:
+  _frontmatter: "174011e1b9"
+  _intro: "3d90bd74b6"
+  the-shape-of-a-rule: "0e820bd7ec"
+  a-few-to-start-from: "73219c70f0"
+  trying-a-rule-before-its-live: "6e8305fb4f"
+  agent-targets: "f2d1f20907"
+  webhooks: "832df82e01"
 ---
 
 Un'automazione è una semplice regola "quando succede questo, allora fai quello", che

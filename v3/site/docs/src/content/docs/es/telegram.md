@@ -1,6 +1,15 @@
 ---
 title: Telegram
 description: Habla con tus herramientas de IA a través de tus propios bots de Telegram; el hub decide a dónde va cada mensaje y quién puede responder.
+translated_from:
+  _frontmatter: "2bd0f2f21a"
+  _intro: "71f71222b1"
+  what-happens-to-a-message: "2d063e1c2a"
+  set-up-a-bot: "818d004a0c"
+  decide-where-messages-go: "f9a1cdb0bf"
+  let-an-ai-tool-answer: "ae2d870948"
+  keep-an-eye-on-it: "eab37322b6"
+  talk-to-a-claude-code-session: "64d8a5be2f"
 ---
 
 palaia puede administrar tus bots de Telegram. Un mensaje que alguien envía a
@@ -32,7 +41,7 @@ mensajes:
   estas reglas tiene su propio límite de llamadas por hora.
 
 Un mensaje de un chat sin regla no se entrega a ninguna parte. Aparece en
-*Mensajes recientes* como «Ninguna regla coincide», junto con las claves de
+*Mensajes recientes* como «Ninguna regla coincidió», junto con las claves de
 chat que podría usar una regla.
 
 Tus herramientas de IA **no** pueden leer tus chats de Telegram. Los mensajes
@@ -68,7 +77,7 @@ solo les llegan por el camino que tú hayas configurado.
 ## Decidir a dónde van los mensajes {#decide-where-messages-go}
 
 Envía un mensaje al chat. En *Mensajes recientes* aparece como «Ninguna regla
-coincide», con el id del chat. Haz clic en el id, elige a dónde deben ir los
+coincidió», con el id del chat. Haz clic en el id, elige a dónde deben ir los
 mensajes de ese chat y guarda. El siguiente mensaje sigue la regla.
 
 Los ids de grupos y canales empiezan por un signo menos (`-1001234567890`); es
@@ -161,7 +170,8 @@ ignoran. Pon solo a personas a las que dejarías usar tu teclado.
 también pueden enviar [mensajes](/agents-messages/) a esta sesión. Si el
 conjunto de herramientas tiene el messenger activado, aparecen en la sesión
 de Claude Code en cuanto llegan, y Claude puede responderlos en la misma
-conversación. Quien los envió ve entonces el mensaje como leído.
+conversación. Quien los envió ve un mensaje como leído solo cuando Claude lo
+ha respondido o marcado como leído; hasta entonces figura como entregado.
 
 Conviene saber:
 

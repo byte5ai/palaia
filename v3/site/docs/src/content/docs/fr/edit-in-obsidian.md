@@ -1,6 +1,12 @@
 ---
 title: Modifier dans Obsidian
 description: "Ta mémoire est un dossier de fichiers Markdown dans un dépôt git : tu peux donc l'ouvrir dans Obsidian. Voici comment la lire depuis un hub sur ton réseau, et comment la modifier quand palaia tourne sur ta propre machine."
+translated_from:
+  _frontmatter: "f036e8b9b2"
+  _intro: "a18af2f2b9"
+  the-normal-setup-hub-on-your-network-obsidian-on-your-machine: "1a23f15ceb"
+  the-shortcut-palaia-on-the-same-machine-as-obsidian: "588d53e09f"
+  good-to-know: "a2c524e8de"
 ---
 
 palaia enregistre chaque mémoire sous forme de simples fichiers Markdown dans

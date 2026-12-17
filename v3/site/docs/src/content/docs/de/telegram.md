@@ -1,6 +1,15 @@
 ---
 title: Telegram
 description: Sprich über deine eigenen Telegram-Bots mit deinen KI-Apps; der Hub entscheidet, wohin jede Nachricht geht und wer antworten darf.
+translated_from:
+  _frontmatter: "2bd0f2f21a"
+  _intro: "71f71222b1"
+  what-happens-to-a-message: "2d063e1c2a"
+  set-up-a-bot: "818d004a0c"
+  decide-where-messages-go: "f9a1cdb0bf"
+  let-an-ai-tool-answer: "ae2d870948"
+  keep-an-eye-on-it: "eab37322b6"
+  talk-to-a-claude-code-session: "64d8a5be2f"
 ---
 
 palaia kann deine Telegram-Bots betreiben. Eine Nachricht, die jemand an
@@ -34,7 +43,7 @@ seine Nachrichten gehen:
   eigene Grenze für Aufrufe pro Stunde.
 
 Eine Nachricht aus einem Chat ohne Regel wird nirgendwohin zugestellt. Sie
-erscheint unter *Letzte Nachrichten* als „Keine Regel passt“, zusammen mit
+erscheint unter *Letzte Nachrichten* als „Keine Regel hat gepasst“, zusammen mit
 den Chat-Schlüsseln, die eine Regel nutzen könnte.
 
 Deine KI-Apps können deine Telegram-Chats **nicht** lesen. Nachrichten
@@ -72,7 +81,7 @@ erreichen sie nur auf dem Weg, den du ihnen vorgegeben hast.
 ## Festlegen, wohin Nachrichten gehen {#decide-where-messages-go}
 
 Schick eine Nachricht in den Chat. Unter *Letzte Nachrichten* erscheint sie
-als „Keine Regel passt“, mit der ID des Chats. Klick auf die ID, wähle, wohin
+als „Keine Regel hat gepasst“, mit der ID des Chats. Klick auf die ID, wähle, wohin
 Nachrichten aus diesem Chat gehen sollen, und speichere. Die nächste
 Nachricht folgt der Regel.
 
@@ -165,7 +174,9 @@ ignoriert. Nenn nur Personen, die du auch an deine Tastatur lassen würdest.
 verbunden sind, können dieser Sitzung auch [Nachrichten](/agents-messages/)
 schicken. Hat das Tool-Set den Messenger eingeschaltet, erscheinen sie in der
 Claude-Code-Sitzung, sobald sie ankommen, und Claude kann sie in derselben
-Unterhaltung beantworten. Der Absender sieht die Nachricht dann als gelesen.
+Unterhaltung beantworten. Der Absender sieht eine Nachricht erst als gelesen,
+wenn Claude sie beantwortet oder als gelesen markiert hat; bis dahin gilt sie
+als zugestellt.
 
 Gut zu wissen:
 

@@ -1,6 +1,15 @@
 ---
 title: Telegram
 description: Parla con i tuoi strumenti di AI tramite i tuoi bot Telegram, con l'hub che decide dove va ogni messaggio e chi può rispondere.
+translated_from:
+  _frontmatter: "2bd0f2f21a"
+  _intro: "71f71222b1"
+  what-happens-to-a-message: "2d063e1c2a"
+  set-up-a-bot: "818d004a0c"
+  decide-where-messages-go: "f9a1cdb0bf"
+  let-an-ai-tool-answer: "ae2d870948"
+  keep-an-eye-on-it: "eab37322b6"
+  talk-to-a-claude-code-session: "64d8a5be2f"
 ---
 
 palaia può gestire i tuoi bot Telegram. Un messaggio che qualcuno manda a uno di essi
@@ -149,8 +158,9 @@ tastiera.
 **Messaggi da altri agenti.** Anche altre sessioni di AI collegate a palaia possono
 mandare [messaggi](/agents-messages/) a questa sessione. Quando il set di strumenti ha
 il messenger attivo, compaiono nella sessione di Claude Code appena arrivano, e Claude
-può rispondere nella stessa conversazione. Chi li ha mandati vede poi il messaggio come
-letto.
+può rispondere nella stessa conversazione. Chi li ha mandati vede un messaggio come letto
+solo quando Claude ha risposto o lo ha segnato come letto; fino ad allora risulta
+consegnato.
 
 Buono a sapersi:
 

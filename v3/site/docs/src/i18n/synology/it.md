@@ -1,6 +1,16 @@
 ---
 title: "Synology (senza terminale)"
 description: "Fai girare palaia su un NAS Synology con Container Manager: incolli un file e non digiti nulla in una riga di comando."
+translated_from:
+  _frontmatter: "a9e6ed25ca"
+  _intro: "f2a897d362"
+  what-you-need: "865352a4f8"
+  open-container-manager-and-start-a-new-project: "678b053d92"
+  paste-the-compose-file: "dbd763699a"
+  about-that-shared-folder-and-where-your-memory-actually-lives: "d46fbd9341"
+  start-it: "e6fa4eb7d6"
+  open-the-hub: "554b56bd1f"
+  later-updating: "652a9466a4"
 ---
 
 L'app Container Manager di Synology fa girare la stessa immagine container che usano tutte le altre pagine di installazione di questo sito: ci arrivi solo incollando un file in un modulo invece di eseguire un comando. Niente di quello che segue richiede la riga di comando del NAS.

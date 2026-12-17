@@ -1,6 +1,14 @@
 ---
 title: Die KI-Werkzeuge auf deinem palaia-Server nutzen
 description: Lass palaia dein Gedächtnis mit Claude Code, Codex, Antigravity oder Grok Build aufräumen, angemeldet auf deinem Server mit deinem eigenen Tarif, oder mit einem API-Schlüssel.
+translated_from:
+  _frontmatter: "5ffea00879"
+  _intro: "d1f28988bd"
+  which-tools: "88c6d05752"
+  install-and-sign-in-from-the-dashboard: "3646ad52b3"
+  what-palaia-never-touches: "a7cff2003f"
+  what-runs-cost: "cb1d89c4c4"
+  if-something-doesnt-work: "11aedf0fbc"
 ---
 
 palaia kann neue Notizen einsortieren und dein Gedächtnis im Hintergrund

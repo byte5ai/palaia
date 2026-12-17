@@ -1,6 +1,13 @@
 ---
 title: Dein bisheriges Gedächtnis mitbringen
 description: Hol nach palaia, was deine KI-Apps und Notiz-Apps schon wissen. Am einfachsten bittest du deine KI darum.
+translated_from:
+  _frontmatter: "5de1c9086a"
+  _intro: "a9af8b58c5"
+  the-easiest-way-ask-your-ai: "570b09613e"
+  what-you-can-count-on: "bdac49a8f3"
+  three-ways-in: "07fe3b40a2"
+  every-source: "c37f73c4b7"
 ---
 
 Deine KI-Apps und Notiz-Apps wissen schon eine Menge über dich und deine

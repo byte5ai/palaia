@@ -391,6 +391,7 @@ def test_a_routed_telegram_message_reaches_the_session_and_the_answer_goes_back(
         "edit_message",
         "take_over_channel",
         "answer_message",
+        "acknowledge_message",
     }
     answer = "y" * (MAX_MESSAGE_CHARS + 10)
     replied = plugin.request(
@@ -485,6 +486,7 @@ def test_a_session_not_started_as_a_channel_does_not_listen(hub: _Hub, tmp_path:
             "edit_message",
             "take_over_channel",
             "answer_message",
+            "acknowledge_message",
         }
         deadline = time.monotonic() + 3
         while "does not listen" not in plain.log():
@@ -643,36 +645,55 @@ def test_a_long_reply_is_never_split_inside_a_character() -> None:
     assert json.loads(result.stdout) == {"whole": True, "joined": True, "n": 2}
 
 
-def test_an_envelope_handed_over_again_is_pushed_once_and_acked_until_it_sticks() -> None:
-    """Issue #1084: when the wait call that carried an acknowledgement is
-    lost, the hub hands the envelope over again; the plugin keeps asking to
-    acknowledge it and does not push it into the session a second time."""
+def test_a_pushed_envelope_is_acknowledged_only_when_claude_acts_on_it() -> None:
+    """Issue #1125: Claude Code does not confirm a channel event, and drops it
+    silently where it did not register the plugin as a channel, so pushing
+    an envelope acknowledges nothing. The plugin pushes it once, names it to
+    the hub as pushed (so it is not handed over on every wait), and
+    acknowledges it through messenger_ack only on acknowledge_message — in
+    the inbox of the session it reached, and once more when that failed."""
     assert _NODE is not None
     script = (
         "import(process.argv[1]).then(async (m) => {"
         "  const item = { envelope: { id: 'e1', from: 'peer', type: 'inform',"
         "    subject: 's', body: 'b', urgency: 'normal', created_at: 1 }, thread: 'e1' };"
-        "  const waits = [];"
+        "  const calls = [];"
         "  const answers = ["
         "    () => ({ structuredContent: { messages: [], envelopes: [item] } }),"
         "    () => { throw new Error('connection reset'); },"
         "    () => ({ structuredContent: { messages: [],"
         "      envelopes: [{ ...item, redelivered: true }] } }),"
-        "    () => ({ structuredContent: { messages: [], envelopes: [], acked: ['e1'] } }),"
         "  ];"
+        "  let waits = 0; let ackFails = 1;"
         "  const pushed = [];"
         "  let channel;"
         "  const hub = { callTool: async (name, args) => {"
+        "    calls.push([name, args]);"
         "    if (name === 'telegram_channel_open')"
         "      return { structuredContent: { handle: 'h', session_secret: 's' } };"
-        "    waits.push(args.acks || []);"
-        "    if (waits.length === answers.length) channel.stopped = true;"
-        "    return answers[waits.length - 1]();"
+        "    if (name === 'messenger_ack') {"
+        "      if (ackFails-- > 0) return { isError: true,"
+        "        content: [{ type: 'text', text: 'try later' }] };"
+        "      return { structuredContent: { id: args.envelope_id, acked: true } };"
+        "    }"
+        "    if (++waits === answers.length) channel.stopped = true;"
+        "    return answers[waits - 1]();"
         "  } };"
         "  channel = new m.Channel(hub, { name: 'laptop', emit: (x) => pushed.push(x) });"
         "  await channel.run();"
-        "  console.log(JSON.stringify({ waits, pushed: pushed.length,"
-        "    pending: channel.pendingAcks }));"
+        "  const waited = calls.filter(([n]) => n === 'telegram_channel_wait')"
+        "    .map(([, a]) => ({ pushed: a.pushed || [], acks: a.acks }));"
+        "  const before = calls.filter(([n]) => n === 'messenger_ack').length;"
+        "  channel.handle = 'h2'; channel.secret = 's2';"
+        "  const failed = await m.callTool(hub, 'acknowledge_message',"
+        "    { envelope_id: 'e1' }, channel);"
+        "  const done = await m.callTool(hub, 'acknowledge_message',"
+        "    { envelope_id: 'e1' }, channel);"
+        "  channel.handle = 'h';"
+        "  console.log(JSON.stringify({ waited, pushed: pushed.length, before,"
+        "    failed: !!failed.isError, done: !!done.isError,"
+        "    acks: calls.filter(([n]) => n === 'messenger_ack').map(([, a]) => a),"
+        "    left: channel.pushedIds() }));"
         "});"
     )
     result = subprocess.run(  # noqa: S603 - fixed argv, no shell
@@ -681,11 +702,16 @@ def test_an_envelope_handed_over_again_is_pushed_once_and_acked_until_it_sticks(
         timeout=_TIMEOUT,
         check=True,
     )
-    assert json.loads(result.stdout) == {
-        "waits": [[], ["e1"], ["e1"], ["e1"]],
-        "pushed": 1,
-        "pending": [],
-    }
+    out = json.loads(result.stdout)
+    # Pushed once; named as pushed on every later wait; never acked by one.
+    assert out["waited"] == [{"pushed": []}, {"pushed": ["e1"]}, {"pushed": ["e1"]}]
+    assert out["pushed"] == 1
+    assert out["before"] == 0
+    # Acknowledged on Claude's word, from the session it reached, retried
+    # after a refusal; then no longer named as pushed.
+    assert (out["failed"], out["done"]) == (True, False)
+    assert out["acks"] == [{"handle": "h", "session_secret": "s", "envelope_id": "e1"}] * 2
+    assert out["left"] == []
 
 
 def test_an_answer_goes_out_from_the_session_the_envelope_reached() -> None:
@@ -716,7 +742,7 @@ def test_an_answer_goes_out_from_the_session_the_envelope_reached() -> None:
         check=True,
     )
     out = json.loads(result.stdout)
-    [[name, args]] = out["calls"]
+    [[name, args], [ack, ack_args]] = out["calls"]
     assert name == "messenger_send"
     assert (args["handle"], args["session_secret"], args["to"], args["reply_to"]) == (
         "old",
@@ -725,12 +751,17 @@ def test_an_answer_goes_out_from_the_session_the_envelope_reached() -> None:
         "e1",
     )
     assert args["subject"] == "Re: status"
+    # Answered, so handled (issue #1125) — in the inbox it reached.
+    assert (ack, ack_args) == (
+        "messenger_ack",
+        {"handle": "old", "session_secret": "old-secret", "envelope_id": "e1"},
+    )
     assert out["text"] == "sent (envelope e9) to peer"
 
 
-def test_closing_the_session_acknowledges_what_it_pushed_last() -> None:
-    """Issue #1084: an envelope pushed after the last wait is acknowledged
-    when Claude Code closes the plugin, not left unread for its sender."""
+def test_closing_the_session_acknowledges_nothing() -> None:
+    """Issue #1125: an envelope pushed but never acted on stays delivered when
+    Claude Code closes the plugin — its sender must not see it handled."""
     assert _NODE is not None
     script = (
         "import(process.argv[1]).then(async (m) => {"
@@ -738,7 +769,9 @@ def test_closing_the_session_acknowledges_what_it_pushed_last() -> None:
         "  const hub = { callTool: async (name, args) => {"
         "    calls.push([name, args]); return {}; } };"
         "  const channel = new m.Channel(hub, { name: 'laptop', emit: () => {} });"
-        "  channel.handle = 'h'; channel.secret = 's'; channel.pendingAcks = ['e2'];"
+        "  channel.handle = 'h'; channel.secret = 's';"
+        "  channel._deliverEnvelope({ envelope: { id: 'e2', from: 'peer', type: 'inform',"
+        "    subject: 's', body: 'b', created_at: 1 }, thread: 'e2' });"
         "  await channel.close();"
         "  console.log(JSON.stringify(calls));"
         "});"
@@ -750,7 +783,7 @@ def test_closing_the_session_acknowledges_what_it_pushed_last() -> None:
         check=True,
     )
     assert json.loads(result.stdout) == [
-        ["telegram_channel_close", {"handle": "h", "session_secret": "s", "acks": ["e2"]}]
+        ["telegram_channel_close", {"handle": "h", "session_secret": "s"}]
     ]
 
 
@@ -842,8 +875,10 @@ def test_a_messenger_envelope_reaches_the_session_and_the_answer_goes_back(
     messenger_store: MessengerStore,
 ) -> None:
     """Issue #1084: an envelope another agent sends to the channel session's
-    handle is pushed into the session as a channel event, acknowledged once
-    pushed, and answer_message answers it in the same thread."""
+    handle is pushed into the session as a channel event, and answer_message
+    answers it in the same thread. Issue #1125: pushing it acknowledges
+    nothing — Claude Code does not confirm the event — so it stays delivered
+    until Claude answers it or calls acknowledge_message."""
     plugin = _Plugin(messenger_hub.url, tmp_path)
     try:
         _initialize(plugin)
@@ -874,16 +909,20 @@ def test_a_messenger_envelope_reaches_the_session_and_the_answer_goes_back(
             "ts": event["params"]["meta"]["ts"],
         }
 
-        # Pushed, so acknowledged through the messenger by the next wait.
-        def state() -> str:
-            item, _ = messenger_store.item(sent.id)
+        def state(envelope_id: str) -> str:
+            item, _ = messenger_store.item(envelope_id)
             assert item is not None
             return item.state
 
-        deadline = time.monotonic() + _TIMEOUT
-        while state() != "acked":
-            assert time.monotonic() < deadline, f"never acked ({state()}); {plugin.log()}"
-            time.sleep(0.05)
+        # A Telegram message on the same channel is marked as one. It also
+        # proves the plugin's wait after the push came back — the call that
+        # used to acknowledge the envelope (issue #1125): it did not.
+        update = message_update(1, chat_id=4242, text="ping", chat_type="private")
+        outcome = messenger_hub.run(messenger_hub.service.handle_update("personal", update))
+        assert outcome.delivered, outcome.detail
+        telegram = plugin.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+        assert telegram["params"]["meta"]["kind"] == "telegram"
+        assert state(sent.id) == "delivered"
 
         answered = plugin.request(
             "tools/call",
@@ -898,6 +937,8 @@ def test_a_messenger_envelope_reaches_the_session_and_the_answer_goes_back(
             "Re: build status",
             "yes",
         )
+        # Answered, so handled.
+        assert state(sent.id) == "acked"
 
         unknown = plugin.request(
             "tools/call",
@@ -905,11 +946,25 @@ def test_a_messenger_envelope_reaches_the_session_and_the_answer_goes_back(
         )["result"]
         assert unknown["isError"]
 
-        # A Telegram message on the same channel is marked as one.
-        update = message_update(1, chat_id=4242, text="ping", chat_type="private")
-        outcome = messenger_hub.run(messenger_hub.service.handle_update("personal", update))
-        assert outcome.delivered, outcome.detail
-        telegram = plugin.next_where(lambda m: m.get("method") == "notifications/claude/channel")
-        assert telegram["params"]["meta"]["kind"] == "telegram"
+        # One that needs no answer is marked handled with acknowledge_message.
+        note = messenger_hub.run(
+            messenger.send(
+                sender=agent.session.handle,
+                session_secret=agent.session_secret,
+                message_type="inform",
+                to=session.handle,
+                subject="fyi",
+                body="main is green",
+            )
+        ).envelopes[0]
+        event = plugin.next_where(lambda m: m.get("method") == "notifications/claude/channel")
+        assert event["params"]["meta"]["envelope_id"] == note.id
+        assert state(note.id) == "delivered"
+        marked = plugin.request(
+            "tools/call",
+            {"name": "acknowledge_message", "arguments": {"envelope_id": note.id}},
+        )["result"]
+        assert not marked.get("isError"), marked
+        assert state(note.id) == "acked"
     finally:
         _stop(plugin.process)

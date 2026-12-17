@@ -1,6 +1,18 @@
 ---
 title: Credenciales
 description: Introduce una clave de API una sola vez en palaia. A partir de ahí, tus apps de IA y tus scripts pueden usarla sin llegar a verla nunca.
+translated_from:
+  _frontmatter: "6af13c9c85"
+  _intro: "ddc0846648"
+  what-palaia-promises: "939386cbfd"
+  what-it-cannot-prevent: "30bc521623"
+  add-a-credential: "35bd7f79e2"
+  use-it-from-an-ai-app: "0a82d257c4"
+  use-it-from-your-scripts: "6b0e72100b"
+  walkthrough-higgsfield: "22203fe476"
+  when-a-request-is-refused: "6673019bae"
+  behind-an-outbound-proxy: "e0572d850d"
+  the-palaia-command-on-your-computer: "1dd03c0523"
 ---
 
 Los agentes piden una y otra vez las mismas claves de API, y una clave no
@@ -51,13 +63,13 @@ cierra su sesión en **Ajustes › Dispositivos** y ya no podrá usar nada.
    para las copias de seguridad, ponla en **Ajustes › Copias de seguridad**
    y vuelve.
 2. Haz clic en **Añadir una credencial** y elige el tipo:
-   - **Token Bearer**: la mayoría de los servicios; la clave se envía como
+   - **Token bearer**: la mayoría de los servicios; la clave se envía como
      `Authorization: Bearer …`.
    - **Clave en una cabecera**: el servicio usa su propia cabecera, como
      `X-Api-Key`.
    - **Clave en la URL**: el servicio solo acepta la clave como parámetro en
      la dirección, como `?api_key=…`; introduce el nombre del parámetro.
-   - **Higgsfield API**: el Key ID y el Key secret de Higgsfield.
+   - **API de Higgsfield**: el ID de clave y el secreto de clave de Higgsfield.
 3. Ponle un nombre (por ejemplo `github`), di para qué sirve (tus apps de IA
    lo leen) e introduce a dónde se puede enviar: la dirección exacta del
    servicio, como `api.github.com`.
@@ -118,10 +130,10 @@ Fuera de la red de tu casa, esto funciona a través de tu acceso en la nube
 
 ## Paso a paso: Higgsfield {#walkthrough-higgsfield}
 
-1. **Ajustes › Credenciales › Añadir una credencial**, tipo **Higgsfield
-   API**. La dirección `api.higgsfield.ai` ya viene rellenada; deja el
+1. **Ajustes › Credenciales › Añadir una credencial**, tipo **API de
+   Higgsfield**. La dirección `api.higgsfield.ai` ya viene rellenada; deja el
    nombre `higgsfield-api`.
-2. Pega tu **Key ID** y tu **Key secret** de los ajustes de API de
+2. Pega tu **ID de clave** y tu **Secreto de clave** de los ajustes de API de
    Higgsfield.
 3. Marca el ordenador en el que haces vídeos y, si quieres, el conjunto de
    herramientas a través del que se conecta tu app de IA.

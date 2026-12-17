@@ -1,6 +1,14 @@
 ---
 title: Ranger ta mémoire
 description: Comment palaia fusionne les doublons, classe les notes importées et marque celles qui sont dépassées, ce qu'il ne fait jamais, et comment tout annuler.
+translated_from:
+  _frontmatter: "654c47ad92"
+  _intro: "62b9e08533"
+  you-decide-per-memory: "04639dd624"
+  what-a-run-does: "658e0600c8"
+  what-it-never-does: "605ea271cb"
+  the-journal-and-undo: "91a6d93a82"
+  which-model-and-what-it-costs: "5677f581f7"
 ---
 
 Une mémoire s'effiloche avec le temps. Le même fait se retrouve dans trois

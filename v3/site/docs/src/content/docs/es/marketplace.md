@@ -1,6 +1,18 @@
 ---
 title: Complementos
 description: Añade una herramienta nueva a todas las apps de IA conectadas a la vez, desde un catálogo que puedes explorar y con un paso de confirmación antes de instalar nada.
+translated_from:
+  _frontmatter: "9671039d86"
+  _intro: "92068fc22f"
+  browsing-and-installing: "bcc6c61d79"
+  changing-a-tools-settings: "3fa5fbb9aa"
+  tools-you-sign-in-to: "e44525139d"
+  a-few-kinds-one-list: "3465cb0923"
+  keeping-tools-current: "f1cbb4bec1"
+  the-browser: "cf3281ebb8"
+  finance: "25ec79faed"
+  x: "ff2af41569"
+  if-nothing-here-fits: "cfcdcdca0e"
 ---
 
 Tu memoria es un tipo de herramienta que una IA puede usar. En

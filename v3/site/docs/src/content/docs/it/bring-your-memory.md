@@ -1,6 +1,13 @@
 ---
 title: Porta qui la tua memoria esistente
 description: Sposta in palaia ciò che i tuoi strumenti di AI e le tue app di note ricordano già. Il modo più semplice è chiederlo alla tua AI.
+translated_from:
+  _frontmatter: "5de1c9086a"
+  _intro: "a9af8b58c5"
+  the-easiest-way-ask-your-ai: "570b09613e"
+  what-you-can-count-on: "bdac49a8f3"
+  three-ways-in: "07fe3b40a2"
+  every-source: "c37f73c4b7"
 ---
 
 I tuoi strumenti di AI e le tue app di note sanno già molto di te e del tuo lavoro.

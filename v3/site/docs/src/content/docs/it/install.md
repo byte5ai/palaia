@@ -1,6 +1,22 @@
 ---
 title: Installalo
 description: Cinque minuti, un comando, poi il browser — installare palaia su qualsiasi piattaforma.
+translated_from:
+  _frontmatter: "1eb7c066b3"
+  _intro: "bcb32f4d62"
+  the-one-command: "58f02f1ec4"
+  raspberry-pi: "7ced49d695"
+  prefer-a-config-file-or-already-run-other-containers: "899bc90072"
+  on-a-server-that-already-runs-other-things: "b40f42c327"
+  a-new-server: "c430ef7f27"
+  check-first: "bcb1c025c2"
+  options: "6edb283e05"
+  when-a-port-is-taken: "c50de0b954"
+  when-a-container-has-palaias-name: "c0d35377c2"
+  update-or-start-fresh: "fbfa28672d"
+  from-a-claude-chat-the-setup-extension: "44c93d5369"
+  finding-it-on-your-network-palaialocal: "16f6b89435"
+  later-updating: "ba43469faa"
 ---
 
 palaia gira come un unico container. Se hai già Docker (Docker Engine su
@@ -181,7 +197,7 @@ curl -fsSL https://get.palaia.ai | sh
 ```
 
 Su un server che fa già girare altri servizi, è palaia a farsi da parte,
-mai loro. Condivide Docker e la connessione Tailscale del server con il suo
+mai loro. Condivide Docker e la connessione Tailscale del server e il suo
 nome, aggiunge solo voci Tailscale proprie, e non ferma, non reimposta e non
 cancella mai nient'altro. Lascia SSH, il firewall, gli account e gli
 aggiornamenti esattamente come sono. Alla fine, l'installer dice se gli

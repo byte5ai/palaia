@@ -1,6 +1,12 @@
 ---
 title: In Obsidian bearbeiten
 description: Dein Gedächtnis ist ein Ordner mit Markdown-Dateien in einem Git-Repository — du kannst es also in Obsidian öffnen. So liest du es von einem Hub in deinem Netzwerk, und so bearbeitest du es, wenn palaia auf deinem eigenen Rechner läuft.
+translated_from:
+  _frontmatter: "f036e8b9b2"
+  _intro: "a18af2f2b9"
+  the-normal-setup-hub-on-your-network-obsidian-on-your-machine: "1a23f15ceb"
+  the-shortcut-palaia-on-the-same-machine-as-obsidian: "588d53e09f"
+  good-to-know: "a2c524e8de"
 ---
 
 palaia speichert jedes Gedächtnis als einfache Markdown-Dateien in einem

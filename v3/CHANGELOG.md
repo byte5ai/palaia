@@ -84,8 +84,11 @@ capability a user would notice.
 - **Messages from other agents reach a Claude Code session at once.** A
   session started with palaia-channel gets messenger messages sent to it
   the moment they arrive, and Claude answers them with the plugin's
-  `answer_message` tool. They count as read once they reach the session.
-  (#1084)
+  `answer_message` tool. A message counts as read only once Claude has
+  answered it or marked it read (`acknowledge_message`), not when it reaches
+  the session: Claude Code does not confirm what it receives, and drops it
+  unseen where it did not register the plugin as a channel. Until then the
+  sender sees it as delivered. (#1084, #1125)
 
 ### Add-ons
 
@@ -124,14 +127,20 @@ capability a user would notice.
   stay as they are. A language picker switches between them, and the
   dashboard's links lead to the docs in its language. `about_palaia` answers
   in the language your AI app asks for. (#746)
+- **A translated docs page can no longer fall behind the English one
+  unnoticed.** Each translation records which English text it was made
+  from, section by section; when an English section changes, the docs
+  check names that section in each language until its translation is
+  updated. All translations were checked against today's English first, and
+  the few places that had fallen behind or named a dashboard button
+  differently now match. (#1136)
 - **One word for one thing, in every language.** The dashboard, the hub's
   messages and the docs now call each thing by the name the dashboard's
   menu and page titles use (the setup page and the install guide already
-  did): for example
-  "Aktive Sitzungen", "Tool-Set" and "Inhaber-Konto" in German, "jeu
-  d'outils" and "Sessions en cours" in French, "Sesiones activas" in
-  Spanish, "la dashboard" and "Accesso e login" in Italian, and "add-on
-  supervisor" in English. A check keeps the old words from coming back.
+  did): for example "Aktive Sitzungen", "Tool-Set" and "Inhaber-Konto" in
+  German, "jeu d'outils" and "Sessions en cours" in French, "Sesiones
+  activas" in Spanish, "la dashboard" and "Accesso e login" in Italian, and
+  "add-on supervisor" in English. A check keeps the old words from coming back.
   (#1135)
 
 ### Fixes
@@ -172,6 +181,8 @@ capability a user would notice.
 ### Setup
 
 - The setup extension for Claude Desktop no longer puts the setup code into a command other users on the server could see; the installer makes it and the extension reads it from the root-only log. It goes on to the installer only after a check that ran through, answers only a single password prompt (a one-time-code prompt stops the login), takes the password and passphrase exactly as typed, stops a command the server never confirms, and keeps its list of server keys safe when two chats connect at once. An accepted changed server key counts only for the change it reported, once. (#1093)
+- The install guide for AI apps no longer puts the setup code into the installer command on your server, where other users of the server could read it: the installer makes the code and shows it, and the AI app tells it to you from there. (#1131)
+- On Windows, the install guide's cleanup now also removes the `.palaia-setup` folder when you stop while the install still runs: it first ends the hidden connection it started, which held two files open; the install on the server goes on. (#1130)
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
