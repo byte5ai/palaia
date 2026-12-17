@@ -101,8 +101,8 @@ doesn't do yet.
 
 The hub itself — the program this whole site is documentation *for* — is
 open source. Its own engineering documentation, architecture notes, and
-the full specification set that built it live at the root of the
-repository:
+the full specification set that built it live in the repository's `v3/`
+folder:
 
 - [`v3/MASTERPLAN.md`](https://github.com/byte5ai/palaia/blob/main/v3/MASTERPLAN.md)
   — what it is and why it's built the way it is.

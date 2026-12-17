@@ -25,6 +25,11 @@
  * The option values reach the server only as `NAME=value` words made of
  * letters, digits and dashes, so no value can carry a quote, a space or any
  * other shell syntax.
+ *
+ * No secret is ever part of a command: a command's text is the remote
+ * process's arguments, which any other user on the server can read in the
+ * process list. The setup code in particular is made by the installer
+ * itself and read back from its log, which only root can read (issue #1093).
  */
 
 // Every command this module built, and only those: a copy or a look-alike
@@ -42,9 +47,6 @@ const INSTALL_STATUS = "/run/palaia-install.status";
 /** How much of the log one progress read returns at most. */
 export const LOG_CHUNK_BYTES = 48 * 1024;
 
-/** Characters of a setup code: capital letters and digits without 0, O, 1, I. */
-const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
 export class OptionError extends Error {}
 
 function fixed(kind, text, extra = {}) {
@@ -58,19 +60,7 @@ export function isFixedCommand(value) {
   return Boolean(value && typeof value === "object" && BUILT.has(value));
 }
 
-/** A new setup code, e.g. K7QM-R2XD-9FTP (the install guide's format). */
-export function newSetupCode(randomBytes) {
-  const bytes = randomBytes(12);
-  let code = "";
-  for (let i = 0; i < 12; i += 1) {
-    if (i > 0 && i % 4 === 0) code += "-";
-    code += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-  }
-  return code;
-}
-
 const PATTERNS = {
-  setup_code: /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/,
   name: /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/,
 };
 
@@ -97,14 +87,6 @@ export function installerOptions(args, { allowed }) {
   const words = [];
   for (const key of Object.keys(args)) {
     if (!allowed.includes(key)) throw new OptionError(`unknown option: ${key}`);
-  }
-  if (args.setup_code !== undefined) {
-    const code = checkPattern(
-      "setup_code",
-      args.setup_code,
-      "must look like K7QM-R2XD-9FTP: three groups of four capital letters and digits, without 0, O, 1 or I.",
-    );
-    words.push(`PALAIA_SETUP_CODE=${code}`);
   }
   if (args.name !== undefined) {
     const name = checkPattern(
@@ -139,7 +121,7 @@ export function installerOptions(args, { allowed }) {
 }
 
 export const CHECK_OPTIONS = ["name", "install_port", "cloud_port"];
-export const INSTALL_OPTIONS = ["setup_code", "name", "cloud", "install_port", "cloud_port", "start_fresh"];
+export const INSTALL_OPTIONS = ["name", "cloud", "install_port", "cloud_port", "start_fresh"];
 
 function wrap(script) {
   if (script.includes("'")) throw new Error("a fixed command may not contain a single quote");

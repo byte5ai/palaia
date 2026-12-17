@@ -35,7 +35,11 @@ function walk(dir) {
 function routeExists(routePath) {
   let clean = routePath.split("#")[0].split("?")[0];
   // Links carry the base prefix; the flat dist output does not — strip it.
-  if (BASE && (clean === BASE || clean.startsWith(`${BASE}/`))) {
+  // A link without it points outside the site (the server only hands
+  // `${BASE}/...` to these docs), even when dist happens to hold a file of
+  // that name: Astro, for one, does not prefix redirect targets with the base.
+  if (BASE) {
+    if (clean !== BASE && !clean.startsWith(`${BASE}/`)) return false;
     clean = clean.slice(BASE.length) || "/";
   }
   if (clean === "" || clean === "/") return existsSync(path.join(DIST, "index.html"));

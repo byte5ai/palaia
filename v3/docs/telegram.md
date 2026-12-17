@@ -127,6 +127,13 @@ telegram:
         kind: session
         session: laptop
         profile: default              # the tool set whose session receives
+    # a support group → the agent target "support" (Managed Agents, docs/targets.md)
+    - bot: support
+      chat: "-1009876543210"
+      destination:
+        kind: target
+        target: support
+        max_calls_per_hour: 20        # this rule's own limit (default 20)
 
   grants:
     # which MCP profile may send, through which bots, to which chats
@@ -161,7 +168,8 @@ startup either way is the set of vaults an `inbox` route can deliver into: a
 vault created later, through the wizard, is reachable by such a route after
 a restart. For every part of the section it can already tell will not work —
 an `inbox` route to a vault it does not have, a `messenger` route on a hub
-with no messenger, a webhook bot on a `locked` hub — the hub logs a warning
+with no messenger, a `target` route to a target that does not exist, a
+webhook bot on a `locked` hub — the hub logs a warning
 at startup, and the dashboard shows the same list after every save; the
 rest runs.
 
@@ -221,6 +229,18 @@ approvals from Telegram (§11).
 | `event` | A `telegram.routed` event on the hub's bus | — (optional `label`) |
 | `agent` | A run of a [palaia agent](../specs/SPEC-704-palaia-agents.md) (SPEC-704), which answers in this chat | `agents` (one or more agent names; with several, a message names its agent with `@name`) |
 | `session` | The Claude Code session of that MCP profile listening on that channel name, live (§11) | `session`, `profile` |
+| `target` | An [agent target](targets.md): a Claude Code routine, Claude Managed Agents, a ChatGPT workspace agent or an HTTP service. Where the target can answer (Managed Agents), its answer comes back into this chat as a reply to the message | `target` (optional `max_calls_per_hour`, default 20) |
+
+A `target` route hands the message on in the background, labelled as
+untrusted content from a Telegram chat ([targets.md §3](targets.md)), and
+returns at once: a Managed Agents turn can take minutes, and the next
+message must not wait for it. A target that cannot answer through its API
+(a routine, a ChatGPT workspace agent, an HTTP service) gets the bot, chat
+and message id with the message, so an agent connected to palaia can answer
+with `telegram_reply`. Nothing is kept on disk: a call that is still
+retrying when the hub stops is lost (ADR-006). The route's
+`max_calls_per_hour` and the target's own limit both apply; a message over
+either limit is not handed on, and a `target.failed` event says so.
 
 There is no `kind: automation`. Automations fire off hub events, so
 `kind: event` *is* how a Telegram message triggers one.

@@ -1,0 +1,238 @@
+"""The target store: ``targets.yaml`` under the hub's home (issue #1103).
+
+Same shape as :class:`palaia_hub.automations.store.AutomationStore`: a YAML
+list of records, written atomically, ``0600``. Records carry secret *names*
+only (:mod:`palaia_hub.targets.models`).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import TypeAdapter, ValidationError
+
+from ..config import palaia_home
+from ..i18n import define_messages
+from ..security.files import harden_file
+from ..vault.atomic import atomic_write_text
+from .models import TargetConfig
+
+logger = logging.getLogger("palaia_hub.targets.store")
+
+TARGETS_FILE = "targets.yaml"
+
+_HEADER = (
+    "# palaia agent targets — the outside agents and services automations and\n"
+    "# Telegram rules can hand work to. Secrets are referenced by name only.\n"
+    "# See v3/docs/targets.md.\n"
+)
+
+_ADAPTER: TypeAdapter[TargetConfig] = TypeAdapter(TargetConfig)
+
+_T = define_messages(
+    "targets_store",
+    {
+        "en": {
+            "exists": "a target named {name!r} already exists. Fix: pick another name.",
+            "not_found": "there is no target named {name!r}.",
+            "rename": "a target's name cannot change. Fix: create a new target instead.",
+            "kind_change": (
+                "a target's kind cannot change from {old!r} to {new!r}. Fix: create a new "
+                "target of that kind instead."
+            ),
+        },
+        "de": {
+            "exists": "Ein Ziel namens {name!r} gibt es schon. Lösung: Wähl einen anderen Namen.",
+            "not_found": "Es gibt kein Ziel namens {name!r}.",
+            "rename": (
+                "Der Name eines Ziels lässt sich nicht ändern. Lösung: Leg stattdessen ein "
+                "neues Ziel an."
+            ),
+            "kind_change": (
+                "Die Art eines Ziels lässt sich nicht von {old!r} zu {new!r} ändern. Lösung: "
+                "Leg stattdessen ein neues Ziel dieser Art an."
+            ),
+        },
+        "es": {
+            "exists": "Ya existe un destino llamado {name!r}. Solución: elige otro nombre.",
+            "not_found": "No hay ningún destino llamado {name!r}.",
+            "rename": (
+                "El nombre de un destino no puede cambiar. Solución: crea un destino nuevo."
+            ),
+            "kind_change": (
+                "El tipo de un destino no puede pasar de {old!r} a {new!r}. Solución: crea un "
+                "destino nuevo de ese tipo."
+            ),
+        },
+        "fr": {
+            "exists": "Une cible nommée {name!r} existe déjà. Solution : choisis un autre nom.",
+            "not_found": "Il n'y a aucune cible nommée {name!r}.",
+            "rename": (
+                "Le nom d'une cible ne peut pas changer. Solution : crée plutôt une nouvelle cible."
+            ),
+            "kind_change": (
+                "Le type d'une cible ne peut pas passer de {old!r} à {new!r}. Solution : crée "
+                "plutôt une nouvelle cible de ce type."
+            ),
+        },
+        "it": {
+            "exists": (
+                "Esiste già una destinazione chiamata {name!r}. Soluzione: scegli un altro nome."
+            ),
+            "not_found": "Non esiste nessuna destinazione chiamata {name!r}.",
+            "rename": (
+                "Il nome di una destinazione non può cambiare. Soluzione: crea invece una nuova "
+                "destinazione."
+            ),
+            "kind_change": (
+                "Il tipo di una destinazione non può passare da {old!r} a {new!r}. Soluzione: "
+                "crea invece una nuova destinazione di quel tipo."
+            ),
+        },
+    },
+)
+
+
+class TargetError(ValueError):
+    """A target cannot be created, changed or found. Plain-language message."""
+
+
+class TargetNotFoundError(TargetError):
+    """No target has the name asked for."""
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def parse_target(data: Mapping[str, Any]) -> TargetConfig:
+    """``data`` as a target record; :class:`pydantic.ValidationError` otherwise."""
+    return _ADAPTER.validate_python(dict(data))
+
+
+class TargetStore:
+    """Create, list, change, switch and delete targets."""
+
+    def __init__(self, home: Path | None = None) -> None:
+        self.home = Path(home).expanduser() if home is not None else palaia_home()
+        self._records: dict[str, TargetConfig] = {}
+        self._load()
+
+    @property
+    def store_path(self) -> Path:
+        return self.home / TARGETS_FILE
+
+    def _load(self) -> None:
+        path = self.store_path
+        if not path.exists():
+            return
+        try:
+            raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+        except yaml.YAMLError as exc:
+            raise TargetError(
+                f"{path}: could not parse YAML ({exc}). Fix: correct the syntax, or delete "
+                "the file to start with no targets."
+            ) from exc
+        if not raw:
+            return
+        if not isinstance(raw, Mapping) or not isinstance(raw.get("targets"), list):
+            raise TargetError(
+                f"{path}: expected a 'targets:' list of records. Fix: correct the file, or "
+                "delete it to start over."
+            )
+        for index, item in enumerate(raw["targets"], start=1):
+            try:
+                record = parse_target(item if isinstance(item, Mapping) else {})
+            except ValidationError as exc:
+                problems = "; ".join(
+                    f"{'.'.join(str(p) for p in error['loc']) or '<record>'}: {error['msg']}"
+                    for error in exc.errors()
+                )
+                raise TargetError(
+                    f"{path}: target record #{index} is invalid ({problems}). Fix: correct "
+                    "that record in the file, or remove it."
+                ) from exc
+            self._records[record.name] = record
+
+    def _save(self) -> None:
+        self.home.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "targets": [
+                r.model_dump(mode="json", exclude_none=True) for r in self._records.values()
+            ]
+        }
+        text = _HEADER + yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
+        atomic_write_text(self.store_path, text)
+        harden_file(self.store_path)
+
+    # ------------------------------------------------------------- queries
+
+    def records(self) -> list[TargetConfig]:
+        return list(self._records.values())
+
+    def get(self, name: str) -> TargetConfig | None:
+        return self._records.get(name)
+
+    def require(self, name: str) -> TargetConfig:
+        record = self._records.get(name)
+        if record is None:
+            raise TargetNotFoundError(_T("not_found", name=name))
+        return record
+
+    def secret_names(self) -> set[str]:
+        """Every secret any target names (so nothing else takes one over)."""
+        names: set[str] = set()
+        for record in self._records.values():
+            names |= record.secret_names()
+        return names
+
+    # ----------------------------------------------------------- mutations
+
+    def create(self, target: TargetConfig) -> TargetConfig:
+        if target.name in self._records:
+            raise TargetError(_T("exists", name=target.name))
+        now = _now()
+        record = target.model_copy(update={"created_at": now, "updated_at": now})
+        self._records[record.name] = record
+        self._save()
+        logger.info("created target %r (%s)", record.name, record.kind)
+        return record
+
+    def replace(self, name: str, target: TargetConfig) -> TargetConfig:
+        old = self.require(name)
+        if target.name != name:
+            raise TargetError(_T("rename"))
+        if target.kind != old.kind:
+            raise TargetError(_T("kind_change", old=old.kind, new=target.kind))
+        record = target.model_copy(update={"created_at": old.created_at, "updated_at": _now()})
+        self._records[name] = record
+        self._save()
+        logger.info("changed target %r", name)
+        return record
+
+    def set_enabled(self, name: str, enabled: bool) -> TargetConfig:
+        old = self.require(name)
+        record = old.model_copy(update={"enabled": enabled, "updated_at": _now()})
+        self._records[name] = record
+        self._save()
+        return record
+
+    def delete(self, name: str) -> None:
+        self.require(name)
+        del self._records[name]
+        self._save()
+        logger.info("deleted target %r", name)
+
+
+__all__ = [
+    "TARGETS_FILE",
+    "TargetError",
+    "TargetNotFoundError",
+    "TargetStore",
+    "parse_target",
+]

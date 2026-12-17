@@ -15,6 +15,10 @@
 .automations-condition { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .automations-condition .input { width: auto; flex: 1 1 140px; }
 
+/* Issue 1103: one extra header of a web service target. */
+.targets-header { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3);
+  border: 1px solid var(--border); border-radius: var(--radius-md); }
+
 .automations-placeholders { display: flex; flex-direction: column; gap: var(--space-1); }
 .automations-secret { margin-top: var(--space-2); background: var(--surface); }
 

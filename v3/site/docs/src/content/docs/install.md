@@ -369,6 +369,7 @@ fingerprint. Claude cannot accept that key for you. Only if you set the
 server up again: compare the fingerprint with the one your server
 provider's console shows, enter it in the extension's settings under
 **Accept a changed server key**, then quit and reopen the Claude app.
+That accepts this one change, once; afterwards you can empty the field.
 
 Once palaia runs, empty the extension's password field and remove the
 extension in **Settings › Extensions**. The security notes are in the

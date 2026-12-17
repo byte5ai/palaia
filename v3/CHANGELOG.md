@@ -51,6 +51,12 @@ capability a user would notice.
 - **palaia's source archive builds the same package as the repository**: it now carries the docs pages and client skills the built hub serves (#1091).
 - **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).
 
+### Automations and agents
+
+- **Automations hand events to outside agents**: a Claude Code routine, a Claude Managed Agents session, a ChatGPT workspace agent or any web service (n8n, Make, Zapier, your own), set up once as a target with its token kept in palaia's secret store. Automations can also start a palaia agent or send a messenger message. Calls are limited per hour, retried only where a retry cannot run the agent twice, and each target has a test button and MCP admin tools (#1103).
+- **Telegram rules hand messages to these agents.** Where the agent can answer (Claude Managed Agents), the answer comes back into the chat as a reply; the others learn how to answer with `telegram_reply`. Each rule has its own hourly limit (#1103).
+- **The dashboard sets agents up**: Automations has an Agent targets tab to add, test, switch off and delete targets, the automation editor offers the new actions, and a Telegram rule can name a target (#1103).
+
 ### Telegram
 
 - **A second Claude Code session no longer takes Telegram messages from the
@@ -81,8 +87,14 @@ capability a user would notice.
   `answer_message` tool. They count as read once they reach the session.
   (#1084)
 
+### Add-ons
+
+- **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
+
 ### Crash safety
 
+- **A restore and a start of palaia no longer run into one folder at once**: a start or a second restore while a restore is unpacking now stops with a message instead of deleting the folder it unpacks into. A restore with `--replace` no longer fails when the backup and the target both hold a rescue folder of one name; both are kept (#1091).
+- **A backup without a password never carries a kept restore folder's secrets**: a folder an earlier restore left in palaia's data now needs a backup password as soon as it holds a secret store (a Telegram bot token too), the key that opens it or a backup key, not only when it holds credentials or sign-ins (#1091).
 - **Creating a memory holds up in races and crashes (#1091).** A second
   request for the same memory while the first is still being made is
   refused at once and can no longer take back the first one's success. A
@@ -102,6 +114,16 @@ capability a user would notice.
   the device certificate while it cannot take its lock. An
   `Accept-Language` header that weighs a language higher further down now
   picks that language.
+
+### Languages
+
+- **The docs come in German, Spanish, French and Italian too.** Every page of
+  palaia.byte5.ai/docs, the setup guide and the app pages included, is at
+  `/docs/de/…`, `/docs/es/…`, `/docs/fr/…` and `/docs/it/…`, with the
+  dashboard's own words for its buttons and menus; the English addresses
+  stay as they are. A language picker switches between them, and the
+  dashboard's links lead to the docs in its language. `about_palaia` answers
+  in the language your AI app asks for. (#746)
 
 ### Fixes
 
@@ -137,6 +159,10 @@ capability a user would notice.
   reported. (#1092)
 - **`find_tool` finds tools by words in Chinese, Japanese and other
   scripts written without spaces** again. (#1092)
+
+### Setup
+
+- The setup extension for Claude Desktop no longer puts the setup code into a command other users on the server could see; the installer makes it and the extension reads it from the root-only log. It goes on to the installer only after a check that ran through, answers only a single password prompt (a one-time-code prompt stops the login), takes the password and passphrase exactly as typed, stops a command the server never confirms, and keeps its list of server keys safe when two chats connect at once. An accepted changed server key counts only for the change it reported, once. (#1093)
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 

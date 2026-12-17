@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
 import type {
+  TargetInfo,
   TelegramBotStatus,
   TelegramStatus,
 } from "../lib/api/client";
@@ -522,6 +523,50 @@ describe("editing (issue 463)", () => {
         bot: "support",
         chat: "@opsroom",
         destination: { kind: "inbox", vault: "work" },
+      }),
+    );
+  });
+
+  it("routes a chat to an agent target and says whether its answer comes back", async () => {
+    const target = (name: string, canReply: boolean): TargetInfo => ({
+      target: {
+        kind: "claude_routine",
+        name,
+        label: null,
+        enabled: true,
+        max_calls_per_hour: 20,
+        routine_id: "trig_abc",
+        token_secret: `target-${name}-token`,
+      },
+      capabilities: { kind: "claude_routine", can_reply: canReply, retry: "uncertain", new_run_per_call: true },
+      missing_secrets: [],
+    });
+    vi.spyOn(api, "telegramStatus").mockResolvedValue({ ...FULL_STATUS, routes: [] });
+    vi.spyOn(api, "listTargets").mockResolvedValue([target("talker", true), target("silent", false)]);
+    const create = vi.spyOn(api, "createTelegramRoute").mockResolvedValue({ ...FULL_STATUS });
+
+    mount();
+    await screen.findByText(/No rule matched/);
+    fireEvent.click(screen.getByRole("button", { name: "@opsroom" }));
+    fireEvent.click(screen.getByRole("radio", { name: "An agent target" }));
+
+    // Nothing is picked yet: the rule cannot be saved.
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeDisabled();
+    const pick = await screen.findByLabelText("Agent target");
+    await screen.findByRole("option", { name: "talker" });
+    fireEvent.change(pick, { target: { value: "talker" } });
+    expect(screen.getByText("Its answer comes back to this chat.")).toBeInTheDocument();
+    fireEvent.change(pick, { target: { value: "silent" } });
+    expect(screen.getByText(/cannot answer here by itself/)).toBeInTheDocument();
+    expect(screen.getByText(/palaia's Telegram tools if palaia is connected to it/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Most calls per hour"), { target: { value: "4" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save rule" }));
+
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith({
+        bot: "support",
+        chat: "@opsroom",
+        destination: { kind: "target", target: "silent", max_calls_per_hour: 4 },
       }),
     );
   });

@@ -27,3 +27,23 @@ export function describeApiError(err: unknown, locale: Locale = DEFAULT_LOCALE):
   }
   return t.unreachable;
 }
+
+/** A save's failure in one line (issue 1103). A refused write carries the
+ * hub's own sentence (`detail`); a malformed one carries a list of field
+ * errors, whose messages are joined. */
+export function describeSaveError(err: unknown, locale: Locale = DEFAULT_LOCALE): string {
+  if (err instanceof ApiError) {
+    const detail = (err.body as { detail?: unknown } | undefined)?.detail;
+    if (Array.isArray(detail)) {
+      const lines = detail
+        .map((item) =>
+          typeof item === "object" && item !== null && "msg" in item
+            ? String((item as { msg: unknown }).msg).replace(/^Value error, /, "")
+            : "",
+        )
+        .filter(Boolean);
+      if (lines.length > 0) return lines.join(" ");
+    }
+  }
+  return describeApiError(err, locale);
+}

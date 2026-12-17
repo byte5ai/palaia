@@ -74,9 +74,10 @@ server. A copy of such a file is useless to anyone without the password.
   services, because those keys are in every backup.
 - A folder named `.palaia-restore-old-…` in palaia's data holds the files
   from before a restore that failed in an earlier version. Backups include
-  it. If it holds keys for other services, palaia writes no backup until
-  you set a backup password, or move back what you need from that folder
-  and delete it.
+  it. If it holds stored secrets or keys (keys for other services, a
+  Telegram bot token, the backup key of a password), palaia writes no
+  backup until you set a backup password, or move back what you need from
+  that folder and delete it.
 
 On a server whose dashboard has no sign-in, `palaia backup-password` sets it
 in the terminal (`--change` to change it, `--forgot` to replace a lost one;

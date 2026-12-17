@@ -18,10 +18,14 @@ Every automation has the same three parts:
    for the cases you actually care about. It checks what happened, where
    it came from, the memory it happened in, or one detail of the event:
    "only for the memory `work`", say.
-3. **Then** — one of three actions: **Send me a notification** (shown in
-   the dashboard), **Save a note in a memory**, or **Save a value in the
-   scratchpad**. To send something to another system outside palaia, use
-   a [webhook](#webhooks) instead.
+3. **Then** — what happens: **Send me a notification** (shown in the
+   dashboard), **Save a note in a memory** (with new notes for palaia to
+   sort), **Save a value in the
+   scratchpad**, **Start one of my palaia agents**, **Send a message through
+   palaia's messenger** (to an AI session, a Claude Code session too), or
+   **Hand it to an outside agent (agent target)**, see
+   [Agent targets](#agent-targets). To send every event to another system,
+   use a [webhook](#webhooks).
 
 <!-- screenshot: the automations editor, three cards (when / if / then)
      stacked in a rule -->
@@ -43,6 +47,35 @@ note or sets the value — so check what the "then" part does before you
 test it. Every time a rule fires, live or as a test, it's logged with the
 outcome, so you can tell at a glance whether a rule you set up a while ago
 is still doing anything.
+
+## Agent targets
+
+An agent target is an outside agent or service palaia can hand work to.
+Set it up once under **Automations › Agent targets** with **Add agent
+target**, then pick it in an automation's *Then* or in a
+[Telegram rule](/telegram/#decide-where-messages-go). There are four kinds:
+
+- **Claude routine**: a saved Claude Code routine, started through its API
+  trigger. Every call starts a new session, and the routine's saved prompt
+  has to say what to do with the text palaia sends.
+- **Claude Managed Agent**: an agent you host with Claude Managed Agents.
+  palaia keeps one session per automation or Telegram chat, and the
+  agent's answer comes back into the Telegram chat.
+- **ChatGPT workspace agent**: a ChatGPT workspace agent (Business or
+  Enterprise), started through its API channel.
+- **Web service**: any service that takes a web request, such as your own
+  server, Zapier or n8n.
+
+Tokens and keys go straight into palaia's secret store; palaia never shows
+them again. What palaia passes on is marked as coming from outside, so the
+agent treats it as information and not as your instructions.
+
+Each target and each automation has a limit of calls per hour (20 unless
+you change it). When a call fails, palaia tries again only where that
+cannot start the agent twice: a Claude routine, or a message to a Managed
+Agent, that may have arrived is not sent again. **Test it** sends a short
+test message as a real call. The details for each kind are in the
+[agent targets reference](https://github.com/byte5ai/palaia/blob/main/v3/docs/targets.md).
 
 ## Webhooks
 

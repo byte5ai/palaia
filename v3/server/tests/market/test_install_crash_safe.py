@@ -145,7 +145,9 @@ async def test_a_container_that_is_not_the_recorded_version_is_not_connected(
     restarted = await _restart(tmp_path, fake)
     async with _running(restarted):
         await _reconciled(restarted)
-        assert restarted.upstream_service.config(KEY).enabled is False
+        # Held, not switched off (#1091): nothing of it is connected.
+        assert restarted.upstream_service.is_held(KEY)
+        assert not restarted.upstream_service.is_up(KEY)
         assert any("did not approve" in str(p) for p in PROBLEMS)
     PROBLEMS.clear()
 

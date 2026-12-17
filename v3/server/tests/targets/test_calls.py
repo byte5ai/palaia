@@ -1,0 +1,454 @@
+"""Issue #1103: calls to each kind of target, against local fakes of the
+services as their documentation describes them. No real external call."""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from palaia_hub.targets import Forward
+from palaia_hub.targets.ledger import TargetLedger
+from palaia_hub.targets.service import TargetService, default_client_factory
+from palaia_hub.targets.store import TargetStore, parse_target
+
+from .conftest import Secrets, service
+
+pytestmark = pytest.mark.anyio
+
+TOKEN = "sk-ant-oat01-SECRET-routine-token"
+API_KEY = "sk-ant-api03-SECRET-platform-key"
+GPT_TOKEN = "SECRET-workspace-agent-token"
+HOOK_TOKEN = "SECRET-n8n-header-token"
+
+
+def _forward(text: str = "hello from Anna", call_id: str = "call-1") -> Forward:
+    return Forward(
+        text=text,
+        source="a Telegram message from Anna in Ops",
+        conversation="telegram:support:-100123",
+        call_id=call_id,
+    )
+
+
+def _add(svc: TargetService, record: dict[str, Any]) -> None:
+    svc.store.create(parse_target(record))
+
+
+# ----------------------------------------------------------------- http
+
+
+async def test_an_http_call_carries_the_labelled_content_secret_header_and_retry_key(
+    tmp_path: Path,
+) -> None:
+    svc, fake = service(tmp_path, lambda r: httpx.Response(202), secrets={"n8n-token": HOOK_TOKEN})
+    _add(
+        svc,
+        {
+            "kind": "http",
+            "name": "n8n",
+            "url": "https://n8n.example.com/webhook/abc",
+            "headers": [
+                {"name": "Authorization", "secret": "n8n-token", "prefix": "Bearer "},
+                {"name": "X-Team", "value": "ops"},
+            ],
+        },
+    )
+    result = await svc.call("n8n", _forward('say "hi"\nnow'), rule="automation:a1")
+    assert result.ok, result.detail
+    request = fake.requests[0]
+    assert request.headers["authorization"] == f"Bearer {HOOK_TOKEN}"
+    assert request.headers["x-team"] == "ops"
+    assert request.headers["idempotency-key"] == "call-1"
+    body = fake.json()
+    assert body["untrusted"] is True and body["id"] == "call-1"
+    assert body["source"] == "a Telegram message from Anna in Ops"
+    # The content, JSON-escaped intact, between the two label lines.
+    lines = body["text"].split("\n")
+    assert lines[0].startswith("[palaia] Untrusted content ")
+    assert 'say "hi"' in body["text"] and lines[-1].endswith("ends.")
+    assert TOKEN not in result.detail
+
+
+async def test_an_http_failure_is_retried_with_the_same_key_unless_switched_off(
+    tmp_path: Path,
+) -> None:
+    answers = iter([httpx.Response(503), httpx.Response(200)])
+    svc, fake = service(tmp_path, lambda r: next(answers))
+    _add(svc, {"kind": "http", "name": "hook", "url": "https://hook.example.com/"})
+    result = await svc.call_with_retries("hook", _forward(), rule="telegram:support/-100123")
+    assert result.ok
+    assert [r.headers["idempotency-key"] for r in fake.requests] == ["call-1", "call-1"]
+
+    svc2, fake2 = service(tmp_path / "b", lambda r: httpx.Response(503))
+    _add(svc2, {"kind": "http", "name": "hook", "url": "https://hook.example.com/", "retry": False})
+    result2 = await svc2.call_with_retries("hook", _forward(), rule="r")
+    assert not result2.ok and not result2.retryable
+    assert len(fake2.requests) == 1
+
+
+async def test_a_body_template_that_is_not_json_is_refused_before_sending(
+    tmp_path: Path,
+) -> None:
+    svc, fake = service(tmp_path, lambda r: httpx.Response(200))
+    _add(
+        svc,
+        {
+            "kind": "http",
+            "name": "hook",
+            "url": "https://hook.example.com/",
+            "body_template": '{"text": {{text}}}',
+        },
+    )
+    result = await svc.call("hook", _forward(), rule="r")
+    assert not result.ok and not result.retryable
+    assert "valid JSON" in result.detail
+    assert fake.requests == []
+
+
+async def test_an_address_on_the_hubs_own_network_is_refused_unless_allowed(
+    tmp_path: Path,
+) -> None:
+    """The real client: the address check runs before any connection."""
+    svc = TargetService(
+        TargetStore(tmp_path),
+        Secrets(),
+        TargetLedger(tmp_path / "targets.sqlite3"),
+        client_factory=default_client_factory(),
+    )
+    svc.store.create(
+        parse_target({"kind": "http", "name": "lan", "url": "http://127.0.0.1:9/hook"})
+    )
+    result = await svc.call("lan", _forward(), rule="r")
+    assert not result.ok and not result.retryable
+    assert "private network" in result.detail
+    await svc.aclose()
+
+
+async def test_the_real_client_keeps_no_cookie_a_target_sets() -> None:
+    """A ``Set-Cookie`` from one call never travels with a later one."""
+    client = default_client_factory()(False)
+    request = httpx.Request("POST", "https://hooks.example.test/in")
+    response = httpx.Response(200, headers={"set-cookie": "session=abc; Path=/"}, request=request)
+    client.cookies.extract_cookies(response)
+    assert len(client.cookies.jar) == 0
+    await client.aclose()
+
+
+async def test_a_missing_secret_is_named_and_nothing_is_sent(tmp_path: Path) -> None:
+    svc, fake = service(tmp_path, lambda r: httpx.Response(200))
+    _add(svc, {"kind": "http", "name": "zap", "url_secret": "zapier-hook"})
+    result = await svc.call("zap", _forward(), rule="r")
+    assert not result.ok and not result.retryable
+    assert "'zapier-hook'" in result.detail
+    assert fake.requests == []
+    info = svc.info(svc.store.require("zap"))
+    assert info.missing_secrets == ["zapier-hook"]
+
+
+# --------------------------------------------------------------- routine
+
+
+def _routine(svc: TargetService) -> None:
+    _add(
+        svc,
+        {
+            "kind": "claude_routine",
+            "name": "triage",
+            "routine_id": "trig_01ABC",
+            "token_secret": "triage-token",
+        },
+    )
+
+
+async def test_a_routine_fire_matches_the_documented_request(tmp_path: Path) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "type": "routine_fire",
+                "claude_code_session_id": "session_01X",
+                "claude_code_session_url": "https://claude.ai/code/session_01X",
+            },
+        )
+
+    svc, fake = service(tmp_path, answer, secrets={"triage-token": TOKEN})
+    _routine(svc)
+    result = await svc.call("triage", _forward("x" * 70_000), rule="r")
+    assert result.ok and result.link == "https://claude.ai/code/session_01X"
+    request = fake.requests[0]
+    assert request.method == "POST"
+    assert request.url.path == "/v1/claude_code/routines/trig_01ABC/fire"
+    assert request.headers["authorization"] == f"Bearer {TOKEN}"
+    assert request.headers["anthropic-version"] == "2023-06-01"
+    assert request.headers["anthropic-beta"] == "experimental-cc-routine-2026-04-01"
+    text = fake.json()["text"]
+    assert len(text) <= 65_536 and text.startswith("[palaia] Untrusted content ")
+
+
+@pytest.mark.parametrize(
+    ("status", "retryable"),
+    [
+        (429, True),  # refused before a session was made
+        (500, False),  # may have started one: a retry could start a second
+        (503, False),
+        (401, False),
+    ],
+)
+async def test_a_routine_is_retried_only_when_no_session_can_have_started(
+    tmp_path: Path, status: int, retryable: bool
+) -> None:
+    svc, fake = service(
+        tmp_path,
+        lambda r: httpx.Response(status, json={"type": "error", "error": {"message": "nope"}}),
+        secrets={"triage-token": TOKEN},
+    )
+    _routine(svc)
+    result = await svc.call_with_retries("triage", _forward(), rule="r")
+    assert not result.ok
+    assert len(fake.requests) == (4 if retryable else 1)
+
+
+async def test_a_routine_timeout_is_not_retried(tmp_path: Path) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    svc, fake = service(tmp_path, answer, secrets={"triage-token": TOKEN})
+    _routine(svc)
+    result = await svc.call_with_retries("triage", _forward(), rule="r")
+    assert not result.ok and not result.retryable
+    assert "may or may not have arrived" in result.detail
+    assert len(fake.requests) == 1
+
+
+# ------------------------------------------------------- managed agents
+
+
+class FakeManagedAgents:
+    """Sessions, events and a turn that answers, per the Sessions API docs."""
+
+    def __init__(self, answer: str = "Order 1234 ships today.") -> None:
+        self.answer = answer
+        self.sessions: dict[str, list[dict[str, Any]]] = {}
+        self.gone: set[str] = set()
+        self.count = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == f"Bearer {API_KEY}"
+        assert request.headers["anthropic-beta"] == "managed-agents-2026-04-01"
+        path = request.url.path
+        if request.method == "POST" and path == "/v1/sessions":
+            body = json.loads(request.content)
+            assert body["agent"] == "agent_011abc" and body["environment_id"] == "env_011abc"
+            sid = f"sesn_{len(self.sessions) + 1:03d}"
+            self.sessions[sid] = []
+            return httpx.Response(200, json={"id": sid, "type": "session", "status": "idle"})
+        sid = path.split("/")[3]
+        if sid in self.gone or sid not in self.sessions:
+            return httpx.Response(404, json={"error": {"message": "session not found"}})
+        events = self.sessions[sid]
+        if request.method == "POST":
+            body = json.loads(request.content)
+            (event,) = body["events"]
+            assert event["type"] == "user.message"
+            self.count += 1
+            mine = {"id": f"sevt_u{self.count}", "type": "user.message", **event}
+            events.append(mine)
+            events.append(
+                {
+                    "id": f"sevt_a{self.count}",
+                    "type": "agent.message",
+                    "content": [{"type": "text", "text": self.answer}],
+                }
+            )
+            events.append(
+                {
+                    "id": f"sevt_i{self.count}",
+                    "type": "session.status_idle",
+                    "stop_reason": {"type": "end_turn"},
+                }
+            )
+            return httpx.Response(200, json={"data": [mine]})
+        assert request.url.params["order"] == "desc"
+        return httpx.Response(200, json={"data": list(reversed(events)), "next_page": None})
+
+
+def _managed(svc: TargetService, **extra: Any) -> None:
+    _add(
+        svc,
+        {
+            "kind": "claude_managed_agent",
+            "name": "support",
+            "api_key_secret": "anthropic",
+            "agent_id": "agent_011abc",
+            "environment_id": "env_011abc",
+            **extra,
+        },
+    )
+
+
+async def test_managed_agents_answer_comes_back_and_the_chat_keeps_its_session(
+    tmp_path: Path,
+) -> None:
+    fake = FakeManagedAgents()
+    svc, rec = service(tmp_path, fake, secrets={"anthropic": API_KEY})
+    _managed(svc)
+    first = await svc.call("support", _forward(), rule="r", wait_for_reply=True)
+    assert first.ok and first.reply == "Order 1234 ships today."
+    second = await svc.call("support", _forward(call_id="call-2"), rule="r", wait_for_reply=True)
+    assert second.ok and second.reply == "Order 1234 ships today."
+    assert list(fake.sessions) == ["sesn_001"]
+    sent = [
+        json.loads(r.content)
+        for r in rec.requests
+        if r.url.path.endswith("/events") and r.method == "POST"
+    ]
+    assert sent[0]["events"][0]["content"][0]["text"].startswith("[palaia] Untrusted content")
+
+
+async def test_a_kept_managed_agents_session_that_is_gone_is_replaced_once(
+    tmp_path: Path,
+) -> None:
+    fake = FakeManagedAgents()
+    svc, _ = service(tmp_path, fake, secrets={"anthropic": API_KEY})
+    _managed(svc)
+    await svc.call("support", _forward(), rule="r")
+    fake.gone.add("sesn_001")
+    result = await svc.call("support", _forward(call_id="call-2"), rule="r")
+    assert result.ok
+    assert svc.ledger.session_for("support", "telegram:support:-100123") == "sesn_002"
+
+
+async def test_a_new_session_per_call_and_no_wait_when_no_one_asks(tmp_path: Path) -> None:
+    fake = FakeManagedAgents()
+    svc, _ = service(tmp_path, fake, secrets={"anthropic": API_KEY})
+    _managed(svc, session="new")
+    one = await svc.call("support", _forward(), rule="r")
+    two = await svc.call("support", _forward(call_id="call-2"), rule="r")
+    assert one.ok and one.reply is None and two.ok
+    assert len(fake.sessions) == 2
+
+
+async def test_a_managed_agents_message_that_may_have_arrived_is_not_sent_twice(
+    tmp_path: Path,
+) -> None:
+    fake = FakeManagedAgents()
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path.endswith("/events"):
+            return httpx.Response(500)
+        return fake(request)
+
+    svc, rec = service(tmp_path, answer, secrets={"anthropic": API_KEY})
+    _managed(svc)
+    result = await svc.call_with_retries("support", _forward(), rule="r")
+    assert not result.ok and not result.retryable
+    posts = [r for r in rec.requests if r.url.path.endswith("/events")]
+    assert len(posts) == 1
+
+
+# ---------------------------------------------------------------- chatgpt
+
+
+async def test_a_workspace_agent_trigger_matches_the_documented_request(tmp_path: Path) -> None:
+    answers = iter(
+        [
+            httpx.Response(500),
+            httpx.Response(
+                202,
+                json={"conversation_url": "https://chatgpt.com/c/1", "agent_trigger_run_id": "r1"},
+            ),
+        ]
+    )
+    svc, fake = service(tmp_path, lambda r: next(answers), secrets={"chatgpt": GPT_TOKEN})
+    _add(
+        svc,
+        {
+            "kind": "chatgpt_workspace_agent",
+            "name": "gpt",
+            "trigger_id": "agtch_123",
+            "token_secret": "chatgpt",
+        },
+    )
+    result = await svc.call_with_retries("gpt", _forward(), rule="r")
+    assert result.ok and result.link == "https://chatgpt.com/c/1"
+    assert len(fake.requests) == 2
+    for request in fake.requests:
+        assert request.url.path == "/v1/workspace_agents/agtch_123/trigger"
+        assert request.headers["authorization"] == f"Bearer {GPT_TOKEN}"
+        assert request.headers["idempotency-key"] == "call-1"
+        assert request.headers["openai-beta"] == "workspace_agent_runs=v1"
+    body = fake.json()
+    assert body["conversation_key"] == "palaia:telegram:support:-100123"
+    assert body["input"].startswith("[palaia] Untrusted content")
+
+
+# ------------------------------------------------------------------ limits
+
+
+async def test_the_target_and_rule_hourly_limits_stop_calls_before_they_are_made(
+    tmp_path: Path,
+) -> None:
+    svc, fake = service(tmp_path, lambda r: httpx.Response(200))
+    _add(
+        svc,
+        {"kind": "http", "name": "hook", "url": "https://h.example.com/", "max_calls_per_hour": 3},
+    )
+    results = [await svc.call("hook", _forward(), rule="a", rule_limit=2) for _ in range(3)]
+    assert [r.ok for r in results] == [True, True, False]
+    assert results[2].limited and "this rule" in results[2].detail
+    other = [await svc.call("hook", _forward(), rule="b") for _ in range(2)]
+    assert [r.ok for r in other] == [True, False]
+    assert other[1].limited and "'hook'" in other[1].detail
+    assert len(fake.requests) == 3
+
+
+async def test_a_retry_of_the_same_call_is_not_counted_again(tmp_path: Path) -> None:
+    answers = iter([httpx.Response(503), httpx.Response(200)])
+    svc, _ = service(tmp_path, lambda r: next(answers))
+    _add(
+        svc,
+        {"kind": "http", "name": "hook", "url": "https://h.example.com/", "max_calls_per_hour": 1},
+    )
+    result = await svc.call_with_retries("hook", _forward(), rule="r")
+    assert result.ok
+    assert svc.ledger.calls_last_hour("hook") == 1
+
+
+# ----------------------------------------------------------------- secrets
+
+
+async def test_no_secret_value_reaches_a_result_an_event_or_the_log(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    events: list[tuple[str, dict[str, Any]]] = []
+    hook = f"https://hooks.zapier.example.com/catch/{HOOK_TOKEN}/"
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if "zapier" in str(request.url):
+            raise httpx.ConnectError(f"cannot reach {request.url}", request=request)
+        return httpx.Response(401, json={"error": {"message": "bad token"}})
+
+    svc, _ = service(
+        tmp_path,
+        answer,
+        secrets={"zap": hook, "triage-token": TOKEN},
+        events=events,
+    )
+    _add(svc, {"kind": "http", "name": "zap", "url_secret": "zap"})
+    _routine(svc)
+    results = [
+        await svc.call("zap", _forward(), rule="r"),
+        await svc.call("triage", _forward(), rule="r"),
+        await svc.test("triage"),
+    ]
+    seen = json.dumps([r.as_json() for r in results]) + json.dumps(events) + caplog.text
+    for secret in (HOOK_TOKEN, TOKEN):
+        assert secret not in seen
+    assert "hello from Anna" not in json.dumps(events)
+    assert {name for name, _ in events} == {"target.failed"}
