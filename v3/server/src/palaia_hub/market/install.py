@@ -178,9 +178,13 @@ CONSENT_TTL_SECONDS = 600.0
 #: How long an installed container add-on may take to become ready.
 READY_TIMEOUT_SECONDS = 120.0
 READY_POLL_SECONDS = 1.0
-#: Retries for reconnecting container add-ons at startup (supervisor not up yet).
+#: Reconnecting container add-ons at startup while the supervisor is not up
+#: yet: the first tries this far apart, then twice as far each time up to the
+#: longest wait. It never gives up: a held add-on comes back as soon as the
+#: supervisor answers, without another start of the hub.
 RECONCILE_ATTEMPTS = 24
 RECONCILE_RETRY_SECONDS = 5.0
+RECONCILE_MAX_RETRY_SECONDS = 60.0
 
 _KIND_LABEL_KEYS: dict[str, str] = {
     "skill": "kind_skill",
@@ -952,6 +956,15 @@ _T = define_messages(
         },
     },
 )
+
+
+class _ReconcileIncomplete(RuntimeError):
+    """Add-ons whose check at startup failed for a reason other than the
+    supervisor; the others were checked. They stay held and are tried again."""
+
+    def __init__(self, keys: set[str]) -> None:
+        super().__init__(f"could not check {', '.join(sorted(keys))}")
+        self.keys = keys
 
 
 class MarketInstallError(RuntimeError):
@@ -3412,7 +3425,7 @@ class InstallService:
             hub_network=info.hub_network,
         )
 
-    async def reconcile_containers(self) -> int:
+    async def reconcile_containers(self, only: Iterable[str] | None = None) -> int:
         """Reconnect every container add-on where the supervisor says it is now.
 
         After a hub update the new hub container is joined to nothing, and
@@ -3425,23 +3438,51 @@ class InstallService:
         is released to the health monitor and the profiles only once its
         container was checked; one that is not the approved version stays
         held (see :meth:`start_reconcile`).
+
+        ``only``: just these keys (the ones the start still holds), also when
+        their record has gone meanwhile, for instance a cut-off install that
+        was taken back: their hold ends, so a new install under the same key
+        connects. An add-on whose check fails for a reason other than the
+        supervisor does not keep the others from theirs; they are named in
+        :class:`_ReconcileIncomplete` at the end. A supervisor error is
+        raised at once.
         """
         await self._finish_interrupted()
-        keys = [r.upstream_key for r in self.installed_store.list() if r.addon_key is not None]
+        if only is None:
+            keys = [r.upstream_key for r in self.installed_store.list() if r.addon_key is not None]
+        else:
+            keys = sorted(set(only))
         if not keys:
             return 0
-        await self.runtime.attach_hub()
+        if any(self._is_container(key) for key in keys):
+            await self.runtime.attach_hub()
         moved = 0
+        failed: set[str] = set()
         for key in keys:
             async with self._lock_for(key):
-                moved += await self._reconcile_one(key)
+                try:
+                    moved += await self._reconcile_one(key)
+                except (SupervisorUnavailable, SupervisorRequestError):
+                    raise
+                except Exception:  # noqa: BLE001 - the others are checked; this one again later
+                    logger.exception("could not check the container add-on %s", key)
+                    failed.add(key)
+        if failed:
+            raise _ReconcileIncomplete(failed)
         return moved
+
+    def _is_container(self, key: str) -> bool:
+        record = self.installed_store.get(key)
+        return record is not None and record.addon_key is not None
 
     async def _reconcile_one(self, key: str) -> int:
         """Check and reconnect one container add-on; 1 if it moved. Holds its lock."""
         record = self.installed_store.get(key)
         if record is None or record.addon_key is None:
-            return 0  # uninstalled meanwhile
+            # Uninstalled, taken back or no container add-on any more:
+            # there is no container to check, and nothing to hold.
+            self.upstream_service.release(key)
+            return 0
         if record.pending is not None:
             # #1047: neither version of an interrupted change could be
             # brought back; nothing of it is connected.
@@ -3751,9 +3792,13 @@ class InstallService:
     def start_reconcile(self) -> None:
         """Run :meth:`reconcile_containers` in the background at startup.
 
-        The supervisor may start after the hub; it is retried for a while
-        before giving up. Every container add-on is held until then (#1091):
-        call this before the health monitor starts.
+        The supervisor may start after the hub, or long after it: it is
+        tried again until it answers, a while every
+        :data:`RECONCILE_RETRY_SECONDS`, then less often, at most
+        :data:`RECONCILE_MAX_RETRY_SECONDS` apart. Every container add-on is
+        held until its container was checked (#1091): call this before the
+        health monitor starts. Each hold the start made is settled: released
+        once checked, kept for one that is not the approved version.
         """
         if self._reconcile_task is not None:
             return
@@ -3768,33 +3813,43 @@ class InstallService:
         # #1091: no container add-on is probed or mounted before its
         # container was checked; whatever answers at its address until then
         # (another version, other settings) is not asked for tools.
-        for record in records:
-            if record.addon_key is not None:
-                self.upstream_service.hold(record.upstream_key)
+        held = {r.upstream_key for r in records if r.addon_key is not None}
+        for key in held:
+            self.upstream_service.hold(key)
         # A remote add-on's interrupted install is settled too (#1047).
         # So are secret names a committed change no longer uses (#844).
-        if not any(
-            r.addon_key is not None or r.pending is not None or r.unused_secrets for r in records
-        ):
+        if not held and not any(r.pending is not None or r.unused_secrets for r in records):
             return
 
         async def _run() -> None:
-            for attempt in range(RECONCILE_ATTEMPTS):
+            todo = held
+            delay = RECONCILE_RETRY_SECONDS
+            attempt = 0
+            while True:
+                attempt += 1
                 try:
-                    moved = await self.reconcile_containers()
+                    moved = await self.reconcile_containers(todo)
                     logger.info("container add-ons reconnected (%d moved)", moved)
                     return
+                except _ReconcileIncomplete as exc:
+                    todo = exc.keys
+                    logger.warning("%s; try %d, the next in %g s", exc, attempt, delay)
                 except (SupervisorUnavailable, SupervisorRequestError) as exc:
                     logger.warning(
-                        "add-on supervisor not ready (%s); retry %d/%d",
+                        "add-on supervisor not ready (%s); try %d, the next in %g s",
                         exc,
-                        attempt + 1,
-                        RECONCILE_ATTEMPTS,
+                        attempt,
+                        delay,
                     )
                 except Exception:  # noqa: BLE001 - never crash the hub over this
-                    logger.exception("reconnecting container add-ons failed")
-                    return
-                await asyncio.sleep(RECONCILE_RETRY_SECONDS)
+                    logger.exception(
+                        "reconnecting container add-ons failed; try %d, the next in %g s",
+                        attempt,
+                        delay,
+                    )
+                await asyncio.sleep(delay)
+                if attempt >= RECONCILE_ATTEMPTS:
+                    delay = min(delay * 2, RECONCILE_MAX_RETRY_SECONDS)
 
         self._reconcile_task = asyncio.create_task(_run())
 
