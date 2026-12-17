@@ -4708,7 +4708,13 @@ foreign_firewall_rules() {
     ufw_on=0
     [ "$(ufw_state)" != active ] || ufw_on=1
     if [ -d "$NFT_MODULE" ] && command -v nft >/dev/null 2>&1; then
-        found="$({ $SUDO nft list ruleset </dev/null 2>/dev/null || true; } | awk -v ufw="$ufw_on" '
+        # A listing that fails is not an empty ruleset (#1091), as for the
+        # older iptables below.
+        if ! nft_rules="$($SUDO nft list ruleset </dev/null 2>/dev/null)"; then
+            echo "unsure: nftables is loaded, but nft list ruleset cannot read its rules"
+            return 0
+        fi
+        found="$(printf '%s\n' "$nft_rules" | awk -v ufw="$ufw_on" '
             function own(name) { return name ~ /^(DOCKER|ts-|ufw6?-)/ }
             { line = $0; sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line) }
             line == "" || line ~ /^#/ { next }
