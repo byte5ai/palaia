@@ -27,7 +27,7 @@ checking in the handler).
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -52,6 +52,11 @@ _T = define_messages(
     "upstream_api",
     {
         "en": {
+            "owner_only_target_secret": (
+                "Only a signed-in owner can change this secret: an agent target uses it, and "
+                "a new value could send that target's keys somewhere else. Sign in to the "
+                "dashboard, or turn on sign-in in Settings › Access & sign-in."
+            ),
             "owner_only_secret": (
                 "Only a signed-in owner can change this secret: it may be the access token of a "
                 "vault's git push. Fix: sign in to the dashboard, or turn on sign-in in "
@@ -70,6 +75,12 @@ _T = define_messages(
             ),
         },
         "de": {
+            "owner_only_target_secret": (
+                "Nur ein angemeldeter Eigentümer kann dieses Geheimnis ändern: Ein Agentenziel "
+                "nutzt es, und ein neuer Wert könnte die Schlüssel dieses Ziels woanders "
+                "hinschicken. Melde dich im Dashboard an oder schalte die Anmeldung unter "
+                "Einstellungen › Zugang & Anmeldung ein."
+            ),
             "owner_only_secret": (
                 "Dieses Geheimnis kann nur ein angemeldeter Inhaber ändern: Es könnte das "
                 "Zugriffstoken für den Git-Push eines Gedächtnisses sein. Melde dich im "
@@ -89,6 +100,12 @@ _T = define_messages(
             ),
         },
         "es": {
+            "owner_only_target_secret": (
+                "Solo un propietario con la sesión iniciada puede cambiar este secreto: lo usa "
+                "un destino de agente, y un valor nuevo podría enviar las claves de ese "
+                "destino a otro sitio. Inicia sesión en el panel o activa el inicio de sesión "
+                "en Ajustes › Acceso e inicio de sesión."
+            ),
             "owner_only_secret": (
                 "Solo un propietario con la sesión iniciada puede cambiar este secreto: podría "
                 "ser el token de acceso del push de git de una memoria. Inicia sesión en el "
@@ -107,6 +124,12 @@ _T = define_messages(
             ),
         },
         "fr": {
+            "owner_only_target_secret": (
+                "Seul un propriétaire connecté peut modifier ce secret : une cible d'agent "
+                "l'utilise, et une nouvelle valeur pourrait envoyer les clés de cette cible "
+                "ailleurs. Connecte-toi au tableau de bord ou active la connexion dans "
+                "Réglages › Accès et connexion."
+            ),
             "owner_only_secret": (
                 "Seul un propriétaire connecté peut modifier ce secret : ce pourrait être le "
                 "jeton d'accès du push git d'une mémoire. Connecte-toi au tableau de bord ou "
@@ -125,6 +148,12 @@ _T = define_messages(
             ),
         },
         "it": {
+            "owner_only_target_secret": (
+                "Solo un proprietario che ha effettuato l'accesso può cambiare questo segreto: "
+                "lo usa una destinazione di agente, e un nuovo valore potrebbe inviare le "
+                "chiavi di quella destinazione altrove. Accedi alla dashboard oppure attiva "
+                "l'accesso in Impostazioni › Accesso e login."
+            ),
             "owner_only_secret": (
                 "Solo un proprietario che ha effettuato l'accesso può cambiare questo segreto: "
                 "potrebbe essere il token di accesso del push git di una memoria. Accedi alla "
@@ -153,19 +182,28 @@ _T = define_messages(
 OWNER_ONLY_SECRET_DETAIL = _T.later("owner_only_secret").render("en")
 
 
-def _owner_only(request: Request, name: str, store: SecretStore) -> bool:
+def _owner_only(
+    request: Request, name: str, store: SecretStore, guarded: Collection[str] = ()
+) -> bool:
     """``True`` for a held secret once the owner's session is proven.
 
     403 for such a name without one; ``False`` for every other name, which
     this surface keeps open as before. A vault push's own token is not in
     this store's ``secrets`` at all (#986).
+
+    A name in ``guarded`` (a secret an agent target names, issue #1103)
+    needs the owner's session too: only the owner may create or change a
+    target, and replacing its address secret would send the target's
+    other secrets to a new address on its next call.
     """
-    if not store.is_held(name):
-        return False
     # Deferred: `palaia_hub.admin_session` imports the OAuth package, which
     # imports the auth package this module's callers load first.
     from ..admin_session import refuse_without_owner
 
+    if name in guarded:
+        refuse_without_owner(request, _T("owner_only_target_secret"))
+    if not store.is_held(name):
+        return False
     refuse_without_owner(request, _T("owner_only_secret"))
     return True
 
@@ -286,6 +324,7 @@ def build_secrets_router(
     secret_store: SecretStore,
     *,
     on_secret_changed: Callable[[str], Awaitable[None]] | None = None,
+    owner_names: Callable[[], Collection[str]] | None = None,
 ) -> APIRouter:
     """The write-only secret surface (SPEC-302 deliverable #2).
 
@@ -297,7 +336,14 @@ def build_secrets_router(
             a rotated credential without a restart. Omitted, writes still
             work; a server already connected keeps using the old value until
             it is edited or the hub restarts.
+        owner_names: the names only a signed-in owner may write or delete,
+            asked on each request: the secrets agent targets name (issue
+            #1103). An admin tool's connection counts as the owner's.
     """
+
+    def guarded() -> Collection[str]:
+        return owner_names() if owner_names is not None else ()
+
     router = APIRouter(tags=["secrets"])
 
     @router.get("/api/secrets", response_model=list[SecretOut])
@@ -316,7 +362,7 @@ def build_secrets_router(
         stored — there is nowhere in :class:`SecretOut` to put it. A secret
         of an owner-only feature needs a signed-in owner.
         """
-        owner_only = _owner_only(request, name, secret_store)
+        owner_only = _owner_only(request, name, secret_store, guarded())
         try:
             validate_secret_name(name)
             info = secret_store.put(name, body.value, owner_only=owner_only)
@@ -330,7 +376,7 @@ def build_secrets_router(
 
     @router.delete("/api/secrets/{name}", status_code=204)
     async def delete_secret(name: str, request: Request) -> None:
-        owner_only = _owner_only(request, name, secret_store)
+        owner_only = _owner_only(request, name, secret_store, guarded())
         try:
             deleted = secret_store.delete(name, owner_only=owner_only)
         except SecretStoreError as exc:

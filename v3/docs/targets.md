@@ -44,8 +44,11 @@ Because a target decides which secret goes to which address, and whether
 palaia may reach its own network, **adding or changing a target needs a
 signed-in owner**, in every mode: in Locked mode without dashboard sign-in,
 everyone on the network uses the dashboard and could otherwise bind a stored
-secret to an address of their own. The dashboard then offers to turn sign-in
-on. An admin tool (`palaia_target_create`, `palaia_target_update`) works
+secret to an address of their own. The same holds for the secrets a target
+names (its `url_secret`, a header's `secret`, a token secret): writing or
+deleting one through `PUT`/`DELETE /api/secrets/<name>` needs a signed-in
+owner, or a new address would receive the target's other secrets on its
+next call. The dashboard then offers to turn sign-in on. An admin tool (`palaia_target_create`, `palaia_target_update`) works
 for a connection the owner let manage palaia. Reading, testing, switching
 and deleting a target stay as they were.
 
