@@ -52,8 +52,19 @@ reaching a session that will fail on the reply. The grant is checked again
 when the session takes the message, so one revoked in between is not
 handed over.
 
-Import-light like the rest of the package: pydantic and the directory's
-pure-pydantic models, nothing that pulls fastmcp or httpx in.
+**Messenger envelopes ride along (issue #1084).** A channel session is a
+SPEC-402 session like any other, so other agents can send SPEC-403
+envelopes to its handle. With a messenger (:class:`ChannelInbox`) wired in,
+a wait call also collects the session's envelopes — exactly what
+``messenger_check`` would hand it, marked delivered the same way and handed
+again until acked — and the next wait call acknowledges the ones the
+plugin pushed into Claude Code. The messenger tells the channels when an
+envelope lands (:meth:`~palaia_hub.messenger.service.MessengerService.
+watch`), so a wait in progress returns at once. The envelopes stay in the
+messenger's own store: the channel keeps none of them.
+
+Import-light like the rest of the package: pydantic and the directory's and
+messenger's pure-pydantic models, nothing that pulls fastmcp or httpx in.
 """
 
 from __future__ import annotations
@@ -65,11 +76,12 @@ import time
 from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..directory.models import DirectoryError, SessionRecord
+from ..messenger.models import CheckResult, Envelope, MessengerError, ThreadResult
 from .models import (
     SESSION_NAME_RE,
     Attachment,
@@ -138,6 +150,8 @@ class ChannelMessage(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    #: What a wait call hands over, next to :class:`ChannelEnvelope`.
+    kind: Literal["telegram"] = "telegram"
     bot: str
     chat_id: int
     chat_type: str
@@ -189,6 +203,21 @@ class ChannelOpened(BaseModel):
     superseded: list[str] = Field(default_factory=list)
 
 
+class ChannelEnvelope(BaseModel):
+    """One messenger envelope addressed to the channel session (issue
+    #1084), as a wait call hands it over."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["messenger"] = "messenger"
+    envelope: Envelope
+    #: The id of the envelope the conversation started with — the envelope's
+    #: own id when it answers nothing.
+    thread: str
+    #: An earlier wait call already handed it over, and it was not acked.
+    redelivered: bool = False
+
+
 class ChannelBatch(BaseModel):
     """``telegram_channel_wait``'s result: what arrived, oldest first —
     empty when the wait ran out with nothing to hand over."""
@@ -198,6 +227,10 @@ class ChannelBatch(BaseModel):
     name: str
     handle: str
     messages: list[ChannelMessage] = Field(default_factory=list)
+    #: Messenger envelopes for this session not acked yet (issue #1084).
+    envelopes: list[ChannelEnvelope] = Field(default_factory=list)
+    #: The envelope ids this call acknowledged, of those it was asked to.
+    acked: list[str] = Field(default_factory=list)
 
 
 class ChannelInfo(BaseModel):
@@ -254,6 +287,20 @@ class SessionDirectory(Protocol):
     async def deregister(self, handle: str, session_secret: str) -> Any: ...
 
     async def channel_binding(self, handle: str) -> tuple[str, str] | None: ...
+
+
+class ChannelInbox(Protocol):
+    """What channels need of the SPEC-403 messenger (issue #1084) — the
+    subset of :class:`palaia_hub.messenger.service.MessengerService` they
+    call, with the channel session's own handle and secret."""
+
+    async def check(self, handle: str, session_secret: str) -> CheckResult: ...
+
+    async def ack(self, handle: str, session_secret: str, envelope_id: str) -> Any: ...
+
+    async def thread(self, handle: str, session_secret: str, envelope_id: str) -> ThreadResult: ...
+
+    def watch(self, watcher: Callable[[str], None]) -> None: ...
 
 
 def channel_name(name: str) -> str:
@@ -315,6 +362,8 @@ class SessionChannels:
         grace_seconds: see :data:`LISTEN_GRACE_SECONDS`.
         approver_of: what the routing rule says about a message's sender
             (:data:`ApproverOf`).
+        inbox: the messenger, so a wait call also hands over the session's
+            envelopes (issue #1084). ``None`` — Telegram messages only.
     """
 
     def __init__(
@@ -325,8 +374,12 @@ class SessionChannels:
         now: Callable[[], float] = time.time,
         grace_seconds: float = LISTEN_GRACE_SECONDS,
         approver_of: ApproverOf = _open_to_all,
+        inbox: ChannelInbox | None = None,
     ) -> None:
         self._directory = directory
+        self._inbox = inbox
+        if inbox is not None:
+            inbox.watch(self._envelope_arrived)
         self._may_receive = may_receive
         self._approver_of = approver_of
         self._now = now
@@ -505,6 +558,60 @@ class SessionChannels:
             "one, or give the sessions different channel names."
         )
 
+    def _envelope_arrived(self, handle: str) -> None:
+        """The messenger's word that an envelope landed in ``handle``'s
+        inbox: end that session's wait, if it is a channel session."""
+        listener = self._listeners.get(handle)
+        if listener is not None:
+            listener.arrived.set()
+
+    async def _ack(self, handle: str, secret: str, envelope_ids: Sequence[str]) -> list[str]:
+        """Acknowledge ``envelope_ids`` in the session's own inbox, through
+        the messenger; the ones it refused (expired, not this session's) are
+        logged and left out."""
+        if self._inbox is None:
+            return []
+        acked: list[str] = []
+        for envelope_id in dict.fromkeys(str(item) for item in envelope_ids):
+            try:
+                await self._inbox.ack(handle, secret, envelope_id)
+            except MessengerError as exc:
+                logger.info(
+                    "channel session %s: envelope %s not acked: %s", handle, envelope_id, exc
+                )
+                continue
+            acked.append(envelope_id)
+        return acked
+
+    async def _mail(self, handle: str, secret: str) -> list[ChannelEnvelope]:
+        """The session's envelopes not acked yet, as ``messenger_check``
+        hands them over — new ones marked delivered, the rest flagged
+        redelivered."""
+        if self._inbox is None:
+            return []
+        try:
+            result = await self._inbox.check(handle, secret)
+        except MessengerError as exc:
+            logger.warning(
+                "channel session %s: could not read its messenger inbox: %s", handle, exc
+            )
+            return []
+        repeated = set(result.redelivered)
+        mail: list[ChannelEnvelope] = []
+        for envelope in result.envelopes:
+            thread = envelope.id
+            if envelope.reply_to:
+                try:
+                    thread = (await self._inbox.thread(handle, secret, envelope.id)).root_id
+                except MessengerError:
+                    thread = envelope.reply_to
+            mail.append(
+                ChannelEnvelope(
+                    envelope=envelope, thread=thread, redelivered=envelope.id in repeated
+                )
+            )
+        return mail
+
     async def wait(
         self,
         *,
@@ -512,17 +619,34 @@ class SessionChannels:
         handle: str,
         session_secret: str,
         wait_seconds: float = DEFAULT_WAIT_SECONDS,
+        envelopes: bool = False,
+        acks: Sequence[str] = (),
     ) -> ChannelBatch:
         """Hand over what arrived for this session, waiting up to
         ``wait_seconds`` for something when nothing has yet. Also keeps the
-        session's directory entry fresh."""
+        session's directory entry fresh.
+
+        With ``envelopes`` set (the caller may read its own messenger mail),
+        the session's messenger envelopes come along (issue #1084); ``acks``
+        names envelopes to acknowledge first — the ones the plugin pushed
+        into Claude Code since its last call.
+        """
         listener = await self._verified(profile, handle, session_secret)
+        acked = await self._ack(handle, session_secret, acks)
         if listener.superseded and not listener.queue:
-            raise self._superseded(listener)
+            # Envelopes addressed to this session's handle are still its own:
+            # handed over first, then the session hears it was superseded.
+            mail = await self._mail(handle, session_secret) if envelopes else []
+            if not mail:
+                raise self._superseded(listener)
+            return ChannelBatch(name=listener.name, handle=handle, envelopes=mail, acked=acked)
         timeout = min(max(float(wait_seconds), 0.0), MAX_WAIT_SECONDS)
         listener.waited = True
-        if not listener.queue and timeout > 0:
-            listener.arrived.clear()
+        # Cleared before the inbox is read, so an envelope that lands while
+        # it is being read still ends the wait below.
+        listener.arrived.clear()
+        mail = await self._mail(handle, session_secret) if envelopes else []
+        if not listener.queue and not mail and not listener.superseded and timeout > 0:
             listener.waiting += 1
             try:
                 with contextlib.suppress(TimeoutError):
@@ -530,9 +654,11 @@ class SessionChannels:
             finally:
                 listener.waiting -= 1
                 listener.last_seen_at = self._now()
+            if envelopes and not listener.superseded:
+                mail = await self._mail(handle, session_secret)
         else:
             listener.last_seen_at = self._now()
-        if listener.superseded and not listener.queue:
+        if listener.superseded and not listener.queue and not mail:
             raise self._superseded(listener)
         queued = list(listener.queue)
         listener.queue.clear()
@@ -554,12 +680,19 @@ class SessionChannels:
                 handle,
                 listener.profile,
             )
-        return ChannelBatch(name=listener.name, handle=handle, messages=messages)
+        return ChannelBatch(
+            name=listener.name, handle=handle, messages=messages, envelopes=mail, acked=acked
+        )
 
-    async def close(self, *, profile: str, handle: str, session_secret: str) -> bool:
+    async def close(
+        self, *, profile: str, handle: str, session_secret: str, acks: Sequence[str] = ()
+    ) -> bool:
         """Close the channel and deregister the session — only a session
-        opened as a channel, and only through the profile that opened it."""
+        opened as a channel, and only through the profile that opened it.
+        ``acks`` acknowledges the envelopes the plugin pushed since its last
+        wait call first (issue #1084)."""
         await self._binding(profile, handle)
+        await self._ack(handle, session_secret, acks)
         try:
             result = await self._directory.deregister(handle, session_secret)
         except DirectoryError as exc:
@@ -650,7 +783,9 @@ __all__ = [
     "QUEUE_LIMIT",
     "ChannelBatch",
     "ChannelBusyError",
+    "ChannelEnvelope",
     "ChannelError",
+    "ChannelInbox",
     "ChannelInfo",
     "ChannelMessage",
     "ChannelOpened",

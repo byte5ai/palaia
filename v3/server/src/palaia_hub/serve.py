@@ -540,6 +540,8 @@ async def build_production_app(
             # Issue #494: `kind: session` routes and the channel tools
             # register Claude Code sessions here.
             directory=directory_service,
+            # Issue #1084: and hand those sessions their messenger envelopes.
+            inbox=messenger_service,
         ),
         bot_api,
         owns_api=telegram_api is None,

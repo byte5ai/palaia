@@ -191,17 +191,39 @@ message's arrival can also reach somewhere other than the next poll:
   and a payload that carries the same metadata as the bus event — no body,
   ever.
 
-- **Claude Code's `claude/channel` capability — used for Telegram, not for
-  envelopes.** Claude Code's channels push a message into an already-open
-  session. Claude Code only accepts a channel it starts itself as a local
-  process over stdio (code.claude.com/docs/en/channels-reference), so the
-  hub cannot be one; the local `palaia-channel` plugin is
+- **Claude Code's `claude/channel` capability, through palaia-channel.**
+  Claude Code's channels push a message into an already-open session.
+  Claude Code only accepts a channel it starts itself as a local process
+  over stdio (code.claude.com/docs/en/channels-reference), so the hub
+  cannot be one; the local `palaia-channel` plugin is
   ([SPEC-708](../specs/SPEC-708-claude-code-channel.md),
-  [`docs/telegram.md` §11](telegram.md)). Today it delivers what a Telegram
-  `kind: session` route sends. Pushing messenger envelopes through the same
-  plugin is not built: the envelope's `message.received` event already
-  carries what a push would need (§3.7 of `docs/events.md`), and the
-  missing piece is a wait call for envelopes on the plugin's side.
+  [`docs/telegram.md` §11](telegram.md)). Besides what a Telegram
+  `kind: session` route sends, it brings the envelopes addressed to its own
+  session (issue #1084). That session registers in the directory with the
+  capability `telegram-channel:<name>`, so a sender finds it with
+  `directory_query(capability="telegram-channel:<name>")` and writes to its
+  handle as to any other session.
+
+  Nothing about the envelope changes. The plugin's wait call
+  (`telegram_channel_wait`) collects the session's envelopes exactly as
+  `messenger_check` would — new ones are marked delivered, ones not acked
+  come back flagged as redelivered — and returns early when one lands, so
+  the push follows the send within a moment. The plugin pushes each one
+  into the session once, as a `<channel kind="messenger">` event with
+  `envelope_id`, `from`, `message_type` and `thread` (the id of the first
+  envelope of the conversation), and its next wait call (or, when the
+  session ends first, its close call) acknowledges it through the
+  messenger: the sender's outbox shows it acked. Claude answers
+  with the plugin's `answer_message` tool, which is `messenger_send` from
+  the session's handle with `reply_to` set — so the 4096-byte body cap,
+  refs and threads work as for every other send. The envelopes stay in the
+  messenger's store; the channel keeps no copy.
+
+  It takes the messenger on the plugin's tool set: the wait call collects
+  envelopes only for a token with `messenger:read`, acknowledges them only
+  with `messenger:send`, and `answer_message` needs the tool set's
+  `messenger_send`. Without it, the session's envelopes stay in its inbox
+  untouched.
 
 ## 9. See also
 
