@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from .messenger import agent_handle
 from .models import AgentDefinition
 
 #: How much of one untrusted input reaches the prompt.
@@ -36,7 +37,7 @@ class RunTrigger:
     kind: str
     detail: str
     inputs: list[UntrustedInput] = field(default_factory=list)
-    #: For a Telegram message: how to answer it.
+    #: For a Telegram or messenger message: how to answer it.
     reply_hint: str = ""
 
 
@@ -76,6 +77,13 @@ def build_prompt(agent: AgentDefinition, trigger: RunTrigger, *, dry_run: bool =
             + " and to a chat that wrote to you; at most "
             f"{agent.limits.max_proactive_messages_per_day} messages a day on your own. Write "
             "only when there is something new worth the person's attention."
+        )
+    if agent.tools.messenger:
+        rules.append(
+            f"palaia's messenger: your handle is {agent_handle(agent.name)}, filled in for "
+            "you. You may answer only the sessions that wrote to you in this run, with "
+            "messenger_send "
+            "(reply_to the message you answer); you start no conversation and send no broadcast."
         )
     rules.append("When you are done, end with one or two plain sentences on what you did.")
     if dry_run:

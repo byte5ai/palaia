@@ -55,27 +55,6 @@ def now_iso(moment: datetime | None = None) -> str:
     return moment.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _migrate(item: Any) -> Any:
-    """An agent as an earlier build stored it, in today's shape.
-
-    A test build before 3.0.0 stored ``tools.messenger``; an agent has no
-    messenger option yet, so the field is dropped (#1090) instead of
-    refusing the whole file.
-    """
-    if not isinstance(item, Mapping):
-        return item
-    tools = item.get("tools")
-    if not isinstance(tools, Mapping) or "messenger" not in tools:
-        return item
-    if tools.get("messenger"):
-        logger.warning(
-            "agent %r had the messenger switched on in an earlier build; agents have no "
-            "messenger option, so it is off",
-            item.get("name"),
-        )
-    return {**item, "tools": {k: v for k, v in tools.items() if k != "messenger"}}
-
-
 class AgentStore:
     """The agent definitions, loaded at start and written on every change."""
 
@@ -101,7 +80,7 @@ class AgentStore:
             raise AgentError(T("yaml_list", path=self.path))
         for index, item in enumerate(raw["agents"], start=1):
             try:
-                agent = AgentDefinition.model_validate(_migrate(item))
+                agent = AgentDefinition.model_validate(item)
             except ValidationError as exc:
                 problems = "; ".join(
                     f"{'.'.join(str(p) for p in error['loc']) or '<agent>'}: {error['msg']}"

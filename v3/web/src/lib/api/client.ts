@@ -609,6 +609,8 @@ export interface AgentSpecIn {
     memory?: string | null;
     stash?: boolean;
     telegram?: boolean;
+    /** A handle of its own in palaia's messenger, `agent-<name>` (#1086). */
+    messenger?: boolean;
     addons?: string[];
   };
   triggers?: {
@@ -632,6 +634,7 @@ export interface AgentDefinition {
     memory: string | null;
     stash: boolean;
     telegram: boolean;
+    messenger: boolean;
     addons: string[];
   };
   triggers: {
@@ -674,6 +677,8 @@ export interface AgentView {
   last_run: AgentRun | null;
   next_run: string | null;
   telegram_chats: AgentTelegramChat[];
+  /** Its handle in palaia's messenger, when it has the messenger (#1086). */
+  messenger_handle: string | null;
   model: Record<string, unknown> | null;
   spent_this_month_usd: number;
   summary: string;
