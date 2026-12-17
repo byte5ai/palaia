@@ -12,6 +12,10 @@ capability a user would notice.
 
 ## Unreleased
 
+### Add-ons
+
+- **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
+
 ### Install and update
 
 - **The installer no longer calls a server new when it cannot read its nftables rules**: a failing `nft list ruleset` now says it is unclear whether a firewall is in effect, as the iptables checks already do (#1091).
@@ -56,9 +60,20 @@ capability a user would notice.
   `Accept-Language` header that weighs a language higher further down now
   picks that language.
 
-### Add-ons
+### Fixes
 
-- **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
+- **A long memory purpose no longer pushes palaia's rules out.** Apps that
+  keep only the first 4,096 characters of palaia's instructions now always
+  get the memory rules and the hint to `about_palaia`; a very long purpose
+  is shortened there (`memory_status` still shows it whole). With semantic
+  tool search on, connected apps get the memory rules too. (#1091)
+- **The "grant again" notice on the Overview goes away** as soon as the
+  credential is granted again, without a restart. (#1091)
+- **Imports:** a duplicated browser tab no longer cancels the import the
+  first tab has open, and the tool choice and a failed check now offer
+  "Cancel this import". (#1091)
+- **The backup folder example on the Backups page** now shows `/backups`,
+  the folder an installer or Raspberry Pi install gives palaia. (#1091)
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 

@@ -44,6 +44,7 @@ from palaia_hub.i18n import (
         ("fr,de", "fr"),
         # #1091: a later, higher weight takes that entry's position.
         ("de-AT;q=0.1,fr;q=1,de-DE;q=1", "fr"),
+        ("de-AT;q=0.1,de-DE;q=1,fr;q=1", "de"),
         # A language the hub does not speak is passed over.
         ("pt-BR,nl;q=0.9,it;q=0.8", "it"),
         ("pt-PT,ja", "en"),
