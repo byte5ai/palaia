@@ -58,7 +58,13 @@ from .apps.recall_app import RESOURCE_URI as RECALL_EXPLORER_URI
 from .apps.recall_app import render_recall_explorer_html
 from .apps.review_app import RESOURCE_URI as REVIEW_QUEUE_URI
 from .apps.review_app import render_review_queue_html
-from .config import MODEL_SESSION_PROFILE_PATHS, GatewayConfig, ProfileConfig, VaultMountConfig
+from .config import (
+    CONSOLIDATION_PROFILE_PATH,
+    MODEL_SESSION_PROFILE_PATHS,
+    GatewayConfig,
+    ProfileConfig,
+    VaultMountConfig,
+)
 from .directory_tools import build_directory_server
 from .help_tool import TOOL_NAME as HELP_TOOL
 from .help_tool import register_about_palaia
@@ -412,7 +418,12 @@ def _build_profile_server(
     # learned or imports.
     agent_facing = profile.path not in MODEL_SESSION_PROFILE_PATHS
     upstream_configs = [m.config for m in mounted_upstreams]
-    instructions = profile_instructions(vault_configs, upstream_configs, agent_facing=agent_facing)
+    # Issue #1095: one consolidation profile serves every run, but a run reads
+    # one memory (SPEC-702), so its instructions name none: every session
+    # would otherwise learn the names and purposes of all memories mounted.
+    # The run's own prompt says which memory it consolidates.
+    named_vaults = vault_configs if profile.path != CONSOLIDATION_PROFILE_PATH else []
+    instructions = profile_instructions(named_vaults, upstream_configs, agent_facing=agent_facing)
     # `auth` (SPEC-108): a TokenVerifier here makes FastMCP wrap this
     # profile's HTTP endpoint in its own RequireAuthMiddleware/
     # BearerAuthBackend — every request needs a bearer token this verifier
@@ -549,7 +560,7 @@ def _build_profile_server(
             profile,
             server,
             instructions=profile_instructions(
-                vault_configs,
+                named_vaults,
                 upstream_configs,
                 agent_facing=agent_facing,
                 lead=(
