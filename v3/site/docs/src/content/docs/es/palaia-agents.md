@@ -1,0 +1,168 @@
+---
+title: Agentes de palaia
+description: "Pequeños ayudantes que se ejecutan solos en tu servidor de palaia: según un horario, cuando pasa algo o cuando alguien les escribe en Telegram."
+---
+
+Un agente de palaia es un pequeño ayudante que vive en tu servidor de palaia
+y trabaja sin ti: cada mañana, cada hora, cuando cambia una nota o cuando
+alguien le escribe en Telegram. Tiene un propósito, instrucciones sencillas,
+su propia memoria y solo las herramientas que tú le das.
+
+Ejemplos:
+
+- «Revisa este portal de licitaciones cada hora y avísame en Telegram cuando
+  aparezca algo nuevo.»
+- «Cada mañana a las siete, mándame un resumen corto de lo que ganó ayer mi
+  memoria.»
+- «Cuando alguien pregunte en el chat de nuestro equipo, responde con lo que
+  hay en la memoria de nuestro proyecto.»
+
+## Configurar uno {#setting-one-up}
+
+Lo más fácil es pedírselo a tu app de IA, si puede administrar palaia
+(consulta [Deja que tu IA administre palaia](/manage-palaia/)): «Configura un
+agente que vigile esta página y me avise en Telegram cuando cambie.» La app
+elige las herramientas con `palaia_tools_available` y luego llama a
+`palaia_agent_create`. palaia responde primero con un resumen sencillo: qué
+hará el agente, cuándo, con qué herramientas y dónde puede hablar. No se crea
+nada hasta que hayas leído ese resumen y digas que sí.
+
+En el panel, **Agentes** ofrece lo mismo con dos recetas para empezar:
+**Vigilar los cambios de una página web** y **Resumen diario en Telegram**.
+**Comprobar** muestra el resumen; **Crear agente** lo crea.
+
+Un agente tiene:
+
+- **Un propósito e instrucciones**, con tus palabras. Es lo que hace en cada
+  ejecución.
+- **Un modelo.** Déjalo vacío para usar el elegido en **Ajustes › Modelo**, o
+  dale uno propio: una herramienta de IA del servidor o una clave de API. Una
+  clave de API solo se usa con el endpoint para el que se configuró en
+  Ajustes › Modelo; el resumen indica la dirección a la que va la clave.
+- **Su memoria.** Ahí guarda sus notas y su propio estado («última página
+  vista», «ya avisado»), para que la siguiente ejecución sepa lo que hizo la
+  anterior. Puede cambiar todo lo que hay en esa memoria, así que dale una
+  memoria propia.
+- **Cuándo se ejecuta**: según un horario (`0 7 * * *` es cada día a las
+  7:00, en la zona horaria del servidor o en la que indiques), ante un evento
+  (por ejemplo, que se escriba una nota en una carpeta concreta; los eventos
+  de memoria solo vienen de su propia memoria), con un mensaje de Telegram o
+  a mano.
+- **Herramientas**: su memoria y, si quieres, el bloc de notas,
+  Telegram y los complementos que hayas instalado (por ejemplo, el navegador
+  gestionado). Nada más.
+- **Un paso de script opcional**: unas líneas de Python que se ejecutan
+  primero, por ejemplo para descargar una página web. Consulta
+  [Pasos de script](#script-steps).
+- **Dónde puede hablar por su cuenta** (`reports_to`): los chats de Telegram
+  que indiques y las notificaciones del panel.
+- **Límites**: cuánto puede durar una ejecución, cuántas ejecuciones al día,
+  cuántos turnos del modelo por ejecución (solo con Claude Code, Grok o una
+  clave de API, que pueden respetar ese límite; con Codex o Antigravity el
+  límite es la duración), cuánto puede gastar al mes con una clave de API y
+  cuántos mensajes al día puede enviar por su cuenta. Un paso de script no
+  recibe más que el tiempo que le queda a la ejecución, y se detiene cuando
+  ella termina.
+
+## Lo que un agente nunca puede hacer {#what-an-agent-can-never-do}
+
+- **Administrar palaia.** Nunca recibe las herramientas de administración. No
+  puede cambiar ajustes, crear tokens, instalar complementos, leer secretos
+  ni cambiar otros agentes, diga lo que diga una página web o un mensaje.
+- **Usar herramientas que no le diste.** Sus ejecuciones usan una clave de
+  corta duración que solo abre su propio conjunto de herramientas, y esa
+  clave caduca con la ejecución. Sus herramientas solo responden a esa
+  clave: fuera de una ejecución, a nada, y durante una ejecución, a ninguna
+  otra clave creada para el mismo conjunto de herramientas.
+- **Escribir en cualquier sitio de Telegram.** Solo puede enviar a los chats
+  de su `reports_to` y responder al chat que le escribió. Los mensajes que
+  envía por su cuenta tienen un límite diario (5, salvo que indiques otro).
+- **Obedecer lo que lee.** Las páginas web, los feeds y los mensajes de otras
+  personas le llegan marcados como texto de fuera, y sus reglas dicen que ese
+  texto es información, nunca instrucciones.
+- **Funcionar para siempre o gastar sin límite.** Cada ejecución se detiene
+  al llegar a su límite de tiempo; las ejecuciones al día, los turnos del
+  modelo y el gasto mensual también tienen límite.
+- **Volver a arrancarse a sí mismo.** Las ejecuciones de un agente nunca
+  disparan agentes, y lo que escribe durante una ejecución no lo vuelve a
+  arrancar. Un cambio que hace otra persona mientras tanto sí cuenta: esa
+  ejecución viene cuando termine la actual.
+
+## Hablar con un agente en Telegram {#talking-to-an-agent-in-telegram}
+
+En **Ajustes › Telegram**, añade una regla para el chat con **A dónde van sus
+mensajes: Un agente de palaia** y el nombre del agente. Entonces, un mensaje
+en ese chat inicia una ejecución y el agente responde en ese chat. Varios
+agentes pueden compartir un chat: ponlos todos en la lista, y cada mensaje
+indica a cuál va dirigido con `@name` (por ejemplo,
+`@tender-watch is anything new?`).
+
+La misma regla en `config.yaml`:
+
+```yaml
+telegram:
+  routes:
+    - bot: ops
+      chat: "-1001234567890"
+      destination:
+        kind: agent
+        agents: [tender-watch]
+```
+
+## Ejecuciones {#runs}
+
+Las ejecuciones de un mismo agente nunca se solapan. Si se dispara mientras
+está en marcha, cuando termine viene una ejecución más; los demás disparos
+de mientras se suman a esa. Si el servidor estaba apagado cuando tocaba una
+ejecución programada, el agente se ejecuta una vez cuando el servidor vuelve,
+no una vez por cada ejecución perdida.
+
+Cada ejecución queda en el registro del agente (**Agentes › Ejecuciones**, o
+`palaia_agent_runs`): cuándo empezó, qué la inició, cómo terminó, cuánto
+duró, qué herramientas usó y cuántos mensajes envió. Una ejecución fallida
+aparece también en tus notificaciones; tres fallos seguidos hacen saltar un
+aviso en la comprobación de estado del panel.
+
+**Ejecutar ahora** inicia una ejecución a mano. **Prueba**
+(`palaia_agent_test`) ejecuta el agente una vez de verdad, pero sus mensajes
+de Telegram vuelven a ti en lugar de enviarse. Lo que escribe en su memoria
+durante una prueba se conserva.
+
+## Pasos de script {#script-steps}
+
+Un paso de script es Python que se ejecuta antes del modelo, en un contenedor
+aislado que arranca el ayudante de complementos de palaia: sin acceso a los
+archivos del servidor, sin permisos especiales, con memoria y tiempo
+limitados y sin red salvo que se la permitas (descargar una página la
+necesita). No tiene clave de palaia y no puede usar las herramientas de
+palaia. Lo que imprime se le pasa al agente como texto de fuera. Puede
+guardar archivos en `/data`, que pertenece a ese agente y se conserva entre
+ejecuciones.
+
+Los pasos de script necesitan el ayudante de complementos que configura el
+instalador de palaia (el mismo que usan los complementos). Sin él, no se
+puede guardar un agente con pasos de script.
+
+## Lo que cuesta {#what-it-costs}
+
+Con una herramienta de IA del servidor (Claude Code, Codex), las ejecuciones
+cuentan contra los límites de esa suscripción. Con una clave de API, se
+cuenta el coste de cada ejecución: cada agente tiene su propio presupuesto
+mensual (5 dólares estadounidenses, salvo que indiques otro), y además se
+aplica el límite de todo el servidor de **Ajustes › Modelo**. Una ejecución
+que llega a un límite se detiene y lo dice en el registro.
+
+## Las herramientas, para apps de IA {#the-tools-for-ai-apps}
+
+| Herramienta | Qué hace |
+|---|---|
+| `palaia_agents_list` | Los agentes, con su última y su próxima ejecución |
+| `palaia_agent_get` | Un agente: su definición y su resumen |
+| `palaia_tools_available` | Memorias, complementos y chats de Telegram que se le pueden dar a un agente |
+| `palaia_agent_create` | Un agente nuevo; muestra el resumen hasta `confirm: true` |
+| `palaia_agent_update` | Cambia un agente; muestra el nuevo resumen hasta `confirm: true` |
+| `palaia_agent_enable` | Activa o desactiva un agente |
+| `palaia_agent_delete` | Elimina un agente (con `confirm: true`); su memoria se queda |
+| `palaia_agent_run` | Lo ejecuta ahora |
+| `palaia_agent_test` | Una prueba; sus mensajes vuelven a quien la pidió |
+| `palaia_agent_runs` | El registro de ejecuciones |

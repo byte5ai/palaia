@@ -8,7 +8,9 @@
 import { describe, expect, it } from "vitest";
 
 import astroConfig from "../../../site/docs/astro.config.mjs?raw";
+import localesSource from "../../../site/docs/scripts/lib/locales.mjs?raw";
 import { DOCS_BASE_URL, docsUrl } from "./docs";
+import { LOCALES } from "./i18n";
 
 function stripTrailingSlash(value: string): string {
   return value.replace(/\/+$/, "");
@@ -36,5 +38,18 @@ describe("DOCS_BASE_URL", () => {
   it("has no trailing slash, so docsUrl's leading-slash paths join cleanly", () => {
     expect(DOCS_BASE_URL).not.toMatch(/\/$/);
     expect(docsUrl("/first-shared-memory/")).toBe("https://palaia.byte5.ai/docs/first-shared-memory/");
+  });
+
+  it("leads to the page in the dashboard's language (issue 746)", () => {
+    expect(docsUrl("/automations/", "en")).toBe("https://palaia.byte5.ai/docs/automations/");
+    expect(docsUrl("/automations/", "de")).toBe("https://palaia.byte5.ai/docs/de/automations/");
+    expect(docsUrl("/", "it")).toBe("https://palaia.byte5.ai/docs/it/");
+  });
+
+  it("has a language folder on the docs site for every dashboard language", () => {
+    const translated = /TRANSLATED_LOCALES = \[([^\]]*)\]/.exec(localesSource)?.[1] ?? "";
+    expect(["en", ...[...translated.matchAll(/"([a-z]{2})"/g)].map((m) => m[1])].sort()).toEqual(
+      [...LOCALES].sort(),
+    );
   });
 });

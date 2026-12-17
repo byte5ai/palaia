@@ -58,7 +58,7 @@ import type {
 import { api, ApiError } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
-import { useMessages } from "../lib/i18n";
+import { useLocale, useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import { MarketplaceIcon, SearchIcon } from "../shell/icons";
 import { SignInControls, SignInDialog } from "./AddonSignIn";
@@ -782,6 +782,7 @@ function BrowseView({
   onInstalled: (addon: InstalledAddon) => void;
 }) {
   const t = useMessages(marketplaceMessages);
+  const locale = useLocale();
   // The add-on MCP App's "Install and connect" deep-links here instead of
   // installing anything itself (MASTERPLAN §5.7).
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
@@ -855,7 +856,7 @@ function BrowseView({
         actions={
           <>
             <Link to="/apps">{t.manageLink}</Link>
-            <a href={docsUrl("/marketplace/")} target="_blank" rel="noreferrer">
+            <a href={docsUrl("/marketplace/", locale)} target="_blank" rel="noreferrer">
               {t.learnMore}
             </a>
           </>
