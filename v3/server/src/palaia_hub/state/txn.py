@@ -314,19 +314,26 @@ class Transaction:
 
     # ---------------------------------------------------------- rollback
 
-    def rollback(self) -> None:
-        """Undo every part of this change (nothing was committed)."""
-        self._require_open()
-        self._roll_back()
+    def rollback(self, *, finished: bool = True) -> None:
+        """Undo every part of this change (nothing was committed).
 
-    def _roll_back(self) -> None:
+        ``finished`` ``False``: the caller could not undo a part it recorded
+        with :meth:`intent` (issue #1091). The journal then stays, so the
+        next start's :func:`recover` undoes that part — undo handlers are
+        safe to repeat.
+        """
+        self._require_open()
+        self._roll_back(keep_journal=not finished)
+
+    def _roll_back(self, *, keep_journal: bool = False) -> None:
         self._state = "rolled back"
         if self._journaled and self.root is not None:
             try:
                 _undo_files(self.root, self.id, self._journaled_parts)
-                journal = self.journal_path
-                fs.remove(journal)
-                fs.fsync_dir(journal.parent)
+                if not keep_journal:
+                    journal = self.journal_path
+                    fs.remove(journal)
+                    fs.fsync_dir(journal.parent)
             except faults.Crash:
                 pass
             except OSError as exc:
