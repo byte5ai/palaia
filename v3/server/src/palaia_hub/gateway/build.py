@@ -261,7 +261,9 @@ class ToolServers:
     set mounts nothing ("flag ahead of the service", see
     :func:`build_gateway`). The Telegram tools are one server per profile
     path, because the path is the identity the connector's outbound grant is
-    keyed by.
+    keyed by — and per messenger flag, because only a profile with the
+    messenger on gets its channel session's envelopes (issue #1084): at most
+    two per path.
     """
 
     def __init__(
@@ -282,7 +284,7 @@ class ToolServers:
         self._stash: FastMCP | None = None
         self._directory: FastMCP | None = None
         self._messenger: FastMCP | None = None
-        self._telegram: dict[str, FastMCP] = {}
+        self._telegram: dict[tuple[str, bool], FastMCP] = {}
 
     def stash(self) -> FastMCP | None:
         if self._stash is None and self._stash_service is not None:
@@ -299,13 +301,16 @@ class ToolServers:
             self._messenger = build_messenger_server(self._messenger_service)
         return self._messenger
 
-    def telegram(self, profile_path: str) -> FastMCP | None:
+    def telegram(self, profile_path: str, *, messenger: bool = False) -> FastMCP | None:
         if self._telegram_service is None:
             return None
-        server = self._telegram.get(profile_path)
+        key = (profile_path, messenger)
+        server = self._telegram.get(key)
         if server is None:
-            server = build_telegram_server(self._telegram_service, profile=profile_path)
-            self._telegram[profile_path] = server
+            server = build_telegram_server(
+                self._telegram_service, profile=profile_path, messenger=messenger
+            )
+            self._telegram[key] = server
         return server
 
     def credentials(self, profile_path: str) -> FastMCP | None:
@@ -331,7 +336,8 @@ class ToolServers:
         connection created later under the same path is a new one, which
         must not inherit what the owner granted the deleted one.
         """
-        self._telegram.pop(profile_path, None)
+        for messenger in (False, True):
+            self._telegram.pop((profile_path, messenger), None)
         self._credentials.pop(profile_path, None)
         if self._credential_service is not None:
             self._credential_service.forget_profile(profile_path)
@@ -499,7 +505,13 @@ def _build_profile_server(
     # because the path is the identity the connector's outbound grant is
     # keyed by. There is no ambient caller here; a profile can only ever
     # send as itself.
-    if profile.telegram and (telegram_server := tools.telegram(profile.path)) is not None:
+    # Its channel wait carries messenger envelopes only where the messenger
+    # is on too (issue #1084): built per flag, not decided by the token.
+    if (
+        profile.telegram
+        and (telegram_server := tools.telegram(profile.path, messenger=profile.messenger))
+        is not None
+    ):
         server.mount(telegram_server)
     # SPEC-705: the credential tools, on every profile the owner granted a
     # credential to — never on the curator's, whose unattended session must

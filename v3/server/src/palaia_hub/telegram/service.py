@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import OrderedDict, deque
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
 from ..i18n import define_messages
@@ -50,6 +50,10 @@ from .channels import (
     ChannelInbox,
     ChannelInfo,
     ChannelMessage,
+    ChannelPrompted,
+    RelayChat,
+    RelayDelivery,
+    RelayRecipients,
     SessionChannels,
     SessionDirectory,
     channel_name,
@@ -1001,6 +1005,70 @@ class TelegramService:
             routes=len(routes),
             permission_relay=any(route.senders for route in routes),
         )
+
+    def _relays_to(self, recipients: RelayRecipients, chat: RelayChat) -> bool:
+        """Whether the rule routing ``chat`` now still points at the
+        session's channel and names one of the senders who wrote from it
+        (issue #1083) — the owner may have changed either since."""
+        route = self._routes.resolve_chat(chat.bot, str(chat.chat_id), chat.chat_username)
+        if route is None or not route.senders:
+            return False
+        destination = route.destination
+        return (
+            destination.kind == "session"
+            and destination.profile == recipients.profile
+            and destination.session == recipients.name
+            and any(route.admits(sender) for sender in chat.senders)
+        )
+
+    async def relay_prompt(
+        self, *, profile: str, handle: str, session_secret: str, parts: Sequence[str]
+    ) -> ChannelPrompted:
+        """Send a Claude Code tool prompt (issue #1083) to the chats people
+        the rule names wrote from in this session — only those whose rule
+        still points at its channel and still names them, only from the
+        session that holds the channel, and through ``profile``'s grant like
+        every send. ``parts`` go out in order; a chat counts as reached once
+        all of them did.
+
+        Raises:
+            ChannelError: no session directory, or the session is not the
+                channel's current holder (:meth:`SessionChannels.
+                relay_recipients`).
+        """
+        if self._channels is None:
+            raise ChannelError(
+                "this hub has no session directory, so no Claude Code channel is open here."
+            )
+        recipients = await self._channels.relay_recipients(
+            profile=profile, handle=handle, session_secret=session_secret
+        )
+        result = ChannelPrompted(name=recipients.name)
+        for chat in recipients.chats:
+            if not self._relays_to(recipients, chat):
+                result.skipped += 1
+                continue
+            last: SentMessage | None = None
+            try:
+                for part in parts:
+                    last = await self.send(
+                        profile=profile, bot=chat.bot, chat=str(chat.chat_id), text=part
+                    )
+            except TelegramError as exc:
+                logger.info(
+                    "telegram channel %r: a tool prompt did not reach chat %s (bot %r): %s",
+                    recipients.name,
+                    chat.chat_id,
+                    chat.bot,
+                    exc,
+                )
+                result.skipped += 1
+                continue
+            if last is not None:
+                result.sent.append(
+                    RelayDelivery(bot=chat.bot, chat_id=last.chat_id, message_id=last.message_id)
+                )
+        return result
 
     def _may_receive(self, profile: str, message: ChannelMessage) -> bool:
         """Whether ``profile``'s grant, as it is now, covers ``message``'s

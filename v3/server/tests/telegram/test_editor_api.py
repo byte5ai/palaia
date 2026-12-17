@@ -30,7 +30,9 @@ import httpx
 import pytest
 import yaml
 from fastapi import FastAPI
+from signed_in_owner import SignedInOwner
 
+from palaia_hub.admin.invoker import RouteInvoker
 from palaia_hub.config import load_config
 from palaia_hub.curator.profile import CURATOR_PROFILE_PATH
 from palaia_hub.telegram.dashboard_api import (
@@ -500,3 +502,105 @@ async def test_render_leaves_the_defaults_out_but_always_says_who() -> None:
         settings
     )
     assert render_telegram_section(TelegramSettings()) == "  bots: []\n"
+
+
+# ------------------------------------------------- who may approve tool use
+
+#: A rule that lets Telegram user 7 approve the tool use of the Claude Code
+#: session on channel "laptop" (issue #1083).
+RELAY_RULE: dict[str, Any] = {
+    "bot": "personal",
+    "chat": "4242",
+    "destination": {"kind": "session", "profile": "default", "session": "laptop"},
+    "senders": [7],
+}
+
+
+def _relay_rules(config_path: Path) -> list[tuple[str, str, list[int]]]:
+    return [
+        (r.bot, r.chat, r.senders)
+        for r in _saved(config_path).routes
+        if r.destination.kind == "session"
+    ]
+
+
+async def test_who_may_approve_tool_use_changes_only_with_a_signed_in_owner(
+    app: FastAPI, config_path: Path, service: TelegramService
+) -> None:
+    """Review rc19 ("Freigaberecht über das Dashboard änderbar"): a rule's
+    senders on a ``session`` rule decide who may approve a Claude Code
+    session's tool use. In the ``locked`` posture everyone on the network may
+    use the dashboard, so adding, widening, moving or removing that right —
+    or swapping the bot it rides on — needs the signed-in owner, as
+    approving a device does. Ordinary rules stay open."""
+    refused = await _call(app, "POST", "/api/telegram/routes", RELAY_RULE)
+    assert refused.status_code == 403, refused.text
+    assert "signed-in owner" in refused.json()["detail"]
+    assert _relay_rules(config_path) == []
+    assert all(r.destination.kind != "session" for r in service.routes.routes)
+
+    signed_in = SignedInOwner(app)
+    added = await _call(signed_in, "POST", "/api/telegram/routes", RELAY_RULE)
+    assert added.status_code == 200, added.text
+    assert _relay_rules(config_path) == [("personal", "4242", [7])]
+
+    # Adding someone to the list, moving the rule to another channel or
+    # removing it: each changes who may approve.
+    for method, body in (
+        ("PUT", {**RELAY_RULE, "senders": [7, 99]}),
+        ("PUT", {**RELAY_RULE, "destination": {**RELAY_RULE["destination"], "session": "desk"}}),
+        ("PUT", {**RELAY_RULE, "chat": "5555"}),
+        ("DELETE", None),
+    ):
+        response = await _call(app, method, "/api/telegram/routes/personal/4242", body)
+        assert response.status_code == 403, (method, body, response.text)
+        assert _relay_rules(config_path) == [("personal", "4242", [7])]
+    # The bot the rule rides on is part of it: another token or transport
+    # could carry messages in Ada's name.
+    swapped = await _call(
+        app, "PATCH", "/api/telegram/bots/personal", {"token_secret": "someone_elses_bot"}
+    )
+    assert swapped.status_code == 403, swapped.text
+    assert next(b for b in _saved(config_path).bots if b.key == "personal").token_secret == (
+        "telegram_personal"
+    )
+
+    # What does not touch that right stays open in the locked posture.
+    await _ok(app, "PATCH", "/api/telegram/bots/support", {"label": "Support"})
+    await _ok(app, "PATCH", "/api/telegram/bots/personal", {"label": "Mine"})
+    await _ok(
+        app,
+        "POST",
+        "/api/telegram/routes",
+        {"bot": "support", "chat": "-1003", "destination": {"kind": "event"}, "senders": [7]},
+    )
+    await _ok(
+        app,
+        "POST",
+        "/api/telegram/routes",
+        {
+            "bot": "support",
+            "chat": "-1004",
+            "destination": {"kind": "session", "profile": "default", "session": "laptop"},
+        },
+    )
+
+    # The signed-in owner may change it.
+    moved = await _call(
+        signed_in, "PUT", "/api/telegram/routes/personal/4242", {**RELAY_RULE, "senders": [8]}
+    )
+    assert moved.status_code == 200, moved.text
+    assert ("personal", "4242", [8]) in _relay_rules(config_path)
+
+
+async def test_an_admin_tool_may_change_who_approves_tool_use(
+    app: FastAPI, config_path: Path
+) -> None:
+    """The admin tools (SPEC-703) call these routes in-process with the
+    admin guard's admission, the MCP side's owner session: a key the owner
+    gave ``hub:admin`` may change the right as the owner may."""
+    invoker = RouteInvoker()
+    invoker.bind(app)
+    answer = await invoker.call("POST", "/api/telegram/routes", json_body=RELAY_RULE)
+    assert answer.status == 200, answer.body
+    assert _relay_rules(config_path) == [("personal", "4242", [7])]

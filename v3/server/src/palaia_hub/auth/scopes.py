@@ -197,8 +197,16 @@ TELEGRAM_READ_ACTIONS: frozenset[str] = frozenset(
         "telegram_channel_info",
     }
 )
+#: ``telegram_channel_prompt`` sends a session's tool prompt to people the
+#: rules name (issue #1083), so it is a send like ``telegram_send``.
 TELEGRAM_SEND_ACTIONS: frozenset[str] = frozenset(
-    {"telegram_send", "telegram_reply", "telegram_edit", "telegram_delete"}
+    {
+        "telegram_send",
+        "telegram_reply",
+        "telegram_edit",
+        "telegram_delete",
+        "telegram_channel_prompt",
+    }
 )
 
 

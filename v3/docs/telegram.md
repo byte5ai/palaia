@@ -218,7 +218,11 @@ reason, so adding someone is a matter of copying that id into the rule.
 Ids, not `@names`: a username can change hands, an id cannot. Without
 `senders`, a rule delivers every message in its chat, as before. On a
 `session` rule the list also decides who may answer Claude Code's tool
-approvals from Telegram (§11).
+approvals from Telegram (§11) — so on such a rule, adding, changing or
+removing the list, moving the rule to another chat or channel, or changing
+the bot it uses (its token, transport or webhook secret) needs the
+signed-in owner, also in the `locked` posture where anyone on the network
+may otherwise use the dashboard. An admin key (`hub:admin`) may do it too.
 
 ### Destinations
 
@@ -270,9 +274,11 @@ why the body opens with who wrote them.
 | `telegram_channel_open` | Start listening as a Claude Code session on a channel name (§11) | `telegram:read` |
 | `telegram_channel_wait` | Wait for the next messages routed to that session (§11) | `telegram:read` |
 | `telegram_channel_close` | Stop listening (§11) | `telegram:read` |
+| `telegram_channel_info` | Whether a rule pointing at a channel name names its senders (§11) | `telegram:read` |
+| `telegram_channel_prompt` | Send the session's tool approval prompt to the chats people the rule names wrote from (§11) | `telegram:send` |
 
 There is deliberately **no tool that reads inbound messages** — see
-[ADR-006](../decisions/006-telegram-reading-surface.md). The three channel
+[ADR-006](../decisions/006-telegram-reading-surface.md). The channel
 tools are not one: they hand over only what a `session` route delivers, live,
 to the session the route names, and only for chats the profile may answer
 (§11, and the ADR's addendum).
@@ -608,9 +614,10 @@ cannot sign out a session that is not a channel.
 channel names its senders (§4, *Only these people*), the plugin offers
 Claude Code its permission relay (`claude/channel/permission`,
 code.claude.com/docs/en/channels-reference): when Claude wants to run a
-tool that needs your approval, the prompt also goes to the chat a person
-on that list last wrote from in this session, with the tool, Claude's
-description and a preview of its input, and a short code:
+tool that needs your approval, the hub also sends the prompt
+(`telegram_channel_prompt`) to the chats people on that list wrote from in
+this session (the last five), with the tool, Claude's description and a
+preview of its input, and a short code:
 
 ```text
 Claude wants to use Bash: Deploy the site
@@ -623,9 +630,15 @@ Reply "yes abcde" to allow it or "no abcde" to deny it.
 The terminal dialog stays open; whichever answer comes first counts. Only
 an answer from someone on the list counts: the hub marks each message from
 a named sender, and the plugin ignores the same words from anyone else
-(another rule open to everyone may reach the same channel). The plugin asks
-the hub when Claude Code starts it (`telegram_channel_info`), so a list
-added later takes effect with the next session. Until someone on the list
+(another rule open to everyone may reach the same channel). It counts once,
+for a prompt that is still open (at most an hour), from a chat the prompt
+went to, and only when written after the prompt there; a second answer, an
+old message with the same code or an answer from another chat changes
+nothing. The hub checks the rules each time it sends a prompt: a person
+taken off the list, or a rule moved to another channel, gets no more
+prompts, and a session another one took the channel from sends none. The
+plugin asks the hub when Claude Code starts it (`telegram_channel_info`),
+so a list added later takes effect with the next session. Until someone on the list
 has written in the session, prompts stay in the terminal only. Anyone you
 put on the list can approve or deny tool use in your session: name only
 people you would hand your keyboard to.

@@ -9,7 +9,7 @@ translated_from:
   decide-where-messages-go: "f9a1cdb0bf"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
-  talk-to-a-claude-code-session: "64d8a5be2f"
+  talk-to-a-claude-code-session: "74c623f441"
 ---
 
 palaia kann deine Telegram-Bots betreiben. Eine Nachricht, die jemand an
@@ -168,7 +168,9 @@ Tool-Freigaben auch an sie: Will Claude ein Tool ausführen, das dein Ja
 braucht, kommt die Frage in den Chat, und du antwortest `yes` oder `no` mit
 dem kurzen Code, den sie zeigt. Das Terminal fragt weiterhin auch; die erste
 Antwort zählt. Antworten von allen, die nicht auf der Liste stehen, werden
-ignoriert. Nenn nur Personen, die du auch an deine Tastatur lassen würdest.
+ignoriert, und eine Antwort zählt nur einmal und nur für eine Frage, die noch
+offen ist. Nenn nur Personen, die du auch an deine Tastatur lassen würdest.
+Wer auf dieser Liste steht, kann nur der angemeldete Inhaber ändern.
 
 **Nachrichten von anderen Agenten.** Andere KI-Sitzungen, die mit palaia
 verbunden sind, können dieser Sitzung auch [Nachrichten](/agents-messages/)

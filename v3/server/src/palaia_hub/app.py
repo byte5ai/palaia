@@ -122,7 +122,7 @@ from .stash.service import StashService
 from .stash_api import build_stash_router
 from .static import mount_dashboard
 from .targets import TargetService, build_targets_router
-from .telegram.dashboard_api import build_telegram_dashboard_router
+from .telegram.dashboard_api import build_telegram_dashboard_router, relay_secret_names
 from .telegram.runtime import TelegramRuntime
 from .telegram.webhook import build_telegram_webhook_router
 from .update_api import build_update_router
@@ -1239,6 +1239,7 @@ def create_app(
                     else None,
                     telegram_runtime,
                 ),
+                approval_secret=_approval_secret(telegram_runtime),
             )
         )
     if dynamic_gateway is not None and upstream_service is not None:
@@ -1470,6 +1471,22 @@ def _secret_change_hook(
             await hook(name)
 
     return _on_change
+
+
+def _approval_secret(
+    telegram_runtime: TelegramRuntime | None,
+) -> Callable[[str], bool] | None:
+    """Whether a secret name belongs to a Telegram bot through which people
+    may approve a Claude Code session's tool use — read from the running
+    configuration on every call, so an edit takes effect at once."""
+    if telegram_runtime is None:
+        return None
+    service = telegram_runtime.service
+
+    def approval_secret(name: str) -> bool:
+        return name in relay_secret_names(service.settings)
+
+    return approval_secret
 
 
 def _maybe_add_test_slow_route(app: FastAPI) -> None:
