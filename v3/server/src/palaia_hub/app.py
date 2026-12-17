@@ -120,6 +120,7 @@ from .startup import PROBLEMS as STARTUP_PROBLEMS
 from .stash.service import StashService
 from .stash_api import build_stash_router
 from .static import mount_dashboard
+from .targets import TargetService, build_targets_router
 from .telegram.dashboard_api import build_telegram_dashboard_router
 from .telegram.runtime import TelegramRuntime
 from .telegram.webhook import build_telegram_webhook_router
@@ -166,6 +167,21 @@ def _secret_references(config: HubConfig) -> set[str]:
     return names
 
 
+def _target_users(
+    name: str,
+    automation_store: AutomationStore | None,
+    telegram_runtime: TelegramRuntime | None,
+) -> list[str]:
+    """Who uses the agent target ``name`` (issue #1103), one line each."""
+    users: list[str] = []
+    if automation_store is not None:
+        for automation in automation_store.list_info():
+            action = automation.action
+            if action.kind == "target" and action.target == name:
+                users.append(f"automation {automation.name!r}")
+    return users
+
+
 def create_app(
     config: HubConfig | None = None,
     *,
@@ -204,6 +220,7 @@ def create_app(
     credential_service: CredentialService | None = None,
     consolidation: ConsolidationService | None = None,
     agent_service: AgentService | None = None,
+    target_service: TargetService | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
 
@@ -458,6 +475,10 @@ def create_app(
             of ``automation_store`` on purpose, same as ``stash_service``
             vs. ``hook_store`` — a caller can expose the bell without
             automations, though nothing else writes to it today.
+        target_service: the agent targets (issue #1103): outside agents and
+            services automations and Telegram rules hand work to. Given,
+            mounts ``/api/targets``, backs the automations' ``target``
+            action, and its ``target.*`` events go onto this app's bus.
         import_jobs: the hub's import jobs (issue #782). Omitted while a
             ``vault_registry`` is given, one is built under ``home``'s
             ``import-jobs/`` folder; it resumes interrupted imports from
@@ -658,9 +679,22 @@ def create_app(
             vault_registry=vault_registry,
             stash_service=stash_service,
             notification_store=notification_store,
+            # Issue #1103: the automations' agent connections.
+            targets=target_service,
+            agents=agent_service,
+            messenger=messenger_service,
             emit=_emit_automation_event,
         )
         event_bus.on(automation_dispatcher.on_event)
+
+    # Issue #1103: calls to agent targets report on the bus, never with the
+    # content they carried.
+    if target_service is not None:
+
+        def _publish_target(action: str, data: dict[str, Any]) -> None:
+            publish_event(event_bus, action, origin="targets", data=data)
+
+        target_service.publish = _publish_target
 
     hub_home = home or palaia_home()
     if import_jobs is None and vault_registry is not None:
@@ -704,7 +738,10 @@ def create_app(
                 record.name: record.path.expanduser() for record in registry_for_remotes.records()
             },
             publish=_publish_backup,
-            references=lambda: _secret_references(config),
+            references=lambda: (
+                _secret_references(config)
+                | (target_service.store.secret_names() if target_service is not None else set())
+            ),
         )
     backup_scheduler = (
         BackupScheduler(
@@ -824,6 +861,10 @@ def create_app(
             # credential's value from it for each request.
             if credential_service is not None:
                 await credential_service.aclose()
+            # Issue #1103: calls in flight read their secrets per call.
+            if target_service is not None:
+                await target_service.aclose()
+                target_service.ledger.close()
             if secret_store is not None:
                 secret_store.close()
             if client_usage is not None:
@@ -1257,6 +1298,13 @@ def create_app(
         assert automation_dispatcher is not None
         app.include_router(
             build_automations_router(automation_store, automation_outbox_, automation_dispatcher)
+        )
+    if target_service is not None:
+        app.include_router(
+            build_targets_router(
+                target_service,
+                users_of=lambda name: _target_users(name, automation_store, telegram_runtime),
+            )
         )
 
     # Issue #439: Telegram's webhook deliveries. Outside `/api/` on purpose —

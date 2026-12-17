@@ -342,6 +342,17 @@ since) raises one with the code `consolidation-interrupted`.
 | `consolidation.run.finished` | `consolidation` | the same, with the final `state` (`finished` or `stopped`) and `summary` (e.g. `2 merged, 1 moved`); an undo carries `undone` (the change numbers) | A run ends, or a run's changes were undone |
 | `consolidation.run.failed` | `consolidation` | the same, `state: failed`, `error` says why | A run could not finish (no model, the model failed three times, a write failed) |
 
+### 3.16 Agent target events (issue #1103, additive)
+
+| Event | Fires when | `data` |
+|---|---|---|
+| `target.called` | a call to an agent target succeeded | `target`, `kind`, `rule`, `test`, `replied` |
+| `target.failed` | a call failed or was stopped by a limit | `target`, `kind`, `rule`, `test`, `error` |
+
+`origin: "targets"`. `rule` is `automation:<id>`, `telegram:<bot>/<chat>` or
+`test:<name>`. Neither event carries the content of the call or a secret.
+See [targets.md](targets.md).
+
 ## 4. Outbound webhooks
 
 Configured per hook: a target `url`, an event-name filter (`["*"]` for
@@ -439,7 +450,8 @@ is wrong — never a bare stack trace.
 
 ### 7.3 Templating
 
-`{{event}}`, `{{origin}}`, `{{vault}}`, `{{permalink}}`, `{{data.<key>}}` —
+`{{event}}`, `{{origin}}`, `{{vault}}`, `{{permalink}}`, `{{data.<key>}}`, and
+`{{data}}` alone for the whole `data` object as JSON (issue #1103) —
 substituted into an action's template fields at match time (the *rendered*
 result, not the template, is what the durable outbox persists — a retry
 replays the original render, it does not re-read the envelope). A
@@ -454,6 +466,9 @@ call; a bad template **never fails delivery**.
 | `memory_write` | `vault`, plus templates for `what_it_concerns`/`why_keep`/`content`/(optional) `source` | Lands a format-spec §7 capture in the named vault's inbox — the same shape a real `capture` tool call produces. |
 | `stash_set` | `namespace`, plus templates for `key`/`value` | Sets one stash entry (`palaia_hub.stash`). |
 | `notification` | templates for `title`/(optional) `body` | Posts one entry to the dashboard notification center (`GET/POST /api/notifications/*`) — no email/push in v1. |
+| `target` | `target` (a target's name), template `text_template` (default `palaia event {{event}}` and `{{data}}`), `max_calls_per_hour` (default 20) | Hands the rendered text, labelled as untrusted, to an agent target: a Claude Code routine, Claude Managed Agents, a ChatGPT workspace agent or any HTTP service (issue #1103, [targets.md](targets.md)). Retried only as the target's kind allows; a routine that may have started is never fired twice. |
+| `agent` | `agent` (a palaia agent's name), template `text_template` | Starts a run of the palaia agent with the text as its untrusted input (issue #1103). |
+| `messenger` | `to`, `message_type`, `urgency`, templates for `subject`/`body` | Sends a messenger message as the owner (issue #1103); any MCP client picks it up, including claude.ai and ChatGPT. |
 
 Delivery is durable and retried with the exact backoff/dead-letter policy
 §4 describes for webhooks (`palaia_hub.automations.outbox`, a separate

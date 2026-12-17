@@ -10,6 +10,16 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+- Automations can hand an event to an agent: a Claude Code routine, a
+  Claude Managed Agents session, a ChatGPT workspace agent or any web
+  service (n8n, Make, Zapier, your own), set up once as a target with its
+  token kept in palaia's secret store. They can also start a palaia agent
+  or send a messenger message. Calls are limited per hour, retried only
+  where a retry cannot run the agent twice, and each target has a test
+  button and MCP admin tools (#1103).
+
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
 palaia agents: small helpers on your palaia server that work on a

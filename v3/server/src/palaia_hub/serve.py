@@ -106,6 +106,8 @@ from .oauth.verifier import (
 )
 from .stash.service import StashService
 from .stash.store import StashStore
+from .targets import LEDGER_RELATIVE_PATH as TARGETS_LEDGER_RELATIVE_PATH
+from .targets import TargetLedger, TargetService, TargetStore
 from .telegram.api import BotApi, HttpBotApi
 from .telegram.models import TelegramSettings
 from .telegram.runtime import TelegramRuntime
@@ -732,6 +734,16 @@ async def build_production_app(
     def _publish_addon_event(event: str, data: dict[str, Any]) -> None:
         publish_from_hook(event_bus, event, data, origin="market")
 
+    # Issue #1103: agent targets, the outside agents and services automations
+    # and Telegram rules hand work to. Their secrets are read from the secret
+    # store for each call; `targets.yaml` names them only.
+    targets_home = home or palaia_home()
+    target_service = TargetService(
+        TargetStore(targets_home),
+        secret_store,
+        TargetLedger(targets_home / TARGETS_LEDGER_RELATIVE_PATH),
+    )
+
     install_service = InstallService(
         market_service=market_service,
         dynamic_gateway=dynamic_gateway,
@@ -742,8 +754,11 @@ async def build_production_app(
         publish=_publish_addon_event,
         # SPEC-706: a remote that asks for a sign-in installs with one.
         sign_in_check=asks_for_sign_in,
-        # #997: a Telegram bot's secrets are never an add-on's to take.
-        secret_references=lambda: _telegram_secret_names(telegram_runtime),
+        # #997: a Telegram bot's secrets are never an add-on's to take, and
+        # #1103: nor are an agent target's.
+        secret_references=lambda: (
+            _telegram_secret_names(telegram_runtime) | target_service.store.secret_names()
+        ),
     )
 
     ai_tools_router = build_ai_tools_router(
@@ -795,6 +810,7 @@ async def build_production_app(
         update_service=update_service,
         credential_service=credential_service,
         agent_service=agent_service,
+        target_service=target_service,
     )
     return ProductionApp(
         app=app,

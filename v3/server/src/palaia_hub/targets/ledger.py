@@ -1,0 +1,162 @@
+"""What the hub remembers about calls to targets (issue #1103): how many
+were made in the last hour, and which session or conversation a target keeps
+for which conversation on palaia's side.
+
+**Calls**, for the cost and loop guard: every call a target accepts is one
+row ``(target, rule, at)``. A call is refused when its target has had
+``max_calls_per_hour`` calls in the last hour, or the rule that wants to
+make it (one automation, one Telegram route) has had its own limit. Kept on
+disk, so a restart does not reset the count, and pruned to the last hour.
+
+**Conversations**, for targets that continue a session: ``(target,
+conversation) -> session id``, so the next message from the same Telegram
+chat continues the same Managed Agents session. An id only, never content:
+ADR-006's "no message store" holds.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..security.files import harden_sqlite_database
+
+LEDGER_RELATIVE_PATH = "targets.sqlite3"
+
+#: The window both limits count over.
+WINDOW_SECONDS = 3600.0
+
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    target TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_target_calls_target ON calls(target, at);
+CREATE INDEX IF NOT EXISTS idx_target_calls_rule ON calls(rule, at);
+CREATE TABLE IF NOT EXISTS conversations (
+    target TEXT NOT NULL,
+    conversation TEXT NOT NULL,
+    session TEXT NOT NULL,
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (target, conversation)
+);
+"""
+
+
+@dataclass(frozen=True)
+class Admission:
+    """Whether a call may go ahead, and if not, which limit stopped it."""
+
+    allowed: bool
+    #: ``"target"`` or ``"rule"`` when refused.
+    limit: str | None = None
+    #: The limit that was reached.
+    maximum: int = 0
+
+
+class TargetLedger:
+    """Call counts and kept sessions, in one small SQLite file."""
+
+    def __init__(self, path: Path, *, now: Callable[[], float] = time.time) -> None:
+        self.path = Path(path)
+        self._now = now
+        self._lock = threading.RLock()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(self.path, check_same_thread=False)
+        self._conn.execute("PRAGMA journal_mode=WAL")
+        self._conn.execute("PRAGMA synchronous=NORMAL")
+        self._conn.execute("PRAGMA busy_timeout=5000")
+        self._conn.executescript(_SCHEMA_SQL)
+        self._conn.commit()
+        harden_sqlite_database(self.path)
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+        harden_sqlite_database(self.path)
+
+    # ---------------------------------------------------------------- calls
+
+    def admit(
+        self, *, target: str, rule: str, target_limit: int, rule_limit: int | None
+    ) -> Admission:
+        """Count one call of ``rule`` to ``target`` if both limits allow it.
+
+        The check and the count are one transaction, so two calls racing for
+        the last slot cannot both get it.
+        """
+        now = self._now()
+        since = now - WINDOW_SECONDS
+        with self._lock:
+            self._conn.execute("DELETE FROM calls WHERE at < ?", (since,))
+            (target_count,) = self._conn.execute(
+                "SELECT COUNT(*) FROM calls WHERE target = ? AND at >= ?", (target, since)
+            ).fetchone()
+            if int(target_count) >= target_limit:
+                self._conn.commit()
+                return Admission(False, "target", target_limit)
+            if rule_limit is not None:
+                (rule_count,) = self._conn.execute(
+                    "SELECT COUNT(*) FROM calls WHERE rule = ? AND at >= ?", (rule, since)
+                ).fetchone()
+                if int(rule_count) >= rule_limit:
+                    self._conn.commit()
+                    return Admission(False, "rule", rule_limit)
+            self._conn.execute(
+                "INSERT INTO calls(target, rule, at) VALUES (?, ?, ?)", (target, rule, now)
+            )
+            self._conn.commit()
+        return Admission(True)
+
+    def calls_last_hour(self, target: str) -> int:
+        since = self._now() - WINDOW_SECONDS
+        with self._lock:
+            (count,) = self._conn.execute(
+                "SELECT COUNT(*) FROM calls WHERE target = ? AND at >= ?", (target, since)
+            ).fetchone()
+        return int(count)
+
+    # -------------------------------------------------------- conversations
+
+    def session_for(self, target: str, conversation: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT session FROM conversations WHERE target = ? AND conversation = ?",
+                (target, conversation),
+            ).fetchone()
+        return str(row[0]) if row is not None else None
+
+    def remember_session(self, target: str, conversation: str, session: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO conversations(target, conversation, session, updated_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(target, conversation) DO UPDATE SET "
+                "session = excluded.session, updated_at = excluded.updated_at",
+                (target, conversation, session, self._now()),
+            )
+            self._conn.commit()
+
+    def forget_session(self, target: str, conversation: str) -> None:
+        with self._lock:
+            self._conn.execute(
+                "DELETE FROM conversations WHERE target = ? AND conversation = ?",
+                (target, conversation),
+            )
+            self._conn.commit()
+
+    def forget_target(self, target: str) -> None:
+        """Drop the sessions kept for a deleted or re-pointed target. Its
+        calls stay counted: deleting and re-creating a target does not reset
+        its hourly limit."""
+        with self._lock:
+            self._conn.execute("DELETE FROM conversations WHERE target = ?", (target,))
+            self._conn.commit()
+
+
+__all__ = ["LEDGER_RELATIVE_PATH", "WINDOW_SECONDS", "Admission", "TargetLedger"]

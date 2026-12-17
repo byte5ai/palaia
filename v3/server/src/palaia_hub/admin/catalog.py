@@ -55,6 +55,9 @@ from ..messenger_api import SendAsOwnerRequest
 from ..modes.api import SelfTestRequest, TunnelRequest
 from ..oauth.sign_ins_api import SignInAdminRequest, SignOutRequest
 from ..stash_api import SetBody
+from ..targets.routes import SetEnabledRequest as TargetEnabledRequest
+from ..targets.routes import TargetRequest
+from ..targets.routes import TestRequest as TargetTestRequest
 from ..telegram.dashboard_api import BotCreate, BotUpdate, GrantUpdate
 from ..telegram.models import TelegramRoute
 from ..update import UPDATE_DOCS_URL
@@ -2009,6 +2012,79 @@ def automations_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     ]
 
 
+# ---------------------------------------------------------------- agent targets
+
+
+def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    """Issue #1103: the outside agents and services automations and Telegram
+    rules hand work to. Secrets are named here, never passed: store a token
+    with palaia_secret_set first."""
+    target = {"name": "The target's name."}
+    return [
+        AdminToolSpec(
+            name="palaia_targets_list",
+            family="automations",
+            description=(
+                "The agent targets: Claude Code routines, Managed Agents, ChatGPT workspace "
+                "agents and HTTP services that automations and Telegram rules can hand work to."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/targets"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_target_create",
+            "automations",
+            "Add an agent target. Name its token's secret (store it with palaia_secret_set).",
+            "POST",
+            "/api/targets",
+            body=TargetRequest,
+        ),
+        route_tool(
+            "palaia_target_update",
+            "automations",
+            "Change an agent target (its name and kind stay).",
+            "PUT",
+            "/api/targets/{name}",
+            body=TargetRequest,
+            params=target,
+        ),
+        route_tool(
+            "palaia_target_enable",
+            "automations",
+            "Switch an agent target on or off.",
+            "PATCH",
+            "/api/targets/{name}",
+            body=TargetEnabledRequest,
+            params=target,
+        ),
+        route_tool(
+            "palaia_target_delete",
+            "automations",
+            "Delete an agent target that no automation or Telegram rule uses.",
+            "DELETE",
+            "/api/targets/{name}",
+            params=target,
+            confirm="always",
+            preview=_static("delete agent target {name}."),
+        ),
+        route_tool(
+            "palaia_target_test",
+            "automations",
+            "Send a test message to an agent target. It is a real call and counts against "
+            "the target's hourly limit.",
+            "POST",
+            "/api/targets/{name}/test",
+            body=TargetTestRequest,
+            params=target,
+            confirm="always",
+            preview=_static(
+                "send a test message to agent target {name}; it starts a real run there."
+            ),
+        ),
+    ]
+
+
 # ---------------------------------------------------------------------- agents
 
 _AGENT_PARAM = {"name": "The agent's name."}
@@ -2392,6 +2468,7 @@ def build_catalog(
         *messaging_family(toolkit),
         *telegram_family(toolkit),
         *automations_family(toolkit),
+        *targets_family(toolkit),
         *ai_tools_family(toolkit),
         *credentials_family(toolkit),
         *agents_family(toolkit),
