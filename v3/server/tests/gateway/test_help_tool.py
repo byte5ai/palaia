@@ -8,6 +8,7 @@ hub, so the answer matches the running version.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -40,11 +41,20 @@ def _server(path: str = "default") -> object:
     return build_gateway(config, {"work": FakeVaultService()}).profile_servers[path]
 
 
-def _doc_pages() -> dict[str, str]:
-    """Every page of the docs site, by its address under /docs/, with its title."""
+#: The docs site's language folders (issue #746): ``de/telegram.md`` is the
+#: German ``telegram`` page.
+LANGUAGES = ("de", "es", "fr", "it")
+
+
+def _doc_pages(language: str | None = None) -> dict[str, str]:
+    """Every English page of the docs site, by its address under /docs/, with
+    its title — or with the title of its translation into ``language``."""
     pages: dict[str, str] = {}
     for path in DOCS.rglob("*.md"):
-        meta = yaml.safe_load(path.read_text(encoding="utf-8").split("---\n")[1])
+        if path.relative_to(DOCS).parts[0] in LANGUAGES:
+            continue
+        source = DOCS / language / path.relative_to(DOCS) if language else path
+        meta = yaml.safe_load(source.read_text(encoding="utf-8").split("---\n")[1])
         relative = path.relative_to(DOCS).with_suffix("")
         parts = (
             [p for p in relative.parts if p != "index"]
@@ -91,6 +101,111 @@ async def test_a_topic_answers_that_page_as_the_docs_have_it(asked: str) -> None
     text = result.content[0].text  # type: ignore[union-attr]
     assert text.startswith("# Telegram\n\n") and body in text
     assert text.endswith("also at https://palaia.byte5.ai/docs/telegram/)")
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+async def test_the_overview_comes_in_the_language_asked_for(language: str) -> None:
+    async with Client(_server()) as client:
+        result = await client.call_tool("about_palaia", {"language": language})
+
+    data = result.structured_content
+    assert data is not None and data["language"] == language
+    listed = {entry["topic"]: entry["title"] for entry in data["topics"]}
+    assert listed == _doc_pages(language)
+    assert set(listed) == set(_doc_pages())
+    by_topic = {entry["topic"]: entry for entry in data["topics"]}
+    assert by_topic["telegram"]["url"] == f"https://palaia.byte5.ai/docs/{language}/telegram/"
+    assert by_topic["start"]["url"] == f"https://palaia.byte5.ai/docs/{language}/"
+    assert {entry["language"] for entry in data["topics"]} == {language}
+
+
+@pytest.mark.parametrize(
+    ("asked", "language"),
+    [
+        ("telegram", "de"),
+        ("/docs/de/telegram/", "de-AT"),
+        ("https://palaia.byte5.ai/docs/it/telegram/", "IT"),
+        ("connect/clients/claude-code-cli", "fr"),
+        ("start", "es"),
+    ],
+)
+async def test_a_topic_answers_the_translated_page(asked: str, language: str) -> None:
+    async with Client(_server()) as client:
+        result = await client.call_tool("about_palaia", {"topic": asked, "language": language})
+
+    data = result.structured_content
+    assert data is not None
+    locale = language[:2].lower()
+    topic = data["topic"]
+    relative = "index.md" if topic == "start" else f"{topic}.md"
+    if not (DOCS / locale / relative).is_file():
+        relative = f"{topic}/index.md"
+    source = (DOCS / locale / relative).read_text(encoding="utf-8")
+    meta = yaml.safe_load(source.split("---\n")[1])
+    body = source.split("---\n", 2)[2].strip()
+    # The English anchors the translated headings carry are not part of it.
+    assert "{#" in body and "{#" not in data["page"]
+    assert data["page"] == re.sub(r"[ \t]*\{#[a-z0-9-]+\}[ \t]*$", "", body, flags=re.MULTILINE)
+    assert data["topics"][0]["title"] == meta["title"]
+    assert data["topics"][0]["language"] == locale
+    text = result.content[0].text  # type: ignore[union-attr]
+    assert text.startswith(f"# {meta['title']}\n\n")
+    assert f"also at https://palaia.byte5.ai/docs/{locale}/" in text
+    assert "Not translated" not in text
+
+
+async def test_a_language_the_docs_do_not_come_in_gets_english() -> None:
+    async with Client(_server()) as client:
+        english = await client.call_tool("about_palaia", {"topic": "telegram"})
+        other = await client.call_tool("about_palaia", {"topic": "telegram", "language": "pt"})
+
+    assert other.structured_content is not None
+    assert other.structured_content["language"] == "en"
+    assert other.content[0].text == english.content[0].text  # type: ignore[union-attr]
+
+
+def test_a_page_not_translated_yet_answers_in_english_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    packaged = tmp_path / "help_docs"
+    (packaged / "de").mkdir(parents=True)
+    page = "---\ntitle: {title}\ndescription: {description}\n---\n\n{body}\n"
+    (packaged / "both.md").write_text(
+        page.format(title="Both", description="English.", body="## Hello\n\nEnglish text."),
+        encoding="utf-8",
+    )
+    (packaged / "de" / "both.md").write_text(
+        page.format(title="Beide", description="Deutsch.", body="## Hallo {#hello}\n\nDeutsch."),
+        encoding="utf-8",
+    )
+    (packaged / "only.md").write_text(
+        page.format(title="Only", description="Not translated.", body="Only English."),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(help_tool, "_PACKAGED_DOCS", packaged)
+
+    overview = help_tool.help_answer(language="de")
+    assert [(t.topic, t.title, t.language) for t in overview.topics] == [
+        ("both", "Beide", "de"),
+        ("only", "Only", "en"),
+    ]
+    assert overview.topics[1].url == "https://palaia.byte5.ai/docs/only/"
+    translated = help_tool.help_answer("both", "de")
+    assert translated.page == "## Hallo\n\nDeutsch."
+    fallback = help_tool.help_answer("only", "de")
+    assert fallback.page == "Only English." and fallback.language == "de"
+    assert help_tool._text(fallback, "only").endswith(
+        "also at https://palaia.byte5.ai/docs/only/. "
+        "Not translated into 'de' yet: this is the English page)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("given", "language"),
+    [("de", "de"), ("de-AT", "de"), ("fr_CA", "fr"), (" ES ", "es"), ("pt", "en"), (None, "en")],
+)
+def test_the_language_is_read_from_its_primary_tag(given: str | None, language: str) -> None:
+    assert help_tool.pick_language(given) == language
 
 
 async def test_an_unknown_topic_gets_the_list_instead_of_an_error() -> None:

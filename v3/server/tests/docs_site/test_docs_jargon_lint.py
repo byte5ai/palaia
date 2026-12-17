@@ -12,8 +12,14 @@ generated client page) marks that text as code, and code is exempt. What
 is not exempt is a page saying, in a sentence a reader has to parse, a word
 that means something inside this repository and nothing to them.
 
-Scans every Markdown file actually shipped in the site, not a fixed list —
-a new page with jargon in it fails this the same way an existing one would.
+Scans every English Markdown file actually shipped in the site, not a fixed
+list — a new page with jargon in it fails this the same way an existing one
+would. The translations (``de/``, ``es/``, ``fr/``, ``it/``, issue #746) are not
+linted: the blocklist's words are English ones, and several are ordinary
+words in another language (German "Schema" or "Inbox"), the same
+reason ``test_onboarding_jargon_lint.py`` leaves the other dictionaries out.
+The site's ``tests/translations.test.ts`` keeps every translation's code
+blocks identical to its English page's.
 """
 
 from __future__ import annotations
@@ -29,11 +35,19 @@ DOCS_CONTENT_ROOT = (
 )
 
 
+#: The translated pages' folders (``v3/site/docs/scripts/lib/locales.mjs``).
+TRANSLATION_DIRS = frozenset({"de", "es", "fr", "it"})
+
+
 def discover_pages(root: Path = DOCS_CONTENT_ROOT) -> list[Path]:
-    """Every Markdown page under the docs site's content root, sorted."""
+    """Every English Markdown page under the docs site's content root, sorted."""
     if not root.is_dir():
         return []
-    return sorted(root.rglob("*.md"))
+    return sorted(
+        page
+        for page in root.rglob("*.md")
+        if page.relative_to(root).parts[0] not in TRANSLATION_DIRS
+    )
 
 
 def test_docs_site_content_root_exists() -> None:

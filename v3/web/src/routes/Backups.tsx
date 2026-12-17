@@ -405,7 +405,7 @@ function BackupCard({
         <Disclosure summary={t.whatsIncludedTitle}>
           <p>{t.whatsIncluded}</p>
           <p>
-            <a href={docsUrl("/backup-restore/")} target="_blank" rel="noreferrer">
+            <a href={docsUrl("/backup-restore/", locale)} target="_blank" rel="noreferrer">
               {t.howToRestore}
             </a>
           </p>
@@ -701,6 +701,7 @@ function AutomaticBackupsCard({
   onRun: (name: string) => void;
 }) {
   const t = useMessages(backupsMessages);
+  const locale = useLocale();
   const { schedule, targets } = data;
   return (
     <Card data-testid="backup-schedule">
@@ -745,7 +746,7 @@ function AutomaticBackupsCard({
           </pre>
           <p>
             {t.thenRestart}{" "}
-            <a href={docsUrl("/backup-restore/")} target="_blank" rel="noreferrer">
+            <a href={docsUrl("/backup-restore/", locale)} target="_blank" rel="noreferrer">
               {t.moreAboutFolders}
             </a>
           </p>

@@ -1,10 +1,14 @@
 ---
-// The localized onboarding routes — /onboarding/de, /onboarding/fr,
-// /onboarding/es, /onboarding/it — one per non-English language the palaia.ai
-// homepage offers. English is the sibling /onboarding (../onboarding.astro).
-// The Starlight chrome (header, search) stays English; only the page's own
-// content is translated, from ../../i18n/onboarding/<lang>.json.
+// The localized onboarding routes — /de/onboarding, /es/onboarding,
+// /fr/onboarding, /it/onboarding — one per language of the docs site
+// (scripts/lib/locales.mjs). English is /onboarding (../onboarding.astro).
+// Under the language's folder like every other translated page (issue #746),
+// so Starlight's header, search and sidebar speak the language too, and its
+// language picker leads to the same page in another language. The page's own
+// content comes from ../../i18n/onboarding/<lang>.json. The earlier addresses
+// /onboarding/<lang> redirect here (astro.config.mjs `redirects`).
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { TRANSLATED_LOCALES } from "../../../scripts/lib/locales.mjs";
 import OnboardingBody from "../../components/OnboardingBody.astro";
 import { onboardingHeadings } from "../../i18n/onboarding-headings";
 import de from "../../i18n/onboarding/de.json";
@@ -16,7 +20,7 @@ const DICTS = { de, fr, es, it } as const;
 type Lang = keyof typeof DICTS;
 
 export function getStaticPaths() {
-  return (["de", "fr", "es", "it"] as Lang[]).map((lang) => ({ params: { lang } }));
+  return (TRANSLATED_LOCALES as Lang[]).map((lang) => ({ params: { lang } }));
 }
 
 const { lang } = Astro.params;
