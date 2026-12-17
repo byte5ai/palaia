@@ -38,6 +38,7 @@ from datetime import datetime
 from fastmcp.server.auth import AccessToken, TokenVerifier
 
 from ..profile_generations import GENERATION_CLAIM
+from .models import TokenRecord
 from .store import TokenStore
 
 
@@ -70,22 +71,52 @@ class PalaiaTokenVerifier(TokenVerifier):
         record = await self._store.averify(token)
         if record is None or record.profile != self._profile:
             return None
-        # SPEC-705: the generation the key was issued to lets the profile's
-        # auth refuse a key of an earlier profile under the same path
-        # (`ProfileAuth`); `iat` is for the record.
-        claims: dict[str, object] = {}
-        iat = issued_at(record.created_at)
-        if iat is not None:
-            claims["iat"] = iat
-        if record.generation is not None:
-            claims[GENERATION_CLAIM] = record.generation
-        return AccessToken(
-            token=token,
-            client_id=record.id,
-            scopes=list(record.scopes),
-            subject=record.name,
-            claims=claims,
-        )
+        return _access(token, record)
+
+
+class RunTokenVerifier(TokenVerifier):
+    """Admits only a live short-lived token issued for one profile.
+
+    For a door only the hub's own background session may use: the
+    consolidation profile (SPEC-702) "serves only the live short-lived token
+    the hub mints for the run". :class:`PalaiaTokenVerifier` would also admit
+    a persisted key created for that path, and a request it admits reaches
+    every MCP method (``initialize``, resources, prompts), not only the
+    tools the profile's guard checks (issue #1095). Here a persisted key, a
+    revoked or expired run token and a run token of another profile all get
+    fastmcp's standard 401 before MCP runs at all.
+    """
+
+    def __init__(self, store: TokenStore, profile: str) -> None:
+        super().__init__()
+        self._store = store
+        self._profile = profile
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        record = self._store.verify_ephemeral(token)
+        if record is None or record.profile != self._profile:
+            return None
+        return _access(token, record)
+
+
+def _access(token: str, record: TokenRecord) -> AccessToken:
+    """The ``AccessToken`` a profile's verifier hands fastmcp for ``record``."""
+    # SPEC-705: the generation the key was issued to lets the profile's
+    # auth refuse a key of an earlier profile under the same path
+    # (`ProfileAuth`); `iat` is for the record.
+    claims: dict[str, object] = {}
+    iat = issued_at(record.created_at)
+    if iat is not None:
+        claims["iat"] = iat
+    if record.generation is not None:
+        claims[GENERATION_CLAIM] = record.generation
+    return AccessToken(
+        token=token,
+        client_id=record.id,
+        scopes=list(record.scopes),
+        subject=record.name,
+        claims=claims,
+    )
 
 
 class HubTokenVerifier(TokenVerifier):
@@ -126,4 +157,4 @@ class HubTokenVerifier(TokenVerifier):
         )
 
 
-__all__ = ["HubTokenVerifier", "PalaiaTokenVerifier", "issued_at"]
+__all__ = ["HubTokenVerifier", "PalaiaTokenVerifier", "RunTokenVerifier", "issued_at"]

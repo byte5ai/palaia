@@ -44,7 +44,7 @@ from pydantic import AnyHttpUrl
 
 from ..auth.scopes import HUB_ADMIN_SCOPE
 from ..auth.store import TokenStore
-from ..auth.verifier import HubTokenVerifier, PalaiaTokenVerifier
+from ..auth.verifier import HubTokenVerifier, PalaiaTokenVerifier, RunTokenVerifier
 from ..events import EventBus, publish_event
 from ..profile_generations import GENERATION_CLAIM, Generation
 from .keys import ALGORITHM, SigningKey
@@ -383,6 +383,18 @@ def build_profile_auth(
     return providers
 
 
+def build_run_token_auth(profile: str, token_store: TokenStore) -> ProfileAuth:
+    """The check at the entry of a profile only a hub run may use.
+
+    SPEC-702's consolidation profile is no OAuth resource and "serves only
+    the live short-lived token the hub mints for the run". So it checks this
+    hub's run tokens and nothing else, in every mode (also with
+    ``auth_enabled: false``): every MCP request, ``initialize`` included,
+    needs a live run token issued for ``profile`` (issue #1095).
+    """
+    return ProfileAuth(verifiers=[RunTokenVerifier(token_store, profile)])
+
+
 #: The label the hub-wide verifier reports to ``on_oauth_verified`` in place
 #: of a profile path — the hub-level mounts belong to no profile.
 HUB_MOUNT_LABEL = "hub"
@@ -508,6 +520,7 @@ __all__ = [
     "build_hub_auth",
     "build_jwt_verifier",
     "build_profile_auth",
+    "build_run_token_auth",
     "log_profile_auth",
     "oauth_client_connected_hook",
     "summarize_profile_auth",
