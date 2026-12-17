@@ -37,7 +37,12 @@ Un agente ha:
 - **Un modello.** Lascialo vuoto per usare quello scelto in **Impostazioni › Modello**,
   oppure dagliene uno suo: uno strumento di AI sul server o una chiave API. Una chiave
   API viene usata solo con l'endpoint per cui è stata impostata in Impostazioni ›
-  Modello; il riepilogo indica l'indirizzo a cui va la chiave.
+  Modello; il riepilogo indica l'indirizzo a cui va la chiave. Se quell'endpoint cambia
+  in Impostazioni › Modello mentre un'esecuzione è in corso, l'esecuzione si ferma invece
+  di mandare la chiave al vecchio indirizzo.
+- **Oppure nessun modello**: con `mode: script_only` i suoi passaggi di script sono
+  l'intera esecuzione. Non gira nessun modello, e ciò che stampa l'ultimo passaggio resta
+  nel suo registro.
 - **La sua memoria.** Lì tiene le sue note e il suo stato ("ultima pagina vista", "già
   segnalato"), così l'esecuzione successiva sa cosa ha fatto quella precedente. Può
   modificare tutto in quella memoria, quindi dagli una memoria tutta sua.
@@ -56,7 +61,8 @@ Un agente ha:
   rispettare un limite del genere; con Codex o Antigravity il limite è la durata
   dell'esecuzione), quanto può spendere al mese con una chiave API e quanti messaggi al
   giorno può mandare di sua iniziativa. Un passaggio di script non ha più tempo di quello
-  che resta all'esecuzione, e si ferma quando si ferma l'esecuzione.
+  che resta all'esecuzione, e si ferma quando si ferma l'esecuzione, anche mentre la sua
+  immagine è ancora in download.
 
 ## Cosa un agente non può mai fare {#what-an-agent-can-never-do}
 
@@ -64,9 +70,11 @@ Un agente ha:
   impostazioni, creare token, installare componenti aggiuntivi, leggere segreti o
   modificare altri agenti, qualunque cosa gli dica una pagina web o un messaggio.
 - **Usare strumenti che non gli hai dato.** Le sue esecuzioni usano una chiave di breve
-  durata che apre solo il suo set di strumenti, e quella chiave scade con l'esecuzione. I
-  suoi strumenti rispondono solo a quella chiave: fuori da un'esecuzione a nessuna, e
-  durante un'esecuzione a nessun'altra chiave creata per lo stesso set di strumenti.
+  durata che apre solo il suo set di strumenti, e quella chiave scade con l'esecuzione. Il
+  suo set di strumenti risponde solo a quella chiave, per tutto ciò che offre (gli
+  strumenti, e le risorse e i prompt di un server collegato): fuori da un'esecuzione a
+  nessuna, e durante un'esecuzione a nessun'altra chiave creata per lo stesso set di
+  strumenti.
 - **Scrivere ovunque su Telegram.** Può inviare solo alle chat nel suo `reports_to` e
   rispondere alla chat che gli ha scritto. I messaggi che manda di sua iniziativa hanno
   un tetto giornaliero (5, se non imposti diversamente).
@@ -77,9 +85,12 @@ Un agente ha:
   limite di tempo; anche esecuzioni al giorno, turni del modello e spesa mensile hanno un
   tetto.
 - **Riavviarsi da solo.** Le esecuzioni di un agente non avviano mai altri agenti, e ciò
-  che scrive durante un'esecuzione non lo fa ripartire. Una modifica fatta da qualcun
-  altro nel frattempo conta comunque: quell'esecuzione segue appena finisce quella in
-  corso.
+  che scrive durante un'esecuzione non lo fa ripartire, nemmeno quando l'indice di
+  ricerca recupera le sue note più tardi. Una modifica fatta da qualcun altro nel
+  frattempo conta comunque: quell'esecuzione segue appena finisce quella in corso.
+- **Venire a sapere di altre memorie.** Gli eventi di una memoria arrivano solo a un
+  agente a cui è stata data quella memoria; un evento che non dice di quale memoria si
+  tratta non arriva a nessun agente.
 
 ## Parlare con un agente su Telegram {#talking-to-an-agent-in-telegram}
 
@@ -107,7 +118,8 @@ Le esecuzioni di uno stesso agente non si sovrappongono mai. Se viene attivato m
 sta girando, un'altra esecuzione segue quando ha finito; le ulteriori attivazioni nel
 frattempo confluiscono in quella. Se il server era spento quando era previsto un orario,
 l'agente gira una volta quando il server torna acceso, non una volta per ogni appuntamento
-perso.
+perso. Disattivare un agente scarta le esecuzioni che un orario, un evento o un messaggio
+avevano lasciato in attesa; un'esecuzione avviata a mano segue comunque.
 
 Ogni esecuzione è nel registro dell'agente (**Agenti › Esecuzioni**, oppure
 `palaia_agent_runs`): quando è iniziata, cosa l'ha avviata, come è finita, quanto è
@@ -117,7 +129,8 @@ controllo di stato della dashboard.
 
 **Esegui ora** avvia un'esecuzione a mano. **Prova** (`palaia_agent_test`) fa girare
 l'agente una volta davvero, ma i suoi messaggi Telegram tornano a te invece di essere
-inviati. Ciò che scrive nella sua memoria durante una prova resta.
+inviati. Ciò che scrive nella sua memoria durante una prova resta, e una prova conta
+tra le esecuzioni al giorno come qualsiasi altra esecuzione, perché costa lo stesso.
 
 ## Passaggi di script {#script-steps}
 
@@ -127,7 +140,8 @@ file del server, nessun diritto speciale, memoria e tempo limitati, e nessuna re
 che tu non la consenta (per scaricare una pagina serve). Non ha una chiave di palaia e
 non può usare gli strumenti di palaia. Ciò che stampa viene passato all'agente come testo
 esterno. Può tenere file in `/data`, che appartiene a quell'agente e resta tra
-un'esecuzione e l'altra.
+un'esecuzione e l'altra. Eliminare l'agente elimina anche `/data`, anche se i suoi
+passaggi di script erano stati rimossi prima.
 
 I passaggi di script hanno bisogno dell'aiutante per i componenti aggiuntivi che
 l'installer di palaia configura (lo stesso che usano i componenti aggiuntivi). Senza di

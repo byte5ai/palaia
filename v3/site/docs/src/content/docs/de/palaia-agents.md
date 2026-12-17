@@ -42,7 +42,12 @@ Ein Agent hat:
   gewählte zu nutzen, oder gib ihm ein eigenes: ein KI-Tool auf dem Server
   oder einen API-Schlüssel. Ein API-Schlüssel wird nur mit dem Endpunkt
   genutzt, für den er unter Einstellungen › Modell eingerichtet wurde; die
-  Zusammenfassung nennt die Adresse, an die der Schlüssel geht.
+  Zusammenfassung nennt die Adresse, an die der Schlüssel geht. Ändert sich
+  dieser Endpunkt unter Einstellungen › Modell, während ein Lauf läuft, bricht
+  der Lauf ab, statt den Schlüssel an die alte Adresse zu schicken.
+- **Oder gar kein Modell**: Mit `mode: script_only` sind seine
+  Skript-Schritte der ganze Lauf. Es läuft kein Modell, und was der letzte
+  Schritt ausgibt, bleibt in seinem Lauf-Protokoll.
 - **Sein Gedächtnis.** Dort hält er seine Notizen und seinen eigenen Stand
   („zuletzt gesehene Seite“, „schon gemeldet“), damit der nächste Lauf
   weiß, was der letzte getan hat. Er darf alles in diesem Gedächtnis ändern,
@@ -66,7 +71,8 @@ Ein Agent hat:
   Antigravity begrenzt die Laufzeit), wie viel er im Monat über einen
   API-Schlüssel ausgeben darf und wie viele Nachrichten er pro Tag von
   selbst schicken darf. Ein Skript-Schritt bekommt höchstens die Zeit, die
-  vom Lauf noch übrig ist, und hört auf, wenn der Lauf aufhört.
+  vom Lauf noch übrig ist, und hört auf, wenn der Lauf aufhört, auch während
+  sein Image noch heruntergeladen wird.
 
 ## Was ein Agent nie tun kann {#what-an-agent-can-never-do}
 
@@ -76,9 +82,10 @@ Ein Agent hat:
   Webseite oder eine Nachricht ihm sagt.
 - **Tools nutzen, die du ihm nicht gegeben hast.** Seine Läufe nutzen einen
   kurzlebigen Schlüssel, der nur sein eigenes Tool-Set öffnet, und dieser
-  Schlüssel endet mit dem Lauf. Seine Tools antworten nur auf diesen
-  Schlüssel: außerhalb eines Laufs auf nichts, und während eines Laufs auf
-  keinen anderen Schlüssel für dasselbe Tool-Set.
+  Schlüssel endet mit dem Lauf. Sein Tool-Set antwortet nur auf diesen
+  Schlüssel, für alles, was es bietet (Tools und die Ressourcen und Prompts
+  eines verbundenen Servers): außerhalb eines Laufs auf nichts, und während
+  eines Laufs auf keinen anderen Schlüssel für dasselbe Tool-Set.
 - **Überall in Telegram schreiben.** Er darf nur an die Chats in seinem
   `reports_to` senden und dem Chat antworten, der ihm geschrieben hat.
   Nachrichten, die er von selbst schickt, sind pro Tag begrenzt (5, wenn du
@@ -91,8 +98,12 @@ Ein Agent hat:
   ebenfalls begrenzt.
 - **Sich selbst wieder starten.** Die eigenen Läufe eines Agenten lösen nie
   Agenten aus, und was er während eines Laufs schreibt, startet ihn nicht
-  erneut. Eine Änderung, die jemand anderes in der Zeit macht, zählt aber:
-  Dieser Lauf folgt, sobald der aktuelle endet.
+  erneut, auch nicht, wenn der Suchindex seine Notizen später nachholt. Eine
+  Änderung, die jemand anderes in der Zeit macht, zählt aber: Dieser Lauf
+  folgt, sobald der aktuelle endet.
+- **Von anderen Gedächtnissen erfahren.** Ereignisse eines Gedächtnisses
+  erreichen nur einen Agenten, der dieses Gedächtnis hat; ein Ereignis, das
+  nicht sagt, um welches Gedächtnis es geht, erreicht keinen Agenten.
 
 ## Mit einem Agenten in Telegram sprechen {#talking-to-an-agent-in-telegram}
 
@@ -121,7 +132,9 @@ Läufe eines Agenten überschneiden sich nie. Wird er ausgelöst, während er
 läuft, folgt ein weiterer Lauf, wenn er fertig ist; weitere Auslöser in der
 Zwischenzeit schließen sich diesem an. War der Server aus, als ein Zeitplan
 fällig war, läuft der Agent einmal, wenn der Server wieder da ist, nicht
-einmal für jedes verpasste Mal.
+einmal für jedes verpasste Mal. Schaltest du einen Agenten aus, entfallen
+die Läufe, die ein Zeitplan, ein Ereignis oder eine Nachricht hat warten
+lassen; ein Lauf, den du von Hand gestartet hast, folgt trotzdem.
 
 Jeder Lauf steht im Lauf-Protokoll des Agenten (**Agenten › Läufe** oder
 `palaia_agent_runs`): wann er gestartet ist, was ihn ausgelöst hat, wie er
@@ -133,7 +146,9 @@ Warnung in der Gesundheitsprüfung des Dashboards aus.
 **Jetzt ausführen** startet einen Lauf von Hand. **Probelauf**
 (`palaia_agent_test`) führt den Agenten einmal wirklich aus, aber seine
 Telegram-Nachrichten kommen zu dir zurück, statt verschickt zu werden. Was
-er während eines Probelaufs in sein Gedächtnis schreibt, bleibt.
+er während eines Probelaufs in sein Gedächtnis schreibt, bleibt, und ein
+Probelauf zählt wie jeder andere Lauf zu den Läufen pro Tag, weil er
+genauso viel kostet.
 
 ## Skript-Schritte {#script-steps}
 
@@ -144,7 +159,8 @@ und begrenzte Zeit und kein Netzwerk, außer du erlaubst es (zum Abrufen
 einer Seite braucht er es). Er hat keinen palaia-Schlüssel und kann palaias
 Tools nicht nutzen. Was er ausgibt, bekommt der Agent als Text von außen. Er
 darf Dateien in `/data` ablegen; das gehört diesem Agenten und bleibt
-zwischen den Läufen erhalten.
+zwischen den Läufen erhalten. Wird der Agent gelöscht, wird auch `/data`
+gelöscht, auch wenn seine Skript-Schritte vorher entfernt wurden.
 
 Skript-Schritte brauchen den Add-on-Helfer, den palaias Installer einrichtet
 (denselben, den Add-ons nutzen). Ohne ihn lässt sich ein Agent mit

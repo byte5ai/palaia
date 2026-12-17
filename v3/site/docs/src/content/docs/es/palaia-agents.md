@@ -38,7 +38,13 @@ Un agente tiene:
 - **Un modelo.** Déjalo vacío para usar el elegido en **Ajustes › Modelo**, o
   dale uno propio: una herramienta de IA del servidor o una clave de API. Una
   clave de API solo se usa con el endpoint para el que se configuró en
-  Ajustes › Modelo; el resumen indica la dirección a la que va la clave.
+  Ajustes › Modelo; el resumen indica la dirección a la que va la clave. Si
+  ese endpoint cambia en Ajustes › Modelo mientras hay una ejecución en
+  marcha, la ejecución se detiene en lugar de enviar la clave a la dirección
+  antigua.
+- **O ningún modelo**: con `mode: script_only`, sus pasos de script son toda
+  la ejecución. No se ejecuta ningún modelo, y lo que imprime el último paso
+  se guarda en su registro.
 - **Su memoria.** Ahí guarda sus notas y su propio estado («última página
   vista», «ya avisado»), para que la siguiente ejecución sepa lo que hizo la
   anterior. Puede cambiar todo lo que hay en esa memoria, así que dale una
@@ -62,7 +68,7 @@ Un agente tiene:
   límite es la duración), cuánto puede gastar al mes con una clave de API y
   cuántos mensajes al día puede enviar por su cuenta. Un paso de script no
   recibe más que el tiempo que le queda a la ejecución, y se detiene cuando
-  ella termina.
+  ella termina, también mientras su imagen aún se está descargando.
 
 ## Lo que un agente nunca puede hacer {#what-an-agent-can-never-do}
 
@@ -71,9 +77,11 @@ Un agente tiene:
   ni cambiar otros agentes, diga lo que diga una página web o un mensaje.
 - **Usar herramientas que no le diste.** Sus ejecuciones usan una clave de
   corta duración que solo abre su propio conjunto de herramientas, y esa
-  clave caduca con la ejecución. Sus herramientas solo responden a esa
-  clave: fuera de una ejecución, a nada, y durante una ejecución, a ninguna
-  otra clave creada para el mismo conjunto de herramientas.
+  clave caduca con la ejecución. Su conjunto de herramientas solo responde a
+  esa clave, para todo lo que ofrece (herramientas, y los recursos y prompts
+  de un servidor conectado): fuera de una ejecución, a nada, y durante una
+  ejecución, a ninguna otra clave creada para el mismo conjunto de
+  herramientas.
 - **Escribir en cualquier sitio de Telegram.** Solo puede enviar a los chats
   de su `reports_to` y responder al chat que le escribió. Los mensajes que
   envía por su cuenta tienen un límite diario (5, salvo que indiques otro).
@@ -85,8 +93,12 @@ Un agente tiene:
   modelo y el gasto mensual también tienen límite.
 - **Volver a arrancarse a sí mismo.** Las ejecuciones de un agente nunca
   disparan agentes, y lo que escribe durante una ejecución no lo vuelve a
-  arrancar. Un cambio que hace otra persona mientras tanto sí cuenta: esa
-  ejecución viene cuando termine la actual.
+  arrancar, ni siquiera cuando el índice de búsqueda se pone al día con sus
+  notas más tarde. Un cambio que hace otra persona mientras tanto sí cuenta:
+  esa ejecución viene cuando termine la actual.
+- **Enterarse de otras memorias.** Los eventos de una memoria solo llegan a
+  un agente al que se le dio esa memoria; un evento que no dice de qué
+  memoria trata no llega a ningún agente.
 
 ## Hablar con un agente en Telegram {#talking-to-an-agent-in-telegram}
 
@@ -115,7 +127,9 @@ Las ejecuciones de un mismo agente nunca se solapan. Si se dispara mientras
 está en marcha, cuando termine viene una ejecución más; los demás disparos
 de mientras se suman a esa. Si el servidor estaba apagado cuando tocaba una
 ejecución programada, el agente se ejecuta una vez cuando el servidor vuelve,
-no una vez por cada ejecución perdida.
+no una vez por cada ejecución perdida. Al desactivar un agente se descartan
+las ejecuciones que un horario, un evento o un mensaje dejaron esperando; una
+ejecución que iniciaste a mano sí viene.
 
 Cada ejecución queda en el registro del agente (**Agentes › Ejecuciones**, o
 `palaia_agent_runs`): cuándo empezó, qué la inició, cómo terminó, cuánto
@@ -126,7 +140,8 @@ aviso en la comprobación de estado del panel.
 **Ejecutar ahora** inicia una ejecución a mano. **Prueba**
 (`palaia_agent_test`) ejecuta el agente una vez de verdad, pero sus mensajes
 de Telegram vuelven a ti en lugar de enviarse. Lo que escribe en su memoria
-durante una prueba se conserva.
+durante una prueba se conserva, y una prueba cuenta para las ejecuciones al
+día como cualquier otra, porque cuesta lo mismo.
 
 ## Pasos de script {#script-steps}
 
@@ -137,7 +152,8 @@ limitados y sin red salvo que se la permitas (descargar una página la
 necesita). No tiene clave de palaia y no puede usar las herramientas de
 palaia. Lo que imprime se le pasa al agente como texto de fuera. Puede
 guardar archivos en `/data`, que pertenece a ese agente y se conserva entre
-ejecuciones.
+ejecuciones. Al borrar el agente también se borra `/data`, incluso si antes
+se quitaron sus pasos de script.
 
 Los pasos de script necesitan el ayudante de complementos que configura el
 instalador de palaia (el mismo que usan los complementos). Sin él, no se

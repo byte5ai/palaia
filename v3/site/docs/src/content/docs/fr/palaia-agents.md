@@ -40,7 +40,12 @@ Un agent a :
   **Réglages › Modèle**, ou donne-lui le sien : un outil d'IA sur le
   serveur ou une clé d'API. Une clé d'API n'est utilisée qu'avec le point
   d'accès pour lequel elle a été configurée dans Réglages › Modèle ; le
-  résumé indique l'adresse à laquelle la clé est envoyée.
+  résumé indique l'adresse à laquelle la clé est envoyée. Si ce point
+  d'accès change dans Réglages › Modèle pendant une exécution, l'exécution
+  s'arrête au lieu d'envoyer la clé à l'ancienne adresse.
+- **Ou pas de modèle du tout** : avec `mode: script_only`, ses étapes de
+  script sont toute l'exécution. Aucun modèle ne tourne, et ce qu'affiche la
+  dernière étape est gardé dans son journal.
 - **Sa mémoire.** Il y garde ses notes et son propre état (« dernière page
   vue », « déjà signalé »), pour que l'exécution suivante sache ce qu'a
   fait la précédente. Il peut tout modifier dans cette mémoire : donne-lui
@@ -65,7 +70,8 @@ Un agent a :
   fait office de limite), combien il peut dépenser par mois avec une clé
   d'API, et combien de messages par jour il peut envoyer de lui-même. Une
   étape de script ne reçoit pas plus que le temps qui reste à l'exécution,
-  et s'arrête en même temps qu'elle.
+  et s'arrête en même temps qu'elle, y compris pendant que son image est
+  encore en cours de téléchargement.
 
 ## Ce qu'un agent ne peut jamais faire {#what-an-agent-can-never-do}
 
@@ -75,9 +81,11 @@ Un agent a :
   web ou un message.
 - **Utiliser des outils que tu ne lui as pas donnés.** Ses exécutions
   utilisent une clé de courte durée qui n'ouvre que son propre jeu
-  d'outils, et cette clé expire avec l'exécution. Ses outils ne répondent
-  qu'à cette clé : en dehors d'une exécution, rien ne leur répond, et
-  pendant une exécution, aucune autre clé créée pour le même jeu d'outils.
+  d'outils, et cette clé expire avec l'exécution. Son jeu d'outils ne
+  répond qu'à cette clé, pour tout ce qu'il offre (les outils, et les
+  ressources et prompts d'un serveur connecté) : en dehors d'une exécution,
+  il ne répond à rien, et pendant une exécution, à aucune autre clé créée
+  pour le même jeu d'outils.
 - **Écrire n'importe où dans Telegram.** Il ne peut envoyer qu'aux chats de
   son `reports_to`, et répondre au chat qui lui a écrit. Les messages qu'il
   envoie de lui-même sont plafonnés par jour (5, sauf si tu en décides
@@ -89,9 +97,13 @@ Un agent a :
   s'arrête à sa limite de temps ; les exécutions par jour, les tours de
   modèle et les dépenses mensuelles sont aussi plafonnés.
 - **Se relancer lui-même.** Les exécutions d'un agent ne déclenchent jamais
-  d'agents, et ce qu'il écrit pendant une exécution ne le relance pas. Une
+  d'agents, et ce qu'il écrit pendant une exécution ne le relance pas, pas
+  même quand l'index de recherche rattrape ses notes plus tard. Une
   modification que quelqu'un d'autre fait entre-temps compte quand même :
   cette exécution-là suit une fois celle-ci terminée.
+- **Être informé des autres mémoires.** Les événements d'une mémoire
+  n'atteignent qu'un agent à qui cette mémoire a été donnée ; un événement
+  qui ne dit pas de quelle mémoire il s'agit n'atteint aucun agent.
 
 ## Parler à un agent dans Telegram {#talking-to-an-agent-in-telegram}
 
@@ -121,6 +133,9 @@ déclenché pendant qu'il tourne, une exécution de plus suit quand il a
 fini ; les déclenchements suivants entre-temps se joignent à celle-ci. Si
 le serveur était éteint au moment prévu par un horaire, l'agent tourne une
 fois quand le serveur revient, pas une fois pour chaque occasion manquée.
+Désactiver un agent supprime les exécutions qu'un horaire, un événement ou
+un message avait mises en attente ; une exécution lancée à la main suit
+quand même.
 
 Chaque exécution figure dans le journal de l'agent (**Agents › Exécutions**,
 ou `palaia_agent_runs`) : quand elle a commencé, ce qui l'a lancée, comment
@@ -132,7 +147,9 @@ un avertissement dans le contrôle de santé du tableau de bord.
 **Exécuter maintenant** lance une exécution à la main. **Essai**
 (`palaia_agent_test`) fait tourner l'agent une fois pour de vrai, mais ses
 messages Telegram te reviennent au lieu d'être envoyés. Ce qu'il écrit dans
-sa mémoire pendant un essai est conservé.
+sa mémoire pendant un essai est conservé, et un essai compte dans les
+exécutions par jour comme n'importe quelle autre exécution, puisqu'il coûte
+autant.
 
 ## Étapes de script {#script-steps}
 
@@ -144,6 +161,8 @@ mémoire et temps limités, et pas de réseau sauf si tu l'autorises
 pas utiliser les outils de palaia. Ce qu'elle affiche est transmis à
 l'agent comme texte venu de l'extérieur. Elle peut garder des fichiers dans
 `/data`, qui appartient à cet agent et survit d'une exécution à l'autre.
+Supprimer l'agent supprime aussi `/data`, même si ses étapes de script
+avaient été retirées avant.
 
 Les étapes de script ont besoin du service auxiliaire des modules que met
 en place l'installateur de palaia (le même que celui qu'utilisent les
