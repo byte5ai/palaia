@@ -185,7 +185,7 @@ def test_socket_path_appears_only_once_it_listens(
             super().listen(backlog)
 
     monkeypatch.setattr(h.socket, "socket", Probe)
-    sock = h._bind_socket(str(target))
+    sock, _made = h._bind_socket(str(target))
     try:
         assert seen == {"path_visible_at_listen": False}
         assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
@@ -195,6 +195,48 @@ def test_socket_path_appears_only_once_it_listens(
         assert [p.name for p in tmp_path.iterdir()] == ["h.sock"]
     finally:
         sock.close()
+
+
+def test_a_foreign_file_at_the_socket_path_is_left_alone(tmp_path: Any) -> None:
+    """#1091: a regular file at ``--socket`` is neither replaced nor removed."""
+    target = tmp_path / "h.sock"
+    target.write_text("someone else's", encoding="utf-8")
+    with pytest.raises(OSError, match="not a socket"):
+        h._bind_socket(str(target))
+    assert target.read_text(encoding="utf-8") == "someone else's"
+    assert [p.name for p in tmp_path.iterdir()] == ["h.sock"]
+
+
+def test_a_foreign_file_at_the_old_private_name_is_left_alone(tmp_path: Any) -> None:
+    """#1091: the private name the socket is bound under is the helper's own;
+    a file at the old fixed name ``<socket>.l`` neither stops nor loses."""
+    target = tmp_path / "h.sock"
+    foreign = tmp_path / "h.sock.l"
+    foreign.write_text("someone else's", encoding="utf-8")
+    sock, _made = h._bind_socket(str(target))
+    try:
+        assert stat.S_ISSOCK(os.lstat(target).st_mode)
+        assert foreign.read_text(encoding="utf-8") == "someone else's"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["h.sock", "h.sock.l"]
+    finally:
+        sock.close()
+
+
+def test_the_end_removes_only_the_socket_the_helper_made(tmp_path: Any) -> None:
+    """#1091: a file that took the socket's path meanwhile stays."""
+    target = tmp_path / "h.sock"
+    sock, made = h._bind_socket(str(target))
+    sock.close()
+    os.unlink(target)
+    target.write_text("someone else's", encoding="utf-8")
+    h._remove_own_socket(str(target), made)
+    assert target.read_text(encoding="utf-8") == "someone else's"
+
+    os.unlink(target)
+    sock, made = h._bind_socket(str(target))
+    sock.close()
+    h._remove_own_socket(str(target), made)
+    assert not target.exists()
 
 
 def test_foreign_peer_uid_is_closed_without_reply(start_helper: Any, henv: HelperEnv) -> None:

@@ -14,6 +14,8 @@ capability a user would notice.
 
 ### Install and update
 
+- **The installer no longer calls a server new when it cannot read its nftables rules**: a failing `nft list ruleset` now says it is unclear whether a firewall is in effect, as the iptables checks already do (#1091).
+- **palaia's source archive builds the same package as the repository**: it now carries the docs pages and client skills the built hub serves (#1091).
 - **`palaia update` starts on Windows**, and `--file` reaches every step: the printed line checks, downloads and restarts the compose file you named, not the one in the current folder. The compose update line also stops for a palaia image without a tag, the Windows line compares tags exactly and fails on a refusal or a compose file compose cannot read, and the repair line for a mirror image runs in Windows PowerShell. Settings › Updates no longer breaks when it asks a hub rolled back to an older version (#1091).
 
 ### Telegram
@@ -40,6 +42,34 @@ capability a user would notice.
 - **Approve Claude Code's tool use from Telegram.** When a rule to a Claude
   Code session names its people, the session sends its approval prompts to
   them, and their "yes" or "no" answers the prompt. (#1083)
+
+### Crash safety
+
+- **Sign-ins, push tokens and the AI tools helper hold up in races (#1091).**
+  Signing out of an add-on while palaia was about to renew its sign-in, or
+  while a new sign-in was still being prepared, no longer brings the old
+  sign-in back. An old vault push token stays locked for its owner even
+  when the start could not list the stored secrets. The AI tools helper no
+  longer replaces or deletes a file that is not its own socket.
+  `palaia signout` on a device stops with a message instead of removing
+  the device certificate while it cannot take its lock. An
+  `Accept-Language` header that weighs a language higher further down now
+  picks that language.
+
+### Fixes
+
+- **A long memory purpose no longer pushes palaia's rules out.** Apps that
+  keep only the first 4,096 characters of palaia's instructions now always
+  get the memory rules and the hint to `about_palaia`; a very long purpose
+  is shortened there (`memory_status` still shows it whole). With semantic
+  tool search on, connected apps get the memory rules too. (#1091)
+- **The "grant again" notice on the Overview goes away** as soon as the
+  credential is granted again, without a restart. (#1091)
+- **Imports:** a duplicated browser tab no longer cancels the import the
+  first tab has open, and the tool choice and a failed check now offer
+  "Cancel this import". (#1091)
+- **The backup folder example on the Backups page** now shows `/backups`,
+  the folder an installer or Raspberry Pi install gives palaia. (#1091)
 
 ### Setup
 
