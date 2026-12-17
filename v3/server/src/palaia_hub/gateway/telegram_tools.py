@@ -50,7 +50,7 @@ from mcp.types import ToolAnnotations
 from pydantic import AliasChoices, Field
 from starlette.types import ASGIApp
 
-from ..auth.enforcement import missing_telegram_scope_error
+from ..auth.enforcement import missing_messenger_scope_error, missing_telegram_scope_error
 from ..telegram.channels import (
     DEFAULT_WAIT_SECONDS,
     MAX_WAIT_SECONDS,
@@ -75,6 +75,28 @@ TELEGRAM_TOOL_ACTIONS: tuple[str, ...] = (
 
 #: Opens every channel tool's description: these three are the plugin's,
 #: not a model's, and a model reading the tool list should know that first.
+#: How many envelope ids one wait or close call acknowledges at most.
+MAX_ACKS = 200
+
+AcksParam = Annotated[
+    list[str] | None,
+    Field(
+        max_length=MAX_ACKS,
+        description=(
+            "Messenger envelope ids an earlier wait handed over and the session "
+            "has taken, to acknowledge in its inbox (needs messenger:send)."
+        ),
+    ),
+]
+
+
+def ack_scope_error() -> ToolResult | None:
+    """Acknowledging envelopes is ``messenger_ack``'s business, so it needs
+    that tool's scope (issue #1084)."""
+    missing = missing_messenger_scope_error("messenger_ack")
+    return ToolResult(content=missing, is_error=True) if missing else None
+
+
 CHANNEL_TOOL_NOTE = (
     "For the palaia-channel plugin, the local helper that connects a Claude "
     "Code session to Telegram through this hub (claude --channels). A model "
@@ -412,7 +434,10 @@ def build_telegram_server(
             f"{CHANNEL_TOOL_NOTE}\n\nHand over the Telegram messages routed to "
             "this channel since the last call, waiting up to wait_seconds for "
             "one when there are none yet. Only what a route sent while this "
-            "session was listening — no history."
+            "session was listening — no history. With the messenger:read scope "
+            "it also hands over the messenger envelopes sent to this session's "
+            "handle that are not acked yet, as messenger_check would; acks names "
+            "envelopes to acknowledge first (needs messenger:send)."
         ),
         annotations=ToolAnnotations(
             readOnlyHint=False, destructiveHint=False, idempotentHint=False
@@ -429,9 +454,16 @@ def build_telegram_server(
                 description="How long to wait for a message when none is waiting.",
             ),
         ] = DEFAULT_WAIT_SECONDS,
+        acks: AcksParam = None,
     ) -> ToolResult:
         if (err := scope_error("telegram_channel_wait")) is not None:
             return err
+        # Issue #1084: the session's own messenger mail comes along under the
+        # messenger's own scopes — reading it is messenger_check, acking it
+        # messenger_ack.
+        if acks and (err := ack_scope_error()) is not None:
+            return err
+        envelopes = missing_messenger_scope_error("messenger_check") is None
         channels = service.channels
         if channels is None:
             return no_directory()
@@ -441,13 +473,15 @@ def build_telegram_server(
                 handle=handle,
                 session_secret=session_secret,
                 wait_seconds=wait_seconds,
+                envelopes=envelopes,
+                acks=acks or (),
             )
         except TelegramError as exc:
             return _channel_error_result(exc)
-        return ToolResult(
-            content=f"{len(batch.messages)} Telegram message(s) on channel {batch.name!r}",
-            structured_content=batch,
-        )
+        text = f"{len(batch.messages)} Telegram message(s) on channel {batch.name!r}"
+        if batch.envelopes:
+            text += f", {len(batch.envelopes)} messenger envelope(s)"
+        return ToolResult(content=text, structured_content=batch)
 
     @server.tool(
         name="telegram_channel_info",
@@ -489,21 +523,24 @@ def build_telegram_server(
         description=desc(
             f"{CHANNEL_TOOL_NOTE}\n\nClose the channel and remove this session "
             "from the session directory. Routes to its name deliver nowhere "
-            "until a session opens it again."
+            "until a session opens it again. acks acknowledges messenger "
+            "envelopes taken since the last wait first."
         ),
         annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True),
     )
     async def telegram_channel_close(
-        handle: HandleParam, session_secret: SecretParam
+        handle: HandleParam, session_secret: SecretParam, acks: AcksParam = None
     ) -> ToolResult:
         if (err := scope_error("telegram_channel_close")) is not None:
+            return err
+        if acks and (err := ack_scope_error()) is not None:
             return err
         channels = service.channels
         if channels is None:
             return no_directory()
         try:
             closed = await channels.close(
-                profile=profile, handle=handle, session_secret=session_secret
+                profile=profile, handle=handle, session_secret=session_secret, acks=acks or ()
             )
         except TelegramError as exc:
             return _error_result(exc)
