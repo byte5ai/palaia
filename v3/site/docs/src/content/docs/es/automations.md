@@ -7,7 +7,7 @@ translated_from:
   the-shape-of-a-rule: "0e820bd7ec"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
-  agent-targets: "f2d1f20907"
+  agent-targets: "21efaa6050"
   webhooks: "832df82e01"
 ---
 
@@ -81,7 +81,9 @@ agentes** con **Añadir destino de agente** y luego lo eliges en el
 Los tokens y las claves van directos al almacén de secretos de palaia;
 palaia no vuelve a mostrarlos. Lo que palaia pasa va marcado como contenido
 de fuera, para que el agente lo trate como información y no como
-instrucciones tuyas.
+instrucciones tuyas. Como un destino decide a dónde va una clave guardada,
+añadir o cambiar uno necesita el inicio de sesión del panel (Ajustes ›
+Acceso e inicio de sesión).
 
 Cada destino y cada automatización tienen un límite de llamadas por hora
 (20 si no lo cambias). Si una llamada falla, palaia solo lo reintenta donde

@@ -7,7 +7,7 @@ translated_from:
   the-shape-of-a-rule: "0e820bd7ec"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
-  agent-targets: "f2d1f20907"
+  agent-targets: "21efaa6050"
   webhooks: "832df82e01"
 ---
 
@@ -83,7 +83,9 @@ Automation oder in einer
 Tokens und Schlüssel landen direkt im Geheimnisspeicher von palaia; palaia
 zeigt sie nie wieder an. Was palaia weitergibt, ist als Inhalt von außen
 gekennzeichnet, damit der Agent es als Information behandelt und nicht als
-deine Anweisung.
+deine Anweisung. Weil ein Ziel bestimmt, wohin ein gespeicherter Schlüssel
+geht, braucht das Anlegen oder Ändern eines Ziels die Dashboard-Anmeldung
+(Einstellungen › Zugang & Anmeldung).
 
 Jedes Ziel und jede Automation hat eine Grenze für Aufrufe pro Stunde (20,
 solange du nichts änderst). Schlägt ein Aufruf fehl, versucht palaia es nur

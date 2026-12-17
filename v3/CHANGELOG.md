@@ -49,6 +49,14 @@ channel.
   targets tab to add, test, switch off and delete targets, the automation
   editor offers the new actions, and a Telegram rule can name a target.
   (#1103)
+- **Agent targets keep your keys in.** Adding or changing a target, or a
+  secret a target uses, needs dashboard sign-in, since a target decides
+  where a stored key is sent; the dashboard offers to turn sign-in on. A
+  refused target, the admin journal, the hub's log and a failed call's
+  message never repeat a token, a secret address or what a service wrote
+  back. Telegram display names and group titles stay inside the forwarded
+  content, and a form or XML body is encoded field by field, so forwarded
+  text cannot add fields. (#1103)
 
 ### Telegram and Claude Code sessions
 

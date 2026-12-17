@@ -68,7 +68,9 @@ target**, then pick it in an automation's *Then* or in a
 
 Tokens and keys go straight into palaia's secret store; palaia never shows
 them again. What palaia passes on is marked as coming from outside, so the
-agent treats it as information and not as your instructions.
+agent treats it as information and not as your instructions. Because a
+target decides where a stored key is sent, adding or changing one needs
+dashboard sign-in (Settings › Access & sign-in).
 
 Each target and each automation has a limit of calls per hour (20 unless
 you change it). When a call fails, palaia tries again only where that

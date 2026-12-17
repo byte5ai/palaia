@@ -44,7 +44,6 @@ from __future__ import annotations
 
 import base64
 import bisect
-import contextvars
 import http.cookiejar
 import logging
 import re
@@ -59,6 +58,7 @@ from typing import Any
 import httpx
 from httpx import _decoders as _httpx_decoders
 
+from ..security.quiet_http_log import MUTED as HTTP_LOG_MUTED
 from .addresses import (
     CheckedBackend,
     CheckedTransport,
@@ -150,34 +150,9 @@ _MB = 1024 * 1024
 #: Set while the gateway's HTTP client works on a request. The HTTP library
 #: logs each request's URL (INFO) and, at DEBUG, the headers it receives — a
 #: query-form credential, or a provider echoing the value, would land in the
-#: hub's log. :class:`_QuietGatewayTraffic` drops those records; the gateway
-#: journals its traffic itself, without a value.
-_GATEWAY_TRAFFIC: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "palaia_gateway_traffic", default=False
-)
-
-
-class _QuietGatewayTraffic(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
-        return not _GATEWAY_TRAFFIC.get()
-
-
-_QUIET_FILTER = _QuietGatewayTraffic()
-#: A logger's filters apply only to records created on that logger, not to
-#: its children's, so every logger the HTTP library writes to is named.
-_HTTP_LOGGERS = (
-    "httpx",
-    "httpcore",
-    "httpcore.connection",
-    "httpcore.http11",
-    "httpcore.http2",
-    "httpcore.proxy",
-    "httpcore.socks",
-)
-for _name in _HTTP_LOGGERS:
-    _logger = logging.getLogger(_name)
-    if _QUIET_FILTER not in _logger.filters:
-        _logger.addFilter(_QUIET_FILTER)
+#: hub's log. :mod:`palaia_hub.security.quiet_http_log` drops those records;
+#: the gateway journals its traffic itself, without a value.
+_GATEWAY_TRAFFIC = HTTP_LOG_MUTED
 
 
 async def _quietly(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:

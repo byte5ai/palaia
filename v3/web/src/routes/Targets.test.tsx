@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
 import type { TargetConfig, TargetInfo, TargetTestResult } from "../lib/api/client";
-import { api, ApiError } from "../lib/api/client";
+import { ApiError, api } from "../lib/api/client";
 import { Automations } from "./Automations";
 
 function mount() {
@@ -328,9 +328,10 @@ describe("Agent targets tab (issue 1103)", () => {
     vi.spyOn(api, "listAutomations").mockResolvedValue([]);
     vi.spyOn(api, "listTargets").mockResolvedValue([]);
     vi.spyOn(api, "storeSecret").mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
+    // The hub's 422 for a target is one sentence that never repeats the input.
     vi.spyOn(api, "createTarget").mockRejectedValue(
       new ApiError("/api/targets", 422, {
-        detail: [{ msg: "Value error, 'oops' is not a routine id." }],
+        detail: "that is not a routine id. Fix: paste the routine's id (trig_...).",
       }),
     );
 
@@ -342,7 +343,42 @@ describe("Agent targets tab (issue 1103)", () => {
     type(dialog, /^Routine token$/, "t");
     save(dialog);
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("'oops' is not a routine id.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("that is not a routine id.");
+  });
+
+  it("without dashboard sign-in: says why adding a target needs it and offers to turn it on", async () => {
+    vi.spyOn(api, "listAutomations").mockResolvedValue([]);
+    vi.spyOn(api, "listTargets").mockResolvedValue([]);
+    vi.spyOn(api, "storeSecret").mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
+    vi.spyOn(api, "createTarget").mockRejectedValue(
+      new ApiError("/api/targets", 403, { detail: "only for a signed-in owner" }),
+    );
+    vi.spyOn(api, "mode").mockResolvedValue({
+      active_mode: "locked",
+      configured_mode: "locked",
+      restart_required: false,
+      host: "127.0.0.1",
+      auth_enabled: true,
+      oauth_enabled: false,
+      oauth_issuer: null,
+      dashboard_require_sign_in: null,
+      public_url: null,
+      tunnel: null,
+    });
+    vi.spyOn(api, "setupStatus").mockRejectedValue(new Error("not needed"));
+    vi.spyOn(api, "ownerAccount").mockResolvedValue({ configured: true });
+
+    mount();
+    await screen.findByText("No agent targets yet");
+    const dialog = openDialog("claude_routine");
+    type(dialog, /^Name$/, "triage");
+    type(dialog, /^Routine$/, "trig_abc123");
+    type(dialog, /^Routine token$/, "t");
+    save(dialog);
+
+    const blocked = await within(dialog).findByTestId("targets-need-sign-in");
+    expect(blocked).toHaveTextContent("Adding or changing a target needs dashboard sign-in");
+    expect(await within(dialog).findByRole("button", { name: "Turn on dashboard sign-in" })).toBeInTheDocument();
   });
 
   it("edits a target and keeps the stored token unless a new one is typed", async () => {

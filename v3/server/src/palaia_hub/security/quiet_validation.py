@@ -124,6 +124,11 @@ def describe_errors(errors: Sequence[Any], declared: Iterable[str]) -> str:
 class QuietValidationRoute(APIRoute):
     """An ``APIRoute`` whose 422 names the problem, never the input (module docstring)."""
 
+    def describe(self, errors: Sequence[Any], declared: set[str]) -> str:
+        """The 422's sentence. A subclass whose model raises errors of its
+        own that never quote the input may pass those on."""
+        return describe_errors(errors, declared)
+
     def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
         handler = super().get_route_handler()
         declared = _declared_fields(self)
@@ -133,7 +138,7 @@ class QuietValidationRoute(APIRoute):
                 return await handler(request)
             except RequestValidationError as exc:
                 return JSONResponse(
-                    {"detail": describe_errors(exc.errors(), declared)},
+                    {"detail": self.describe(exc.errors(), declared)},
                     status_code=422,
                     headers={"cache-control": "no-store"},
                 )

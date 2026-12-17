@@ -47,7 +47,6 @@ T = define_messages(
             ),
             "rate_limited": "{host} said there were too many requests (HTTP 429).",
             "status": "{host} answered HTTP {status}.",
-            "status_said": "{host} answered HTTP {status}: {message}",
             "bad_url": (
                 "the address stored for this target is not a full http:// or https:// address."
             ),
@@ -118,7 +117,6 @@ T = define_messages(
             ),
             "rate_limited": "{host} meldet zu viele Anfragen (HTTP 429).",
             "status": "{host} hat mit HTTP {status} geantwortet.",
-            "status_said": "{host} hat mit HTTP {status} geantwortet: {message}",
             "bad_url": (
                 "Die für dieses Ziel gespeicherte Adresse ist keine vollständige http://- oder "
                 "https://-Adresse."
@@ -190,7 +188,6 @@ T = define_messages(
             ),
             "rate_limited": "{host} dijo que había demasiadas peticiones (HTTP 429).",
             "status": "{host} respondió HTTP {status}.",
-            "status_said": "{host} respondió HTTP {status}: {message}",
             "bad_url": (
                 "La dirección guardada para este destino no es una dirección completa http:// "
                 "o https://."
@@ -267,7 +264,6 @@ T = define_messages(
             ),
             "rate_limited": "{host} signale trop de requêtes (HTTP 429).",
             "status": "{host} a répondu HTTP {status}.",
-            "status_said": "{host} a répondu HTTP {status} : {message}",
             "bad_url": (
                 "L'adresse enregistrée pour cette cible n'est pas une adresse complète http:// "
                 "ou https://."
@@ -344,7 +340,6 @@ T = define_messages(
             ),
             "rate_limited": "{host} segnala troppe richieste (HTTP 429).",
             "status": "{host} ha risposto HTTP {status}.",
-            "status_said": "{host} ha risposto HTTP {status}: {message}",
             "bad_url": (
                 "L'indirizzo salvato per questa destinazione non è un indirizzo completo "
                 "http:// o https://."

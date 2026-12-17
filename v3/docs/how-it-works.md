@@ -179,8 +179,8 @@ ships in `3.0.0-rc19` unless it says it is planned; the full list is in
   ([events](events.md)). An automation can also start a palaia agent, send a
   messenger message or hand the event to an agent outside palaia: a Claude Code
   routine, a Claude Managed Agent, a ChatGPT workspace agent or any web service,
-  set up once as a target with its token kept in palaia's secret store, limited
-  per hour and retried only where a retry cannot run the agent twice
+  set up once as a target with its token kept in palaia's secret store (this needs
+  the dashboard sign-in turned on), limited per hour and retried only where a retry cannot run the agent twice
   ([agent targets](../site/docs/src/content/docs/automations.md#agent-targets)).
   Recall is not on the bus — retrieval happens when an agent
   calls the `recall` tool, and emits no event today.

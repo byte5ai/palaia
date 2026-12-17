@@ -4516,7 +4516,7 @@
           "oneOf": [
             {
               "additionalProperties": false,
-              "description": "Any HTTP service: n8n, Make, Zapier, an own endpoint, an agent\nplatform's own \"fire\" address.\n\nThe body is a template: ``{{text}}`` is the forwarded content, already\nlabelled as untrusted (:mod:`palaia_hub.targets.framing`); ``{{source}}``\nsays where it came from; ``{{id}}`` is the call's stable id, the same on\na retry, which is also sent as the ``Idempotency-Key`` header. With a JSON\ncontent type each value is inserted JSON-escaped, so\n``\"{{text}}\"`` stays one valid string whatever the content holds.",
+              "description": "Any HTTP service: n8n, Make, Zapier, an own endpoint, an agent\nplatform's own \"fire\" address.\n\nThe body is a template: ``{{text}}`` is the forwarded content, already\nlabelled as untrusted (:mod:`palaia_hub.targets.framing`); ``{{source}}``\nsays where it came from; ``{{id}}`` is the call's stable id, the same on\na retry, which is also sent as the ``Idempotency-Key`` header. Each value\nis encoded for the content type (:func:`body_encoding`): JSON-escaped, so\n``\"{{text}}\"`` stays one valid string whatever the content holds; as one\nform value; XML-escaped. Placeholders in any other structured type are\nrefused, since the content could change the body's structure.",
               "properties": {
                 "body_template": {
                   "default": "{\"text\": \"{{text}}\", \"source\": \"{{source}}\", \"id\": \"{{id}}\", \"untrusted\": true}",
@@ -5069,7 +5069,7 @@
           "oneOf": [
             {
               "additionalProperties": false,
-              "description": "Any HTTP service: n8n, Make, Zapier, an own endpoint, an agent\nplatform's own \"fire\" address.\n\nThe body is a template: ``{{text}}`` is the forwarded content, already\nlabelled as untrusted (:mod:`palaia_hub.targets.framing`); ``{{source}}``\nsays where it came from; ``{{id}}`` is the call's stable id, the same on\na retry, which is also sent as the ``Idempotency-Key`` header. With a JSON\ncontent type each value is inserted JSON-escaped, so\n``\"{{text}}\"`` stays one valid string whatever the content holds.",
+              "description": "Any HTTP service: n8n, Make, Zapier, an own endpoint, an agent\nplatform's own \"fire\" address.\n\nThe body is a template: ``{{text}}`` is the forwarded content, already\nlabelled as untrusted (:mod:`palaia_hub.targets.framing`); ``{{source}}``\nsays where it came from; ``{{id}}`` is the call's stable id, the same on\na retry, which is also sent as the ``Idempotency-Key`` header. Each value\nis encoded for the content type (:func:`body_encoding`): JSON-escaped, so\n``\"{{text}}\"`` stays one valid string whatever the content holds; as one\nform value; XML-escaped. Placeholders in any other structured type are\nrefused, since the content could change the body's structure.",
               "properties": {
                 "body_template": {
                   "default": "{\"text\": \"{{text}}\", \"source\": \"{{source}}\", \"id\": \"{{id}}\", \"untrusted\": true}",
