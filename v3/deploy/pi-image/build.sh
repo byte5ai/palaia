@@ -37,7 +37,8 @@ WORK_DIR="${PI_IMAGE_WORK_DIR:-/tmp/pi-image-build}"
 OUTPUT_DIR="${PI_IMAGE_OUTPUT_DIR:-${WORK_DIR}/out}"
 #: Extra space appended to the base image before customizing, so Docker
 #: (~180-220MB of packages on arm64: docker.io, containerd, runc, iptables
-#: and friends) plus the palaia unit file have somewhere to land without a
+#: and friends, plus ~30MB for docker-cli's `docker` command) plus the
+#: palaia unit file have somewhere to land without a
 #: partition-full failure mid-`apt-get install`. Mostly-zero padding, which
 #: xz compresses to nearly nothing — see README.md's size-budget numbers
 #: for why this doesn't blow the stated budget.
@@ -196,6 +197,11 @@ exit 101
 EOF
     chmod +x "${rootfs}/usr/sbin/policy-rc.d"
 
+    # docker-cli (issue #443): the `docker` command palaia.service,
+    # palaia-addons.service and the updater run. Debian 13 ships it apart
+    # from docker.io (which holds only the daemon) and docker.io merely
+    # recommends it, which --no-install-recommends skips: without it both
+    # units failed at every start (203/EXEC) and the hub never came up.
     # nftables (issue #620): the `nft` tool for the port-80 redirect, which
     # keeps its rule in a table of its own. python3 runs the host updater
     # behind the dashboard's update button (issue #783) and the helper for
@@ -206,7 +212,7 @@ EOF
         set -euo pipefail
         export DEBIAN_FRONTEND=noninteractive LANG=C
         apt-get update
-        apt-get install -y --no-install-recommends docker.io nftables python3
+        apt-get install -y --no-install-recommends docker.io docker-cli nftables python3
         apt-get clean
     '
 

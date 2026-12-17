@@ -198,6 +198,25 @@ for unit in palaia-updater.path palaia-updater.service palaia-updater-setup.serv
 done
 pass "the update button's host updater is installed and enabled (palaia-updater.path, no open port)"
 
+# --- Every program palaia's units start is in the image ----------------------
+# Issue #443: Debian 13 ships the `docker` command apart from the daemon
+# (docker-cli, only recommended by docker.io), so an image without it had
+# palaia.service and palaia-addons.service fail at every start (203/EXEC)
+# while dockerd ran fine. Read from the units the image carries, so a
+# program a unit starts later on is checked as well.
+for unit in "${ROOTFS}"/etc/systemd/system/palaia*.service; do
+    [ -f "${unit}" ] || fail "no palaia unit found under /etc/systemd/system"
+    while IFS= read -r program; do
+        case "${program}" in
+            /*) ;;
+            *) fail "$(basename "${unit}") starts '${program}' without an absolute path" ;;
+        esac
+        [ -x "${ROOTFS}${program}" ] \
+            || fail "$(basename "${unit}") starts ${program}, which is not in the image"
+    done < <(sed -n -E 's/^Exec[A-Za-z]*=[-@!+:]*([^[:space:]]+).*/\1/p' "${unit}" | sort -u)
+done
+pass "every program palaia's units start is in the image (the docker command included)"
+
 # --- SSH off -----------------------------------------------------------------
 if [ -L "${ROOTFS}/etc/systemd/system/multi-user.target.wants/ssh.service" ] \
     || [ -L "${ROOTFS}/lib/systemd/system/multi-user.target.wants/ssh.service" ]; then

@@ -25,7 +25,9 @@ Raspberry Pi OS Lite.
 - **Raspberry Pi OS Lite (arm64)**, unmodified except for what's below —
   see [Base image](#base-image) for exactly which build and why.
 - **Docker** (`docker.io` from the base image's own apt archive), enabled
-  at boot, and **nftables** (the `nft` tool for the port-80 redirect).
+  at boot, with **`docker-cli`**, the `docker` command palaia's units run
+  (Debian 13 ships it apart from the daemon and only recommends it, issue
+  #443), and **nftables** (the `nft` tool for the port-80 redirect).
 - **`palaia.service`** ([`systemd/palaia.service`](systemd/palaia.service)),
   enabled at boot: runs `ghcr.io/byte5ai/palaia:<channel>` with
   `--network host` and the exact same [SPEC-502 hardening
@@ -165,8 +167,8 @@ Budget: **900MB compressed** (`.img.xz`), checked by `build.sh` after
 compression — the same "budget stated and checked" pattern
 `v3-release.yml`'s container-image size check already uses. Rough
 accounting behind that number: the unmodified base `.img.xz` is already
-~500MB; `docker.io` and its dependencies (containerd, runc, iptables,
-supporting libraries) add on the order of 150-220MB of real (non-zero,
+~500MB; `docker.io`, `docker-cli` and their dependencies (containerd,
+runc, iptables, supporting libraries) add on the order of 180-250MB of real (non-zero,
 so it compresses less well than the padding around it) content; the
 700MB of growth `build.sh` appends to make room for that install is
 mostly zero-filled and compresses to nearly nothing. 900MB leaves

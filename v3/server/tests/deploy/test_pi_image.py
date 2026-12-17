@@ -260,6 +260,80 @@ def test_build_sh_enables_docker_and_disables_ssh() -> None:
     assert "apt-get install" in build_sh and "docker.io" in build_sh
 
 
+# ---------------------------------------------------------------------------
+# Issue #443: Debian 13 ships the `docker` command (docker-cli) apart from the
+# daemon (docker.io), which only recommends it; --no-install-recommends left
+# it out, and palaia.service and palaia-addons.service failed at every start
+# with 203/EXEC (seen booting the rc18 image under emulation). build.sh names
+# docker-cli, and inspect.sh checks every program the image's palaia units
+# start against the built rootfs.
+# ---------------------------------------------------------------------------
+
+_INSPECT_PROGRAMS_RE = re.compile(
+    r"^# --- Every program palaia's units start is in the image -+\n(.*?)^# --- ",
+    re.DOTALL | re.MULTILINE,
+)
+
+
+def test_build_sh_installs_the_docker_command() -> None:
+    build_sh = (PI_IMAGE_ROOT / "build.sh").read_text(encoding="utf-8")
+    assert re.search(r"apt-get install -y --no-install-recommends .*\bdocker-cli\b", build_sh), (
+        "build.sh no longer installs docker-cli — palaia.service has no `docker` to run"
+    )
+
+
+def _units_programs() -> set[str]:
+    programs: set[str] = set()
+    for unit in SYSTEMD_DIR.glob("palaia*.service"):
+        for line in unit.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"Exec[A-Za-z]*=[-@!+:]*(\S+)", line)
+            if match:
+                programs.add(match.group(1))
+    return programs
+
+
+def _run_programs_check(rootfs: Path) -> subprocess.CompletedProcess[str]:
+    inspect_sh = (PI_IMAGE_ROOT / "inspect.sh").read_text(encoding="utf-8")
+    match = _INSPECT_PROGRAMS_RE.search(inspect_sh)
+    assert match, "inspect.sh no longer checks the programs palaia's units start"
+    script = (
+        'fail() { echo "FAIL $1"; exit 1; }\n'
+        'pass() { echo "ok $1"; }\n'
+        f"ROOTFS={str(rootfs)!r}\n" + match.group(1)
+    )
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30)
+
+
+def _rootfs_with_units(tmp_path: Path, missing: str = "") -> Path:
+    rootfs = tmp_path / "rootfs"
+    units = rootfs / "etc/systemd/system"
+    units.mkdir(parents=True)
+    for unit in SYSTEMD_DIR.glob("palaia*.service"):
+        shutil.copy(unit, units / unit.name)
+    for program in _units_programs() - {missing}:
+        path = rootfs / program.lstrip("/")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("#!/bin/sh\n", encoding="utf-8")
+        path.chmod(0o755)
+    return rootfs
+
+
+def test_the_units_start_the_docker_command() -> None:
+    assert "/usr/bin/docker" in _units_programs()
+
+
+def test_inspect_sh_fails_an_image_without_the_docker_command(tmp_path: Path) -> None:
+    result = _run_programs_check(_rootfs_with_units(tmp_path, missing="/usr/bin/docker"))
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "starts /usr/bin/docker, which is not in the image" in result.stdout
+
+
+def test_inspect_sh_passes_an_image_with_every_program(tmp_path: Path) -> None:
+    result = _run_programs_check(_rootfs_with_units(tmp_path))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.startswith("ok every program palaia's units start is in the image")
+
+
 def test_inspect_sh_asserts_the_four_spec_603_properties() -> None:
     """The SPEC's own acceptance wording: 'loop-mount inspection asserts:
     Docker enabled, palaia unit enabled, mDNS on, SSH off'."""
