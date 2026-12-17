@@ -43,6 +43,19 @@ capability a user would notice.
   Code session names its people, the session sends its approval prompts to
   them, and their "yes" or "no" answers the prompt. (#1083)
 
+### Crash safety
+
+- **Sign-ins, push tokens and the AI tools helper hold up in races (#1091).**
+  Signing out of an add-on while palaia was about to renew its sign-in, or
+  while a new sign-in was still being prepared, no longer brings the old
+  sign-in back. An old vault push token stays locked for its owner even
+  when the start could not list the stored secrets. The AI tools helper no
+  longer replaces or deletes a file that is not its own socket.
+  `palaia signout` on a device stops with a message instead of removing
+  the device certificate while it cannot take its lock. An
+  `Accept-Language` header that weighs a language higher further down now
+  picks that language.
+
 ### Add-ons
 
 - **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
