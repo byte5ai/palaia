@@ -65,6 +65,8 @@ _ERROR_DETAIL_CHARS = 300
 _WIRE_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 SettingsProvider = Callable[[], ApiModelSettings | None]
+#: Why ``settings`` may not get the stored key right now, if it may not.
+EndpointCheck = Callable[[ApiModelSettings], str | None]
 KeyProvider = Callable[[str], str | None]
 HttpClientFactory = Callable[[], httpx.AsyncClient]
 McpClientFactory = Callable[[SessionRequest], Client[Any]]
@@ -502,6 +504,10 @@ class ApiSessionRunner:
             run; default :func:`default_mcp_client`.
         timeout: seconds for the whole session.
         max_turns: model calls per session before the run gives up.
+        endpoint_check: asked right before the key is read, with the
+            settings the run will use: a reason means the key does not go
+            to that endpoint and the run stops (a palaia agent's own model,
+            SPEC-704: its key and its endpoint are checked as a pair).
     """
 
     def __init__(
@@ -514,8 +520,10 @@ class ApiSessionRunner:
         mcp_client_factory: McpClientFactory | None = None,
         timeout: float = DEFAULT_TIMEOUT,
         max_turns: int = DEFAULT_MAX_TURNS,
+        endpoint_check: EndpointCheck | None = None,
     ) -> None:
         self._settings_provider = api_settings_provider
+        self._endpoint_check = endpoint_check
         self._key_provider = key_provider
         self._ledger = ledger
         self._http_client_factory = http_client_factory or self._default_http_client
@@ -598,6 +606,13 @@ class ApiSessionRunner:
                 )
             )
         self._check_limit(settings, state)
+        # The endpoint and the key are read together, with nothing awaited
+        # in between: the key never goes to an endpoint it no longer
+        # belongs to.
+        problem = self._endpoint_check(settings) if self._endpoint_check is not None else None
+        if problem:
+            state.outcome = "endpoint_refused"
+            raise _Stop(SessionResult(exit_code=1, stderr=problem, launched=False))
         key = self._key_provider(api_key_secret_name(settings.provider)) or ""
         if not key:
             state.outcome = "no_key"
