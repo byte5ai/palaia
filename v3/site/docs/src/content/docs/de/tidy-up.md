@@ -120,7 +120,7 @@ wieder her oder keine.
 ## Welches Modell, und was es kostet {#which-model-and-what-it-costs}
 
 Ein Lauf nutzt das Modell, das du unter **Einstellungen › Modell** gewählt
-hast (siehe [KI-Tools auf deinem Server](/ai-tools/)); ein Gedächtnis
+hast (siehe [KI-Werkzeuge auf deinem Server](/ai-tools/)); ein Gedächtnis
 kann auch ein eigenes Modell nutzen. Ohne Modell wird nichts aufgeräumt,
 egal was du geantwortet hast. Mit einem API-Schlüssel gilt das monatliche
 Ausgabenlimit, das du dort festlegst: Ist es erreicht, pausieren die Läufe

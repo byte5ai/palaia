@@ -59,8 +59,8 @@ _T = define_messages(
             "one up on the Backups screen first.",
         },
         "de": {
-            "ungated": "Nur ein angemeldeter Eigentümer kann Gedächtnisse in ein "
-            "Git-Repository kopieren: Das hier eingegebene Zugriffs-Token kann in dein "
+            "ungated": "Nur ein angemeldeter Inhaber kann Gedächtnisse in ein "
+            "Git-Repository kopieren: Das hier eingegebene Zugriffstoken kann in dein "
             "Repository schreiben. Lösung: melde dich im Dashboard an oder schalte die "
             "Anmeldung unter Einstellungen › Zugang & Anmeldung ein.",
             "no_vault": "Auf diesem Hub gibt es kein Gedächtnis mit diesem Namen.",
@@ -91,7 +91,7 @@ _T = define_messages(
         "it": {
             "ungated": "Solo un proprietario che ha effettuato l'accesso può copiare "
             "le memorie in un repository git: il token di accesso inserito qui può "
-            "scrivere nel tuo repository. Soluzione: accedi al dashboard oppure attiva "
+            "scrivere nel tuo repository. Soluzione: accedi alla dashboard oppure attiva "
             "l'accesso in Impostazioni › Accesso e login.",
             "no_vault": "Su questo hub non esiste nessuna memoria con questo nome.",
             "not_pushed": "Questa memoria non viene inviata a nessun repository git.",

@@ -52,7 +52,7 @@ export const clientMessages = defineMessages("clients", {
     claudeSubtitle:
       "Die Claude-App auf Mac, Windows und dem Handy sowie claude.ai — ein benutzerdefinierter Connector",
     chatgptSubtitle:
-      "ChatGPT im Web verbindet sich über die Cloud-Adresse deines eigenen Hubs.",
+      "ChatGPT im Browser verbindet sich über die Cloud-Adresse deines eigenen Hubs.",
     grokSubtitle: "Eigene (Bring-your-own-)MCP-Connectors — Web, iOS und Android",
     reasonCloudOff: (name: string) =>
       `${name} verbindet sich aus dem Internet, braucht also Cloud-Zugang. Schalte ihn in der ` +
@@ -65,7 +65,7 @@ export const clientMessages = defineMessages("clients", {
     addCustomConnector: (name: string) =>
       `Füg in ${name} einen benutzerdefinierten Connector mit dieser Adresse hinzu.`,
     claudeByHand:
-      "Öffne in Claude im Web oder in der Desktop-App Customize → Connectors, klick auf Add, " +
+      "Öffne in Claude im Browser oder in der Desktop-App Customize → Connectors, klick auf Add, " +
       "dann auf Add custom connector (oder Custom → Web) und füg diese Adresse hinzu.",
     connectorNote: (byHand: string) =>
       `${byHand} Wenn danach gefragt wird, melde dich mit deinem palaia-Konto an und erlaube den Zugriff.`,
@@ -155,7 +155,7 @@ export const clientMessages = defineMessages("clients", {
         "Usa local Work si está disponible o elige Codex (también con Free y Go).",
     ],
     claudeWhen: "Para Claude en la web, en Claude Desktop y en el móvil.",
-    chatgptWhen: "Para ChatGPT en el navegador.",
+    chatgptWhen: "Para ChatGPT en la web.",
     grokWhen: "Para Grok en la web, en iOS y en Android.",
     claudeDesktopWhen: "Para Claude Desktop sin acceso a la nube.",
     claudeDesktopWhenCloud: "Solo hace falta sin acceso a la nube.",
@@ -166,9 +166,9 @@ export const clientMessages = defineMessages("clients", {
     genericWhen: "Para cualquier app que pueda añadir un servidor por su dirección.",
     toolSetAddress: (path: string) =>
       path === "default"
-        ? "«default» en la dirección es el perfil de herramientas predeterminado de palaia, no " +
+        ? "«default» en la dirección es el conjunto de herramientas predeterminado de palaia, no " +
           "una memoria. Incluye todas tus memorias, a menos que lo cambies en Ajustes › Avanzado."
-        : `«${path}» en la dirección es un perfil de herramientas, no una memoria. En Ajustes › ` +
+        : `«${path}» en la dirección es un conjunto de herramientas, no una memoria. En Ajustes › ` +
           "Avanzado ves qué memorias incluye.",
     replacesFile: (target: string) =>
       `Este es un ${target} completo con solo palaia dentro. Úsalo únicamente si ese archivo aún ` +
@@ -279,7 +279,7 @@ export const clientMessages = defineMessages("clients", {
         "ordinateur. Prends local Work si disponible, sinon Codex (aussi avec Free et Go).",
     ],
     claudeWhen: "Pour Claude sur le web, dans Claude Desktop et sur ton téléphone.",
-    chatgptWhen: "Pour ChatGPT dans le navigateur.",
+    chatgptWhen: "Pour ChatGPT sur le web.",
     grokWhen: "Pour Grok sur le web, sur iOS et sur Android.",
     claudeDesktopWhen: "Pour Claude Desktop sans accès cloud.",
     claudeDesktopWhenCloud: "Nécessaire seulement sans accès cloud.",
@@ -290,9 +290,9 @@ export const clientMessages = defineMessages("clients", {
     genericWhen: "Pour toute app qui peut ajouter un serveur par son adresse.",
     toolSetAddress: (path: string) =>
       path === "default"
-        ? "« default » dans l'adresse est le profil d'outils par défaut de palaia, pas une " +
+        ? "« default » dans l'adresse est le jeu d'outils par défaut de palaia, pas une " +
           "mémoire. Il inclut toutes tes mémoires, sauf si tu changes cela dans Réglages › Avancé."
-        : `« ${path} » dans l'adresse est un profil d'outils, pas une mémoire. Réglages › Avancé ` +
+        : `« ${path} » dans l'adresse est un jeu d'outils, pas une mémoire. Réglages › Avancé ` +
           "montre quelles mémoires il inclut.",
     replacesFile: (target: string) =>
       `Ceci est un ${target} complet qui ne contient que palaia. Ne l'utilise que si ce fichier ` +
@@ -403,10 +403,10 @@ export const clientMessages = defineMessages("clients", {
         "local Work, se disponibile, altrimenti Codex (anche con Free e Go).",
     ],
     claudeWhen: "Per Claude sul web, in Claude Desktop e sul telefono.",
-    chatgptWhen: "Per ChatGPT nel browser.",
+    chatgptWhen: "Per ChatGPT sul web.",
     grokWhen: "Per Grok sul web, su iOS e su Android.",
-    claudeDesktopWhen: "Per Claude Desktop senza accesso al cloud.",
-    claudeDesktopWhenCloud: "Serve solo senza accesso al cloud.",
+    claudeDesktopWhen: "Per Claude Desktop senza accesso cloud.",
+    claudeDesktopWhenCloud: "Serve solo senza accesso cloud.",
     claudeCodeWhen: "Per Claude Code nel terminale.",
     codexWhen: "Per l'app desktop di ChatGPT e Codex.",
     geminiWhen: "Per Antigravity e Gemini CLI.",
@@ -414,9 +414,9 @@ export const clientMessages = defineMessages("clients", {
     genericWhen: "Per qualsiasi app che può aggiungere un server tramite il suo indirizzo.",
     toolSetAddress: (path: string) =>
       path === "default"
-        ? "«default» nell'indirizzo è il profilo di strumenti predefinito di palaia, non una " +
+        ? "«default» nell'indirizzo è il set di strumenti predefinito di palaia, non una " +
           "memoria. Include tutte le tue memorie, a meno che tu non lo cambi in Impostazioni › Avanzate."
-        : `«${path}» nell'indirizzo è un profilo di strumenti, non una memoria. In Impostazioni › ` +
+        : `«${path}» nell'indirizzo è un set di strumenti, non una memoria. In Impostazioni › ` +
           "Avanzate vedi quali memorie include.",
     replacesFile: (target: string) =>
       `Questo è un ${target} completo con dentro solo palaia. Usalo solo se quel file non ` +
@@ -430,11 +430,11 @@ export const clientMessages = defineMessages("clients", {
       "ChatGPT sul web si collega tramite l'indirizzo cloud del tuo hub.",
     grokSubtitle: "Connettori MCP personalizzati (bring-your-own) — web, iOS e Android",
     reasonCloudOff: (name: string) =>
-      `${name} si collega da internet, quindi serve l'accesso al cloud. Attivalo nella ` +
+      `${name} si collega da internet, quindi serve l'accesso cloud. Attivalo nella ` +
       "configurazione o in Impostazioni › Accesso e login; la tua dashboard resta nella tua rete privata.",
     reasonSignInOff: (name: string, planNote: string) =>
       `${name} accede a palaia con il tuo account, quindi l'accesso di palaia deve essere ` +
-      "attivo. Se non lo è ancora, finisci di attivare l'accesso al cloud in Impostazioni › Accesso e login. " +
+      "attivo. Se non lo è ancora, finisci di attivare l'accesso cloud in Impostazioni › Accesso e login. " +
       `${planNote}`,
     addCustomConnector: (name: string) =>
       `In ${name}, aggiungi un connettore personalizzato con questo indirizzo.`,
@@ -450,7 +450,7 @@ export const clientMessages = defineMessages("clients", {
       "Enterprise o Edu, dove forse un admin deve aggiungere palaia o consentirtelo. Con Pro " +
       "ChatGPT può solo consultare; OpenAI non cita Plus, Go né Free " +
       `(centro assistenza OpenAI, verificato il ${CHATGPT_PLANS_CHECKED}).`,
-    grokPlanNote: "Collegati dal web, da iOS o da Android quando l'accesso al cloud è attivo.",
+    grokPlanNote: "Collegati dal web, da iOS o da Android quando l'accesso cloud è attivo.",
     readCheck: "Cerca nella mia memoria palaia una nota chiamata Palaia connection check.",
     writeCheck:
       'Salva in palaia una nota di prova con un titolo univoco che inizia con "Palaia ' +

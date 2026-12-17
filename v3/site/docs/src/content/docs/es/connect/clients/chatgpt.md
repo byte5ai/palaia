@@ -22,7 +22,7 @@ En ChatGPT, añade un conector personalizado con esta dirección. Cuando te lo p
 https://palaia.example.com/mcp/default
 ```
 
-«default» en la dirección es el perfil de herramientas predeterminado de palaia, no una memoria. Incluye todas tus memorias, a menos que lo cambies en Ajustes › Avanzado.
+«default» en la dirección es el conjunto de herramientas predeterminado de palaia, no una memoria. Incluye todas tus memorias, a menos que lo cambies en Ajustes › Avanzado.
 
 ## Enséñale a consultar y a guardar cosas por sí sola {#teach-it-to-look-things-up-and-save-things-on-its-own}
 

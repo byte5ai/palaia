@@ -16,7 +16,7 @@ translated_from:
   update-or-start-fresh: "fbfa28672d"
   from-a-claude-chat-the-setup-extension: "44c93d5369"
   finding-it-on-your-network-palaialocal: "16f6b89435"
-  later-updating: "93afeb61e1"
+  later-updating: "ba43469faa"
 ---
 
 palaia tourne dans un seul conteneur. Si tu as déjà Docker (Docker Engine sur
@@ -519,7 +519,7 @@ cas : elles se trouvent dans le volume `palaia_home`, à part du programme.
   Un Pi flashé avec une image de `3.0.0-rc12` à `3.0.0-rc14` n'a pas d'outil
   de mise à jour. Il se met à jour avec
   `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia` ;
-  le bouton et le service auxiliaire des modules ne viennent qu'avec une image Pi plus
+  le bouton et le superviseur des modules ne viennent qu'avec une image Pi plus
   récente.
 - **Démarré avec les deux commandes `docker run`** de
   [La commande unique](#the-one-command) : télécharge la nouvelle version et,

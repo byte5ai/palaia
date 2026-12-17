@@ -11,8 +11,8 @@ Sulla stessa rete privata del tuo hub, usa [ChatGPT desktop / Codex](/connect/cl
 
 ## Cosa serve prima {#what-has-to-be-true-first}
 
-- **Se il tuo palaia è Privato:** ChatGPT si collega da internet, quindi serve l'accesso al cloud. Attivalo nella configurazione o in Impostazioni › Accesso e login; la tua dashboard resta nella tua rete privata.
-- **Se il tuo palaia è Cloud o Pubblico:** ChatGPT accede a palaia con il tuo account, quindi l'accesso di palaia deve essere attivo. Se non lo è ancora, finisci di attivare l'accesso al cloud in Impostazioni › Accesso e login. Per salvare note con la connessione web serve uno spazio di lavoro ChatGPT Business, Enterprise o Edu, dove forse un admin deve aggiungere palaia o consentirtelo. Con Pro ChatGPT può solo consultare; OpenAI non cita Plus, Go né Free (centro assistenza OpenAI, verificato il 2026-11-28).
+- **Se il tuo palaia è Privato:** ChatGPT si collega da internet, quindi serve l'accesso cloud. Attivalo nella configurazione o in Impostazioni › Accesso e login; la tua dashboard resta nella tua rete privata.
+- **Se il tuo palaia è Cloud o Pubblico:** ChatGPT accede a palaia con il tuo account, quindi l'accesso di palaia deve essere attivo. Se non lo è ancora, finisci di attivare l'accesso cloud in Impostazioni › Accesso e login. Per salvare note con la connessione web serve uno spazio di lavoro ChatGPT Business, Enterprise o Edu, dove forse un admin deve aggiungere palaia o consentirtelo. Con Pro ChatGPT può solo consultare; OpenAI non cita Plus, Go né Free (centro assistenza OpenAI, verificato il 2026-11-28).
 
 ## Quando l'accesso è attivo {#once-sign-in-is-on}
 
@@ -22,7 +22,7 @@ In ChatGPT, aggiungi un connettore personalizzato con questo indirizzo. Quando t
 https://palaia.example.com/mcp/default
 ```
 
-«default» nell'indirizzo è il profilo di strumenti predefinito di palaia, non una memoria. Include tutte le tue memorie, a meno che tu non lo cambi in Impostazioni › Avanzate.
+«default» nell'indirizzo è il set di strumenti predefinito di palaia, non una memoria. Include tutte le tue memorie, a meno che tu non lo cambi in Impostazioni › Avanzate.
 
 ## Insegnagli a consultare e salvare da solo {#teach-it-to-look-things-up-and-save-things-on-its-own}
 

@@ -71,18 +71,18 @@ _T = define_messages(
         },
         "de": {
             "owner_only_secret": (
-                "Dieses Geheimnis kann nur ein angemeldeter Eigentümer ändern: Es könnte das "
+                "Dieses Geheimnis kann nur ein angemeldeter Inhaber ändern: Es könnte das "
                 "Zugriffstoken für den Git-Push eines Gedächtnisses sein. Melde dich im "
                 "Dashboard an oder schalte die Anmeldung unter Einstellungen › Zugang & "
                 "Anmeldung ein."
             ),
             "no_secret": "Unter {name!r} ist kein Geheimnis gespeichert.",
             "curator_profile": (
-                "Das Kurator-Profil bindet nie einen externen Server ein: Es lässt ein Modell "
-                "über deine eigenen Notizen laufen, und ein externes Tool in dieser Sitzung "
+                "Das Tool-Set des Kurators bindet nie einen externen Server ein: Es lässt ein "
+                "Modell über deine eigenen Notizen laufen, und ein externes Tool in dieser Sitzung "
                 "könnte sie abgreifen."
             ),
-            "no_profile": "Es gibt kein Profil mit dem Pfad {path!r}.",
+            "no_profile": "Es gibt kein Tool-Set mit dem Pfad {path!r}.",
             "already_connected": (
                 "Unter {key!r} ist schon ein externer Server verbunden. Ändere ihn mit PATCH "
                 "oder wähl einen anderen Schlüssel."
@@ -96,11 +96,11 @@ _T = define_messages(
             ),
             "no_secret": "No hay ningún secreto guardado bajo {name!r}.",
             "curator_profile": (
-                "El perfil de curador nunca monta un servidor externo: ejecuta un modelo sobre "
-                "tus propias notas, y una herramienta externa en esa sesión podría "
-                "exfiltrarlas."
+                "El conjunto de herramientas del curador nunca monta un servidor externo: "
+                "ejecuta un modelo sobre tus propias notas, y una herramienta externa en esa "
+                "sesión podría exfiltrarlas."
             ),
-            "no_profile": "No hay ningún perfil en la ruta {path!r}.",
+            "no_profile": "No hay ningún conjunto de herramientas en la ruta {path!r}.",
             "already_connected": (
                 "Ya hay un servidor externo conectado bajo {key!r}. Cámbialo con PATCH o elige "
                 "otra clave."
@@ -114,11 +114,11 @@ _T = define_messages(
             ),
             "no_secret": "Aucun secret n'est enregistré sous {name!r}.",
             "curator_profile": (
-                "Le profil de curateur ne monte jamais de serveur externe : il fait tourner un "
-                "modèle sur tes propres notes, et un outil externe dans cette session pourrait "
-                "les exfiltrer."
+                "Le jeu d'outils du curateur ne monte jamais de serveur externe : il fait "
+                "tourner un modèle sur tes propres notes, et un outil externe dans cette "
+                "session pourrait les exfiltrer."
             ),
-            "no_profile": "Aucun profil au chemin {path!r}.",
+            "no_profile": "Aucun jeu d'outils au chemin {path!r}.",
             "already_connected": (
                 "Un serveur externe est déjà connecté sous {key!r}. Modifie-le avec PATCH ou "
                 "choisis une autre clé."
@@ -127,16 +127,16 @@ _T = define_messages(
         "it": {
             "owner_only_secret": (
                 "Solo un proprietario che ha effettuato l'accesso può cambiare questo segreto: "
-                "potrebbe essere il token di accesso del push git di una memoria. Accedi al "
+                "potrebbe essere il token di accesso del push git di una memoria. Accedi alla "
                 "dashboard oppure attiva l'accesso in Impostazioni › Accesso e login."
             ),
             "no_secret": "Nessun segreto salvato con {name!r}.",
             "curator_profile": (
-                "Il profilo curatore non monta mai un server esterno: esegue un modello sulle "
-                "tue note, e uno strumento esterno in quella sessione potrebbe "
+                "Il set di strumenti del curatore non monta mai un server esterno: esegue un "
+                "modello sulle tue note, e uno strumento esterno in quella sessione potrebbe "
                 "esfiltrarle."
             ),
-            "no_profile": "Nessun profilo al percorso {path!r}.",
+            "no_profile": "Nessun set di strumenti al percorso {path!r}.",
             "already_connected": (
                 "Un server esterno è già collegato con {key!r}. Modificalo con PATCH oppure "
                 "scegli un'altra chiave."

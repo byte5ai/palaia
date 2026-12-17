@@ -251,7 +251,7 @@ _T = define_messages(
             "kept_folder": "{path} contiene segreti, chiavi, credenziali o accessi: un "
             "ripristino precedente vi ha conservato i file di prima. palaia non scrive un "
             "backup senza password che li conterrebbe in chiaro. Soluzione: imposta una "
-            "password dei backup nel dashboard (Impostazioni › Backup) oppure recupera da "
+            "password dei backup nella dashboard (Impostazioni › Backup) oppure recupera da "
             "quella cartella ciò che ti serve e poi cancellala.",
             "no_lock_plain": "palaia non ha potuto aprire {lock} ({reason}), che tiene un "
             "backup senza password separato dall'impostazione di una password. Soluzione: "
@@ -262,10 +262,10 @@ _T = define_messages(
             "Imposta la password quando ha finito.",
             "key_unreadable": "Il file della chiave dei backup {path} non si può leggere "
             "({reason}). Soluzione: ripristinalo da un backup oppure imposta una nuova "
-            "password nel dashboard (Backup).",
+            "password nella dashboard (Backup).",
             "key_damaged": "Il file della chiave dei backup {path} è danneggiato, quindi "
             "palaia non può scrivere un backup cifrato. Soluzione: ripristinalo da un backup "
-            "oppure sostituisci la password nel dashboard (Backup, «L'ho dimenticata»).",
+            "oppure sostituisci la password nella dashboard (Backup, «L'ho dimenticata»).",
             "must_be_text": "La password dei backup deve essere testo.",
             "too_short": "La password dei backup deve avere almeno {count} caratteri.",
             "too_long": "La password dei backup deve avere al massimo {count} caratteri.",
@@ -280,7 +280,7 @@ _T = define_messages(
             "backup.",
             "key_missing": "Questo hub conserva credenziali o accessi a server esterni, ma il "
             "suo file della chiave {path} manca, quindi palaia non scrive un backup che li "
-            "conterrebbe in chiaro. Soluzione: imposta una password dei backup nel dashboard "
+            "conterrebbe in chiaro. Soluzione: imposta una password dei backup nella dashboard "
             "(Impostazioni › Backup) oppure ripristina il file della chiave da un backup; i "
             "backup precedenti continuano a richiedere la password con cui sono stati "
             "scritti.",

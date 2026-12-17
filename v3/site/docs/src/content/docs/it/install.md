@@ -16,7 +16,7 @@ translated_from:
   update-or-start-fresh: "fbfa28672d"
   from-a-claude-chat-the-setup-extension: "44c93d5369"
   finding-it-on-your-network-palaialocal: "16f6b89435"
-  later-updating: "93afeb61e1"
+  later-updating: "ba43469faa"
 ---
 
 palaia gira come un unico container. Se hai già Docker (Docker Engine su
@@ -515,7 +515,7 @@ programma.
   Un Pi scritto con un'immagine da `3.0.0-rc12` a `3.0.0-rc14` non ha il
   programma di aggiornamento. Si aggiorna con
   `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia`;
-  il pulsante e l'aiutante dei componenti aggiuntivi arrivano solo con
+  il pulsante e il supervisore dei componenti aggiuntivi arrivano solo con
   un'immagine per Pi più recente.
 - **Avviato con i due comandi `docker run`** di
   [Il comando unico](#the-one-command): scarica la nuova versione e, solo

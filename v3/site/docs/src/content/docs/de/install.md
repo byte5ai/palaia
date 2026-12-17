@@ -16,7 +16,7 @@ translated_from:
   update-or-start-fresh: "fbfa28672d"
   from-a-claude-chat-the-setup-extension: "44c93d5369"
   finding-it-on-your-network-palaialocal: "16f6b89435"
-  later-updating: "93afeb61e1"
+  later-updating: "ba43469faa"
 ---
 
 palaia läuft als ein einziger Container. Hast du schon Docker (Docker
@@ -110,7 +110,7 @@ und führt dich Schritt für Schritt durch:
    enden, sobald palaia ihre erste Anfrage bekommt.
 6. **Aufräumen** — ob palaia deine Gedächtnisse im Hintergrund mit einem
    KI-Modell aufräumt (Doppeltes zusammenführen, Zusammengehöriges
-   verknüpfen) und mit welchem: ein KI-Tool auf dem palaia-Server, ein
+   verknüpfen) und mit welchem: ein KI-Werkzeug auf dem palaia-Server, ein
    API-Schlüssel oder gar kein Modell.
 
 Die Einrichtung merkt sich, wo du bist: Nach einem Neuladen, einem Neustart
@@ -231,7 +231,7 @@ sagt, ob ein Server als neu gilt; ist sie sich nicht sicher, gilt er als
 einer, der schon vorher eingerichtet war, und nichts ändert sich.
 
 Auf einem abgesicherten Server läuft der Helfer von palaia für die
-[KI-Tools auf deinem Server](/ai-tools/) unter dem eigenen Benutzer von
+[KI-Werkzeuge auf deinem Server](/ai-tools/) unter dem eigenen Benutzer von
 palaia. Lief er vorher unter deinem Konto, installiert der Installer die
 Tools aus deinem Konto noch einmal für den Benutzer von palaia, und das Ende
 der Installation, die Übersicht und **Einstellungen › KI-Werkzeuge** nennen
@@ -515,7 +515,7 @@ liegen im Volume `palaia_home`, getrennt vom Programm.
   Ein Pi, der mit einem Image von `3.0.0-rc12` bis `3.0.0-rc14` beschrieben
   wurde, hat keinen Updater. Er wird mit
   `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia`
-  aktualisiert; der Knopf und der Add-on-Helfer kommen erst mit einem
+  aktualisiert; der Knopf und der Add-on-Supervisor kommen erst mit einem
   neueren Pi-Image.
 - **Gestartet mit den beiden `docker run`-Befehlen** aus
   [Der eine Befehl](#the-one-command): Lade die neue Version herunter und

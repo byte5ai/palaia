@@ -79,16 +79,16 @@ export const reviewQueueMessages = defineMessages("reviewQueue", {
   it: {
     approved: (title: string) => `Approvata: ${title}. palaia la applica ora.`,
     rejected: (title: string) => `Rifiutata: ${title}. Non cambia nulla.`,
-    loadErrorTitle: "Impossibile caricare ciò che va rivisto",
+    loadErrorTitle: "Impossibile caricare ciò che va controllato",
     loadErrorText: "palaia non ha risposto con le proposte del curatore.",
     loading: "Cerco proposte…",
-    emptyTitle: "Niente da rivedere",
+    emptyTitle: "Niente da controllare",
     emptyText:
       "palaia te lo chiede qui prima di unire, rinominare o archiviare una nota. Le nuove note vengono archiviate senza chiedere.",
     waiting: (n: number) =>
       `${n} ${n === 1 ? "proposta in attesa" : "proposte in attesa"}. Non cambia nulla finché non decidi.`,
     proposed: (date: string) => `· proposta il ${date}`,
-    needsReview: "Da rivedere",
+    needsReview: "Da controllare",
     details: "Dettagli",
     noDetails: "Questa proposta non ha dettagli.",
     approve: "Approva",

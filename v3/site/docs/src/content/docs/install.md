@@ -465,7 +465,7 @@ apart from the program.
   A Pi flashed with an image of `3.0.0-rc12` to `3.0.0-rc14` has no
   updater. It updates with
   `sudo docker pull ghcr.io/byte5ai/palaia:beta && sudo systemctl restart palaia`;
-  the button and the add-on helper come only with a newer Pi image.
+  the button and the add-on supervisor come only with a newer Pi image.
 - **Started with the two `docker run` commands** from
   [The one command](#the-one-command): download the new version and, only
   once that worked, remove both containers and run both commands again.

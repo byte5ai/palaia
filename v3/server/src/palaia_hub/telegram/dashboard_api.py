@@ -658,7 +658,7 @@ _T = define_messages(
                 "einen anderen Schlüssel."
             ),
             "used_rules": "die Regel(n) {rules}",
-            "used_grants": "die Freigabe(n) des Profils bzw. der Profile {profiles}",
+            "used_grants": "die Freigabe(n) des Tool-Sets bzw. der Tool-Sets {profiles}",
             "used_and": " und ",
             "bot_in_use": (
                 "Der Telegram-Bot {key!r} wird noch von {named} verwendet. Entferne diese "
@@ -673,11 +673,11 @@ _T = define_messages(
                 "Regel."
             ),
             "curator_no_telegram": (
-                "Das Kurator-Profil kann nie an Telegram senden, deshalb bekommt es keine "
-                "Freigabe. Gib stattdessen ein Profil frei, mit dem sich deine Agenten "
+                "Das Tool-Set des Kurators kann nie an Telegram senden, deshalb bekommt es keine "
+                "Freigabe. Gib stattdessen ein Tool-Set frei, mit dem sich deine Agenten "
                 "verbinden."
             ),
-            "no_grant": "Das Profil {profile!r} hat keine Telegram-Freigabe.",
+            "no_grant": "Das Tool-Set {profile!r} hat keine Telegram-Freigabe.",
         },
         "es": {
             "no_bot": "No hay ningún bot de Telegram configurado como {key!r}.",
@@ -686,7 +686,7 @@ _T = define_messages(
                 "Ya hay un bot de Telegram configurado como {key!r}. Edita ese o elige otra clave."
             ),
             "used_rules": "la(s) regla(s) {rules}",
-            "used_grants": "el/los permiso(s) del/de los perfil(es) {profiles}",
+            "used_grants": "el/los permiso(s) del/de los conjunto(s) de herramientas {profiles}",
             "used_and": " y ",
             "bot_in_use": (
                 "El bot de Telegram {key!r} aún lo usan {named}. Quita eso primero, o apaga "
@@ -700,10 +700,13 @@ _T = define_messages(
                 "Ya existe una regla para {bot}/{chat}. Edita o quita primero esa regla."
             ),
             "curator_no_telegram": (
-                "El perfil de curador nunca puede enviar a Telegram, así que no admite "
-                "permisos. Da el permiso a un perfil con el que se conecten tus agentes."
+                "El conjunto de herramientas del curador nunca puede enviar a Telegram, así "
+                "que no admite permisos. Da el permiso a un conjunto de herramientas con el "
+                "que se conecten tus agentes."
             ),
-            "no_grant": "El perfil {profile!r} no tiene ningún permiso de Telegram.",
+            "no_grant": (
+                "El conjunto de herramientas {profile!r} no tiene ningún permiso de Telegram."
+            ),
         },
         "fr": {
             "no_bot": "Aucun bot Telegram n'est configuré sous {key!r}.",
@@ -713,7 +716,9 @@ _T = define_messages(
                 "une autre clé."
             ),
             "used_rules": "la ou les règles {rules}",
-            "used_grants": "l'autorisation ou les autorisations du ou des profils {profiles}",
+            "used_grants": (
+                "l'autorisation ou les autorisations du ou des jeux d'outils {profiles}"
+            ),
             "used_and": " et ",
             "bot_in_use": (
                 "Le bot Telegram {key!r} est encore utilisé par {named}. Retire d'abord "
@@ -727,11 +732,11 @@ _T = define_messages(
                 "Une règle pour {bot}/{chat} existe déjà. Modifie ou retire d'abord cette règle."
             ),
             "curator_no_telegram": (
-                "Le profil de curateur ne peut jamais envoyer vers Telegram, donc il n'a pas "
-                "d'autorisation. Autorise plutôt un profil avec lequel tes agents se "
+                "Le jeu d'outils du curateur ne peut jamais envoyer vers Telegram, donc il n'a "
+                "pas d'autorisation. Autorise plutôt un jeu d'outils avec lequel tes agents se "
                 "connectent."
             ),
-            "no_grant": "Le profil {profile!r} n'a aucune autorisation Telegram.",
+            "no_grant": "Le jeu d'outils {profile!r} n'a aucune autorisation Telegram.",
         },
         "it": {
             "no_bot": "Nessun bot Telegram è configurato come {key!r}.",
@@ -741,7 +746,9 @@ _T = define_messages(
                 "scegli un'altra chiave."
             ),
             "used_rules": "la o le regole {rules}",
-            "used_grants": "l'autorizzazione o le autorizzazioni del o dei profili {profiles}",
+            "used_grants": (
+                "l'autorizzazione o le autorizzazioni del o dei set di strumenti {profiles}"
+            ),
             "used_and": " e ",
             "bot_in_use": (
                 "Il bot Telegram {key!r} è ancora usato da {named}. Rimuovi prima quelli "
@@ -755,11 +762,11 @@ _T = define_messages(
                 "Esiste già una regola per {bot}/{chat}. Modifica o rimuovi prima quella regola."
             ),
             "curator_no_telegram": (
-                "Il profilo curatore non può mai inviare a Telegram, quindi non ha "
-                "autorizzazioni. Autorizza invece un profilo con cui si collegano i tuoi "
-                "agenti."
+                "Il set di strumenti del curatore non può mai inviare a Telegram, quindi non "
+                "ha autorizzazioni. Autorizza invece un set di strumenti con cui si collegano "
+                "i tuoi agenti."
             ),
-            "no_grant": "Il profilo {profile!r} non ha nessuna autorizzazione Telegram.",
+            "no_grant": "Il set di strumenti {profile!r} non ha nessuna autorizzazione Telegram.",
         },
     },
 )

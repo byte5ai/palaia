@@ -83,9 +83,9 @@ _T = define_messages(
             "server di accesso dà alle app di AI l'accesso a una memoria, e questo hub "
             "non ne ha ancora nessuna.",
             "open_needs_sign_in": "Completamente pubblico richiede anche un modo per "
-            "accedere a questo dashboard — altrimenti chiunque potrebbe raggiungerlo "
+            "accedere a questa dashboard — altrimenti chiunque potrebbe raggiungerla "
             "da internet. Soluzione: imposta la tua password (nella configurazione "
-            "iniziale del dashboard o con `palaia oauth set-password`) oppure collega "
+            "iniziale della dashboard o con `palaia oauth set-password`) oppure collega "
             "un provider di accesso, e attiva il server di accesso con un indirizzo "
             "pubblico; poi scegli di nuovo completamente pubblico.",
         },
