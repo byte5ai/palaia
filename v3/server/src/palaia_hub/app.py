@@ -180,6 +180,11 @@ def _target_users(
             action = automation.action
             if action.kind == "target" and action.target == name:
                 users.append(f"automation {automation.name!r}")
+    if telegram_runtime is not None:
+        for route in telegram_runtime.service.routes.routes:
+            destination = route.destination
+            if destination.kind == "target" and destination.target == name:
+                users.append(f"Telegram rule {route.bot}/{route.chat}")
     return users
 
 
@@ -531,6 +536,8 @@ def create_app(
             publish_event(event_bus, action, origin="telegram", data=data)
 
         telegram_runtime.service.publish = _publish_telegram
+        if target_service is not None:
+            telegram_runtime.service.targets = target_service
 
     if market_service is not None:
 

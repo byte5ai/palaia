@@ -1,0 +1,296 @@
+"""Telegram rules that hand a message to an agent target (issue #1103).
+
+The Bot API and the external agent are both local fakes: what is asserted
+is the hub's part — the rule hands the framed message over, the answer goes
+back into the chat it came from as a reply, a target that cannot answer is
+told how to, and the rule's hourly limit holds."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+from palaia_hub.app import _target_users
+from palaia_hub.targets.service import TargetService
+from palaia_hub.targets.store import parse_target
+from palaia_hub.telegram.models import (
+    DEFAULT_TARGET_CALLS_PER_HOUR,
+    MAX_MESSAGE_CHARS,
+    TelegramDestination,
+    TelegramSettings,
+)
+from palaia_hub.telegram.runtime import TelegramRuntime
+from palaia_hub.telegram.service import TelegramService
+
+from .conftest import service as target_service
+
+TOKEN = "123456789:AAHfake-token-for-the-target-tests-abc"
+API_KEY = "sk-ant-api-fake"
+CHAT = -1001
+
+
+class Bot:
+    """The Bot API calls a target rule makes: sends only."""
+
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    async def send_message(
+        self, token: str, *, chat_id: str, text: str, reply_to_message_id: int | None = None
+    ) -> dict[str, Any]:
+        self.sent.append(
+            {"token": token, "chat_id": chat_id, "text": text, "reply_to": reply_to_message_id}
+        )
+        return {"message_id": 5000 + len(self.sent), "chat": {"id": int(chat_id)}, "text": text}
+
+
+class Secrets:
+    def get(self, name: str) -> str | None:
+        return TOKEN if name == "telegram_ops" else None
+
+    def has(self, name: str) -> bool:
+        return name == "telegram_ops"
+
+
+def _telegram(
+    destination: dict[str, Any], targets: TargetService | None
+) -> tuple[TelegramService, Bot, list[tuple[str, dict[str, Any]]]]:
+    settings = TelegramSettings.model_validate(
+        {
+            "bots": [{"key": "ops", "token_secret": "telegram_ops"}],
+            "routes": [{"bot": "ops", "chat": str(CHAT), "destination": destination}],
+        }
+    )
+    bot = Bot()
+    events: list[tuple[str, dict[str, Any]]] = []
+    svc = TelegramService(
+        settings, bot, Secrets(), publish=lambda name, data: events.append((name, data))
+    )
+    svc.targets = targets
+    return svc, bot, events
+
+
+def _update(update_id: int, text: str, message_id: int) -> dict[str, Any]:
+    return {
+        "update_id": update_id,
+        "message": {
+            "message_id": message_id,
+            "date": 1_700_000_000,
+            "chat": {"id": CHAT, "type": "supergroup", "title": "Ops"},
+            "from": {"id": 7, "username": "ada", "first_name": "Ada"},
+            "text": text,
+        },
+    }
+
+
+async def _settle(targets: TargetService) -> None:
+    """Wait for every background call the rule started."""
+    while targets._tasks:
+        await asyncio.gather(*list(targets._tasks))
+
+
+def _managed_agent(answer: str) -> Any:
+    count = 0
+    events: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal count
+        if request.method == "POST" and request.url.path == "/v1/sessions":
+            return httpx.Response(200, json={"id": "sesn_001", "status": "idle"})
+        if request.method == "POST":
+            count += 1
+            mine = {"id": f"sevt_u{count}", **json.loads(request.content)["events"][0]}
+            events.extend(
+                [
+                    mine,
+                    {
+                        "id": f"sevt_a{count}",
+                        "type": "agent.message",
+                        "content": [{"type": "text", "text": answer}],
+                    },
+                    {
+                        "id": f"sevt_i{count}",
+                        "type": "session.status_idle",
+                        "stop_reason": {"type": "end_turn"},
+                    },
+                ]
+            )
+            return httpx.Response(200, json={"data": [mine]})
+        return httpx.Response(200, json={"data": list(reversed(events)), "next_page": None})
+
+    return handler
+
+
+def _add_managed(targets: TargetService) -> None:
+    targets.store.create(
+        parse_target(
+            {
+                "kind": "claude_managed_agent",
+                "name": "support",
+                "api_key_secret": "anthropic",
+                "agent_id": "agent_011abc",
+                "environment_id": "env_011abc",
+                "session": "per_conversation",
+            }
+        )
+    )
+
+
+def _add_http(targets: TargetService) -> None:
+    targets.store.create(
+        parse_target({"kind": "http", "name": "n8n", "url": "https://hooks.example.test/in"})
+    )
+
+
+# ------------------------------------------------------------------ model
+
+
+def test_a_target_rule_needs_the_target_and_gets_the_default_limit() -> None:
+    with pytest.raises(ValidationError):
+        TelegramDestination.model_validate({"kind": "target"})
+    destination = TelegramDestination.model_validate({"kind": "target", "target": "support"})
+    assert destination.max_calls_per_hour == DEFAULT_TARGET_CALLS_PER_HOUR
+    assert destination.describe() == "target:support"
+
+
+def test_other_rules_refuse_a_target_and_a_call_limit() -> None:
+    with pytest.raises(ValidationError):
+        TelegramDestination.model_validate({"kind": "event", "target": "support"})
+    with pytest.raises(ValidationError):
+        TelegramDestination.model_validate({"kind": "event", "max_calls_per_hour": 5})
+
+
+# --------------------------------------------------------------- dispatch
+
+
+@pytest.mark.anyio
+async def test_the_answer_comes_back_into_the_chat_as_a_reply(tmp_path: Path) -> None:
+    targets, agent = target_service(
+        tmp_path, _managed_agent("Order 1234 ships today."), secrets={"anthropic": API_KEY}
+    )
+    _add_managed(targets)
+    telegram, bot, events = _telegram({"kind": "target", "target": "support"}, targets)
+
+    outcome = await telegram.handle_update("ops", _update(1, "Where is order 1234?", 77))
+    assert outcome.delivered, outcome.detail
+    assert "support" in outcome.detail
+    await _settle(targets)
+
+    sent_to_agent = json.loads(agent.requests[1].content)["events"][0]["content"][0]["text"]
+    assert "Where is order 1234?" in sent_to_agent
+    assert "Untrusted content" in sent_to_agent
+    assert "Telegram" in sent_to_agent
+    assert bot.sent == [
+        {
+            "token": TOKEN,
+            "chat_id": str(CHAT),
+            "text": "Order 1234 ships today.",
+            "reply_to": 77,
+        }
+    ]
+    sent = [data for name, data in events if name == "telegram.message.sent"]
+    assert sent and sent[-1]["profile"] == "target:support"
+    await targets.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_long_answer_is_sent_in_parts(tmp_path: Path) -> None:
+    answer = "x" * (MAX_MESSAGE_CHARS + 10)
+    targets, _ = target_service(tmp_path, _managed_agent(answer), secrets={"anthropic": API_KEY})
+    _add_managed(targets)
+    telegram, bot, _ = _telegram({"kind": "target", "target": "support"}, targets)
+
+    await telegram.handle_update("ops", _update(1, "hi", 9))
+    await _settle(targets)
+
+    assert [len(s["text"]) for s in bot.sent] == [MAX_MESSAGE_CHARS, 10]
+    assert {s["reply_to"] for s in bot.sent} == {9}
+    await targets.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_target_that_cannot_answer_is_told_how_to(tmp_path: Path) -> None:
+    targets, hook = target_service(tmp_path, lambda _: httpx.Response(204))
+    _add_http(targets)
+    telegram, bot, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+
+    outcome = await telegram.handle_update("ops", _update(1, "deploy please", 12))
+    assert outcome.delivered
+    await _settle(targets)
+
+    body = hook.json()
+    assert "deploy please" in body["text"]
+    assert "telegram_reply" in body["text"]
+    assert "reply_to_message_id=12" in body["text"]
+    assert bot.sent == []
+    await targets.aclose()
+
+
+@pytest.mark.anyio
+async def test_the_rules_hourly_limit_holds(tmp_path: Path) -> None:
+    targets, hook = target_service(tmp_path, lambda _: httpx.Response(204))
+    _add_http(targets)
+    telegram, _, _ = _telegram(
+        {"kind": "target", "target": "n8n", "max_calls_per_hour": 1}, targets
+    )
+
+    await telegram.handle_update("ops", _update(1, "one", 1))
+    await telegram.handle_update("ops", _update(2, "two", 2))
+    await _settle(targets)
+
+    assert len(hook.requests) == 1
+    await targets.aclose()
+
+
+@pytest.mark.anyio
+async def test_an_unknown_target_is_not_delivered_and_named(tmp_path: Path) -> None:
+    targets, hook = target_service(tmp_path, lambda _: httpx.Response(204))
+    telegram, _, _ = _telegram({"kind": "target", "target": "gone"}, targets)
+
+    outcome = await telegram.handle_update("ops", _update(1, "secret plan", 1))
+
+    assert not outcome.delivered
+    assert "'gone'" in outcome.detail
+    assert "secret plan" not in outcome.detail
+    assert hook.requests == []
+    await targets.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_hub_without_targets_refuses_the_rule() -> None:
+    telegram, _, _ = _telegram({"kind": "target", "target": "support"}, None)
+
+    outcome = await telegram.handle_update("ops", _update(1, "hi", 1))
+
+    assert not outcome.delivered
+    assert "no agent targets" in outcome.detail
+
+
+# ------------------------------------------------------ users and warnings
+
+
+def test_a_target_in_use_by_a_telegram_rule_names_it(tmp_path: Path) -> None:
+    targets, _ = target_service(tmp_path, lambda _: httpx.Response(204))
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+    runtime: Any = SimpleNamespace(service=telegram)
+
+    assert _target_users("n8n", None, runtime) == [f"Telegram rule ops/{CHAT}"]
+    assert _target_users("other", None, runtime) == []
+
+
+def test_a_rule_to_a_missing_target_is_warned_about_at_startup(tmp_path: Path) -> None:
+    targets, _ = target_service(tmp_path, lambda _: httpx.Response(204))
+    telegram, bot, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+
+    warnings = TelegramRuntime(telegram, bot, mode="cloud").startup_warnings()  # type: ignore[arg-type]
+    assert len(warnings) == 1 and "'n8n'" in warnings[0]
+
+    _add_http(targets)
+    assert TelegramRuntime(telegram, bot, mode="cloud").startup_warnings() == []  # type: ignore[arg-type]

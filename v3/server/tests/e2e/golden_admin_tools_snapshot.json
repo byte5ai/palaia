@@ -5833,7 +5833,7 @@
         },
         "destination": {
           "additionalProperties": false,
-          "description": "Where a routed message lands: one of the hub's existing surfaces.\n\nThere is no ``kind: automation``: automations fire off the hub's event\nbus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so\n``kind: event`` is how a Telegram message triggers an automation. Stated\nhere rather than discovered by an operator who wrote ``kind: automation``\nand got a validation error with no hint.\n\n``kind: agent`` starts a palaia agent (SPEC-704). ``kind: session``\n(issue #494) hands the message to a live Claude Code session that opened\na channel under :attr:`session` for the tool set :attr:`profile` \u2014 see\n:mod:`palaia_hub.telegram.channels` and ``v3/docs/telegram.md`` \u00a711.",
+          "description": "Where a routed message lands: one of the hub's existing surfaces.\n\nThere is no ``kind: automation``: automations fire off the hub's event\nbus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so\n``kind: event`` is how a Telegram message triggers an automation. Stated\nhere rather than discovered by an operator who wrote ``kind: automation``\nand got a validation error with no hint.\n\n``kind: agent`` starts a palaia agent (SPEC-704). ``kind: session``\n(issue #494) hands the message to a live Claude Code session that opened\na channel under :attr:`session` for the tool set :attr:`profile` \u2014 see\n:mod:`palaia_hub.telegram.channels` and ``v3/docs/telegram.md`` \u00a711.\n``kind: target`` (issue #1103) hands it to an agent target by name: a\nClaude Code routine, Managed Agents, a ChatGPT workspace agent or an HTTP\nservice (``v3/docs/targets.md``); where the target can answer, its answer\ncomes back to the chat.",
           "properties": {
             "agents": {
               "anyOf": [
@@ -5856,7 +5856,8 @@
                 "inbox",
                 "event",
                 "agent",
-                "session"
+                "session",
+                "target"
               ],
               "title": "Kind",
               "type": "string"
@@ -5872,6 +5873,20 @@
               ],
               "default": null,
               "title": "Label"
+            },
+            "max_calls_per_hour": {
+              "anyOf": [
+                {
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Calls Per Hour"
             },
             "message_type": {
               "default": "inform",
@@ -5908,6 +5923,18 @@
               ],
               "default": null,
               "title": "Session"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Target"
             },
             "to": {
               "anyOf": [
@@ -6021,7 +6048,7 @@
         },
         "destination": {
           "additionalProperties": false,
-          "description": "Where a routed message lands: one of the hub's existing surfaces.\n\nThere is no ``kind: automation``: automations fire off the hub's event\nbus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so\n``kind: event`` is how a Telegram message triggers an automation. Stated\nhere rather than discovered by an operator who wrote ``kind: automation``\nand got a validation error with no hint.\n\n``kind: agent`` starts a palaia agent (SPEC-704). ``kind: session``\n(issue #494) hands the message to a live Claude Code session that opened\na channel under :attr:`session` for the tool set :attr:`profile` \u2014 see\n:mod:`palaia_hub.telegram.channels` and ``v3/docs/telegram.md`` \u00a711.",
+          "description": "Where a routed message lands: one of the hub's existing surfaces.\n\nThere is no ``kind: automation``: automations fire off the hub's event\nbus (:mod:`palaia_hub.automations.dispatcher` subscribes to it), so\n``kind: event`` is how a Telegram message triggers an automation. Stated\nhere rather than discovered by an operator who wrote ``kind: automation``\nand got a validation error with no hint.\n\n``kind: agent`` starts a palaia agent (SPEC-704). ``kind: session``\n(issue #494) hands the message to a live Claude Code session that opened\na channel under :attr:`session` for the tool set :attr:`profile` \u2014 see\n:mod:`palaia_hub.telegram.channels` and ``v3/docs/telegram.md`` \u00a711.\n``kind: target`` (issue #1103) hands it to an agent target by name: a\nClaude Code routine, Managed Agents, a ChatGPT workspace agent or an HTTP\nservice (``v3/docs/targets.md``); where the target can answer, its answer\ncomes back to the chat.",
           "properties": {
             "agents": {
               "anyOf": [
@@ -6044,7 +6071,8 @@
                 "inbox",
                 "event",
                 "agent",
-                "session"
+                "session",
+                "target"
               ],
               "title": "Kind",
               "type": "string"
@@ -6060,6 +6088,20 @@
               ],
               "default": null,
               "title": "Label"
+            },
+            "max_calls_per_hour": {
+              "anyOf": [
+                {
+                  "maximum": 1000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Max Calls Per Hour"
             },
             "message_type": {
               "default": "inform",
@@ -6096,6 +6138,18 @@
               ],
               "default": null,
               "title": "Session"
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Target"
             },
             "to": {
               "anyOf": [

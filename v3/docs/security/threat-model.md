@@ -393,6 +393,18 @@ they apply:
    and `server/src/palaia_hub/messenger/service.py` (the two-caller
    invariant in `send_as_owner`'s docstring); *proven by*
    `server/tests/telegram/test_serve_wiring.py`.
+6. **A `kind: target` route (issue #1103) hands the message to an agent
+   target the owner configured, and an answer goes back only where the
+   message came from.** The text reaches the target between two lines with a
+   marker drawn at random per call, naming the Telegram chat as its source
+   (§7.3d). Where the target can answer, the answer is sent into the chat
+   the message came from, as a reply to it, and nowhere else: no grant is
+   asked because the route itself, written by the owner, chose that chat. The
+   rule's hourly limit and the target's own limit apply; the call runs in the
+   background and keeps nothing on disk but call counts and which Managed
+   Agents session belongs to which chat. A refusal never quotes the message.
+   *Enforced by* `server/src/palaia_hub/telegram/service.py`; *proven by*
+   `server/tests/targets/test_telegram.py`.
 
 The owner's view of all this is the dashboard panel, `/api/telegram`
 (issue #439): owner-only behind the admin session like every `/api/` route;

@@ -167,6 +167,9 @@ class TargetService:
             target=target, capabilities=self.kind_info(target.kind), missing_secrets=missing
         )
 
+    def exists(self, name: str) -> bool:
+        return self.store.get(name) is not None
+
     def can_reply(self, name: str) -> bool:
         target = self.store.get(name)
         return target is not None and self.kind_info(target.kind).can_reply
@@ -348,6 +351,44 @@ class TargetService:
         task = asyncio.get_running_loop().create_task(run(), name=f"target-{name}")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    def hand_over(
+        self,
+        name: str,
+        *,
+        text: str,
+        source: str,
+        conversation: str,
+        call_id: str,
+        reply_hint: str,
+        rule: str,
+        rule_limit: int | None,
+        on_reply: Callable[[str], Awaitable[None]] | None = None,
+    ) -> None:
+        """A Telegram rule's call (issue #1103): made in the background and
+        retried in memory; where the target can answer, its answer goes to
+        ``on_reply``. Primitive arguments only, so the Telegram connector
+        needs no import of this package."""
+        forward = Forward(
+            text=text,
+            source=source,
+            conversation=conversation,
+            call_id=call_id,
+            reply_hint=reply_hint,
+        )
+
+        async def done(result: CallResult) -> None:
+            if result.ok and result.reply and on_reply is not None:
+                await on_reply(result.reply)
+
+        self.call_in_background(
+            name,
+            forward,
+            rule=rule,
+            rule_limit=rule_limit,
+            wait_for_reply=self.can_reply(name),
+            done=done,
+        )
 
     async def test(self, name: str, text: str | None = None) -> CallResult:
         """One real call with a test text, also to a switched-off target.

@@ -53,6 +53,8 @@ capability a user would notice.
 ### Automations and agents
 
 - **Automations hand events to outside agents**: a Claude Code routine, a Claude Managed Agents session, a ChatGPT workspace agent or any web service (n8n, Make, Zapier, your own), set up once as a target with its token kept in palaia's secret store. Automations can also start a palaia agent or send a messenger message. Calls are limited per hour, retried only where a retry cannot run the agent twice, and each target has a test button and MCP admin tools (#1103).
+- **Telegram rules hand messages to these agents.** Where the agent can answer (Claude Managed Agents), the answer comes back into the chat as a reply; the others learn how to answer with `telegram_reply`. Each rule has its own hourly limit (#1103).
+- **The dashboard sets agents up**: Automations has an Agent targets tab to add, test, switch off and delete targets, the automation editor offers the new actions, and a Telegram rule can name a target (#1103).
 
 ### Telegram
 

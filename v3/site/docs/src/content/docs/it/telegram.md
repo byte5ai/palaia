@@ -21,7 +21,13 @@ chat (oppure per "tutte le chat di questo bot") scegli dove vanno i suoi messagg
   [automazioni](/automations/),
 - **a un [agente di palaia](/palaia-agents/)**, che gira e risponde in quella chat,
 - **a una sessione di Claude Code** in corso in quel momento, che può rispondere nella
-  stessa chat (vedi sotto).
+  stessa chat (vedi sotto),
+- **a una [destinazione agente](/automations/#agent-targets)**, un agente
+  esterno come una routine di Claude, un Claude Managed Agent, un agente
+  del workspace ChatGPT o un servizio web. La risposta di un Claude Managed
+  Agent torna nella chat come risposta al messaggio; gli altri possono
+  rispondere con gli strumenti Telegram di palaia. Ognuna di queste regole
+  ha il suo limite di chiamate all'ora.
 
 Un messaggio da una chat senza regola non viene consegnato da nessuna parte. Compare in
 *Messaggi recenti* come "Nessuna regola corrisponde", insieme alle chiavi della chat che
