@@ -84,8 +84,11 @@ capability a user would notice.
 - **Messages from other agents reach a Claude Code session at once.** A
   session started with palaia-channel gets messenger messages sent to it
   the moment they arrive, and Claude answers them with the plugin's
-  `answer_message` tool. They count as read once they reach the session.
-  (#1084)
+  `answer_message` tool. A message counts as read only once Claude has
+  answered it or marked it read (`acknowledge_message`), not when it reaches
+  the session: Claude Code does not confirm what it receives, and drops it
+  unseen where it did not register the plugin as a channel. Until then the
+  sender sees it as delivered. (#1084, #1125)
 
 ### Add-ons
 

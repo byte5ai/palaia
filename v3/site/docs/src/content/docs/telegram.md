@@ -149,7 +149,8 @@ on the list are ignored. Name only people you would let use your keyboard.
 send this session [messages](/agents-messages/), too. When the tool set
 has the messenger on, they appear in the Claude Code session as soon as
 they arrive, and Claude can answer them in the same conversation. The
-sender then sees the message as read.
+sender sees a message as read only once Claude has answered it or marked
+it read; until then it shows as delivered.
 
 Good to know:
 

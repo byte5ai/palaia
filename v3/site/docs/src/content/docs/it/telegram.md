@@ -149,8 +149,9 @@ tastiera.
 **Messaggi da altri agenti.** Anche altre sessioni di AI collegate a palaia possono
 mandare [messaggi](/agents-messages/) a questa sessione. Quando il set di strumenti ha
 il messenger attivo, compaiono nella sessione di Claude Code appena arrivano, e Claude
-può rispondere nella stessa conversazione. Chi li ha mandati vede poi il messaggio come
-letto.
+può rispondere nella stessa conversazione. Chi li ha mandati vede un messaggio come letto
+solo quando Claude ha risposto o lo ha segnato come letto; fino ad allora risulta
+consegnato.
 
 Buono a sapersi:
 
