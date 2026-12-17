@@ -82,8 +82,11 @@ class ScriptedRunner:
     requests: list[SessionRequest] = field(default_factory=list)
     agents: list[str] = field(default_factory=list)
 
-    def factory(self, agent: AgentDefinition) -> ScriptedRunner:
+    models: list[ModelSettings] = field(default_factory=list)
+
+    def factory(self, agent: AgentDefinition, model: ModelSettings) -> ScriptedRunner:
         self.agents.append(agent.name)
+        self.models.append(model)
         return self
 
     async def run(self, request: SessionRequest) -> SessionResult:
@@ -120,7 +123,7 @@ class FakeJobs:
     async def remove_job_data(self, key: str) -> None:
         self.removed.append(key)
 
-    async def stop_job(self, key: str) -> None:
+    async def stop_job(self, key: str, run: str = "") -> None:
         self.stopped.append(key)
         if self.block is not None:
             self.block.set()

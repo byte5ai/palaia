@@ -47,6 +47,7 @@ const VIEW: AgentView = {
     name: "page-watch",
     purpose: "Watch a web page and tell me when it changes.",
     instructions: "…",
+    mode: "model",
     model: null,
     tools: { memory: "watch", stash: false, telegram: true, addons: [] },
     triggers: { schedule: ["0 * * * *"], events: [] },

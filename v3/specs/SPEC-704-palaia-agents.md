@@ -164,24 +164,38 @@ the dashboard (more via spec change).
   agent whose profile would take that name is refused. Agent profiles are
   token-checked even on a hub whose other profiles are open, are not served
   to OAuth sign-ins, carry no admin tools, and cannot be edited as tool
-  sets, given Telegram grants or have servers mounted by hand. A guard
-  middleware answers only the current run's own short-lived token (outside
-  a run nothing, during a run no other key for the same profile), records
+  sets, given Telegram grants or have servers mounted by hand. Who owns a
+  `palaia-agent-<name>` path (an agent or a person's own profile) is
+  decided under the gateway's lock of the change that mounts it (#1090).
+  The profile's entry admits only the current run's own short-lived token,
+  for every MCP method (outside a run nothing, during a run no other key
+  for the same profile; tools, resources and prompts alike, #1090); a guard
+  middleware checks the same on every tool call, records
   the tools a run calls, and in a dry run keeps
   `telegram_send`/`telegram_reply` for the caller and refuses
   `telegram_edit`/`telegram_delete`. A dry run's memory writes are kept.
 - **Model**: an agent's own API model uses the provider's stored key only
   with the endpoint that key belongs to (the one set in Settings › Model for
   that provider, else the provider's own API); another `base_url` is refused
-  when saving and fails the run if Settings › Model changed since. The
-  summary names the address. `limits.max_turns` is optional: set, it is
+  when saving and fails the run if Settings › Model changed since. Endpoint
+  and key are checked again as a pair right at the model call, so a key
+  changed in Settings › Model during a script step never goes to the old
+  address; the runner is built for the model the run checked, never for
+  what Settings › Model says after the steps (#1090). The hub's monthly API
+  limit holds whenever API settings are stored, also while Settings › Model
+  shows an AI tool. The summary names the address. `mode: script_only`
+  runs only the script steps and no model (it needs a step and takes no
+  model); its run keeps the last step's output (#1090). `limits.max_turns` is optional: set, it is
   accepted only for models that enforce it (Claude Code, Grok, API keys)
   and refused for Codex and Antigravity; unset, those that can use 30.
 - **Tools**: memory, stash, Telegram and add-ons. No messenger: an agent has
   no messenger identity of its own yet (#1086).
 - **Telegram fence**: the connector asks the agent service instead of a
   grant for agent profiles: `reports_to` chats (counted against
-  `max_proactive_messages_per_day`) and the asking chat (not counted).
+  `max_proactive_messages_per_day`) and the asking chat (not counted). A
+  proactive send takes its slot before the network call, checked and
+  counted in one step; it is given back only when Telegram refused the
+  send (#1090).
 - **Script steps**: the add-on supervisor gained a job API
   (`POST /v1/jobs/{key}`, `POST /v1/jobs/{key}/stop`, `DELETE /v1/jobs/{key}`
   for the data) that runs
@@ -193,7 +207,11 @@ the dashboard (more via spec change).
   agent is saved. At most three steps of 8000 characters, 5–600 s each,
   and never more than what is left of the run's time; a run that ends
   while a step runs (time up, hub stopping, agent deleted) stops that
-  step's container before the run is journaled.
+  step's container before the run is journaled. A step carries its run's
+  id: a stop for that run also keeps a step from starting whose image is
+  still downloading, or whose request had not arrived yet (#1090). Deleting
+  an agent removes its step volume by the agent's name, also when its
+  steps were removed before.
 - **Queue and schedule**: one queue per agent; a running agent keeps one
   waiting non-message run, later ones collapse into it; messages from the
   same chat merge into the waiting run, which keeps the newest 20 (16,000
@@ -201,9 +219,16 @@ the dashboard (more via spec change).
   out; at most 10 runs wait. An event an agent's own run caused (its token,
   its memory writes, its failure finding) never starts it; any other
   matching event does, also during a run. Memory events reach only an
-  agent given that memory. Schedules are measured from the
+  agent given that memory; an event that names a memory only in its data
+  reaches none (publishers set the envelope's vault, #1090). Events
+  produced later from an agent's changes name their `actors`
+  (`index.embed_backlog_drained`), so the indexing of its own notes never
+  starts it. Switching an agent off drops its waiting schedule, event and
+  message runs, and each waiting run checks the agent is still on right
+  before it starts. Schedules are measured from the
   last firing (persisted), so missed slots fire once. A dry run is refused
-  while the agent runs.
+  while the agent runs, and counts against `max_runs_per_day` like any
+  run (it costs the same).
 - **Failures**: a failed, timed-out, limited or skipped run posts a
   notification (when `reports_to.dashboard`), and three in a row emit
   `doctor.finding` with `code: agent.failing`. Events `agent.saved`,

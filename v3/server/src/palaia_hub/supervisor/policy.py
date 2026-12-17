@@ -258,6 +258,9 @@ class JobSpec(BaseModel):
     script: str = Field(min_length=1, max_length=JOB_MAX_SCRIPT)
     network: bool = False
     timeout_seconds: int = Field(default=60, ge=1, le=JOB_MAX_SECONDS)
+    #: The caller's run this step belongs to: a stop for that run also
+    #: cancels the step while its image is still being fetched.
+    run: str = Field(default="", max_length=80, pattern=r"^[A-Za-z0-9._-]*$")
 
     @field_validator("image")
     @classmethod
