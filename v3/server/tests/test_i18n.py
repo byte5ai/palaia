@@ -42,7 +42,7 @@ from palaia_hub.i18n import (
         # Weight wins over order; equal weight goes by order.
         ("en;q=0.5,it;q=0.9", "it"),
         ("fr,de", "fr"),
-        # A later, higher weight counts at its own place in the list.
+        # #1091: a later, higher weight takes that entry's position.
         ("de-AT;q=0.1,fr;q=1,de-DE;q=1", "fr"),
         ("de-AT;q=0.1,de-DE;q=1,fr;q=1", "de"),
         # A language the hub does not speak is passed over.

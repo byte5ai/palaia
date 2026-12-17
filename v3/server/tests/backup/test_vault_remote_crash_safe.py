@@ -248,3 +248,40 @@ def test_a_failed_move_keeps_the_undecided_old_token_for_the_owner(
         assert secrets.get("vault-remote.work", owner_only=True) == "whose-is-it"
     finally:
         secrets.close()
+
+
+@pytest.mark.parametrize("damaged", [True, False])
+def test_a_failed_listing_at_start_keeps_old_push_tokens_held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, damaged: bool
+) -> None:
+    """#1091: the secrets could not be listed at the start; once the store
+    reads again, no connector gets an old push token."""
+    from palaia_hub.upstream.secrets import SecretStoreError
+
+    home = tmp_path / "home"
+    vault = _vault(tmp_path)
+    _rc15(home, vault, "whose-is-it", pushed="work")
+    if damaged:
+        (home / REMOTES_FILENAME).write_text("{ not json", encoding="utf-8")
+    real_names = SecretStore.names
+    calls = {"n": 0}
+
+    def names_once_failing(self: SecretStore) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise SecretStoreError("the store cannot be read yet")
+        return real_names(self)
+
+    monkeypatch.setattr(SecretStore, "names", names_once_failing)
+    monkeypatch.setattr(VaultRemotes, "_migrate_legacy_tokens", lambda self: None)
+    _remotes, secrets = _open(home, vault, references=("vault-remote.work",))
+    try:
+        assert calls["n"] >= 1
+        # The store reads again: the old push token stays the owner's.
+        assert secrets.get("vault-remote.work") is None
+        assert secrets.get("vault-remote.work", owner_only=True) == "whose-is-it"
+        # A name the push never used is an ordinary secret.
+        secrets.put("vault-remote.ci", "connector-key", owner_only=True)
+        assert secrets.get("vault-remote.ci") == ("connector-key" if not damaged else None)
+    finally:
+        secrets.close()
