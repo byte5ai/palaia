@@ -57,7 +57,8 @@ def pick_locale(accept_language: str | None) -> Locale:
     """The language for an ``Accept-Language`` header.
 
     The supported language the header weighs highest, by its primary subtag
-    (``de-AT`` is German); at equal weight the one named first. A ``*``
+    (``de-AT`` is German); at equal weight the one whose highest-weighted
+    entry comes first. A ``*``
     stands for every supported language the header does not name, and
     ``q=0`` rules a language out. English when the header is missing or
     leaves none of them. For the lists browsers send, the same rule as the
@@ -81,7 +82,9 @@ def pick_locale(accept_language: str | None) -> Locale:
         if primary == "*":
             wildcard = wildcard or (weight, position)
         elif primary not in named or weight > named[primary][0]:
-            named[primary] = (weight, named.get(primary, (0.0, position))[1])
+            # A higher weight later in the list moves the language to that
+            # entry's place: it is named there, not earlier, at this weight.
+            named[primary] = (weight, position)
     best: Locale = DEFAULT_LOCALE
     best_rank = (0.0, 0)
     for locale in LOCALES:
