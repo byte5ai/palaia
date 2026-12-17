@@ -8,7 +8,9 @@
 //
 // With `--dir`, the pages of one language are read from that folder instead
 // of src/content/docs/<lang>/ (a translation still being written), and only
-// the pages it already has are checked unless `--page` names them.
+// the pages it already has are checked unless `--page` names them; their
+// record of the English source (translation-record.mjs) is checked once
+// they are in the site, after `npm run stamp:translation`.
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { TRANSLATED_LOCALES } from "./lib/locales.mjs";
@@ -30,6 +32,8 @@ async function main() {
   const problems = await checkTranslations({
     locales,
     pages,
+    records: !dir,
+    onlyPages: Boolean(values.page),
     ...(dir ? { dirFor: () => dir } : {}),
   });
   if (problems.length) {

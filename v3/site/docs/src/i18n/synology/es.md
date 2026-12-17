@@ -1,6 +1,16 @@
 ---
 title: "Synology (sin terminal)"
 description: "Ejecuta palaia en un NAS Synology con Container Manager: pegas un archivo y no escribes nada en una línea de comandos."
+translated_from:
+  _frontmatter: "a9e6ed25ca"
+  _intro: "f2a897d362"
+  what-you-need: "865352a4f8"
+  open-container-manager-and-start-a-new-project: "678b053d92"
+  paste-the-compose-file: "dbd763699a"
+  about-that-shared-folder-and-where-your-memory-actually-lives: "d46fbd9341"
+  start-it: "1dd200216f"
+  open-the-hub: "554b56bd1f"
+  later-updating: "652a9466a4"
 ---
 
 La app Container Manager de Synology ejecuta la misma imagen de contenedor que usan todas las demás páginas de instalación de este sitio; solo que llegas a ella pegando un archivo en un formulario en lugar de ejecutar un comando. Nada de lo que sigue necesita la línea de comandos del NAS.

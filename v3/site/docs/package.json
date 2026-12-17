@@ -12,6 +12,7 @@
     "gen:synology": "node scripts/generate-synology-page.mjs",
     "check:generated": "node scripts/check-generated.mjs",
     "check:translations": "node scripts/check-translations.mjs",
+    "stamp:translation": "node scripts/stamp-translation.mjs",
     "build": "astro build && node scripts/check-links.mjs",
     "preview": "astro preview",
     "typecheck": "astro check",

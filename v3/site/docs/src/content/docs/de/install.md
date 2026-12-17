@@ -1,6 +1,22 @@
 ---
 title: Installieren
 description: Fünf Minuten, ein Befehl, dann dein Browser — so installierst du palaia auf jeder Plattform.
+translated_from:
+  _frontmatter: "1eb7c066b3"
+  _intro: "bcb32f4d62"
+  the-one-command: "58f02f1ec4"
+  raspberry-pi: "7ced49d695"
+  prefer-a-config-file-or-already-run-other-containers: "899bc90072"
+  on-a-server-that-already-runs-other-things: "b40f42c327"
+  a-new-server: "c430ef7f27"
+  check-first: "bcb1c025c2"
+  options: "6edb283e05"
+  when-a-port-is-taken: "c50de0b954"
+  when-a-container-has-palaias-name: "c0d35377c2"
+  update-or-start-fresh: "fbfa28672d"
+  from-a-claude-chat-the-setup-extension: "44c93d5369"
+  finding-it-on-your-network-palaialocal: "16f6b89435"
+  later-updating: "93afeb61e1"
 ---
 
 palaia läuft als ein einziger Container. Hast du schon Docker (Docker
@@ -271,7 +287,7 @@ stehen nebeneinander, zum Beispiel
 - **`PALAIA_FRESH=1`** — neu anfangen statt aktualisieren (siehe unten).
 - **`PALAIA_CLOUD=0`** — palaia privat halten: kein Cloud-Zugang für
   ChatGPT und Claude. Spätere Läufe und Updates halten es privat, so wie nach
-  „Privat halten“ auf der Einrichtungsseite, bis ein Lauf mit
+  „Privat lassen“ auf der Einrichtungsseite, bis ein Lauf mit
   `PALAIA_CLOUD=1` kommt.
   Ein vorher eingerichteter Cloud-Zugang bleibt, und der Installer sagt das:
   Wähl im Dashboard von palaia unter Einstellungen › Zugang & Anmeldung
