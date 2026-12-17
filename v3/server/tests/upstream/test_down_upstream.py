@@ -73,6 +73,8 @@ async def test_a_down_upstream_leaves_the_rest_of_the_profile_working() -> None:
         assert status.display_name == "Unplugged service"
         assert status.detail  # one line, naming why
         assert len(status.detail.splitlines()) == 1
+        # #1092: an outage is not a refused sign-in.
+        assert status.sign_in_refused is False
     finally:
         await monitor.aclose()
         await gateway.aclose()
