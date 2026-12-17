@@ -138,14 +138,20 @@ def test_without_any_copy_it_points_at_the_docs_site(
 
 
 def test_the_hub_packs_the_pages_the_tool_reads() -> None:
-    """The wheel's force-include, the image's COPY and its ignore file, and
+    """The packed folders' list (the sdist's force-include, which the
+    wheel's build hook follows), the image's COPY and its ignore file, and
     the two places the tool looks all name the same folder."""
     server = V3_ROOT / "server"
     pyproject = tomllib.loads((server / "pyproject.toml").read_text(encoding="utf-8"))
-    force = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
+    # The sdist packs it into the package; hatch_build.py gives the wheel
+    # that copy, or in the repository this folder (issue #1091).
+    force = pyproject["tool"]["hatch"]["build"]["targets"]["sdist"]["force-include"]
     # The client skills (#1074) ship the same way; test_skill_delivery_drift.py
     # checks their entry.
-    assert force["../site/docs/src/content/docs"] == "palaia_hub/help_docs"
+    assert force["../site/docs/src/content/docs"] == "src/palaia_hub/help_docs"
+    wheel = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]
+    assert "custom" in wheel["hooks"]
+    assert (server / "hatch_build.py").is_file()
     assert (server / "../site/docs/src/content/docs").resolve() == DOCS
     assert help_tool._SOURCE_DOCS == DOCS
     package = Path(help_tool.__file__).resolve().parents[1]

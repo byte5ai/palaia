@@ -162,9 +162,10 @@ def test_the_release_attaches_the_zips_from_the_same_builder(tmp_path: Path) -> 
     workflow = (REPO_ROOT / ".github" / "workflows" / "v3-cut-release.yml").read_text(
         encoding="utf-8"
     )
-    assert "python3 -I v3/server/src/palaia_hub/client_skills.py zip" in workflow
-    assert "--skills v3/clients/skills" in workflow
-    assert 'gh release upload "${TAG}" "${RUNNER_TEMP}"/skills/*.zip --clobber' in workflow
+    # Built from the release's tag (issue #1091); test_release_workflow.py
+    # runs the step itself.
+    assert 'python3 -I "${at_tag}/v3/server/src/palaia_hub/client_skills.py" zip' in workflow
+    assert '--skills "${at_tag}/v3/clients/skills"' in workflow
     # What that command writes: one ZIP per skill, the same bytes as the hub's.
     assert client_skills.main(["zip", "--skills", str(SKILLS), "--out", str(tmp_path)]) == 0
     written = sorted(p.name for p in tmp_path.iterdir())
@@ -207,8 +208,10 @@ def test_the_extension_declares_the_prompt_the_hub_serves(variant: str) -> None:
 
 def test_the_built_hub_packs_the_skills_where_client_skills_reads_them() -> None:
     pyproject = tomllib.loads((V3_ROOT / "server" / "pyproject.toml").read_text(encoding="utf-8"))
-    force = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    assert force["../clients/skills"] == "palaia_hub/shipped_skills"
+    # The sdist packs it into the package; hatch_build.py gives the wheel
+    # that copy, or in the repository this folder (issue #1091).
+    force = pyproject["tool"]["hatch"]["build"]["targets"]["sdist"]["force-include"]
+    assert force["../clients/skills"] == "src/palaia_hub/shipped_skills"
     assert client_skills._PACKAGED.name == "shipped_skills"  # noqa: SLF001
     dockerfile = (V3_ROOT / "deploy" / "Dockerfile").read_text(encoding="utf-8")
     hub_build = dockerfile[dockerfile.index("AS hub-build") : dockerfile.index("AS mcpb-build")]
