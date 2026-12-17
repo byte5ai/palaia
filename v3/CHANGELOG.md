@@ -82,6 +82,15 @@ capability a user would notice.
 
 ### Crash safety
 
+- **Creating a memory holds up in races and crashes (#1091).** A second
+  request for the same memory while the first is still being made is
+  refused at once and can no longer take back the first one's success. A
+  creation cut off by a process end is taken back at the next start also
+  when the backup was restored on another computer, and a folder palaia
+  did not make is never removed. If the disk refuses even the taking back,
+  the next start finishes it instead of leaving a memory that blocks the
+  retry. A memory folder given as a relative path is refused with a
+  message, and a new memory's folder survives a power cut.
 - **Sign-ins, push tokens and the AI tools helper hold up in races (#1091).**
   Signing out of an add-on while palaia was about to renew its sign-in, or
   while a new sign-in was still being prepared, no longer brings the old
