@@ -37,6 +37,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from fastmcp import Client
 from fastmcp.client.transports import (
     ClientTransport,
@@ -266,6 +267,9 @@ class UpstreamStatus:
     #: ``detail`` for a person reading the dashboard, in their language, where
     #: palaia wrote it (a probe's own error words are not translated).
     detail_text: Text | None = None
+    #: The server answered, and refused the credentials it was sent (HTTP
+    #: 401 or 403): a wrong key, not an outage (#1092).
+    sign_in_refused: bool = False
 
     @property
     def localized_detail(self) -> str:
@@ -383,6 +387,34 @@ def _disable_inbound_header_forwarding(transport: ClientTransport) -> None:
     """
     if isinstance(transport, StreamableHttpTransport | SSETransport):
         transport.forward_incoming_headers = False
+
+
+#: The answers of a server that refuses the credentials it was sent.
+_REFUSED_SIGN_IN = frozenset({401, 403})
+
+
+def _refuses_sign_in(exc: BaseException) -> bool:
+    """Whether ``exc`` is, or was caused by, a 401 or 403 answer (#1092).
+
+    The MCP client raises the transport's :class:`httpx.HTTPStatusError`,
+    possibly inside an exception group or as the cause of another error.
+    """
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, httpx.HTTPStatusError):
+            if current.response.status_code in _REFUSED_SIGN_IN:
+                return True
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+        for linked in (current.__cause__, current.__context__):
+            if linked is not None:
+                pending.append(linked)
+    return False
 
 
 def _one_line(exc: BaseException) -> str:
@@ -551,7 +583,13 @@ class UpstreamService:
                 self._oauth is None or not self._oauth.is_signed_in(config.key)
             ):
                 return self._replace_status(key, up=False, detail=_SIGN_IN_NEEDED, tools=())
-            return self._replace_status(key, up=False, detail=_one_line(exc), tools=())
+            return self._replace_status(
+                key,
+                up=False,
+                detail=_one_line(exc),
+                tools=(),
+                sign_in_refused=_refuses_sign_in(exc),
+            )
         if key in self._held:
             # Held while this probe was out: what answered is not connected.
             return self._replace_status(key, up=False, detail=_HELD, tools=())
@@ -627,7 +665,13 @@ class UpstreamService:
         )
 
     def _replace_status(
-        self, key: str, *, up: bool, detail: str | Text, tools: tuple[str, ...]
+        self,
+        key: str,
+        *,
+        up: bool,
+        detail: str | Text,
+        tools: tuple[str, ...],
+        sign_in_refused: bool = False,
     ) -> UpstreamStatus:
         config = self._configs[key]
         detail_text = detail if isinstance(detail, Text) else None
@@ -645,6 +689,7 @@ class UpstreamService:
             checked_at=time.time(),
             tools=tools,
             detail_text=detail_text,
+            sign_in_refused=sign_in_refused,
         )
         self._status[key] = status
         changed = previous is None or previous.up != up or previous.checked_at is None

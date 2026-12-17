@@ -12,10 +12,6 @@ capability a user would notice.
 
 ## Unreleased
 
-### Add-ons
-
-- **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
-
 ### Agents
 
 - **palaia agents: the gaps from the rc18 reviews are closed** (#1090). Two
@@ -78,6 +74,10 @@ capability a user would notice.
   `answer_message` tool. They count as read once they reach the session.
   (#1084)
 
+### Add-ons
+
+- **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
+
 ### Crash safety
 
 - **Sign-ins, push tokens and the AI tools helper hold up in races (#1091).**
@@ -118,6 +118,13 @@ capability a user would notice.
   "Cancel this import". (#1091)
 - **The backup folder example on the Backups page** now shows `/backups`,
   the folder an installer or Raspberry Pi install gives palaia. (#1091)
+- **Changing an add-on's settings:** a required setting can no longer be
+  cleared, a second settings window no longer undoes the first one's
+  change, a key the add-on's server refuses is never kept, and a change
+  cut off by a restart or a failed undo ends with the settings palaia
+  reported. (#1092)
+- **`find_tool` finds tools by words in Chinese, Japanese and other
+  scripts written without spaces** again. (#1092)
 
 ## 3.0.0-rc18 — 2026-12-16 (release candidate)
 
