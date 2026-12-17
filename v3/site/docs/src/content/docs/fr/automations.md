@@ -1,6 +1,14 @@
 ---
 title: Automatisations
 description: "Quand ceci arrive, fais cela : de petites règles qui réagissent à ce qui se passe dans ta mémoire, sans rien taper."
+translated_from:
+  _frontmatter: "174011e1b9"
+  _intro: "3d90bd74b6"
+  the-shape-of-a-rule: "0e820bd7ec"
+  a-few-to-start-from: "73219c70f0"
+  trying-a-rule-before-its-live: "6e8305fb4f"
+  agent-targets: "f2d1f20907"
+  webhooks: "832df82e01"
 ---
 
 Une automatisation est une simple règle « quand ceci arrive, alors fais

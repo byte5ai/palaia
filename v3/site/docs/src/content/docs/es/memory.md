@@ -1,6 +1,19 @@
 ---
 title: Tu memoria
 description: Qué es realmente una nota, cómo algo que dices se convierte en una y cómo revisarlas tú mismo.
+translated_from:
+  _frontmatter: "99e5354839"
+  _intro: "1807753f9d"
+  notes-are-files: "07ffaeb3c6"
+  open-them-in-your-own-editor-today: "ae1d4ad927"
+  how-something-you-say-becomes-a-note: "6cfbc89408"
+  when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
+  when-a-note-has-a-known-problem: "429209c557"
+  finding-things-again: "a9272756ae"
+  is-your-ai-tool-actually-using-it: "95e8788bd6"
+  more-than-one-memory: "54f38d633d"
+  a-temporary-memory-for-one-task: "9fff55769a"
+  starting-from-something-instead-of-nothing: "a450daa089"
 ---
 
 Todo lo que guarda palaia es un archivo de texto normal en tu equipo: nada

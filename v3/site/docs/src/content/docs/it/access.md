@@ -1,6 +1,15 @@
 ---
 title: Profili e accesso
 description: Fin dove arriva la tua memoria, chi può accedere e cosa può fare davvero ogni strumento collegato.
+translated_from:
+  _frontmatter: "dd15b056ae"
+  _intro: "4dba5b2f72"
+  where-your-hub-can-be-reached-from: "ca81b2ba9e"
+  who-can-sign-in: "dbe9691599"
+  what-each-connected-tool-can-do: "ed7e5df914"
+  tool-sets: "b0d5ecbb42"
+  apps-that-sign-in-with-your-account: "1880b9d558"
+  if-something-looks-wrong: "8f4a392543"
 ---
 
 In questa pagina ci sono tre domande distinte, ed è utile tenerle separate: **da dove**

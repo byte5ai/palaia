@@ -1,6 +1,14 @@
 ---
 title: Usa gli strumenti di AI sul tuo server palaia
 description: Lascia che palaia riordini la tua memoria con Claude Code, Codex, Antigravity o Grok Build, collegati sul tuo server con il tuo piano, oppure con una chiave API.
+translated_from:
+  _frontmatter: "5ffea00879"
+  _intro: "d1f28988bd"
+  which-tools: "88c6d05752"
+  install-and-sign-in-from-the-dashboard: "3646ad52b3"
+  what-palaia-never-touches: "a7cff2003f"
+  what-runs-cost: "cb1d89c4c4"
+  if-something-doesnt-work: "11aedf0fbc"
 ---
 
 palaia può archiviare le nuove note e riordinare la tua memoria in background. Per

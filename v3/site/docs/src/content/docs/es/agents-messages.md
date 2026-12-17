@@ -1,6 +1,12 @@
 ---
 title: Agentes y mensajes
 description: Mira qué sesiones de IA están activas ahora mismo y deja que se pasen trabajo entre ellas a través de tu memoria.
+translated_from:
+  _frontmatter: "17f8114202"
+  _intro: "4eada4495d"
+  whos-active-right-now: "bc5a2baf6e"
+  letting-sessions-hand-work-to-each-other: "4b2c3be93c"
+  what-you-can-do-about-it: "b698fd6ec8"
 ---
 
 Tu memoria no es solo un lugar donde se guardan cosas: las sesiones de IA

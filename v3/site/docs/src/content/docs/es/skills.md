@@ -1,6 +1,14 @@
 ---
 title: La skill de palaia en tu app de IA
 description: Cómo recibe cada app de IA la skill de palaia, la guía breve que hace que consulte y guarde lo importante, y qué tienes que hacer en cada una.
+translated_from:
+  _frontmatter: "8cdb14cbf3"
+  _intro: "b3536ea2d5"
+  every-connected-app-nothing-to-install: "cbedcbb0b9"
+  claude-code-the-plugin: "61e705a301"
+  claude-on-the-web-claude-desktop-mobile: "5b0f42b326"
+  codex-chatgpt-gemini-cli-and-other-apps-that-read-skillmd: "607e78372d"
+  apps-that-cannot-load-a-skill: "1d33b64cb4"
 ---
 
 Al conectar una app de IA, esta obtiene la memoria de palaia. La **skill** de

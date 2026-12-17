@@ -1,6 +1,13 @@
 ---
 title: Rapatrier ta mémoire existante
 description: Transfère dans palaia ce dont se souviennent déjà tes outils d'IA et tes apps de notes. Le plus simple est de le demander à ton IA.
+translated_from:
+  _frontmatter: "5de1c9086a"
+  _intro: "a9af8b58c5"
+  the-easiest-way-ask-your-ai: "570b09613e"
+  what-you-can-count-on: "bdac49a8f3"
+  three-ways-in: "07fe3b40a2"
+  every-source: "c37f73c4b7"
 ---
 
 Tes outils d'IA et tes apps de notes en savent déjà beaucoup sur toi et

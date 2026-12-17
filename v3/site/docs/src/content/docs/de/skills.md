@@ -1,6 +1,14 @@
 ---
 title: Der Skill von palaia in deiner KI-App
 description: Wie jede KI-App den Skill von palaia bekommt, die kurze Anleitung, mit der sie selbst nachschlägt und speichert, was wichtig ist, und was du dafür in jeder App tust.
+translated_from:
+  _frontmatter: "8cdb14cbf3"
+  _intro: "b3536ea2d5"
+  every-connected-app-nothing-to-install: "cbedcbb0b9"
+  claude-code-the-plugin: "61e705a301"
+  claude-on-the-web-claude-desktop-mobile: "5b0f42b326"
+  codex-chatgpt-gemini-cli-and-other-apps-that-read-skillmd: "607e78372d"
+  apps-that-cannot-load-a-skill: "1d33b64cb4"
 ---
 
 Wenn du eine KI-App verbindest, bekommt sie das Gedächtnis von palaia. Der

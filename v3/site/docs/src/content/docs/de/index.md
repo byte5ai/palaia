@@ -1,6 +1,11 @@
 ---
 title: Was ist palaia?
 description: Ein Gedächtnis für jedes KI-Tool, das du nutzt — was palaia ist und warum es das gibt.
+translated_from:
+  _frontmatter: "e115d31aa5"
+  _intro: "f395125578"
+  what-it-actually-does: "ff767e5ce8"
+  how-the-pieces-fit-together: "238ad7ed62"
 ---
 
 Jedes KI-Tool, das du nutzt, fängt jedes Gespräch bei null an. Erzählst du

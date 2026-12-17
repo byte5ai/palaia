@@ -50,7 +50,10 @@ const GENERATED_NOTE =
   "v3/site/docs/scripts/generate-synology-page.mjs.\n" +
   "# Do not hand-edit — change the template or docker-compose.yml and run `npm run gen:synology` from v3/site/docs.";
 
-const TEMPLATE_RE = /^---\ntitle: (.*)\ndescription: (.*)\n---\n([\s\S]*)$/;
+// A translated template also records the English text it was made from
+// (`translated_from`, scripts/lib/translation-record.mjs); the page leaves
+// that out, the check reads it from the template.
+const TEMPLATE_RE = /^---\ntitle: (.*)\ndescription: (.*)\n(?:translated_from:\n(?:[ \t]+.*\n)*)?---\n([\s\S]*)$/;
 
 /** Collapse the incidental double-blank-lines that fall out of joining
  * sections (each already ending in "\n") — cosmetic only, Markdown treats
