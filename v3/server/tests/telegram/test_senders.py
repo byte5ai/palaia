@@ -11,15 +11,18 @@ from a named sender as an approver's and tells the plugin, through
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
 from fastmcp import Client
 from pydantic import ValidationError
 
+from palaia_hub.auth import enforcement
 from palaia_hub.directory.service import DirectoryService
 from palaia_hub.directory.store import DirectoryStore
 from palaia_hub.gateway.telegram_tools import build_telegram_server
+from palaia_hub.telegram.channels import ChannelSupersededError
 from palaia_hub.telegram.models import TelegramRoute, TelegramSettings
 from palaia_hub.telegram.service import TelegramService
 
@@ -51,6 +54,11 @@ SETTINGS: dict[str, Any] = {
     ],
     "grants": [{"profile": "default", "bots": ["personal"], "chats": ["4242", "5555"]}],
 }
+
+
+@dataclass
+class _Token:
+    scopes: list[str] = field(default_factory=list)
 
 
 def _rule(**extra: Any) -> TelegramRoute:
@@ -88,10 +96,10 @@ def vault() -> FakeVault:
 
 
 @pytest.fixture
-def service(directory: DirectoryService, vault: FakeVault) -> TelegramService:
+def service(directory: DirectoryService, vault: FakeVault, api: FakeBotApi) -> TelegramService:
     return TelegramService(
         TelegramSettings.model_validate(SETTINGS),
-        FakeBotApi(),
+        api,
         FakeSecrets({"telegram_personal": "1:AAH-test"}),
         vaults={"work": vault},
         directory=directory,
@@ -205,3 +213,106 @@ async def test_channel_info_says_when_a_rule_names_its_senders(
     async with Client(other) as client:
         theirs = await client.call_tool("telegram_channel_info", {"name": "laptop"})
         assert theirs.structured_content["routes"] == 0
+
+
+async def _prompt(service: TelegramService, opened: Any) -> Any:
+    return await service.relay_prompt(
+        profile="default",
+        handle=opened.handle,
+        session_secret=opened.session_secret,
+        parts=["Claude wants to use Bash", 'Reply "yes abcde"'],
+    )
+
+
+def _sent_to(api: FakeBotApi) -> list[str]:
+    return [sent["chat_id"] for sent in api.sent]
+
+
+@pytest.mark.anyio
+async def test_a_tool_prompt_goes_only_where_an_approver_may_still_answer(
+    service: TelegramService, api: FakeBotApi
+) -> None:
+    """Review rc19 ("Tool-Prompts nach Entzug weiter sichtbar"): the hub,
+    not the plugin, decides where a tool prompt goes — the chats a named
+    sender wrote from in this session, as long as their rule still points
+    at the channel and still names them."""
+    opened = await _listen(service)
+    # Nobody the rule names has written yet; Eve in the open group is no one.
+    assert (
+        await service.handle_update("personal", message_update(1, chat_id=5555, sender=EVE))
+    ).delivered
+    await _take(service, opened)
+    nobody = await _prompt(service, opened)
+    assert nobody.sent == [] and _sent_to(api) == []
+
+    assert (await service.handle_update("personal", message_update(2, chat_id=4242))).delivered
+    await _take(service, opened)
+    reached = await _prompt(service, opened)
+    assert [(d.bot, d.chat_id) for d in reached.sent] == [("personal", 4242)]
+    # Both parts went out; the answer must come after the last one.
+    assert _sent_to(api) == ["4242", "4242"]
+    assert reached.sent[0].message_id == api.sent[-1]["message_id"]
+
+    # The owner takes Ada off the rule: no more prompts to her chat.
+    narrowed = SETTINGS["routes"][0] | {"senders": [12345]}
+    service.apply_settings(
+        TelegramSettings.model_validate({**SETTINGS, "routes": [narrowed, *SETTINGS["routes"][1:]]})
+    )
+    gone = await _prompt(service, opened)
+    assert gone.sent == [] and gone.skipped == 1
+    # ...nor once the rule points at another channel.
+    moved = SETTINGS["routes"][0] | {
+        "destination": {"kind": "session", "session": "desk", "profile": "default"}
+    }
+    service.apply_settings(
+        TelegramSettings.model_validate({**SETTINGS, "routes": [moved, *SETTINGS["routes"][1:]]})
+    )
+    assert (await _prompt(service, opened)).sent == []
+    assert _sent_to(api) == ["4242", "4242"]
+
+
+@pytest.mark.anyio
+async def test_a_session_taken_over_sends_no_tool_prompt(
+    service: TelegramService, api: FakeBotApi
+) -> None:
+    """Review rc19, same finding: after a takeover the old session's
+    approver chats are not the new session's, and the old one sends none."""
+    channels = service.channels
+    assert channels is not None
+    old = await _listen(service)
+    assert (await service.handle_update("personal", message_update(1, chat_id=4242))).delivered
+    await _take(service, old)
+    new = await channels.open(profile="default", name="laptop", takeover=True)
+    with pytest.raises(ChannelSupersededError):
+        await _prompt(service, old)
+    assert (await _prompt(service, new)).sent == []
+    assert _sent_to(api) == []
+
+
+@pytest.mark.anyio
+async def test_the_prompt_tool_sends_under_the_send_scope_through_the_profile(
+    service: TelegramService, api: FakeBotApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = await _listen(service)
+    assert (await service.handle_update("personal", message_update(1, chat_id=4242))).delivered
+    await _take(service, opened)
+    args = {
+        "handle": opened.handle,
+        "session_secret": opened.session_secret,
+        "parts": ["Claude wants to use Bash"],
+    }
+    other = build_telegram_server(service, profile="other")
+    async with Client(other) as client:
+        theirs = await client.call_tool("telegram_channel_prompt", args, raise_on_error=False)
+        assert theirs.is_error
+    monkeypatch.setattr(enforcement, "get_access_token", lambda: _Token(["telegram:read"]))
+    server = build_telegram_server(service, profile="default")
+    async with Client(server) as client:
+        refused = await client.call_tool("telegram_channel_prompt", args, raise_on_error=False)
+        assert refused.is_error and "telegram:send" in str(refused.content)
+        monkeypatch.setattr(
+            enforcement, "get_access_token", lambda: _Token(["telegram:read", "telegram:send"])
+        )
+        sent = await client.call_tool("telegram_channel_prompt", args)
+        assert sent.structured_content["sent"][0]["chat_id"] == 4242
+    assert _sent_to(api) == ["4242"]

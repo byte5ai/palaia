@@ -90,6 +90,17 @@ capability a user would notice.
 - **Approve Claude Code's tool use from Telegram.** When a rule to a Claude
   Code session names its people, the session sends its approval prompts to
   them, and their "yes" or "no" answers the prompt. (#1083)
+- **Who may approve Claude Code's tool use is the owner's decision.**
+  Adding, changing or removing the people on a rule to a Claude Code
+  session, moving such a rule, or changing the bot it uses now needs the
+  signed-in owner (or an admin key), also when anyone on the network may
+  otherwise use the dashboard. A prompt goes only to people the rule still
+  names, and only from the session that holds the channel; an answer counts
+  once, for a prompt still open, from a chat the prompt went to and written
+  after it. (#1083)
+- **A tool set without the messenger no longer gets messenger messages
+  through the Claude Code channel**; they stay in the messenger, unread.
+  (#1084)
 - **Messages from other agents reach a Claude Code session at once.** A
   session started with palaia-channel gets messenger messages sent to it
   the moment they arrive, and Claude answers them with the plugin's

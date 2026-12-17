@@ -9,7 +9,7 @@ translated_from:
   decide-where-messages-go: "f9a1cdb0bf"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
-  talk-to-a-claude-code-session: "64d8a5be2f"
+  talk-to-a-claude-code-session: "74c623f441"
 ---
 
 palaia puede administrar tus bots de Telegram. Un mensaje que alguien envía a
@@ -164,7 +164,9 @@ peticiones de aprobación: cuando Claude quiere usar una herramienta que
 necesita tu sí, la pregunta llega al chat y respondes `yes` o `no` con el
 código corto que muestra. La terminal también sigue preguntando; cuenta la
 primera respuesta. Las respuestas de cualquiera que no esté en la lista se
-ignoran. Pon solo a personas a las que dejarías usar tu teclado.
+ignoran, y una respuesta cuenta solo una vez y solo para una pregunta que
+sigue abierta. Pon solo a personas a las que dejarías usar tu teclado. Solo
+el propietario con sesión iniciada puede cambiar quién está en esta lista.
 
 **Mensajes de otros agentes.** Otras sesiones de IA conectadas a palaia
 también pueden enviar [mensajes](/agents-messages/) a esta sesión. Si el
