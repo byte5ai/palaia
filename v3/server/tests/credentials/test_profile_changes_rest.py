@@ -6,26 +6,38 @@
 * an edit that cannot be saved changes neither the mount nor the sign-in
   server's rights (#1002);
 * a first memory whose mount fails leaves nothing registered, and one a
-  process end interrupted is undone at the next start (#1003).
+  process end interrupted is undone at the next start (#1003);
+* the crash and race windows of a memory creation (#1091): two creations
+  at once, a restore on another host, an undo the disk refuses, a folder
+  something else made, a relative folder.
 """
 
 from __future__ import annotations
 
 import asyncio
 import errno
+import json
 import os
 import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from palaia_hub.gateway.dynamic import DynamicGateway
-from palaia_hub.state import Transaction
+from palaia_hub.index import VaultIndex
+from palaia_hub.state import Transaction, fs
 from palaia_hub.state.startup import recover_home
 from palaia_hub.state.txn import JOURNAL_DIR
-from palaia_hub.vault import VaultRegistry
-from palaia_hub.vault.registry import UNDO_CREATE, creation_intent, mark_creation
+from palaia_hub.vault import VaultConfigError, VaultEngine, VaultRegistry
+from palaia_hub.vault.registry import (
+    CREATION_MARK,
+    UNDO_CREATE,
+    _new_folder,
+    creation_intent,
+    mark_creation,
+)
 
 from .test_generation_transactions import SCOPES, _current, _fail_writes, _hub, _rest, _tools
 
@@ -144,15 +156,19 @@ async def test_a_first_memory_whose_mount_fails_leaves_nothing_registered(
         assert "more" in VaultRegistry(tmp_path)
 
 
-async def _cut_off_creation(home: Path, key: str, path: Path) -> Transaction:
-    """The steps the dashboard takes, up to a process end before the commit."""
+async def _cut_off_creation(home: Path, key: str, path: Path, *, rc18: bool = False) -> Transaction:
+    """The steps the dashboard takes, up to a process end before the commit.
+
+    ``rc18``: the registration does not record the creation's id, as rc18
+    wrote it."""
     registry = VaultRegistry(home)
-    registry.check_new(key, path)
     tx = Transaction(home, f"create the memory {key!r}")
+    if not rc18:
+        registry.reserve(key, path, tx.id)
     intent = creation_intent(home, key, path, tx.id)
     tx.intent(UNDO_CREATE, intent)
     mark_creation(home, intent)
-    await registry.create(key, path, purpose="More.")
+    await registry.create(key, path, purpose="More.", creation=None if rc18 else tx.id)
     return tx
 
 
@@ -180,24 +196,35 @@ async def test_an_rc17_creation_journal_is_still_undone_at_the_start(tmp_path: P
     assert not path.exists()
 
 
+@pytest.mark.parametrize("rc18", [False, True], ids=["now", "rc18-registration"])
+@pytest.mark.parametrize("source", ["kept", "gone"])
 @pytest.mark.parametrize("inside", [True, False], ids=["folder-in-home", "folder-outside"])
 async def test_a_cut_off_creation_restored_into_a_second_home_spares_the_first(
-    tmp_path: Path, inside: bool
+    tmp_path: Path, inside: bool, source: str, rc18: bool
 ) -> None:
-    """#1046: the backup holds the journal; the second home undoes its own copy."""
+    """#1046: the backup holds the journal; the second home undoes its own copy.
+
+    #1091: also on a replacement host, where the first home's path is gone:
+    the registration still names it, and must go all the same."""
     first, second = tmp_path / "first", tmp_path / "second"
     first.mkdir()
     path = first / "vaults" / "more" if inside else tmp_path / "elsewhere" / "more"
-    tx = await _cut_off_creation(first, "more", path)
+    tx = await _cut_off_creation(first, "more", path, rc18=rc18)
     shutil.copytree(first, second, symlinks=True)  # the backup, restored
     tx.commit()  # the first home's creation completes
+    if source == "gone":
+        shutil.rmtree(first)
 
     assert recover_home(second) == ["create the memory 'more'"]
     assert "more" not in VaultRegistry(second)
     assert not (second / "vaults" / "more").exists()
-    assert (path / "meta").is_dir(), "the first home's memory was removed"
-    assert "more" in VaultRegistry(first)
-    assert recover_home(first) == []
+    if source == "kept" or not inside:
+        assert (path / "meta").is_dir(), "the first home's memory was removed"
+    if source == "kept":
+        assert "more" in VaultRegistry(first)
+        assert recover_home(first) == []
+    # The second home starts: nothing it holds names a missing memory.
+    assert recover_home(second) == []
 
 
 async def test_a_cut_off_creation_under_a_taken_name_keeps_the_existing_memory(
@@ -213,6 +240,198 @@ async def test_a_cut_off_creation_under_a_taken_name_keeps_the_existing_memory(
     assert recover_home(tmp_path) == ["create the memory 'work'"]
     assert "work" in VaultRegistry(tmp_path)
     assert (existing / "meta").is_dir()
+
+
+async def test_an_rc17_journal_for_an_existing_memory_keeps_its_registration(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """#1091: rc17 journaled before its duplicate check, so a second request
+    for a memory that already existed left a journal naming it. Its
+    registration is healthy: kept, and the unclear case reported."""
+    existing = tmp_path / "vaults" / "work"
+    await VaultRegistry(tmp_path).create("work", existing, purpose="Work.")
+    tx = Transaction(tmp_path, "create the memory 'work'")
+    tx.intent(UNDO_CREATE, {"key": "work", "path": str(existing), "created": False})
+
+    assert recover_home(tmp_path) == ["create the memory 'work'"]
+    assert "work" in VaultRegistry(tmp_path)
+    assert (existing / "meta").is_dir()
+    assert "cannot tell whether it registered the memory" in caplog.text
+
+
+async def test_a_folder_something_else_made_after_the_journal_is_kept(tmp_path: Path) -> None:
+    """#1091: cut off after the journal, before the folder was made, while
+    another process made it: unmarked, it stays, even empty."""
+    path = tmp_path / "elsewhere" / "more"
+    tx = Transaction(tmp_path, "create the memory 'more'")
+    tx.intent(UNDO_CREATE, creation_intent(tmp_path, "more", path, tx.id))
+    path.mkdir(parents=True)  # someone else's, empty
+
+    assert recover_home(tmp_path) == ["create the memory 'more'"]
+    assert path.is_dir()
+
+
+async def test_a_creation_cut_off_while_it_makes_its_folder_leaves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1091: the folder is built under the creation's own name and marked
+    there; cut off before it gets its name, that folder goes at the start."""
+    path = tmp_path / "vaults" / "more"
+    tx = Transaction(tmp_path, "create the memory 'more'")
+    intent = creation_intent(tmp_path, "more", path, tx.id)
+    tx.intent(UNDO_CREATE, intent)
+
+    class Gone(BaseException):
+        pass
+
+    def cut_off(source: Path, target: Path) -> None:
+        raise Gone
+
+    import palaia_hub.vault.registry as registry_module
+
+    monkeypatch.setattr(registry_module, "_rename_no_replace", cut_off)
+    monkeypatch.setattr(registry_module.faults, "quietly", lambda *_a: None)  # no clean-up
+    with pytest.raises(Gone):
+        mark_creation(tmp_path, intent)
+    monkeypatch.undo()
+    built = _new_folder(path, tx.id)
+    assert (built / CREATION_MARK).is_file()
+    assert not path.exists()
+
+    assert recover_home(tmp_path) == ["create the memory 'more'"]
+    assert not built.exists()
+    assert not path.exists()
+
+
+async def test_a_new_memory_folder_and_its_parents_are_synced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1091: a confirmed creation survives a power cut: every new folder's
+    entry is synced in its parent."""
+    synced: list[Path] = []
+    real = fs.fsync_dir
+
+    def record(path: Path) -> None:
+        synced.append(Path(path))
+        real(path)
+
+    monkeypatch.setattr(fs, "fsync_dir", record)
+    path = tmp_path / "vaults" / "more"
+    intent = creation_intent(tmp_path, "more", path, "abc123")
+    mark_creation(tmp_path, intent)
+    assert (path / CREATION_MARK).is_file()
+    # vaults/ was missing: its entry in the home, then more/ in vaults/.
+    assert tmp_path in synced
+    assert path.parent in synced
+    assert synced.index(path.parent) > synced.index(tmp_path)
+
+
+async def test_a_running_creations_mark_is_never_overwritten(tmp_path: Path) -> None:
+    """#1091: an existing folder whose mark names a creation still journaled."""
+    path = tmp_path / "elsewhere" / "work"
+    path.mkdir(parents=True)
+    running = Transaction(tmp_path, "create the memory 'work'")
+    first = creation_intent(tmp_path, "work", path, running.id)
+    running.intent(UNDO_CREATE, first)
+    mark_creation(tmp_path, first)
+    mark = (path / CREATION_MARK).read_bytes()
+
+    second = creation_intent(tmp_path, "work", path, "fedcba98")
+    with pytest.raises(VaultConfigError, match="being created right now"):
+        mark_creation(tmp_path, second)
+    assert (path / CREATION_MARK).read_bytes() == mark
+
+
+async def test_two_creations_of_one_memory_at_once_keep_the_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1091: both used to pass the name check while the first engine
+    opened; the second overwrote the mark, and its rollback took back the
+    first one's registration. Now the second is refused at once."""
+    async with _hub(tmp_path, ["default"]) as (built, _server):
+        real = VaultEngine.open
+        opening = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_first(self: VaultEngine, *args: Any, **kwargs: Any) -> Any:
+            if self.name == "more" and not opening.is_set():
+                opening.set()
+                await release.wait()
+            return await real(self, *args, **kwargs)
+
+        monkeypatch.setattr(VaultEngine, "open", slow_first)
+        async with _rest(built) as rest:
+            first = asyncio.create_task(
+                rest.post("/api/vaults", json={"key": "more", "purpose": "First."})
+            )
+            await opening.wait()
+            second = await rest.post("/api/vaults", json={"key": "more", "purpose": "Second."})
+            release.set()
+            made = await first
+            assert made.status_code in (200, 201), made.text
+            assert second.status_code == 400, second.text
+            assert "being created right now" in second.text
+            listed = await rest.get("/api/vaults")
+            assert "more" in [v["key"] for v in listed.json()]
+        assert "more" in [v.key for v in built.dynamic_gateway.config.vaults]
+    rows = yaml.safe_load((tmp_path / "vaults.yaml").read_text(encoding="utf-8"))["vaults"]
+    row = next(r for r in rows if r["name"] == "more")
+    mark = json.loads((tmp_path / "vaults" / "more" / CREATION_MARK).read_text(encoding="utf-8"))
+    assert row["creation"] == mark["op"]
+    assert not list((tmp_path / JOURNAL_DIR).glob("*.json"))
+
+
+async def test_an_undo_the_disk_refuses_is_finished_at_the_next_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1091: the index build fails, then taking back the registration
+    cannot be saved either: the journal stays, and the next start finishes
+    the undo instead of keeping a memory that blocks a retry."""
+    async with _hub(tmp_path, ["default"]) as (built, _server):
+        replace = os.replace
+        full = [False]
+
+        def registry_full(src: Any, dst: Any, *args: Any, **kwargs: Any) -> None:
+            if full[0] and Path(dst).name == "vaults.yaml":
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(dst))
+            replace(src, dst, *args, **kwargs)
+
+        async def index_full(self: VaultIndex) -> None:
+            full[0] = True
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), "index")
+
+        monkeypatch.setattr(os, "replace", registry_full)
+        monkeypatch.setattr(VaultIndex, "open", index_full)
+        async with _rest(built) as rest:
+            refused = await rest.post("/api/vaults", json={"key": "more", "purpose": "More."})
+        monkeypatch.undo()
+        assert refused.status_code == 507, refused.text
+        assert "restart palaia" in refused.text
+        assert list((tmp_path / JOURNAL_DIR).glob("*.json")), "the journal was removed"
+    # The next start.
+    assert recover_home(tmp_path) == ["create the memory 'more'"]
+    assert "more" not in VaultRegistry(tmp_path)
+    assert not (tmp_path / "vaults" / "more").exists()
+
+
+async def test_a_relative_memory_folder_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1091: ``notes`` would be marked under the home while the engine
+    works under the current directory."""
+    elsewhere = tmp_path / "cwd"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    async with _hub(tmp_path, ["default"]) as (built, _server), _rest(built) as rest:
+        refused = await rest.post(
+            "/api/vaults", json={"key": "notes", "purpose": "Notes.", "path": "notes"}
+        )
+        assert refused.status_code == 400, refused.text
+        assert "not a full path" in refused.text
+        assert not list((tmp_path / JOURNAL_DIR).glob("*.json"))
+    assert not (tmp_path / "notes").exists()
+    assert not (elsewhere / "notes").exists()
+    assert "notes" not in VaultRegistry(tmp_path)
 
 
 async def test_a_taken_name_is_refused_before_anything_is_journaled(tmp_path: Path) -> None:

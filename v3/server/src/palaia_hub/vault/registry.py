@@ -15,11 +15,13 @@ registry file stays a pointer list and the vault itself remains the truth.
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import errno
 import json
 import logging
 import os
 import re
+import secrets
 import shutil
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -30,9 +32,10 @@ from typing import Any
 import yaml
 
 from ..config import palaia_home
-from ..state import fs
+from ..state import faults, fs
 from ..state.errors import StateError
 from ..state.startup import register_undo
+from ..state.txn import JOURNAL_DIR
 from .atomic import atomic_write_text
 from .engine import VaultEngine
 from .errors import _T, VaultConfigError, VaultNotFoundError
@@ -63,14 +66,24 @@ _HEADER = (
 
 @dataclass(frozen=True, slots=True)
 class VaultRecord:
-    """One registry row: a vault's name and its root directory."""
+    """One registry row: a vault's name and its root directory.
+
+    ``creation`` is the id of the memory creation that registered it
+    (issue #1091): an undo of that creation takes back exactly this row,
+    wherever its folder is or was, and never a row another creation made.
+    ``None`` for a vault registered any other way, or before rc19.
+    """
 
     name: str
     path: Path
+    creation: str | None = None
 
     def as_dict(self) -> dict[str, str]:
         """Serialize for ``vaults.yaml``."""
-        return {"name": self.name, "path": str(self.path)}
+        row = {"name": self.name, "path": str(self.path)}
+        if self.creation is not None:
+            row["creation"] = self.creation
+        return row
 
 
 class VaultRegistry:
@@ -97,6 +110,9 @@ class VaultRegistry:
         self._records: dict[str, VaultRecord] = {}
         self._engines: dict[str, VaultEngine] = {}
         self._open_locks: dict[str, asyncio.Lock] = {}
+        #: Names and folders held by a creation under way, by name: its id
+        #: and its folder, resolved (issue #1091).
+        self._reserved: dict[str, tuple[str, Path]] = {}
         self._load()
 
     # ------------------------------------------------------------- persistence
@@ -132,7 +148,12 @@ class VaultRegistry:
                 )
             name = str(item["name"])
             self._validate_name(name)
-            self._records[name] = VaultRecord(name=name, path=Path(str(item["path"])))
+            creation = item.get("creation")
+            self._records[name] = VaultRecord(
+                name=name,
+                path=Path(str(item["path"])),
+                creation=creation if isinstance(creation, str) else None,
+            )
 
     def _save(self) -> None:
         self.home.mkdir(parents=True, exist_ok=True)
@@ -202,18 +223,47 @@ class VaultRegistry:
 
     # ------------------------------------------------------------- mutations
 
-    def check_new(self, name: str, path: Path) -> None:
+    def check_new(self, name: str, path: Path, *, creation: str | None = None) -> None:
         """Refuse, before anything is written, what :meth:`create` would refuse.
 
-        Raises :class:`VaultConfigError` for an invalid or taken name and for
-        a directory that would overlap another vault's.
+        Raises :class:`VaultConfigError` for an invalid or taken name, for
+        a directory that would overlap another vault's, and for a name or
+        directory another creation holds (:meth:`reserve`) — ``creation``'s
+        own hold excepted.
         """
         self._validate_name(name)
         if name in self._records:
             raise VaultConfigError(
                 _T("already_registered", name=name, path=self._records[name].path)
             )
+        resolved = path.expanduser().resolve()
+        for other, (holder, folder) in self._reserved.items():
+            if holder == creation:
+                continue
+            if (
+                other == name
+                or _is_relative_to(resolved, folder)
+                or _is_relative_to(folder, resolved)
+            ):
+                raise VaultConfigError(_T("being_created", name=name, path=resolved))
         self._validate_isolation(name, path.expanduser())
+
+    def reserve(self, name: str, path: Path, creation: str) -> None:
+        """Hold ``name`` and the folder ``path`` for the creation ``creation``.
+
+        Checked like :meth:`check_new` and held until :meth:`release`: a
+        second creation of the same name or folder is refused while the
+        first one opens its engine, so it can never touch the first one's
+        mark or take back its registration (issue #1091).
+        """
+        self.check_new(name, path, creation=creation)
+        self._reserved[name] = (creation, path.expanduser().resolve())
+
+    def release(self, name: str, creation: str) -> None:
+        """Give up the hold :meth:`reserve` took for ``creation``."""
+        held = self._reserved.get(name)
+        if held is not None and held[0] == creation:
+            del self._reserved[name]
 
     async def create(
         self,
@@ -224,11 +274,15 @@ class VaultRegistry:
         attribution: Attribution | None = None,
         ephemeral: bool = False,
         expires: datetime | None = None,
+        creation: str | None = None,
     ) -> VaultEngine:
         """Register a new vault and initialize it on disk.
 
         ``ephemeral``/``expires`` mark a task-bound vault in its new manifest
         (format spec §1.2, issue #168); see :meth:`archive` for its end.
+        ``creation`` is the id of the journaled creation this is part of:
+        its hold (:meth:`reserve`) is this call's, and the registration
+        records it.
         """
         return await self._add(
             name,
@@ -237,6 +291,7 @@ class VaultRegistry:
             create=True,
             attribution=attribution,
             lifecycle=(ephemeral, expires),
+            creation=creation,
         )
 
     async def register(self, name: str, path: Path) -> VaultEngine:
@@ -252,29 +307,44 @@ class VaultRegistry:
         create: bool,
         attribution: Attribution | None,
         lifecycle: tuple[bool, datetime | None] = (False, None),
+        creation: str | None = None,
     ) -> VaultEngine:
-        self.check_new(name, path)
-        resolved = path.expanduser()
-        engine = VaultEngine(resolved, name, bus=self.bus, policy=self.policy)
-        ephemeral, expires = lifecycle
-        if attribution is None:
-            await engine.open(purpose=purpose, create=create, ephemeral=ephemeral, expires=expires)
+        held = self._reserved.get(name)
+        own_hold = creation is not None and held is not None and held[0] == creation
+        hold = creation if creation is not None else f"add-{secrets.token_hex(8)}"
+        if own_hold:
+            self.check_new(name, path, creation=creation)
         else:
-            await engine.open(
-                purpose=purpose,
-                create=create,
-                attribution=attribution,
-                ephemeral=ephemeral,
-                expires=expires,
-            )
-        records, engines = dict(self._records), dict(self._engines)
-        self._records[name] = VaultRecord(name=name, path=resolved)
-        self._engines[name] = engine
+            # Held while the engine opens, so a second call for the same
+            # name or folder cannot pass the check in between.
+            self.reserve(name, path, hold)
         try:
-            self._save_or_restore(records, engines)
-        except BaseException:
-            await engine.close()
-            raise
+            resolved = path.expanduser()
+            engine = VaultEngine(resolved, name, bus=self.bus, policy=self.policy)
+            ephemeral, expires = lifecycle
+            if attribution is None:
+                await engine.open(
+                    purpose=purpose, create=create, ephemeral=ephemeral, expires=expires
+                )
+            else:
+                await engine.open(
+                    purpose=purpose,
+                    create=create,
+                    attribution=attribution,
+                    ephemeral=ephemeral,
+                    expires=expires,
+                )
+            records, engines = dict(self._records), dict(self._engines)
+            self._records[name] = VaultRecord(name=name, path=resolved, creation=creation)
+            self._engines[name] = engine
+            try:
+                self._save_or_restore(records, engines)
+            except BaseException:
+                await engine.close()
+                raise
+        finally:
+            if not own_hold:
+                self.release(name, hold)
         logger.info("registered vault %s at %s", name, resolved)
         return engine
 
@@ -317,24 +387,26 @@ class VaultRegistry:
         the engine closes and the vault leaves ``vaults.yaml``. Its files
         are the caller's to remove."""
         engine = self._engines.get(name)
+        if name in self._records:
+            # First: if vaults.yaml cannot be saved, the vault stays
+            # registered and open, as the file says (issue #1091).
+            self.unregister(name)
         if engine is not None:
             await engine.close()
-        if name in self._records:
-            self.unregister(name)
 
     async def discard_creation(self, data: Mapping[str, Any], *, made_dir: bool) -> None:
         """Undo, in this process, the memory creation journaled as ``data``.
 
-        Only what provably belongs to it goes (issue #1046): its registration
-        if the registered folder carries its mark, and the folder if this
+        Only what provably belongs to it goes (issues #1046, #1091): its
+        registration if the row records its id, and the folder if this
         creation made it (``made_dir``) and marked it. A registration of the
         same name by another creation, and its folder, are left alone.
         """
         record = self._records.get(str(data["key"]))
-        if record is not None and _marked_by(self.home, data, record.path, same_home=False):
+        if record is not None and _registered_by(self.home, data, record):
             await self.discard(record.name)
         if made_dir:
-            await asyncio.to_thread(_remove_created_folder, self.home, data, empty_too=False)
+            await asyncio.to_thread(_remove_created_folder, self.home, data)
 
     @property
     def archive_dir(self) -> Path:
@@ -452,9 +524,13 @@ def creation_intent(home: Path, key: str, path: Path, op: str) -> dict[str, Any]
 
     ``op`` is the creation's own id (its transaction's). A folder under the
     hub home is named relative to it, so an undo at the start acts in the
-    home it runs for — never in the home a backup was taken from.
+    home it runs for — never in the home a backup was taken from. ``path``
+    must be absolute (issue #1091): a relative one would name one folder
+    here and another wherever the engine runs.
     """
     folder = path.expanduser()
+    if not folder.is_absolute():
+        raise ValueError(f"the memory folder {folder} is not a full path")
     try:
         stored = folder.relative_to(home).as_posix()
     except ValueError:
@@ -472,38 +548,117 @@ def _intent_folder(home: Path, data: Mapping[str, Any]) -> tuple[Path, bool]:
     return home / stored, True
 
 
+def _creation_id(data: Mapping[str, Any]) -> str | None:
+    """The creation id an intent records, if it is one palaia writes."""
+    op = data.get("op")
+    return op if isinstance(op, str) and op.isalnum() else None
+
+
+def _new_folder(folder: Path, op: str) -> Path:
+    """The folder the creation ``op`` builds and marks before it gets
+    ``folder``'s name: named after the creation, so it is provably that
+    creation's and may be removed automatically (issue #1091)."""
+    return folder.with_name(f".{folder.name}.{op}.palaia-new")
+
+
 def mark_creation(home: Path, data: Mapping[str, Any]) -> None:
     """Make the folder a creation intent names (if it is new) and mark it.
 
     The mark carries the creation's id and the hub home, so an undo can
-    prove a folder and a registration are its own. Raises
+    prove a folder is its own. A new folder is made under a name of the
+    creation's own, marked there, and only then gets its name — a name
+    nothing else holds, never replacing anything (issue #1091): a process
+    end at any point leaves either that creation's own folder or the marked
+    one, and the undo never has to guess about an unmarked folder. Raises
     :class:`VaultConfigError` if the folder appeared since the intent was
-    recorded (another creation got there first).
+    recorded (another creation got there first), or if an existing folder
+    carries the mark of another creation that has not finished.
     """
     folder, _in_home = _intent_folder(home, data)
-    made = False
-    if data["created"] is True:
-        folder.parent.mkdir(parents=True, exist_ok=True)
+    op = _creation_id(data)
+    if op is None:
+        raise ValueError(f"the creation id {data.get('op')!r} is not one palaia writes")
+    mark = json.dumps({"op": op, "home": str(home.resolve())}, sort_keys=True).encode("utf-8")
+    if data["created"] is not True:
+        running = _read_mark(folder)
+        other = None if running is None else running.get("op")
+        if isinstance(other, str) and other != op and _unfinished(home, other):
+            raise VaultConfigError(_T("being_created", name=str(data["key"]), path=folder))
+        fs.write_file(folder / CREATION_MARK, mark, what="the memory's creation mark", strict=True)
+        return
+    # Missing parents are made durably, the new entry is synced below.
+    fs.ensure_dir(folder.parent)
+    new = _new_folder(folder, op)
+    try:
+        faults.point("mkdir", new)
+        new.mkdir()
+        fs.write_file(new / CREATION_MARK, mark, what="the memory's creation mark", strict=True)
         try:
-            folder.mkdir()
+            _rename_no_replace(new, folder)
         except FileExistsError:
             raise VaultConfigError(
                 f"{folder} was created by something else a moment ago. Fix: try again, "
                 f"or pick another name or folder."
             ) from None
-        made = True
-    mark = {"op": str(data["op"]), "home": str(home.resolve())}
-    try:
-        fs.write_file(
-            folder / CREATION_MARK,
-            json.dumps(mark, sort_keys=True).encode("utf-8"),
-            what="the memory's creation mark",
-            strict=True,
-        )
+        fs.fsync_dir(folder.parent)
     except BaseException:
-        if made:
-            _remove_created_folder(home, data, empty_too=True)
+        faults.quietly(_remove_created_folder, home, data)
         raise
+
+
+#: ``renameat2``'s flag that refuses to replace an existing entry (Linux).
+_RENAME_NOREPLACE = 1
+#: ``renamex_np``'s flag for the same (macOS).
+_RENAME_EXCL = 0x4
+_AT_FDCWD = -100
+
+
+def _rename_no_replace(source: Path, target: Path) -> None:
+    """Give the folder ``source`` the name ``target`` unless something has it.
+
+    A plain rename replaces an empty folder at ``target``; this one raises
+    :class:`FileExistsError` instead. Where the system offers no such
+    rename, the name is claimed with an exclusive ``mkdir`` first and the
+    folder renamed over that empty claim: a process end between the two
+    leaves an empty, unmarked folder, which is kept.
+    """
+    faults.point("publish", target)
+    if os.name == "nt":
+        os.rename(source, target)  # never replaces anything on Windows
+        return
+    src, dst = os.fsencode(source), os.fsencode(target)
+    libc = ctypes.CDLL(None, use_errno=True)
+    renameat2 = getattr(libc, "renameat2", None)
+    renamex_np = getattr(libc, "renamex_np", None)
+    result: int | None = None
+    if renameat2 is not None:
+        result = renameat2(_AT_FDCWD, src, _AT_FDCWD, dst, _RENAME_NOREPLACE)
+    elif renamex_np is not None:
+        result = renamex_np(src, dst, _RENAME_EXCL)
+    if result is not None:
+        if result == 0:
+            return
+        err = ctypes.get_errno()
+        if err not in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP):
+            raise OSError(err, os.strerror(err), str(target))
+    os.mkdir(target)
+    os.rename(source, target)
+
+
+def _read_mark(folder: Path) -> dict[str, Any] | None:
+    """The creation mark in ``folder``, or ``None`` if it has none palaia wrote."""
+    try:
+        raw = fs.read_bytes(folder.expanduser() / CREATION_MARK, "the memory's creation mark")
+        mark = json.loads(raw.decode("utf-8")) if raw is not None else None
+    except (OSError, StateError, UnicodeDecodeError, ValueError):
+        return None
+    return mark if isinstance(mark, dict) else None
+
+
+def _unfinished(home: Path, op: str) -> bool:
+    """Whether the change ``op`` is still journaled in ``home``: running, or
+    cut off and not yet undone."""
+    return op.isalnum() and (home / JOURNAL_DIR / f"{op}.json").exists()
 
 
 def _marked_by(home: Path, data: Mapping[str, Any], folder: Path, *, same_home: bool) -> bool:
@@ -513,55 +668,88 @@ def _marked_by(home: Path, data: Mapping[str, Any], folder: Path, *, same_home: 
     outside the home, which a second home restored from a backup would
     otherwise share with the home the backup came from.
     """
-    op = data.get("op")
-    if not isinstance(op, str):
-        return False
-    try:
-        raw = fs.read_bytes(folder.expanduser() / CREATION_MARK, "the memory's creation mark")
-        mark = json.loads(raw.decode("utf-8")) if raw is not None else None
-    except (OSError, StateError, UnicodeDecodeError, ValueError):
-        return False
-    if not isinstance(mark, dict) or mark.get("op") != op:
+    op = _creation_id(data)
+    mark = _read_mark(folder)
+    if op is None or mark is None or mark.get("op") != op:
         return False
     return not same_home or mark.get("home") == str(home.resolve())
 
 
-def _remove_created_folder(home: Path, data: Mapping[str, Any], *, empty_too: bool) -> None:
+def _registered_by(home: Path, data: Mapping[str, Any], record: VaultRecord) -> bool:
+    """Whether the creation ``data`` names made the registration ``record``.
+
+    A row records its creation's id (issue #1091). A row from before that
+    counts as the creation's if the folder it names carries the creation's
+    mark, or — the home restored on another host, where that path is gone —
+    if the creation's folder in this home carries the mark and the row
+    names that same folder in the home the mark was made in.
+    """
+    op = _creation_id(data)
+    if op is None:
+        return False
+    if record.creation is not None:
+        return record.creation == op
+    if _marked_by(home, data, record.path, same_home=False):
+        return True
+    folder, in_home = _intent_folder(home, data)
+    mark = _read_mark(folder) if in_home else None
+    if mark is None or mark.get("op") != op or not isinstance(mark.get("home"), str):
+        return False
+    return record.path.expanduser() == Path(mark["home"]) / folder.relative_to(home)
+
+
+def _remove_created_folder(home: Path, data: Mapping[str, Any]) -> None:
     """Remove the folder a creation made, if it provably is that folder.
 
-    Marked by this creation: removed with everything in it — under the
-    home, or outside it when the mark names this home. Unmarked and empty
-    (``empty_too``: a process end between making and marking it): removed.
-    Anything else stays.
+    The folder named after the creation (:func:`_new_folder`) goes, and
+    the folder itself if it carries the creation's mark — under the home,
+    or outside it when the mark names this home. An unmarked folder always
+    stays, empty or not (issue #1091): something else may have made it.
     """
     if data.get("created") is not True:
         return
-    folder, in_home = _intent_folder(home, data)
-    if fs.kind_of(folder) != "a folder":
+    op = _creation_id(data)
+    if op is None:
         return
-    if _marked_by(home, data, folder, same_home=not in_home):
-        shutil.rmtree(folder)
-    elif empty_too and not any(folder.iterdir()):
-        folder.rmdir()
+    folder, in_home = _intent_folder(home, data)
+    new = _new_folder(folder, op)
+    if fs.kind_of(new) == "a folder":
+        fs.remove_tree(new)
+    if fs.kind_of(folder) == "a folder" and _marked_by(home, data, folder, same_home=not in_home):
+        fs.remove_tree(folder)
 
 
 def _undo_create(home: Path, data: Mapping[str, Any]) -> None:
     """Undo a memory creation a process end interrupted (SPEC-707, #1003).
 
     Run by :func:`palaia_hub.state.recover` at the next start. Only what
-    provably belongs to that creation goes (issue #1046): its registration
-    in this home's ``vaults.yaml``, and its folder in this home. Repeating
-    it is harmless.
+    provably belongs to that creation goes (issues #1046, #1091): its
+    registration in this home's ``vaults.yaml``, and its folder in this
+    home. Repeating it is harmless.
     """
     name = str(data["key"])
     registry = VaultRegistry(home)
     record = next((r for r in registry if r.name == name), None)
     if "op" not in data:
-        # Written before the creation mark existed: only a registration of
-        # the very folder recorded, and a folder under this home, are its.
+        # Written by rc17, before the creation mark existed: only a
+        # registration of the very folder recorded, and a folder under this
+        # home, are its.
         legacy = Path(str(data["path"]))
         if record is not None and record.path.expanduser() == legacy:
-            registry.unregister(name)
+            if data.get("created") is True:
+                registry.unregister(name)
+            else:
+                # rc17 journaled before its duplicate check: this may be a
+                # second request for a memory that already existed, whose
+                # registration is healthy. Kept (issue #1091).
+                logger.warning(
+                    "a creation of the memory %r was cut off by a process end, and palaia "
+                    "cannot tell whether it registered the memory at %s or found it already "
+                    "there. The memory is kept. If you did not want it, close it on the "
+                    "Memories page.",
+                    name,
+                    legacy,
+                )
         if (
             data.get("created") is True
             and _is_relative_to(legacy, home)
@@ -569,9 +757,9 @@ def _undo_create(home: Path, data: Mapping[str, Any]) -> None:
         ):
             shutil.rmtree(legacy)
         return
-    if record is not None and _marked_by(home, data, record.path, same_home=False):
+    if record is not None and _registered_by(home, data, record):
         registry.unregister(name)
-    _remove_created_folder(home, data, empty_too=True)
+    _remove_created_folder(home, data)
 
 
 register_undo(UNDO_CREATE, _undo_create)
