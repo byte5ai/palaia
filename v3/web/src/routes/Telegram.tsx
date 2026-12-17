@@ -82,6 +82,10 @@ import "./settings.css";
 import { SessionDestinationLabel, SessionFields } from "./TelegramSession";
 import { telegramSessionMessages } from "./TelegramSession.messages";
 import { DEFAULT_CHANNEL, sessionTarget } from "./telegramSessionNames";
+import {
+  parseSenders,
+  telegramSendersMessages,
+} from "./TelegramSenders.messages";
 
 /** The connector's own guide — there is no docs-site page for it yet. */
 const SETUP_GUIDE_URL =
@@ -576,6 +580,7 @@ interface RouteDraft {
   bot: string;
   chat: string;
   destination: TelegramDestination;
+  senders: number[];
 }
 
 function messageTypeLabels(t: T): Record<TelegramMessageType, string> {
@@ -646,6 +651,9 @@ function RouteEditor({
   const [channelProfile, setChannelProfile] = useState(
     draft.destination.profile ?? grantedProfiles[0] ?? "",
   );
+  const sendersText = useMessages(telegramSendersMessages);
+  const [senders, setSenders] = useState(draft.senders.join(", "));
+  const senderIds = parseSenders(senders);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -681,6 +689,9 @@ function RouteEditor({
       bot,
       chat: chat.trim() || EVERY,
       destination: destination(),
+      // Left out for a rule open to everyone: a replaced rule without it
+      // accepts every sender again.
+      ...(senderIds?.length ? { senders: senderIds } : {}),
     };
     try {
       const status = draft.original
@@ -701,6 +712,7 @@ function RouteEditor({
 
   const incomplete =
     !bot ||
+    senderIds === null ||
     (kind === "messenger" && !to.trim()) ||
     (kind === "inbox" && !vault) ||
     (kind === "agent" && !agentNames.trim()) ||
@@ -837,6 +849,18 @@ function RouteEditor({
             onChange={(event) => setAgentNames(event.target.value)}
           />
         ) : null}
+        <LabeledInput
+          label={sendersText.label}
+          optional
+          hint={
+            kind === "session"
+              ? `${sendersText.hint} ${sendersText.sessionHint}`
+              : sendersText.hint
+          }
+          error={senderIds === null ? sendersText.invalid : undefined}
+          value={senders}
+          onChange={(event) => setSenders(event.target.value)}
+        />
         {error ? <p className="field__error">{error}</p> : null}
         <div className="settings-form__actions">
           <Button
@@ -875,6 +899,7 @@ function RoutesTable({
   onSaved: (status: TelegramStatus) => void;
 }) {
   const t = useMessages(telegramMessages);
+  const sendersText = useMessages(telegramSendersMessages);
   const locale = useLocale();
   const toast = useToast();
   const columns: Column<RouteRow>[] = [
@@ -898,12 +923,24 @@ function RoutesTable({
       header: t.colGoesTo,
       render: (route) => {
         const target = sessionTarget(route.destination);
-        return target !== null ? (
-          <SessionDestinationLabel target={target} sessions={sessions} />
-        ) : (
-          <span title={destinationTitle(route.destination, t)}>
-            {destinationLabel(route.destination, t, locale)}
+        const label =
+          target !== null ? (
+            <SessionDestinationLabel target={target} sessions={sessions} />
+          ) : (
+            <span title={destinationTitle(route.destination, t)}>
+              {destinationLabel(route.destination, t, locale)}
+            </span>
+          );
+        const senders = route.senders ?? [];
+        return senders.length ? (
+          <span className="row row--wrap">
+            {label}
+            <span className="t-sm t-muted" title={senders.join(", ")}>
+              {sendersText.only(senders.length)}
+            </span>
           </span>
+        ) : (
+          label
         );
       },
     },
@@ -1302,6 +1339,7 @@ export function Telegram() {
       destination: status?.vaults.length
         ? { kind: "inbox", vault: status.vaults[0] }
         : { kind: "event" },
+      senders: [],
     });
     // The editor opens above the rules; bring it into view.
     requestAnimationFrame(() =>
@@ -1448,6 +1486,7 @@ export function Telegram() {
                 bot: route.bot,
                 chat: route.chat,
                 destination: route.target,
+                senders: route.senders ?? [],
               })
             }
             onSaved={setStatus}
