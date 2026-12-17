@@ -751,7 +751,7 @@ _T = define_messages(
             ),
             "no_grant": "Das Tool-Set {profile!r} hat keine Telegram-Freigabe.",
             "owner_only_relay": (
-                "Nur ein angemeldeter Eigentümer kann ändern, wer die Tool-Nutzung "
+                "Nur ein angemeldeter Inhaber kann ändern, wer die Tool-Nutzung "
                 "einer Claude-Code-Sitzung aus Telegram freigeben darf, und in diesem "
                 "Dashboard ist niemand angemeldet: Ohne Anmeldung könnte jeder in deinem "
                 "Netzwerk jemanden Befehle auf diesem Computer ausführen lassen. Lösung: "
@@ -866,7 +866,7 @@ _T = define_messages(
             "owner_only_relay": (
                 "Solo un proprietario che ha effettuato l'accesso può cambiare chi può "
                 "approvare da Telegram l'uso degli strumenti di una sessione di Claude "
-                "Code, e nessuno ha effettuato l'accesso a questo dashboard: senza "
+                "Code, e nessuno ha effettuato l'accesso a questa dashboard: senza "
                 "accesso, chiunque nella tua rete potrebbe far eseguire comandi a "
                 "qualcuno su quel computer. Soluzione: attiva l'accesso in Impostazioni › "
                 "Accesso e login, poi accedi."

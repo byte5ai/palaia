@@ -77,7 +77,7 @@ _T = define_messages(
         },
         "de": {
             "owner_only_relay_secret": (
-                "Dieses Geheimnis kann nur ein angemeldeter Eigentümer ändern: Es gehört zu "
+                "Dieses Geheimnis kann nur ein angemeldeter Inhaber ändern: Es gehört zu "
                 "einem Telegram-Bot, über den Personen die Tool-Nutzung einer "
                 "Claude-Code-Sitzung freigeben dürfen, und wer es kennt, könnte in ihrem "
                 "Namen schreiben. Melde dich im Dashboard an oder schalte die Anmeldung unter "
@@ -156,7 +156,7 @@ _T = define_messages(
                 "Solo un proprietario che ha effettuato l'accesso può cambiare questo "
                 "segreto: appartiene a un bot Telegram tramite cui alcune persone possono "
                 "approvare l'uso degli strumenti di una sessione di Claude Code, e chi lo "
-                "conosce potrebbe scrivere a nome loro. Accedi al dashboard oppure attiva "
+                "conosce potrebbe scrivere a nome loro. Accedi alla dashboard oppure attiva "
                 "l'accesso in Impostazioni › Accesso e login."
             ),
             "owner_only_secret": (
