@@ -35,6 +35,15 @@ capability a user would notice.
   session. A message starts a run, and the agent answers the one who wrote,
   nobody else. palaia keeps the handle's secret to itself; a broadcast or a
   message from another agent starts no run.
+- **palaia agents: three gaps from the rc19 review are closed.** When two
+  sessions write to an agent in the same run, its answer to one of them
+  can no longer reach the other: every answer names the message it answers
+  and goes to whoever wrote that message. An agent whose name a profile of
+  your own took while palaia was stopped no longer runs at all; its runs
+  fail and say why, instead of getting a key for your profile. An agent
+  with its own OpenAI-compatible endpoint keeps running while Settings ›
+  Model shows an AI tool, and a key set up there for a custom endpoint
+  never goes to the provider's own address.
 
 ### Memory
 
@@ -94,10 +103,12 @@ capability a user would notice.
 ### Add-ons
 
 - **Add-ons come back safely after a cut-off change.** After a restart, palaia connects a container add-on only once it has checked that the container runs the version you approved; until then it is not asked for tools. A failed update whose previous version did not start again stays open, so the next start brings that version back instead of leaving the add-on off. A failed install no longer returns as a connected server when another add-on was installed at the same moment, and an uninstall or update during the start-up check is no longer undone. A new update after an unfinished one replaces it, so the add-on's screen opens again (#1091).
+- **Container add-ons come back when the add-on supervisor starts late.** palaia keeps checking until the supervisor answers, at first every few seconds and then at most once a minute, instead of giving up after two minutes and leaving the add-ons off until the next restart. A new install after an install the start took back connects at once instead of staying off (#1091).
 
 ### Crash safety
 
 - **A restore and a start of palaia no longer run into one folder at once**: a start or a second restore while a restore is unpacking now stops with a message instead of deleting the folder it unpacks into. A restore with `--replace` no longer fails when the backup and the target both hold a rescue folder of one name; both are kept (#1091).
+- **A restore cut off while it ran as `root` no longer stops palaia from starting.** The lock that keeps two restores apart is now held on the data folder itself and ends with the process, so nothing is left behind that palaia's own account cannot open (#1091).
 - **A backup without a password never carries a kept restore folder's secrets**: a folder an earlier restore left in palaia's data now needs a backup password as soon as it holds a secret store (a Telegram bot token too), the key that opens it or a backup key, not only when it holds credentials or sign-ins (#1091).
 - **Creating a memory holds up in races and crashes (#1091).** A second
   request for the same memory while the first is still being made is

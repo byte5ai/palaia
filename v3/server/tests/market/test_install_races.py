@@ -8,7 +8,10 @@
 * the start's check of an add-on runs under its lock, so an uninstall in
   between is never undone;
 * a new update replaces a change an earlier start could not settle: its
-  record and its hold go once the new version runs.
+  record and its hold go once the new version runs;
+* every hold the start makes is settled: an add-on comes back once a late
+  supervisor answers, however late, and the hold of an install the start
+  took back ends, so a new install under the same key connects.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from palaia_hub.market.installed_store import PendingChange
 from palaia_hub.market.models import MarketEntry
 from palaia_hub.serve import ProductionApp
 from palaia_hub.startup import PROBLEMS
+from palaia_hub.state import faults
 from palaia_hub.supervisor.policy import AddonSpec
 from palaia_hub.supervisor.service import AddonStatus
 
@@ -46,7 +50,7 @@ from .test_install_container import (
     _running,
     _update,
 )
-from .test_install_crash_safe import _reconciled, _restart
+from .test_install_crash_safe import _cut_off_at, _reconciled, _restart
 from .test_install_transactions import _installed_v1
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
@@ -332,4 +336,80 @@ async def test_a_new_update_replaces_a_change_the_start_could_not_settle(
         # No stale job runs at the next start.
         assert len(fake.applied) == applied
         assert _service(restarted).installed_store.get(KEY) == record
+        assert restarted.upstream_service.is_up(KEY)
+
+
+# ------------------------------------------------- every start hold settles
+
+
+@dataclass
+class _LateSupervisor(FakeSupervisor):
+    """Not running at first; counts the requests it could not answer."""
+
+    refused: int = 0
+
+    def _check(self) -> None:
+        if not self.available:
+            self.refused += 1
+        super()._check()
+
+
+async def test_an_add_on_comes_back_when_the_supervisor_answers_after_the_first_tries(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The supervisor comes up only after the start's quick tries: the
+    add-on is connected then, without another start of the hub."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _installed_v1(production, http, http_upstream)
+        assert production.upstream_service.is_up(KEY)
+
+    monkeypatch.setattr(install_module, "RECONCILE_ATTEMPTS", 2)
+    monkeypatch.setattr(install_module, "RECONCILE_RETRY_SECONDS", 0.01)
+    monkeypatch.setattr(install_module, "RECONCILE_MAX_RETRY_SECONDS", 0.05, raising=False)
+    late = _LateSupervisor(
+        host=fake.host, running=fake.running, volumes=fake.volumes, available=False
+    )
+    restarted = await _restarted(tmp_path, late)
+    async with _running(restarted):
+        async with asyncio.timeout(10):
+            while late.refused < 2:
+                await asyncio.sleep(0.01)
+        # Well past the quick tries, and longer than the longest wait.
+        await asyncio.sleep(0.3)
+        assert restarted.upstream_service.is_held(KEY)
+        late.available = True
+        await _reconciled(restarted)
+        assert not restarted.upstream_service.is_held(KEY)
+        assert restarted.upstream_service.is_up(KEY)
+        assert late.refused > 2
+
+
+async def test_a_new_install_after_the_start_took_back_a_cut_off_one_connects(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cut off after its record, before its server was saved: the start
+    takes the install back, with no server to unregister. The hold the
+    start put on its key ends with it, so a new install connects."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        _follow(production, _entry("acme.tool", http_upstream))
+        _cut_off_at(monkeypatch, "_mount_on")
+        consent = await _consent(http, "acme.tool")
+        with pytest.raises(faults.Crash):
+            await _install(http, "acme.tool", consent["token"])
+    monkeypatch.undo()
+    assert KEY not in (tmp_path / "config.yaml").read_text()
+
+    restarted = await _restarted(tmp_path, fake)
+    async with _running(restarted) as http:
+        await _reconciled(restarted)
+        assert _service(restarted).installed_store.get(KEY) is None
+        assert not restarted.upstream_service.is_held(KEY)
+        _follow(restarted, _entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        installed = await _install(http, "acme.tool", consent["token"])
+        assert installed.status_code == 200, installed.text
         assert restarted.upstream_service.is_up(KEY)

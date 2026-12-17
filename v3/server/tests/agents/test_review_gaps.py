@@ -24,7 +24,7 @@ from palaia_hub.agents.model import build_runner_factory
 from palaia_hub.agents.models import AgentDefinition, AgentSpec
 from palaia_hub.agents.store import AgentError, AgentStore
 from palaia_hub.aitools.client import HelperClient
-from palaia_hub.aitools.model_settings import ModelSettings
+from palaia_hub.aitools.model_settings import ModelSettings, api_key_secret_name
 from palaia_hub.aitools.runner import ModelSelection, ModelSessionRunner
 from palaia_hub.aitools.spending import USAGE_FILE, SpendingLedger
 from palaia_hub.curator.models import SessionResult
@@ -299,6 +299,21 @@ async def test_the_hub_api_limit_holds_while_settings_show_an_ai_tool(tmp_path: 
     assert result.exit_code != 0 and result.limit_hit
     assert "monthly spending limit" in result.stderr
     assert asked == []
+
+
+async def test_a_custom_endpoint_runs_while_settings_show_an_ai_tool(tmp_path: Path) -> None:
+    """The stored API settings stay the key's binding while Settings › Model
+    shows an AI tool: the run's call reads the key for its own endpoint."""
+    asked: list[str] = []
+    api = {"provider": "openai_compatible", "base_url": "http://a/v1", "model": "m"}
+    _selection, factory = _factory_parts(
+        tmp_path, {"choice": "tool", "tool": "claude", "api": api}, asked
+    )
+    agent = _agent(model={"choice": "api", "api": api})
+    assert agent.model is not None
+    result = await factory(agent, agent.model).run(REQUEST)
+    assert "belongs to" not in result.stderr
+    assert asked == [api_key_secret_name("openai_compatible")]
 
 
 async def test_a_key_never_goes_to_an_endpoint_it_left_during_the_run(tmp_path: Path) -> None:

@@ -555,9 +555,11 @@ first move, everything unpacked is synced to disk and a journal
 names. A restore cut off before its journal changed nothing in `DIR`, and
 its private folder is removed then.
 
-One restore runs into `DIR` at a time: it holds a lock
-(`DIR/.palaia-restore.lock`, removed when it ends) from before it looks for
-a cut-off run until its files are moved in. A second `palaia restore`, or a
+One restore runs into `DIR` at a time: it holds a lock on `DIR` itself
+from before it looks for a cut-off run until its files are moved in. The
+lock ends with the process that holds it and leaves no file behind, so a
+restore cut off as `root` never keeps palaia from starting under its own
+account. A second `palaia restore`, or a
 start of palaia on `DIR`, while it runs stops with a message instead of
 taking the running restore for a cut-off one. A folder an earlier restore
 left that both the backup and `DIR` hold under one name is kept twice: the

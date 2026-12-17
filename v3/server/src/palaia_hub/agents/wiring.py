@@ -40,6 +40,10 @@ class GatewayProfileHost:
             p.path == path for p in self._gateway.config.profiles
         )
 
+    def owns(self, path: str) -> bool:
+        """The gateway holds ``path`` as a palaia agent's own profile."""
+        return self._gateway.is_agent_profile(path)
+
     async def upsert(self, profile: ProfileConfig, guard: RunGuardMiddleware) -> None:
         # Only the current run's own token passes the profile's entry, for
         # every MCP method (tools, resources, prompts): outside a run, or
