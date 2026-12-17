@@ -225,7 +225,10 @@ describe("Backups (issue 438)", () => {
 
     expect(await screen.findByText(/no backup folders yet/i)).toBeInTheDocument();
     expect(screen.getByText("How to add a folder")).toBeInTheDocument();
-    expect(screen.getByTestId("backup-schedule")).toHaveTextContent("path: /mnt/nas/palaia-backups");
+    // Issue #1091: the folder a standard or Pi install gives palaia to write
+    // backups to; any other path fails the first backup.
+    expect(screen.getByTestId("backup-schedule")).toHaveTextContent("path: /backups keep_last");
+    expect(screen.getByTestId("backup-schedule")).not.toHaveTextContent("/mnt/nas");
   });
 
   it("downloads the backup, with the security note always in view", async () => {

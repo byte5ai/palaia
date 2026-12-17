@@ -1005,7 +1005,7 @@ class EngineVaultService:
         elif self.consolidation is not None:
             self.consolidation.record_import_answer(self._engine.name, answer)
             if result.created:
-                self._schedule_after_import(answer)
+                await self._schedule_after_import(answer)
         return result
 
     # ------------------------------------------ consolidation (SPEC-702)
@@ -1030,19 +1030,24 @@ class EngineVaultService:
             self.consolidation.import_question(self._engine.name)
         )
 
-    def _schedule_after_import(self, answer: str | None) -> None:
+    async def _schedule_after_import(self, answer: str | None) -> None:
         """One-shot batches arrive one call at a time: the run starts once
-        none came for :data:`AFTER_IMPORT_QUIET_SECONDS`."""
+        none came for :data:`AFTER_IMPORT_QUIET_SECONDS`.
+
+        The run is bound to this memory's durable identity, taken now: a
+        memory closed and created anew under the same name meanwhile is
+        another memory, which this import's answer never reaches."""
         consolidation = self.consolidation
         if consolidation is None:
             return
         if self._after_import is not None and not self._after_import.done():
             self._after_import.cancel()
         vault = self._engine.name
+        memory_id = await self._engine.identity()
 
         async def later() -> None:
             await asyncio.sleep(AFTER_IMPORT_QUIET_SECONDS)
-            await consolidation.after_import(vault, answer)
+            await consolidation.after_import(vault, answer, memory_id=memory_id)
 
         self._after_import = asyncio.get_running_loop().create_task(later())
 
