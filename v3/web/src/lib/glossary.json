@@ -1,0 +1,411 @@
+{
+  "en": [
+    {
+      "concept": "Add-on supervisor (the palaia-addons container that runs add-ons)",
+      "term": "add-on supervisor",
+      "not": [
+        "add-on helper"
+      ]
+    }
+  ],
+  "de": [
+    {
+      "concept": "Live sessions",
+      "term": "Aktive Sitzungen",
+      "not": [
+        "Laufende Sitzungen"
+      ]
+    },
+    {
+      "concept": "Tool set",
+      "term": "Tool-Set",
+      "not": [
+        "Werkzeug-Set",
+        "Werkzeug-Sets",
+        "Werkzeugset",
+        "Kurator-Profil",
+        "MCP-Profil",
+        "Standardprofil",
+        "Profilpfad"
+      ]
+    },
+    {
+      "concept": "Access key",
+      "term": "Zugangsschlüssel",
+      "not": [
+        "Zugriffsschlüssel",
+        "Zugriffsschlüssels"
+      ]
+    },
+    {
+      "concept": "Owner account",
+      "term": "Inhaber-Konto",
+      "not": [
+        "Besitzer-Konto",
+        "Besitzerkonto",
+        "angemeldeter Eigentümer",
+        "angemeldeter Besitzer"
+      ]
+    },
+    {
+      "concept": "Plan (subscription of an AI tool)",
+      "term": "Tarif",
+      "not": []
+    },
+    {
+      "concept": "ChatGPT / Claude on the web",
+      "term": "ChatGPT im Browser",
+      "not": [
+        "ChatGPT im Web",
+        "Claude im Web"
+      ]
+    },
+    {
+      "concept": "Memories",
+      "term": "Gedächtnisse",
+      "not": []
+    },
+    {
+      "concept": "AI app (connected client)",
+      "term": "KI-App",
+      "not": [
+        "KI-Tool",
+        "KI-Tools"
+      ]
+    },
+    {
+      "concept": "AI tools on the server (Settings › AI tools)",
+      "term": "KI-Werkzeuge",
+      "not": []
+    },
+    {
+      "concept": "Tools (MCP tools of palaia, add-ons, agents)",
+      "term": "Tools",
+      "not": [
+        "Telegram-Werkzeuge",
+        "Telegram-Werkzeugen"
+      ]
+    },
+    {
+      "concept": "Scratchpad (stash)",
+      "term": "Notizblock",
+      "not": []
+    },
+    {
+      "concept": "Broadcast message",
+      "term": "Rundmeldung",
+      "not": [
+        "Ankündigung an alle"
+      ]
+    },
+    {
+      "concept": "Exposure modes Private / Public",
+      "term": "Privat",
+      "not": [
+        "Modus Private",
+        "Modus Public"
+      ]
+    },
+    {
+      "concept": "Agent target",
+      "term": "Agenten-Ziel",
+      "not": [
+        "Agent-Ziels"
+      ]
+    },
+    {
+      "concept": "palaia agent",
+      "term": "palaia-Agent",
+      "not": []
+    },
+    {
+      "concept": "Access token (git push)",
+      "term": "Zugriffstoken",
+      "not": [
+        "Zugriffs-Token"
+      ]
+    },
+    {
+      "concept": "Keep it private (setup page)",
+      "term": "Privat lassen",
+      "not": []
+    },
+    {
+      "concept": "Add-on supervisor",
+      "term": "Add-on-Supervisor",
+      "not": [
+        "Add-on-Helfer"
+      ]
+    }
+  ],
+  "es": [
+    {
+      "concept": "Live sessions",
+      "term": "Sesiones activas",
+      "not": [
+        "sesiones en vivo",
+        "sesión en vivo"
+      ]
+    },
+    {
+      "concept": "Cloud mode",
+      "term": "Nube",
+      "not": [
+        "modo Cloud",
+        "Acceso Cloud"
+      ]
+    },
+    {
+      "concept": "Private mode",
+      "term": "Privado",
+      "not": [
+        "modo Private"
+      ]
+    },
+    {
+      "concept": "Public mode",
+      "term": "Público",
+      "not": [
+        "modo Public"
+      ]
+    },
+    {
+      "concept": "Tool set",
+      "term": "conjunto de herramientas",
+      "not": [
+        "perfil de herramientas",
+        "perfiles de herramientas",
+        "perfil de curador",
+        "perfil MCP",
+        "ruta de perfil"
+      ]
+    },
+    {
+      "concept": "Manage palaia",
+      "term": "Administrar palaia",
+      "not": [
+        "gestionar palaia"
+      ]
+    },
+    {
+      "concept": "Manage (action)",
+      "term": "Administrar",
+      "not": []
+    },
+    {
+      "concept": "Plan / subscription of an AI tool",
+      "term": "plan",
+      "not": []
+    },
+    {
+      "concept": "ChatGPT on the web",
+      "term": "ChatGPT en la web",
+      "not": [
+        "ChatGPT en el navegador"
+      ]
+    },
+    {
+      "concept": "Scratchpad (stash)",
+      "term": "bloc de notas",
+      "not": [
+        "espacio temporal compartido"
+      ]
+    },
+    {
+      "concept": "Needs review",
+      "term": "Por revisar",
+      "not": [
+        "cola de revisión"
+      ]
+    },
+    {
+      "concept": "Add-on supervisor",
+      "term": "supervisor de complementos",
+      "not": [
+        "ayudante de complementos"
+      ]
+    }
+  ],
+  "fr": [
+    {
+      "concept": "Tool set",
+      "term": "jeu d'outils",
+      "not": [
+        "ensemble d'outils",
+        "ensemble d’outils",
+        "profil d'outils",
+        "profil d’outils",
+        "profils d'outils",
+        "profils d’outils",
+        "profil de curateur",
+        "profil MCP",
+        "chemin de profil"
+      ]
+    },
+    {
+      "concept": "Live sessions",
+      "term": "Sessions en cours",
+      "not": [
+        "Sessions en direct",
+        "session en direct"
+      ]
+    },
+    {
+      "concept": "Private mode",
+      "term": "mode Privé",
+      "not": [
+        "mode Private"
+      ]
+    },
+    {
+      "concept": "API key",
+      "term": "clé d'API",
+      "not": [
+        "clé API"
+      ]
+    },
+    {
+      "concept": "ChatGPT on the web",
+      "term": "ChatGPT sur le web",
+      "not": [
+        "ChatGPT dans le navigateur"
+      ]
+    },
+    {
+      "concept": "Plan / subscription of an AI tool",
+      "term": "forfait",
+      "not": []
+    },
+    {
+      "concept": "Skill (feminine)",
+      "term": "la skill",
+      "not": [
+        "le skill"
+      ]
+    },
+    {
+      "concept": "Address the user with tu",
+      "term": "Laisse vide",
+      "not": [
+        "Laissez vide",
+        "Saisissez"
+      ]
+    },
+    {
+      "concept": "Add-on supervisor",
+      "term": "superviseur des modules",
+      "not": [
+        "service auxiliaire des modules"
+      ]
+    }
+  ],
+  "it": [
+    {
+      "concept": "Dashboard (feminine)",
+      "term": "la dashboard",
+      "not": [
+        "al dashboard",
+        "il dashboard",
+        "del dashboard",
+        "dal dashboard",
+        "nel dashboard",
+        "sul dashboard",
+        "questo dashboard"
+      ]
+    },
+    {
+      "concept": "Access & sign-in",
+      "term": "Accesso e login",
+      "not": [
+        "Accesso e autenticazione"
+      ]
+    },
+    {
+      "concept": "Needs review",
+      "term": "Da controllare",
+      "not": []
+    },
+    {
+      "concept": "Tool set",
+      "term": "set di strumenti",
+      "not": [
+        "profilo di strumenti",
+        "profili di strumenti",
+        "profilo curatore",
+        "profilo MCP",
+        "percorso di profilo"
+      ]
+    },
+    {
+      "concept": "Owner account",
+      "term": "account del proprietario",
+      "not": [
+        "account proprietario",
+        "account di proprietario"
+      ]
+    },
+    {
+      "concept": "ChatGPT on the web",
+      "term": "ChatGPT sul web",
+      "not": []
+    },
+    {
+      "concept": "Cloud access",
+      "term": "accesso cloud",
+      "not": [
+        "accesso al cloud"
+      ]
+    },
+    {
+      "concept": "AI connection",
+      "term": "connessione AI",
+      "not": [
+        "connessione di AI"
+      ]
+    },
+    {
+      "concept": "AI (abbreviation)",
+      "term": "app di AI",
+      "not": [
+        "app di IA",
+        "strumento di IA",
+        "strumenti di IA",
+        "sessione di IA"
+      ]
+    },
+    {
+      "concept": "Private mode",
+      "term": "Privato",
+      "not": []
+    },
+    {
+      "concept": "Plan (subscription)",
+      "term": "piano",
+      "not": []
+    },
+    {
+      "concept": "Add-on screen",
+      "term": "Schermata del componente",
+      "not": [
+        "Schermo del componente aggiuntivo",
+        "Apri lo schermo"
+      ]
+    },
+    {
+      "concept": "Agent target",
+      "term": "destinazione agente",
+      "not": [
+        "destinazione di agente",
+        "destinazioni di agente"
+      ]
+    },
+    {
+      "concept": "Add-on supervisor",
+      "term": "supervisore dei componenti aggiuntivi",
+      "not": [
+        "aiutante per i componenti aggiuntivi",
+        "aiutante dei componenti aggiuntivi"
+      ]
+    }
+  ]
+}

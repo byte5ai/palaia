@@ -220,8 +220,8 @@ _T = define_messages(
             "scope_hub_admin": (
                 "Administrar palaia: actualizaciones, ajustes, copias de seguridad, conexiones"
             ),
-            "scope_stash_read": "Leer el espacio temporal compartido",
-            "scope_stash_write": "Cambiar el espacio temporal compartido",
+            "scope_stash_read": "Leer el bloc de notas compartido",
+            "scope_stash_write": "Cambiar el bloc de notas compartido",
             "scope_directory_read": "Leer el directorio de sesiones",
             "scope_directory_write": "Cambiar el directorio de sesiones",
             "scope_messenger_read": "Leer el mensajero",

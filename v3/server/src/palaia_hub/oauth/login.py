@@ -62,7 +62,7 @@ _T = define_messages(
             ),
         },
         "de": {
-            "username_missing": "Das Besitzerkonto braucht einen Benutzernamen.",
+            "username_missing": "Das Inhaber-Konto braucht einen Benutzernamen.",
             "password_short": (
                 "Das Passwort muss mindestens 12 Zeichen lang sein. Lösung: nimm einen ganzen "
                 "Satz als Passwort oder lass deinen Passwort-Manager eines erzeugen."
@@ -83,7 +83,7 @@ _T = define_messages(
             ),
         },
         "it": {
-            "username_missing": "L'account proprietario ha bisogno di un nome utente.",
+            "username_missing": "L'account del proprietario ha bisogno di un nome utente.",
             "password_short": (
                 "La password deve avere almeno 12 caratteri. Soluzione: usa una frase come "
                 "password, oppure generane una con il tuo gestore di password."

@@ -143,6 +143,14 @@ capability a user would notice.
   updated. All translations were checked against today's English first, and
   the few places that had fallen behind or named a dashboard button
   differently now match. (#1136)
+- **One word for one thing, in every language.** The dashboard, the hub's
+  messages and the docs now call each thing by the name the dashboard's
+  menu and page titles use (the setup page and the install guide already
+  did): for example "Aktive Sitzungen", "Tool-Set" and "Inhaber-Konto" in
+  German, "jeu d'outils" and "Sessions en cours" in French, "Sesiones
+  activas" in Spanish, "la dashboard" and "Accesso e login" in Italian, and
+  "add-on supervisor" in English. A check keeps the old words from coming back.
+  (#1135)
 
 ### Fixes
 

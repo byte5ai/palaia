@@ -50,7 +50,7 @@ export const activityMessages = defineMessages("activity", {
     loading: "Cargando la actividad…",
     cardTitle: "Lo que hicieron las apps de IA en palaia",
     cardDescription:
-      "Las apps a las que permitiste gestionar palaia (en Apps de IA) pueden cambiar ajustes e iniciar acciones. Cada llamada aparece aquí, con los secretos ocultos.",
+      "Las apps a las que permitiste administrar palaia (en Apps de IA) pueden cambiar ajustes e iniciar acciones. Cada llamada aparece aquí, con los secretos ocultos.",
     emptyTitle: "Todavía nada",
     emptyText: "Hasta ahora ninguna app de IA ha gestionado palaia.",
     showOlder: "Mostrar anteriores",

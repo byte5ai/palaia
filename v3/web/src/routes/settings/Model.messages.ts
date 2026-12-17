@@ -70,7 +70,7 @@ export const modelMessages = defineMessages("model", {
   },
   de: {
     title: "Modell",
-    description: "Welches KI-Modell palaia nutzt, um deine Erinnerungen im Hintergrund aufzuräumen.",
+    description: "Welches KI-Modell palaia nutzt, um deine Gedächtnisse im Hintergrund aufzuräumen.",
     settings: "Einstellungen",
     loading: "Wird geladen …",
     loadFailed: "Die Modell-Einstellung konnte nicht gelesen werden.",
@@ -81,7 +81,7 @@ export const modelMessages = defineMessages("model", {
       "In palaias config.yaml ist curator.runner_command gesetzt. Solange das so ist, hat es Vorrang vor deiner Wahl hier.",
     toolsTitle: "KI-Werkzeuge auf dem palaia-Server",
     toolsText:
-      "Nutzt dein eigenes Abo. Jeder Lauf zählt auf dieselben Nutzungsgrenzen wie deine eigene Nutzung des Werkzeugs.",
+      "Nutzt deinen eigenen Tarif. Jeder Lauf zählt auf dieselben Nutzungsgrenzen wie deine eigene Nutzung des Werkzeugs.",
     toolsLoading: "Suche KI-Werkzeuge auf dem Server …",
     toolsFailed: "Konnte nicht lesen, welche KI-Werkzeuge auf dem Server sind.",
     toolsUnavailable:
@@ -96,7 +96,7 @@ export const modelMessages = defineMessages("model", {
     toolSignedOut: "Installiert, nicht angemeldet",
     toolSignInUnknown:
       "Installiert. Die Anmeldung ließ sich gerade nicht prüfen: wähle „Erneut prüfen“",
-    toolChecking: "Wird geprüft: ob es sich auf palaias eigene Werkzeuge beschränken lässt",
+    toolChecking: "Wird geprüft: ob es sich auf palaias eigene Tools beschränken lässt",
     toolCannotConfine: (reason: string) => `Nicht nutzbar: ${reason}`,
     toolCannotConfineNoReason: "Nicht nutzbar: palaia kann es nicht davon abhalten, andere Programme zu starten",
     apiTitle: "Stattdessen einen API-Schlüssel nutzen",
@@ -131,7 +131,7 @@ export const modelMessages = defineMessages("model", {
       "palaia kann nicht lesen, was der API-Schlüssel diesen Monat gekostet hat. Bis das wieder geht, macht es keine Läufe mit dem Schlüssel. Du kannst solange ein KI-Werkzeug oder kein Modell wählen.",
     noneTitle: "Kein Modell – nicht aufräumen",
     noneText:
-      "palaia lässt deine Erinnerungen, wie sie sind. Ein Modell kannst du später in den Einstellungen wählen.",
+      "palaia lässt deine Gedächtnisse, wie sie sind. Ein Modell kannst du später in den Einstellungen wählen.",
     save: "Speichern",
     saving: "Wird gespeichert …",
     pickOne: "Wähl eine der Möglichkeiten.",
@@ -149,7 +149,7 @@ export const modelMessages = defineMessages("model", {
       "curator.runner_command está definido en el config.yaml de palaia. Mientras lo esté, tiene prioridad sobre lo que elijas aquí.",
     toolsTitle: "Herramientas de IA en el servidor de palaia",
     toolsText:
-      "Usa tu propia suscripción. Las ejecuciones consumen los mismos límites de uso que tu propio uso de la herramienta.",
+      "Usa tu propio plan. Las ejecuciones consumen los mismos límites de uso que tu propio uso de la herramienta.",
     toolsLoading: "Buscando herramientas de IA en el servidor…",
     toolsFailed: "No se pudo leer qué herramientas de IA hay en el servidor.",
     toolsUnavailable:
@@ -216,7 +216,7 @@ export const modelMessages = defineMessages("model", {
       "curator.runner_command est défini dans le config.yaml de palaia. Tant que c'est le cas, il l'emporte sur ton choix ici.",
     toolsTitle: "Outils d'IA sur le serveur palaia",
     toolsText:
-      "Utilise ton propre abonnement. Les exécutions puisent dans les mêmes limites d'utilisation que ton usage personnel de l'outil.",
+      "Utilise ton propre forfait. Les exécutions puisent dans les mêmes limites d'utilisation que ton usage personnel de l'outil.",
     toolsLoading: "Recherche des outils d'IA sur le serveur…",
     toolsFailed: "Impossible de lire quels outils d'IA sont sur le serveur.",
     toolsUnavailable:
@@ -283,7 +283,7 @@ export const modelMessages = defineMessages("model", {
       "curator.runner_command è impostato nel config.yaml di palaia. Finché lo è, ha la precedenza su ciò che scegli qui.",
     toolsTitle: "Strumenti di AI sul server palaia",
     toolsText:
-      "Usa il tuo abbonamento. Le esecuzioni attingono agli stessi limiti di utilizzo del tuo uso personale dello strumento.",
+      "Usa il tuo piano. Le esecuzioni attingono agli stessi limiti di utilizzo del tuo uso personale dello strumento.",
     toolsLoading: "Cerco strumenti di AI sul server…",
     toolsFailed: "Impossibile leggere quali strumenti di AI ci sono sul server.",
     toolsUnavailable:
