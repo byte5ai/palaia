@@ -690,9 +690,7 @@ def build_dashboard_router(
         if not path.is_absolute():
             # Issue #1091: a relative folder would be marked under the hub
             # home while the engine works under the current directory.
-            raise HTTPException(
-                status_code=400, detail=_T("path_not_absolute", path=body.path)
-            )
+            raise HTTPException(status_code=400, detail=_T("path_not_absolute", path=body.path))
         expires = (
             datetime.now(tz=UTC) + timedelta(days=body.ttl_days)
             if body.ttl_days is not None

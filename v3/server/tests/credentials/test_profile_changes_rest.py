@@ -156,9 +156,7 @@ async def test_a_first_memory_whose_mount_fails_leaves_nothing_registered(
         assert "more" in VaultRegistry(tmp_path)
 
 
-async def _cut_off_creation(
-    home: Path, key: str, path: Path, *, rc18: bool = False
-) -> Transaction:
+async def _cut_off_creation(home: Path, key: str, path: Path, *, rc18: bool = False) -> Transaction:
     """The steps the dashboard takes, up to a process end before the commit.
 
     ``rc18``: the registration does not record the creation's id, as rc18
