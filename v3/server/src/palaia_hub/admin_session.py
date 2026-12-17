@@ -114,7 +114,7 @@ _T = define_messages(
         "de": {
             "sign_in_needed": (
                 "Bitte melde dich an, um weiterzumachen. Für diese Seite muss das "
-                "Besitzerkonto auf diesem Gerät angemeldet sein."
+                "Inhaber-Konto auf diesem Gerät angemeldet sein."
             ),
             "not_from_dashboard": (
                 "Es ließ sich nicht bestätigen, dass diese Anfrage vom Dashboard kommt. Lade "

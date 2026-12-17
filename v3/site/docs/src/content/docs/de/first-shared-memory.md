@@ -1,6 +1,6 @@
 ---
 title: Dein erstes gemeinsames Gedächtnis
-description: Installieren, zwei KI-Tools verbinden und zusehen, wie sie sich ein Wissen teilen — der ganze Sinn, in einem Durchgang.
+description: Installieren, zwei KI-Apps verbinden und zusehen, wie sie sich ein Wissen teilen — der ganze Sinn, in einem Durchgang.
 translated_from:
   _frontmatter: "f00c3b9b31"
   _intro: "417bc2f9b9"
@@ -10,7 +10,7 @@ translated_from:
   4-what-just-happened: "db8d46b763"
 ---
 
-Dafür gibt es palaia: Zwei verschiedene KI-Tools bekommen dieselbe Frage und
+Dafür gibt es palaia: Zwei verschiedene KI-Apps bekommen dieselbe Frage und
 geben dieselbe Antwort — weil sie sich ein Gedächtnis teilen, statt jedes Mal
 bei null anzufangen. Fünfzehn Minuten von Anfang bis Ende, die meiste Zeit
 davon wartest du auf Downloads.
@@ -22,7 +22,7 @@ Befehl, danach legt die Einrichtung im Browser dein erstes Gedächtnis an.
 Dieser Durchgang geht davon aus, dass du ihm einen Namen gegeben hast, den du
 wiedererkennst, etwa „work“ oder „home“.
 
-## 2. Dein erstes KI-Tool verbinden {#2-connect-your-first-ai-tool}
+## 2. Deine erste KI-App verbinden {#2-connect-your-first-ai-tool}
 
 Wähl eins aus [Deine KI verbinden](/connect/) — [Claude Code
 CLI](/connect/clients/claude-code-cli/) ist ein guter Anfang, wenn du es
@@ -54,7 +54,7 @@ Ein gut verbundenes Tool speichert das von selbst, in derselben Antwort,
 ohne dass du darum bittest. Falls nicht, kannst du direkt sagen: „Bitte
 speichere das.“
 
-## 3. Ein zweites, anderes KI-Tool verbinden {#3-connect-a-second-different-ai-tool}
+## 3. Eine zweite, andere KI-App verbinden {#3-connect-a-second-different-ai-tool}
 
 Darauf kommt es an — ein Gedächtnis, das nur ein Tool nutzt, sind bloß die
 Notizen dieses Tools. Wähl ein *anderes* Tool aus derselben Liste —
@@ -89,7 +89,7 @@ Wie es weitergeht:
 - [Dein Gedächtnis](/memory/) erklärt, was genau passiert, wenn etwas
   gespeichert wird, und wie du selbst darin stöberst.
 - [Dein bisheriges Gedächtnis mitbringen](/bring-your-memory/) holt, was
-  deine anderen KI-Tools und Notiz-Apps sich gemerkt haben, nach palaia. Ein
+  deine anderen KI-Apps und Notiz-Apps sich gemerkt haben, nach palaia. Ein
   KI-Assistent, der palaia für dich einrichtet, fragt am Ende einmal danach;
   jede verbundene KI-App startet es, wenn du sagst: „Hol mein altes
   Gedächtnis nach palaia“.

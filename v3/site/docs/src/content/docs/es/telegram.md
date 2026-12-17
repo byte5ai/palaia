@@ -12,7 +12,7 @@ translated_from:
   talk-to-a-claude-code-session: "64d8a5be2f"
 ---
 
-palaia puede gestionar tus bots de Telegram. Un mensaje que alguien envía a
+palaia puede administrar tus bots de Telegram. Un mensaje que alguien envía a
 uno de ellos llega al sitio correcto de tu hub, y tus herramientas de IA
 pueden responder a través del bot, pero solo en los chats que hayas
 permitido. Todo se configura en el panel, en **Ajustes › Telegram**; para

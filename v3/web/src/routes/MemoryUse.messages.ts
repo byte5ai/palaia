@@ -68,7 +68,7 @@ export const memoryUseMessages = defineMessages("memoryUse", {
     unnamedApp: "Une app connectée avec ton compte palaia",
     revoked: " · accès révoqué",
     savesWithoutLooking: "Enregistre sans consulter",
-    neverLooked: "Enregistre sans rien consulter avant — installe le skill palaia.",
+    neverLooked: "Enregistre sans rien consulter avant — installe la skill palaia.",
     savedFirst: (saved: number, sessions: number) =>
       `Dans ${saved} ${saved <= 1 ? "session" : "sessions"} sur ${sessions}, l'enregistrement a précédé toute consultation.`,
     looksFirst: "Consulte avant d'enregistrer.",

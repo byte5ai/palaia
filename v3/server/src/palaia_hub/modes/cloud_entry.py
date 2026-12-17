@@ -69,7 +69,7 @@ _T = define_messages(
             ),
         },
         "it": {
-            "ai_only": "Questo indirizzo serve solo la connessione di AI di palaia.",
+            "ai_only": "Questo indirizzo serve solo la connessione AI di palaia.",
             "cloud_off": (
                 "Questo hub palaia non accetta connessioni da internet. Il suo proprietario "
                 "può attivare l'accesso cloud nella dashboard."

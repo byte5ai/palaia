@@ -269,28 +269,27 @@ _T = define_messages(
                 "Gedächtnis anders oder gib dem Server einen anderen Namensraum."
             ),
             "profile_needs_vaults": (
-                "Das Profil {path!r} lässt sich nicht einbinden: Die Gedächtnis-Schlüssel "
+                "Das Tool-Set {path!r} lässt sich nicht einbinden: Die Gedächtnis-Schlüssel "
                 "{missing} sind an diesem Gateway nicht eingebunden. Lösung: Leg zuerst das "
                 "Gedächtnis an."
             ),
             "profile_exists": (
-                "Unter dem Pfad {path!r} gibt es schon ein Profil. Lösung: Ändere es per "
+                "Unter dem Pfad {path!r} gibt es schon ein Tool-Set. Lösung: Ändere es per "
                 "PATCH oder wähl einen anderen Pfad."
             ),
             "profile_of_agent": (
                 "Der Pfad {path!r} gehört einem palaia-Agenten. Lösung: Wähl einen anderen Pfad."
             ),
             "profile_not_agents": (
-                "Ein eigenes Profil heißt schon {path!r}; das Profil eines palaia-Agenten ersetzt "
-                "es "
-                "nie. Lösung: Gib dem Agenten einen anderen Namen."
+                "Ein eigenes Tool-Set heißt schon {path!r}; das Tool-Set eines palaia-Agenten "
+                "ersetzt es nie. Lösung: Gib dem Agenten einen anderen Namen."
             ),
             "profile_needs_servers": (
-                "Das Profil {path!r} lässt sich nicht einbinden: Unter {missing} ist kein "
+                "Das Tool-Set {path!r} lässt sich nicht einbinden: Unter {missing} ist kein "
                 "externer Server eingerichtet. Lösung: Verbinde zuerst den Server."
             ),
             "no_profile": (
-                "Unter dem Pfad {path!r} gibt es kein Profil. Lösung: Leg zuerst das Profil "
+                "Unter dem Pfad {path!r} gibt es kein Tool-Set. Lösung: Leg zuerst das Tool-Set "
                 "an und verbinde dann den externen Server damit."
             ),
             "identity_vault_unknown": (
@@ -310,28 +309,31 @@ _T = define_messages(
                 "nombre a la memoria o dale otro espacio de nombres a ese servidor."
             ),
             "profile_needs_vaults": (
-                "No se puede montar el perfil {path!r}: las claves de memoria {missing} no "
-                "están montadas en este gateway. Solución: crea primero la memoria."
+                "No se puede montar el conjunto de herramientas {path!r}: las claves de "
+                "memoria {missing} no están montadas en este gateway. Solución: crea primero "
+                "la memoria."
             ),
             "profile_exists": (
-                "Ya existe un perfil en la ruta {path!r}. Solución: modifícalo con PATCH o "
-                "elige otra ruta."
+                "Ya existe un conjunto de herramientas en la ruta {path!r}. Solución: "
+                "modifícalo con PATCH o elige otra ruta."
             ),
             "profile_of_agent": (
                 "La ruta {path!r} pertenece a un agente de palaia. Solución: elige otra ruta."
             ),
             "profile_not_agents": (
-                "Ya tienes un perfil propio llamado {path!r}; el perfil de un agente de palaia "
-                "nunca "
+                "Ya tienes un conjunto de herramientas propio llamado {path!r}; el conjunto "
+                "de herramientas de un agente de palaia nunca "
                 "lo sustituye. Solución: dale otro nombre al agente."
             ),
             "profile_needs_servers": (
-                "No se puede montar el perfil {path!r}: no hay ningún servidor externo "
-                "configurado bajo {missing}. Solución: conecta primero el servidor."
+                "No se puede montar el conjunto de herramientas {path!r}: no hay ningún "
+                "servidor externo configurado bajo {missing}. Solución: conecta primero el "
+                "servidor."
             ),
             "no_profile": (
-                "No hay ningún perfil en la ruta {path!r}. Solución: crea primero el perfil y "
-                "conecta después el servidor externo a él."
+                "No hay ningún conjunto de herramientas en la ruta {path!r}. Solución: crea "
+                "primero el conjunto de herramientas y conecta después el servidor externo a "
+                "él."
             ),
             "identity_vault_unknown": (
                 "No se puede cambiar la identidad de la memoria: {key!r} no está montada en "
@@ -349,29 +351,29 @@ _T = define_messages(
                 "nom à la mémoire ou un autre espace de noms à ce serveur."
             ),
             "profile_needs_vaults": (
-                "Impossible de monter le profil {path!r} : les clés de mémoire {missing} ne "
-                "sont pas montées sur cette passerelle. Solution : crée d'abord la mémoire."
+                "Impossible de monter le jeu d'outils {path!r} : les clés de mémoire {missing} "
+                "ne sont pas montées sur cette passerelle. Solution : crée d'abord la mémoire."
             ),
             "profile_exists": (
-                "Un profil existe déjà au chemin {path!r}. Solution : modifie-le avec PATCH ou "
-                "choisis un autre chemin."
+                "Un jeu d'outils existe déjà au chemin {path!r}. Solution : modifie-le avec "
+                "PATCH ou choisis un autre chemin."
             ),
             "profile_of_agent": (
                 "Le chemin {path!r} appartient à un agent palaia. Solution : choisis un autre "
                 "chemin."
             ),
             "profile_not_agents": (
-                "Un profil à toi s'appelle déjà {path!r} ; le profil d'un agent palaia ne le "
-                "remplace "
+                "Un jeu d'outils à toi s'appelle déjà {path!r} ; le jeu d'outils d'un agent "
+                "palaia ne le remplace "
                 "jamais. Solution : donne un autre nom à l'agent."
             ),
             "profile_needs_servers": (
-                "Impossible de monter le profil {path!r} : aucun serveur externe n'est "
+                "Impossible de monter le jeu d'outils {path!r} : aucun serveur externe n'est "
                 "configuré sous {missing}. Solution : connecte d'abord le serveur."
             ),
             "no_profile": (
-                "Aucun profil au chemin {path!r}. Solution : crée d'abord le profil, puis "
-                "connecte-lui le serveur externe."
+                "Aucun jeu d'outils au chemin {path!r}. Solution : crée d'abord le jeu "
+                "d'outils, puis connecte-lui le serveur externe."
             ),
             "identity_vault_unknown": (
                 "Impossible de modifier l'identité de la mémoire : {key!r} n'est pas montée "
@@ -390,28 +392,30 @@ _T = define_messages(
                 "nome alla memoria o un altro spazio dei nomi a quel server."
             ),
             "profile_needs_vaults": (
-                "Impossibile montare il profilo {path!r}: le chiavi di memoria {missing} non "
-                "sono montate su questo gateway. Soluzione: crea prima la memoria."
+                "Impossibile montare il set di strumenti {path!r}: le chiavi di memoria "
+                "{missing} non sono montate su questo gateway. Soluzione: crea prima la "
+                "memoria."
             ),
             "profile_exists": (
-                "Esiste già un profilo al percorso {path!r}. Soluzione: modificalo con PATCH "
-                "oppure scegli un altro percorso."
+                "Esiste già un set di strumenti al percorso {path!r}. Soluzione: modificalo "
+                "con PATCH oppure scegli un altro percorso."
             ),
             "profile_of_agent": (
                 "Il percorso {path!r} appartiene a un agente palaia. Soluzione: scegli un altro "
                 "percorso."
             ),
             "profile_not_agents": (
-                "Un tuo profilo si chiama già {path!r}; il profilo di un agente palaia non lo "
-                "sostituisce mai. Soluzione: dai un altro nome all'agente."
+                "Un tuo set di strumenti si chiama già {path!r}; il set di strumenti di un "
+                "agente palaia non lo sostituisce mai. Soluzione: dai un altro nome "
+                "all'agente."
             ),
             "profile_needs_servers": (
-                "Impossibile montare il profilo {path!r}: nessun server esterno è "
+                "Impossibile montare il set di strumenti {path!r}: nessun server esterno è "
                 "configurato con {missing}. Soluzione: collega prima il server."
             ),
             "no_profile": (
-                "Nessun profilo al percorso {path!r}. Soluzione: crea prima il profilo, poi "
-                "collegagli il server esterno."
+                "Nessun set di strumenti al percorso {path!r}. Soluzione: crea prima il set di "
+                "strumenti, poi collegagli il server esterno."
             ),
             "identity_vault_unknown": (
                 "Impossibile modificare l'identità della memoria: {key!r} non è montata su "

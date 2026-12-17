@@ -3,7 +3,7 @@
     "title": "palaia zum Laufen bringen",
     "description": "Am einfachsten lässt du es dir von einem KI-Assistenten einrichten. Wege für Cloud-Server, NAS, Docker und Compose findest du hier ebenfalls."
   },
-  "lede": "palaia lebt auf einer Kiste, die immer läuft und die deine KI-Tools von überall erreichen — ein kleiner Cloud-Server, ein NAS, ein übriger Mini-PC. Am einfachsten richtest du es ein, indem du es einen KI-Assistenten für dich machen lässt; jeden Selbermach-Weg findest du weiter unten.",
+  "lede": "palaia lebt auf einer Kiste, die immer läuft und die deine KI-Apps von überall erreichen — ein kleiner Cloud-Server, ein NAS, ein übriger Mini-PC. Am einfachsten richtest du es ein, indem du es einen KI-Assistenten für dich machen lässt; jeden Selbermach-Weg findest du weiter unten.",
   "ai": {
     "h2": "Lass deine KI es einrichten",
     "intro": "Du musst kein Terminal anfassen. Kopier den Prompt unten, füg ihn in einen KI-Assistenten ein, den du schon nutzt, und er liest die Anleitung und führt dich durch — Schritt für Schritt, in einfacher Sprache.",

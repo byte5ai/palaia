@@ -10,7 +10,7 @@ export const modelStepMessages = defineMessages("modelStep", {
     hideTools: "Hide AI tools",
   },
   de: {
-    title: "Deine Erinnerungen aufräumen?",
+    title: "Deine Gedächtnisse aufräumen?",
     description:
       "palaia kann im Hintergrund mit einem KI-Modell aufräumen: Doppeltes zusammenführen, Zusammengehöriges verknüpfen. Wähl, mit welchem Modell – oder mit keinem.",
     continue: "Weiter",

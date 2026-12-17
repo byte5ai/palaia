@@ -14,7 +14,7 @@ Die Claude-App auf Mac, Windows und dem Handy sowie claude.ai — ein benutzerde
 
 ## Sobald die Anmeldung an ist {#once-sign-in-is-on}
 
-Öffne in Claude im Web oder in der Desktop-App Customize → Connectors, klick auf Add, dann auf Add custom connector (oder Custom → Web) und füg diese Adresse hinzu. Wenn danach gefragt wird, melde dich mit deinem palaia-Konto an und erlaube den Zugriff.
+Öffne in Claude im Browser oder in der Desktop-App Customize → Connectors, klick auf Add, dann auf Add custom connector (oder Custom → Web) und füg diese Adresse hinzu. Wenn danach gefragt wird, melde dich mit deinem palaia-Konto an und erlaube den Zugriff.
 
 ```text
 https://palaia.example.com/mcp/default
@@ -32,7 +32,7 @@ Füg ihn deinem Claude-Konto als Skill hinzu.
 
 1. Lade das ZIP des Skills herunter: ZIP herunterladen daneben auf der Seite KI-Apps von palaia.
 2. Öffne in claude.ai Customize → Skills, klick auf + → Create skill → Upload a skill und wähl das ZIP.
-3. Er gilt dann im Web, auf dem Desktop, auf dem Handy und in Cowork — das Gedächtnis selbst braucht weiter den Connector.
+3. Er gilt dann im Browser, auf dem Desktop, auf dem Handy und in Cowork — das Gedächtnis selbst braucht weiter den Connector.
 
 ## Prüfen, ob es geklappt hat {#check-it-worked}
 

@@ -182,7 +182,7 @@ _DOCKER_RUN_ADDONS_DESKTOP = (
 
 
 def docker_run_commands(*, tag: str, desktop: bool) -> tuple[str, str]:
-    """The documented ``docker run`` pair (hub, add-on helper) for ``tag``:
+    """The documented ``docker run`` pair (hub, add-on supervisor) for ``tag``:
     the Linux form, or the Docker Desktop form with the port published."""
     image = f"{IMAGE_REPO}:{tag}"
     if desktop:
@@ -428,7 +428,7 @@ def update_guidance(
     if deployment == "pi":
         # The updater's own steps on the Pi image (palaia-updater.py,
         # update_pi): download the version, pin it in the units' environment
-        # file, restart the hub and the add-on helper. Then the setup that
+        # file, restart the hub and the add-on supervisor. Then the setup that
         # turns the button on, which did not finish when the button is
         # missing on this image; it waits for palaia to run by itself.
         image = f"{IMAGE_REPO}:{version or tag}"

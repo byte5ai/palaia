@@ -115,7 +115,7 @@ difference where it can:
   can connect it as an outside server, which palaia then starts and stops
   for you.
 - Some come as a container image, like palaia's own [browser](#the-browser).
-  Each runs in a container of its own, which palaia's add-on helper
+  Each runs in a container of its own, which palaia's add-on supervisor
   (`palaia-addons`, started next to palaia by every install path) starts
   and stops. It is pinned to the exact build you agreed to, gets its own
   storage and network, opens no port on your server, and reaches the

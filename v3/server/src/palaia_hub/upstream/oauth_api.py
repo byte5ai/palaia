@@ -93,7 +93,7 @@ _T = define_messages(
         },
         "de": {
             "owner_only_sign_in": (
-                "Nur ein angemeldeter Eigentümer kann palaia bei einem externen Server "
+                "Nur ein angemeldeter Inhaber kann palaia bei einem externen Server "
                 "anmelden, und am Dashboard ist niemand angemeldet: Ohne Anmeldung könnte "
                 "jeder in deinem Netzwerk dich abmelden oder den Server mit seinem eigenen "
                 "Konto verbinden. Schalte unter Einstellungen › Zugang & Anmeldung die "
@@ -106,7 +106,7 @@ _T = define_messages(
                 "Seite Add-ons noch einmal."
             ),
             "owner_only_signed_in_server": (
-                "Nur ein angemeldeter Eigentümer kann die Adresse eines Add-ons ändern, es "
+                "Nur ein angemeldeter Inhaber kann die Adresse eines Add-ons ändern, es "
                 "entfernen oder deinstallieren, bei dem du angemeldet bist: Das beendet deine "
                 "Anmeldung dort, und am Dashboard ist niemand angemeldet. Melde dich am "
                 "Dashboard an oder schalte unter Einstellungen › Zugang & Anmeldung die "
@@ -185,14 +185,14 @@ _T = define_messages(
         "it": {
             "owner_only_sign_in": (
                 "Solo un proprietario che ha effettuato l'accesso può far accedere palaia a un "
-                "server esterno, e nessuno ha effettuato l'accesso a questo dashboard: senza "
+                "server esterno, e nessuno ha effettuato l'accesso a questa dashboard: senza "
                 "accesso, chiunque nella tua rete potrebbe disconnetterti o collegare il "
                 "server al proprio account. Attiva l'accesso in Impostazioni › Accesso e "
                 "login, poi accedi."
             ),
             "callback_owner_only": (
                 "palaia completa un accesso a un server esterno solo in un browser che ha "
-                "effettuato l'accesso al suo dashboard. Accedi al dashboard in questo browser "
+                "effettuato l'accesso alla sua dashboard. Accedi alla dashboard in questo browser "
                 "e ricarica questa pagina, oppure riavvia l'accesso nella pagina Componenti "
                 "aggiuntivi."
             ),
@@ -200,7 +200,7 @@ _T = define_messages(
                 "Solo un proprietario che ha effettuato l'accesso può cambiare l'indirizzo di "
                 "un componente aggiuntivo a cui hai effettuato l'accesso, rimuoverlo o "
                 "disinstallarlo: ciò termina il tuo accesso lì, e nessuno ha effettuato "
-                "l'accesso a questo dashboard. Accedi al dashboard oppure attiva l'accesso in "
+                "l'accesso a questa dashboard. Accedi alla dashboard oppure attiva l'accesso in "
                 "Impostazioni › Accesso e login."
             ),
             "no_sign_in": "{name} non usa un accesso.",

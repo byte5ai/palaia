@@ -43,8 +43,8 @@ export const signInRequiredMessages = defineMessages("signInRequired", {
   it: {
     turnOn: "Attiva l'accesso alla dashboard",
     turningOn: "Attivazione…",
-    createOwner: "Crea l'account proprietario",
-    needsOwner: "Per l'accesso serve prima un account proprietario.",
+    createOwner: "Crea l'account del proprietario",
+    needsOwner: "Per l'accesso serve prima un account del proprietario.",
     restartsOnce: "Per applicarlo, palaia si riavvia una volta.",
     afterRestart:
       "L'accesso alla dashboard è attivato. Dopo il riavvio, accedi e torna qui.",

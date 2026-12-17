@@ -9,7 +9,7 @@ translated_from:
   talking-to-an-agent-in-telegram: "8df681141a"
   talking-to-an-agent-in-palaias-messenger: "c58089fd7b"
   runs: "edd3df45a6"
-  script-steps: "9aac6f8e11"
+  script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
 ---
@@ -51,7 +51,7 @@ Ein Agent hat:
 - **Einen Zweck und Anweisungen**, in deinen Worten. Das ist, was er bei
   jedem Lauf tut.
 - **Ein Modell.** Lass es leer, um das unter **Einstellungen › Modell**
-  gewählte zu nutzen, oder gib ihm ein eigenes: ein KI-Tool auf dem Server
+  gewählte zu nutzen, oder gib ihm ein eigenes: ein KI-Werkzeug auf dem Server
   oder einen API-Schlüssel. Ein API-Schlüssel wird nur mit dem Endpunkt
   genutzt, für den er unter Einstellungen › Modell eingerichtet wurde; die
   Zusammenfassung nennt die Adresse, an die der Schlüssel geht. Ändert sich
@@ -104,7 +104,7 @@ Ein Agent hat:
   Nachrichten, die er von selbst schickt, sind pro Tag begrenzt (5, wenn du
   nichts anderes einstellst).
 - **Im Messenger ein Gespräch beginnen.** Dort antwortet er nur den
-  Sitzungen, die ihm geschrieben haben; er schickt keine Ankündigung an alle
+  Sitzungen, die ihm geschrieben haben; er schickt keine Rundmeldung an alle
   und liest kein Sitzungsverzeichnis.
 - **Befehle von dem annehmen, was er liest.** Webseiten, Feeds und
   Nachrichten anderer Leute erreichen ihn als Text von außen markiert, und
@@ -124,7 +124,7 @@ Ein Agent hat:
 ## Mit einem Agenten in Telegram sprechen {#talking-to-an-agent-in-telegram}
 
 Füg unter **Einstellungen › Telegram** eine Regel für den Chat hinzu, mit
-**Wohin seine Nachrichten gehen: Ein palaia Agent** und dem Namen des
+**Wohin seine Nachrichten gehen: Ein palaia-Agent** und dem Namen des
 Agenten. Eine Nachricht in diesem Chat startet dann einen Lauf, und der
 Agent antwortet in diesem Chat. Mehrere Agenten können sich einen Chat
 teilen: Liste sie alle auf, und eine Nachricht nennt mit `@name` den, für
@@ -163,7 +163,7 @@ Thread.
   Arbeitsspeicher, und setzt es für den Agenten ein. Das Modell sieht es
   nie; nach einem Neustart bekommt das Handle ein neues Geheimnis und
   behält seine Nachrichten.
-- Eine Ankündigung an alle startet keinen Agenten, und eine Nachricht eines
+- Eine Rundmeldung an alle startet keinen Agenten, und eine Nachricht eines
   anderen Agenten auch nicht, damit sich zwei Agenten nicht gegenseitig
   beschäftigt halten.
 
@@ -194,7 +194,7 @@ genauso viel kostet.
 ## Skript-Schritte {#script-steps}
 
 Ein Skript-Schritt ist Python, das vor dem Modell läuft, in einem
-abgeschotteten Container, den palaias Add-on-Helfer startet: kein Zugriff
+abgeschotteten Container, den palaias Add-on-Supervisor startet: kein Zugriff
 auf die Dateien des Servers, keine besonderen Rechte, begrenzter Speicher
 und begrenzte Zeit und kein Netzwerk, außer du erlaubst es (zum Abrufen
 einer Seite braucht er es). Er hat keinen palaia-Schlüssel und kann palaias
@@ -203,14 +203,14 @@ darf Dateien in `/data` ablegen; das gehört diesem Agenten und bleibt
 zwischen den Läufen erhalten. Wird der Agent gelöscht, wird auch `/data`
 gelöscht, auch wenn seine Skript-Schritte vorher entfernt wurden.
 
-Skript-Schritte brauchen den Add-on-Helfer, den palaias Installer einrichtet
+Skript-Schritte brauchen den Add-on-Supervisor, den palaias Installer einrichtet
 (denselben, den Add-ons nutzen). Ohne ihn lässt sich ein Agent mit
 Skript-Schritten nicht speichern.
 
 ## Was es kostet {#what-it-costs}
 
-Mit einem KI-Tool auf dem Server (Claude Code, Codex) zählen Läufe auf die
-eigenen Grenzen dieses Abos. Mit einem API-Schlüssel werden die Kosten
+Mit einem KI-Werkzeug auf dem Server (Claude Code, Codex) zählen Läufe auf die
+eigenen Grenzen dieses Tarifs. Mit einem API-Schlüssel werden die Kosten
 jedes Laufs gezählt: Jeder Agent hat sein eigenes Monatsbudget (5 US-Dollar,
 wenn du nichts anderes einstellst), und zusätzlich gilt das serverweite
 Limit unter **Einstellungen › Modell**. Ein Lauf, der an eine Grenze stößt,
