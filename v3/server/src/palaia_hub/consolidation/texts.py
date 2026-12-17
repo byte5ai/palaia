@@ -53,6 +53,14 @@ TEXTS = define_messages(
             "undo_while_running": (
                 "a consolidation run of this memory is running. Fix: undo once it finished."
             ),
+            "memory_replaced": (
+                "the memory '{vault}' was closed and created anew since this run was asked "
+                "for, so it does not run on the new memory."
+            ),
+            "undo_other_memory": (
+                "run {run} belonged to an earlier memory named '{vault}', which was closed; "
+                "the memory of that name now is another one, so nothing of it is undone."
+            ),
             "change_name": "change {number} of consolidation run {run}",
             "gone": "“{note}” is no longer in this memory.",
             "edited_after_interruption": (
@@ -115,6 +123,15 @@ TEXTS = define_messages(
             "undo_while_running": (
                 "für dieses Gedächtnis läuft gerade ein Aufräumlauf. Lösung: mach es "
                 "rückgängig, wenn er fertig ist."
+            ),
+            "memory_replaced": (
+                "das Gedächtnis '{vault}' wurde geschlossen und neu angelegt, seit dieser "
+                "Lauf angefordert wurde; er läuft deshalb nicht auf dem neuen Gedächtnis."
+            ),
+            "undo_other_memory": (
+                "Lauf {run} gehörte zu einem früheren Gedächtnis namens '{vault}', das "
+                "geschlossen wurde; das Gedächtnis dieses Namens ist jetzt ein anderes, "
+                "daher wird nichts davon rückgängig gemacht."
             ),
             "change_name": "Änderung {number} von Aufräumlauf {run}",
             "gone": "„{note}“ ist nicht mehr in diesem Gedächtnis.",
@@ -180,6 +197,14 @@ TEXTS = define_messages(
                 "hay una consolidación de esta memoria en marcha. Solución: deshaz cuando "
                 "haya terminado."
             ),
+            "memory_replaced": (
+                "la memoria '{vault}' se cerró y se creó de nuevo desde que se pidió esta "
+                "ejecución, así que no se ejecuta sobre la memoria nueva."
+            ),
+            "undo_other_memory": (
+                "la ejecución {run} pertenecía a una memoria anterior llamada '{vault}', que "
+                "se cerró; la memoria con ese nombre es ahora otra, así que no se deshace nada."
+            ),
             "change_name": "el cambio {number} de la consolidación {run}",
             "gone": "«{note}» ya no está en esta memoria.",
             "edited_after_interruption": (
@@ -243,6 +268,15 @@ TEXTS = define_messages(
             "undo_while_running": (
                 "une consolidation de cette mémoire est en cours. Solution : annule quand "
                 "elle sera terminée."
+            ),
+            "memory_replaced": (
+                "la mémoire '{vault}' a été fermée puis recréée depuis que cette exécution a "
+                "été demandée ; elle ne s'exécute donc pas sur la nouvelle mémoire."
+            ),
+            "undo_other_memory": (
+                "l'exécution {run} appartenait à une ancienne mémoire nommée '{vault}', qui a "
+                "été fermée ; la mémoire de ce nom est maintenant une autre, rien n'est "
+                "donc annulé."
             ),
             "change_name": "la modification {number} de la consolidation {run}",
             "gone": "« {note} » n'est plus dans cette mémoire.",
@@ -308,6 +342,15 @@ TEXTS = define_messages(
             "undo_while_running": (
                 "è in corso un consolidamento di questa memoria. Soluzione: annulla quando è "
                 "finito."
+            ),
+            "memory_replaced": (
+                "la memoria '{vault}' è stata chiusa e creata di nuovo da quando è stata "
+                "richiesta questa esecuzione, quindi non viene eseguita sulla nuova memoria."
+            ),
+            "undo_other_memory": (
+                "l'esecuzione {run} apparteneva a una memoria precedente chiamata '{vault}', "
+                "che è stata chiusa; la memoria con quel nome ora è un'altra, quindi non "
+                "viene annullato nulla."
             ),
             "change_name": "la modifica {number} del consolidamento {run}",
             "gone": "«{note}» non è più in questa memoria.",
