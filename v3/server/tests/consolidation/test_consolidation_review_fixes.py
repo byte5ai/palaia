@@ -7,6 +7,7 @@ so a plain-code check or write that regresses turns it red."""
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
 from typing import Any
 
@@ -336,17 +337,72 @@ async def test_switching_off_while_a_run_waits_for_an_import_stops_it(
     assert harness.runner.requests == []
 
 
-async def test_an_import_answer_given_while_a_run_waits_runs_after_it(
+async def test_an_import_answer_given_while_a_run_waits_decides_before_it(
+    engine: VaultEngine, store: ConsolidationStore
+) -> None:
+    # Issue #1095: an `auto` run waits for an import whose answer is
+    # `suggest`. The answer decides what happens to the imported notes: the
+    # waiting run goes on as `suggest`, so nothing is changed on its own.
+    await _seed_pair(engine)
+    before = _texts(engine)
+    harness = _make(engine, store, _append_from_copy, PAIR)
+    harness.service.update_settings("work", ConsolidationSettings(mode="auto"))
+    harness.busy["work"] = True
+    run = await harness.service.start("work", "schedule")
+
+    assert await harness.service.after_import("work", "suggest") is None
+    harness.busy["work"] = False
+    done = await harness.service.wait("work")
+
+    assert done is not None and done.id == run.id
+    assert (done.mode, done.trigger) == ("suggest", "import"), done
+    assert done.counts.proposals == 1 and done.counts.appended == 0, done
+    assert {p: t for p, t in _texts(engine).items() if not p.startswith(("review/", "meta/"))} == {
+        p: t for p, t in before.items() if not p.startswith(("review/", "meta/"))
+    }
+    # Answered once: no second run follows.
+    assert await harness.service.tick() == []
+
+
+async def test_an_import_answer_no_stops_the_run_that_waited_for_it(
     engine: VaultEngine, store: ConsolidationStore
 ) -> None:
     await _seed_pair(engine)
-    harness = _make(engine, store, lambda _r: {"action": "leave", "reason": "fine"}, PAIR)
+    before = _texts(engine)
+    harness = _make(engine, store, _append_from_copy, PAIR)
     harness.service.update_settings("work", ConsolidationSettings(mode="auto"))
     harness.busy["work"] = True
     await harness.service.start("work", "schedule")
 
-    assert await harness.service.after_import("work", "suggest") is None
+    assert await harness.service.after_import("work", "off") is None
     harness.busy["work"] = False
+    done = await harness.service.wait("work")
+
+    assert done is not None and done.state == "stopped", done
+    assert harness.runner.requests == []
+    assert _texts(engine) == before
+
+
+async def test_an_import_answer_given_while_a_run_judges_runs_after_it(
+    engine: VaultEngine, store: ConsolidationStore
+) -> None:
+    await _seed_pair(engine)
+    harness = _make(engine, store, lambda _r: {"action": "leave", "reason": "fine"}, PAIR)
+    entered, gate = asyncio.Event(), asyncio.Event()
+    scripted = harness.runner.run
+
+    async def judging(request: SessionRequest) -> Any:
+        entered.set()
+        await gate.wait()
+        return await scripted(request)
+
+    harness.runner.run = judging
+    harness.service.update_settings("work", ConsolidationSettings(mode="auto"))
+    await harness.service.start("work", "schedule")
+    await entered.wait()
+
+    assert await harness.service.after_import("work", "suggest") is None
+    gate.set()
     await harness.service.wait("work")
     started = await harness.service.tick()
 
