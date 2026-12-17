@@ -191,6 +191,27 @@ Nothing matched? The message is dropped, a `telegram.message.dropped` event
 fires naming the three keys that *would* have matched, and the poll offset
 advances anyway. Dropped is a normal outcome, not an error.
 
+### Only some people (`senders`)
+
+A rule can name the people whose messages it delivers, by Telegram user id
+(issue #1083). The dashboard's rule editor calls it **Only these people**:
+
+```yaml
+- bot: personal
+  chat: "-1001234567890"
+  senders: [123456789, 987654321]
+  destination: {kind: session, profile: default, session: laptop}
+```
+
+A message from anyone else — and one with no sender, like a post in a
+channel — is not delivered, whatever the destination. The recent list on
+the dashboard shows it as not delivered, with the sender's id in the
+reason, so adding someone is a matter of copying that id into the rule.
+Ids, not `@names`: a username can change hands, an id cannot. Without
+`senders`, a rule delivers every message in its chat, as before. On a
+`session` rule the list also decides who may answer Claude Code's tool
+approvals from Telegram (§11).
+
 ### Destinations
 
 | `kind` | Lands in | Needs |
@@ -551,14 +572,39 @@ cannot sign out a session that is not a channel.
   Use an `inbox` or `messenger` route for a chat where nothing may be lost.
   A message waiting between two of the plugin's calls is handed over only
   if the tool set may still answer in its chat.
-- **No permission relay.** Claude Code can forward its tool-approval
-  prompts to a channel that vouches for *who* is writing. palaia gates by
-  chat, not by sender — anyone in a routed group could approve — so the
-  plugin does not offer it, and approvals stay in the terminal.
+- **No permission relay without named senders.** A rule open to everyone
+  in its chat cannot vouch for *who* wrote, so a session that only such
+  rules reach keeps its tool approvals in the terminal.
 - **Text only.** Attachments arrive as references, as everywhere in this
   connector (§10).
 - **Not with `claude -p`** or the Agent SDK: Claude Code ignores channels
   there.
+
+**Approve tool use from Telegram.** When a `session` rule pointing at the
+channel names its senders (§4, *Only these people*), the plugin offers
+Claude Code its permission relay (`claude/channel/permission`,
+code.claude.com/docs/en/channels-reference): when Claude wants to run a
+tool that needs your approval, the prompt also goes to the chat a person
+on that list last wrote from in this session, with the tool, Claude's
+description and a preview of its input, and a short code:
+
+```text
+Claude wants to use Bash: Deploy the site
+
+{"command": "make deploy"}
+
+Reply "yes abcde" to allow it or "no abcde" to deny it.
+```
+
+The terminal dialog stays open; whichever answer comes first counts. Only
+an answer from someone on the list counts: the hub marks each message from
+a named sender, and the plugin ignores the same words from anyone else
+(another rule open to everyone may reach the same channel). The plugin asks
+the hub when Claude Code starts it (`telegram_channel_info`), so a list
+added later takes effect with the next session. Until someone on the list
+has written in the session, prompts stay in the terminal only. Anyone you
+put on the list can approve or deny tool use in your session: name only
+people you would hand your keyboard to.
 
 **Tool sets with semantic tool routing.** A tool set that offers its
 tools through `find_tool` and `invoke_tool` only (SPEC-305) works too: the

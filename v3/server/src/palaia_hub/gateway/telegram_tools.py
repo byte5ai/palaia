@@ -70,6 +70,7 @@ TELEGRAM_TOOL_ACTIONS: tuple[str, ...] = (
     "telegram_channel_open",
     "telegram_channel_wait",
     "telegram_channel_close",
+    "telegram_channel_info",
 )
 
 #: Opens every channel tool's description: these three are the plugin's,
@@ -446,6 +447,41 @@ def build_telegram_server(
         return ToolResult(
             content=f"{len(batch.messages)} Telegram message(s) on channel {batch.name!r}",
             structured_content=batch,
+        )
+
+    @server.tool(
+        name="telegram_channel_info",
+        description=desc(
+            f"{CHANNEL_TOOL_NOTE}\n\nWhat the rules pointing at a channel name "
+            "say: how many there are, and whether one of them names the people "
+            "who may write — which is when the plugin relays the session's tool "
+            "approvals to them. Changes nothing."
+        ),
+        annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
+    )
+    async def telegram_channel_info(
+        name: Annotated[
+            str,
+            Field(
+                validation_alias=AliasChoices("name", "channel"),
+                description="The channel name the routes point at (their `session` field).",
+            ),
+        ],
+    ) -> ToolResult:
+        if (err := scope_error("telegram_channel_info")) is not None:
+            return err
+        try:
+            info = service.channel_info(profile, name)
+        except TelegramError as exc:
+            return _error_result(exc)
+        relay = (
+            "; its tool approvals can be relayed to the people a rule names"
+            if info.permission_relay
+            else ""
+        )
+        return ToolResult(
+            content=f"{info.routes} rule(s) point at channel {info.name!r}{relay}",
+            structured_content=info,
         )
 
     @server.tool(

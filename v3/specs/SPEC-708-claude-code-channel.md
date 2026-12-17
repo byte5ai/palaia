@@ -106,9 +106,20 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
 - **Target and credentials travel together.** The hub address and the key
   or sign-in settings come from the environment or from the settings file,
   never mixed.
-- **No permission relay.** The hub gates by chat, not by sender; any member
-  of a routed group could approve a tool call. The plugin does not declare
-  `claude/channel/permission`.
+- **Permission relay only behind named senders (issue #1083).** A route
+  may name its `senders` (Telegram user ids); a message from anyone else
+  is not delivered, for any destination kind. The plugin declares
+  `claude/channel/permission` only when it was started as a channel and
+  `telegram_channel_info` reports that a `session` route pointing at its
+  name (for its profile) names senders. The hub marks each handed-over
+  message `approver` when its route names senders and the sender is one
+  (checked again at hand-over); the plugin turns only an approver's
+  `yes|no <id>` into `notifications/claude/channel/permission`, ignores the
+  same words from anyone else, and sends `permission_request` prompts to
+  the chats approvers last wrote from (at most five) through
+  `telegram_send` and the profile's grant. Field names as documented in
+  code.claude.com/docs/en/channels-reference ("Relay permission prompts"),
+  checked 2026-12-17.
 
 ## Deliverables
 1. `palaia_hub.telegram.models`: `kind: session` with a validated
@@ -121,8 +132,8 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
 3. `TelegramService` routes `kind: session` through it; the hub passes the
    directory in; a session route on a hub without one is a startup warning.
 4. Gateway tools `telegram_channel_open`, `telegram_channel_wait`,
-   `telegram_channel_close` on `telegram: true` profiles, under the
-   `telegram:read` scope.
+   `telegram_channel_close` and `telegram_channel_info` (issue #1083) on
+   `telegram: true` profiles, under the `telegram:read` scope.
 5. `v3/clients/channel/`: the `palaia-channel` plugin (Node 18 or later):
    `plugin.json`, `.mcp.json`, `palaia-channel.mjs` and the vendored
    proxy. Tools `reply` (split at Telegram's 4096-character limit, the
@@ -152,8 +163,7 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
       verifiable in CI)
 
 ## Non-goals
-Media in either direction; a per-sender allowlist and the permission
-relay (an owner decision, see issue #494); Discord or iMessage bots on the
+Media in either direction; Discord or iMessage bots on the
 hub (their official channel plugins use the same contract, so a hub-side
 connector for them would reuse this destination); Codex or other clients
 (no equivalent push channel is documented for them); a message store.
