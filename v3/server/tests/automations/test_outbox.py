@@ -4,9 +4,10 @@ idempotent enqueue."""
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
-from palaia_hub.automations.outbox import AutomationOutbox
+from palaia_hub.automations.outbox import AutomationOutbox, PendingDelivery
 
 
 def test_enqueue_is_idempotent_per_automation_and_event(tmp_path: Path) -> None:
@@ -137,3 +138,55 @@ def test_enqueue_many_queues_every_row_once_in_one_transaction(tmp_path: Path) -
     outbox.enqueue_many(rows)
     assert sorted(row.automation_id for row in outbox.all_rows()) == ["a1", "a2"]
     outbox.enqueue_many([])
+
+
+def test_an_outbox_from_before_rc19_keeps_its_rows_and_learns_the_causing_chain(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "outbox.sqlite3"
+    old = sqlite3.connect(path)
+    old.executescript(
+        """
+        CREATE TABLE deliveries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            automation_id TEXT NOT NULL,
+            event_id TEXT NOT NULL,
+            event_name TEXT NOT NULL,
+            action_kind TEXT NOT NULL,
+            rendered_action TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'pending',
+            next_attempt_at REAL NOT NULL,
+            last_error TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            test INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(automation_id, event_id)
+        );
+        INSERT INTO deliveries (automation_id, event_id, event_name, action_kind,
+            rendered_action, next_attempt_at, created_at)
+        VALUES ('a1', 'e1', 'hub.started', 'notification', '{"title": "x"}', 0,
+            '2026-12-01T00:00:00Z');
+        """
+    )
+    old.commit()
+    old.close()
+
+    outbox = AutomationOutbox(path)
+    [row] = outbox.claim_due()
+    assert row.automation_id == "a1" and row.caused_by == ()
+    outbox.enqueue_many(
+        [
+            PendingDelivery(
+                automation_id="a2",
+                event_id="e2",
+                event_name="target.failed",
+                action_kind="notification",
+                rendered_action={"title": "y"},
+                caused_by=("a1",),
+            )
+        ]
+    )
+    assert {r.automation_id: r.caused_by for r in outbox.claim_due()} == {
+        "a1": (),
+        "a2": ("a1",),
+    }

@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     last_error TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     test INTEGER NOT NULL DEFAULT 0,
+    caused_by TEXT NOT NULL DEFAULT '[]',
     UNIQUE(automation_id, event_id)
 );
 CREATE INDEX IF NOT EXISTS idx_automation_deliveries_due
@@ -78,6 +79,10 @@ class DeliveryRow:
     last_error: str
     created_at: str
     test: bool
+    #: The automations whose actions led to the event this row answers, in
+    #: order (empty for an event nothing automated caused). The dispatcher
+    #: never fires an automation on an event its own chain caused.
+    caused_by: tuple[str, ...] = ()
 
 
 def _row_to_delivery(row: sqlite3.Row) -> DeliveryRow:
@@ -93,6 +98,7 @@ def _row_to_delivery(row: sqlite3.Row) -> DeliveryRow:
         last_error=str(row["last_error"]),
         created_at=str(row["created_at"]),
         test=bool(row["test"]),
+        caused_by=tuple(str(item) for item in json.loads(row["caused_by"] or "[]")),
     )
 
 
@@ -109,6 +115,7 @@ class PendingDelivery:
     event_name: str
     action_kind: str
     rendered_action: dict[str, Any]
+    caused_by: tuple[str, ...] = ()
 
 
 class AutomationOutbox:
@@ -124,6 +131,11 @@ class AutomationOutbox:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(deliveries)")}
+        if "caused_by" not in columns:  # an outbox from before rc19
+            self._conn.execute(
+                "ALTER TABLE deliveries ADD COLUMN caused_by TEXT NOT NULL DEFAULT '[]'"
+            )
         self._conn.commit()
         # SPEC-502: same reasoning as the hooks outbox — queued rows hold
         # rendered action payloads. Owner-only, siblings included.
@@ -170,7 +182,7 @@ class AutomationOutbox:
             self._conn.executemany(
                 "INSERT INTO deliveries "
                 "(automation_id, event_id, event_name, action_kind, rendered_action, "
-                "next_attempt_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "next_attempt_at, created_at, caused_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT(automation_id, event_id) DO NOTHING",
                 [
                     (
@@ -181,6 +193,7 @@ class AutomationOutbox:
                         json.dumps(item.rendered_action),
                         now,
                         created,
+                        json.dumps(list(item.caused_by)),
                     )
                     for item in pending
                 ],

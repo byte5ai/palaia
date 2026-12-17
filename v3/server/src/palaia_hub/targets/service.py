@@ -76,6 +76,8 @@ class CallResult:
     retry_after: float | None = None
     #: Refused by an hourly limit; never retried.
     limited: bool = False
+    #: Refused because the same operation was handed over before.
+    duplicate: bool = False
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -208,8 +210,13 @@ class TargetService:
         wait_for_reply: bool = False,
         test: bool = False,
         even_if_disabled: bool = False,
+        operation: str | None = None,
     ) -> CallResult:
-        """One attempt at handing ``forward`` to the target ``name``."""
+        """One attempt at handing ``forward`` to the target ``name``.
+
+        ``operation`` names what is handed over where the caller may be
+        handed the same thing twice (a redelivered Telegram update): the
+        first attempt under a key already admitted makes no call."""
         target = self.store.get(name)
         if target is None:
             return CallResult(
@@ -227,7 +234,17 @@ class TargetService:
                 rule=rule,
                 target_limit=target.max_calls_per_hour,
                 rule_limit=rule_limit,
+                operation=operation,
             )
+            if admission.duplicate:
+                logger.info("target %r for %s: already handed over; not again", name, rule)
+                return CallResult(
+                    ok=False,
+                    detail=T("duplicate", target=name),
+                    target=name,
+                    kind=target.kind,
+                    duplicate=True,
+                )
             if not admission.allowed:
                 key = "limit_target" if admission.limit == "target" else "limit_rule"
                 result = self._failed(
@@ -305,10 +322,16 @@ class TargetService:
         rule: str,
         rule_limit: int | None = None,
         wait_for_reply: bool = False,
+        operation: str | None = None,
     ) -> CallResult:
         """:meth:`call`, retried in memory while the kind's rule allows it."""
         result = await self.call(
-            name, forward, rule=rule, rule_limit=rule_limit, wait_for_reply=wait_for_reply
+            name,
+            forward,
+            rule=rule,
+            rule_limit=rule_limit,
+            wait_for_reply=wait_for_reply,
+            operation=operation,
         )
         for delay in _BACKGROUND_BACKOFF[: BACKGROUND_ATTEMPTS - 1]:
             if result.ok or not result.retryable:
@@ -334,13 +357,19 @@ class TargetService:
         rule_limit: int | None = None,
         wait_for_reply: bool = False,
         done: Callable[[CallResult], Awaitable[None]] | None = None,
+        operation: str | None = None,
     ) -> None:
         """Start :meth:`call_with_retries` without waiting for it; ``done``
         gets the result (and relays an answer, for a Telegram rule)."""
 
         async def run() -> None:
             result = await self.call_with_retries(
-                name, forward, rule=rule, rule_limit=rule_limit, wait_for_reply=wait_for_reply
+                name,
+                forward,
+                rule=rule,
+                rule_limit=rule_limit,
+                wait_for_reply=wait_for_reply,
+                operation=operation,
             )
             if done is not None:
                 try:
@@ -367,8 +396,10 @@ class TargetService:
     ) -> None:
         """A Telegram rule's call (issue #1103): made in the background and
         retried in memory; where the target can answer, its answer goes to
-        ``on_reply``. Primitive arguments only, so the Telegram connector
-        needs no import of this package."""
+        ``on_reply``. ``call_id`` names the update it hands over, so a
+        redelivered update is handed over once (also across a restart).
+        Primitive arguments only, so the Telegram connector needs no import
+        of this package."""
         forward = Forward(
             text=text,
             source=source,
@@ -388,6 +419,7 @@ class TargetService:
             rule_limit=rule_limit,
             wait_for_reply=self.can_reply(name),
             done=done,
+            operation=call_id,
         )
 
     async def test(self, name: str, text: str | None = None) -> CallResult:

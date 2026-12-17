@@ -34,11 +34,17 @@ channel.
   token kept in palaia's secret store. Automations can also start a palaia
   agent or send a messenger message. Calls are limited per hour, retried
   only where a retry cannot run the agent twice, and each target has a
-  test button and MCP admin tools. (#1103)
+  test button and MCP admin tools. An automation that starts a palaia
+  agent counts as done only once the agent took the order (a busy agent is
+  asked again later, a switched-off one shows as failed), and another
+  automation can report an automation's failed target call. (#1103)
 - **Telegram rules hand messages to these agents.** Where the agent can
   answer (Claude Managed Agents), the answer comes back into the chat as a
-  reply; the others learn how to answer with `telegram_reply`. Each rule
-  has its own hourly limit. (#1103)
+  reply; the others learn how to answer with `telegram_reply`. An answer
+  goes back only when it provably answers that chat's message, also when
+  several chats share one session. A message Telegram delivers twice is
+  handed on once, also after a restart, and every edit of a message is
+  handed on as its own. Each rule has its own hourly limit. (#1103)
 - **The dashboard sets agent targets up**: Automations has an Agent
   targets tab to add, test, switch off and delete targets, the automation
   editor offers the new actions, and a Telegram rule can name a target.
