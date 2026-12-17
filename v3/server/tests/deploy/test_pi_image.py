@@ -597,7 +597,8 @@ def test_build_sh_installs_the_wizard_drop_in_and_inspect_sh_checks_it() -> None
     ), "build.sh no longer installs the first-user wizard's drop-in"
     inspect_sh = (PI_IMAGE_ROOT / "inspect.sh").read_text(encoding="utf-8")
     check = re.search(
-        r"grep -qx '([^']+)' \"\$\{ROOTFS\}/etc/systemd/system/userconfig\.service\.d/palaia\.conf\"",
+        r"grep -qx '([^']+)' "
+        r"\"\$\{ROOTFS\}/etc/systemd/system/userconfig\.service\.d/palaia\.conf\"",
         inspect_sh,
     )
     assert check, "inspect.sh no longer checks the first-user wizard's drop-in"
