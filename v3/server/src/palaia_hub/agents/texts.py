@@ -31,6 +31,10 @@ _EN = {
         "(palaia_addon_install), or check palaia_tools_available."
     ),
     "mount_failed": "could not set up the agent's tools: {error}",
+    "profile_gone": (
+        "its profile {path!r} is not set up as the agent's. Fix: save the agent again, "
+        "or restart palaia."
+    ),
     "no_messenger": "this palaia has no messenger, so an agent cannot get a handle there.",
     "handle_failed": "could not give the agent its messenger handle {handle}: {error}",
     "step_data": (
@@ -170,6 +174,10 @@ _DE = {
         "Installiere es zuerst (palaia_addon_install) oder sieh in palaia_tools_available nach."
     ),
     "mount_failed": "Die Tools des Agenten konnten nicht eingerichtet werden: {error}",
+    "profile_gone": (
+        "Sein Tool-Set {path!r} ist nicht als das des Agenten eingerichtet. Lösung: "
+        "Speichere den Agenten erneut oder starte palaia neu."
+    ),
     "no_messenger": "Dieses palaia hat keinen Messenger, also kann ein Agent dort kein "
     "Handle bekommen.",
     "handle_failed": "Der Agent konnte sein Messenger-Handle {handle} nicht bekommen: {error}",
@@ -317,6 +325,10 @@ _ES = {
         "instálalo primero (palaia_addon_install) o consulta palaia_tools_available."
     ),
     "mount_failed": "No se pudieron configurar las herramientas del agente: {error}",
+    "profile_gone": (
+        "su conjunto de herramientas {path!r} no está configurado como el del agente. "
+        "Solución: guarda el agente de nuevo o reinicia palaia."
+    ),
     "no_messenger": "Este palaia no tiene messenger, así que un agente no puede tener un "
     "handle allí.",
     "handle_failed": "No se pudo dar al agente su handle del messenger {handle}: {error}",
@@ -461,6 +473,10 @@ _FR = {
         "d'abord (palaia_addon_install), ou regarde palaia_tools_available."
     ),
     "mount_failed": "Impossible de configurer les outils de l'agent : {error}",
+    "profile_gone": (
+        "son jeu d'outils {path!r} n'est pas configuré comme celui de l'agent. Solution : "
+        "enregistre de nouveau l'agent ou redémarre palaia."
+    ),
     "no_messenger": "Ce palaia n'a pas de messagerie, un agent ne peut donc pas y avoir de handle.",
     "handle_failed": "Impossible de donner à l'agent son handle de messagerie {handle} : {error}",
     "step_data": (
@@ -604,6 +620,10 @@ _IT = {
         "Soluzione: installalo prima (palaia_addon_install) o controlla palaia_tools_available."
     ),
     "mount_failed": "Impossibile configurare gli strumenti dell'agente: {error}",
+    "profile_gone": (
+        "il suo set di strumenti {path!r} non è configurato come quello dell'agente. "
+        "Soluzione: salva di nuovo l'agente o riavvia palaia."
+    ),
     "no_messenger": "Questo palaia non ha un messenger, quindi un agente non può avervi un handle.",
     "handle_failed": "Impossibile dare all'agente il suo handle del messenger {handle}: {error}",
     "step_data": (

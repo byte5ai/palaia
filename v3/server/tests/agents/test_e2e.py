@@ -40,7 +40,7 @@ from telegram.conftest import BOT_A_TOKEN, FakeBotApi, message_update
 
 from palaia_hub.agents.models import AgentSpec
 from palaia_hub.agents.service import AgentService
-from palaia_hub.agents.store import AgentError
+from palaia_hub.agents.store import AgentError, AgentStore
 from palaia_hub.config import load_config
 from palaia_hub.curator.models import SessionResult
 from palaia_hub.curator.session import SessionRequest
@@ -542,6 +542,50 @@ async def test_a_profile_of_ones_own_named_like_an_agents_stays_ones_own(
         async with Client(transport) as client:
             names = {tool.name for tool in await client.list_tools()}
         assert "palaia_status" in names
+
+
+async def test_an_agent_whose_profile_is_taken_at_start_does_not_run(
+    tmp_path: Path,
+) -> None:
+    """A person's own profile took the agent's path while the hub was down:
+    the agent does not start, and no run token is made for a profile that
+    is not the agent's (rc19 review)."""
+    store = AgentStore(tmp_path)
+    store.put(
+        store.build(
+            "watcher",
+            AgentSpec.model_validate(
+                {"purpose": "p", "instructions": "i", "tools": {"memory": "watch"}}
+            ),
+            existing=None,
+        )
+    )
+    own = "    - path: palaia-agent-watcher\n      vaults: [work]\n"
+    tokens: list[str] = []
+
+    async def model(request: SessionRequest) -> SessionResult:
+        tokens.append(request.token)
+        return SessionResult(exit_code=0, stdout="ran")
+
+    async with _running_hub(tmp_path, own) as (production, _api):
+        service = _service(production)
+        service._runner_factory = lambda agent, model_: _Scripted(model)  # noqa: SLF001
+        issued: list[str] = []
+        issue = production.token_store.issue_ephemeral
+
+        def counted(name: str, profile: str, *args: Any, **kwargs: Any) -> Any:
+            issued.append(profile)
+            return issue(name, profile, *args, **kwargs)
+
+        production.token_store.issue_ephemeral = counted  # type: ignore[method-assign]
+        assert await service.run_now("watcher") == "started"
+        await _finished(service, 1)
+        [run] = service.journal.runs("watcher")
+
+    assert run.outcome == "failed"
+    assert "palaia-agent-watcher" in run.detail
+    assert tokens == []
+    assert "palaia-agent-watcher" not in issued
 
 
 @dataclass
