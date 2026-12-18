@@ -111,6 +111,10 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
         "Remembers the first-run setup page's own progress (goal, finished, skipped "
         "steps); it changes nothing in how palaia runs."
     ),
+    ("PUT", "/api/notices/{key}"): (
+        "Remembers that a one-time Overview notice was dismissed (issue #1201); "
+        "it changes nothing in how palaia runs, and only the dashboard shows those notices."
+    ),
     ("POST", "/api/agents/_preview"): (
         "Summarizes an agent without changing anything; palaia_agent_create and "
         "palaia_agent_update show that summary before their confirm."
