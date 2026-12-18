@@ -57,6 +57,7 @@ export const homeMessages = defineMessages("home", {
     movedTitle: "Sign in to your AI tools again",
     movedOpen: "Open AI tools",
     dismiss: "Dismiss",
+    dismissFailed: "Couldn't hide that notice. Try again.",
     movedText: (fromUser: string, tools: string) =>
       `Since this server was secured, palaia runs the AI tools as its own user, no longer as ${fromUser}. Their sign-ins stayed with ${fromUser}. Check ${tools} under Settings › AI tools, and install or sign in again where it asks.`,
 
@@ -140,6 +141,7 @@ export const homeMessages = defineMessages("home", {
     movedTitle: "Melde dich erneut bei deinen KI-Werkzeugen an",
     movedOpen: "KI-Werkzeuge öffnen",
     dismiss: "Ausblenden",
+    dismissFailed: "Der Hinweis ließ sich nicht ausblenden. Versuch es noch einmal.",
     movedText: (fromUser: string, tools: string) =>
       `Seit dieser Server abgesichert ist, startet palaia die KI-Werkzeuge als eigenen Benutzer, nicht mehr als ${fromUser}. Ihre Anmeldungen sind bei ${fromUser} geblieben. Prüfe ${tools} unter Einstellungen › KI-Werkzeuge und installiere sie oder melde dich erneut an, wo es verlangt wird.`,
 
@@ -224,6 +226,7 @@ export const homeMessages = defineMessages("home", {
     movedTitle: "Vuelve a iniciar sesión en tus herramientas de IA",
     movedOpen: "Abrir herramientas de IA",
     dismiss: "Descartar",
+    dismissFailed: "No se pudo ocultar el aviso. Inténtalo de nuevo.",
     movedText: (fromUser: string, tools: string) =>
       `Desde que se protegió este servidor, palaia ejecuta las herramientas de IA con su propio usuario, ya no como ${fromUser}. Sus inicios de sesión se quedaron con ${fromUser}. Revisa ${tools} en Ajustes › Herramientas de IA, e instálalas o inicia sesión de nuevo donde te lo pida.`,
 
@@ -307,6 +310,7 @@ export const homeMessages = defineMessages("home", {
     movedTitle: "Reconnecte-toi à tes outils d'IA",
     movedOpen: "Ouvrir les outils d'IA",
     dismiss: "Ignorer",
+    dismissFailed: "Impossible de masquer cet avis. Réessaie.",
     movedText: (fromUser: string, tools: string) =>
       `Depuis la sécurisation de ce serveur, palaia lance les outils d'IA sous son propre utilisateur, plus sous ${fromUser}. Leurs connexions sont restées chez ${fromUser}. Vérifie ${tools} sous Réglages › Outils d'IA, puis installe-les ou reconnecte-toi là où c'est demandé.`,
 
@@ -391,6 +395,7 @@ export const homeMessages = defineMessages("home", {
     movedTitle: "Accedi di nuovo ai tuoi strumenti di AI",
     movedOpen: "Apri gli strumenti di AI",
     dismiss: "Chiudi",
+    dismissFailed: "Non è stato possibile nascondere l'avviso. Riprova.",
     movedText: (fromUser: string, tools: string) =>
       `Da quando questo server è stato messo in sicurezza, palaia esegue gli strumenti di AI con un utente proprio, non più come ${fromUser}. I loro accessi sono rimasti a ${fromUser}. Controlla ${tools} in Impostazioni › Strumenti di AI, poi installali o accedi di nuovo dove richiesto.`,
 

@@ -10,6 +10,16 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Dashboard
+
+- **A dismissed notice on the Overview stays dismissed** (#1201). "First
+  note saved — setup took …" and "Sign in to your AI tools again" came back
+  after every sign-in, in every other browser, because only the browser
+  remembered the click. palaia now keeps it on the server, for every
+  browser; a dismissal a browser already remembered is carried over once.
+
 ## 3.0.0-rc19 — 2026-12-17 (release candidate)
 
 Automations and Telegram hand work to agents outside palaia: a Claude Code

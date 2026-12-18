@@ -100,6 +100,7 @@ from .messenger.service import MessengerService
 from .messenger_api import build_messenger_router
 from .modes import ADMIN_PREFIX, AuthRateLimitMiddleware, ModeAuditLog, build_modes_router
 from .modes.cloud_entry import CloudEntryMiddleware
+from .notices_api import build_notices_router
 from .notifications import NotificationStore, build_notifications_router
 from .oauth import (
     AuthorizationServer,
@@ -1096,6 +1097,10 @@ def create_app(
     # hub has a funnel store from its first boot, whether or not a vault
     # exists yet.
     app.include_router(build_funnel_router(funnel_store))
+
+    # Issue #1201: the Overview's one-time notices stay dismissed on this
+    # hub, whichever browser signs in.
+    app.include_router(build_notices_router(hub_home))
 
     # Issues #559/#561: where first-run setup stands, from the hub's real
     # state, and the restart the browser can trigger to apply a change.

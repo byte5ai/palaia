@@ -8,6 +8,7 @@ import type {
   BackupTargetsResponse,
   FunnelStatus,
   IndexStatus,
+  Notices,
   RecentChange,
   SetupStatus,
   TokenInfo,
@@ -89,9 +90,19 @@ function mockApi(
     recent?: RecentChange[];
     setup?: Partial<SetupStatus>;
     moved?: AiToolsMoved | null;
+    /** What the hub has stored as dismissed; dismissals made in the test
+     * land here, as they would on the hub (issue #1201). */
+    hub?: { dismissed: Notices["dismissed"]; failPut?: boolean };
   } = {},
 ) {
   vi.spyOn(api, "aiToolsMoved").mockResolvedValue(overrides.moved ?? null);
+  const hub = overrides.hub ?? { dismissed: {} };
+  vi.spyOn(api, "notices").mockImplementation(async () => ({ dismissed: { ...hub.dismissed } }));
+  vi.spyOn(api, "dismissNotice").mockImplementation(async (key, value) => {
+    if (hub.failPut) throw new ApiError("/api/notices", 500, {});
+    hub.dismissed = { ...hub.dismissed, [key]: value };
+    return { dismissed: { ...hub.dismissed } };
+  });
   if (overrides.vaults instanceof Error) {
     vi.spyOn(api, "listVaults").mockRejectedValue(overrides.vaults);
   } else {
@@ -279,8 +290,9 @@ describe("Overview — first saved note (SPEC-504)", () => {
     expect(screen.queryByTestId("first-memory-celebration")).toBeNull();
   });
 
-  it("says how long setup took, in words, once — and can be dismissed for good", async () => {
-    mockApi({ funnel: CELEBRATING });
+  it("says how long setup took, in words — dismissed once, gone in every browser", async () => {
+    const hub = { dismissed: {} };
+    mockApi({ funnel: CELEBRATING, hub });
     const { unmount } = mount();
 
     const banner = await screen.findByTestId("first-memory-celebration");
@@ -288,11 +300,45 @@ describe("Overview — first saved note (SPEC-504)", () => {
     expect(banner).not.toHaveTextContent(/\b(hub|vault|funnel|client)\b/i);
     fireEvent.click(within(banner).getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByTestId("first-memory-celebration")).toBeNull();
+    await waitFor(() => expect(hub.dismissed).toEqual({ "first-memory": "1" }));
     unmount();
 
+    // Another browser: nothing of its own stored, only what the hub keeps.
+    window.localStorage.clear();
     mount();
     await screen.findByRole("heading", { name: "palaia is running" });
     expect(screen.queryByTestId("first-memory-celebration")).toBeNull();
+  });
+});
+
+describe("Overview — a dismissal this browser kept before (issue #1201)", () => {
+  const CELEBRATING: FunnelStatus = {
+    hub_started_at: 1000,
+    vault_created_at: 1100,
+    client_connected_at: 1200,
+    first_memory_at: 1252,
+    time_to_first_memory_seconds: 252,
+    time_to_first_memory_display: "4m12s",
+  };
+
+  it("goes to the hub once and leaves this browser", async () => {
+    window.localStorage.setItem("palaia.overview.first-note-seen", "1");
+    const hub = { dismissed: {} };
+    mockApi({ funnel: CELEBRATING, hub });
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    await waitFor(() => expect(hub.dismissed).toEqual({ "first-memory": "1" }));
+    expect(screen.queryByTestId("first-memory-celebration")).toBeNull();
+    expect(window.localStorage.getItem("palaia.overview.first-note-seen")).toBeNull();
+  });
+
+  it("brings the notice back and says so when the hub could not store it", async () => {
+    mockApi({ funnel: CELEBRATING, hub: { dismissed: {}, failPut: true } });
+    mount();
+    const banner = await screen.findByTestId("first-memory-celebration");
+    fireEvent.click(within(banner).getByRole("button", { name: "Dismiss" }));
+    expect(await screen.findByText("Couldn't hide that notice. Try again.")).toBeInTheDocument();
+    expect(screen.getByTestId("first-memory-celebration")).toBeInTheDocument();
   });
 });
 
@@ -306,8 +352,9 @@ describe("Overview — AI tools a move left to sign in to (issue 826)", () => {
     expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
   });
 
-  it("names the tools, leads to Settings › AI tools, and can be dismissed for good", async () => {
-    mockApi({ moved: MOVED });
+  it("names the tools, leads to Settings › AI tools, and is dismissed for good", async () => {
+    const hub = { dismissed: {} };
+    mockApi({ moved: MOVED, hub });
     const { unmount } = mount();
 
     const note = await screen.findByTestId("ai-tools-moved");
@@ -324,16 +371,19 @@ describe("Overview — AI tools a move left to sign in to (issue 826)", () => {
     );
     fireEvent.click(within(note).getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
+    await waitFor(() =>
+      expect(hub.dismissed).toEqual({ "ai-tools-moved": "ubuntu:claude,grok" }),
+    );
     unmount();
 
+    window.localStorage.clear();
     mount();
     await screen.findByRole("heading", { name: "palaia is running" });
     expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
   });
 
   it("shows a later move again after an earlier one was dismissed", async () => {
-    window.localStorage.setItem("palaia.overview.ai-tools-moved-seen", "ubuntu:claude");
-    mockApi({ moved: MOVED });
+    mockApi({ moved: MOVED, hub: { dismissed: { "ai-tools-moved": "ubuntu:claude" } } });
     mount();
     expect(await screen.findByTestId("ai-tools-moved")).toBeInTheDocument();
   });

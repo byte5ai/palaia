@@ -318,6 +318,16 @@ export interface FunnelStatus {
   time_to_first_memory_display: string | null;
 }
 
+/** Issue #1201: the Overview's one-time notices, dismissed on the hub so a
+ * dismissal holds in every browser. */
+export type NoticeKey = "first-memory" | "ai-tools-moved";
+
+export interface Notices {
+  /** Each dismissed notice and what was dismissed (for the moved notice,
+   * which move); an absent notice still shows. */
+  dismissed: Partial<Record<NoticeKey, string>>;
+}
+
 /** SPEC-210 deliverable #3: one vault's index status, as
  * `palaia_hub.dashboard_api.IndexStatusOut` returns it. */
 export interface EmbedStatus {
@@ -2270,6 +2280,11 @@ export const api = {
 
   // ---- SPEC-504: the local-only first-run funnel ----
   funnelStatus: () => getJson<FunnelStatus>("/api/funnel/status"),
+
+  // ---- issue #1201: the Overview's one-time notices ----
+  notices: () => getJson<Notices>("/api/notices"),
+  dismissNotice: (key: NoticeKey, value: string) =>
+    putJson<Notices>(`/api/notices/${seg(key)}`, { value }),
 
   // ---- issue 342: the wizard's owner-account step ----
   /** Whether this hub has its one owner account. 404 on a hub with no

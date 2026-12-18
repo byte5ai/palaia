@@ -24,10 +24,13 @@ import {
   RestartCallout,
   StatusPill,
 } from "../components";
+import { useToast } from "../components/Toast";
 import type {
   AiToolsMoved,
   BackupTargetsResponse,
   FunnelStatus,
+  NoticeKey,
+  Notices,
   RecentChange,
   SetupStatus,
   TokenInfo,
@@ -97,9 +100,12 @@ function indexPercent(progress: IndexProgress): number {
 
 type BackupState = BackupTargetsResponse | "needs-sign-in" | null | undefined;
 
-const CELEBRATION_KEY = "palaia.overview.first-note-seen";
-/** Issue 826: which move of the AI tools this viewer dismissed. */
-const TOOLS_MOVED_KEY = "palaia.overview.ai-tools-moved-seen";
+/** Where a browser kept its own dismissals before issue #1201 moved them to
+ * the hub; read once to carry them over, then removed. */
+const LEGACY_CELEBRATION_KEY = "palaia.overview.first-note-seen";
+const LEGACY_TOOLS_MOVED_KEY = "palaia.overview.ai-tools-moved-seen";
+
+type Dismissed = Notices["dismissed"];
 
 function movedSignature(moved: AiToolsMoved): string {
   return `${moved.from_user}:${moved.tools.join(",")}`;
@@ -113,12 +119,35 @@ function readValue(key: string): string | null {
   }
 }
 
-function writeValue(key: string, value: string): void {
+function removeValue(key: string): void {
   try {
-    window.localStorage.setItem(key, value);
+    window.localStorage.removeItem(key);
   } catch {
-    // a per-viewer convenience: it just shows again next time
+    // nothing to carry over then
   }
+}
+
+/** Issue #1201: a dismissal this browser stored itself before the hub kept
+ * them goes to the hub once, unless the hub already has one for that notice. */
+async function carryOverLegacy(dismissed: Dismissed): Promise<Dismissed> {
+  let current = dismissed;
+  const celebration = readValue(LEGACY_CELEBRATION_KEY) === "1" ? "1" : null;
+  const legacy: [NoticeKey, string, string | null][] = [
+    ["first-memory", LEGACY_CELEBRATION_KEY, celebration],
+    ["ai-tools-moved", LEGACY_TOOLS_MOVED_KEY, readValue(LEGACY_TOOLS_MOVED_KEY)],
+  ];
+  for (const [notice, storageKey, value] of legacy) {
+    if (value === null) continue;
+    if (current[notice] === undefined) {
+      try {
+        current = (await api.dismissNotice(notice, value)).dismissed;
+      } catch {
+        continue; // kept for the next visit
+      }
+    }
+    removeValue(storageKey);
+  }
+  return current;
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -127,22 +156,6 @@ const TOOL_LABELS: Record<string, string> = {
   agy: "Antigravity",
   grok: "Grok Build",
 };
-
-function readFlag(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeFlag(key: string): void {
-  try {
-    window.localStorage.setItem(key, "1");
-  } catch {
-    // a per-viewer convenience: it just shows again next time
-  }
-}
 
 function lastBackup(
   state: BackupState,
@@ -195,9 +208,11 @@ export function Home() {
   const [backups, setBackups] = useState<BackupState>(undefined);
   const [funnel, setFunnel] = useState<FunnelStatus | null>(null);
   const [loadedChanges, setLoadedChanges] = useState<RecentChange[]>([]);
-  const [celebrationSeen, setCelebrationSeen] = useState(() => readFlag(CELEBRATION_KEY));
   const [toolsMoved, setToolsMoved] = useState<AiToolsMoved | null>(null);
-  const [toolsMovedSeen, setToolsMovedSeen] = useState(() => readValue(TOOLS_MOVED_KEY));
+  // Issue #1201: kept on the hub; null until it answered, and the one-time
+  // notices wait for it rather than flash up and vanish.
+  const [dismissed, setDismissed] = useState<Dismissed | null>(null);
+  const toast = useToast();
   const feed = buildFeed(stream.recentChanges, loadedChanges, undefined, locale);
   const health = hubHealth(stream, locale);
 
@@ -236,6 +251,15 @@ export function Home() {
       })
       .catch(() => {
         // older hubs: nothing to say about the AI tools here
+      });
+    api
+      .notices()
+      .then((value) => carryOverLegacy(value.dismissed))
+      .then((value) => {
+        if (!cancelled) setDismissed(value);
+      })
+      .catch(() => {
+        // no answer: the one-time notices stay hidden this time
       });
     api
       .setupStatus()
@@ -405,7 +429,31 @@ export function Home() {
   const problemComponents = Object.entries(stream.health?.components ?? {}).filter(
     ([, status]) => status !== "ok",
   );
-  const showCelebration = Boolean(funnel?.time_to_first_memory_display) && !celebrationSeen;
+  const showCelebration =
+    Boolean(funnel?.time_to_first_memory_display) &&
+    dismissed !== null &&
+    dismissed["first-memory"] === undefined;
+  const showMoved =
+    toolsMoved !== null &&
+    dismissed !== null &&
+    dismissed["ai-tools-moved"] !== movedSignature(toolsMoved);
+  const dismissNotice = (notice: NoticeKey, value: string) => {
+    const before = dismissed?.[notice];
+    setDismissed((current) => ({ ...current, [notice]: value }));
+    api
+      .dismissNotice(notice, value)
+      .then((answer) => setDismissed(answer.dismissed))
+      .catch(() => {
+        setDismissed((current) => {
+          if (current?.[notice] !== value) return current;
+          const rest = { ...current };
+          if (before === undefined) delete rest[notice];
+          else rest[notice] = before;
+          return rest;
+        });
+        toast.show(t.dismissFailed);
+      });
+  };
   const backup = lastBackup(backups, locale);
 
   return (
@@ -496,7 +544,7 @@ export function Home() {
         </div>
       ) : null}
 
-      {toolsMoved && toolsMovedSeen !== movedSignature(toolsMoved) ? (
+      {toolsMoved && showMoved ? (
         <div data-testid="ai-tools-moved">
           <Callout
             tone="warn"
@@ -509,11 +557,7 @@ export function Home() {
                 <Button
                   size="sm"
                   variant="plain"
-                  onClick={() => {
-                    const signature = movedSignature(toolsMoved);
-                    writeValue(TOOLS_MOVED_KEY, signature);
-                    setToolsMovedSeen(signature);
-                  }}
+                  onClick={() => dismissNotice("ai-tools-moved", movedSignature(toolsMoved))}
                 >
                   {t.dismiss}
                 </Button>
@@ -539,10 +583,7 @@ export function Home() {
               <Button
                 size="sm"
                 variant="plain"
-                onClick={() => {
-                  writeFlag(CELEBRATION_KEY);
-                  setCelebrationSeen(true);
-                }}
+                onClick={() => dismissNotice("first-memory", "1")}
               >
                 {t.dismiss}
               </Button>
