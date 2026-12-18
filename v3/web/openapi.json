@@ -447,6 +447,83 @@
         }
       }
     },
+    "/api/notices": {
+      "get": {
+        "tags": [
+          "notices"
+        ],
+        "summary": "Get Notices",
+        "operationId": "get_notices_api_notices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/notices/{key}": {
+      "put": {
+        "tags": [
+          "notices"
+        ],
+        "summary": "Dismiss Notice",
+        "operationId": "dismiss_notice_api_notices__key__put",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "first-memory",
+                "ai-tools-moved"
+              ],
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoticesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/setup": {
       "get": {
         "tags": [
@@ -1792,6 +1869,22 @@
         ],
         "title": "DetectionOut"
       },
+      "DismissIn": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "title": "DismissIn"
+      },
       "ExposureOut": {
         "properties": {
           "status": {
@@ -2308,6 +2401,30 @@
         ],
         "title": "MovedOut",
         "description": "Securing this server moved the AI tools from ``from_user`` to the\nhelper's own user (issue #826). Their sign-ins stayed with ``from_user``,\nwhich palaia never reads or copies (SPEC-701)."
+      },
+      "NoticesOut": {
+        "properties": {
+          "dismissed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "first-memory",
+                "ai-tools-moved"
+              ]
+            },
+            "type": "object",
+            "title": "Dismissed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dismissed"
+        ],
+        "title": "NoticesOut",
+        "description": "Each dismissed notice and what was dismissed; absent ones still show."
       },
       "OwnerAccountState": {
         "properties": {

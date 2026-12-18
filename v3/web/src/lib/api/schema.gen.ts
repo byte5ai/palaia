@@ -287,6 +287,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Notices */
+        get: operations["get_notices_api_notices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notices/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Dismiss Notice */
+        put: operations["dismiss_notice_api_notices__key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/setup": {
         parameters: {
             query?: never;
@@ -943,6 +977,11 @@ export interface components {
             /** Cloudflared */
             cloudflared: boolean;
         };
+        /** DismissIn */
+        DismissIn: {
+            /** Value */
+            value: string;
+        };
         /** ExposureOut */
         ExposureOut: {
             status: components["schemas"]["ModeStatusOut"];
@@ -1086,6 +1125,16 @@ export interface components {
             from_user: string;
             /** Tools */
             tools: ("claude" | "codex" | "agy" | "grok")[];
+        };
+        /**
+         * NoticesOut
+         * @description Each dismissed notice and what was dismissed; absent ones still show.
+         */
+        NoticesOut: {
+            /** Dismissed */
+            dismissed: {
+                [key: string]: string;
+            };
         };
         /**
          * OwnerAccountState
@@ -1904,6 +1953,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FunnelStatusOut"];
+                };
+            };
+        };
+    };
+    get_notices_api_notices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticesOut"];
+                };
+            };
+        };
+    };
+    dismiss_notice_api_notices__key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: "first-memory" | "ai-tools-moved";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoticesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
