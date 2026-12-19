@@ -72,7 +72,7 @@ function UpdateBannerBody() {
           tone="info"
           role="status"
           title={t.progressTitle}
-          actions={<DetailsLink t={t} />}
+          actions={<DetailsLink label={t.showProgress} />}
         >
           <p>{progressText(status, flow.unreachable, t)}</p>
         </Callout>
@@ -127,7 +127,7 @@ function UpdateBannerBody() {
               >
                 {flow.requesting ? t.requesting : t.updateNow}
               </Button>
-              {flow.error ? <DetailsLink t={t} /> : null}
+              {flow.error ? <DetailsLink label={t.showDetails} /> : null}
               {dismiss}
             </>
           }
@@ -149,7 +149,7 @@ function UpdateBannerBody() {
         title={t.updateAvailable}
         actions={
           <>
-            <DetailsLink t={t} />
+            <DetailsLink label={t.showDetails} />
             {dismiss}
           </>
         }
@@ -170,10 +170,12 @@ function runKey(run: UpdateRun): string {
   return run.request_id ?? `${run.version ?? ""}@${run.started_at ?? ""}`;
 }
 
-function DetailsLink({ t }: { t: UpdatesText }) {
+/** The way to Settings › Updates, named after what it shows there: the
+ * run's progress while one goes, its details and log otherwise (issue 1202). */
+function DetailsLink({ label }: { label: string }) {
   return (
     <LinkButton size="sm" to={UPDATES_PATH}>
-      {t.openUpdates}
+      {label}
     </LinkButton>
   );
 }
@@ -231,7 +233,7 @@ function RunResult({
         title={run.state === "rejected" ? t.rejected(version) : t.failed(version)}
         actions={
           <>
-            <DetailsLink t={t} />
+            <DetailsLink label={t.showDetails} />
             {close}
           </>
         }
