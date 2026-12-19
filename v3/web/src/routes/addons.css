@@ -11,6 +11,9 @@
 .addons-installed .listrow__main { flex: 1 1 220px; }
 .addons-installed .listrow__trail { margin-left: auto; }
 
+/* Issue 1204: the add-on's route, on its own line under its status. */
+.addons-row__route { display: block; }
+
 .addons-row__actions { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
   justify-content: flex-end; }
 

@@ -105,6 +105,7 @@ function mount(initialPath = BROWSE) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe("Add-ons (SPEC-304, issue 570)", () => {
@@ -583,6 +584,60 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     const link = await screen.findByRole("link", { name: "Open screen" });
     expect(link).toHaveAttribute("href", "/add-ons/palaia-browser/screen");
     expect(screen.getAllByRole("link", { name: "Open screen" })).toHaveLength(1);
+  });
+
+  it("shows the route an add-on reports and follows it while it is not direct (issue 1204)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      { ...INSTALLED_FETCH, update_available: false },
+      {
+        ...INSTALLED_FETCH,
+        upstream_key: "palaia-browser",
+        name: "Browser",
+        update_available: false,
+        route: {
+          route: "proxy",
+          target: "proxy socks5://proxy.example.net:1080",
+          state: "starting",
+        },
+      },
+    ]);
+    const routeSpy = vi
+      .spyOn(api, "installedAddonRoute")
+      .mockResolvedValueOnce({
+        route: {
+          route: "proxy",
+          target: "proxy socks5://proxy.example.net:1080",
+          state: "unreachable",
+          detail: "proxy refused the user name or password",
+        },
+      })
+      .mockResolvedValue({ route: { route: "direct" } });
+
+    mount("/add-ons");
+
+    expect(await screen.findByTestId("addon-route")).toHaveTextContent(
+      "Route: proxy socks5://proxy.example.net:1080 · being checked",
+    );
+    // Only the add-on that reports a route shows one.
+    expect(screen.getAllByTestId("addon-route")).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(routeSpy).toHaveBeenCalledWith("palaia-browser");
+    expect(await screen.findByTestId("addon-route")).toHaveTextContent(
+      "Route: proxy socks5://proxy.example.net:1080 · unreachable: proxy refused the user name or password",
+    );
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await screen.findByTestId("addon-route")).toHaveTextContent(
+      "Route: this server's own connection",
+    );
+    // The direct route has nothing to follow.
+    const asked = routeSpy.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(routeSpy.mock.calls.length).toBe(asked);
   });
 
   it("removes an installed add-on after confirming", async () => {

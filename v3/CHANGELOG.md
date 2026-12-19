@@ -26,6 +26,18 @@ capability a user would notice.
   remembered the click. palaia now keeps it on the server, for every
   browser; a dismissal a browser already remembered is carried over once.
 
+### Add-ons
+
+- **The browser can reach websites through a proxy or your own internet
+  connection at home** (#1204). In the Browser add-on's settings you choose
+  how it reaches websites: through this server's own connection (as
+  before), a proxy (SOCKS5 or HTTP, with user name and password if it wants
+  one), or an exit node of your tailnet, such as a computer at home. The
+  proxy password and the Tailscale auth key are kept in palaia's secret
+  store. Under Add-ons, the Browser shows which way it takes and, for a
+  proxy or an exit node, whether that works and why not. The add-on moves
+  to version 0.2.0.
+
 ## 3.0.0-rc19 — 2026-12-17 (release candidate)
 
 Automations and Telegram hand work to agents outside palaia: a Claude Code

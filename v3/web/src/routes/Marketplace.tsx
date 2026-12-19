@@ -47,6 +47,7 @@ import {
 } from "../components";
 import { configDefaults, missingRequiredFields } from "../lib/configSchema";
 import type {
+  AddonRoute,
   GatewayProfile,
   GatewayUpstream,
   InstalledAddon,
@@ -491,6 +492,66 @@ function SettingsDialog({
   );
 }
 
+/** How often a row follows a proxy or Tailscale route's state (issue 1204).
+ * The add-on checks it every 30 s, every 5 s while it is down, and Docker
+ * runs its health check every 15 s. */
+const ROUTE_POLL_MS = 10_000;
+
+/** Issue 1204: the add-on's route, and while it is not the direct one,
+ * whether it works, followed while the row is on screen. */
+function useAddonRoute(addon: InstalledAddon): AddonRoute | null {
+  const listed = addon.route;
+  // What the last poll said, and about which listing: a new listing (the
+  // owner changed the settings) wins over an older poll.
+  const [polled, setPolled] = useState<{
+    of: AddonRoute | null | undefined;
+    route: AddonRoute | null;
+  } | null>(null);
+  const route = polled !== null && polled.of === listed ? polled.route : (listed ?? null);
+  const follow = route !== null && route.route !== "direct";
+  useEffect(() => {
+    if (!follow) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      api
+        .installedAddonRoute(addon.upstream_key)
+        .then((answer) => {
+          if (!cancelled) setPolled({ of: listed, route: answer.route ?? null });
+        })
+        .catch(() => undefined);
+    }, ROUTE_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [follow, addon.upstream_key, listed]);
+  return route;
+}
+
+function RouteLine({ route }: { route: AddonRoute }) {
+  const t = useMessages(marketplaceMessages);
+  const where =
+    route.route === "direct"
+      ? t.routeDirect
+      : route.target || (route.route === "proxy" ? t.routeProxy : t.routeTailscale);
+  const state =
+    route.route === "direct" || !route.state
+      ? null
+      : route.state === "reachable"
+        ? t.routeReachable
+        : route.state === "starting"
+          ? t.routeStarting
+          : route.detail
+            ? `${t.routeUnreachable}: ${route.detail}`
+            : t.routeUnreachable;
+  return (
+    <span className="addons-row__route" data-testid="addon-route">
+      {`${t.routeLabel}: ${where}`}
+      {state ? ` · ${state}` : null}
+    </span>
+  );
+}
+
 function InstalledRow({
   addon,
   onChanged,
@@ -506,6 +567,7 @@ function InstalledRow({
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const hasSettings = Object.keys(addon.config_schema?.properties ?? {}).length > 0;
+  const route = useAddonRoute(addon);
   // ADR-008: the new version runs only after the owner saw it and agreed.
   const [pendingUpdate, setPendingUpdate] = useState<{
     token: string;
@@ -565,7 +627,16 @@ function InstalledRow({
       <ListRow
         icon={<MarketplaceIcon className="icon" />}
         title={addon.name}
-        description={addon.status}
+        description={
+          route ? (
+            <>
+              {addon.status}
+              <RouteLine route={route} />
+            </>
+          ) : (
+            addon.status
+          )
+        }
         trailing={
           <span className="addons-row__actions">
             {needsSignIn(addon.sign_in) ? null : (
