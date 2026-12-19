@@ -17,6 +17,9 @@ capability a user would notice.
 - **The update banner's button says where it leads** (#1202). While an
   update runs it reads "Show progress", otherwise "Details"; it used to say
   "Open Updates", which read like starting one.
+- **"Trennen" instead of "Entziehen"** in the German dashboard, for the
+  button under AI apps › Manage palaia that ends an app's right to manage
+  palaia.
 - **A dismissed notice on the Overview stays dismissed** (#1201). "First
   note saved — setup took …" and "Sign in to your AI tools again" came back
   after every sign-in, in every other browser, because only the browser

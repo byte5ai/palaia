@@ -112,7 +112,7 @@ Wähl eine von drei Stellen:
   **Weitere Optionen** und hak *… darf palaia verwalten* an.
 - **Später**, unter **KI-Apps › palaia verwalten**: Dort steht jede
   verbundene App mit ihrer letzten Anfrage und **Erlauben** oder
-  **Entziehen**.
+  **Trennen**.
 
 Um einer App das zu erlauben, musst du im Dashboard angemeldet sein, in
 jedem Modus (zum Entziehen nicht): Bei einem palaia, dessen Dashboard nach
@@ -136,7 +136,7 @@ abzulegen.
 
 ## Wieder entziehen {#take-it-back}
 
-Klick unter **KI-Apps › palaia verwalten** auf **Entziehen**. Das gilt ab
+Klick unter **KI-Apps › palaia verwalten** auf **Trennen**. Das gilt ab
 dem nächsten Aufruf der App. Widerrufst du den Zugangsschlüssel der App oder
 meldest du die App ab, endet die Erlaubnis ebenfalls.
 
