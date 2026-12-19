@@ -10,7 +10,13 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc20 — 2026-12-19 (release candidate)
+
+The browser add-on can reach websites through a proxy or an exit node of
+your tailnet, and palaia shows whether that route works. A dismissed
+notice on the Overview stays dismissed in every browser, and the update
+banner's button says where it leads. Still a pre-release — the `:beta`
+channel.
 
 ### Dashboard
 
