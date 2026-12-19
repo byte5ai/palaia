@@ -61,7 +61,9 @@ export const updatesMessages = defineMessages("updates", {
 
     bannerOffer: (current: string, latest: string, isTest: boolean) =>
       `palaia ${current} → ${latest}${isTest ? " (a test version)" : ""}.`,
-    openUpdates: "Open Updates",
+    // Issue 1202: the button says what Settings › Updates shows.
+    showProgress: "Show progress",
+    showDetails: "Details",
     dismiss: "Dismiss",
 
     progressTitle: "Updating",
@@ -146,7 +148,8 @@ export const updatesMessages = defineMessages("updates", {
 
     bannerOffer: (current: string, latest: string, isTest: boolean) =>
       `palaia ${current} → ${latest}${isTest ? " (eine Testversion)" : ""}.`,
-    openUpdates: "Updates öffnen",
+    showProgress: "Fortschritt ansehen",
+    showDetails: "Details",
     dismiss: "Ausblenden",
 
     progressTitle: "Update läuft",
@@ -227,7 +230,8 @@ export const updatesMessages = defineMessages("updates", {
 
     bannerOffer: (current: string, latest: string, isTest: boolean) =>
       `palaia ${current} → ${latest}${isTest ? " (una versión de prueba)" : ""}.`,
-    openUpdates: "Abrir Actualizaciones",
+    showProgress: "Ver progreso",
+    showDetails: "Detalles",
     dismiss: "Descartar",
 
     progressTitle: "Actualizando",
@@ -307,7 +311,8 @@ export const updatesMessages = defineMessages("updates", {
 
     bannerOffer: (current: string, latest: string, isTest: boolean) =>
       `palaia ${current} → ${latest}${isTest ? " (une version de test)" : ""}.`,
-    openUpdates: "Ouvrir les mises à jour",
+    showProgress: "Voir la progression",
+    showDetails: "Détails",
     dismiss: "Ignorer",
 
     progressTitle: "Mise à jour en cours",
@@ -387,7 +392,8 @@ export const updatesMessages = defineMessages("updates", {
 
     bannerOffer: (current: string, latest: string, isTest: boolean) =>
       `palaia ${current} → ${latest}${isTest ? " (una versione di prova)" : ""}.`,
-    openUpdates: "Apri Aggiornamenti",
+    showProgress: "Vedi avanzamento",
+    showDetails: "Dettagli",
     dismiss: "Nascondi",
 
     progressTitle: "Aggiornamento in corso",

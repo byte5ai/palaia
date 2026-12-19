@@ -217,7 +217,7 @@ describe("UpdateBanner", () => {
       expect(screen.getByText(/→ 9\.0\.0-rc1 \(a test version\)/)).toBeInTheDocument();
       expect(screen.getByText(/your memories, settings and connections stay/)).toBeInTheDocument();
       // No detour and no command: the button does it.
-      expect(screen.queryByRole("link", { name: "Open Updates" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Details" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /copy/i })).not.toBeInTheDocument();
 
       fireEvent.click(button);
@@ -244,7 +244,7 @@ describe("UpdateBanner", () => {
       expect(
         await screen.findByText("Update to 9.0.0 requested. Waiting for the updater to start…"),
       ).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Open Updates" })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: "Show progress" })).toHaveAttribute(
         "href",
         "/settings/updates",
       );
@@ -370,7 +370,7 @@ describe("UpdateBanner", () => {
         "That version is no longer on offer, so palaia checked again.",
       );
       expect(await screen.findByText(/→ 9\.0\.1/)).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Open Updates" })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: "Details" })).toHaveAttribute(
         "href",
         "/settings/updates",
       );
@@ -487,7 +487,7 @@ describe("UpdateBanner", () => {
         expect(writeText).toHaveBeenCalledWith("curl -fsSL https://get.palaia.ai | sh"),
       );
       expect(await screen.findByText("Command copied.")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Open Updates" })).toHaveAttribute(
+      expect(screen.getByRole("link", { name: "Details" })).toHaveAttribute(
         "href",
         "/settings/updates",
       );
