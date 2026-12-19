@@ -46,6 +46,12 @@ class LogsResponse(BaseModel):
     logs: str
 
 
+class HealthOutputOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    output: str | None
+
+
 class VolumeOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -105,6 +111,11 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     @app.get("/v1/addons/{key}/volume", dependencies=guard)
     async def volume(key: str) -> VolumeOut:
         return VolumeOut(exists=await supervisor.volume_exists(key))
+
+    @app.get("/v1/addons/{key}/health", dependencies=guard)
+    async def health(key: str) -> HealthOutputOut:
+        """The image health check's last output (issue #1204), unread."""
+        return HealthOutputOut(output=await supervisor.health_output(key))
 
     @app.get("/v1/addons/{key}/logs", dependencies=guard)
     async def logs(key: str, tail: int = Query(default=200, ge=1, le=1000)) -> LogsResponse:

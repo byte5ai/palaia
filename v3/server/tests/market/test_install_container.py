@@ -8,6 +8,7 @@ the profile mount, update, uninstall and reconnecting at startup.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -57,6 +58,9 @@ class FakeSupervisor:
     #: Add-ons whose container was created and never started (an apply cut
     #: off in between, #1047).
     created: set[str] = field(default_factory=set)
+    #: What each add-on's health check printed last (issue #1204); ``None``
+    #: in place of a text stands for an older supervisor that cannot say.
+    health: dict[str, str | None] = field(default_factory=dict)
 
     def _check(self) -> None:
         if not self.available:
@@ -125,6 +129,10 @@ class FakeSupervisor:
     async def volume_exists(self, key: str) -> bool | None:
         self._check()
         return key in self.volumes
+
+    async def health_output(self, key: str) -> str | None:
+        self._check()
+        return self.health.get(key)
 
     async def attach_hub(self) -> None:
         self._check()
@@ -815,3 +823,79 @@ async def test_an_older_install_offers_the_screen_its_container_has(
         listing["result"] = _listed({**body, "container": {**body["container"], "web_port": 6080}})
         installed = (await http.get("/api/market/installed")).json()
         assert installed[0]["screen"] is False
+
+
+async def test_the_route_an_add_on_reports_is_shown_and_followed(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """Issue #1204: the browser add-on reports its route in its health
+    check's output. The listing and the route's own endpoint show it, read
+    as untrusted text; an add-on that reports none (an older image, or
+    output that is not the expected JSON) shows no route and no error."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        assert (
+            await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        ).status_code == 201
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+
+        # An older image: nothing about a route.
+        fake.health["acme-tool"] = '{"mcp":"ok"}'
+        assert (await http.get("/api/market/installed")).json()[0]["route"] is None
+        assert (await http.get("/api/market/installed/acme-tool/route")).json() == {"route": None}
+        for unreadable in ["not json", "[1]", '{"route":{"route":"vpn"}}', None]:
+            fake.health["acme-tool"] = unreadable
+            assert (await http.get("/api/market/installed")).json()[0]["route"] is None
+
+        fake.health["acme-tool"] = '{"mcp":"ok","route":{"route":"direct"}}'
+        assert (await http.get("/api/market/installed")).json()[0]["route"] == {
+            "route": "direct",
+            "target": None,
+            "state": None,
+            "detail": None,
+            "checked_at": None,
+        }
+
+        fake.health["acme-tool"] = json.dumps(
+            {
+                "mcp": "ok",
+                "route": {
+                    "route": "proxy",
+                    "target": "proxy socks5://proxy.example.net:1080",
+                    "state": "unreachable",
+                    "detail": "proxy \u202eanswers\n not " + "x" * 400,
+                    "checked_at": "2026-12-19T11:00:00.123Z",
+                    "last_ok_at": None,
+                    "password": "never shown",
+                },
+            }
+        )
+        route = (await http.get("/api/market/installed/acme-tool/route")).json()["route"]
+        assert route["route"] == "proxy"
+        assert route["target"] == "proxy socks5://proxy.example.net:1080"
+        assert route["state"] == "unreachable"
+        assert route["detail"].startswith("proxy answers not xxx")
+        assert len(route["detail"]) == 200 and route["detail"].endswith("…")
+        assert route["checked_at"] == "2026-12-19T11:00:00.123Z"
+        assert "password" not in route
+        assert (await http.get("/api/market/installed")).json()[0]["route"] == route
+
+        # A state or time not in the documented form is left out, not shown.
+        fake.health["acme-tool"] = json.dumps(
+            {"route": {"route": "tailscale", "state": "fine", "checked_at": "<b>now</b>"}}
+        )
+        route = (await http.get("/api/market/installed/acme-tool/route")).json()["route"]
+        assert route == {
+            "route": "tailscale",
+            "target": None,
+            "state": None,
+            "detail": None,
+            "checked_at": None,
+        }
+
+        # Without a supervisor there is no route to show, and no error.
+        fake.available = False
+        assert (await http.get("/api/market/installed/acme-tool/route")).json() == {"route": None}
+        assert (await http.get("/api/market/installed/nothing/route")).status_code == 404

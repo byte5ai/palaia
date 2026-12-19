@@ -1012,6 +1012,19 @@ export interface InstalledAddon {
   config?: Record<string, string>;
   /** The secret fields that hold a saved value, by field name. */
   secrets_set?: string[];
+  /** Issue 1204: the way a running container add-on reaches the internet,
+   * as its health check reports it; `null` when it reports none. */
+  route?: AddonRoute | null;
+}
+
+/** Issue 1204: an add-on's route, in the add-on's own words (plain text). */
+export interface AddonRoute {
+  route: "direct" | "proxy" | "tailscale";
+  target?: string | null;
+  /** `null` with the direct route, or when the add-on did not say. */
+  state?: "starting" | "reachable" | "unreachable" | null;
+  detail?: string | null;
+  checked_at?: string | null;
 }
 
 /** A one-time ticket that opens one WebSocket under `/api/` (issue 493). */
@@ -2554,6 +2567,10 @@ export const api = {
   ) =>
     postJson<InstalledAddon>(`/api/market/entry/${seg(entryId)}/install`, body),
   listInstalledAddons: () => getJson<InstalledAddon[]>("/api/market/installed"),
+  installedAddonRoute: (upstreamKey: string) =>
+    getJson<{ route?: AddonRoute | null }>(
+      `/api/market/installed/${seg(upstreamKey)}/route`,
+    ),
   issueWebSocketTicket: (path: string) =>
     postJson<WebSocketTicket>("/api/ws-tickets", { path }),
   /** ADR-008: an update runs the newly pinned image only with a consent

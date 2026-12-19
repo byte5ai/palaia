@@ -122,6 +122,7 @@ from ..upstream.models import (
 from ..upstream.oauth_api import SignInStateOut, refuse_unless_owner_for_sign_in, state_out
 from ..upstream.secrets import SecretStore, SecretStoreError, validate_secret_name
 from ..upstream.service import UpstreamNotConfiguredError, UpstreamService
+from .addon_route import AddonRouteOut, AddonRouteStateOut, parse_route
 from .curated import CuratedIndexResult
 from .installed_store import (
     ApprovedContainer,
@@ -1870,6 +1871,9 @@ class InstalledAddonOut(BaseModel):
     config: dict[str, str] = Field(default_factory=dict)
     #: The secret fields that hold a stored value, by field name.
     secrets_set: list[str] = Field(default_factory=list)
+    #: The way a running container add-on reaches the internet, as its
+    #: health check reports it (issue #1204). ``None`` when it reports none.
+    route: AddonRouteOut | None = None
 
 
 @dataclass
@@ -2533,7 +2537,27 @@ class InstallService:
                 for key, kind in classes.items()
                 if kind == "secret" and key.upper() in record.secret_env
             ),
+            route=await self._route(record.addon_key) if record.addon_key else None,
         )
+
+    async def _route(self, addon_key: str) -> AddonRouteOut | None:
+        """The add-on's route per its health check (issue #1204); ``None``
+        when it names none or the supervisor cannot say."""
+        try:
+            output = await self.runtime.health_output(addon_key)
+        except (SupervisorUnavailable, SupervisorRequestError):
+            return None
+        return parse_route(output)
+
+    async def route_state(self, upstream_key: str) -> AddonRouteStateOut:
+        """``GET /api/market/installed/{key}/route``: the route alone, for the
+        dashboard to follow while it changes (issue #1204)."""
+        record = self.installed_store.get(upstream_key)
+        if record is None:
+            raise HTTPException(status_code=404, detail=_T("not_installed", key=upstream_key))
+        if record.addon_key is None:
+            return AddonRouteStateOut()
+        return AddonRouteStateOut(route=await self._route(record.addon_key))
 
     async def _running_screen(self, addon_key: str) -> bool:
         """Whether the add-on's container has a screen, per the supervisor;
@@ -3920,6 +3944,13 @@ def build_market_install_router(service: InstallService) -> APIRouter:
     async def list_installed() -> list[InstalledAddonOut]:
         with _state_errors():
             return await service.list_installed()
+
+    @router.get("/installed/{upstream_key}/route", response_model=AddonRouteStateOut)
+    async def installed_route(upstream_key: str) -> AddonRouteStateOut:
+        """The way a container add-on reaches the internet, and whether it
+        works (issue #1204)."""
+        with _state_errors():
+            return await service.route_state(upstream_key)
 
     @router.post("/installed/{upstream_key}/update", response_model=InstalledAddonOut)
     async def update_installed(upstream_key: str, body: UpdateRequest) -> InstalledAddonOut:

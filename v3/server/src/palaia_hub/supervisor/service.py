@@ -61,6 +61,9 @@ logger = logging.getLogger("palaia_hub.supervisor")
 
 STOP_SECONDS = 10
 MAX_LOG_LINES = 1000
+#: The most of an image health check's last output passed on, in characters.
+#: It comes from inside the container: the hub reads it as untrusted text.
+MAX_HEALTH_OUTPUT = 4096
 
 #: Stopped runs remembered per job owner (a run has at most a few steps).
 STOPPED_RUNS_KEPT = 32
@@ -367,6 +370,30 @@ class AddonSupervisor:
         return await self.engine.container_logs(
             str(existing["Id"]), tail=max(1, min(tail, MAX_LOG_LINES))
         )
+
+    async def health_output(self, key: str) -> str | None:
+        """What the image's health check printed last, while the add-on runs.
+
+        ``None`` when it does not run, its image declares no health check,
+        or the check has printed nothing yet. The browser add-on reports
+        the state of its route there (issue #1204); the supervisor passes
+        the text on unread, cut to :data:`MAX_HEALTH_OUTPUT` characters.
+        """
+        check_key(key)
+        async with self._locks[key]:
+            attrs = await self._managed_container(key)
+        if attrs is None:
+            return None
+        state = attrs.get("State") or {}
+        if not state.get("Running"):
+            return None
+        log = (state.get("Health") or {}).get("Log")
+        if not isinstance(log, list) or not log or not isinstance(log[-1], dict):
+            return None
+        output = log[-1].get("Output")
+        if not isinstance(output, str) or not output.strip():
+            return None
+        return output.strip()[:MAX_HEALTH_OUTPUT]
 
     # ------------------------------------------------------------- jobs
 

@@ -45,6 +45,7 @@ class AddonRuntime(Protocol):
     async def status(self, key: str) -> AddonStatus: ...
     async def remove(self, key: str, *, keep_data: bool = False) -> None: ...
     async def volume_exists(self, key: str) -> bool | None: ...
+    async def health_output(self, key: str) -> str | None: ...
     async def attach_hub(self) -> None: ...
 
 
@@ -147,6 +148,17 @@ class SupervisorClient:
             return None
         exists = response.json().get("exists")
         return exists if isinstance(exists, bool) else None
+
+    async def health_output(self, key: str) -> str | None:
+        """What the add-on's health check printed last (issue #1204);
+        ``None`` when there is nothing, or this supervisor cannot say (an
+        older one)."""
+        try:
+            response = await self._call("GET", f"/v1/addons/{key}/health")
+        except SupervisorRequestError:
+            return None
+        output = response.json().get("output")
+        return output if isinstance(output, str) else None
 
     async def attach_hub(self) -> None:
         await self._call("POST", "/v1/hub/attach")

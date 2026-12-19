@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from palaia_hub.market.supervisor_client import SupervisorClient
 from palaia_hub.supervisor import server as server_module
 from palaia_hub.supervisor.api import build_supervisor_app
 from palaia_hub.supervisor.docker_api import (
@@ -19,6 +20,7 @@ from palaia_hub.supervisor.docker_api import (
     demux_logs,
     socket_path_from_env,
 )
+from palaia_hub.supervisor.policy import AddonSpec
 from palaia_hub.supervisor.server import (
     SupervisorSettings,
     bind_control_socket,
@@ -68,6 +70,9 @@ async def test_install_through_the_api(engine: DockerEngine, fake_docker: FakeDo
         assert [a["key"] for a in listed.json()] == ["browser"]
         logs = await client.get("/v1/addons/browser/logs", headers=auth)
         assert logs.json() == {"logs": "hello\n"}
+        health = await client.get("/v1/addons/browser/health", headers=auth)
+        assert health.json() == {"output": None}
+        assert (await client.get("/v1/addons/browser/health")).status_code == 401
         removed = await client.delete("/v1/addons/browser", headers=auth)
         assert removed.status_code == 204
     assert not fake_docker.containers
@@ -212,3 +217,28 @@ async def test_a_newer_daemon_is_spoken_to_at_the_tested_version(fake_docker: Fa
     await engine.inspect_container("x")
     await engine.aclose()
     assert "GET /v1.51/containers/x/json" in fake_docker.calls
+
+
+async def test_the_hub_reads_the_health_output_and_tolerates_an_older_supervisor(
+    engine: DockerEngine, fake_docker: FakeDocker, tmp_path: Path
+) -> None:
+    """Issue #1204: the hub's client asks for the health check's output; a
+    supervisor from before that endpoint answers 404, which means "nothing
+    to say", never an error."""
+    (tmp_path / "token").write_text(TOKEN, encoding="utf-8")
+    supervisor = AddonSupervisor(engine, hub_container=None)
+    await supervisor.start()
+    app = build_supervisor_app(supervisor, token=TOKEN)
+    client = SupervisorClient(tmp_path, transport=httpx.ASGITransport(app=app))
+    await client.apply("browser", AddonSpec(image=IMAGE, port=8931))
+    assert await client.health_output("browser") is None
+    fake_docker.containers["palaia-addon-browser"]["State"]["Health"] = {
+        "Log": [{"Output": '{"route":{"route":"direct"}}'}]
+    }
+    assert await client.health_output("browser") == '{"route":{"route":"direct"}}'
+
+    older = SupervisorClient(
+        tmp_path,
+        transport=httpx.MockTransport(lambda _r: httpx.Response(404, json={"detail": "Not Found"})),
+    )
+    assert await older.health_output("browser") is None
