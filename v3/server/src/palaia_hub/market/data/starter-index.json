@@ -7,7 +7,7 @@
       "kind": "container",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-browser:0.1.0"
+        "value": "ghcr.io/byte5ai/palaia-browser:0.2.0"
       },
       "permissions": [
         "network"
@@ -34,6 +34,42 @@
             "type": "string",
             "title": "Allowed websites",
             "description": "Only used when the browser may open listed websites only. Domain names separated by commas, such as example.com, mail.example.org. Each includes its subdomains."
+          },
+          "route": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "proxy",
+              "tailscale"
+            ],
+            "default": "direct",
+            "title": "How the browser reaches websites",
+            "description": "Through this server's own connection, through a proxy, or through an exit node of your tailnet (for example a computer at home)."
+          },
+          "proxy_url": {
+            "type": "string",
+            "title": "Proxy",
+            "description": "Only used with the proxy route. socks5://host:port or http://host:port, without user name or password."
+          },
+          "proxy_username": {
+            "type": "string",
+            "title": "Proxy user name",
+            "description": "Only used with the proxy route, if the proxy wants a sign-in."
+          },
+          "proxy_password": {
+            "type": "secret",
+            "title": "Proxy password",
+            "description": "Only used with the proxy route, if the proxy wants a sign-in."
+          },
+          "tailscale_auth_key": {
+            "type": "secret",
+            "title": "Tailscale auth key",
+            "description": "Only used with the Tailscale route. Create one in the Tailscale admin console (Settings, Keys). Needed for the first sign-in; the add-on keeps its sign-in afterwards."
+          },
+          "tailscale_exit_node": {
+            "type": "string",
+            "title": "Tailscale exit node",
+            "description": "Only used with the Tailscale route. The exit node's name or Tailscale IP address."
           }
         }
       },

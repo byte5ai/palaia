@@ -77,9 +77,24 @@ def test_the_browser_entry_installs_the_browser_add_on() -> None:
     assert entry["container"]["web_port"] is not None
     assert entry["permissions"] == ["network"]
     properties = entry["config_schema"]["properties"]
-    assert set(properties) == {"site_access", "allowed_sites"}
+    assert set(properties) == {
+        "site_access",
+        "allowed_sites",
+        # The route its traffic takes (#1204).
+        "route",
+        "proxy_url",
+        "proxy_username",
+        "proxy_password",
+        "tailscale_auth_key",
+        "tailscale_exit_node",
+    }
     assert properties["site_access"]["enum"] == ["all", "listed"]
     assert properties["site_access"]["default"] == "all"
+    assert properties["route"]["enum"] == ["direct", "proxy", "tailscale"]
+    assert properties["route"]["default"] == "direct"
+    # Credentials go to the secret store, never into plain settings.
+    assert properties["proxy_password"]["type"] == "secret"
+    assert properties["tailscale_auth_key"]["type"] == "secret"
 
 
 def test_the_finance_entry_installs_the_finance_add_on() -> None:

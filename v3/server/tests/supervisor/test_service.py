@@ -308,3 +308,23 @@ async def test_dropping_the_permission_drops_the_egress_network(
     status = await supervisor.apply("browser", _spec())
     assert status.network is False
     assert EGRESS_NETWORK not in fake_docker.networks
+
+
+async def test_the_health_check_output_is_passed_on_while_the_add_on_runs(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    """Issue #1204: the last output of the image's health check, unread and
+    cut short; nothing while the add-on does not run or printed nothing."""
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    assert await supervisor.health_output("browser") is None
+    await supervisor.apply("browser", _spec())
+    assert await supervisor.health_output("browser") is None
+    state = fake_docker.containers["palaia-addon-browser"]["State"]
+    state["Health"] = {"Status": "healthy", "Log": [{"Output": "old"}, {"Output": "  \n"}]}
+    assert await supervisor.health_output("browser") is None
+    state["Health"]["Log"].append({"Output": '  {"route":{"route":"direct"}}\n'})
+    assert await supervisor.health_output("browser") == '{"route":{"route":"direct"}}'
+    state["Health"]["Log"].append({"Output": "x" * 10_000})
+    assert await supervisor.health_output("browser") == "x" * 4096
+    state["Running"] = False
+    assert await supervisor.health_output("browser") is None
