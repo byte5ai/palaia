@@ -77,7 +77,12 @@ interface Call {
 }
 
 function fakeHub(model: ModelView, tools: AiToolsView = TOOLS) {
-  const state = { model, tools, refuse: null as string | null };
+  const state = {
+    model,
+    tools,
+    refuse: null as string | null,
+    setup: { skipped: [] as string[] },
+  };
   const calls: Call[] = [];
   const json = (body: unknown, status = 200) =>
     Promise.resolve(
@@ -96,6 +101,11 @@ function fakeHub(model: ModelView, tools: AiToolsView = TOOLS) {
           return json(state.tools);
         case "GET /api/model":
           return json(state.model);
+        case "GET /api/setup":
+          return json(state.setup);
+        case "PUT /api/setup":
+          state.setup = { ...state.setup, ...body };
+          return json(state.setup);
         case "PUT /api/model": {
           if (state.refuse) return json({ detail: state.refuse }, 409);
           const api = body.api ? { ...body.api, has_key: true } : null;
@@ -160,6 +170,19 @@ describe("Settings › Model", () => {
     );
     expect(await screen.findByText("Saved.")).toBeInTheDocument();
     expect(hub.calls.some((c) => c.path.startsWith("/api/secrets/"))).toBe(false);
+    expect(hub.calls.some((c) => c.path === "/api/setup")).toBe(false);
+  });
+
+  it("records 'No model' as the answer to tidying up, so the Overview stops asking (issue 1221)", async () => {
+    const hub = fakeHub(modelView({ choice: "tool", tool: "codex" }));
+    renderPage();
+    const group = await choices();
+    fireEvent.click(group.getByRole("radio", { name: /No model/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(hub.calls).toContainEqual({ method: "PUT", path: "/api/setup", body: { skipped: ["model"] } }),
+    );
+    expect(hub.calls).toContainEqual({ method: "PUT", path: "/api/model", body: { choice: "none" } });
   });
 
   it("stores the API key in the secret store first, then saves the API choice", async () => {

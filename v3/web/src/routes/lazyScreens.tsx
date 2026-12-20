@@ -65,6 +65,9 @@ export const Model = lazy(() =>
 export const Onboarding = lazy(() =>
   import("./onboarding/Onboarding").then((m) => ({ default: m.Onboarding })),
 );
+export const TidyUp = lazy(() =>
+  import("./tidyup/TidyUp").then((m) => ({ default: m.TidyUp })),
+);
 export const Credentials = lazy(() =>
   import("./Credentials").then((m) => ({ default: m.Credentials })),
 );

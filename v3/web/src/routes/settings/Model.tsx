@@ -10,12 +10,27 @@ import { Callout } from "../../components/Callout";
 import { Card } from "../../components/Card";
 import { PageHeader } from "../../components/PageHeader";
 import { useToast } from "../../components/Toast";
+import { api } from "../../lib/api/client";
 import { describeApiError } from "../../lib/errors";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { modelMessages } from "./Model.messages";
 import { ModelChooser } from "./ModelChooser";
 import { useAiTools } from "./useAiTools";
 import { useModel } from "./useModel";
+
+/** Choosing "none" here answers "Don't tidy up" (issue 1221), as it does
+ * in the first-run setup, so the Overview stops asking. Best effort: when
+ * it fails, the Overview just asks once more. */
+async function recordDecline(): Promise<void> {
+  try {
+    const setup = await api.setupStatus();
+    if (!setup.skipped.includes("model")) {
+      await api.updateSetup({ skipped: [...setup.skipped, "model"] });
+    }
+  } catch {
+    // the choice itself is saved; only the Overview's question comes back
+  }
+}
 
 export function Model() {
   const t = useMessages(modelMessages);
@@ -38,9 +53,10 @@ export function Model() {
                   {t.manageTools}
                 </LinkButton>
               }
-              onSaved={(saved) => {
+              onSaved={async (saved) => {
                 setModel(saved);
                 toast.show(t.saved);
+                if (saved.choice === "none") await recordDecline();
               }}
             />
           </div>

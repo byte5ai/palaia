@@ -4,7 +4,7 @@ description: Cómo une palaia los duplicados, coloca las notas importadas y marc
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "04639dd624"
+  you-decide-per-memory: "ed5a9aeb1e"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "605ea271cb"
   the-journal-and-undo: "91a6d93a82"
@@ -19,9 +19,12 @@ cómo, para cada memoria.
 
 ## Tú decides, memoria por memoria {#you-decide-per-memory}
 
-palaia lo pregunta en tres sitios, y no cambia nada hasta que respondas:
+palaia lo pregunta en cuatro sitios, y no cambia nada hasta que respondas:
 
 - al configurar palaia (el paso **Cuándo ordenar**),
+- en el Resumen, mientras una memoria no tenga respuesta: su botón abre
+  **Configurar el orden**, que primero pide el modelo si no hay ninguno
+  elegido,
 - antes de cada importación (la pantalla de importación del panel, tu IA en
   el chat o `palaia import` en la línea de comandos),
 - en cualquier momento en **Memorias › Consolidación**.

@@ -29,6 +29,7 @@ import {
   ReviewQueue,
   SettingsHub,
   Telegram,
+  TidyUp,
   ToolProfiles,
   Updates,
 } from "./lazyScreens";
@@ -65,6 +66,17 @@ export const routes: RouteObject[] = [
     element: (
       <Suspense fallback={<ScreenLoading />}>
         <Onboarding />
+      </Suspense>
+    ),
+    errorElement: <RouteError />,
+  },
+  // "Set up tidying" (issue 1221) reuses the setup's steps, so it is a
+  // full-page flow too.
+  {
+    path: "/tidy-up",
+    element: (
+      <Suspense fallback={<ScreenLoading />}>
+        <TidyUp />
       </Suspense>
     ),
     errorElement: <RouteError />,

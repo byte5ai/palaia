@@ -25,7 +25,8 @@ export const consolidationMessages = defineMessages("consolidation", {
     modelLine: (label: string) => `Judged by: ${label}`,
     noModelTitle: "No model is chosen yet",
     noModelText:
-      "Without a model nothing is tidied up, however you answer. Choose one in Settings › Model.",
+      "Without a model nothing is tidied up, however you answer.",
+    noModelSetUp: "Set up tidying",
     pausedTitle: "Tidying up is paused",
     humanNotes: "Also change notes a person edited last",
     humanNotesHint:
@@ -108,7 +109,8 @@ export const consolidationMessages = defineMessages("consolidation", {
     modelLine: (label: string) => `Beurteilt von: ${label}`,
     noModelTitle: "Noch kein Modell gewählt",
     noModelText:
-      "Ohne Modell wird nichts aufgeräumt, egal wie du antwortest. Wähl eins unter Einstellungen › Modell.",
+      "Ohne Modell wird nichts aufgeräumt, egal wie du antwortest.",
+    noModelSetUp: "Aufräumen einrichten",
     pausedTitle: "Aufräumen ist pausiert",
     humanNotes: "Auch Notizen ändern, die zuletzt ein Mensch bearbeitet hat",
     humanNotesHint:
@@ -192,7 +194,8 @@ export const consolidationMessages = defineMessages("consolidation", {
     modelLine: (label: string) => `Lo juzga: ${label}`,
     noModelTitle: "Todavía no has elegido ningún modelo",
     noModelText:
-      "Sin modelo no se ordena nada, respondas lo que respondas. Elige uno en Ajustes › Modelo.",
+      "Sin modelo no se ordena nada, respondas lo que respondas.",
+    noModelSetUp: "Configurar el orden",
     pausedTitle: "El orden está en pausa",
     humanNotes:
       "Cambiar también las notas que editó una persona por última vez",
@@ -275,7 +278,8 @@ export const consolidationMessages = defineMessages("consolidation", {
     modelLine: (label: string) => `Jugé par : ${label}`,
     noModelTitle: "Aucun modèle n'est encore choisi",
     noModelText:
-      "Sans modèle, rien n'est rangé, quelle que soit ta réponse. Choisis-en un sous Réglages › Modèle.",
+      "Sans modèle, rien n'est rangé, quelle que soit ta réponse.",
+    noModelSetUp: "Configurer le rangement",
     pausedTitle: "Le rangement est en pause",
     humanNotes: "Modifier aussi les notes qu'une personne a éditées en dernier",
     humanNotesHint:
@@ -357,7 +361,8 @@ export const consolidationMessages = defineMessages("consolidation", {
     modelLine: (label: string) => `Giudicato da: ${label}`,
     noModelTitle: "Non hai ancora scelto un modello",
     noModelText:
-      "Senza un modello non si riordina nulla, qualunque sia la tua risposta. Sceglilo in Impostazioni › Modello.",
+      "Senza un modello non si riordina nulla, qualunque sia la tua risposta.",
+    noModelSetUp: "Configura il riordino",
     pausedTitle: "Il riordino è in pausa",
     humanNotes:
       "Modifica anche le note che una persona ha modificato per ultima",
