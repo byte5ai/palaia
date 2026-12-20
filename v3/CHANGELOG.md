@@ -14,6 +14,10 @@ capability a user would notice.
 
 ### Dashboard
 
+- Add-ons › Browse marks what is already installed ("Installed", with
+  "Manage" leading to it under Installed) and lists it after the add-ons not
+  yet installed. The line that said "Runs on this server" now says "Installs
+  on this server", so it no longer reads as if the add-on were running (#1219).
 - While an update runs, Settings › Updates shows a spinner and a bar over its
   three steps (requested, installing the new version, restarting), so it no
   longer looks stuck. The updater's own English status line is gone from that

@@ -455,6 +455,36 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(installSpy).not.toHaveBeenCalled();
   });
 
+  it("marks what is installed on Browse, lists it last, and manages it under Installed (issue 1219)", async () => {
+    const finance: MarketEntry = { ...FETCH_ENTRY, id: "palaia.finance", name: "Finance" };
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [FETCH_ENTRY, finance],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([INSTALLED_FETCH]);
+
+    mount(BROWSE);
+
+    const notYet = await screen.findByText("Finance");
+    const pills = () =>
+      screen.getAllByText("Installed").filter((el) => el.closest('[role="tab"]') === null);
+    await waitFor(() => expect(pills()).toHaveLength(1));
+    expect(
+      notYet.compareDocumentPosition(screen.getByText("Fetch")) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Not installed: what it would be, never something that reads as a state.
+    expect(screen.getByText(/Installs on this server/)).toBeInTheDocument();
+    expect(screen.queryByText(/Runs on this server/)).not.toBeInTheDocument();
+    // Installed: marked, and no second way to install it.
+    expect(screen.getByText(/Installed on this server/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Details" })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
+    expect(screen.getByRole("tab", { name: /Installed/ })).toHaveAttribute("aria-selected", "true");
+  });
+
   it("opens the deep-linked entry's install panel from ?install=, on Browse", async () => {
     vi.spyOn(api, "searchMarket").mockResolvedValue({
       entries: [],
