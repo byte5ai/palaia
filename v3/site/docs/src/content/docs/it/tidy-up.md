@@ -4,7 +4,7 @@ description: Come palaia unisce i doppioni, sistema le note importate e segna qu
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "04639dd624"
+  you-decide-per-memory: "ed5a9aeb1e"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "605ea271cb"
   the-journal-and-undo: "91a6d93a82"
@@ -18,9 +18,12 @@ tuo. Lo fa solo dopo che hai detto se e come, per ogni memoria.
 
 ## Decidi tu, memoria per memoria {#you-decide-per-memory}
 
-palaia lo chiede in tre punti, e non cambia nulla finché non hai risposto:
+palaia lo chiede in quattro punti, e non cambia nulla finché non hai risposto:
 
 - quando configuri palaia (il passaggio **Quando riordinare**),
+- nella Panoramica, finché una memoria non ha risposta: il suo pulsante apre
+  **Configura il riordino**, che chiede prima il modello se non ne è stato
+  scelto nessuno,
 - prima di ogni importazione (la schermata di importazione della dashboard, la tua AI
   nella chat, oppure `palaia import` sulla riga di comando),
 - in qualsiasi momento in **Memorie › Consolidamento**.

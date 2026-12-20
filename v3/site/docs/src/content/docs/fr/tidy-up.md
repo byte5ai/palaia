@@ -4,7 +4,7 @@ description: Comment palaia fusionne les doublons, classe les notes importées e
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "04639dd624"
+  you-decide-per-memory: "ed5a9aeb1e"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "605ea271cb"
   the-journal-and-undo: "91a6d93a82"
@@ -19,10 +19,13 @@ tu as dit si et comment, pour chaque mémoire.
 
 ## Tu décides, mémoire par mémoire {#you-decide-per-memory}
 
-palaia pose la question à trois endroits, et ne change rien tant que tu
+palaia pose la question à quatre endroits, et ne change rien tant que tu
 n'as pas répondu :
 
 - quand tu configures palaia (l'étape **Quand ranger**),
+- dans l'Aperçu, tant qu'une mémoire n'a pas de réponse : son bouton ouvre
+  **Configurer le rangement**, qui demande d'abord le modèle si aucun n'est
+  choisi,
 - avant chaque import (l'écran d'import du tableau de bord, ton IA dans le
   chat, ou `palaia import` en ligne de commande),
 - à tout moment sous **Mémoires › Consolidation**.

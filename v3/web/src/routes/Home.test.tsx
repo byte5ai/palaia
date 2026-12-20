@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/Toast";
 import type {
   AiToolsMoved,
+  AiToolsView,
   InstalledAddon,
   ModelView,
   BackupTargetsResponse,
@@ -98,6 +99,8 @@ function mockApi(
     addons?: InstalledAddon[];
     /** `GET /api/model`; absent = an older hub that has no such route. */
     model?: Partial<ModelView>;
+    /** `GET /api/ai-tools`; absent = the server has no AI tools helper. */
+    tools?: AiToolsView;
     /** What the hub has stored as dismissed; dismissals made in the test
      * land here, as they would on the hub (issue #1201). */
     hub?: { dismissed: Notices["dismissed"]; failPut?: boolean };
@@ -109,6 +112,11 @@ function mockApi(
     vi.spyOn(api, "model").mockResolvedValue(overrides.model as ModelView);
   } else {
     vi.spyOn(api, "model").mockRejectedValue(new ApiError("/api/model", 404, {}));
+  }
+  if (overrides.tools) {
+    vi.spyOn(api, "aiTools").mockResolvedValue(overrides.tools);
+  } else {
+    vi.spyOn(api, "aiTools").mockRejectedValue(new ApiError("/api/ai-tools", 404, {}));
   }
   vi.spyOn(api, "updateSetup").mockImplementation(async (body) => ({
     ...SETUP,
@@ -653,7 +661,7 @@ describe("Overview — tidying up was never set up (issue 1221)", () => {
     expect(notice).toHaveTextContent("Claude, ChatGPT (Codex), Google (Antigravity) or Grok");
     expect(within(notice).getByRole("link", { name: "Set up" })).toHaveAttribute(
       "href",
-      "/settings/model",
+      "/tidy-up",
     );
     fireEvent.click(within(notice).getByRole("button", { name: "Don't tidy up" }));
     await waitFor(() => expect(screen.queryByTestId("tidy-up-model")).toBeNull());
@@ -677,8 +685,74 @@ describe("Overview — tidying up was never set up (issue 1221)", () => {
     expect(notice).toHaveTextContent("Nobody has chosen yet whether and when palaia tidies up work.");
     expect(within(notice).getByRole("link", { name: "Choose" })).toHaveAttribute(
       "href",
-      "/memories/consolidation?memory=work",
+      "/tidy-up?step=when",
     );
+    expect(screen.queryByTestId("tidy-up-model")).toBeNull();
+  });
+
+  it("does not ask about a memory palaia can only read", async () => {
+    mockApi({
+      model: { choice: "tool", tool: "claude" },
+      vaults: [A_VAULT, { ...A_VAULT, key: "shared", writable: false }],
+      setup: { consolidation_unanswered: ["shared"] },
+    });
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    expect(screen.queryByTestId("tidy-up-when")).toBeNull();
+  });
+
+  it("counts a runner set on the server as a model", async () => {
+    mockApi({
+      model: { choice: "none", curator_active: true },
+      setup: { consolidation_unanswered: ["work"] },
+    });
+    mount();
+    await screen.findByTestId("tidy-up-when");
+    expect(screen.queryByTestId("tidy-up-model")).toBeNull();
+  });
+
+  it("warns when the chosen AI tool is signed out, and leads to fixing it", async () => {
+    mockApi({
+      model: { choice: "tool", tool: "claude" },
+      tools: {
+        available: true,
+        tools: [{ tool: "claude", label: "Claude Code", state: "signed_out" }],
+      } as unknown as AiToolsView,
+      setup: { consolidation_unanswered: ["work"] },
+    });
+    mount();
+    const notice = await screen.findByTestId("tidy-up-broken");
+    expect(notice).toHaveTextContent("palaia can't tidy up right now");
+    expect(notice).toHaveTextContent("Claude Code is signed out on the palaia server");
+    expect(within(notice).getByRole("link", { name: "Fix" })).toHaveAttribute(
+      "href",
+      "/tidy-up?step=model",
+    );
+    expect(screen.queryByTestId("tidy-up-when")).toBeNull();
+  });
+
+  it("warns when the API key reached its monthly limit", async () => {
+    mockApi({
+      model: { choice: "api", usage: { limit_reached: true } as ModelView["usage"] },
+    });
+    mount();
+    const notice = await screen.findByTestId("tidy-up-broken");
+    expect(notice).toHaveTextContent("The API key reached its monthly limit");
+  });
+
+  it("says nothing while the chosen AI tool works and every memory is answered", async () => {
+    mockApi({
+      model: { choice: "tool", tool: "claude" },
+      tools: {
+        available: true,
+        tools: [{ tool: "claude", label: "Claude Code", state: "signed_in" }],
+      } as unknown as AiToolsView,
+    });
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    await waitFor(() => expect(api.aiTools).toHaveBeenCalled());
+    expect(screen.queryByTestId("tidy-up-broken")).toBeNull();
+    expect(screen.queryByTestId("tidy-up-when")).toBeNull();
     expect(screen.queryByTestId("tidy-up-model")).toBeNull();
   });
 });

@@ -3,7 +3,7 @@ title: Usa gli strumenti di AI sul tuo server palaia
 description: Lascia che palaia riordini la tua memoria con Claude Code, Codex, Antigravity o Grok Build, collegati sul tuo server con il tuo piano, oppure con una chiave API.
 translated_from:
   _frontmatter: "5ffea00879"
-  _intro: "e6eddebad7"
+  _intro: "c3093c8288"
   which-tools: "88c6d05752"
   install-and-sign-in-from-the-dashboard: "3646ad52b3"
   what-palaia-never-touches: "a7cff2003f"
@@ -18,7 +18,11 @@ API, ma allora paghi il fornitore per ogni esecuzione.
 
 Scegli in **Impostazioni › Modello**. Senza un modello, palaia semplicemente non
 riordina; tutto il resto funziona come prima. Finché non scegli un modello o non
-rispondi «Non riordinare», la Panoramica te lo ricorda.
+rispondi «Non riordinare», la Panoramica te lo ricorda, e il suo pulsante
+**Configura** apre **Configura il riordino**: il modello, poi quando
+riordinare ogni memoria, poi cosa succede ora. Se lo strumento di AI scelto
+è disconnesso o non c'è più, o se la chiave API ha raggiunto il limite
+mensile, la Panoramica ti avvisa, e **Correggi** ti riporta al modello.
 
 ## Quali strumenti {#which-tools}
 

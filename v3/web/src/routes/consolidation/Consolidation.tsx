@@ -26,6 +26,7 @@ import {
   Field,
   Input,
   InlineEmpty,
+  LinkButton,
   LoadingState,
   StatusPill,
   useToast,
@@ -291,7 +292,15 @@ function MemoryPanel({ vault }: { vault: string }) {
         </Callout>
       ) : null}
       {!status.model_active ? (
-        <Callout tone="info" title={t.noModelTitle}>
+        <Callout
+          tone="info"
+          title={t.noModelTitle}
+          actions={
+            <LinkButton size="sm" variant="primary" to="/tidy-up">
+              {t.noModelSetUp}
+            </LinkButton>
+          }
+        >
           {t.noModelText}
         </Callout>
       ) : null}

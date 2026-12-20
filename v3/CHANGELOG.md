@@ -18,11 +18,17 @@ capability a user would notice.
   "Manage" leading to it under Installed) and lists it after the add-ons not
   yet installed. The line that said "Runs on this server" now says "Installs
   on this server", so it no longer reads as if the add-on were running (#1219).
-- While no model is chosen and nobody answered "Don't tidy up", the Overview
-  says that palaia does not tidy up the memory yet and which AI tools can do
-  it, with "Set up" (Settings › Model) and "Don't tidy up". With a model
-  chosen, it asks when to tidy up each memory nobody answered for and opens
-  Memories › Consolidation on that memory (#1221).
+- New page "Set up tidying" for an install whose setup is done: the model
+  (install and sign in to an AI tool right there, an API key, or "No
+  model"), then when to tidy up each memory nobody answered for, then what
+  happens now (which model files new notes, how each memory is tidied up).
+  The Overview leads there while no model is chosen and nobody answered
+  "Don't tidy up", and while memories palaia can write to have no answer;
+  read-only memories no longer count. It warns when the chosen AI tool is
+  signed out, gone or cannot run safely, or the API key reached its monthly
+  limit, with "Fix". A runner set in config.yaml counts as a model.
+  Memories › Consolidation without a model links there too, and choosing
+  "No model" under Settings › Model counts as "Don't tidy up" (#1221).
 - While an update runs, Settings › Updates shows a spinner and a bar over its
   three steps (requested, installing the new version, restarting), so it no
   longer looks stuck. The updater's own English status line is gone from that
