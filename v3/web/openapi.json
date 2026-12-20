@@ -483,7 +483,8 @@
             "schema": {
               "enum": [
                 "first-memory",
-                "ai-tools-moved"
+                "ai-tools-moved",
+                "addon-updates"
               ],
               "type": "string",
               "title": "Key"
@@ -2411,7 +2412,8 @@
             "propertyNames": {
               "enum": [
                 "first-memory",
-                "ai-tools-moved"
+                "ai-tools-moved",
+                "addon-updates"
               ]
             },
             "type": "object",

@@ -1,14 +1,16 @@
 """``/api/notices`` — which one-time Overview notices were dismissed (issue #1201).
 
-The Overview shows two notices that are meant to be read once and closed:
-the "first note saved — setup took …" celebration (SPEC-504) and the note
-that securing the server moved the AI tools to another account (issue #826).
+The Overview shows notices that are meant to be read once and closed:
+the "first note saved — setup took …" celebration (SPEC-504), the note
+that securing the server moved the AI tools to another account (issue #826)
+and the note that updates for add-ons are waiting (issue #1215).
 Their dismissal used to live in the browser's ``localStorage``, so it came
 back in every other browser, profile or cleared session. It is stored here,
 on the hub, so one dismissal holds for this hub, whichever browser signs in.
 
 Only these notices exist; a value is what was dismissed (for the moved
-notice, which move), so a later, different move shows again. The file
+notice, which move; for the add-on note, which updates), so a later, different
+move or a newer add-on version shows again. The file
 (``notices.json`` in the hub home) holds nothing else and is owner-only.
 """
 
@@ -31,8 +33,8 @@ logger = logging.getLogger("palaia_hub.notices_api")
 NOTICES_FILE = "notices.json"
 
 #: The Overview's one-time notices.
-NoticeKey = Literal["first-memory", "ai-tools-moved"]
-NOTICE_KEYS: tuple[str, ...] = ("first-memory", "ai-tools-moved")
+NoticeKey = Literal["first-memory", "ai-tools-moved", "addon-updates"]
+NOTICE_KEYS: tuple[str, ...] = ("first-memory", "ai-tools-moved", "addon-updates")
 
 _LOCK = threading.Lock()
 
@@ -49,7 +51,7 @@ class DismissIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     #: What was dismissed: ``"1"`` for the celebration, the move's signature
-    #: for the moved notice.
+    #: for the moved notice, the waiting updates' signature for the add-on one.
     value: str = Field(min_length=1, max_length=200)
 
 

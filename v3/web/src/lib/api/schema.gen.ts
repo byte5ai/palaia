@@ -1982,7 +1982,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                key: "first-memory" | "ai-tools-moved";
+                key: "first-memory" | "ai-tools-moved" | "addon-updates";
             };
             cookie?: never;
         };

@@ -8,7 +8,7 @@ translated_from:
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "f1cbb4bec1"
+  keeping-tools-current: "c4d0cdb6f4"
   the-browser: "cf3281ebb8"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -161,7 +161,9 @@ deren Verbindung es sehen darf.
 Erscheint eine neuere Version eines Add-ons, das in seinem eigenen Container
 läuft, zeigt das Dashboard daran ein Update-Abzeichen, statt selbst etwas zu
 aktualisieren — du entscheidest, wann, und derselbe Zustimmungsschritt läuft
-noch einmal, bevor sich etwas ändert. Ein Tool, das sich nur mit einer
+noch einmal, bevor sich etwas ändert. Auch die Übersicht nennt die Add-ons
+mit einem wartenden Update, bis du sie aktualisierst oder den Hinweis
+ausblendest; eine neuere Version bringt ihn zurück. Ein Tool, das sich nur mit einer
 Adresse verbindet, bekommt keinen Update-Hinweis; wer es betreibt,
 aktualisiert es unter dieser Adresse.
 

@@ -22,6 +22,18 @@ capability a user would notice.
   three steps (requested, installing the new version, restarting), so it no
   longer looks stuck. The updater's own English status line is gone from that
   card; the localized line says the same (#1213).
+- The Overview says when installed add-ons have an update waiting, names
+  them and leads to Add-ons. Hidden once, it stays hidden for those versions
+  in every browser; a newer version shows it again (#1215).
+
+### Add-ons
+
+- The update dialog speaks plainly: which version comes, that the add-on
+  restarts briefly and keeps what it saved, and that its settings stay. Only
+  settings that need you are named, by their form title; new optional ones
+  just get a hint. Permissions read as words ("Needs internet access"), also
+  on the install page. The exact pinned image sits under "Technical details"
+  (#1217).
 
 ## 3.0.0-rc20 — 2026-12-19 (release candidate)
 

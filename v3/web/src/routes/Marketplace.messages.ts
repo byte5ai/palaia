@@ -32,7 +32,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
       "It comes from the add-on list this server follows, and palaia has not reviewed it. Check what it needs before you install it.",
     needsLabel: "What it needs",
     needsNothing: "Nothing beyond running.",
-    needsAccess: (permissions: string) => `Access: ${permissions}`,
+    needsAccess: (permissions: string) => `Needs ${permissions}.`,
+    /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
+    permissionName: (permission: string) =>
+      ({ network: "internet access", filesystem: "write access to its own files" } as Record<string, string>)[
+        permission
+      ] ?? permission,
     runsVersion: "Runs on this server, exactly this version:",
     connectsTo: "Connects to",
     lookingUpVersion: "Looking up the current version…",
@@ -66,14 +71,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
     remove: "Remove",
     updateTitle: (name: string) => `Update ${name}?`,
     updateConfirm: "Update add-on",
-    updateText: "It restarts with this version and keeps its stored data:",
-    updateKeeps: (names: string) => `It keeps these settings: ${names}.`,
-    updateDrops: (names: string) =>
-      `This version no longer uses these settings, so palaia deletes them: ${names}.`,
-    updateAdds: (names: string) =>
-      `This version asks for new settings, which stay empty: ${names}.`,
+    updateIntro: (name: string, version: string) =>
+      `${name} ${version} is ready. ${name} restarts briefly; everything it has saved stays.`,
+    updateIntroNoVersion: (name: string) =>
+      `A new version of ${name} is ready. ${name} restarts briefly; everything it has saved stays.`,
+    updateKeepsAll: "Your settings stay as they are.",
+    updateNewSettings:
+      "This version brings new settings. You find them afterwards under Settings; until you change them, the defaults apply.",
+    updateNeedsSettings: (names: string) => `Afterwards, set these under Settings: ${names}.`,
+    updateDrops: (names: string) => `No longer needed, so palaia deletes: ${names}.`,
     updateChanged: (names: string) =>
-      `This version keeps these settings differently: ${names}. Remove the add-on and install it again to enter them.`,
+      `This version stores ${names} differently. Remove the add-on and install it again to enter the values.`,
+    technicalDetails: "Technical details",
+    exactVersion: "Exact version:",
     updatedToast: (name: string) => `${name} is up to date.`,
     settings: "Settings",
     settingsTitle: (name: string) => `Settings of ${name}`,
@@ -143,7 +153,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
       "Es kommt aus der Add-on-Liste, der dieser Server folgt, und palaia hat es nicht geprüft. Sieh dir an, was es braucht, bevor du es installierst.",
     needsLabel: "Was es braucht",
     needsNothing: "Keine besonderen Zugriffe.",
-    needsAccess: (permissions: string) => `Zugriff: ${permissions}`,
+    needsAccess: (permissions: string) => `Braucht ${permissions}.`,
+    /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
+    permissionName: (permission: string) =>
+      ({ network: "Internetzugang", filesystem: "Schreibzugriff auf eigene Dateien" } as Record<string, string>)[
+        permission
+      ] ?? permission,
     runsVersion: "Läuft auf diesem Server, genau diese Version:",
     connectsTo: "Verbindet sich mit",
     lookingUpVersion: "Frage die aktuelle Version ab …",
@@ -178,14 +193,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
     remove: "Entfernen",
     updateTitle: (name: string) => `${name} aktualisieren?`,
     updateConfirm: "Add-on aktualisieren",
-    updateText: "Es startet mit dieser Version neu und behält seine gespeicherten Daten:",
-    updateKeeps: (names: string) => `Es behält diese Einstellungen: ${names}.`,
-    updateDrops: (names: string) =>
-      `Diese Version braucht diese Einstellungen nicht mehr, palaia löscht sie: ${names}.`,
-    updateAdds: (names: string) =>
-      `Diese Version fragt nach neuen Einstellungen, die leer bleiben: ${names}.`,
+    updateIntro: (name: string, version: string) =>
+      `${name} ${version} ist da. ${name} startet dafür kurz neu; alles, was es gespeichert hat, bleibt erhalten.`,
+    updateIntroNoVersion: (name: string) =>
+      `Eine neue Version von ${name} ist da. ${name} startet dafür kurz neu; alles, was es gespeichert hat, bleibt erhalten.`,
+    updateKeepsAll: "Deine Einstellungen bleiben, wie sie sind.",
+    updateNewSettings:
+      "Diese Version bringt neue Einstellungen mit. Du findest sie danach unter „Einstellungen“; bis du etwas änderst, gelten die Voreinstellungen.",
+    updateNeedsSettings: (names: string) => `Lege danach unter „Einstellungen“ noch fest: ${names}.`,
+    updateDrops: (names: string) => `Nicht mehr gebraucht, darum löscht palaia: ${names}.`,
     updateChanged: (names: string) =>
-      `Diese Version speichert diese Einstellungen anders: ${names}. Entferne das Add-on und installiere es neu, um sie einzugeben.`,
+      `Diese Version speichert ${names} anders. Entferne das Add-on und installiere es neu, um die Werte einzugeben.`,
+    technicalDetails: "Technische Details",
+    exactVersion: "Genaue Version:",
     updatedToast: (name: string) => `${name} ist auf dem neuesten Stand.`,
     settings: "Einstellungen",
     settingsTitle: (name: string) => `Einstellungen von ${name}`,
@@ -259,7 +279,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
       "Viene de la lista de complementos que sigue este servidor, y palaia no lo ha revisado. Comprueba lo que necesita antes de instalarlo.",
     needsLabel: "Lo que necesita",
     needsNothing: "Nada aparte de ejecutarse.",
-    needsAccess: (permissions: string) => `Acceso: ${permissions}`,
+    needsAccess: (permissions: string) => `Necesita ${permissions}.`,
+    /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
+    permissionName: (permission: string) =>
+      ({ network: "acceso a internet", filesystem: "escribir en sus propios archivos" } as Record<string, string>)[
+        permission
+      ] ?? permission,
     runsVersion: "Se ejecuta en este servidor, exactamente esta versión:",
     connectsTo: "Se conecta a",
     lookingUpVersion: "Consultando la versión actual…",
@@ -293,14 +318,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
     remove: "Quitar",
     updateTitle: (name: string) => `¿Actualizar ${name}?`,
     updateConfirm: "Actualizar complemento",
-    updateText: "Se reinicia con esta versión y conserva sus datos guardados:",
-    updateKeeps: (names: string) => `Conserva estos ajustes: ${names}.`,
-    updateDrops: (names: string) =>
-      `Esta versión ya no usa estos ajustes, así que palaia los borra: ${names}.`,
-    updateAdds: (names: string) =>
-      `Esta versión pide ajustes nuevos, que quedan vacíos: ${names}.`,
+    updateIntro: (name: string, version: string) =>
+      `${name} ${version} está disponible. ${name} se reinicia un momento; todo lo que ha guardado se conserva.`,
+    updateIntroNoVersion: (name: string) =>
+      `Hay una versión nueva de ${name}. ${name} se reinicia un momento; todo lo que ha guardado se conserva.`,
+    updateKeepsAll: "Tus ajustes se quedan como están.",
+    updateNewSettings:
+      "Esta versión trae ajustes nuevos. Los encontrarás después en Ajustes; hasta que los cambies, se usan los valores predeterminados.",
+    updateNeedsSettings: (names: string) => `Después, define en Ajustes: ${names}.`,
+    updateDrops: (names: string) => `Ya no hace falta, así que palaia borra: ${names}.`,
     updateChanged: (names: string) =>
-      `Esta versión guarda estos ajustes de otra forma: ${names}. Quita el complemento e instálalo de nuevo para introducirlos.`,
+      `Esta versión guarda ${names} de otra forma. Quita el complemento e instálalo de nuevo para introducir los valores.`,
+    technicalDetails: "Detalles técnicos",
+    exactVersion: "Versión exacta:",
     updatedToast: (name: string) => `${name} está al día.`,
     settings: "Ajustes",
     settingsTitle: (name: string) => `Ajustes de ${name}`,
@@ -372,7 +402,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
       "Il vient de la liste de modules que suit ce serveur, et palaia ne l'a pas vérifié. Regarde ce dont il a besoin avant de l'installer.",
     needsLabel: "Ce dont il a besoin",
     needsNothing: "Rien de plus que de tourner.",
-    needsAccess: (permissions: string) => `Accès : ${permissions}`,
+    needsAccess: (permissions: string) => `A besoin de ${permissions}.`,
+    /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
+    permissionName: (permission: string) =>
+      ({ network: "l'accès à internet", filesystem: "l'écriture dans ses propres fichiers" } as Record<string, string>)[
+        permission
+      ] ?? permission,
     runsVersion: "Tourne sur ce serveur, exactement cette version :",
     connectsTo: "Se connecte à",
     lookingUpVersion: "Recherche de la version actuelle…",
@@ -406,14 +441,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
     remove: "Retirer",
     updateTitle: (name: string) => `Mettre à jour ${name} ?`,
     updateConfirm: "Mettre à jour le module",
-    updateText: "Il redémarre avec cette version et garde ses données enregistrées :",
-    updateKeeps: (names: string) => `Il garde ces réglages : ${names}.`,
-    updateDrops: (names: string) =>
-      `Cette version n'utilise plus ces réglages, donc palaia les supprime : ${names}.`,
-    updateAdds: (names: string) =>
-      `Cette version demande de nouveaux réglages, qui restent vides : ${names}.`,
+    updateIntro: (name: string, version: string) =>
+      `${name} ${version} est disponible. ${name} redémarre un instant ; tout ce qu'il a enregistré est conservé.`,
+    updateIntroNoVersion: (name: string) =>
+      `Une nouvelle version de ${name} est disponible. ${name} redémarre un instant ; tout ce qu'il a enregistré est conservé.`,
+    updateKeepsAll: "Tes réglages restent tels quels.",
+    updateNewSettings:
+      "Cette version apporte de nouveaux réglages. Tu les trouveras ensuite dans Réglages ; tant que tu ne les changes pas, les valeurs par défaut s'appliquent.",
+    updateNeedsSettings: (names: string) => `Ensuite, définis dans Réglages : ${names}.`,
+    updateDrops: (names: string) => `Plus nécessaire, donc palaia supprime : ${names}.`,
     updateChanged: (names: string) =>
-      `Cette version enregistre ces réglages autrement : ${names}. Retire le module et réinstalle-le pour les saisir.`,
+      `Cette version enregistre ${names} autrement. Retire le module et réinstalle-le pour saisir les valeurs.`,
+    technicalDetails: "Détails techniques",
+    exactVersion: "Version exacte :",
     updatedToast: (name: string) => `${name} est à jour.`,
     settings: "Réglages",
     settingsTitle: (name: string) => `Réglages de ${name}`,
@@ -485,7 +525,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
       "Viene dall'elenco di componenti aggiuntivi che questo server segue, e palaia non lo ha verificato. Controlla di cosa ha bisogno prima di installarlo.",
     needsLabel: "Di cosa ha bisogno",
     needsNothing: "Nient'altro che essere eseguito.",
-    needsAccess: (permissions: string) => `Accesso: ${permissions}`,
+    needsAccess: (permissions: string) => `Richiede ${permissions}.`,
+    /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
+    permissionName: (permission: string) =>
+      ({ network: "l'accesso a internet", filesystem: "la scrittura nei propri file" } as Record<string, string>)[
+        permission
+      ] ?? permission,
     runsVersion: "Gira su questo server, esattamente questa versione:",
     connectsTo: "Si collega a",
     lookingUpVersion: "Cerco la versione attuale…",
@@ -519,14 +564,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
     remove: "Rimuovi",
     updateTitle: (name: string) => `Aggiornare ${name}?`,
     updateConfirm: "Aggiorna il componente aggiuntivo",
-    updateText: "Si riavvia con questa versione e mantiene i suoi dati salvati:",
-    updateKeeps: (names: string) => `Mantiene queste impostazioni: ${names}.`,
-    updateDrops: (names: string) =>
-      `Questa versione non usa più queste impostazioni, quindi palaia le elimina: ${names}.`,
-    updateAdds: (names: string) =>
-      `Questa versione chiede nuove impostazioni, che restano vuote: ${names}.`,
+    updateIntro: (name: string, version: string) =>
+      `${name} ${version} è disponibile. ${name} si riavvia per un momento; tutto ciò che ha salvato resta.`,
+    updateIntroNoVersion: (name: string) =>
+      `È disponibile una nuova versione di ${name}. ${name} si riavvia per un momento; tutto ciò che ha salvato resta.`,
+    updateKeepsAll: "Le tue impostazioni restano come sono.",
+    updateNewSettings:
+      "Questa versione porta nuove impostazioni. Le trovi poi in Impostazioni; finché non le cambi valgono i valori predefiniti.",
+    updateNeedsSettings: (names: string) => `Poi imposta in Impostazioni: ${names}.`,
+    updateDrops: (names: string) => `Non serve più, quindi palaia elimina: ${names}.`,
     updateChanged: (names: string) =>
-      `Questa versione salva queste impostazioni in modo diverso: ${names}. Rimuovi il componente aggiuntivo e installalo di nuovo per inserirle.`,
+      `Questa versione salva ${names} in modo diverso. Rimuovi il componente aggiuntivo e installalo di nuovo per inserire i valori.`,
+    technicalDetails: "Dettagli tecnici",
+    exactVersion: "Versione esatta:",
     updatedToast: (name: string) => `${name} è aggiornato.`,
     settings: "Impostazioni",
     settingsTitle: (name: string) => `Impostazioni di ${name}`,
