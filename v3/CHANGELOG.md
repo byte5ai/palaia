@@ -10,6 +10,18 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Look
+
+- palaia looks like its website now: the dark theme takes the website's
+  near-black background with its blue and violet glow and the cyan accent,
+  and the new logo, three rings in a blue-cyan-violet gradient, replaces the
+  star in the dashboard, setup, the installer page, the sign-in page, the
+  docs, the browser tab and the app icon of the store packages and the
+  Claude extensions. The light theme keeps its look with the same logo and
+  a faint glow. Buttons keep their corners (#1228).
+
 ## 3.0.0-rc21 — 2026-12-20 (release candidate)
 
 When palaia does not tidy up yet, the Overview leads to a new page that

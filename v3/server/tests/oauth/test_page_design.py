@@ -48,7 +48,9 @@ def test_the_sign_in_page_is_styled_for_light_and_dark_and_fetches_nothing() -> 
     # Inline styles and inline SVG only: nothing for OAUTH_PAGE_CSP to block.
     assert "<script" not in page
     assert re.search(r'(src|href)="https?://', page) is None
-    assert "@import" not in page and "url(" not in page
+    # url(#…) points into the page itself (the logo's gradient); any other
+    # url( would be a request.
+    assert "@import" not in page and re.search(r"url\((?!#)", page) is None
 
 
 def test_the_sign_in_page_says_how_to_reset_a_forgotten_password() -> None:

@@ -16,13 +16,23 @@
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; padding: 0; }
+/* The page background of the website (byte5ai/palaia-website): the canvas
+   with a blue and a violet glow at the top right, fixed to the window so it
+   stays put while the content scrolls. Decoration only: text always sits on
+   a card or on the plain canvas colour, which the contrast checks measure. */
+:root {
+  --page-background:
+    radial-gradient(ellipse 42rem 36rem at 76% 21rem, var(--glow-1), transparent) fixed,
+    radial-gradient(ellipse 35rem 30rem at 95% 35rem, var(--glow-2), transparent) fixed,
+    var(--canvas);
+}
 body {
   font-family: var(--font-sans);
   font-size: var(--type-body-size);
   line-height: var(--type-body-lh);
   font-weight: var(--type-body-weight);
   color: var(--text);
-  background: var(--canvas);
+  background: var(--page-background);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -445,7 +455,7 @@ select.input, select.vaultpick { appearance: none; -webkit-appearance: none; pad
 .section__desc { color: var(--text-2); font-size: var(--type-secondary-size); line-height: var(--type-secondary-lh); }
 
 /* ---------- stepper (full-page flow such as onboarding) ---------- */
-.stepper { min-height: 100dvh; display: flex; flex-direction: column; background: var(--canvas); }
+.stepper { min-height: 100dvh; display: flex; flex-direction: column; background: var(--page-background); }
 .stepper__bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4);
   padding: var(--space-3) var(--space-6); background: var(--surface); border-bottom: 1px solid var(--border); }
 .stepper__count { font-size: var(--type-secondary-size); color: var(--text-2); font-variant-numeric: tabular-nums; }
@@ -482,7 +492,7 @@ select.input, select.vaultpick { appearance: none; -webkit-appearance: none; pad
 .skiplink:hover { color: var(--on-action); }
 .skiplink:focus { top: var(--space-3); }
 
-.app { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100dvh; background: var(--canvas); }
+.app { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100dvh; background: var(--page-background); }
 .sidebar { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: var(--space-4);
   padding: var(--space-4) var(--space-3); background: var(--surface); border-right: 1px solid var(--border);
   overflow-y: auto; min-height: 0; z-index: 30; }
@@ -497,7 +507,11 @@ select.input, select.vaultpick { appearance: none; -webkit-appearance: none; pad
 .sidebar__search-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; min-width: 0; }
 .brand:hover { color: var(--text); text-decoration: none; }
-.brand__mark { width: 20px; height: 20px; flex: none; }
+.brand__mark { width: 24px; height: 24px; flex: none; }
+/* The logo's gradient stops (PalaiaMark in shell/icons.tsx). */
+.mark-stop--from { stop-color: var(--brand-from); }
+.mark-stop--via { stop-color: var(--brand-via); }
+.mark-stop--to { stop-color: var(--brand-to); }
 .brand__mark--lg { width: 40px; height: 40px; }
 .brand__name { font-family: var(--font-display); font-size: var(--type-wordmark-size); line-height: var(--type-wordmark-lh);
   font-weight: var(--type-wordmark-weight); }

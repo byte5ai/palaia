@@ -2,7 +2,7 @@
  * Nav and chrome icons: inline SVG on a 24-unit grid, stroked in
  * currentColor with round caps (system.md §1.5). One weight everywhere.
  */
-import type { SVGProps } from "react";
+import { useId, type SVGProps } from "react";
 
 function Icon({ children, className, ...rest }: SVGProps<SVGSVGElement>) {
   return (
@@ -349,34 +349,42 @@ export function SignOutIcon(props: SVGProps<SVGSVGElement>) {
 }
 
 /**
- * The palaia star: a hub with five connected points. Geometry taken
- * verbatim from the website header (palaia-homepage
- * `components/Header.tsx`, `HubMark`), coloured with the brand token.
+ * The palaia logo: three rings around one centre, drawn with the brand
+ * gradient. Geometry taken verbatim from the website header
+ * (byte5ai/palaia-website `components/Header.tsx`, `HubMark`); the gradient
+ * stops are the brand-from/-via/-to tokens, so the light theme gets the
+ * darker variant. Each instance gets its own gradient id: a shared id breaks
+ * every copy once the first one sits in a hidden element.
  */
 export function PalaiaMark({ className, ...props }: SVGProps<SVGSVGElement>) {
+  const id = `palaia-mark-${useId().replace(/:/g, "")}`;
   return (
     <svg
       className={className}
-      viewBox="0 0 24 24"
+      viewBox="0 0 40 40"
       fill="none"
+      strokeWidth="3"
       aria-hidden="true"
       {...props}
     >
-      <circle cx="12" cy="12" r="3" fill="var(--brand)" />
-      <g stroke="var(--brand)" strokeOpacity="0.5" strokeWidth="1.3">
-        <line x1="12" y1="12" x2="12" y2="3" />
-        <line x1="12" y1="12" x2="20" y2="8" />
-        <line x1="12" y1="12" x2="19" y2="18" />
-        <line x1="12" y1="12" x2="5" y2="18" />
-        <line x1="12" y1="12" x2="4" y2="8" />
-      </g>
-      <g fill="var(--brand)" fillOpacity="0.85">
-        <circle cx="12" cy="3" r="1.7" />
-        <circle cx="20" cy="8" r="1.7" />
-        <circle cx="19" cy="18" r="1.7" />
-        <circle cx="5" cy="18" r="1.7" />
-        <circle cx="4" cy="8" r="1.7" />
-      </g>
+      <defs>
+        <linearGradient id={id} x2="1" y2="1">
+          <stop className="mark-stop--from" />
+          <stop offset=".55" className="mark-stop--via" />
+          <stop offset="1" className="mark-stop--to" />
+        </linearGradient>
+      </defs>
+      {[0, 120, 240].map((angle) => (
+        <ellipse
+          key={angle}
+          cx="20"
+          cy="16"
+          rx="9"
+          ry="14"
+          transform={`rotate(${angle} 20 20)`}
+          stroke={`url(#${id})`}
+        />
+      ))}
     </svg>
   );
 }

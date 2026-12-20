@@ -1025,7 +1025,9 @@ def test_the_page_colours_are_the_design_tokens_of_the_same_name() -> None:
     assert "prefers-color-scheme: dark" in page
     # Inline styles and an inline mark only: the page fetches nothing.
     assert re.search(r'(src|href)="https?://', page) is None
-    assert "@import" not in page and "url(" not in page
+    # url(#…) points into the page itself (the logo's gradient); any other
+    # url( would be a request.
+    assert "@import" not in page and re.search(r"url\((?!#)", page) is None
 
 
 def test_the_page_typeface_and_radii_are_the_design_tokens() -> None:

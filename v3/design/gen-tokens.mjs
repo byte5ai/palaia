@@ -164,6 +164,8 @@ function starlightLines(tokens, theme) {
       `--sl-color-accent-high: ${c("action-hover")};`,
     );
   }
+  // The website's page glow (custom.css paints it behind the content).
+  lines.push(`--palaia-glow-1: ${c("glow-1")};`, `--palaia-glow-2: ${c("glow-2")};`);
   return lines;
 }
 

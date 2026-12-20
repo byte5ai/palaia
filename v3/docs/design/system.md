@@ -36,9 +36,10 @@ Ten principles, in order of precedence:
 1. **One font family.** Inter for everything. Days One only for the wordmark
    (and the website's hero headlines); the system monospace only for commands,
    addresses, access keys and numeric columns.
-2. **One brand colour.** `brand` cyan marks palaia — the star, illustrations.
-   `action` blue is the colour of buttons, links and selection. No other
-   accents.
+2. **One brand colour.** `brand` cyan marks palaia — focus, selection,
+   illustrations; the logo carries the brand gradient (`brand-from` →
+   `brand-via` → `brand-to`, the website's blue, cyan and violet). `action` is
+   the colour of buttons, links and selection. No other accents.
 3. **One primary action per view.** One filled button, or none. Everything
    else is secondary, plain or a row.
 4. **Status as word + colour**, in one of five tones (§1.1). A state that
@@ -82,36 +83,44 @@ Settings › General › Appearance sets that attribute (System / Light / Dark).
 <!-- generated:color:start -->
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `canvas` | #F5F7FA | #0F1520 | Page background behind cards. |
-| `surface` | #FFFFFF | #161D2A | Cards, dialogs, the sidebar, inputs. |
-| `surface-muted` | #EEF1F5 | #1C2433 | Hover and pressed rows, sunken areas, code blocks. |
-| `border` | #E3E7ED | #263043 | Card edges and dividers. Not for the edge of a control: it reaches only 1.2:1. |
+| `canvas` | #F4F6FA | #060A12 | Page background behind cards. |
+| `surface` | #FFFFFF | #0D1320 | Cards, dialogs, the sidebar, inputs. |
+| `surface-muted` | #EEF1F6 | #141B2B | Hover and pressed rows, sunken areas, code blocks. |
+| `border` | #E2E6EE | #222A3A | Card edges and dividers. Not for the edge of a control: it reaches only 1.2:1. |
 | `border-control` | #808B9B | #6F7B8C | The edge of inputs, selects, text areas and the search box: 3:1 or more against surface and surface-muted (WCAG 1.4.11). |
-| `text` | #1D232C | #E8ECF1 | Titles and body text on canvas or surface. |
-| `text-2` | #4B5563 | #AEB6C2 | Descriptions and helper text. |
-| `text-3` | #667080 | #8B95A3 | Metadata only (timestamps, counts); never below 12px. |
-| `brand` | #009FE3 | #009FE3 | palaia cyan: wordmark star, focus ring, selection marker, illustrations. Never as a background behind white text. |
-| `action` | #0369A1 | #38BDF8 | Primary buttons and links. |
-| `action-hover` | #04618F | #7DD3FC | Hover state of primary buttons and links. |
-| `on-action` | #FFFFFF | #0A0F1A | Text on a primary button. |
-| `focus` | #0369A1 | #009FE3 | 2px focus ring with 2px offset on every interactive element (light uses the action blue: the cyan reaches only 2.97:1 on white). |
+| `text` | #1D232C | #EEF2F8 | Titles and body text on canvas or surface. |
+| `text-2` | #4B5563 | #BEC9DC | Descriptions and helper text. |
+| `text-3` | #667080 | #8E9AB0 | Metadata only (timestamps, counts); never below 12px. |
+| `brand` | #009FE3 | #48E3FF | palaia cyan: focus ring, selection marker, illustrations. The logo uses the brand gradient (brand-from, brand-via, brand-to). Never as a background behind white text. |
+| `brand-from` | #4F6BEA | #92ACFF | First stop of the brand gradient: the logo's three rings (taken from the website's HubMark). |
+| `brand-via` | #0A9FD0 | #48E3FF | Middle stop of the brand gradient. |
+| `brand-to` | #8B5CF6 | #AD80FF | Last stop of the brand gradient. |
+| `action` | #0369A1 | #88EAFF | Primary buttons and links. |
+| `action-hover` | #04618F | #CBF8FF | Hover state of primary buttons and links. |
+| `on-action` | #FFFFFF | #060A12 | Text on a primary button. |
+| `focus` | #0369A1 | #48E3FF | 2px focus ring with 2px offset on every interactive element (light uses the action blue: the cyan reaches only 2.97:1 on white). |
 | `ok` | #157A3A | #4ADE80 | Status text and dot: connected, running, backed up. |
-| `ok-bg` | #E8F2EB | #1E3C38 | Status pill background for ok. |
+| `ok-bg` | #E8F2EB | #0F2C26 | Status pill background for ok. |
 | `warn` | #8A5A0A | #FACC15 | Status text and dot: needs attention, restart needed. |
-| `warn-bg` | #F3EEE6 | #3A3927 | Status pill background for warn. |
+| `warn-bg` | #F3EEE6 | #2A2814 | Status pill background for warn. |
 | `error` | #B91C1C | #F87171 | Status text and dot: failed, cannot reach; destructive text buttons. |
-| `error-bg` | #F8E8E8 | #3A2A35 | Status pill background for error. |
-| `info` | #0369A1 | #38BDF8 | Status text and dot: waiting, in progress. |
-| `info-bg` | #E6F0F6 | #1B374B | Status pill background for info; the selected sidebar item. |
-| `neutral` | #4B5563 | #AEB6C2 | Status text and dot: off, not set up. |
-| `neutral-bg` | #EDEEEF | #2E3542 | Status pill background for neutral. |
-| `scrim` | rgba(15,21,32,.5) | rgba(15,21,32,.5) | The veil behind a dialog, a side panel and the drawer; the one colour that is not opaque. |
+| `error-bg` | #F8E8E8 | #2E1722 | Status pill background for error. |
+| `info` | #0369A1 | #88EAFF | Status text and dot: waiting, in progress. |
+| `info-bg` | #E6F0F6 | #10283C | Status pill background for info; the selected sidebar item. |
+| `neutral` | #4B5563 | #BEC9DC | Status text and dot: off, not set up. |
+| `neutral-bg` | #EDEEEF | #1C2435 | Status pill background for neutral. |
+| `scrim` | rgba(6,10,18,.5) | rgba(3,6,12,.6) | The veil behind a dialog, a side panel and the drawer; with glow-1 and glow-2 the only colours that are not opaque. |
+| `glow-1` | rgba(96,150,255,.14) | rgba(18,36,85,.53) | Blue glow on the page background, top right (the website's hero light). Decoration only; never behind text without a card. |
+| `glow-2` | rgba(160,110,255,.10) | rgba(54,22,90,.33) | Violet glow on the page background, beside glow-1. |
 <!-- generated:color:end -->
 
 **Surfaces.** `canvas` is the page; `surface` is anything that sits on it
 (cards, dialogs, the sidebar, inputs); `surface-muted` is a hover row, a sunken
-area or a code block. Nothing else: no accent palettes, no gradients, no
-glows, no coloured side stripes on cards.
+area or a code block. The page itself carries the website's background: the
+canvas with a blue (`glow-1`) and a violet (`glow-2`) glow at the top right,
+fixed to the window. Nothing else: no accent palettes, no gradients on
+controls or cards, no coloured side stripes on cards. The logo is the one
+gradient.
 
 **Edges.** `border` (1.2–1.4:1) is for card edges and dividers only. The edge
 of anything a person operates — an input, a select, a text area, the search
@@ -287,7 +296,9 @@ stroke, round caps and joins, `currentColor`. Sizes 15 px (inside small text,
 chevrons), 18 px (default), 26 px (the Overview verdict), 40 px (empty pages).
 An icon never carries meaning alone; an icon-only button has an `aria-label`.
 No third-party logos and no emoji: an AI app is marked by a two-letter
-monogram. The palaia star (`PalaiaMark`) is the only mark, in `brand`.
+monogram. The palaia logo (`PalaiaMark`: three rings around one centre, the
+website's `HubMark`) is the only mark, in the brand gradient. The app icon
+(`v3/design/app-icon.svg`) puts it on the dark canvas with both glows.
 
 ### 1.6 Accessibility
 
@@ -297,28 +308,28 @@ themes. A pair below its minimum fails the build.
 <!-- generated:contrast:start -->
 | Pair | Light | Dark | Minimum | Use |
 | --- | --- | --- | --- | --- |
-| `text` on `surface` | 15.8:1 | 14.2:1 | 7:1 | Titles and body on a card |
-| `text` on `canvas` | 14.7:1 | 15.4:1 | 7:1 | Titles and body on the page |
-| `text-2` on `surface` | 7.6:1 | 8.3:1 | 4.5:1 | Descriptions and helpers |
-| `text-2` on `surface-muted` | 6.7:1 | 7.6:1 | 4.5:1 | Descriptions on a hover row or a muted card |
-| `text-2` on `info-bg` | 6.5:1 | 6.1:1 | 4.5:1 | Descriptions on a selected row |
-| `text-3` on `surface` | 5.0:1 | 5.6:1 | 4.5:1 | Metadata on a card |
-| `text-3` on `canvas` | 4.7:1 | 6.0:1 | 4.5:1 | Metadata on the page |
-| `action` on `surface` | 5.9:1 | 7.9:1 | 4.5:1 | Links and plain buttons |
-| `action` on `info-bg` | 5.1:1 | 5.8:1 | 4.5:1 | The selected navigation item |
-| `on-action` on `action` | 5.9:1 | 8.9:1 | 4.5:1 | The primary button |
-| `on-action` on `error` | 6.5:1 | 6.9:1 | 4.5:1 | The confirm button of a destructive dialog |
-| `ok` on `ok-bg` | 4.7:1 | 6.9:1 | 4.5:1 | Status pill, ok |
-| `warn` on `warn-bg` | 5.1:1 | 7.6:1 | 4.5:1 | Status pill, warn |
-| `error` on `error-bg` | 5.5:1 | 4.9:1 | 4.5:1 | Status pill, error |
-| `info` on `info-bg` | 5.1:1 | 5.8:1 | 4.5:1 | Status pill, info |
-| `neutral` on `neutral-bg` | 6.5:1 | 6.0:1 | 4.5:1 | Status pill, neutral |
-| `error` on `surface` | 6.5:1 | 6.1:1 | 4.5:1 | Field errors and destructive buttons |
-| `border-control` on `surface` | 3.5:1 | 3.9:1 | 3:1 | The edge of an input or a secondary button |
-| `border-control` on `surface-muted` | 3.0:1 | 3.6:1 | 3:1 | The edge of a read-only input |
-| `text-3` on `surface` | 5.0:1 | 5.6:1 | 3:1 | The outline of a checkbox, a radio and the off switch |
-| `focus` on `surface` | 5.9:1 | 5.7:1 | 3:1 | The focus ring on a card |
-| `focus` on `canvas` | 5.5:1 | 6.2:1 | 3:1 | The focus ring on the page |
+| `text` on `surface` | 15.8:1 | 16.5:1 | 7:1 | Titles and body on a card |
+| `text` on `canvas` | 14.6:1 | 17.6:1 | 7:1 | Titles and body on the page |
+| `text-2` on `surface` | 7.6:1 | 11.1:1 | 4.5:1 | Descriptions and helpers |
+| `text-2` on `surface-muted` | 6.7:1 | 10.3:1 | 4.5:1 | Descriptions on a hover row or a muted card |
+| `text-2` on `info-bg` | 6.5:1 | 9.0:1 | 4.5:1 | Descriptions on a selected row |
+| `text-3` on `surface` | 5.0:1 | 6.5:1 | 4.5:1 | Metadata on a card |
+| `text-3` on `canvas` | 4.6:1 | 7.0:1 | 4.5:1 | Metadata on the page |
+| `action` on `surface` | 5.9:1 | 13.5:1 | 4.5:1 | Links and plain buttons |
+| `action` on `info-bg` | 5.1:1 | 11.0:1 | 4.5:1 | The selected navigation item |
+| `on-action` on `action` | 5.9:1 | 14.4:1 | 4.5:1 | The primary button |
+| `on-action` on `error` | 6.5:1 | 7.2:1 | 4.5:1 | The confirm button of a destructive dialog |
+| `ok` on `ok-bg` | 4.7:1 | 8.6:1 | 4.5:1 | Status pill, ok |
+| `warn` on `warn-bg` | 5.1:1 | 9.7:1 | 4.5:1 | Status pill, warn |
+| `error` on `error-bg` | 5.5:1 | 6.0:1 | 4.5:1 | Status pill, error |
+| `info` on `info-bg` | 5.1:1 | 11.0:1 | 4.5:1 | Status pill, info |
+| `neutral` on `neutral-bg` | 6.5:1 | 9.3:1 | 4.5:1 | Status pill, neutral |
+| `error` on `surface` | 6.5:1 | 6.7:1 | 4.5:1 | Field errors and destructive buttons |
+| `border-control` on `surface` | 3.5:1 | 4.3:1 | 3:1 | The edge of an input or a secondary button |
+| `border-control` on `surface-muted` | 3.0:1 | 4.0:1 | 3:1 | The edge of a read-only input |
+| `text-3` on `surface` | 5.0:1 | 6.5:1 | 3:1 | The outline of a checkbox, a radio and the off switch |
+| `focus` on `surface` | 5.9:1 | 12.1:1 | 3:1 | The focus ring on a card |
+| `focus` on `canvas` | 5.5:1 | 12.9:1 | 3:1 | The focus ring on the page |
 <!-- generated:contrast:end -->
 
 - Text reaches 4.5:1; the edge of a control and the focus ring reach 3:1
