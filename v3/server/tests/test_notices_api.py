@@ -44,6 +44,15 @@ def test_the_moved_notice_keeps_which_move_was_dismissed(tmp_path: Path) -> None
     }
 
 
+def test_the_add_on_updates_notice_keeps_which_updates_were_dismissed(tmp_path: Path) -> None:
+    # Issue #1215: hiding it holds for these versions; the dashboard sends a
+    # new value, and the notice shows again, once a newer version waits.
+    client = _client(tmp_path)
+    assert client.put("/api/notices/addon-updates", json={"value": "1:abc"}).status_code == 200
+    client.put("/api/notices/addon-updates", json={"value": "1:def"})
+    assert client.get("/api/notices").json() == {"dismissed": {"addon-updates": "1:def"}}
+
+
 def test_only_the_known_notices_and_bounded_values_are_accepted(tmp_path: Path) -> None:
     client = _client(tmp_path)
     assert client.put("/api/notices/anything", json={"value": "1"}).status_code == 422

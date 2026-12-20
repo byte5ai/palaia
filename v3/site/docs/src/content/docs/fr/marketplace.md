@@ -8,7 +8,7 @@ translated_from:
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "f1cbb4bec1"
+  keeping-tools-current: "c4d0cdb6f4"
   the-browser: "cf3281ebb8"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -166,7 +166,9 @@ Quand une version plus récente d'un module qui tourne dans son propre
 conteneur est publiée, le tableau de bord y affiche un badge de mise à jour
 au lieu de mettre à jour quoi que ce soit de lui-même : c'est toi qui
 décides quand, et la même étape de consentement se répète avant tout
-changement. Un outil qui se connecte seulement à une adresse ne reçoit pas
+changement. L'Aperçu indique aussi quels modules ont une mise à
+jour en attente, jusqu'à ce que tu les mettes à jour ou masques l'avis ; une
+version plus récente le fait revenir. Un outil qui se connecte seulement à une adresse ne reçoit pas
 d'avis de mise à jour ; c'est celui qui le fait tourner qui le met à jour à
 cette adresse.
 

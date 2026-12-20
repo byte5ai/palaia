@@ -29,6 +29,7 @@ import type {
   AiToolsMoved,
   BackupTargetsResponse,
   FunnelStatus,
+  InstalledAddon,
   NoticeKey,
   Notices,
   RecentChange,
@@ -38,6 +39,7 @@ import type {
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { buildFeed } from "../lib/activityFeed";
+import { updatesSignature } from "../lib/addonUpdates";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
 import { exactTime, spokenDuration, timeAgo } from "../lib/format";
@@ -209,6 +211,8 @@ export function Home() {
   const [funnel, setFunnel] = useState<FunnelStatus | null>(null);
   const [loadedChanges, setLoadedChanges] = useState<RecentChange[]>([]);
   const [toolsMoved, setToolsMoved] = useState<AiToolsMoved | null>(null);
+  // Issue #1215: installed add-ons with an update waiting.
+  const [addonUpdates, setAddonUpdates] = useState<InstalledAddon[]>([]);
   // Issue #1201: kept on the hub; null until it answered, and the one-time
   // notices wait for it rather than flash up and vanish.
   const [dismissed, setDismissed] = useState<Dismissed | null>(null);
@@ -251,6 +255,14 @@ export function Home() {
       })
       .catch(() => {
         // older hubs: nothing to say about the AI tools here
+      });
+    api
+      .listInstalledAddons()
+      .then((list) => {
+        if (!cancelled) setAddonUpdates(list.filter((addon) => addon.update_available));
+      })
+      .catch(() => {
+        // no add-on list: nothing to say about their updates this time
       });
     api
       .notices()
@@ -437,6 +449,11 @@ export function Home() {
     toolsMoved !== null &&
     dismissed !== null &&
     dismissed["ai-tools-moved"] !== movedSignature(toolsMoved);
+  const updatesValue = updatesSignature(addonUpdates);
+  const showAddonUpdates =
+    addonUpdates.length > 0 &&
+    dismissed !== null &&
+    dismissed["addon-updates"] !== updatesValue;
   const dismissNotice = (notice: NoticeKey, value: string) => {
     const before = dismissed?.[notice];
     setDismissed((current) => ({ ...current, [notice]: value }));
@@ -568,6 +585,35 @@ export function Home() {
               toolsMoved.from_user,
               new Intl.ListFormat(locale, { type: "conjunction" }).format(
                 toolsMoved.tools.map((tool) => TOOL_LABELS[tool] ?? tool),
+              ),
+            )}
+          </Callout>
+        </div>
+      ) : null}
+
+      {showAddonUpdates ? (
+        <div data-testid="addon-updates">
+          <Callout
+            tone="info"
+            title={t.addonUpdatesTitle(addonUpdates.length)}
+            actions={
+              <>
+                <LinkButton size="sm" variant="primary" to="/add-ons">
+                  {t.addonUpdatesOpen}
+                </LinkButton>
+                <Button
+                  size="sm"
+                  variant="plain"
+                  onClick={() => dismissNotice("addon-updates", updatesValue)}
+                >
+                  {t.dismiss}
+                </Button>
+              </>
+            }
+          >
+            {t.addonUpdatesText(
+              new Intl.ListFormat(locale, { type: "conjunction" }).format(
+                addonUpdates.map((addon) => addon.name),
               ),
             )}
           </Callout>

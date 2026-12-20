@@ -18,6 +18,9 @@ capability a user would notice.
   three steps (requested, installing the new version, restarting), so it no
   longer looks stuck. The updater's own English status line is gone from that
   card; the localized line says the same (#1213).
+- The Overview says when installed add-ons have an update waiting, names
+  them and leads to Add-ons. Hidden once, it stays hidden for those versions
+  in every browser; a newer version shows it again (#1215).
 
 ### Add-ons
 
