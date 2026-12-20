@@ -9,7 +9,8 @@ signed in **on your palaia server** with your own plan. An API key works
 too, but you then pay the provider for every run.
 
 You choose under **Settings › Model**. Without a model, palaia simply
-doesn't tidy up; everything else works as before.
+doesn't tidy up; everything else works as before. Until you choose a model or
+answer "Don't tidy up", the Overview reminds you.
 
 ## Which tools
 

@@ -3,7 +3,7 @@ title: Die KI-Werkzeuge auf deinem palaia-Server nutzen
 description: Lass palaia dein Gedächtnis mit Claude Code, Codex, Antigravity oder Grok Build aufräumen, angemeldet auf deinem Server mit deinem eigenen Tarif, oder mit einem API-Schlüssel.
 translated_from:
   _frontmatter: "5ffea00879"
-  _intro: "d1f28988bd"
+  _intro: "e6eddebad7"
   which-tools: "88c6d05752"
   install-and-sign-in-from-the-dashboard: "3646ad52b3"
   what-palaia-never-touches: "a7cff2003f"
@@ -18,7 +18,8 @@ eigenen Tarif. Ein API-Schlüssel geht auch, dann bezahlst du den Anbieter
 aber für jeden Lauf.
 
 Du wählst unter **Einstellungen › Modell**. Ohne Modell räumt palaia
-einfach nicht auf; alles andere funktioniert wie vorher.
+einfach nicht auf; alles andere funktioniert wie vorher. Bis du ein Modell
+wählst oder „Nicht aufräumen“ antwortest, erinnert dich die Übersicht daran.
 
 ## Welche Tools {#which-tools}
 

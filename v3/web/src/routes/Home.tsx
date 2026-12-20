@@ -30,6 +30,7 @@ import type {
   BackupTargetsResponse,
   FunnelStatus,
   InstalledAddon,
+  ModelView,
   NoticeKey,
   Notices,
   RecentChange,
@@ -207,6 +208,9 @@ export function Home() {
   const [index, setIndex] = useState<IndexProgress | null>(null);
   const [tokens, setTokens] = useState<TokenInfo[] | null>(null);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
+  // Issue 1221: whether a model files and tidies up; null until it answered.
+  const [model, setModel] = useState<ModelView | null>(null);
+  const [declining, setDeclining] = useState(false);
   const [backups, setBackups] = useState<BackupState>(undefined);
   const [funnel, setFunnel] = useState<FunnelStatus | null>(null);
   const [loadedChanges, setLoadedChanges] = useState<RecentChange[]>([]);
@@ -255,6 +259,14 @@ export function Home() {
       })
       .catch(() => {
         // older hubs: nothing to say about the AI tools here
+      });
+    api
+      .model()
+      .then((value) => {
+        if (!cancelled) setModel(value);
+      })
+      .catch(() => {
+        // older hubs, or not allowed: nothing to say about tidying up
       });
     api
       .listInstalledAddons()
@@ -449,6 +461,20 @@ export function Home() {
     toolsMoved !== null &&
     dismissed !== null &&
     dismissed["ai-tools-moved"] !== movedSignature(toolsMoved);
+  // Issue 1221: an install set up before the model step never saw it.
+  const needsModel =
+    model !== null && model.choice === "none" && setup !== null && !setup.skipped.includes("model");
+  const unansweredTidy =
+    model !== null && model.choice !== "none" ? (setup?.consolidation_unanswered ?? []) : [];
+  const declineTidying = () => {
+    if (!setup) return;
+    setDeclining(true);
+    api
+      .updateSetup({ skipped: [...setup.skipped, "model"] })
+      .then(setSetup)
+      .catch(() => toast.show(t.dismissFailed))
+      .finally(() => setDeclining(false));
+  };
   const updatesValue = updatesSignature(addonUpdates);
   const showAddonUpdates =
     addonUpdates.length > 0 &&
@@ -586,6 +612,49 @@ export function Home() {
               new Intl.ListFormat(locale, { type: "conjunction" }).format(
                 toolsMoved.tools.map((tool) => TOOL_LABELS[tool] ?? tool),
               ),
+            )}
+          </Callout>
+        </div>
+      ) : null}
+
+      {needsModel ? (
+        <div data-testid="tidy-up-model">
+          <Callout
+            tone="info"
+            title={t.tidyTitle}
+            actions={
+              <>
+                <LinkButton size="sm" variant="primary" to="/settings/model">
+                  {t.tidySetUp}
+                </LinkButton>
+                <Button size="sm" variant="plain" loading={declining} onClick={declineTidying}>
+                  {t.tidyDecline}
+                </Button>
+              </>
+            }
+          >
+            {t.tidyText}
+          </Callout>
+        </div>
+      ) : null}
+
+      {unansweredTidy.length > 0 ? (
+        <div data-testid="tidy-up-when">
+          <Callout
+            tone="info"
+            title={t.whenTitle}
+            actions={
+              <LinkButton
+                size="sm"
+                variant="primary"
+                to={`/memories/consolidation?memory=${encodeURIComponent(unansweredTidy[0] ?? "")}`}
+              >
+                {t.whenOpen}
+              </LinkButton>
+            }
+          >
+            {t.whenText(
+              new Intl.ListFormat(locale, { type: "conjunction" }).format(unansweredTidy),
             )}
           </Callout>
         </div>

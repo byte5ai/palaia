@@ -112,9 +112,9 @@ const OLDER = run({
   summary: "2 proposals, 3 left as they were",
 });
 
-function mount() {
+function mount(at = "/memories/consolidation") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <ToastProvider>
         <Consolidation />
       </ToastProvider>
@@ -374,6 +374,14 @@ describe("Memories › Consolidation: settings and Run now (SPEC-702)", () => {
     fireEvent.change(await screen.findByLabelText("Memory"), { target: { value: "home" } });
 
     await waitFor(() => expect(calls.getStatus).toHaveBeenCalledWith("home"));
+  });
+
+  it("opens on the memory the link names (issue 1221)", async () => {
+    const calls = hub({ vaults: [WORK, HOME] });
+    mount("/memories/consolidation?memory=home");
+
+    await waitFor(() => expect(calls.getStatus).toHaveBeenCalledWith("home"));
+    expect(calls.getStatus).not.toHaveBeenCalledWith("work");
   });
 
   it("speaks German to a browser that asks for German", async () => {

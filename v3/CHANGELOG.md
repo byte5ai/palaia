@@ -14,6 +14,11 @@ capability a user would notice.
 
 ### Dashboard
 
+- An install set up before palaia asked for a model now hears about it: the
+  Overview says that palaia does not tidy up the memory yet and which AI tools
+  can do it, with "Set up" (Settings › Model) and "Don't tidy up". With a model
+  chosen, it asks when to tidy up each memory nobody answered for and opens
+  Memories › Consolidation on that memory (#1221).
 - While an update runs, Settings › Updates shows a spinner and a bar over its
   three steps (requested, installing the new version, restarting), so it no
   longer looks stuck. The updater's own English status line is gone from that
