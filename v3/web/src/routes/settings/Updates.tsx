@@ -31,7 +31,14 @@ import type {
 } from "../../lib/api/client";
 import { useMessages } from "../../lib/i18n";
 import { __version__ } from "../../version";
-import { failedRunNote, progressText, type UpdatesText, useUpdateFlow } from "./updateFlow";
+import {
+  failedRunNote,
+  type ProgressPhase,
+  progressPhase,
+  progressText,
+  type UpdatesText,
+  useUpdateFlow,
+} from "./updateFlow";
 import { UpdateInstructions } from "./UpdateInstructions";
 import { updatesMessages } from "./Updates.messages";
 
@@ -261,6 +268,7 @@ function ProgressCard({
 }) {
   const run = status.last_run;
   const text = progressText(status, unreachable, t);
+  const phase = progressPhase(status, unreachable);
   const logTail = run?.state === "running" ? run.log_tail : [];
 
   return (
@@ -270,13 +278,48 @@ function ProgressCard({
         actions={<StatusPill tone="info">{t.progressTitle}</StatusPill>}
       />
       <div className="card__body stack stack--3" role="status" aria-live="polite">
-        <p>{text}</p>
-        {!unreachable && run?.state === "running" && run.message ? (
-          <p className="t-muted">{run.message}</p>
-        ) : null}
+        <p className="update-progress__line">
+          <span className="update-progress__spinner" aria-hidden="true" />
+          {text}
+        </p>
+        <PhaseBar phase={phase} t={t} />
         {logTail.length > 0 ? <LogTail lines={logTail} t={t} /> : null}
       </div>
     </Card>
+  );
+}
+
+/** The steps of a running update as a bar of three segments: finished steps
+ * are filled, the current one moves, and the step names sit underneath. */
+function PhaseBar({ phase, t }: { phase: ProgressPhase; t: Messages }) {
+  const steps = [t.phaseRequested, t.phaseInstalling, t.phaseRestarting];
+  return (
+    <div className="update-progress">
+      <div
+        className="update-progress__bar"
+        role="progressbar"
+        aria-label={t.progressTitle}
+        aria-valuemin={1}
+        aria-valuemax={steps.length}
+        aria-valuenow={phase + 1}
+        aria-valuetext={t.phaseOf(phase + 1, steps.length, steps[phase])}
+      >
+        {steps.map((step, i) => (
+          <span
+            key={step}
+            className="update-progress__segment"
+            data-state={i < phase ? "done" : i === phase ? "current" : "next"}
+          />
+        ))}
+      </div>
+      <ol className="update-progress__steps">
+        {steps.map((step, i) => (
+          <li key={step} aria-current={i === phase ? "step" : undefined}>
+            {step}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

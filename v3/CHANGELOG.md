@@ -10,6 +10,15 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Dashboard
+
+- While an update runs, Settings › Updates shows a spinner and a bar over its
+  three steps (requested, installing the new version, restarting), so it no
+  longer looks stuck. The updater's own English status line is gone from that
+  card; the localized line says the same (#1213).
+
 ## 3.0.0-rc20 — 2026-12-19 (release candidate)
 
 The browser add-on can reach websites through a proxy or an exit node of

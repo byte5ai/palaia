@@ -208,6 +208,19 @@ export function failedRunNote(
 }
 
 /** What an update under way is doing right now, in one sentence. */
+/** Where a running update is, as far as the dashboard can see it: 0 the
+ * request waits for the host updater, 1 the updater fetches and installs the
+ * new version, 2 the hub is down because palaia restarts with it. The
+ * updater reports no finer progress, so the bar shows these real steps
+ * rather than an invented percentage. */
+export type ProgressPhase = 0 | 1 | 2;
+
+export function progressPhase(status: UpdateStatus, unreachable: boolean): ProgressPhase {
+  if (unreachable) return 2;
+  if (status.pending && !status.pending.taken) return 0;
+  return 1;
+}
+
 export function progressText(status: UpdateStatus, unreachable: boolean, t: UpdatesText): string {
   const pending = status.pending;
   const version = pending?.version ?? status.last_run?.version ?? "";

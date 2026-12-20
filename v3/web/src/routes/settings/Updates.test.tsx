@@ -284,6 +284,7 @@ describe("Settings › Updates", () => {
     expect(
       await screen.findByText("Update to 9.0.0 requested. Waiting for the updater to start…"),
     ).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Updating" })).toHaveAttribute("aria-valuenow", "1");
 
     // Running.
     status.mockResolvedValue({
@@ -302,12 +303,20 @@ describe("Settings › Updates", () => {
     });
     await act(() => vi.advanceTimersByTimeAsync(3_000));
     expect(await screen.findByText("Updating to 9.0.0…")).toBeInTheDocument();
+    // A visible cue that it is moving: the step bar stands on "Installing".
+    const bar = screen.getByRole("progressbar", { name: "Updating" });
+    expect(bar).toHaveAttribute("aria-valuenow", "2");
+    expect(bar).toHaveAttribute("aria-valuetext", "Step 2 of 3: Installing the new version");
+    // The updater's own line is English whatever the dashboard language; the
+    // localized line above already says the same.
+    expect(screen.queryByText("Downloading the new version.")).not.toBeInTheDocument();
 
     // The hub is down while it restarts: that is not an error.
     status.mockRejectedValue(new TypeError("Failed to fetch"));
     await act(() => vi.advanceTimersByTimeAsync(3_000));
     expect(await screen.findByText(/palaia is restarting with the new version/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Updating" })).toHaveAttribute("aria-valuenow", "3");
 
     // The new version answers, with the result.
     status.mockResolvedValue({

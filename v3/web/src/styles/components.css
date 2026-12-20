@@ -742,6 +742,22 @@ select.input, select.vaultpick { appearance: none; -webkit-appearance: none; pad
   .feed__item .grow { flex-direction: column; align-items: flex-start; gap: 2px; }
 }
 
+/* Settings › Updates: a running update, spinner and step bar (issue 1213). */
+.update-progress__line { display: flex; align-items: center; gap: var(--space-2); }
+.update-progress__spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--action);
+  border-right-color: transparent; animation: spin 700ms linear infinite; flex: none; }
+.update-progress { display: flex; flex-direction: column; gap: var(--space-2); }
+.update-progress__bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.update-progress__segment { height: 6px; border-radius: var(--radius-pill); background: var(--surface-muted); overflow: hidden; position: relative; }
+.update-progress__segment[data-state="done"] { background: var(--action); }
+.update-progress__segment[data-state="current"]::after { content: ""; position: absolute; inset: 0; width: 40%;
+  background: var(--action); border-radius: var(--radius-pill); animation: update-sweep 1.4s var(--easing-standard) infinite; }
+@keyframes update-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.update-progress__steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0; padding: 0;
+  list-style: none; font-size: var(--type-caption-size); color: var(--text-2); }
+.update-progress__steps [aria-current="step"] { color: var(--text); font-weight: 600; }
+
 @media (prefers-reduced-motion: reduce) {
+  .update-progress__segment[data-state="current"]::after { width: 100%; transform: none; opacity: 0.6; }
   *, *::before, *::after { animation-duration: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0ms !important; }
 }
