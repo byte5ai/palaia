@@ -67,6 +67,8 @@ import { needsSignIn, type SignInTarget } from "./addonSignInState";
 import { marketplaceMessages } from "./Marketplace.messages";
 import "./addons.css";
 
+type Messages = (typeof marketplaceMessages)["byLocale"]["en"];
+
 const HANDED_OFF_KINDS: MarketEntryKind[] = ["skill", "mcpb", "plugin"];
 
 const KIND_KEY = {
@@ -240,7 +242,7 @@ function InstallPanel({
               <li data-testid="install-permissions">
                 {plan.permissions.length === 0
                   ? t.needsNothing
-                  : t.needsAccess(plan.permissions.join(", "))}
+                  : t.needsAccess(permissionWords(plan.permissions, t))}
               </li>
               {plan.kind === "container" ? (
                 <li data-testid="install-plan">
@@ -358,11 +360,97 @@ function EntryCard({
   );
 }
 
+/** The body of the update dialog (issue 1217): what changes for the owner in
+ * plain words, and only what needs their action by name. The exact pinned
+ * image the owner agrees to (ADR-008) stays one click away. */
+function UpdateSummary({
+  addon,
+  update,
+  t,
+}: {
+  addon: InstalledAddon;
+  update: { image: string; permissions: string[]; settings: SettingsChange; schema: MarketConfigSchema | null };
+  t: Messages;
+}) {
+  const version = imageVersion(update.image);
+  const { kept, dropped, added, changed } = update.settings;
+  const mustSet = requiredNew(added, update.schema);
+  return (
+    <>
+      <p>{version ? t.updateIntro(addon.name, version) : t.updateIntroNoVersion(addon.name)}</p>
+      <div data-testid="update-settings" className="stack stack--2">
+        {kept.length > 0 ? <p>{t.updateKeepsAll}</p> : null}
+        {mustSet.length > 0 ? (
+          <p>{t.updateNeedsSettings(settingTitles(mustSet, update.schema))}</p>
+        ) : added.length > 0 ? (
+          <p>{t.updateNewSettings}</p>
+        ) : null}
+        {dropped.length > 0 ? (
+          <p>{t.updateDrops(settingTitles(dropped, addon.config_schema))}</p>
+        ) : null}
+        {changed.length > 0 ? (
+          <p role="alert">{t.updateChanged(settingTitles(changed, update.schema, addon.config_schema))}</p>
+        ) : null}
+      </div>
+      <p data-testid="update-permissions">
+        {update.permissions.length === 0
+          ? t.needsNothing
+          : t.needsAccess(permissionWords(update.permissions, t))}
+      </p>
+      <Disclosure summary={t.technicalDetails}>
+        <p>
+          {t.exactVersion} <code>{update.image}</code>
+        </p>
+      </Disclosure>
+    </>
+  );
+}
+
 interface SettingsChange {
   kept: string[];
   dropped: string[];
   added: string[];
   changed: string[];
+}
+
+/** Permissions in words for the owner (issue 1217). */
+function permissionWords(permissions: string[], t: Messages): string {
+  return permissions.map((permission) => t.permissionName(permission)).join(", ");
+}
+
+/** The version tag of a pinned image (`…/browser:0.2.0@sha256:…` → `0.2.0`),
+ * or `null` when it has none worth showing. */
+function imageVersion(image: string): string | null {
+  const name = image.split("@")[0] ?? "";
+  const colon = name.lastIndexOf(":");
+  if (colon <= name.lastIndexOf("/")) return null;
+  const tag = name.slice(colon + 1);
+  return tag && tag !== "latest" ? tag : null;
+}
+
+/** Settings by the title their form shows, not by their environment name
+ * (issue 1217); the first schema that declares one names it. */
+function settingTitles(names: string[], ...schemas: (MarketConfigSchema | null | undefined)[]): string {
+  return names
+    .map((name) => {
+      for (const schema of schemas) {
+        for (const [key, prop] of Object.entries(schema?.properties ?? {})) {
+          if (key.toUpperCase() === name) return prop.title ?? key.replace(/_/g, " ");
+        }
+      }
+      return name.toLowerCase().replace(/_/g, " ");
+    })
+    .join(", ");
+}
+
+/** New settings the owner has to fill in: required, and without a default. */
+function requiredNew(added: string[], schema: MarketConfigSchema | null): string[] {
+  const required = new Set((schema?.required ?? []).map((key) => key.toUpperCase()));
+  return added.filter((name) => {
+    if (!required.has(name)) return false;
+    const entry = Object.entries(schema?.properties ?? {}).find(([key]) => key.toUpperCase() === name);
+    return entry?.[1].default === undefined;
+  });
 }
 
 /** What an update does with the settings an add-on was installed with
@@ -574,6 +662,7 @@ function InstalledRow({
     image: string;
     permissions: string[];
     settings: SettingsChange;
+    schema: MarketConfigSchema | null;
   } | null>(null);
 
   async function reviewUpdate() {
@@ -585,6 +674,7 @@ function InstalledRow({
         image: consent.preview.image ?? "",
         permissions: consent.preview.permissions,
         settings: compareSettings(addon.settings, consent.preview.config_schema),
+        schema: consent.preview.config_schema,
       });
     } catch (err) {
       toast.show(describeApiError(err));
@@ -693,32 +783,7 @@ function InstalledRow({
         busy={busy === "update"}
         confirmDisabled={(pendingUpdate?.settings.changed.length ?? 0) > 0}
       >
-        <p>
-          {t.updateText} <code>{pendingUpdate?.image}</code>
-        </p>
-        {pendingUpdate ? (
-          <p data-testid="update-permissions">
-            {pendingUpdate.permissions.length === 0
-              ? t.needsNothing
-              : t.needsAccess(pendingUpdate.permissions.join(", "))}
-          </p>
-        ) : null}
-        {pendingUpdate ? (
-          <div data-testid="update-settings">
-            {pendingUpdate.settings.kept.length > 0 ? (
-              <p>{t.updateKeeps(pendingUpdate.settings.kept.join(", "))}</p>
-            ) : null}
-            {pendingUpdate.settings.dropped.length > 0 ? (
-              <p>{t.updateDrops(pendingUpdate.settings.dropped.join(", "))}</p>
-            ) : null}
-            {pendingUpdate.settings.added.length > 0 ? (
-              <p>{t.updateAdds(pendingUpdate.settings.added.join(", "))}</p>
-            ) : null}
-            {pendingUpdate.settings.changed.length > 0 ? (
-              <p role="alert">{t.updateChanged(pendingUpdate.settings.changed.join(", "))}</p>
-            ) : null}
-          </div>
-        ) : null}
+        {pendingUpdate ? <UpdateSummary addon={addon} update={pendingUpdate} t={t} /> : null}
       </ConfirmDialog>
       {editing ? (
         <SettingsDialog

@@ -350,12 +350,16 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
 
     mount();
     fireEvent.click(await screen.findByRole("button", { name: /details/i }));
-    expect(await screen.findByTestId("install-permissions")).toHaveTextContent("network");
-    expect(screen.getByTestId("install-permissions")).not.toHaveTextContent("filesystem");
+    expect(await screen.findByTestId("install-permissions")).toHaveTextContent(
+      "Needs internet access.",
+    );
+    expect(screen.getByTestId("install-permissions")).not.toHaveTextContent("own files");
     fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/changed since you opened it/i);
-    expect(screen.getByTestId("install-permissions")).toHaveTextContent("filesystem");
+    expect(screen.getByTestId("install-permissions")).toHaveTextContent(
+      "write access to its own files",
+    );
     expect(installSpy).not.toHaveBeenCalled();
   });
 
@@ -509,10 +513,16 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     // ADR-008: the new version is shown and confirmed before it runs.
     const dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
     expect(consentSpy).toHaveBeenCalledWith("palaia.fetch");
-    expect(within(dialog).getByText(pinned)).toBeInTheDocument();
-    expect(within(dialog).getByTestId("update-permissions")).toHaveTextContent(
-      "network, filesystem",
+    // Issue 1217: in words — the version, not the digest; rights by meaning.
+    expect(dialog).toHaveTextContent(
+      "Fetch 1.1.0 is ready. Fetch restarts briefly; everything it has saved stays.",
     );
+    expect(within(dialog).getByTestId("update-permissions")).toHaveTextContent(
+      "Needs internet access, write access to its own files.",
+    );
+    // The exact image the owner agrees to stays one click away (ADR-008).
+    fireEvent.click(within(dialog).getByText("Technical details"));
+    expect(within(dialog).getByText(pinned)).toBeVisible();
     expect(updateSpy).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Update add-on" }));
 
@@ -523,9 +533,13 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
-      { ...INSTALLED_FETCH, settings: { USER_AGENT: "plain", API_KEY: "secret", TOKEN: "secret" } },
+      {
+        ...INSTALLED_FETCH,
+        settings: { USER_AGENT: "plain", API_KEY: "secret", TOKEN: "secret" },
+        config_schema: { type: "object", properties: { api_key: { type: "secret", title: "API key" } } },
+      },
     ]);
-    const consent = (properties: MarketConfigSchema["properties"]) => ({
+    const consent = (properties: MarketConfigSchema["properties"], required: string[] = []) => ({
       token: "tok-2",
       expires_at: 0,
       preview: {
@@ -533,7 +547,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
         url: null,
         image: "img@sha256:" + "b".repeat(64),
         permissions: [],
-        config_schema: { type: "object" as const, properties },
+        config_schema: { type: "object" as const, properties, required },
         plan_hash: "h2",
       },
     });
@@ -548,10 +562,27 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
     let dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
     const settings = within(dialog).getByTestId("update-settings");
-    expect(settings).toHaveTextContent("It keeps these settings: TOKEN, USER_AGENT.");
-    expect(settings).toHaveTextContent("palaia deletes them: API_KEY.");
-    expect(settings).toHaveTextContent("new settings, which stay empty: REGION.");
+    expect(settings).toHaveTextContent("Your settings stay as they are.");
+    // A dropped setting by the title its form showed, never its environment name.
+    expect(settings).toHaveTextContent("No longer needed, so palaia deletes: API key.");
+    expect(settings).not.toHaveTextContent("API_KEY");
+    // An optional new setting needs nothing now.
+    expect(settings).toHaveTextContent("This version brings new settings.");
     expect(within(dialog).getByRole("button", { name: "Update add-on" })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    // A new setting the owner must fill in is named, by its title.
+    consentSpy.mockResolvedValue(
+      consent(
+        { user_agent: { type: "string" }, token: { type: "secret" }, region: { title: "Region" } },
+        ["region"],
+      ),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
+    dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
+    expect(within(dialog).getByTestId("update-settings")).toHaveTextContent(
+      "Afterwards, set these under Settings: Region.",
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     // A secret that the new version keeps as a plain value cannot be carried over.
@@ -559,7 +590,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
     dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
     expect(within(dialog).getByRole("alert")).toHaveTextContent(
-      "keeps these settings differently: TOKEN",
+      "This version stores token differently.",
     );
     expect(within(dialog).getByRole("button", { name: "Update add-on" })).toBeDisabled();
     expect(updateSpy).not.toHaveBeenCalled();
