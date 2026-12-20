@@ -10,7 +10,13 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc21 — 2026-12-20 (release candidate)
+
+When palaia does not tidy up yet, the Overview leads to a new page that
+walks you through the model and when to tidy up each memory, and it warns
+when the chosen model stops working. A running update shows its progress,
+the Overview says when add-ons have updates, and the add-on update dialog
+speaks plainly. Still a pre-release — the `:beta` channel.
 
 ### Dashboard
 
