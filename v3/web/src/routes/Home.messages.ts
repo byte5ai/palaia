@@ -54,6 +54,10 @@ export const homeMessages = defineMessages("home", {
 
     startUpProblem: "palaia found this while starting",
 
+    addonUpdatesTitle: (n: number) =>
+      n === 1 ? "An update for an add-on is ready" : `Updates for ${n} add-ons are ready`,
+    addonUpdatesText: (names: string) => `New version available: ${names}. You update it under Add-ons.`,
+    addonUpdatesOpen: "Open add-ons",
     movedTitle: "Sign in to your AI tools again",
     movedOpen: "Open AI tools",
     dismiss: "Dismiss",
@@ -138,6 +142,10 @@ export const homeMessages = defineMessages("home", {
 
     startUpProblem: "palaia hat beim Start Folgendes gefunden",
 
+    addonUpdatesTitle: (n: number) =>
+      n === 1 ? "Ein Update für ein Add-on ist da" : `Updates für ${n} Add-ons sind da`,
+    addonUpdatesText: (names: string) => `Neue Version verfügbar: ${names}. Du aktualisierst unter Add-ons.`,
+    addonUpdatesOpen: "Add-ons öffnen",
     movedTitle: "Melde dich erneut bei deinen KI-Werkzeugen an",
     movedOpen: "KI-Werkzeuge öffnen",
     dismiss: "Ausblenden",
@@ -223,6 +231,10 @@ export const homeMessages = defineMessages("home", {
 
     startUpProblem: "palaia encontró esto al arrancar",
 
+    addonUpdatesTitle: (n: number) =>
+      n === 1 ? "Hay una actualización para un complemento" : `Hay actualizaciones para ${n} complementos`,
+    addonUpdatesText: (names: string) => `Nueva versión disponible: ${names}. Actualiza en Complementos.`,
+    addonUpdatesOpen: "Abrir complementos",
     movedTitle: "Vuelve a iniciar sesión en tus herramientas de IA",
     movedOpen: "Abrir herramientas de IA",
     dismiss: "Descartar",
@@ -307,6 +319,10 @@ export const homeMessages = defineMessages("home", {
 
     startUpProblem: "palaia a trouvé ceci au démarrage",
 
+    addonUpdatesTitle: (n: number) =>
+      n === 1 ? "Une mise à jour de module est prête" : `Des mises à jour pour ${n} modules sont prêtes`,
+    addonUpdatesText: (names: string) => `Nouvelle version disponible : ${names}. Mets à jour dans Modules.`,
+    addonUpdatesOpen: "Ouvrir les modules",
     movedTitle: "Reconnecte-toi à tes outils d'IA",
     movedOpen: "Ouvrir les outils d'IA",
     dismiss: "Ignorer",
@@ -392,6 +408,10 @@ export const homeMessages = defineMessages("home", {
 
     startUpProblem: "palaia ha trovato questo all'avvio",
 
+    addonUpdatesTitle: (n: number) =>
+      n === 1 ? "È pronto un aggiornamento per un componente aggiuntivo" : `Sono pronti aggiornamenti per ${n} componenti aggiuntivi`,
+    addonUpdatesText: (names: string) => `Nuova versione disponibile: ${names}. Aggiorna in Componenti aggiuntivi.`,
+    addonUpdatesOpen: "Apri componenti aggiuntivi",
     movedTitle: "Accedi di nuovo ai tuoi strumenti di AI",
     movedOpen: "Apri gli strumenti di AI",
     dismiss: "Chiudi",

@@ -138,7 +138,9 @@ connection is allowed to see it.
 When a newer version of an add-on that runs in its own container is
 published, the dashboard shows an update badge on it rather than updating
 anything on its own — you decide when, and the same consent step runs again
-before anything changes. A tool that only connects to an address gets no
+before anything changes. The Overview also says which add-ons have an update
+waiting, until you update them or hide the note; a newer version brings it
+back. A tool that only connects to an address gets no
 update notice; whoever runs it updates it at that address.
 
 The confirmation shows the access the new version gets and lists which of
