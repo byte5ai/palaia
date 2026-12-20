@@ -8,7 +8,7 @@ translated_from:
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "f1cbb4bec1"
+  keeping-tools-current: "c4d0cdb6f4"
   the-browser: "cf3281ebb8"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -158,7 +158,9 @@ conexión tiene permiso para verla.
 Cuando se publica una versión nueva de un complemento que se ejecuta en su
 propio contenedor, el panel le pone una marca de actualización en vez de
 actualizar nada por su cuenta: tú decides cuándo, y antes de que cambie nada
-vuelve a aparecer el mismo paso de confirmación. Una herramienta que solo se
+vuelve a aparecer el mismo paso de confirmación. El Resumen también dice qué
+complementos tienen una actualización pendiente, hasta que los actualices u
+ocultes el aviso; una versión más nueva lo trae de vuelta. Una herramienta que solo se
 conecta a una dirección no recibe aviso de actualización; la actualiza quien
 la ejecuta en esa dirección.
 

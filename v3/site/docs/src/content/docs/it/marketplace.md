@@ -8,7 +8,7 @@ translated_from:
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "f1cbb4bec1"
+  keeping-tools-current: "c4d0cdb6f4"
   the-browser: "cf3281ebb8"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -149,7 +149,9 @@ ha il permesso di vederlo.
 Quando viene pubblicata una nuova versione di un componente aggiuntivo che gira in un
 proprio container, la dashboard ci mostra sopra un avviso di aggiornamento invece di
 aggiornare qualcosa da sola: decidi tu quando, e prima che cambi qualcosa si ripete lo
-stesso passaggio di consenso. Uno strumento che si collega solo a un indirizzo non riceve
+stesso passaggio di consenso. Anche la Panoramica indica quali componenti aggiuntivi
+hanno un aggiornamento in attesa, finché non li aggiorni o nascondi l'avviso; una
+versione più nuova lo fa ricomparire. Uno strumento che si collega solo a un indirizzo non riceve
 avvisi di aggiornamento; lo aggiorna chi lo gestisce, a quell'indirizzo.
 
 La conferma mostra l'accesso che riceve la nuova versione ed elenca quali delle tue

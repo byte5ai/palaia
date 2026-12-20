@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/Toast";
 import type {
   AiToolsMoved,
+  InstalledAddon,
   BackupTargetsResponse,
   FunnelStatus,
   IndexStatus,
@@ -16,6 +17,7 @@ import type {
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import type { EventStreamState } from "../lib/events";
+import { updatesSignature } from "../lib/addonUpdates";
 import { Home } from "./Home";
 
 const RUNNING: EventStreamState = {
@@ -90,12 +92,14 @@ function mockApi(
     recent?: RecentChange[];
     setup?: Partial<SetupStatus>;
     moved?: AiToolsMoved | null;
+    addons?: InstalledAddon[];
     /** What the hub has stored as dismissed; dismissals made in the test
      * land here, as they would on the hub (issue #1201). */
     hub?: { dismissed: Notices["dismissed"]; failPut?: boolean };
   } = {},
 ) {
   vi.spyOn(api, "aiToolsMoved").mockResolvedValue(overrides.moved ?? null);
+  vi.spyOn(api, "listInstalledAddons").mockResolvedValue(overrides.addons ?? []);
   const hub = overrides.hub ?? { dismissed: {} };
   vi.spyOn(api, "notices").mockImplementation(async () => ({ dismissed: { ...hub.dismissed } }));
   vi.spyOn(api, "dismissNotice").mockImplementation(async (key, value) => {
@@ -550,5 +554,77 @@ describe("Overview — no empty feed when palaia can't be read", () => {
     mount();
     await screen.findByRole("heading", { name: "Couldn't load your memories" });
     expect(screen.queryByText(/no activity yet/i)).toBeNull();
+  });
+});
+
+describe("Overview — add-on updates (issue #1215)", () => {
+  function addon(key: string, name: string, update: boolean, ref = "v2"): InstalledAddon {
+    return {
+      upstream_key: key,
+      entry_id: key,
+      name,
+      kind: "container",
+      provenance: "curated",
+      installed_ref: "v1",
+      current_ref: ref,
+      update_available: update,
+      up: true,
+      status: "running",
+      profiles: [],
+      installed_at: 0,
+      screen: false,
+      settings: {},
+    } as InstalledAddon;
+  }
+
+  it("names the add-ons with an update and leads to the Add-ons page", async () => {
+    mockApi({
+      addons: [addon("browser", "Browser", true), addon("files", "Files", false)],
+    });
+    mount();
+    const notice = await screen.findByTestId("addon-updates");
+    expect(notice).toHaveTextContent("An update for an add-on is ready");
+    expect(notice).toHaveTextContent("New version available: Browser.");
+    expect(notice).not.toHaveTextContent("Files");
+    expect(within(notice).getByRole("link", { name: "Open add-ons" })).toHaveAttribute(
+      "href",
+      "/add-ons",
+    );
+  });
+
+  it("shows nothing when every add-on is current", async () => {
+    mockApi({ addons: [addon("browser", "Browser", false)] });
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    expect(screen.queryByTestId("addon-updates")).toBeNull();
+  });
+
+  it("stays hidden for these versions once dismissed, and returns for a newer one", async () => {
+    const hub = { dismissed: {} as Record<string, string> };
+    mockApi({ addons: [addon("browser", "Browser", true, "v2")], hub });
+    const { unmount } = mount();
+    const notice = await screen.findByTestId("addon-updates");
+    fireEvent.click(within(notice).getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByTestId("addon-updates")).toBeNull();
+    await waitFor(() => expect(hub.dismissed["addon-updates"]).toBeDefined());
+    unmount();
+
+    mockApi({ addons: [addon("browser", "Browser", true, "v2")], hub });
+    const again = mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    expect(screen.queryByTestId("addon-updates")).toBeNull();
+    again.unmount();
+
+    mockApi({ addons: [addon("browser", "Browser", true, "v3")], hub });
+    mount();
+    expect(await screen.findByTestId("addon-updates")).toBeInTheDocument();
+  });
+
+  it("keeps its signature short whatever the number of add-ons", () => {
+    const many = Array.from({ length: 50 }, (_, i) =>
+      addon(`a-very-long-upstream-key-${i}`, `A${i}`, true, `sha256:${"f".repeat(64)}`),
+    );
+    expect(updatesSignature(many).length).toBeLessThanOrEqual(200);
+    expect(updatesSignature(many)).toBe(updatesSignature([...many].reverse()));
   });
 });

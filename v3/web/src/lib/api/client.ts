@@ -320,7 +320,7 @@ export interface FunnelStatus {
 
 /** Issue #1201: the Overview's one-time notices, dismissed on the hub so a
  * dismissal holds in every browser. */
-export type NoticeKey = "first-memory" | "ai-tools-moved";
+export type NoticeKey = "first-memory" | "ai-tools-moved" | "addon-updates";
 
 export interface Notices {
   /** Each dismissed notice and what was dismissed (for the moved notice,
