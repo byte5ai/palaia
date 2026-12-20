@@ -311,12 +311,17 @@ function EntryCard({
   onToggle,
   profiles,
   onInstalled,
+  installed,
+  onManage,
 }: {
   entry: MarketEntry;
   open: boolean;
   onToggle: () => void;
   profiles: GatewayProfile[];
   onInstalled: (addon: InstalledAddon) => void;
+  /** Issue 1219: already installed here — marked, and managed under Installed. */
+  installed: boolean;
+  onManage: () => void;
 }) {
   const t = useMessages(marketplaceMessages);
   const handedOff = HANDED_OFF_KINDS.includes(entry.kind);
@@ -328,20 +333,29 @@ function EntryCard({
         title={entry.name}
         description={entry.one_liner}
         actions={
-          <>
-            <ReviewPill entry={entry} />
-            <Button size="sm" onClick={onToggle} aria-expanded={open}>
-              {open ? t.close : t.details}
-            </Button>
-          </>
+          installed ? (
+            <>
+              <StatusPill tone="ok">{t.installedPill}</StatusPill>
+              <Button size="sm" onClick={onManage}>
+                {t.manage}
+              </Button>
+            </>
+          ) : (
+            <>
+              <ReviewPill entry={entry} />
+              <Button size="sm" onClick={onToggle} aria-expanded={open}>
+                {open ? t.close : t.details}
+              </Button>
+            </>
+          )
         }
       />
       <CardBody className="stack stack--3">
         <p className="t-sm t-muted">
-          {t[KIND_KEY[entry.kind]]}
+          {installed ? t.installedHere : t[KIND_KEY[entry.kind]]}
           {publisher ? t.byPublisher(publisher) : ""}
         </p>
-        {open ? (
+        {open && !installed ? (
           handedOff ? (
             <div className="stack stack--3">
               <p className="t-sm">{t.handedOff}</p>
@@ -928,10 +942,15 @@ function BrowseView({
   initialOpenId,
   profiles,
   onInstalled,
+  installedIds,
+  onManage,
 }: {
   initialOpenId: string | null;
   profiles: GatewayProfile[];
   onInstalled: (addon: InstalledAddon) => void;
+  /** Entry ids installed here (issue 1219). */
+  installedIds: Set<string>;
+  onManage: () => void;
 }) {
   const t = useMessages(marketplaceMessages);
   const locale = useLocale();
@@ -1053,10 +1072,16 @@ function BrowseView({
         </EmptyState>
       ) : (
         <div className="stack stack--3">
-          {entries.map((entry) => (
+          {[
+            // What is not installed yet first; the installed ones follow, marked.
+            ...entries.filter((entry) => !installedIds.has(entry.id)),
+            ...entries.filter((entry) => installedIds.has(entry.id)),
+          ].map((entry) => (
             <EntryCard
               key={entry.id}
               entry={entry}
+              installed={installedIds.has(entry.id)}
+              onManage={onManage}
               open={openId === entry.id}
               onToggle={() => setOpenId((current) => (current === entry.id ? null : entry.id))}
               profiles={profiles}
@@ -1192,6 +1217,8 @@ export function Marketplace() {
             initialOpenId={installId}
             profiles={profiles}
             onInstalled={onInstalled}
+            installedIds={new Set((installed ?? []).map((addon) => addon.entry_id))}
+            onManage={() => setView("installed")}
           />
         )}
       </TabPanel>

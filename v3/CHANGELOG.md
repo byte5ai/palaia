@@ -14,9 +14,13 @@ capability a user would notice.
 
 ### Dashboard
 
-- An install set up before palaia asked for a model now hears about it: the
-  Overview says that palaia does not tidy up the memory yet and which AI tools
-  can do it, with "Set up" (Settings › Model) and "Don't tidy up". With a model
+- Add-ons › Browse marks what is already installed ("Installed", with
+  "Manage" leading to it under Installed) and lists it after the add-ons not
+  yet installed. The line that said "Runs on this server" now says "Installs
+  on this server", so it no longer reads as if the add-on were running (#1219).
+- While no model is chosen and nobody answered "Don't tidy up", the Overview
+  says that palaia does not tidy up the memory yet and which AI tools can do
+  it, with "Set up" (Settings › Model) and "Don't tidy up". With a model
   chosen, it asks when to tidy up each memory nobody answered for and opens
   Memories › Consolidation on that memory (#1221).
 - While an update runs, Settings › Updates shows a spinner and a bar over its
