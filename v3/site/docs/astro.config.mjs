@@ -57,6 +57,13 @@ export default defineConfig({
   integrations: [
     starlight({
       title: { en: "palaia docs", ...SIDEBAR_LABELS["palaia docs"] },
+      // The palaia logo (three rings, the website's HubMark) beside the title,
+      // in the brand gradient of each theme (v3/design/tokens.json brand-*).
+      logo: {
+        light: "./src/assets/palaia-mark-light.svg",
+        dark: "./src/assets/palaia-mark-dark.svg",
+        alt: "",
+      },
       locales: LOCALES,
       description:
         "Set up palaia and connect your AI tools to one shared memory — the user guide for 3.0.",

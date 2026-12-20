@@ -42,7 +42,7 @@ function NavItem({ item, count, onNavigate }: { item: NavItemConfig; count?: num
   );
 }
 
-/** The wordmark: the palaia star and "palaia" in Days One. */
+/** The wordmark: the palaia logo (three rings) and "palaia" in Days One. */
 export function Brand({ onNavigate }: { onNavigate?: () => void }) {
   const t = useMessages(shellMessages);
   return (

@@ -25,8 +25,8 @@ cloudflared), so no reverse-proxy labels are needed here.
    of apps; palaia can be its only app for now).
 2. Copy this directory's `apps/palaia/` folder to that repo's `apps/`
    directory, unchanged.
-3. `metadata/logo.png` here is palaia's placeholder mark
-   (`v3/tools/build-mcpb/generate_icon.py`) — the guide's own example
+3. `metadata/logo.png` here is palaia's app icon
+   (source `v3/design/app-icon.svg`) — the guide's own example
    names this file `logo.jpg`; rename/re-encode if your Runtipi version's
    loader is strict about the extension matching the actual format (this
    file is a PNG, not a JPEG, despite either name working in most image

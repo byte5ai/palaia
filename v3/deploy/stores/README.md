@@ -62,11 +62,12 @@ docs, and what to update on every release.
   `server/tests/deploy/test_store_manifests.py` — the same blocklist the
   add-on SDK and skill lint already use).
 - **Icon**: `icon.png` (or `logo.png` for Runtipi) in each package
-  directory is palaia's placeholder mark, generated the same
-  dependency-free way as the MCPB bundle's own icon
-  (`v3/tools/build-mcpb/generate_icon.py` — see that script's docstring
-  for why it's hand-built PNG bytes rather than a design asset checked in
-  as a binary from elsewhere).
+  directory is palaia's app icon, the same file as the MCPB bundle's own
+  `v3/tools/build-mcpb/icon.png`. Its source is `v3/design/app-icon.svg`
+  (the logo of the palaia website on its dark background). After changing
+  the SVG, render it at 512 × 512 in headless Chromium (for example
+  `chromium --headless --screenshot=icon.png --window-size=512,512
+  v3/design/app-icon.svg`) and copy the PNG over all five files.
 
 ## First boot on a bind mount (owner check, issue #329)
 

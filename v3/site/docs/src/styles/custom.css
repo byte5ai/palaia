@@ -137,6 +137,16 @@
    the dashboard's tokens.css, so the two surfaces cannot drift apart. Edit
    tokens.json, never the generated file. */
 
+/* ---- Page background ------------------------------------------------- */
+/* The website's glow (byte5ai/palaia-website): a blue and a violet light at
+   the top right of the canvas, fixed to the window. Decoration only. */
+body {
+  background:
+    radial-gradient(ellipse 42rem 36rem at 76% 21rem, var(--palaia-glow-1), transparent) fixed,
+    radial-gradient(ellipse 35rem 30rem at 95% 35rem, var(--palaia-glow-2), transparent) fixed,
+    var(--sl-color-bg);
+}
+
 /* ---- Brand display face: logo only ----------------------------------- */
 /* Days One is the wordmark face. The homepage reserves it for the "palaia"
    logo and the hero claim — not for section headings. In the docs that means

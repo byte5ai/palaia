@@ -726,18 +726,23 @@ def run_tailscale(state, hostname, login_server):
 # The design system's colours (v3/design/tokens.json), carried inline: this
 # page runs on the bare server before palaia exists and loads nothing.
 COLORS = {
-    "canvas": ("#F5F7FA", "#0F1520"),
-    "surface": ("#FFFFFF", "#161D2A"),
-    "surface-muted": ("#EEF1F5", "#1C2433"),
-    "border": ("#E3E7ED", "#263043"),
+    "canvas": ("#F4F6FA", "#060A12"),
+    "surface": ("#FFFFFF", "#0D1320"),
+    "surface-muted": ("#EEF1F6", "#141B2B"),
+    "border": ("#E2E6EE", "#222A3A"),
     "border-control": ("#808B9B", "#6F7B8C"),
-    "text": ("#1D232C", "#E8ECF1"),
-    "text-2": ("#4B5563", "#AEB6C2"),
-    "brand": ("#009FE3", "#009FE3"),
-    "action": ("#0369A1", "#38BDF8"),
-    "action-hover": ("#04618F", "#7DD3FC"),
-    "on-action": ("#FFFFFF", "#0A0F1A"),
-    "focus": ("#0369A1", "#009FE3"),
+    "text": ("#1D232C", "#EEF2F8"),
+    "text-2": ("#4B5563", "#BEC9DC"),
+    "brand": ("#009FE3", "#48E3FF"),
+    "brand-from": ("#4F6BEA", "#92ACFF"),
+    "brand-via": ("#0A9FD0", "#48E3FF"),
+    "brand-to": ("#8B5CF6", "#AD80FF"),
+    "glow-1": ("rgba(96,150,255,.12)", "rgba(18,36,85,.53)"),
+    "glow-2": ("rgba(160,110,255,.08)", "rgba(54,22,90,.33)"),
+    "action": ("#0369A1", "#88EAFF"),
+    "action-hover": ("#04618F", "#CBF8FF"),
+    "on-action": ("#FFFFFF", "#060A12"),
+    "focus": ("#0369A1", "#48E3FF"),
     "ok": ("#157A3A", "#4ADE80"),
     "error": ("#B91C1C", "#F87171"),
 }
@@ -745,15 +750,14 @@ LIGHT = "".join(f"--{name}: {light};" for name, (light, _) in COLORS.items())
 DARK = "".join(f"--{name}: {dark};" for name, (_, dark) in COLORS.items())
 
 MARK = (
-    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">'
-    '<circle cx="12" cy="12" r="3" fill="var(--brand)"/>'
-    '<g stroke="var(--brand)" stroke-opacity=".5" stroke-width="1.3">'
-    '<line x1="12" y1="12" x2="12" y2="3"/><line x1="12" y1="12" x2="20" y2="8"/>'
-    '<line x1="12" y1="12" x2="19" y2="18"/><line x1="12" y1="12" x2="5" y2="18"/>'
-    '<line x1="12" y1="12" x2="4" y2="8"/></g><g fill="var(--brand)" fill-opacity=".85">'
-    '<circle cx="12" cy="3" r="1.7"/><circle cx="20" cy="8" r="1.7"/>'
-    '<circle cx="19" cy="18" r="1.7"/><circle cx="5" cy="18" r="1.7"/>'
-    '<circle cx="4" cy="8" r="1.7"/></g></svg>'
+    '<svg viewBox="0 0 40 40" fill="none" stroke-width="3" aria-hidden="true">'
+    '<defs><linearGradient id="palaia-mark" x2="1" y2="1">'
+    '<stop style="stop-color:var(--brand-from)"/>'
+    '<stop offset=".55" style="stop-color:var(--brand-via)"/>'
+    '<stop offset="1" style="stop-color:var(--brand-to)"/></linearGradient></defs>'
+    '<g stroke="url(#palaia-mark)"><ellipse cx="20" cy="16" rx="9" ry="14"/>'
+    '<ellipse cx="20" cy="16" rx="9" ry="14" transform="rotate(120 20 20)"/>'
+    '<ellipse cx="20" cy="16" rx="9" ry="14" transform="rotate(240 20 20)"/></g></svg>'
 )
 
 PAGE = (
@@ -765,11 +769,13 @@ PAGE = (
 <style>
 :root{{color-scheme:light;@LIGHT@}}
 @media (prefers-color-scheme: dark){{:root{{color-scheme:dark;@DARK@}}}}
-body{{margin:0;background:var(--canvas);color:var(--text);
+body{{margin:0;color:var(--text);
+background:radial-gradient(ellipse 42rem 36rem at 76% 21rem,var(--glow-1),transparent) fixed,
+radial-gradient(ellipse 35rem 30rem at 95% 35rem,var(--glow-2),transparent) fixed,var(--canvas);
 font:14px/20px "Inter",system-ui,-apple-system,"Segoe UI",sans-serif}}
 main{{max-width:32rem;margin:8vh auto;padding:0 16px}}
 .brand{{display:flex;align-items:center;gap:8px;margin-bottom:16px;font-size:20px;font-weight:700}}
-.brand svg{{width:20px;height:20px}}
+.brand svg{{width:24px;height:24px}}
 .card{{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:32px}}
 h1{{font-size:24px;line-height:30px;font-weight:600;margin:0 0 8px}}
 p{{margin:8px 0}}

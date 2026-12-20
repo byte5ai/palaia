@@ -25,7 +25,7 @@ Umbrel does not publish a standalone schema document — the shipped apps
      (unverified here — pick the closest current category if not).
    - The icon and screenshots go into the PR body, not into `palaia/`
      (see "Screenshots and logo" below). `icon.png` in this directory is
-     palaia's mark (`v3/tools/build-mcpb/generate_icon.py`), to attach
+     palaia's app icon (source `v3/design/app-icon.svg`), to attach
      there; do not copy it into the package.
 4. Run their local validation script (their README/`AGENTS.md` names it)
    against your `palaia/` directory before opening the PR.

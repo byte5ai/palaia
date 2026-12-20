@@ -164,6 +164,8 @@ function starlightLines(tokens, theme) {
       `--sl-color-accent-high: ${c("action-hover")};`,
     );
   }
+  // The website's page glow (custom.css paints it behind the content).
+  lines.push(`--palaia-glow-1: ${c("glow-1")};`, `--palaia-glow-2: ${c("glow-2")};`);
   return lines;
 }
 
@@ -205,8 +207,39 @@ export function contrastRows(tokens) {
   }));
 }
 
+/** `rgba(r,g,b,a)` painted over an opaque `#RRGGBB`, as `#RRGGBB`. */
+export function blend(base, rgba) {
+  const [r, g, b, a] = rgba.match(/[\d.]+/g).map(Number);
+  const mix = (offset, top) =>
+    Math.round(parseInt(base.slice(offset, offset + 2), 16) * (1 - a) + top * a)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${mix(1, r)}${mix(3, g)}${mix(5, b)}`.toUpperCase();
+}
+
+/**
+ * The page is not plain `canvas`: glow-1 and glow-2 lie on it (the website's
+ * background), alone or on top of each other. A pair declared on `canvas` must
+ * reach its minimum on every one of those mixes too. The docs site uses
+ * `surface` as its page in light (Starlight's convention), so in light the
+ * same mixes are measured over `surface` as well.
+ */
+export function pageBackgrounds(tokens, theme) {
+  const glow1 = colorValue(tokens, "glow-1", theme);
+  const glow2 = colorValue(tokens, "glow-2", theme);
+  const pages = theme === "light" ? ["canvas", "surface"] : ["canvas"];
+  return pages.flatMap((name) => {
+    const base = colorValue(tokens, name, theme);
+    return [
+      { label: `${name} under glow-1`, hex: blend(base, glow1) },
+      { label: `${name} under glow-2`, hex: blend(base, glow2) },
+      { label: `${name} under both glows`, hex: blend(blend(base, glow2), glow1) },
+    ];
+  });
+}
+
 function contrastFailures(tokens) {
-  return contrastRows(tokens).flatMap((row) =>
+  const plain = contrastRows(tokens).flatMap((row) =>
     ["light", "dark"]
       .filter((theme) => row[theme] < row.min)
       .map(
@@ -214,6 +247,23 @@ function contrastFailures(tokens) {
           `${row.fg} on ${row.bg} (${theme}): ${row[theme].toFixed(2)}:1, needs ${row.min}:1 — ${row.use}`,
       ),
   );
+  const glowing = tokens.contrast
+    .filter((pair) => pair.bg === "canvas")
+    .flatMap((pair) =>
+      ["light", "dark"].flatMap((theme) =>
+        pageBackgrounds(tokens, theme)
+          .map((page) => ({
+            page,
+            ratio: contrastRatio(colorValue(tokens, pair.fg, theme), page.hex),
+          }))
+          .filter(({ ratio }) => ratio < pair.min)
+          .map(
+            ({ page, ratio }) =>
+              `${pair.fg} on ${page.label} (${theme}): ${ratio.toFixed(2)}:1, needs ${pair.min}:1 — ${pair.use}`,
+          ),
+      ),
+    );
+  return [...plain, ...glowing];
 }
 
 // --------------------------------------------- tables of the specification
