@@ -58,7 +58,7 @@
   --border-control: #808B9B;
   --text: #1D232C;
   --text-2: #4B5563;
-  --text-3: #667080;
+  --text-3: #5A6373;
   --brand: #009FE3;
   --brand-from: #4F6BEA;
   --brand-via: #0A9FD0;
@@ -78,8 +78,8 @@
   --neutral: #4B5563;
   --neutral-bg: #EDEEEF;
   --scrim: rgba(6,10,18,.5);
-  --glow-1: rgba(96,150,255,.14);
-  --glow-2: rgba(160,110,255,.10);
+  --glow-1: rgba(96,150,255,.12);
+  --glow-2: rgba(160,110,255,.08);
   --shadow-card: 0 1px 2px rgba(15,21,32,.06);
   --shadow-overlay: 0 12px 32px rgba(15,21,32,.18);
 }

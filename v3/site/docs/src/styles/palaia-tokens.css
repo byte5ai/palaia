@@ -30,7 +30,7 @@
   --sl-color-gray-1: #1D232C;
   --sl-color-gray-2: #1D232C;
   --sl-color-gray-3: #4B5563;
-  --sl-color-gray-4: #667080;
+  --sl-color-gray-4: #5A6373;
   --sl-color-gray-5: #E2E6EE;
   --sl-color-gray-6: #EEF1F6;
   --sl-color-gray-7: #F4F6FA;
@@ -38,6 +38,6 @@
   --sl-color-accent-low: #E6F0F6;
   --sl-color-accent: #0369A1;
   --sl-color-accent-high: #04618F;
-  --palaia-glow-1: rgba(96,150,255,.14);
-  --palaia-glow-2: rgba(160,110,255,.10);
+  --palaia-glow-1: rgba(96,150,255,.12);
+  --palaia-glow-2: rgba(160,110,255,.08);
 }

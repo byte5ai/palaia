@@ -81,7 +81,7 @@ COLORS: dict[str, tuple[str, str]] = {
     "border-control": ("#808B9B", "#6F7B8C"),
     "text": ("#1D232C", "#EEF2F8"),
     "text-2": ("#4B5563", "#BEC9DC"),
-    "text-3": ("#667080", "#8E9AB0"),
+    "text-3": ("#5A6373", "#8E9AB0"),
     "action": ("#0369A1", "#88EAFF"),
     "action-hover": ("#04618F", "#CBF8FF"),
     "on-action": ("#FFFFFF", "#060A12"),

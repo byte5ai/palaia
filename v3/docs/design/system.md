@@ -90,7 +90,7 @@ Settings › General › Appearance sets that attribute (System / Light / Dark).
 | `border-control` | #808B9B | #6F7B8C | The edge of inputs, selects, text areas and the search box: 3:1 or more against surface and surface-muted (WCAG 1.4.11). |
 | `text` | #1D232C | #EEF2F8 | Titles and body text on canvas or surface. |
 | `text-2` | #4B5563 | #BEC9DC | Descriptions and helper text. |
-| `text-3` | #667080 | #8E9AB0 | Metadata only (timestamps, counts); never below 12px. |
+| `text-3` | #5A6373 | #8E9AB0 | Metadata only (timestamps, counts); never below 12px. |
 | `brand` | #009FE3 | #48E3FF | palaia cyan: focus ring, selection marker, illustrations. The logo uses the brand gradient (brand-from, brand-via, brand-to). Never as a background behind white text. |
 | `brand-from` | #4F6BEA | #92ACFF | First stop of the brand gradient: the logo's three rings (taken from the website's HubMark). |
 | `brand-via` | #0A9FD0 | #48E3FF | Middle stop of the brand gradient. |
@@ -110,8 +110,8 @@ Settings › General › Appearance sets that attribute (System / Light / Dark).
 | `neutral` | #4B5563 | #BEC9DC | Status text and dot: off, not set up. |
 | `neutral-bg` | #EDEEEF | #1C2435 | Status pill background for neutral. |
 | `scrim` | rgba(6,10,18,.5) | rgba(3,6,12,.6) | The veil behind a dialog, a side panel and the drawer; with glow-1 and glow-2 the only colours that are not opaque. |
-| `glow-1` | rgba(96,150,255,.14) | rgba(18,36,85,.53) | Blue glow on the page background, top right (the website's hero light). Decoration only; never behind text without a card. |
-| `glow-2` | rgba(160,110,255,.10) | rgba(54,22,90,.33) | Violet glow on the page background, beside glow-1. |
+| `glow-1` | rgba(96,150,255,.12) | rgba(18,36,85,.53) | Blue glow on the page background, top right (the website's hero light). Decoration only; gen-tokens measures every pair declared on canvas also under the glows. |
+| `glow-2` | rgba(160,110,255,.08) | rgba(54,22,90,.33) | Violet glow on the page background, beside glow-1. |
 <!-- generated:color:end -->
 
 **Surfaces.** `canvas` is the page; `surface` is anything that sits on it
@@ -313,8 +313,8 @@ themes. A pair below its minimum fails the build.
 | `text-2` on `surface` | 7.6:1 | 11.1:1 | 4.5:1 | Descriptions and helpers |
 | `text-2` on `surface-muted` | 6.7:1 | 10.3:1 | 4.5:1 | Descriptions on a hover row or a muted card |
 | `text-2` on `info-bg` | 6.5:1 | 9.0:1 | 4.5:1 | Descriptions on a selected row |
-| `text-3` on `surface` | 5.0:1 | 6.5:1 | 4.5:1 | Metadata on a card |
-| `text-3` on `canvas` | 4.6:1 | 7.0:1 | 4.5:1 | Metadata on the page |
+| `text-3` on `surface` | 6.1:1 | 6.5:1 | 4.5:1 | Metadata on a card |
+| `text-3` on `canvas` | 5.6:1 | 7.0:1 | 4.5:1 | Metadata on the page |
 | `action` on `surface` | 5.9:1 | 13.5:1 | 4.5:1 | Links and plain buttons |
 | `action` on `info-bg` | 5.1:1 | 11.0:1 | 4.5:1 | The selected navigation item |
 | `on-action` on `action` | 5.9:1 | 14.4:1 | 4.5:1 | The primary button |
@@ -327,7 +327,7 @@ themes. A pair below its minimum fails the build.
 | `error` on `surface` | 6.5:1 | 6.7:1 | 4.5:1 | Field errors and destructive buttons |
 | `border-control` on `surface` | 3.5:1 | 4.3:1 | 3:1 | The edge of an input or a secondary button |
 | `border-control` on `surface-muted` | 3.0:1 | 4.0:1 | 3:1 | The edge of a read-only input |
-| `text-3` on `surface` | 5.0:1 | 6.5:1 | 3:1 | The outline of a checkbox, a radio and the off switch |
+| `text-3` on `surface` | 6.1:1 | 6.5:1 | 3:1 | The outline of a checkbox, a radio and the off switch |
 | `focus` on `surface` | 5.9:1 | 12.1:1 | 3:1 | The focus ring on a card |
 | `focus` on `canvas` | 5.5:1 | 12.9:1 | 3:1 | The focus ring on the page |
 <!-- generated:contrast:end -->

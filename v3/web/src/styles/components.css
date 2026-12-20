@@ -18,8 +18,8 @@ html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; padding: 0; }
 /* The page background of the website (byte5ai/palaia-website): the canvas
    with a blue and a violet glow at the top right, fixed to the window so it
-   stays put while the content scrolls. Decoration only: text always sits on
-   a card or on the plain canvas colour, which the contrast checks measure. */
+   stays put while the content scrolls. Text on the page sits on these glows;
+   gen-tokens measures every pair declared on canvas under them as well. */
 :root {
   --page-background:
     radial-gradient(ellipse 42rem 36rem at 76% 21rem, var(--glow-1), transparent) fixed,
