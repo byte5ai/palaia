@@ -3,7 +3,7 @@ title: Utiliser les outils d'IA sur ton serveur palaia
 description: Laisse palaia ranger ta mémoire avec Claude Code, Codex, Antigravity ou Grok Build, connectés sur ton serveur avec ton propre forfait, ou avec une clé d'API.
 translated_from:
   _frontmatter: "5ffea00879"
-  _intro: "d1f28988bd"
+  _intro: "c3093c8288"
   which-tools: "88c6d05752"
   install-and-sign-in-from-the-dashboard: "3646ad52b3"
   what-palaia-never-touches: "a7cff2003f"
@@ -18,7 +18,13 @@ d'API fonctionne aussi, mais tu paies alors le fournisseur à chaque
 exécution.
 
 Tu choisis sous **Réglages › Modèle**. Sans modèle, palaia ne range
-simplement rien ; tout le reste fonctionne comme avant.
+simplement rien ; tout le reste fonctionne comme avant. Tant que tu n'as pas
+choisi de modèle ni répondu « Ne pas ranger », l'Aperçu te le rappelle, et
+son bouton **Configurer** ouvre **Configurer le rangement** : le modèle,
+puis quand ranger chaque mémoire, puis ce qui se passe maintenant. Si
+l'outil d'IA choisi est déconnecté ou n'est plus là, ou si la clé d'API a
+atteint sa limite mensuelle, l'Aperçu te prévient, et **Corriger** te
+ramène au modèle.
 
 ## Quels outils {#which-tools}
 

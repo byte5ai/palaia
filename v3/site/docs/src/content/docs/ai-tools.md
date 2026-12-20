@@ -9,7 +9,12 @@ signed in **on your palaia server** with your own plan. An API key works
 too, but you then pay the provider for every run.
 
 You choose under **Settings › Model**. Without a model, palaia simply
-doesn't tidy up; everything else works as before.
+doesn't tidy up; everything else works as before. Until you choose a model or
+answer "Don't tidy up", the Overview reminds you, and its **Set up** button
+opens **Set up tidying**: the model, then when to tidy up each memory, then
+what happens now. When the chosen AI tool is signed out or gone, or the API
+key reached its monthly limit, the Overview warns you, and **Fix** leads
+back to the model.
 
 ## Which tools
 

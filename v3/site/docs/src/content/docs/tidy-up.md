@@ -10,9 +10,11 @@ you. It only does so after you said whether and how, for each memory.
 
 ## You decide, per memory
 
-palaia asks in three places, and changes nothing until you answered:
+palaia asks in four places, and changes nothing until you answered:
 
 - when you set palaia up (the **When to tidy up** step),
+- on the Overview, while a memory has no answer: its button opens **Set up
+  tidying**, which asks for the model first if none is chosen,
 - before every import (the dashboard's import screen, your AI in the chat,
   or `palaia import` on the command line),
 - any time under **Memories › Consolidation**.

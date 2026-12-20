@@ -3,7 +3,7 @@ title: Usa las herramientas de IA en tu servidor de palaia
 description: Deja que palaia ordene tu memoria con Claude Code, Codex, Antigravity o Grok Build, con la sesión iniciada en tu servidor con tu propio plan, o con una clave de API.
 translated_from:
   _frontmatter: "5ffea00879"
-  _intro: "d1f28988bd"
+  _intro: "c3093c8288"
   which-tools: "88c6d05752"
   install-and-sign-in-from-the-dashboard: "3646ad52b3"
   what-palaia-never-touches: "a7cff2003f"
@@ -18,7 +18,12 @@ clave de API también sirve, pero entonces pagas al proveedor por cada
 ejecución.
 
 Lo eliges en **Ajustes › Modelo**. Sin modelo, palaia simplemente no ordena;
-todo lo demás funciona igual que antes.
+todo lo demás funciona igual que antes. Hasta que elijas un modelo o respondas
+«No ordenar», el Resumen te lo recuerda, y su botón **Configurar** abre
+**Configurar el orden**: el modelo, luego cuándo ordenar cada memoria y
+después qué pasa ahora. Si la herramienta de IA elegida tiene la sesión
+cerrada o ya no está, o la clave de API alcanzó su límite mensual, el
+Resumen te avisa, y **Arreglar** te lleva de vuelta al modelo.
 
 ## Qué herramientas {#which-tools}
 

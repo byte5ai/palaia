@@ -4,7 +4,7 @@ description: Wie palaia Doppeltes zusammenführt, importierte Notizen einsortier
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "04639dd624"
+  you-decide-per-memory: "ed5a9aeb1e"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "605ea271cb"
   the-journal-and-undo: "91a6d93a82"
@@ -19,9 +19,12 @@ wenn du für jedes Gedächtnis gesagt hast, ob und wie.
 
 ## Du entscheidest, für jedes Gedächtnis {#you-decide-per-memory}
 
-palaia fragt an drei Stellen und ändert nichts, bis du geantwortet hast:
+palaia fragt an vier Stellen und ändert nichts, bis du geantwortet hast:
 
 - wenn du palaia einrichtest (der Schritt **Wann aufräumen**),
+- in der Übersicht, solange ein Gedächtnis keine Antwort hat: Ihr Knopf
+  öffnet **Aufräumen einrichten**, das zuerst nach dem Modell fragt, wenn
+  keins gewählt ist,
 - vor jedem Import (auf der Import-Seite im Dashboard, bei deiner KI im
   Chat oder mit `palaia import` auf der Kommandozeile),
 - jederzeit unter **Gedächtnisse › Aufräumen**.

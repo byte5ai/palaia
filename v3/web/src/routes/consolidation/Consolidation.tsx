@@ -13,6 +13,7 @@
  * which are still English.
  */
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import {
   Button,
@@ -25,6 +26,7 @@ import {
   Field,
   Input,
   InlineEmpty,
+  LinkButton,
   LoadingState,
   StatusPill,
   useToast,
@@ -74,6 +76,9 @@ function ConsolidationScreen() {
   const t = useMessages(consolidationMessages);
   const locale = useLocale();
   const [vaults, setVaults] = useState<VaultSummary[] | null>(null);
+  // Issue 1221: the Overview's "when to tidy up" note links to one memory.
+  const [params] = useSearchParams();
+  const asked = params.get("memory");
   const [vault, setVault] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -86,7 +91,10 @@ function ConsolidationScreen() {
         if (cancelled) return;
         const writable = list.filter((v) => v.writable);
         setVaults(writable);
-        setVault((current) => current || writable[0]?.key || "");
+        setVault(
+          (current) =>
+            current || writable.find((v) => v.key === asked)?.key || writable[0]?.key || "",
+        );
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(describeApiError(err, locale));
@@ -94,7 +102,7 @@ function ConsolidationScreen() {
     return () => {
       cancelled = true;
     };
-  }, [attempt, locale]);
+  }, [attempt, locale, asked]);
 
   if (vaults === null) {
     return error ? (
@@ -284,7 +292,15 @@ function MemoryPanel({ vault }: { vault: string }) {
         </Callout>
       ) : null}
       {!status.model_active ? (
-        <Callout tone="info" title={t.noModelTitle}>
+        <Callout
+          tone="info"
+          title={t.noModelTitle}
+          actions={
+            <LinkButton size="sm" variant="primary" to="/tidy-up">
+              {t.noModelSetUp}
+            </LinkButton>
+          }
+        >
           {t.noModelText}
         </Callout>
       ) : null}

@@ -27,9 +27,11 @@ import {
 import { useToast } from "../components/Toast";
 import type {
   AiToolsMoved,
+  AiToolsView,
   BackupTargetsResponse,
   FunnelStatus,
   InstalledAddon,
+  ModelView,
   NoticeKey,
   Notices,
   RecentChange,
@@ -46,6 +48,7 @@ import { exactTime, spokenDuration, timeAgo } from "../lib/format";
 import { hubHealth } from "../lib/health";
 import { type Locale, messagesFor, useLocale, useMessages } from "../lib/i18n";
 import { nextPollDelay, POLL_INITIAL_MS } from "../lib/polling";
+import { TOOL_LABELS, tidyUpNeed } from "../lib/tidyUp";
 import {
   ClientsIcon,
   ErrorIcon,
@@ -152,13 +155,6 @@ async function carryOverLegacy(dismissed: Dismissed): Promise<Dismissed> {
   return current;
 }
 
-const TOOL_LABELS: Record<string, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  agy: "Antigravity",
-  grok: "Grok Build",
-};
-
 function lastBackup(
   state: BackupState,
   locale: Locale,
@@ -207,6 +203,11 @@ export function Home() {
   const [index, setIndex] = useState<IndexProgress | null>(null);
   const [tokens, setTokens] = useState<TokenInfo[] | null>(null);
   const [setup, setSetup] = useState<SetupStatus | null>(null);
+  // Issue 1221: whether a model files and tidies up; null until it answered.
+  const [model, setModel] = useState<ModelView | null>(null);
+  const [declining, setDeclining] = useState(false);
+  // Only read while an AI tool is the chosen model: whether it still works.
+  const [tools, setTools] = useState<AiToolsView | null>(null);
   const [backups, setBackups] = useState<BackupState>(undefined);
   const [funnel, setFunnel] = useState<FunnelStatus | null>(null);
   const [loadedChanges, setLoadedChanges] = useState<RecentChange[]>([]);
@@ -255,6 +256,18 @@ export function Home() {
       })
       .catch(() => {
         // older hubs: nothing to say about the AI tools here
+      });
+    api
+      .model()
+      .then(async (value) => {
+        if (cancelled) return;
+        setModel(value);
+        if (value.choice !== "tool") return;
+        const state = await api.aiTools().catch(() => null);
+        if (!cancelled) setTools(state);
+      })
+      .catch(() => {
+        // older hubs, or not allowed: nothing to say about tidying up
       });
     api
       .listInstalledAddons()
@@ -449,6 +462,23 @@ export function Home() {
     toolsMoved !== null &&
     dismissed !== null &&
     dismissed["ai-tools-moved"] !== movedSignature(toolsMoved);
+  // Issue 1221: one note for tidying up: not set up, not working, or not
+  // decided when. Read-only memories never hold it open.
+  const tidy = tidyUpNeed(
+    model,
+    setup,
+    vaults ? vaults.filter((vault) => vault.writable).map((vault) => vault.key) : null,
+    tools,
+  );
+  const declineTidying = () => {
+    if (!setup) return;
+    setDeclining(true);
+    api
+      .updateSetup({ skipped: [...setup.skipped, "model"] })
+      .then(setSetup)
+      .catch(() => toast.show(t.dismissFailed))
+      .finally(() => setDeclining(false));
+  };
   const updatesValue = updatesSignature(addonUpdates);
   const showAddonUpdates =
     addonUpdates.length > 0 &&
@@ -587,6 +617,65 @@ export function Home() {
                 toolsMoved.tools.map((tool) => TOOL_LABELS[tool] ?? tool),
               ),
             )}
+          </Callout>
+        </div>
+      ) : null}
+
+      {tidy?.kind === "model" ? (
+        <div data-testid="tidy-up-model">
+          <Callout
+            tone="info"
+            title={t.tidyTitle}
+            actions={
+              <>
+                <LinkButton size="sm" variant="primary" to="/tidy-up">
+                  {t.tidySetUp}
+                </LinkButton>
+                <Button size="sm" variant="plain" loading={declining} onClick={declineTidying}>
+                  {t.tidyDecline}
+                </Button>
+              </>
+            }
+          >
+            {t.tidyText}
+          </Callout>
+        </div>
+      ) : null}
+
+      {tidy?.kind === "broken" ? (
+        <div data-testid="tidy-up-broken">
+          <Callout
+            tone="warn"
+            title={t.brokenTitle}
+            actions={
+              <LinkButton size="sm" variant="primary" to="/tidy-up?step=model">
+                {t.brokenFix}
+              </LinkButton>
+            }
+          >
+            {tidy.reason === "limit"
+              ? t.brokenLimit
+              : tidy.reason === "signed-out"
+                ? t.brokenSignedOut(tidy.tool ?? "")
+                : tidy.reason === "missing"
+                  ? t.brokenMissing(tidy.tool ?? "")
+                  : t.brokenUnusable(tidy.tool ?? "")}
+          </Callout>
+        </div>
+      ) : null}
+
+      {tidy?.kind === "when" ? (
+        <div data-testid="tidy-up-when">
+          <Callout
+            tone="info"
+            title={t.whenTitle}
+            actions={
+              <LinkButton size="sm" variant="primary" to="/tidy-up?step=when">
+                {t.whenOpen}
+              </LinkButton>
+            }
+          >
+            {t.whenText(new Intl.ListFormat(locale, { type: "conjunction" }).format(tidy.memories))}
           </Callout>
         </div>
       ) : null}
