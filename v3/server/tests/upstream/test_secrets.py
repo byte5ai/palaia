@@ -91,6 +91,16 @@ def test_the_value_is_encrypted_at_rest(tmp_path: Path) -> None:
     assert SECRET.encode() not in bytes(stored)
 
 
+def test_every_commit_is_synced_to_disk(tmp_path: Path) -> None:
+    """#1242: a stored copy survives a power cut, so its original may go."""
+    store = SecretStore(tmp_path / "home")
+    try:
+        (level,) = store._conn.execute("PRAGMA synchronous").fetchone()
+    finally:
+        store.close()
+    assert level == 2  # FULL
+
+
 def test_put_get_delete_and_names_only_listing(secret_store: SecretStore) -> None:
     secret_store.put("b-token", "value-b")
     secret_store.put("a-token", SECRET)

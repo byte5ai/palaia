@@ -158,6 +158,10 @@ class PendingChange:
     #: The change failed and is being undone (#1092): the next start puts
     #: the settings before it back instead of completing it.
     undo: bool = False
+    #: Secret names the old settings used that completing the change must
+    #: not delete (#1242): an add-on's own route credentials whose copy in
+    #: the network route was not confirmed stay in the store.
+    keep_secrets: tuple[str, ...] = ()
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -173,6 +177,7 @@ class PendingChange:
             "auth_env": self.auth_env,
             "previous": self.previous,
             "undo": self.undo,
+            "keep_secrets": list(self.keep_secrets),
         }
 
     @classmethod
@@ -203,6 +208,7 @@ class PendingChange:
             auth_env=_text(data, "auth_env", optional=True),
             previous=previous,
             undo=undo,
+            keep_secrets=_list_of_names(data, "keep_secrets"),
         )
 
 

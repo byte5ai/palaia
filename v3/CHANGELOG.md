@@ -69,7 +69,12 @@ capability a user would notice.
   falls back to the server's own connection. On a Linux kernel 6.7 or newer,
   the AI tools can only connect through their route. Your AI app reads and
   changes the route with the settings tools. The browser add-on's own route
-  setting moves here, with the route you had set.
+  setting moves here, with the route you had set; its stored password and
+  auth key are deleted only once their copy is stored, so an interrupted
+  start never loses them. **Settings › AI tools** shows for each tool
+  whether it is held to its route, and why a tool whose route does not work
+  is not started. On this server's own connection palaia keeps using a
+  proxy set in its own environment (`HTTPS_PROXY`), as before.
 
 ### palaia agents
 

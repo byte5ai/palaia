@@ -455,6 +455,42 @@ async def test_migration_keeps_an_existing_route_secret(tmp_path: Path) -> None:
     assert dropped == [("browser", False)]
 
 
+async def test_migration_keeps_the_old_secret_when_its_copy_does_not_read_back(
+    tmp_path: Path,
+) -> None:
+    """#1242: the add-on's own secret may go only once its copy is stored."""
+    store = {"old-proxy-pw": "browser-pw"}
+    service = _service(
+        tmp_path,
+        NetworkSettings(),
+        secrets=store,
+        addons=FakeAddons([_addon("browser", "settings")]),
+    )
+    dropped: list[tuple[str, bool]] = []
+
+    async def take() -> list[Any]:
+        return [
+            SimpleNamespace(
+                addon_key="browser",
+                route="proxy",
+                proxy_url="http://proxy.example.net:3128",
+                proxy_username=None,
+                tailscale_exit_node=None,
+                proxy_password_secret="old-proxy-pw",
+                tailscale_auth_key_secret=None,
+            )
+        ]
+
+    async def drop(key: str, copied: bool) -> None:
+        dropped.append((key, copied))
+
+    def lost(_name: str, _value: str) -> None:
+        """A write that never reached the store."""
+
+    await migrate_addon_routes(service, take, drop, store.get, lost)
+    assert dropped == [("browser", False)]
+
+
 def _helper(
     tools: list[str],
     *,

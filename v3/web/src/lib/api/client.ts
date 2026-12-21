@@ -1520,6 +1520,14 @@ export interface AiToolRow {
   sign_in_hint: string | null;
   /** Claude Code asks for 4 GB of RAM and this server has less. */
   ram_warning: boolean;
+  /** Why the tool's network route can't be used now; palaia then starts
+   * none of its programs (SPEC-709). */
+  route_error: string | null;
+  /** Whether the helper keeps the tool on its network route (Landlock);
+   * `null` on the direct route or while the route can't be used. */
+  route_enforced: boolean | null;
+  /** Why the route isn't enforced, in the helper's words. */
+  route_enforcement_reason: string | null;
 }
 
 export interface AiToolsHelper {

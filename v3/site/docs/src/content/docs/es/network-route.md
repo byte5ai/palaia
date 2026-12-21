@@ -4,12 +4,12 @@ description: Envía palaia, sus complementos y las herramientas de IA de tu serv
 translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "8c9810f6a4"
-  choose-a-route: "5d34fe60ce"
+  choose-a-route: "671e496c50"
   a-proxy: "8f8602cf45"
   a-tailscale-exit-node: "1f027a30d5"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "215653c9a0"
+  check-that-it-works: "d744e40b87"
   let-your-ai-change-the-route: "198851e225"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
@@ -44,6 +44,9 @@ En **Ruta de todo el servidor** elige una de tres:
 | La conexión propia de este servidor | palaia se conecta como lo hace el propio servidor (lo predeterminado). |
 | Proxy | Todo pasa por el proxy que indiques. |
 | Nodo de salida de Tailscale | palaia se une a tu red de Tailscale como un dispositivo propio y envía el tráfico por el nodo de salida que indiques. |
+
+Con la conexión propia de este servidor, palaia sigue usando un proxy
+configurado en su propio entorno (`HTTPS_PROXY`).
 
 Después rellena lo que necesita la ruta y pulsa **Guardar**. palaia la aplica
 enseguida: los complementos que cambian de ruta se reinician una vez.
@@ -118,6 +121,9 @@ sin conexión hasta que funcione, y la página lo dice.
 Una herramienta de IA está obligada a usar su ruta: solo puede conectarse a la
 ruta y al propio palaia. Eso necesita un kernel de Linux 6.7 o más reciente;
 en uno más antiguo, su fila dice **No se impone en este servidor**.
+
+**Ajustes › Herramientas de IA** también lo muestra para cada herramienta y
+avisa cuando su ruta no funciona.
 
 ## Dejar que tu IA cambie la ruta {#let-your-ai-change-the-route}
 
