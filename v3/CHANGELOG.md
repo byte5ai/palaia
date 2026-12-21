@@ -10,7 +10,11 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc22 — 2026-12-21 (release candidate)
+
+palaia takes over the look of its website: the new logo everywhere, and in
+the dark theme the website's background and accent colour. Still a
+pre-release — the `:beta` channel.
 
 ### Look
 
