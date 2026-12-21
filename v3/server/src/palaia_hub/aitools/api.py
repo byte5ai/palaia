@@ -62,6 +62,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..config import installed_with
 from ..i18n import define_messages
 from ..modes.cloud_entry import is_cloud_entry
 from ..modes.patch import replace_config_section
@@ -190,6 +191,10 @@ class AiToolsView(BaseModel):
     helper: HelperOut | None = None
     tools: list[ToolOut] = Field(default_factory=list)
     moved: MovedOut | None = None
+    #: How palaia was installed (``PALAIA_INSTALL``: installer, pi, docker;
+    #: unset elsewhere), so the dashboard names the fix that fits this
+    #: install when the AI tools are not available (#1237).
+    install: Literal["installer", "pi", "docker"] | None = None
 
 
 class SignOutOut(BaseModel):
@@ -657,14 +662,16 @@ def build_ai_tools_router(
     model_lock = asyncio.Lock()
 
     async def _detect(refresh: bool) -> AiToolsView:
+        install = cast(Literal["installer", "pi", "docker"] | None, installed_with())
         reason = client.unavailable_reason()
         if reason is not None:
-            return AiToolsView(available=False, reason=reason)
+            return AiToolsView(available=False, reason=reason, install=install)
         try:
             result = await client.detect(refresh=refresh)
-            return _view(result, read_moved_note(moved_note_path(client)))
+            view = _view(result, read_moved_note(moved_note_path(client)))
+            return view.model_copy(update={"install": install})
         except HelperUnavailable as exc:
-            return AiToolsView(available=False, reason=str(exc))
+            return AiToolsView(available=False, reason=str(exc), install=install)
         except (HelperError, HelperProtocolError) as exc:
             raise _helper_failure(exc) from exc
 

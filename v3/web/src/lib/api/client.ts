@@ -1525,6 +1525,9 @@ export interface AiToolsView {
   tools: AiToolRow[];
   /** Set while tools a move left behind still need installing or signing in. */
   moved?: AiToolsMoved | null;
+  /** How palaia was installed (`PALAIA_INSTALL`), so the unavailable hint
+   * names the fix that fits: on a Raspberry Pi its own update or a restart. */
+  install?: "installer" | "pi" | "docker" | null;
 }
 
 /** One line of an install's streamed answer. */

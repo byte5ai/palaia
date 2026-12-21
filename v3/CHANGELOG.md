@@ -35,6 +35,11 @@ capability a user would notice.
 
 ### Dashboard
 
+- On the Raspberry Pi, the AI tools page's hint when the AI tools are not
+  available names the Pi's own fix: restart the Raspberry Pi, or update
+  palaia in Settings › Updates, instead of the installer, which a Pi does
+  not have; installer installs keep their hint; in all five languages
+  (#1237).
 - The AI tools on the server say less and mean it (#1240): the pill
   carries a tool's state and the row adds only its version, plan or what
   is wrong; the sign-in hint shows when the sign-in starts. A running
