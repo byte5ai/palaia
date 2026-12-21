@@ -7,7 +7,7 @@ translated_from:
   the-shape-of-a-rule: "0e820bd7ec"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
-  agent-targets: "21efaa6050"
+  agent-targets: "d0ba6f44e7"
   webhooks: "832df82e01"
 ---
 
@@ -92,6 +92,9 @@ Chaque cible et chaque automatisation ont une limite d'appels par heure
 (20 si tu ne la changes pas). Quand un appel échoue, palaia ne réessaie que
 là où cela ne peut pas lancer l'agent deux fois : une routine Claude, ou un
 message à un Managed Agent, qui est peut-être déjà arrivé n'est pas renvoyé.
+Si palaia s'arrête au milieu d'un tel appel d'une automatisation, le journal
+de l'automatisation affiche la livraison comme **Incertain**, et palaia ne la
+renvoie pas non plus après le redémarrage.
 **Tester** envoie un court message de test comme un vrai appel. Les détails
 de chaque sorte sont dans la
 [référence des cibles d'agents](https://github.com/byte5ai/palaia/blob/main/v3/docs/targets.md).

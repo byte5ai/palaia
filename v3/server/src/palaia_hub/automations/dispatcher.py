@@ -388,12 +388,27 @@ class AutomationDispatcher:
                 )
             return
         attempt = row.attempts + 1
+        interrupted = row.attempt_state == "interrupted"
+        if interrupted and not self._may_resend(row):
+            target = row.rendered_action.get("target", "?")
+            error = (
+                f"palaia stopped while it was handing this to the target {target!r}. The call "
+                "may have arrived, and that kind of target would start a second run on a "
+                "second call, so palaia did not send it again. Check the target's own runs."
+            )
+            self._outbox.mark_unclear(row.id, error=error)
+            self._emit_event("automation.failed", row, automation=automation, error=error)
+            return
+        # Durable before anything is sent: a stop during the call leaves the
+        # row marked, never looking untried (issue #1153).
+        self._outbox.mark_sending(row.id)
         try:
             await self._execute_as(
                 automation,
                 row.action_kind,
                 row.rendered_action,
-                first_attempt=attempt == 1,
+                # An interrupted attempt was counted against the hourly limits.
+                first_attempt=attempt == 1 and not interrupted,
                 caused_by=row.caused_by,
             )
         except ActionDeferred as exc:
@@ -418,6 +433,14 @@ class AutomationDispatcher:
             return
         self._outbox.mark_delivered(row.id)
         self._emit_event("automation.fired", row, automation=automation)
+
+    def _may_resend(self, row: DeliveryRow) -> bool:
+        """Whether ``row``'s action may be handed over again after an attempt
+        that may have arrived: everything palaia does itself may, a target
+        only where its kind recognises a retry (issue #1153)."""
+        if row.action_kind != "target" or self._targets is None:
+            return True
+        return self._targets.resend_safe(str(row.rendered_action.get("target", "")))
 
     def _fail(
         self,
@@ -711,6 +734,11 @@ class AutomationDispatcher:
         cadence (issue #339) — once at start, then every ``prune_every_seconds``.
         """
         last_prune = float("-inf")
+        recovered = self._outbox.recover_interrupted()
+        if recovered:
+            logger.warning(
+                "%d automation deliveries were being handed over when palaia stopped", recovered
+            )
         while True:
             try:
                 if time.monotonic() - last_prune >= prune_every_seconds:

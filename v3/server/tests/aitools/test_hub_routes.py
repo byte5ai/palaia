@@ -529,3 +529,40 @@ def test_a_new_choice_reaches_the_next_session_without_a_restart(hub: Hub) -> No
     assert result.stdout == "api ran"
     assert api.requests[0].endpoint == "http://127.0.0.1:8421/mcp/curator"
     assert [r["op"] for r in hub.fake.requests].count("run") == 1
+
+
+def test_another_api_provider_keeps_the_stored_keys_endpoint(hub: Hub) -> None:
+    """#1194: Settings › Model switched from one API provider to another
+    keeps the first provider's key bound to the endpoint it was set up for,
+    also across a restart (config.yaml)."""
+    from palaia_hub.agents.model import bound_endpoint, endpoint_problem
+    from palaia_hub.config import load_config
+
+    local = "http://localhost:11434/v1"
+    proxy = "https://proxy.example/v1"
+    hub.secrets.put(api_key_secret_name("openai_compatible"), "sk-test-local")
+    hub.secrets.put(api_key_secret_name("anthropic"), "sk-test-proxy")
+    hub.secrets.put(api_key_secret_name("openai"), "sk-test-openai")
+    local_api = {"provider": "openai_compatible", "base_url": local, "model": "llama3"}
+    assert hub.client.put("/api/model", json={"choice": "api", "api": local_api}).status_code == 200
+    proxied = {"provider": "anthropic", "base_url": proxy}
+    assert hub.client.put("/api/model", json={"choice": "api", "api": proxied}).status_code == 200
+    plain = {"provider": "openai"}
+    assert hub.client.put("/api/model", json={"choice": "api", "api": plain}).status_code == 200
+
+    for current in (
+        hub.selection.current,
+        load_config(hub.home, create_if_missing=False).model,
+    ):
+        assert bound_endpoint("openai_compatible", current) == local
+        assert bound_endpoint("anthropic", current) == proxy
+        own = ModelSettings.model_validate({"choice": "api", "api": local_api})
+        assert endpoint_problem(own, current) is None
+        # The anthropic key never goes to Anthropic's own address.
+        assert endpoint_problem(
+            ModelSettings.model_validate({"choice": "api", "api": {"provider": "anthropic"}}),
+            current,
+        )
+    # Nothing a client sends sets the record.
+    body = {"choice": "api", "api": plain, "key_endpoints": {"anthropic": "https://x.example"}}
+    assert hub.client.put("/api/model", json=body).status_code == 422

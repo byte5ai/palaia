@@ -95,10 +95,13 @@ def bound_endpoint(provider: ProviderName, hub: ModelSettings | None) -> str:
 
     The API settings stay stored while Settings › Model shows an AI tool,
     and so does the key's endpoint: what is chosen to run right now does
-    not move it.
+    not move it. Neither does choosing another API provider: the endpoint
+    each provider's key was set up for is kept with the settings (#1194).
     """
     if hub is not None and hub.api is not None and hub.api.provider == provider:
         return resolve_base_url(hub.api)
+    if hub is not None and provider in hub.key_endpoints:
+        return hub.key_endpoints[provider].rstrip("/")
     return (PROVIDERS[provider].default_base_url or "").rstrip("/")
 
 

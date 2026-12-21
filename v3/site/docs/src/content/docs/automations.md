@@ -75,7 +75,10 @@ dashboard sign-in (Settings › Access & sign-in).
 Each target and each automation has a limit of calls per hour (20 unless
 you change it). When a call fails, palaia tries again only where that
 cannot start the agent twice: a Claude routine, or a message to a Managed
-Agent, that may have arrived is not sent again. **Test it** sends a short
+Agent, that may have arrived is not sent again. If palaia stops in the
+middle of such a call from an automation, the automation's log shows the
+delivery as **Unclear**, and palaia does not send it again after the
+restart either. **Test it** sends a short
 test message as a real call. The details for each kind are in the
 [agent targets reference](https://github.com/byte5ai/palaia/blob/main/v3/docs/targets.md).
 

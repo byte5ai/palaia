@@ -838,7 +838,11 @@ export interface AgentTestResult {
 }
 
 export type DeliveryStatus =
-  "pending" | "delivered" | "dead" | "condition_not_matched";
+  | "pending"
+  | "delivered"
+  | "dead"
+  | "condition_not_matched"
+  | "unclear";
 
 export interface DeliveryLogEntry {
   id: number;

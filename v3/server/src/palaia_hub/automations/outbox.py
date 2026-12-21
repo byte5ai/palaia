@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
     created_at TEXT NOT NULL,
     test INTEGER NOT NULL DEFAULT 0,
     caused_by TEXT NOT NULL DEFAULT '[]',
+    attempt_state TEXT NOT NULL DEFAULT '',
     UNIQUE(automation_id, event_id)
 );
 CREATE INDEX IF NOT EXISTS idx_automation_deliveries_due
@@ -83,6 +84,10 @@ class DeliveryRow:
     #: order (empty for an event nothing automated caused). The dispatcher
     #: never fires an automation on an event its own chain caused.
     caused_by: tuple[str, ...] = ()
+    #: Where the attempt under way stands (issue #1153): ``""`` none,
+    #: ``sending`` handed to the action right now, ``interrupted`` the hub
+    #: stopped while it was being handed over, so it may have arrived.
+    attempt_state: str = ""
 
 
 def _row_to_delivery(row: sqlite3.Row) -> DeliveryRow:
@@ -99,6 +104,7 @@ def _row_to_delivery(row: sqlite3.Row) -> DeliveryRow:
         created_at=str(row["created_at"]),
         test=bool(row["test"]),
         caused_by=tuple(str(item) for item in json.loads(row["caused_by"] or "[]")),
+        attempt_state=str(row["attempt_state"] or ""),
     )
 
 
@@ -135,6 +141,10 @@ class AutomationOutbox:
         if "caused_by" not in columns:  # an outbox from before rc19
             self._conn.execute(
                 "ALTER TABLE deliveries ADD COLUMN caused_by TEXT NOT NULL DEFAULT '[]'"
+            )
+        if "attempt_state" not in columns:  # an outbox from before rc23
+            self._conn.execute(
+                "ALTER TABLE deliveries ADD COLUMN attempt_state TEXT NOT NULL DEFAULT ''"
             )
         self._conn.commit()
         # SPEC-502: same reasoning as the hooks outbox — queued rows hold
@@ -248,10 +258,33 @@ class AutomationOutbox:
             ).fetchall()
         return [_row_to_delivery(row) for row in rows]
 
+    def mark_sending(self, row_id: int) -> None:
+        """Record, durably and before anything is sent, that an attempt is
+        being handed over now (issue #1153): a stop before its outcome is
+        written leaves the row ``interrupted`` (:meth:`recover_interrupted`)
+        instead of looking as if nothing had been tried."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE deliveries SET attempt_state = 'sending' WHERE id = ?", (row_id,)
+            )
+            self._conn.commit()
+
+    def recover_interrupted(self) -> int:
+        """At the delivery worker's start: attempts a stopped hub left
+        ``sending`` become ``interrupted`` (they may have arrived); how many."""
+        with self._lock:
+            cursor = self._conn.execute(
+                "UPDATE deliveries SET attempt_state = 'interrupted' "
+                "WHERE attempt_state = 'sending' AND status = 'pending'"
+            )
+            self._conn.commit()
+            return int(cursor.rowcount or 0)
+
     def mark_delivered(self, row_id: int) -> None:
         with self._lock:
             self._conn.execute(
-                "UPDATE deliveries SET status = 'delivered', last_error = '' WHERE id = ?",
+                "UPDATE deliveries SET status = 'delivered', last_error = '', "
+                "attempt_state = '' WHERE id = ?",
                 (row_id,),
             )
             self._conn.commit()
@@ -260,17 +293,20 @@ class AutomationOutbox:
         with self._lock:
             self._conn.execute(
                 "UPDATE deliveries SET attempts = attempts + 1, "
-                "next_attempt_at = ?, last_error = ? WHERE id = ?",
+                "next_attempt_at = ?, last_error = ?, attempt_state = '' WHERE id = ?",
                 (time.time() + delay_seconds, error, row_id),
             )
             self._conn.commit()
 
     def defer(self, row_id: int, *, delay_seconds: float, note: str) -> None:
         """Look at a pending row again later *without* counting an attempt
-        (issue #367) — nothing was tried, the automation is merely disabled."""
+        (issue #367) — nothing was tried, the automation is merely disabled,
+        or the receiver did not take it. An ``interrupted`` mark stays: the
+        earlier attempt may still have arrived."""
         with self._lock:
             self._conn.execute(
-                "UPDATE deliveries SET next_attempt_at = ?, last_error = ? WHERE id = ?",
+                "UPDATE deliveries SET next_attempt_at = ?, last_error = ?, attempt_state = "
+                "CASE WHEN attempt_state = 'sending' THEN '' ELSE attempt_state END WHERE id = ?",
                 (time.time() + delay_seconds, note, row_id),
             )
             self._conn.commit()
@@ -279,7 +315,19 @@ class AutomationOutbox:
         with self._lock:
             self._conn.execute(
                 "UPDATE deliveries SET attempts = attempts + 1, "
-                "status = 'dead', last_error = ? WHERE id = ?",
+                "status = 'dead', last_error = ?, attempt_state = '' WHERE id = ?",
+                (error, row_id),
+            )
+            self._conn.commit()
+
+    def mark_unclear(self, row_id: int, *, error: str) -> None:
+        """Resolve a row whose interrupted attempt may have arrived at a
+        receiver that would act twice on a second one (issue #1153): it is
+        not sent again, and the log says the delivery is unclear."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE deliveries SET attempts = attempts + 1, "
+                "status = 'unclear', last_error = ?, attempt_state = '' WHERE id = ?",
                 (error, row_id),
             )
             self._conn.commit()

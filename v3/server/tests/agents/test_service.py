@@ -9,18 +9,20 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
 from palaia_hub.agents.runtime import AskingChat
-from palaia_hub.agents.store import AgentError
+from palaia_hub.agents.service import AgentService
+from palaia_hub.agents.store import AgentError, AgentJournal, AgentStore
 from palaia_hub.curator.models import SessionResult
 from palaia_hub.curator.session import SessionRequest
 from palaia_hub.events.schema import Envelope
 from palaia_hub.supervisor.policy import JobResult
 from palaia_hub.telegram.models import InboundMessage, NotPermittedError
 
-from .conftest import DIGEST, Harness, spec, until
+from .conftest import DIGEST, Harness, ScriptedRunner, spec, until
 
 pytestmark = pytest.mark.anyio
 
@@ -157,6 +159,64 @@ async def test_an_automations_order_waits_as_its_own_run_and_is_never_dropped(
     prompts = [r.prompt for r in harness.runner.requests[1:]]
     assert any("text one" in p for p in prompts)
     assert any("text two" in p for p in prompts)
+
+
+async def test_an_automations_order_waiting_for_its_run_survives_a_restart(
+    harness: Harness, tmp_path: Path
+) -> None:
+    """#1189: the agent queued an automation's order behind a running run
+    and the hub restarted before it started; the order runs after the
+    restart, and only once."""
+    gate = asyncio.Event()
+
+    async def model(request: SessionRequest) -> SessionResult:
+        await gate.wait()
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    service = harness.service
+    await service.create("watcher", spec())
+    await service.run_now("watcher")
+    await until(lambda: bool(harness.runner.requests))
+    assert await service.on_automation("watcher", "nightly rule", "order text") == "queued"
+    await service.aclose()  # the hub stops
+
+    runner = ScriptedRunner()
+    journal = AgentJournal(tmp_path / "agents" / "journal.sqlite3")
+    restarted = AgentService(
+        AgentStore(tmp_path / "agents"),
+        journal,
+        profiles=harness.host,
+        runner_factory=runner.factory,
+        tokens=harness.tokens,
+        local_base_url="http://127.0.0.1:8765",
+        agents_home=tmp_path / "agents",
+        jobs=harness.jobs,
+        hub_model=lambda: harness.hub_model[0],
+        clock=harness.clock,
+    )
+    try:
+        await restarted.start()
+        await until(lambda: len(runner.requests) == 1)
+        assert "order text" in runner.requests[0].prompt
+        await until(lambda: not restarted.view(restarted.store.require("watcher"))["running"])
+        assert journal.orders() == []
+    finally:
+        await restarted.aclose()
+        journal.close()
+    # Started once more, it does not run the order again.
+    journal = AgentJournal(tmp_path / "agents" / "journal.sqlite3")
+    try:
+        assert journal.orders() == []
+    finally:
+        journal.close()
+
+
+async def test_an_order_the_agent_did_not_take_is_not_kept(harness: Harness) -> None:
+    service = harness.service
+    await service.create("watcher", spec(enabled=False))
+    assert await service.on_automation("watcher", "rule", "text") == "disabled"
+    assert service.journal.orders() == []
 
 
 async def test_a_switched_off_agent_refuses_an_automations_order(harness: Harness) -> None:
