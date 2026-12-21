@@ -2272,7 +2272,7 @@ class InstallService:
                     complete = False
         if done.applied:
             complete = await self._remove_addon(plan, keep_data=done.keep_data) and complete
-        complete = self._restore_secrets(done.secrets) and complete
+        complete = self._restore_secrets(done.secrets, key=key) and complete
         if not done.recorded:
             return
         if not complete:
@@ -2370,16 +2370,35 @@ class InstallService:
         for name, value in secrets.items():
             self.secret_store.put(name, value)
 
-    def _restore_secrets(self, previous: dict[str, str | None]) -> bool:
+    def _secrets_referenced(self, key: str) -> frozenset[str] | None:
+        """Every secret name something other than ``key``'s job may still
+        need (#1174): what :meth:`_secrets_in_use` names for the others, and
+        what every server is set up with, active or saved, ``key``'s own
+        included. ``None`` when the saved configuration cannot be read."""
+        servers = self._server_references()
+        if servers is None:
+            return None
+        return self._secrets_in_use(except_key=key) | servers
+
+    def _restore_secrets(self, previous: dict[str, str | None], *, key: str) -> bool:
         """Give each name back what it held before :meth:`_write_secrets`.
 
-        Every name is tried; ``False`` if one could not be put back.
+        A name that held nothing before is deleted only while nothing
+        references it (#1174): another server or add-on may have been set
+        up with it meanwhile. Every name is tried; ``False`` if one could not
+        be put back, or when its references cannot be read.
         """
         restored = True
+        referenced: frozenset[str] | None = frozenset()
+        if any(value is None for value in previous.values()):
+            referenced = self._secrets_referenced(key)
         for name, value in previous.items():
             try:
                 if value is None:
-                    self.secret_store.delete(name)
+                    if referenced is None:
+                        restored = False
+                    elif name not in referenced:
+                        self.secret_store.delete(name)
                 else:
                     self.secret_store.put(name, value)
             except Exception:  # noqa: BLE001 - the original error is what matters
@@ -2391,11 +2410,15 @@ class InstallService:
         """Delete secrets ``key``'s install stored and no longer needs.
 
         Only ``market.*`` names, and none another add-on or server still
-        references (an rc15 install may share one, see :meth:`_secrets_in_use`).
-        ``False`` if one could not be deleted; a caller that is done anyway
-        logs it and goes on.
+        references (an rc15 install may share one, see :meth:`_secrets_in_use`),
+        ``key``'s own server included (#1174): whatever a server is set up
+        with, active or saved, stays. ``False`` if one could not be deleted,
+        or the saved configuration cannot be read; a caller that is done
+        anyway logs it and goes on.
         """
-        in_use = self._secrets_in_use(except_key=key)
+        in_use = self._secrets_referenced(key)
+        if in_use is None:
+            return False
         deleted = True
         for name in names:
             if not name.startswith("market.") or name in in_use:
@@ -3315,7 +3338,7 @@ class InstallService:
         """Put back a container add-on's record, container, server and the
         secrets the change wrote; True if it runs again."""
         restored = await self._undo_update(record, previous, approved, current)
-        self._restore_secrets(written)
+        self._restore_secrets(written, key=record.upstream_key)
         return restored
 
     async def _undo_remote_settings(
@@ -3362,7 +3385,7 @@ class InstallService:
                 ", ".join(named),
             )
             return open_left
-        if not self._restore_secrets(written):
+        if not self._restore_secrets(written, key=record.upstream_key):
             return open_left
         try:
             if self.installed_store.get(record.upstream_key) != record:
@@ -3379,12 +3402,25 @@ class InstallService:
         wanted = set(names)
         if not wanted:
             return []
+        referenced = self._server_references(key)
+        if referenced is None:
+            return sorted(wanted)
+        return sorted(wanted & referenced)
+
+    def _server_references(self, key: str | None = None) -> set[str] | None:
+        """The secret names servers are set up with: in the upstream
+        registry, in the gateway and in the saved ``config.yaml`` (#1092).
+        Only the server ``key``'s, or with ``None`` every server's (#1174).
+        ``None`` when the file cannot be read: then any name may be in it."""
         referenced: set[str] = set()
         configs: list[UpstreamConfig] = [
-            u for u in self.dynamic_gateway.config.upstreams if u.key == key
+            u for u in self.dynamic_gateway.config.upstreams if key is None or u.key == key
         ]
-        with contextlib.suppress(UpstreamNotConfiguredError):
-            configs.append(self.upstream_service.config(key))
+        if key is None:
+            configs.extend(self.upstream_service.configs.values())
+        else:
+            with contextlib.suppress(UpstreamNotConfiguredError):
+                configs.append(self.upstream_service.config(key))
         for upstream in configs:
             if upstream.auth is not None:
                 referenced.add(upstream.auth.secret_name)
@@ -3393,7 +3429,7 @@ class InstallService:
             saved = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}
             servers = (saved.get("gateway") or {}).get("upstreams") or []
             for server in servers:
-                if not isinstance(server, dict) or server.get("key") != key:
+                if not isinstance(server, dict) or (key is not None and server.get("key") != key):
                     continue
                 auth = server.get("auth")
                 if isinstance(auth, dict) and isinstance(auth.get("secret_name"), str):
@@ -3405,8 +3441,8 @@ class InstallService:
             pass
         except Exception:  # noqa: BLE001 - unreadable: every name may be in it
             logger.exception("could not read the saved server configuration")
-            return sorted(wanted)
-        return sorted(wanted & referenced)
+            return None
+        return referenced
 
     async def _settings_changed(
         self, record: InstalledAddonRecord, change: SettingsChange

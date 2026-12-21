@@ -43,6 +43,10 @@ capability a user would notice.
   longer sends the add-on's previous headers and key to another server: if
   the server under its name connects to another address by the next start,
   palaia leaves that server's settings alone and says so (#1173).
+- Undoing an add-on's settings change no longer deletes a stored key that a
+  server is still set up with: before palaia deletes a key, it checks every
+  server and add-on, the add-on's own server included, in what runs and in
+  the saved configuration (#1174).
 - The add-on list no longer waits up to 30 seconds while a container add-on
   is being updated: the supervisor reads the add-on's health output without
   waiting for the update, and palaia waits at most 3 seconds for it (#1207).
