@@ -43,6 +43,7 @@ from fastmcp.client.transports import StreamableHttpTransport
 
 from ..curator.models import SessionResult
 from ..curator.session import MCP_SERVER_NAME, SessionRequest
+from ..netroute.transport import routed_client
 from .model_settings import ApiModelSettings, api_key_secret_name
 from .providers import ProviderInfo, provider_info, resolve_base_url, resolve_model
 from .spending import SpendingLedger, SpendingLedgerError
@@ -532,7 +533,7 @@ class ApiSessionRunner:
         self.max_turns = max_turns
 
     def _default_http_client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(timeout=httpx.Timeout(self.timeout, connect=15.0))
+        return routed_client(timeout=httpx.Timeout(self.timeout, connect=15.0))
 
     async def run(self, request: SessionRequest) -> SessionResult:
         started = time.monotonic()

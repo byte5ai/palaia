@@ -67,6 +67,7 @@ from ..credentials.addresses import (
 )
 from ..credentials.paths import canonical_path, is_plain
 from ..i18n import Text, define_messages
+from ..netroute.transport import wrap
 from ..security.bounded_fetch import BoundedResponse, ResponseTooLargeError, send_bounded
 
 #: How long one discovery or registration request may take.
@@ -969,8 +970,9 @@ class SignInBackend(CheckedBackend):
 def sign_in_client(server_url: str, *, resolve: Resolver = system_resolve) -> httpx.AsyncClient:
     """The HTTP client for the sign-in steps of the server at ``server_url``:
     no redirects followed, every connection checked by :class:`SignInBackend`.
-    Behind an outbound proxy of the hub's environment the requests go
-    through it, tunnelled to the checked addresses."""
+    On the hub's network route (SPEC-709), or behind an outbound proxy of
+    the hub's environment on the direct route, the requests go through it,
+    tunnelled to the checked addresses."""
     host = (urlsplit(server_url).hostname or "").lower()
 
     def backend(proxy: httpx.Proxy | None = None) -> SignInBackend:
@@ -979,8 +981,12 @@ def sign_in_client(server_url: str, *, resolve: Resolver = system_resolve) -> ht
         )
 
     return httpx.AsyncClient(
-        transport=CheckedTransport(verify=True, backend=backend()),
-        mounts=environment_proxy_mounts(True, backend),
+        transport=wrap(
+            CheckedTransport(verify=True, backend=backend()),
+            direct_mounts=environment_proxy_mounts(True, backend),
+            proxied=lambda url: CheckedTransport(verify=True, backend=backend(httpx.Proxy(url))),
+            resolve=resolve,
+        ),
         follow_redirects=False,
         trust_env=False,
     )

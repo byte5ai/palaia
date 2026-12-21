@@ -47,15 +47,25 @@ authentication from it.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastmcp.server.auth.ssrf import SSRFError, SSRFFetchError, ssrf_safe_fetch
+import httpx
+from fastmcp.server.auth.ssrf import (
+    SSRFError,
+    SSRFFetchError,
+    format_ip_for_url,
+    ssrf_safe_fetch,
+    validate_url,
+)
 
 from ..i18n import define_messages
+from ..netroute.transport import hub_route, routed_client
+from ..security.bounded_fetch import ResponseTooLargeError, send_bounded
 from .errors import OAuthError
 
 logger = logging.getLogger("palaia_hub.oauth.cimd")
@@ -411,12 +421,7 @@ class CimdFetcher:
         if not is_cimd_client_id(client_id):
             raise OAuthError("invalid_client_metadata", _T.later("url_not_https"))
         try:
-            body = await ssrf_safe_fetch(
-                client_id,
-                max_size=MAX_DOCUMENT_BYTES,
-                timeout=FETCH_TIMEOUT_SECONDS,
-                overall_timeout=OVERALL_TIMEOUT_SECONDS,
-            )
+            body = await fetch_document(client_id)
         except (SSRFError, SSRFFetchError) as exc:
             logger.info("refused to fetch client-id metadata document: %s", type(exc).__name__)
             raise OAuthError("invalid_client_metadata", _T.later("fetch_unsafe")) from exc
@@ -425,6 +430,67 @@ class CimdFetcher:
         except json.JSONDecodeError as exc:
             raise OAuthError("invalid_client_metadata", _T.later("not_json")) from exc
         return validate_metadata(document, expected_client_id=client_id)
+
+
+async def fetch_document(url: str) -> bytes:
+    """The body at ``url``, fetched SSRF-safely along the hub's network route.
+
+    On the direct route this is fastmcp's ``ssrf_safe_fetch``, unchanged. On
+    another route (SPEC-709) the same check comes first, fastmcp's own
+    ``validate_url`` (https, and every address the name resolves to is
+    public), and the request is the one ``ssrf_safe_fetch`` makes: to each
+    checked address in turn, ``Host`` and TLS name pinned to the URL's
+    host, no redirect, the same size cap and deadlines, only through the
+    route gateway's tunnel to that address.
+
+    Raises:
+        SSRFError: the URL failed the check; nothing was sent.
+        SSRFFetchError: no checked address answered with the document.
+    """
+    if hub_route().kind == "direct":
+        return await ssrf_safe_fetch(
+            url,
+            max_size=MAX_DOCUMENT_BYTES,
+            timeout=FETCH_TIMEOUT_SECONDS,
+            overall_timeout=OVERALL_TIMEOUT_SECONDS,
+        )
+    validated = await validate_url(url)
+    targets: list[tuple[str, dict[str, str], dict[str, str]]] = [
+        (
+            f"https://{format_ip_for_url(ip)}:{validated.port}{validated.path}",
+            {"Host": validated.hostname},
+            {"sni_hostname": validated.hostname},
+        )
+        for ip in validated.resolved_ips
+    ] or [(url, {}, {})]  # FASTMCP_SSRF_TRUST_PROXY: the proxy resolves the name.
+    last: Exception | None = None
+    try:
+        async with (
+            asyncio.timeout(OVERALL_TIMEOUT_SECONDS),
+            routed_client(timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=False) as client,
+        ):
+            for target, headers, extensions in targets:
+                try:
+                    response = await send_bounded(
+                        client,
+                        "GET",
+                        target,
+                        max_bytes=MAX_DOCUMENT_BYTES,
+                        error_body=False,
+                        headers=headers,
+                        extensions=extensions,
+                    )
+                except httpx.HTTPError as exc:
+                    last = exc
+                    continue
+                if response.status_code != 200:
+                    raise SSRFFetchError(f"HTTP {response.status_code} fetching {url}")
+                return response.content
+    except TimeoutError as exc:
+        raise SSRFFetchError(f"Overall timeout exceeded: {url}") from exc
+    except ResponseTooLargeError as exc:
+        raise SSRFFetchError(f"Response too large (max {MAX_DOCUMENT_BYTES})") from exc
+    raise SSRFFetchError(f"Error fetching {url}: {last}") from last
 
 
 class StaticCimdFetcher(CimdFetcher):
@@ -511,6 +577,7 @@ __all__ = [
     "REQUIRED_GRANT_TYPE",
     "CimdFetcher",
     "StaticCimdFetcher",
+    "fetch_document",
     "is_cimd_client_id",
     "log_ignored_grant_types",
     "match_redirect_uri",

@@ -34,6 +34,7 @@ from ..credentials.addresses import (
     CheckedTransport,
     environment_proxy_mounts,
 )
+from ..netroute.transport import wrap
 from .adapters import ADAPTERS, CallContext, CallFailed
 from .framing import Forward
 from .ledger import TargetLedger
@@ -103,8 +104,9 @@ def default_client_factory() -> ClientFactory:
     public addresses and one that also reaches the hub's own network (for a
     target its owner allowed there). Both check and pin every address they
     connect to (:mod:`palaia_hub.credentials.addresses`), follow no
-    redirect, keep no cookie, and go through the outbound proxy the hub's
-    environment names."""
+    redirect, keep no cookie, and follow the hub's network route (SPEC-709):
+    through the route gateway, tunnelled to the checked address, or directly
+    through the outbound proxy the hub's environment names."""
     clients: dict[bool, httpx.AsyncClient] = {}
 
     def factory(private_network: bool) -> httpx.AsyncClient:
@@ -115,8 +117,13 @@ def default_client_factory() -> ClientFactory:
                 return CheckedBackend(allow_private=private_network, proxy=proxy)
 
             client = httpx.AsyncClient(
-                transport=CheckedTransport(verify=True, backend=backend()),
-                mounts=environment_proxy_mounts(True, backend),
+                transport=wrap(
+                    CheckedTransport(verify=True, backend=backend()),
+                    direct_mounts=environment_proxy_mounts(True, backend),
+                    proxied=lambda url: CheckedTransport(
+                        verify=True, backend=backend(httpx.Proxy(url))
+                    ),
+                ),
                 follow_redirects=False,
                 trust_env=False,
                 cookies=_no_cookies(),
