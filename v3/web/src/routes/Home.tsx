@@ -59,6 +59,7 @@ import {
   WarningIcon,
 } from "../shell/icons";
 import { homeMessages } from "./Home.messages";
+import { CHECKING_POLL_MS } from "./settings/useAiTools";
 
 /** Issue 1058: the start-up problems used to show only on the setup page,
  * which nothing links to once setup is done. Each one names the page that
@@ -212,7 +213,8 @@ export function Home() {
   const [model, setModel] = useState<ModelView | null>(null);
   const [declining, setDeclining] = useState(false);
   // Only read while an AI tool is the chosen model: whether it still works.
-  const [tools, setTools] = useState<AiToolsView | null>(null);
+  // `undefined` until the list answered, `null` when it could not be read.
+  const [tools, setTools] = useState<AiToolsView | null | undefined>(undefined);
   const [backups, setBackups] = useState<BackupState>(undefined);
   const [funnel, setFunnel] = useState<FunnelStatus | null>(null);
   const [loadedChanges, setLoadedChanges] = useState<RecentChange[]>([]);
@@ -481,6 +483,29 @@ export function Home() {
       .catch(() => toast.show(t.dismissFailed))
       .finally(() => setDeclining(false));
   };
+  // Issue 1225: while the chosen AI tool is still being checked, read the
+  // list again until the check has a verdict, so a warning still comes.
+  const chosenChecking =
+    model?.choice === "tool" &&
+    (tools?.tools.some((row) => row.tool === model.tool && row.state === "checking") ?? false);
+  useEffect(() => {
+    if (!chosenChecking) return;
+    let cancelled = false;
+    const id = window.setInterval(() => {
+      api
+        .aiTools()
+        .then((state) => {
+          if (!cancelled) setTools(state);
+        })
+        .catch(() => {
+          // the next round asks again
+        });
+    }, CHECKING_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [chosenChecking]);
   const updatesValue = updatesSignature(addonUpdates);
   const showAddonUpdates =
     addonUpdates.length > 0 &&

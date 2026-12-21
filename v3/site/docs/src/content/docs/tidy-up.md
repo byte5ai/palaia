@@ -13,8 +13,11 @@ you. It only does so after you said whether and how, for each memory.
 palaia asks in four places, and changes nothing until you answered:
 
 - when you set palaia up (the **When to tidy up** step),
-- on the Overview, while a memory has no answer: its button opens **Set up
-  tidying**, which asks for the model first if none is chosen,
+- on the Overview: without a model it says palaia doesn't tidy up yet,
+  with **Set up** (which opens **Set up tidying**) and **Don't tidy up**;
+  after that answer it says nothing more. With a model, it names each
+  memory without an answer to when to tidy up and leads to that step.
+  Memories palaia can only read never count,
 - before every import (the dashboard's import screen, your AI in the chat,
   or `palaia import` on the command line),
 - any time under **Memories › Tidying up**.

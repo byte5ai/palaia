@@ -4,7 +4,7 @@ description: Come palaia unisce i doppioni, sistema le note importate e segna qu
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "dbadd1db05"
+  you-decide-per-memory: "5621e17972"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "ea743503fe"
   the-journal-and-undo: "ff8260d8c6"
@@ -21,9 +21,11 @@ tuo. Lo fa solo dopo che hai detto se e come, per ogni memoria.
 palaia lo chiede in quattro punti, e non cambia nulla finché non hai risposto:
 
 - quando configuri palaia (il passaggio **Quando riordinare**),
-- nella Panoramica, finché una memoria non ha risposta: il suo pulsante apre
-  **Configura il riordino**, che chiede prima il modello se non ne è stato
-  scelto nessuno,
+- nella Panoramica: senza modello dice che palaia non riordina ancora, con
+  **Configura** (che apre **Configura il riordino**) e **Non riordinare**;
+  dopo questa risposta non dice più nulla. Con un modello, nomina ogni
+  memoria senza risposta su quando riordinare e porta a quel passaggio. Le
+  memorie che palaia può solo leggere non contano mai,
 - prima di ogni importazione (la schermata di importazione della dashboard, la tua AI
   nella chat, oppure `palaia import` sulla riga di comando),
 - in qualsiasi momento in **Memorie › Riordino**.

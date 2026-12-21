@@ -56,6 +56,13 @@ capability a user would notice.
   installed keeps its place in the list; **Manage**, and an "Install and
   connect" link for an add-on installed already, open that add-on under
   Installed (#1224).
+- Set up tidying: a saved model moves on to the next step even when the
+  setup status does not answer right after; an API key saved at its monthly
+  limit says so instead of "palaia tidies up now"; times are named as the
+  palaia server's. The Overview decides its tidying note only once the
+  chosen AI tool's check has a verdict, and asks again while it runs.
+  Choosing a model forgets an earlier "Don't tidy up", so a later return to
+  no model asks again (#1225).
 
 ### Documentation
 

@@ -787,6 +787,31 @@ describe("Overview — tidying up was never set up (issue 1221)", () => {
     expect(screen.queryByTestId("tidy-up-when")).toBeNull();
   });
 
+  it("asks the AI tools again while the chosen one is checked, and warns once it has a verdict (issue 1225)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = (state: string) =>
+      ({ available: true, tools: [{ tool: "claude", label: "Claude Code", state }] }) as unknown as AiToolsView;
+    mockApi({
+      model: { choice: "tool", tool: "claude" },
+      tools: view("checking"),
+      setup: { consolidation_unanswered: ["work"] },
+    });
+    vi.spyOn(api, "aiTools")
+      .mockResolvedValueOnce(view("checking"))
+      .mockResolvedValue(view("signed_out"));
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    await waitFor(() => expect(api.aiTools).toHaveBeenCalledTimes(1));
+    // No verdict yet: neither the "when" note nor a warning on a guess.
+    expect(screen.queryByTestId("tidy-up-when")).toBeNull();
+    expect(screen.queryByTestId("tidy-up-broken")).toBeNull();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await screen.findByTestId("tidy-up-broken")).toHaveTextContent(
+      "Claude Code is signed out on the palaia server",
+    );
+    expect(screen.queryByTestId("tidy-up-when")).toBeNull();
+  });
+
   it("warns when the API key reached its monthly limit", async () => {
     mockApi({
       model: { choice: "api", usage: { limit_reached: true } as ModelView["usage"] },

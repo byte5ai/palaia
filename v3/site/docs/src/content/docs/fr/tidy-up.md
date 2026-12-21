@@ -4,7 +4,7 @@ description: Comment palaia fusionne les doublons, classe les notes importées e
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "dbadd1db05"
+  you-decide-per-memory: "5621e17972"
   what-a-run-does: "658e0600c8"
   what-it-never-does: "ea743503fe"
   the-journal-and-undo: "ff8260d8c6"
@@ -23,9 +23,12 @@ palaia pose la question à quatre endroits, et ne change rien tant que tu
 n'as pas répondu :
 
 - quand tu configures palaia (l'étape **Quand ranger**),
-- dans l'Aperçu, tant qu'une mémoire n'a pas de réponse : son bouton ouvre
-  **Configurer le rangement**, qui demande d'abord le modèle si aucun n'est
-  choisi,
+- dans l'Aperçu : sans modèle, il dit que palaia ne range pas encore, avec
+  **Configurer** (qui ouvre **Configurer le rangement**) et **Ne pas
+  ranger** ; après cette réponse, il ne dit plus rien. Avec un modèle, il
+  nomme chaque mémoire sans réponse sur le moment du rangement et mène à
+  cette étape. Les mémoires que palaia peut seulement lire ne comptent
+  jamais,
 - avant chaque import (l'écran d'import du tableau de bord, ton IA dans le
   chat, ou `palaia import` en ligne de commande),
 - à tout moment sous **Mémoires › Rangement**.
