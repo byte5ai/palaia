@@ -151,6 +151,9 @@ async def test_an_automation_hands_the_event_to_a_target_and_a_retry_keeps_its_i
     assert len(fake.requests) == 2 and len(keys) == 1
     assert "captured Hi" in fake.json()["text"]
     assert svc.ledger.calls_last_hour("hook") == 1
+    # Issue #1164: the same key comes with the same body; the label's
+    # marker was drawn anew for every attempt.
+    assert fake.requests[0].content == fake.requests[1].content
 
 
 async def test_an_automation_never_retries_a_routine_that_may_have_started(

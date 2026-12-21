@@ -61,6 +61,12 @@ capability a user would notice.
   most 256 KiB of it (none for a web service, whose status is enough), and
   a whole call takes at most twice its timeout, so a target that keeps
   sending slowly cannot hold the automations' delivery worker (#1159).
+- A retry of a target call sends the same body under the same
+  `Idempotency-Key`. The marker in the label around the forwarded content
+  was drawn anew for every attempt, so a receiver that checks a repeated key
+  against its body refused the retry; it is now drawn once per call and
+  kept for its retries, in the automation's outbox and for a Telegram
+  rule's retries (#1164).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

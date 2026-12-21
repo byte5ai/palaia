@@ -341,3 +341,22 @@ def test_a_rule_to_a_missing_target_is_warned_about_at_startup(tmp_path: Path) -
 
     _add_http(targets)
     assert TelegramRuntime(telegram, bot, mode="cloud").startup_warnings() == []  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
+async def test_an_in_memory_retry_sends_the_same_body_under_the_same_key(tmp_path: Path) -> None:
+    """Issue #1164: every attempt framed the content with a new marker, so a
+    retry sent a different body under the same ``Idempotency-Key``."""
+    answers = iter([httpx.Response(503), httpx.Response(204)])
+    targets, hook = target_service(tmp_path, lambda _: next(answers))
+    _add_http(targets)
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+
+    await telegram.handle_update("ops", _update(60, "deploy", 12))
+    await _settle(targets)
+
+    assert len(hook.requests) == 2
+    first, second = hook.requests
+    assert first.headers["idempotency-key"] == second.headers["idempotency-key"]
+    assert first.content == second.content
+    await targets.aclose()

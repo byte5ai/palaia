@@ -36,7 +36,7 @@ from ..messenger.models import MessengerError
 from ..notifications.store import NotificationStore
 from ..stash.models import StashError
 from ..stash.service import StashService
-from ..targets.framing import Forward
+from ..targets.framing import Forward, new_marker
 from ..targets.service import TargetService
 from ..vault import VaultNotFoundError, VaultRegistry
 from . import conditions
@@ -202,6 +202,9 @@ def render_action(action: Action, envelope: Envelope, *, automation_id: str = ""
             # The same on every retry of this delivery, so a target that
             # recognises retries acts once (issue #1103).
             "call_id": f"palaia-automation-{automation_id}-{envelope.id}",
+            # The label's marker, drawn once: every retry sends the same body
+            # under the same ``Idempotency-Key`` (issue #1164).
+            "marker": new_marker(),
         }
     if isinstance(action, AgentAction):
         return {
@@ -520,6 +523,8 @@ class AutomationDispatcher:
             conversation=f"automation:{automation.id}",
             call_id=str(rendered.get("call_id") or f"palaia-automation-{automation.id}"),
             event=str(rendered.get("event", "")) or None,
+            # A row queued before the marker was kept gets a new one.
+            marker=str(rendered.get("marker") or "") or new_marker(),
         )
         result = await self._targets.call(
             str(rendered.get("target", "")),

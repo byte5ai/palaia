@@ -76,7 +76,9 @@ the content (its first line, `From … in …`), never in the label or the HTTP
 body's `source` field.
 
 The marker is drawn at random for every call, so the content cannot fake
-the end of the label. This is the same idea as Claude Code's own
+the end of the label. A retry of the same call keeps its marker (an
+automation keeps it in its outbox row), so it sends the same body under the
+same `Idempotency-Key`. This is the same idea as Claude Code's own
 `<routine-fire-payload>` wrapper: the target's saved instructions decide what
 to do with the content.
 
