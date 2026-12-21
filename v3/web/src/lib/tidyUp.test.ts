@@ -57,6 +57,19 @@ describe("tidyUpNeed (issue 1221)", () => {
     expect(tidyUpNeed(claude, SETUP, [], null)).toBeNull();
   });
 
+  it("decides the 'when' note only once the chosen tool's check has a verdict (issue 1225)", () => {
+    const claude = { ...MODEL, choice: "tool" as const, tool: "claude" as const };
+    const open = { ...SETUP, consolidation_unanswered: ["work"] };
+    expect(tidyUpNeed(claude, open, ["work"], undefined)).toBeNull();
+    expect(tidyUpNeed(claude, open, ["work"], tools("checking"))).toBeNull();
+    expect(tidyUpNeed(claude, open, ["work"], tools("signed_in"))).toEqual({
+      kind: "when",
+      memories: ["work"],
+    });
+    // No helper to ask: the note does not wait for an answer that never comes.
+    expect(tidyUpNeed(claude, open, ["work"], null)).toEqual({ kind: "when", memories: ["work"] });
+  });
+
   it("warns when the API key reached its limit", () => {
     const api = {
       ...MODEL,

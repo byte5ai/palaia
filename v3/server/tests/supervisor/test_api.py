@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from palaia_hub.market.supervisor_client import SupervisorClient
+from palaia_hub.market.supervisor_client import SupervisorClient, SupervisorRequestError
 from palaia_hub.supervisor import server as server_module
 from palaia_hub.supervisor.api import build_supervisor_app
 from palaia_hub.supervisor.docker_api import (
@@ -242,3 +242,19 @@ async def test_the_hub_reads_the_health_output_and_tolerates_an_older_supervisor
         transport=httpx.MockTransport(lambda _r: httpx.Response(404, json={"detail": "Not Found"})),
     )
     assert await older.health_output("browser") is None
+
+
+async def test_the_hub_reads_an_add_ons_last_lines(
+    engine: DockerEngine, fake_docker: FakeDocker, tmp_path: Path
+) -> None:
+    """Issue #1210: the hub's client asks for what an add-on printed last, to
+    quote it when the add-on stopped right after starting."""
+    (tmp_path / "token").write_text(TOKEN, encoding="utf-8")
+    supervisor = AddonSupervisor(engine, hub_container=None)
+    await supervisor.start()
+    app = build_supervisor_app(supervisor, token=TOKEN)
+    client = SupervisorClient(tmp_path, transport=httpx.ASGITransport(app=app))
+    await client.apply("browser", AddonSpec(image=IMAGE, port=8931))
+    assert await client.logs("browser", tail=3) == "hello\n"
+    with pytest.raises(SupervisorRequestError):
+        await client.logs("not-installed", tail=3)

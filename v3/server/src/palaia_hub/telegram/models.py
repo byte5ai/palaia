@@ -170,8 +170,8 @@ _T = define_messages(
                 "letters, digits, '_' or '-', starting with a letter or digit"
             ),
             "session_needs_profile": (
-                "a session destination needs `profile`: the MCP profile (tool set) whose "
-                "Claude Code session receives — the profile of the access key the "
+                "a session destination needs `profile`: the tool set whose Claude Code "
+                "session receives — the tool set of the access key the "
                 "palaia-channel plugin uses."
             ),
             "session_only_session": "`session` is only meaningful for kind: session, not {kind!r}",
@@ -194,7 +194,7 @@ _T = define_messages(
                 "remove the route — as written, nothing would ever match it."
             ),
             "grant_unknown_bot": (
-                "telegram grant for profile {profile!r} names bot(s) "
+                "telegram grant for tool set {profile!r} names bot(s) "
                 "{unknown}, which are not configured under telegram.bots "
                 "(configured: {configured})."
             ),

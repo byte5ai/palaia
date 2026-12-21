@@ -724,7 +724,7 @@ _T = define_messages(
                 "Fix: edit that one, or choose another key."
             ),
             "used_rules": "rule(s) {rules}",
-            "used_grants": "the grant(s) of profile(s) {profiles}",
+            "used_grants": "the grant(s) of tool set(s) {profiles}",
             "used_and": " and ",
             "bot_in_use": (
                 "Telegram bot {key!r} is still used by {named}. "
@@ -739,10 +739,10 @@ _T = define_messages(
                 "a rule for {bot}/{chat} already exists. Fix: edit or remove that rule first."
             ),
             "curator_no_telegram": (
-                "the curator profile can never send to Telegram, so it "
-                "takes no grant. Fix: grant a profile your agents connect with."
+                "the curator's tool set can never send to Telegram, so it "
+                "takes no grant. Fix: grant a tool set your agents connect with."
             ),
-            "no_grant": "profile {profile!r} has no Telegram grant",
+            "no_grant": "tool set {profile!r} has no Telegram grant",
             "owner_only_relay": (
                 "Only a signed-in owner can change who may approve a Claude Code "
                 "session's tool use from Telegram, and nobody is signed in to this "

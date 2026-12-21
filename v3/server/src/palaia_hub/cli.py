@@ -1142,7 +1142,7 @@ def _import(args: argparse.Namespace) -> None:
         if consolidation_cli.record_import(store, memory, answer) and not args.json:
             print(
                 f"The palaia server tidies {memory!r} up within a minute; its dashboard "
-                "shows the result under Memories > Consolidation."
+                "shows the result under Memories > Tidying up."
             )
         store.close()
 

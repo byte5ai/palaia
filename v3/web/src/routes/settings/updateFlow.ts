@@ -207,7 +207,6 @@ export function failedRunNote(
     : t.runningNow(currentVersion);
 }
 
-/** What an update under way is doing right now, in one sentence. */
 /** Where a running update is, as far as the dashboard can see it: 0 the
  * request waits for the host updater, 1 the updater fetches and installs the
  * new version, 2 the hub is down because palaia restarts with it. The
@@ -221,6 +220,7 @@ export function progressPhase(status: UpdateStatus, unreachable: boolean): Progr
   return 1;
 }
 
+/** What an update under way is doing right now, in one sentence. */
 export function progressText(status: UpdateStatus, unreachable: boolean, t: UpdatesText): string {
   const pending = status.pending;
   const version = pending?.version ?? status.last_run?.version ?? "";

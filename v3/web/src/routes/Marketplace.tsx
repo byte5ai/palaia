@@ -8,7 +8,9 @@
  * official add-ons or the reviewed index this hub follows, and entries added
  * by hand, in one shape; the official MCP registry is no source since rc16,
  * owner decision 2026-12-12). `?install=<id>` — the add-on MCP App's
- * "Install and connect" link — opens Browse with that entry's install panel.
+ * "Install and connect" link — opens Browse with that entry's install panel,
+ * or, for an add-on installed already, that add-on under Installed
+ * (`?addon=<key>`, which Browse's "Manage" opens too; issue 1224).
  *
  * Every install goes through the same two steps regardless of kind: the
  * install panel (kind, source, review state and what it needs — always shown
@@ -21,7 +23,7 @@
  * "Settings" action opens the same form, filled with its plain values; a
  * secret shows only that a value is saved, and is replaced or removed.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import {
@@ -393,7 +395,9 @@ function UpdateSummary({
     <>
       <p>{version ? t.updateIntro(addon.name, version) : t.updateIntroNoVersion(addon.name)}</p>
       <div data-testid="update-settings" className="stack stack--2">
-        {kept.length > 0 ? <p>{t.updateKeepsAll}</p> : null}
+        {kept.length > 0 && dropped.length === 0 && changed.length === 0 ? (
+          <p>{t.updateKeepsAll}</p>
+        ) : null}
         {mustSet.length > 0 ? (
           <p>{t.updateNeedsSettings(settingTitles(mustSet, update.schema))}</p>
         ) : added.length > 0 ? (
@@ -658,12 +662,20 @@ function InstalledRow({
   addon,
   onChanged,
   onSignIn,
+  focused,
 }: {
   addon: InstalledAddon;
   onChanged: () => void;
   onSignIn: (target: SignInTarget) => void;
+  focused: boolean;
 }) {
   const t = useMessages(marketplaceMessages);
+  const titleId = `addon-${addon.upstream_key}`;
+  useEffect(() => {
+    if (focused) {
+      document.getElementById(titleId)?.closest(".listrow")?.scrollIntoView?.({ block: "center" });
+    }
+  }, [focused, titleId]);
   const toast = useToast();
   const [busy, setBusy] = useState<"update" | "remove" | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -731,6 +743,8 @@ function InstalledRow({
       <ListRow
         icon={<MarketplaceIcon className="icon" />}
         title={addon.name}
+        labelId={titleId}
+        selected={focused}
         description={
           route ? (
             <>
@@ -870,6 +884,7 @@ function InstalledView({
   onChanged,
   onBrowse,
   onSignIn,
+  focusKey,
 }: {
   installed: InstalledAddon[] | null;
   /** Servers connected by hand that use a sign-in (SPEC-706). */
@@ -879,6 +894,8 @@ function InstalledView({
   onChanged: () => void;
   onBrowse: () => void;
   onSignIn: (target: SignInTarget) => void;
+  /** The add-on to show: marked and scrolled to (issue 1224). */
+  focusKey: string | null;
 }) {
   const t = useMessages(marketplaceMessages);
   if (installed === null) {
@@ -918,6 +935,7 @@ function InstalledView({
               addon={addon}
               onChanged={onChanged}
               onSignIn={onSignIn}
+              focused={addon.upstream_key === focusKey}
             />
           ))}
         </Card>
@@ -950,10 +968,15 @@ function BrowseView({
   onInstalled: (addon: InstalledAddon) => void;
   /** Entry ids installed here (issue 1219). */
   installedIds: Set<string>;
-  onManage: () => void;
+  onManage: (entryId: string) => void;
 }) {
   const t = useMessages(marketplaceMessages);
   const locale = useLocale();
+  // Issue 1224: installed while this list is open — marked, but kept where
+  // it was rather than jumping to the end under the owner's pointer.
+  const [installedHere, setInstalledHere] = useState<ReadonlySet<string>>(new Set());
+  const listedLast = (entry: MarketEntry) =>
+    installedIds.has(entry.id) && !installedHere.has(entry.id);
   // The add-on MCP App's "Install and connect" deep-links here instead of
   // installing anything itself (MASTERPLAN §5.7).
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
@@ -1074,19 +1097,20 @@ function BrowseView({
         <div className="stack stack--3">
           {[
             // What is not installed yet first; the installed ones follow, marked.
-            ...entries.filter((entry) => !installedIds.has(entry.id)),
-            ...entries.filter((entry) => installedIds.has(entry.id)),
+            ...entries.filter((entry) => !listedLast(entry)),
+            ...entries.filter(listedLast),
           ].map((entry) => (
             <EntryCard
               key={entry.id}
               entry={entry}
               installed={installedIds.has(entry.id)}
-              onManage={onManage}
+              onManage={() => onManage(entry.id)}
               open={openId === entry.id}
               onToggle={() => setOpenId((current) => (current === entry.id ? null : entry.id))}
               profiles={profiles}
               onInstalled={(addon) => {
                 setOpenId(null);
+                setInstalledHere((current) => new Set(current).add(entry.id));
                 onInstalled(addon);
               }}
             />
@@ -1102,6 +1126,9 @@ export function Marketplace() {
   const [params, setParams] = useSearchParams();
   const installId = params.get("install");
   const view: View = installId || params.get("view") === "browse" ? "browse" : "installed";
+  // Issue 1224: the installed add-on to show, from Browse's "Manage" or a
+  // deep link to an add-on that is installed already.
+  const focusKey = view === "installed" ? params.get("addon") : null;
   const [profiles, setProfiles] = useState<GatewayProfile[]>([]);
   const [installed, setInstalled] = useState<InstalledAddon[] | null>(null);
   const [installedError, setInstalledError] = useState<string | null>(null);
@@ -1110,13 +1137,15 @@ export function Marketplace() {
   const toast = useToast();
 
   const setView = useCallback(
-    (next: View) => {
+    (next: View, focus?: string) => {
       setParams(
         (prev) => {
           const updated = new URLSearchParams(prev);
           updated.delete("install");
+          updated.delete("addon");
           if (next === "browse") updated.set("view", "browse");
           else updated.delete("view");
+          if (next === "installed" && focus) updated.set("addon", focus);
           return updated;
         },
         { replace: true },
@@ -1171,6 +1200,24 @@ export function Marketplace() {
     [refreshInstalled, setView],
   );
 
+  const manage = useCallback(
+    (entryId: string) => {
+      const addon = (installed ?? []).find((item) => item.entry_id === entryId);
+      setView("installed", addon?.upstream_key);
+    },
+    [installed, setView],
+  );
+
+  // Issue 1224: "Install and connect" for an add-on installed already opens
+  // that add-on, decided once against the list as the page first loads it,
+  // so installing from the same link stays on Browse.
+  const deepLinkChecked = useRef(false);
+  useEffect(() => {
+    if (deepLinkChecked.current || !installId || installed === null) return;
+    deepLinkChecked.current = true;
+    if (installed.some((addon) => addon.entry_id === installId)) manage(installId);
+  }, [installId, installed, manage]);
+
   const installedKeys = new Set((installed ?? []).map((addon) => addon.upstream_key));
   const others = upstreams.filter((upstream) => !installedKeys.has(upstream.key));
 
@@ -1210,6 +1257,7 @@ export function Marketplace() {
             onChanged={refreshInstalled}
             onBrowse={() => setView("browse")}
             onSignIn={setSignInFor}
+            focusKey={focusKey}
           />
         ) : (
           <BrowseView
@@ -1218,7 +1266,7 @@ export function Marketplace() {
             profiles={profiles}
             onInstalled={onInstalled}
             installedIds={new Set((installed ?? []).map((addon) => addon.entry_id))}
-            onManage={() => setView("installed")}
+            onManage={manage}
           />
         )}
       </TabPanel>
