@@ -993,13 +993,24 @@ class TelegramService:
                 f"{chat_ref} by its id."
             )
 
-    def _approver_of(self, message: ChannelMessage) -> bool | None:
-        """What the rule routing ``message`` now says about its sender
-        (:data:`~palaia_hub.telegram.channels.ApproverOf`)."""
+    def _approver_of(self, profile: str, name: str, message: ChannelMessage) -> bool | None:
+        """What the rule routing ``message`` now says about its sender, for
+        the session of ``profile`` holding channel ``name``
+        (:data:`~palaia_hub.telegram.channels.ApproverOf`). A sender counts
+        as an approver only where that rule is a ``kind: session`` rule
+        pointing at this very channel (issue #1166): one named on a rule
+        that delivers elsewhere approves nothing here."""
         route = self._routes.resolve_chat(message.bot, str(message.chat_id), message.chat_username)
         if route is None or not route.senders:
             return False
-        return True if route.admits(message.sender_id) else None
+        if not route.admits(message.sender_id):
+            return None
+        destination = route.destination
+        return (
+            destination.kind == "session"
+            and destination.profile == profile
+            and destination.session == name
+        )
 
     def channel_info(self, profile: str, name: str) -> ChannelInfo:
         """What the rules pointing at channel ``name`` of ``profile`` say

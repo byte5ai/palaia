@@ -31,6 +31,14 @@ capability a user would notice.
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
 
+### Telegram and Claude Code sessions
+
+- A Telegram message waiting for a Claude Code session no longer gains the
+  right to answer its tool prompts when the owner changes the chat's rule
+  before the session takes it: it keeps at most the right it had when it
+  arrived, and only while the chat's rule still points at that session's
+  channel (#1166).
+
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
 palaia takes over the look of its website: the new logo everywhere, and in

@@ -192,6 +192,59 @@ async def test_a_sender_dropped_from_the_rule_is_not_handed_over(
 
 
 @pytest.mark.anyio
+async def test_a_queued_message_gains_no_approval_right_from_the_chats_new_rule(
+    service: TelegramService,
+) -> None:
+    """Issue #1166: a message queued for the session keeps at hand-over at
+    most the approval right it had when it was queued, and only while the
+    rule routing its chat still points at this channel. A sender named only
+    on a rule that now delivers elsewhere approves nothing here."""
+    opened = await _listen(service)
+    # Eve writes in the open group (no approver), then Ada in her own chat.
+    assert (
+        await service.handle_update(
+            "personal", message_update(1, chat_id=5555, text="yes abcde", sender=EVE)
+        )
+    ).delivered
+    assert (
+        await service.handle_update("personal", message_update(2, chat_id=4242, text="yes abcde"))
+    ).delivered
+    # Before the session takes them, the owner points both chats at another
+    # session (Eve now named there) — Ada's rule keeps her name.
+    elsewhere = {"kind": "session", "session": "desk", "profile": "default"}
+    service.apply_settings(
+        TelegramSettings.model_validate(
+            {
+                **SETTINGS,
+                "routes": [
+                    SETTINGS["routes"][0] | {"destination": elsewhere},
+                    SETTINGS["routes"][1] | {"destination": elsewhere, "senders": [EVE["id"]]},
+                    SETTINGS["routes"][2],
+                ],
+            }
+        )
+    )
+    taken = await _take(service, opened)
+    assert [(m.chat_id, m.approver) for m in taken] == [(5555, False), (4242, False)]
+
+    # The same while the rule still points here: naming Eve after her
+    # message was queued gives that message no approval right.
+    service.apply_settings(TelegramSettings.model_validate(SETTINGS))
+    assert (
+        await service.handle_update(
+            "personal", message_update(4, chat_id=5555, text="yes abcde", sender=EVE)
+        )
+    ).delivered
+    named = SETTINGS["routes"][1] | {"senders": [EVE["id"]]}
+    service.apply_settings(
+        TelegramSettings.model_validate(
+            {**SETTINGS, "routes": [SETTINGS["routes"][0], named, SETTINGS["routes"][2]]}
+        )
+    )
+    assert [(m.chat_id, m.approver) for m in await _take(service, opened)] == [(5555, False)]
+
+
+@pytest.mark.anyio
 async def test_channel_info_says_when_a_rule_names_its_senders(
     service: TelegramService,
 ) -> None:

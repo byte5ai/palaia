@@ -388,14 +388,18 @@ def channel_name(name: str) -> str:
 MayReceive = Callable[[str, ChannelMessage], bool]
 
 #: What the rule that routes a message says about its sender now (issue
-#: #1083): ``None`` — the rule names its senders and this one is not among
-#: them, so the message is not handed over; ``True`` — it is, so they may
-#: answer the session's permission prompts; ``False`` — the rule is open to
-#: everyone in the chat. Asked at delivery and again at hand-over.
-ApproverOf = Callable[[ChannelMessage], bool | None]
+#: #1083), for the session of a profile holding a channel name, asked as
+#: ``approver_of(profile, name, message)``: ``None`` — the rule names its
+#: senders and this one is not among them, so the message is not handed
+#: over; ``True`` — it is, and the rule is a ``kind: session`` rule pointing
+#: at that profile's channel, so they may answer the session's permission
+#: prompts; ``False`` — the rule is open to everyone in the chat, or
+#: delivers somewhere else (issue #1166). Asked at delivery and again at
+#: hand-over.
+ApproverOf = Callable[[str, str, ChannelMessage], bool | None]
 
 
-def _open_to_all(message: ChannelMessage) -> bool | None:
+def _open_to_all(profile: str, name: str, message: ChannelMessage) -> bool | None:
     return False
 
 
@@ -744,12 +748,15 @@ class SessionChannels:
         queued = list(listener.queue)
         listener.queue.clear()
         # The grant, or the rule's senders, may have been narrowed since the
-        # message was queued.
+        # message was queued. A queued message never gains an approval right
+        # it did not have when it was queued, nor keeps one the rule routing
+        # its chat now does not give this channel (issue #1166).
         messages = []
         for message in queued:
-            approver = self._approver_of(message)
-            if approver is None or not self._may_receive(listener.profile, message):
+            now_approver = self._approver_of(listener.profile, listener.name, message)
+            if now_approver is None or not self._may_receive(listener.profile, message):
                 continue
+            approver = message.approver and now_approver
             if approver:
                 listener.remember_approver(message)
             messages.append(message.model_copy(update={"approver": approver}))
@@ -829,7 +836,7 @@ class SessionChannels:
                 "listening are not kept."
             )
         received = ChannelMessage.from_inbound(message)
-        received.approver = self._approver_of(received) is True
+        received.approver = self._approver_of(listener.profile, name, received) is True
         if not self._may_receive(listener.profile, received):
             raise NotPermittedError(
                 f"the session listening on channel {name!r} uses MCP profile "
