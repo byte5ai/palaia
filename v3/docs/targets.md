@@ -121,7 +121,11 @@ to do with the content.
   "too many requests" or server error answer), the next attempt waits at
   least that long, at most an hour; a Telegram rule's in-memory retries
   wait for it up to five minutes. A retry is not counted against the limits
-  again.
+  again. Each attempt is marked in the outbox before it is sent: when
+  palaia stops during a call, the call is made again after the restart
+  only for a kind that recognises a retry (HTTP with `retry` on, ChatGPT);
+  for a routine or a Managed Agent the delivery is marked `unclear` and
+  not sent again.
 
 ## 5. The kinds in detail
 

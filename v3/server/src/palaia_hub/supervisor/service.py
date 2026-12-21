@@ -53,6 +53,7 @@ from .policy import (
     JOB_LABEL,
     JOB_MAX_OUTPUT,
     JOB_NETWORK_LABEL,
+    JOB_RUN_LABEL,
     MANAGED_LABEL,
     MANAGED_VALUE,
     PORT_LABEL,
@@ -571,15 +572,18 @@ class AddonSupervisor:
         """Stop ``key``'s running job containers now (SPEC-704: the run that
         started them ended). Never waits for the job's lock: the job holding
         it is the one being stopped; :meth:`run_job` then reads and removes
-        the container as usual. With ``run``, a job of that run that has not
-        started yet (its image still downloading, or its request not yet
-        arrived) never starts."""
+        the container as usual. With ``run``, only that run's containers
+        stop (a stop that arrives late never reaches the next run's step,
+        #1149), and a job of that run that has not started yet (its image
+        still downloading, or its request not yet arrived) never starts."""
         check_key(key)
         if run:
             self._stopped_runs[key].append(run)
         for item in await self.engine.list_containers(label=f"{JOB_LABEL}={key}"):
             labels = item.get("Labels") or {}
             if labels.get(JOB_LABEL) != key or not is_managed(labels):
+                continue
+            if run and labels.get(JOB_RUN_LABEL) != run:
                 continue
             with contextlib.suppress(DockerAPIError):
                 await self.engine.stop_container(str(item["Id"]), seconds=1)

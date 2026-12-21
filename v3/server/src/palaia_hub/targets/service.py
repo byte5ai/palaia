@@ -311,6 +311,18 @@ class TargetService:
             reply=outcome.reply,
         )
 
+    def resend_safe(self, name: str) -> bool:
+        """Whether a call to ``name`` that may have arrived can be made again
+        without acting twice (the kind's retry rule; issue #1153): the kind
+        recognises a retry, and a web service's retries are not switched
+        off. A target that is gone answers ``True``: its call fails anyway."""
+        target = self.store.get(name)
+        if target is None:
+            return True
+        if self.kind_info(target.kind).retry not in ("safe", "keyed"):
+            return False
+        return not (target.kind == "http" and not getattr(target, "retry", True))
+
     def _refusal(
         self, target: TargetConfig, rule: str, *, test: bool, even_if_disabled: bool
     ) -> CallResult | None:

@@ -7,7 +7,7 @@ translated_from:
   setting-one-up: "71b6c1a08b"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "c58089fd7b"
+  talking-to-an-agent-in-palaias-messenger: "f46ff992a8"
   runs: "edd3df45a6"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
@@ -153,12 +153,17 @@ als Eingabe, und der Agent antwortet dem, der geschrieben hat, im selben
 Thread.
 
 - Das Handle gibt es, solange der Agent den Messenger hat, und es geht mit
-  dem Agenten. Ist der Agent ausgeschaltet, zeigt ihn das Verzeichnis als
+  dem Agenten, samt den Nachrichten, die noch auf ihn warten: Ein neuer
+  Agent mit demselben Namen sieht sie nie. Ist der Agent ausgeschaltet, zeigt ihn das Verzeichnis als
   untätig; Nachrichten an ihn warten und werden beantwortet, sobald er
   wieder an ist.
 - Nachrichten, die ankommen, während der Agent läuft, werden in einem Lauf
   danach gesammelt (höchstens die neuesten 20; der Lauf erfährt, wie viele
   weggelassen wurden).
+- Eine Nachricht, die ankommt, nachdem der Agent seine Läufe für den Tag
+  aufgebraucht hat (`limits.max_runs_per_day`), wartet und wird beantwortet,
+  sobald er wieder laufen darf, am nächsten Tag; niemand muss noch einmal
+  schreiben.
 - palaia behält das Sitzungsgeheimnis des Handles für sich, nur im
   Arbeitsspeicher, und setzt es für den Agenten ein. Das Modell sieht es
   nie; nach einem Neustart bekommt das Handle ein neues Geheimnis und

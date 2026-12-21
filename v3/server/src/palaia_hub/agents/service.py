@@ -141,6 +141,10 @@ class _Pending:
     #: folded into another waiting run (that would drop the input while the
     #: automation counts it as taken).
     keep: bool = False
+    #: The journal's record of an automation's order (#1189): removed once
+    #: its run starts or it is dropped; still there after a restart, which
+    #: queues it again.
+    order: int | None = None
 
 
 @dataclass
@@ -242,7 +246,24 @@ class AgentService:
         for agent in self.store.list():
             if agent.enabled and agent.tools.messenger:
                 await self._answer_waiting(agent.name)
+        await self._resume_orders()
         self._scheduler = asyncio.create_task(self._schedule_loop(), name="palaia-agents")
+
+    async def _resume_orders(self) -> None:
+        """Queue again the automations' orders the agents took before the
+        last stop and had not started a run for (#1189)."""
+        for order in self.journal.orders():
+            state: TriggerState | None = None
+            if self.store.get(order.agent) is not None:
+                pending = _automation_pending(order.automation, order.text, order.id)
+                state = await self.trigger(order.agent, pending)
+            if state not in ("started", "queued"):
+                logger.warning(
+                    "agents: an automation's order for %r taken before the stop was dropped (%s)",
+                    order.agent,
+                    state or "the agent is gone",
+                )
+                self.journal.remove_order(order.id)
 
     async def aclose(self) -> None:
         if self._scheduler is not None:
@@ -333,6 +354,10 @@ class AgentService:
     async def save(self, agent: AgentDefinition) -> AgentDefinition:
         async with self._lock:
             previous = self.store.get(agent.name)
+            if previous is None:
+                # A new agent never reads mail left for an earlier agent of
+                # its name (#1146): nobody could write to it before now.
+                await self._clear_inbox(agent.name, strict=True)
             # The handle first: when it cannot be had, nothing changed yet.
             await self._sync_handle(agent, strict=True)
             self.store.put(agent)
@@ -366,6 +391,17 @@ class AgentService:
                 raise AgentError(T("handle_failed", handle=handle, error=exc)) from exc
             logger.exception("agents: could not update the messenger handle of %r", name)
 
+    async def _clear_inbox(self, name: str, *, strict: bool = False) -> None:
+        if self._handles is None:
+            return
+        try:
+            await self._handles.clear_inbox(name)
+        except Exception as exc:
+            if strict:
+                handle = agent_handle(name)
+                raise AgentError(T("handle_failed", handle=handle, error=exc)) from exc
+            logger.exception("agents: could not clear the messenger inbox of %r", name)
+
     async def _keep_handles(self) -> None:
         if self._handles is None:
             return
@@ -393,6 +429,8 @@ class AgentService:
             # or a dry run still does, as it would have started now.
             queue = self._queues.get(name)
             if queue is not None:
+                for dropped in [p for p in queue.pending if p.kind in AUTOMATIC]:
+                    self._settle_order(dropped)
                 queue.pending[:] = [p for p in queue.pending if p.kind not in AUTOMATIC]
         elif updated.tools.messenger:
             # Messages written to it while it was off are answered now.
@@ -433,6 +471,8 @@ class AgentService:
                     logger.info("agents: %r never ran a script step; no step data to remove", name)
             self.store.delete(name)
             await self._sync_handle(None, name=name)
+            # Its waiting mail goes with it (#1146).
+            await self._clear_inbox(name)
             with contextlib.suppress(KeyError):
                 await self._profiles.remove(agent_profile_path(name))
             self._mounted.discard(agent_profile_path(name))
@@ -661,6 +701,9 @@ class AgentService:
         try:
             while current is not None:
                 agent = self.store.get(name)
+                # The order's run starts now, or it is dropped: either way
+                # a restart must not queue it again.
+                self._settle_order(current)
                 if agent is not None and (agent.enabled or current.kind not in AUTOMATIC):
                     outcome = await self._execute(name, current)
                     if outcome is not None and current.done is not None and not current.done.done():
@@ -734,7 +777,9 @@ class AgentService:
         Returns whether the agent took the order: ``started`` or ``queued``
         (it runs with this text), ``disabled`` (the agent is switched off)
         or ``full`` (too many runs wait already; the automation tries again
-        later). The order is never collapsed into another waiting run.
+        later). The order is never collapsed into another waiting run, and a
+        taken one is kept in the journal until its run starts, so a restart
+        before that queues it again (#1189).
 
         Raises:
             LookupError: there is no agent of that name.
@@ -743,13 +788,24 @@ class AgentService:
             self.store.require(agent)
         except AgentNotFound as exc:
             raise LookupError(str(exc)) from exc
-        pending = _Pending(
-            kind="event",
-            detail=f"automation {automation}",
-            inputs=[UntrustedInput(f"automation {automation}", text[:MAX_EVENT_CHARS])],
-            keep=True,
-        )
-        return await self.trigger(agent, pending)
+        text = text[:MAX_EVENT_CHARS]
+        # On disk before the automation counts it as taken (#1189): a
+        # restart before its run starts queues it again.
+        order = self.journal.add_order(agent, automation, text)
+        state: TriggerState | None = None
+        try:
+            state = await self.trigger(agent, _automation_pending(automation, text, order))
+        finally:
+            if state not in ("started", "queued"):
+                self.journal.remove_order(order)
+        return state
+
+    def _settle_order(self, pending: _Pending) -> None:
+        """``pending``'s order is no longer waiting (its run starts, or it
+        was dropped): a restart does not queue it again."""
+        if pending.order is not None:
+            self.journal.remove_order(pending.order)
+            pending.order = None
 
     def on_event(self, envelope: Envelope) -> None:
         """The bus subscriber: start agents whose event trigger matches."""
@@ -870,8 +926,9 @@ class AgentService:
         return None
 
     async def tick(self) -> list[str]:
-        """One scheduler pass: keep the messenger handles live and start
-        every agent whose schedule is due."""
+        """One scheduler pass: keep the messenger handles live, start every
+        agent whose schedule is due, and answer messenger mail that is still
+        waiting once its agent may run again (#1147)."""
         await self._keep_handles()
         now = self._clock()
         started: list[str] = []
@@ -886,7 +943,28 @@ class AgentService:
                 agent.name, _Pending(kind="schedule", detail=f"schedule {expression}")
             )
             started.append(agent.name)
+        for agent in self.store.list():
+            if self._may_answer_waiting(agent, now):
+                await self._answer_waiting(agent.name)
         return started
+
+    def _may_answer_waiting(self, agent: AgentDefinition, now: datetime) -> bool:
+        """Whether the scheduler should look for messenger mail ``agent`` left
+        waiting: a message that came while it had used up its runs for the
+        day, or while its queue was full, starts no run of its own again.
+
+        Only for an agent that is idle (a waiting run takes the whole inbox
+        anyway), under its daily cap (else every pass would journal one
+        more skipped run) and able to run."""
+        if not agent.enabled or not agent.tools.messenger or self._handles is None:
+            return False
+        queue = self._queues.get(agent.name)
+        if queue is not None and (queue.running or queue.pending):
+            return False
+        day = _day(now, parse_timezone(agent.timezone))
+        if self.journal.runs_on(agent.name, day) >= agent.limits.max_runs_per_day:
+            return False
+        return self._profile_problem(agent) is None
 
     async def _schedule_loop(self) -> None:
         while True:
@@ -917,13 +995,31 @@ class AgentService:
             return TestOutcome(run=record, messages=[])
         # An agent that cannot run leaves its messenger mail where it is.
         runnable = self._profile_problem(agent) is None
-        if runnable and pending.messenger and not await self._take_messages(name, pending):
-            # Another run took them already (they arrived during it).
-            logger.info("agents: %r has no messenger message left; no run", name)
-            return None
+        waiting: list[Taken] = []
+        if runnable and pending.messenger:
+            waiting = await self._waiting_messages(name)
+            if not waiting:
+                # Another run took them already (they arrived during it).
+                logger.info("agents: %r has no messenger message left; no run", name)
+                return None
         run_id = self.journal.start_run(
             name, pending.kind, pending.detail, day=day, test=pending.test
         )
+        # Acknowledged only now that the run is journaled (#1145): a stop
+        # before this leaves them in the inbox, and the run keeps every
+        # message it could acknowledge.
+        if waiting and not await self._take_messages(name, pending, waiting):
+            self.journal.finish_run(
+                run_id,
+                outcome="failed",
+                detail="palaia could not take the messenger messages from the inbox; they "
+                "wait there for the next run",
+                duration=0.0,
+            )
+            record = self.journal.run(run_id)
+            assert record is not None
+            self._after_run(agent, record)
+            return TestOutcome(run=record, messages=[])
         profile = agent_profile_path(name)
         context = RunContext(
             agent=agent,
@@ -982,15 +1078,22 @@ class AgentService:
         self._after_run(agent, record)
         return TestOutcome(run=record, messages=list(context.kept_messages))
 
-    async def _take_messages(self, name: str, pending: _Pending) -> bool:
-        """Hand ``pending`` what is in the agent's messenger inbox now."""
+    async def _waiting_messages(self, name: str) -> list[Taken]:
+        """What waits in the agent's messenger inbox now (not taken yet)."""
         if self._handles is None:
-            return False
+            return []
         try:
-            taken = await self._handles.take(name)
+            return await self._handles.peek(name)
         except Exception:  # noqa: BLE001 - the messages stay in the inbox for the next run
             logger.exception("agents: could not read the messenger inbox of %r", name)
-            return False
+            return []
+
+    async def _take_messages(self, name: str, pending: _Pending, waiting: list[Taken]) -> bool:
+        """Acknowledge ``waiting`` and hand ``pending`` the messages that are
+        acknowledged now; whether there is any."""
+        assert self._handles is not None
+        done = await self._handles.acknowledge(name, [item.id for item in waiting])
+        taken = [item for item in waiting if item.id in done]
         if not taken:
             return False
         inputs = [_messenger_input(item) for item in taken]
@@ -1150,13 +1253,25 @@ class AgentService:
         return self.journal.runs(name, limit=limit, before=before)
 
 
+def _automation_pending(automation: str, text: str, order: int) -> _Pending:
+    """The run an automation's order asks for: never folded into another."""
+    return _Pending(
+        kind="event",
+        detail=f"automation {automation}",
+        inputs=[UntrustedInput(f"automation {automation}", text)],
+        keep=True,
+        order=order,
+    )
+
+
 def _messenger_input(item: Taken) -> UntrustedInput:
-    text = item.body or "(no text)"
+    """One taken message as untrusted input: the source names only the
+    envelope and its writer (it is cut short); the subject travels with the
+    body, whole (#1148: a message without a body is all subject)."""
+    text = f"subject: {item.subject}\n\n{item.body or '(no text)'}"
     if item.refs:
         text += "\nrefs: " + ", ".join(item.refs)
-    return UntrustedInput(
-        f"messenger message {item.id} from {item.sender} ({item.type}): {item.subject}", text
-    )
+    return UntrustedInput(f"messenger message {item.id} from {item.sender} ({item.type})", text)
 
 
 def _trim_waiting(inputs: list[UntrustedInput]) -> int:

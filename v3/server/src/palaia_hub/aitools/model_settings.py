@@ -85,6 +85,11 @@ class ModelSettings(BaseModel):
     tool: ToolName | None = None
     #: The API provider, when ``choice`` is ``api``.
     api: ApiModelSettings | None = None
+    #: The endpoint each provider's stored key was set up for, recorded by
+    #: palaia whenever Settings › Model saves API settings. ``api`` holds the
+    #: current provider's; this keeps the others' when another provider is
+    #: chosen, so their key stays bound to its endpoint (#1194).
+    key_endpoints: dict[ProviderName, str] = Field(default_factory=dict)
 
     @property
     def declined(self) -> bool:
