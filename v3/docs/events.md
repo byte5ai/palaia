@@ -353,6 +353,16 @@ since) raises one with the code `consolidation-interrupted`.
 `test:<name>`. Neither event carries the content of the call or a secret.
 See [targets.md](targets.md).
 
+### 3.17 Agent rules events (SPEC-710, additive)
+
+Emitted by `palaia_hub.agent_rules`. Neither event carries a rule's text, an
+agent text, a hook's command or a file's content: only what changed and where.
+
+| Event | `origin` | `data` keys | Fires when |
+|---|---|---|---|
+| `agent_rules.changed` | `agent_rules` | `what` (`rule`, `project`, `text`, `hook`, `settings` or `device`), `id`, `change` (`created`, `edited`, `removed`, `restored`, `stopped` or `resumed`), `by`, `revision` | The owner changed a rule, a project, an agent text, a hook or a setting, or stopped or resumed a computer, on the dashboard or with an admin tool. A refused change fires nothing |
+| `agent_rules.device_conflict` | `agent_rules` | `device`, `slot`, `path`, `state` (`changed`, `removed` or `damaged`) | A computer reported that palaia's block in one of its instruction files was edited by hand, removed or broken, the first time it reports that state for that file. palaia left the file as it was |
+
 ## 4. Outbound webhooks
 
 Configured per hook: a target `url`, an event-name filter (`["*"]` for

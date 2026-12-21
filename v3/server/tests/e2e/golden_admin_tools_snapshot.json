@@ -751,6 +751,870 @@
       "type": "object"
     }
   },
+  "palaia_agent_hook_create": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Add a hook: a command the chosen apps run at an event (session_start, user_prompt, pre_tool_use, post_tool_use, stop, session_end). A computer runs a new or changed hook only after a person there approved it.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "apps": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Apps",
+          "type": "array"
+        },
+        "command": {
+          "maxLength": 8000,
+          "title": "Command",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "event": {
+          "enum": [
+            "session_start",
+            "user_prompt",
+            "pre_tool_use",
+            "post_tool_use",
+            "stop",
+            "session_end"
+          ],
+          "title": "Event",
+          "type": "string"
+        },
+        "matcher": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Matcher",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 400,
+          "title": "Name",
+          "type": "string"
+        },
+        "timeout_s": {
+          "default": 30,
+          "title": "Timeout S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "event",
+        "command",
+        "apps"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_hook_delete": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Remove a hook from every computer at its next sync.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "hook_id": {
+          "description": "The hook's id (h-\u2026), from palaia_agent_rules_list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hook_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_hook_update": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change a hook (as it should read afterwards). Computers keep running the version they approved until a person there approves the new one.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "apps": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Apps",
+          "type": "array"
+        },
+        "command": {
+          "maxLength": 8000,
+          "title": "Command",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "event": {
+          "enum": [
+            "session_start",
+            "user_prompt",
+            "pre_tool_use",
+            "post_tool_use",
+            "stop",
+            "session_end"
+          ],
+          "title": "Event",
+          "type": "string"
+        },
+        "hook_id": {
+          "description": "The hook's id (h-\u2026), from palaia_agent_rules_list.",
+          "type": "string"
+        },
+        "matcher": {
+          "default": "",
+          "maxLength": 1000,
+          "title": "Matcher",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 400,
+          "title": "Name",
+          "type": "string"
+        },
+        "timeout_s": {
+          "default": 30,
+          "title": "Timeout S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hook_id",
+        "name",
+        "event",
+        "command",
+        "apps"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_project_create": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Add a project, recognised by its git remotes (github.com/owner/repo) or folders.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,47}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 400,
+          "title": "Name",
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Paths",
+          "type": "array"
+        },
+        "remotes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Remotes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_project_delete": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Delete a project that no rule uses any more.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "project_id": {
+          "description": "The project's id, from palaia_agent_rules_list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_project_text_set": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Set a project's agent text (palaia's block in AGENTS.md and the like, in the project's repositories registered on each computer).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "maxLength": 40000,
+          "title": "Body",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "project_id": {
+          "description": "The project's id, from palaia_agent_rules_list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_project_update": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change a project's name, git remotes or folders.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "name": {
+          "maxLength": 400,
+          "title": "Name",
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Paths",
+          "type": "array"
+        },
+        "project_id": {
+          "description": "The project's id, from palaia_agent_rules_list.",
+          "type": "string"
+        },
+        "remotes": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Remotes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "project_id",
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_rule_create": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Add a rule for agents: always (part of every matching session's briefing) or situational (a moment plus what to look up in memory). No project and no apps means every session.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "apps": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Apps",
+          "type": "array"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "kind": {
+          "default": "always",
+          "enum": [
+            "always",
+            "situational"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order"
+        },
+        "overrides": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Overrides",
+          "type": "array"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
+        "reason": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Reason",
+          "type": "string"
+        },
+        "recall": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recall"
+        },
+        "review_by": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review By"
+        },
+        "text": {
+          "maxLength": 4000,
+          "title": "Text",
+          "type": "string"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_rule_history": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Every version of a rule, newest first: what it said, when and who changed it.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "rule_id": {
+          "description": "The rule's id (r-\u2026), from palaia_agent_rules_list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_rule_remove": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Remove a rule. It stays in the history and can be restored.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "rule_id": {
+          "description": "The rule's id (r-\u2026), from palaia_agent_rules_list.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_rule_restore": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Bring back an earlier version of a rule (as a new version).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "rule_id": {
+          "description": "The rule's id (r-\u2026), from palaia_agent_rules_list.",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rule_id",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_rule_update": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Change a rule (all its fields, as it should read afterwards); also switches it on or off.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "apps": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Apps",
+          "type": "array"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "kind": {
+          "default": "always",
+          "enum": [
+            "always",
+            "situational"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order"
+        },
+        "overrides": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Overrides",
+          "type": "array"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
+        "reason": {
+          "default": "",
+          "maxLength": 4000,
+          "title": "Reason",
+          "type": "string"
+        },
+        "recall": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recall"
+        },
+        "review_by": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review By"
+        },
+        "rule_id": {
+          "description": "The rule's id (r-\u2026), from palaia_agent_rules_list.",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 4000,
+          "title": "Text",
+          "type": "string"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        }
+      },
+      "required": [
+        "rule_id",
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_rules_import": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Turn pasted text (one rule per bullet, or per paragraph) into rules. With apply false it only lists them; show that list to the person, then call again with apply true.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "apply": {
+          "default": false,
+          "title": "Apply",
+          "type": "boolean"
+        },
+        "apps": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 10,
+          "title": "Apps",
+          "type": "array"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "kind": {
+          "default": "always",
+          "enum": [
+            "always",
+            "situational"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
+        "text": {
+          "maxLength": 100000,
+          "title": "Text",
+          "type": "string"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "When"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_rules_list": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The rules palaia gives every agent session (with their scope, project and apps), the projects, the agent texts for instruction files, the hooks and the briefing size limit. Histories: palaia_agent_rule_history.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_agent_rules_preview": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The briefing an app's session gets in a project, its length against the limit, and palaia's blocks for the instruction files.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "maxLength": 40,
+          "title": "App",
+          "type": "string"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "maxLength": 48,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        }
+      },
+      "required": [
+        "app"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_rules_settings_set": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Set the briefing size limit (characters) and whether the general rules also go into every connection's server instructions.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "briefing_max_chars": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Briefing Max Chars"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "instructions_digest": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instructions Digest"
+        }
+      },
+      "type": "object"
+    }
+  },
   "palaia_agent_run": {
     "annotations": {
       "destructiveHint": false,
@@ -808,6 +1672,77 @@
       "type": "object"
     }
   },
+  "palaia_agent_sync_resume": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Resume agent rules on a computer stopped before; it picks them up again at its next palaia agents sync.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "device_id": {
+          "description": "The computer's id, from palaia_agent_sync_status.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "device_id"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_sync_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The computers with the palaia program: which apps get rules there, the state of each instruction file and hook (in sync, changed there, waiting for approval \u2026) and when each last synced.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_agent_sync_stop": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Stop agent rules on one computer: at its next sync, palaia takes out everything it put there (its blocks, hook entries, files it created).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "device_id": {
+          "description": "The computer's id, from palaia_agent_sync_status.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "device_id"
+      ],
+      "type": "object"
+    }
+  },
   "palaia_agent_test": {
     "annotations": {
       "destructiveHint": false,
@@ -840,6 +1775,92 @@
       },
       "required": [
         "name"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_text_history": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Every version of an agent text, newest first.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "description": "global, or project:<project id>.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_text_restore": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Bring back an earlier version of an agent text (as a new version).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "key": {
+          "description": "global, or project:<project id>.",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "key",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  "palaia_agent_text_set": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Set the global agent text (palaia's block in every app's user-level instruction file, such as ~/.codex/AGENTS.md).",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "maxLength": 40000,
+          "title": "Body",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "body"
       ],
       "type": "object"
     }

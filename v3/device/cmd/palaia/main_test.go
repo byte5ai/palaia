@@ -315,3 +315,23 @@ func TestVersion(t *testing.T) {
 		t.Errorf("%d %q", code, out)
 	}
 }
+
+// The AI apps run `palaia agents hook briefing` at every session start, on
+// computers where nothing is set up or signed in too: it must stay silent
+// and never fail the session.
+func TestAgentsBriefingHookIsSilentWithoutSetup(t *testing.T) {
+	d := newDev(t)
+	c := d.palaia("agents", "hook", "briefing", "--app", "codex")
+	c.Stdin = strings.NewReader(`{"cwd": "/"}`)
+	var out bytes.Buffer
+	c.Stdout, c.Stderr = &out, &out
+	if err := c.Run(); err != nil || out.Len() != 0 {
+		t.Errorf("err %v, output %q", err, out.String())
+	}
+	if out, code := d.out(t, "agents"); code != 2 || !strings.Contains(out, "palaia agents setup") {
+		t.Errorf("usage: exit %d\n%s", code, out)
+	}
+	if out, code := d.out(t, "agents", "hook", "h-unknown"); code != 0 || !strings.Contains(out, "nothing was run") {
+		t.Errorf("unknown hook: exit %d\n%s", code, out)
+	}
+}

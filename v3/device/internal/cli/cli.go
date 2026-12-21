@@ -9,10 +9,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/byte5ai/palaia/v3/device/internal/agents"
 	"github.com/byte5ai/palaia/v3/device/internal/devca"
 	"github.com/byte5ai/palaia/v3/device/internal/hub"
 	"github.com/byte5ai/palaia/v3/device/internal/keystore"
@@ -38,6 +40,8 @@ Usage:
                                removed the device in your dashboard)
   palaia status                show the hub, this device and its credentials
   palaia run -- COMMAND [ARG…] run a command that can use your credentials
+  palaia agents …              keep your AI apps' rules, instruction files
+                               and hooks in sync (palaia agents help)
   palaia version               show the version
 
 Programs started with "palaia run" see only placeholders (for example
@@ -61,6 +65,8 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return report(stderr, status(ctx, args[1:], stdout))
 	case "run":
 		return runCmd(ctx, args[1:], stderr)
+	case "agents":
+		return agents.Main(ctx, args[1:], agentsEnv(stdout, stderr))
 	case "version", "--version", "-v":
 		fmt.Fprintf(stdout, "palaia %s (%s-%s)\n", Version, runtime.GOOS, runtime.GOARCH)
 		return 0
@@ -401,6 +407,54 @@ func runCmd(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "palaia: %v\n", err)
 	}
 	return code
+}
+
+// stdin is what `palaia agents` reads answers and hook input from; a
+// variable so tests can type answers.
+var stdin io.Reader = os.Stdin
+
+func agentsEnv(stdout, stderr io.Writer) *agents.Env {
+	return &agents.Env{
+		Stdin: stdin, Stdout: stdout, Stderr: stderr,
+		Interactive: isTerminal(stdin),
+		Connect: func() (agents.Hub, error) {
+			if _, err := state.Load(); errors.Is(err, state.ErrNotSignedIn) {
+				return nil, agents.ErrNotSignedIn
+			}
+			_, c, err := signedIn()
+			if err != nil {
+				return nil, err
+			}
+			return c, nil
+		},
+		Program: programPath(),
+	}
+}
+
+// isTerminal reports whether r is a terminal a person types into.
+func isTerminal(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	return ok && isTerminalFile(f)
+}
+
+// programPath is the path hook commands name: the one on PATH when it is
+// this program (it stays the same across updates that replace the file
+// behind it), else where this program runs from.
+func programPath() string {
+	self, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if onPath, err := exec.LookPath("palaia"); err == nil {
+		if abs, err := filepath.Abs(onPath); err == nil {
+			a, aerr := os.Stat(abs)
+			b, berr := os.Stat(self)
+			if aerr == nil && berr == nil && os.SameFile(a, b) {
+				return abs
+			}
+		}
+	}
+	return self
 }
 
 func orDefault(v, def string) string {

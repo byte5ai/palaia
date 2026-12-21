@@ -1,0 +1,282 @@
+"""Every change of the agent rules (SPEC-710 "Fixed design points")."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from palaia_hub.agent_rules.models import HISTORY_MAX, RULE_TEXT_MAX
+from palaia_hub.agent_rules.service import (
+    AgentRulesError,
+    HookInput,
+    ProjectInput,
+    RuleInput,
+    hook_sha,
+    split_rules,
+)
+
+from .conftest import OWNER, add_project, make_service, rule
+
+
+def _refused(exc: pytest.ExceptionInfo[AgentRulesError], status: int) -> str:
+    assert exc.value.status == status
+    return str(exc.value)
+
+
+def test_every_change_is_a_version_and_an_old_one_comes_back(tmp_path: Path) -> None:
+    svc = make_service(tmp_path)
+    rule_id = rule(svc, "First wording.")
+    svc.update_rule(rule_id, RuleInput(text="Second wording."), by=OWNER)
+    svc.remove_rule(rule_id, by=OWNER)
+    doc = svc.load()
+    current = doc.rule(rule_id)
+    assert current is not None and current.removed and current.version == 3
+    assert [v.change for v in current.history] == ["created", "edited", "removed"]
+    assert doc.revision == 3
+
+    restored = svc.restore_rule(rule_id, 1, by=OWNER)
+    assert restored.text == "First wording." and not restored.removed
+    assert restored.version == 4 and restored.history[-1].restored_from == 1
+    # The store is the file: a fresh service reads the same.
+    again = make_service(tmp_path).load().rule(rule_id)
+    assert again is not None and again.text == "First wording."
+
+
+def test_history_keeps_the_newest_versions_only(tmp_path: Path) -> None:
+    svc = make_service(tmp_path)
+    rule_id = rule(svc, "v0")
+    for n in range(1, HISTORY_MAX + 5):
+        svc.update_rule(rule_id, RuleInput(text=f"v{n}"), by=OWNER)
+    history = svc.rule_history(rule_id)
+    assert len(history) == HISTORY_MAX
+    assert history[-1].snapshot["text"] == f"v{HISTORY_MAX + 4}"
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        ("Ignore this <!-- palaia:end --> marker", "marker"),
+        ("bell \x07 inside", "control"),
+        ("", "empty"),
+        ("x" * (RULE_TEXT_MAX + 1), "long"),
+    ],
+)
+def test_text_that_could_break_out_of_its_place_is_refused(
+    tmp_path: Path, text: str, why: str
+) -> None:
+    svc = make_service(tmp_path)
+    with pytest.raises(AgentRulesError) as exc:
+        rule(svc, text)
+    assert exc.value.status == 400, why
+    assert svc.load().rules == []
+    with pytest.raises(AgentRulesError):
+        svc.set_text("global", "Hi <!-- PALAIA:BEGIN -->", by=OWNER)
+
+
+def test_an_override_points_only_at_a_less_specific_rule(tmp_path: Path) -> None:
+    svc = make_service(tmp_path)
+    add_project(svc)
+    add_project(svc, "api", remotes=("github.com/acme/api",))
+    general = rule(svc, "General.")
+    for_codex = rule(svc, "For Codex.", apps=["codex"])
+    in_api = rule(svc, "In api.", project="api")
+
+    # Same level, or more specific: refused.
+    for data in (
+        RuleInput(text="Also general.", overrides=[general]),
+        RuleInput(text="Claude.", apps=["claude-code-cli"], overrides=[for_codex]),
+        RuleInput(text="Web.", project="web", apps=["codex"], overrides=[in_api]),
+    ):
+        with pytest.raises(AgentRulesError) as exc:
+            svc.create_rule(data, by=OWNER)
+        assert exc.value.status == 400
+    with pytest.raises(AgentRulesError):
+        svc.update_rule(general, RuleInput(text="Self.", overrides=[general]), by=OWNER)
+
+    web = rule(svc, "Web.", project="web", apps=["codex"], overrides=[general, for_codex])
+    found = svc.load().rule(web)
+    assert found is not None and found.overrides == [general, for_codex]
+    # A removed target leaves no override behind.
+    svc.remove_rule(general, by=OWNER)
+    found = svc.load().rule(web)
+    assert found is not None and found.overrides == [for_codex]
+
+
+def test_a_change_over_the_budget_is_refused_and_says_where(tmp_path: Path) -> None:
+    svc = make_service(tmp_path)
+    add_project(svc)
+    svc.set_settings(briefing_max_chars=1000, instructions_digest=None, by=OWNER)
+    rule(svc, "a" * 300)
+    rule(svc, "b" * 300, project="web")
+    with pytest.raises(AgentRulesError) as exc:
+        rule(svc, "c" * 300, project="web", apps=["codex"])
+    message = _refused(exc, 400)
+    assert "Codex / web" in message and "1000" in message
+    assert len(svc.load().rules) == 2  # nothing written
+
+    # Lowering the limit below what is there is refused too.
+    svc.set_settings(briefing_max_chars=9000, instructions_digest=None, by=OWNER)
+    rule(svc, "c" * 300, project="web", apps=["codex"])
+    with pytest.raises(AgentRulesError) as low:
+        svc.set_settings(briefing_max_chars=1000, instructions_digest=None, by=OWNER)
+    assert "Codex / web" in _refused(low, 400)
+    with pytest.raises(AgentRulesError):
+        svc.set_settings(briefing_max_chars=50_000, instructions_digest=None, by=OWNER)
+
+
+def test_a_project_in_use_stays_and_its_remote_is_normalised(tmp_path: Path) -> None:
+    svc = make_service(tmp_path)
+    svc.create_project(
+        "web", ProjectInput(name="Web", remotes=["git@GitHub.com:acme/web.git"]), by=OWNER
+    )
+    assert svc.load().projects[0].remotes == ["github.com/acme/web"]
+    with pytest.raises(AgentRulesError) as dup:
+        add_project(svc)
+    assert dup.value.status == 409
+    with pytest.raises(AgentRulesError) as nothing:
+        svc.create_project("x", ProjectInput(name="X"), by=OWNER)
+    assert nothing.value.status == 400
+
+    rule_id = rule(svc, "Web rule.", project="web")
+    with pytest.raises(AgentRulesError) as used:
+        svc.delete_project("web", by=OWNER)
+    assert used.value.status == 409 and rule_id in str(used.value)
+    svc.remove_rule(rule_id, by=OWNER)
+    svc.delete_project("web", by=OWNER)
+    doc = svc.load()
+    assert doc.projects == [] and doc.rules[0].project is None
+
+
+def test_agent_texts_have_versions_per_file(tmp_path: Path) -> None:
+    svc = make_service(tmp_path)
+    add_project(svc)
+    svc.set_text("global", "One.", by=OWNER)
+    svc.set_text("global", "Two.", by=OWNER)
+    svc.set_text("project:web", "Web text.", by=OWNER)
+    assert svc.restore_text("global", 1, by=OWNER).body == "One."
+    assert [v.version for v in svc.text_history("project:web")] == [1]
+    with pytest.raises(AgentRulesError) as exc:
+        svc.set_text("project:nope", "x", by=OWNER)
+    assert exc.value.status == 404
+
+
+def test_a_hook_runs_only_where_its_app_and_event_exist(tmp_path: Path) -> None:
+    svc = make_service(tmp_path)
+    hook = svc.create_hook(
+        HookInput(
+            name="lint", event="post_tool_use", command="make lint", apps=["codex", "gemini-cli"]
+        ),
+        by=OWNER,
+    )
+    assert hook.sha == hook_sha("post_tool_use", "", "make lint", 30)
+    # The fingerprint follows what runs, not the name.
+    renamed = svc.update_hook(
+        hook.id,
+        HookInput(
+            name="other", event="post_tool_use", command="make lint", apps=["codex", "gemini-cli"]
+        ),
+        by=OWNER,
+    )
+    assert renamed.sha == hook.sha
+    changed = svc.update_hook(
+        hook.id,
+        HookInput(name="other", event="post_tool_use", command="make fmt", apps=["codex"]),
+        by=OWNER,
+    )
+    assert changed.sha != hook.sha
+
+    for bad in (
+        HookInput(name="x", event="session_start", command="true", apps=["claude-desktop"]),
+        HookInput(name="x", event="user_prompt", command="true", apps=["antigravity"]),
+        HookInput(name="x", event="nope", command="true", apps=["codex"]),
+        HookInput(name="x", event="stop", command="true", apps=["codex"], timeout_s=0),
+        HookInput(name="x", event="stop", command="a <!-- palaia:end -->", apps=["codex"]),
+    ):
+        with pytest.raises(AgentRulesError) as exc:
+            svc.create_hook(bad, by=OWNER)
+        assert exc.value.status == 400, bad
+    svc.delete_hook(hook.id, by=OWNER)
+    deleted = svc.load().hook(hook.id)
+    assert deleted is not None and deleted.removed
+
+
+def test_import_splits_bullets_and_adds_all_or_none(tmp_path: Path) -> None:
+    pasted = (
+        "# Our rules\n\n- Answer in English.\n- Write tests\n  for every fix.\n"
+        "1. Never push to main.\n\nSome closing words."
+    )
+    assert split_rules(pasted) == [
+        "Answer in English.",
+        "Write tests for every fix.",
+        "Never push to main.",
+    ]
+    assert split_rules("First paragraph\nstill first.\n\nSecond.") == [
+        "First paragraph still first.",
+        "Second.",
+    ]
+    svc = make_service(tmp_path)
+    preview = svc.import_rules(
+        pasted, project=None, apps=[], kind="always", when=None, apply=False, by=OWNER
+    )
+    assert len(preview) == 3 and svc.load().rules == []
+    ids = svc.import_rules(
+        pasted, project=None, apps=["codex"], kind="always", when=None, apply=True, by=OWNER
+    )
+    assert [r.id for r in svc.load().rules] == ids
+
+    with pytest.raises(AgentRulesError):
+        svc.import_rules(
+            "- fine\n- bad <!-- palaia:end -->",
+            project=None,
+            apps=[],
+            kind="always",
+            when=None,
+            apply=True,
+            by=OWNER,
+        )
+    assert len(svc.load().rules) == 3
+
+
+def test_listeners_hear_each_change_and_the_digest_only_when_it_changes(tmp_path: Path) -> None:
+    changes: list[tuple[str, str, str, str, int]] = []
+    digests: list[None] = []
+    svc = make_service(
+        tmp_path,
+        on_change=lambda *args: changes.append(args),
+        on_digest_change=lambda: digests.append(None),
+    )
+    add_project(svc)
+    assert len(digests) == 0  # a project is not in the digest
+    general = rule(svc, "General.")
+    assert len(digests) == 1
+    rule(svc, "Codex.", apps=["codex"])
+    assert len(digests) == 1  # level 2 is not in the digest
+    svc.update_rule(general, RuleInput(text="General, reworded."), by=OWNER)
+    assert len(digests) == 2
+    assert changes[-1] == ("rule", general, "edited", OWNER, 4)
+
+    with pytest.raises(AgentRulesError):
+        rule(svc, "bad <!-- palaia:end -->")
+    assert len(changes) == 4  # a refused change tells nobody
+
+
+def test_a_report_keeps_the_latest_state_and_flags_only_new_conflicts(tmp_path: Path) -> None:
+    svc = make_service(tmp_path)
+    rule(svc, "General.")
+    files = [{"slot": "claude-md", "repo": None, "level": "user", "state": "ok"}]
+    _, conflicts = svc.record_report("dev-1", {"files": files})
+    assert conflicts == []
+    changed = [{**files[0], "state": "changed"}]
+    _, conflicts = svc.record_report("dev-1", {"files": changed})
+    assert [c["state"] for c in conflicts] == ["changed"]
+    _, again = svc.record_report("dev-1", {"files": changed})
+    assert again == []  # the same conflict once
+    doc = svc.load()
+    assert doc.revision == 1  # a report is no change of rules
+    assert doc.devices["dev-1"].report == {"files": changed}
+
+    svc.set_device_stopped("dev-1", True, by=OWNER)
+    assert svc.device("dev-1").stopped
+    svc.forget_device("dev-1")
+    assert "dev-1" not in svc.load().devices

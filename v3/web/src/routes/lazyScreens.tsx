@@ -14,6 +14,9 @@ export const Activity = lazy(() =>
 export const About = lazy(() =>
   import("./settings/About").then((m) => ({ default: m.About })),
 );
+export const AgentRules = lazy(() =>
+  import("./agentRules/AgentRules").then((m) => ({ default: m.AgentRules })),
+);
 export const AiApps = lazy(() =>
   import("./AiApps").then((m) => ({ default: m.AiApps })),
 );

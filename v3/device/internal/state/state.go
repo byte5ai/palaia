@@ -44,15 +44,27 @@ var ErrNotSignedIn = errors.New("this device is not signed in to palaia")
 // three files are written aside first, then published with ca.json last;
 // see package devca). CALock is held while the device CA is recovered,
 // created or published, or removed.
+//
+// "agents.json" holds the choices of `palaia agents setup` on this computer
+// (SPEC-710): apps and modes, consent per file, registered repos, the hook
+// commands approved here and the briefing cache. The approved commands are
+// what the device runs, so the file is as private as the sign-in record.
+// AgentsLock is held while it is read for a change and written.
 var ownFiles = []string{
 	"device.json", "device-key", "ca-key.pem", "ca.pem", "ca.json",
 	"ca-key.pem.next", "ca.pem.next", "ca.json.next", CALock,
+	"agents.json", AgentsLock,
 }
 
 // CALock is the lock file of the device CA (issue #1046): two device
 // programs started at once share the three ".next" files, so one must never
 // discard or publish the other's half-written save.
 const CALock = "ca.lock"
+
+// AgentsLock is the lock file of agents.json: a sync started by hand and
+// one started by an AI app's session-start hook must not write the same
+// agent files at once.
+const AgentsLock = "agents.lock"
 
 // Lock waits until this process holds the lock file name (one of ownFiles)
 // in the folder, which must exist, and returns how to release it. The lock
@@ -78,6 +90,35 @@ func Lock(name string) (func(), error) {
 		_ = unlockFile(f)
 		_ = f.Close()
 	}, nil
+}
+
+// TryLock is Lock without waiting: when another process or goroutine holds
+// the lock, it returns ok false at once. The session-start hook uses it, so a
+// sync running elsewhere never delays an AI app's session.
+func TryLock(name string) (release func(), ok bool, err error) {
+	if !slices.Contains(ownFiles, name) {
+		return nil, false, fmt.Errorf("%s is not one of palaia's own files", name)
+	}
+	dir, err := dirPath()
+	if err != nil {
+		return nil, false, err
+	}
+	f, err := openLock(filepath.Join(dir, name))
+	if err != nil {
+		return nil, false, fmt.Errorf("cannot open the lock %s: %w", filepath.Join(dir, name), err)
+	}
+	got, err := tryLockFile(f)
+	if err != nil || !got {
+		_ = f.Close()
+		if err != nil {
+			return nil, false, fmt.Errorf("cannot lock %s: %w", filepath.Join(dir, name), err)
+		}
+		return nil, false, nil
+	}
+	return func() {
+		_ = unlockFile(f)
+		_ = f.Close()
+	}, true, nil
 }
 
 // Fault is a test hook (SPEC-707): when set, it is called before each disk

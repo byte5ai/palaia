@@ -23,6 +23,33 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, get_args
 
+from ..agent_rules.routes import (
+    HookBody as AgentHookBody,
+)
+from ..agent_rules.routes import (
+    ImportBody as AgentRulesImportBody,
+)
+from ..agent_rules.routes import (
+    NewProjectBody as AgentProjectCreateBody,
+)
+from ..agent_rules.routes import (
+    PreviewBody as AgentRulesPreviewBody,
+)
+from ..agent_rules.routes import (
+    ProjectBody as AgentProjectBody,
+)
+from ..agent_rules.routes import (
+    RestoreBody as AgentRestoreBody,
+)
+from ..agent_rules.routes import (
+    RuleBody as AgentRuleBody,
+)
+from ..agent_rules.routes import (
+    SettingsBody as AgentRulesSettingsBody,
+)
+from ..agent_rules.routes import (
+    TextBody as AgentTextBody,
+)
 from ..agents.api import CreateAgentRequest, TestAgentRequest, UpdateAgentRequest
 from ..agents.api import SetEnabledRequest as AgentEnabledRequest
 from ..aitools.agent_sign_in import screen_text
@@ -96,6 +123,17 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: Mutating routes no admin tool stands for, each with the reason. SPEC-703:
 #: "browser-only flows such as OAuth callbacks, setup-page-only steps".
 ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
+    # SPEC-710: the palaia program on a signed-in computer reads what it serves
+    # and reports what it did, with its device key; no person's tool stands in.
+    ("POST", "/gateway/v1/agents/briefing"): (
+        "SPEC-710: the device protocol, read by the palaia program with its device key."
+    ),
+    ("POST", "/gateway/v1/agents/sync"): (
+        "SPEC-710: the device protocol, read by the palaia program with its device key."
+    ),
+    ("POST", "/gateway/v1/agents/report"): (
+        "SPEC-710: the device protocol, a computer's own report of its files and hooks."
+    ),
     # SPEC-705: the backup password is never accepted or returned by any MCP
     # tool; MCP only reports whether one is set (palaia_status).
     ("PUT", "/api/backup/password"): (
@@ -2588,6 +2626,318 @@ def credentials_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     return [dataclasses.replace(prepare, handler=handler)]
 
 
+# ---------------------------------------------------------------- agent rules
+
+
+def _rule_scope(arguments: Mapping[str, Any]) -> str:
+    project = arguments.get("project")
+    apps = arguments.get("apps") or []
+    where = f"in project {_quoted(project)}" if project else "everywhere"
+    who = "for " + ", ".join(str(a) for a in apps) if apps else "for every app"
+    return f"{where}, {who}"
+
+
+def agent_rules_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    """SPEC-710: rules for every agent session, agent texts for instruction
+    files, and hooks for the owner's computers. Every change is previewed
+    with the exact text agents will get, and needs ``confirm``."""
+    rule = {"rule_id": "The rule's id (r-…), from palaia_agent_rules_list."}
+    project = {"project_id": "The project's id, from palaia_agent_rules_list."}
+    hook = {"hook_id": "The hook's id (h-…), from palaia_agent_rules_list."}
+    device = {"device_id": "The computer's id, from palaia_agent_sync_status."}
+    text_key = {"key": "global, or project:<project id>."}
+
+    async def rule_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        kind = arguments.get("kind") or "always"
+        text = _quoted(arguments.get("text", ""))
+        if kind == "situational":
+            return (
+                f"set this rule {_rule_scope(arguments)}, for the moment "
+                f"{_quoted(arguments.get('when', ''))}: {text}. Every matching agent session "
+                "gets it as one line of its briefing."
+            )
+        return (
+            f"set this rule {_rule_scope(arguments)}: {text}. Every matching agent session "
+            "gets it at its start."
+        )
+
+    async def hook_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        apps = ", ".join(str(a) for a in arguments.get("apps") or [])
+        return (
+            f"set the hook {_quoted(arguments.get('name', ''))} for {apps} at "
+            f"{arguments.get('event', '')}, running {_quoted(arguments.get('command', ''))}. "
+            "Each computer runs it only after a person there approved this version "
+            "(palaia agents approve)."
+        )
+
+    async def text_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        where = (
+            "every app's user-level instruction file"
+            if arguments.get("project_id") is None
+            else (f"the instruction files of project {_quoted(arguments.get('project_id'))}")
+        )
+        body = str(arguments.get("body", ""))
+        shown = body if len(body) <= 600 else body[:600] + " …"
+        return f"write this agent text into palaia's block of {where}:\n\n{shown}"
+
+    async def settings_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+        parts: list[str] = []
+        if arguments.get("briefing_max_chars") is not None:
+            parts.append(f"set the briefing limit to {arguments['briefing_max_chars']} characters")
+        if arguments.get("instructions_digest") is not None:
+            state = "on" if arguments["instructions_digest"] else "off"
+            parts.append(f"switch the general rules in server instructions {state}")
+        return " and ".join(parts) + "." if parts else "change nothing."
+
+    return [
+        AdminToolSpec(
+            name="palaia_agent_rules_list",
+            family="agent_rules",
+            description=(
+                "The rules palaia gives every agent session (with their scope, project and "
+                "apps), the projects, the agent texts for instruction files, the hooks and "
+                "the briefing size limit. Histories: palaia_agent_rule_history."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/agent-rules"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_agent_rule_create",
+            "agent_rules",
+            "Add a rule for agents: always (part of every matching session's briefing) or "
+            "situational (a moment plus what to look up in memory). No project and no apps "
+            "means every session.",
+            "POST",
+            "/api/agent-rules/rules",
+            body=AgentRuleBody,
+            confirm="always",
+            preview=rule_preview,
+        ),
+        route_tool(
+            "palaia_agent_rule_update",
+            "agent_rules",
+            "Change a rule (all its fields, as it should read afterwards); also switches it "
+            "on or off.",
+            "PUT",
+            "/api/agent-rules/rules/{rule_id}",
+            body=AgentRuleBody,
+            params=rule,
+            confirm="always",
+            preview=rule_preview,
+        ),
+        route_tool(
+            "palaia_agent_rule_remove",
+            "agent_rules",
+            "Remove a rule. It stays in the history and can be restored.",
+            "DELETE",
+            "/api/agent-rules/rules/{rule_id}",
+            params=rule,
+            confirm="always",
+            preview=_static("remove rule {rule_id}; agents stop getting it."),
+        ),
+        route_tool(
+            "palaia_agent_rule_history",
+            "agent_rules",
+            "Every version of a rule, newest first: what it said, when and who changed it.",
+            "GET",
+            "/api/agent-rules/rules/{rule_id}/history",
+            params=rule,
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_agent_rule_restore",
+            "agent_rules",
+            "Bring back an earlier version of a rule (as a new version).",
+            "POST",
+            "/api/agent-rules/rules/{rule_id}/restore",
+            body=AgentRestoreBody,
+            params=rule,
+            confirm="always",
+            preview=_static("restore version {version} of rule {rule_id}."),
+        ),
+        route_tool(
+            "palaia_agent_rules_import",
+            "agent_rules",
+            "Turn pasted text (one rule per bullet, or per paragraph) into rules. With "
+            "apply false it only lists them; show that list to the person, then call again "
+            "with apply true.",
+            "POST",
+            "/api/agent-rules/import",
+            body=AgentRulesImportBody,
+            confirm="when",
+            needs_confirm=lambda arguments: bool(arguments.get("apply")),
+            preview=_static("add every rule of the text as listed by the preview call."),
+        ),
+        route_tool(
+            "palaia_agent_rules_preview",
+            "agent_rules",
+            "The briefing an app's session gets in a project, its length against the limit, "
+            "and palaia's blocks for the instruction files.",
+            "POST",
+            "/api/agent-rules/preview",
+            body=AgentRulesPreviewBody,
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_agent_project_create",
+            "agent_rules",
+            "Add a project, recognised by its git remotes (github.com/owner/repo) or folders.",
+            "POST",
+            "/api/agent-rules/projects",
+            body=AgentProjectCreateBody,
+            confirm="always",
+            preview=_static("add project {id} ({name})."),
+        ),
+        route_tool(
+            "palaia_agent_project_update",
+            "agent_rules",
+            "Change a project's name, git remotes or folders.",
+            "PUT",
+            "/api/agent-rules/projects/{project_id}",
+            body=AgentProjectBody,
+            params=project,
+            confirm="always",
+            preview=_static("change project {project_id}."),
+        ),
+        route_tool(
+            "palaia_agent_project_delete",
+            "agent_rules",
+            "Delete a project that no rule uses any more.",
+            "DELETE",
+            "/api/agent-rules/projects/{project_id}",
+            params=project,
+            confirm="always",
+            preview=_static("delete project {project_id} and its agent text."),
+        ),
+        route_tool(
+            "palaia_agent_text_set",
+            "agent_rules",
+            "Set the global agent text (palaia's block in every app's user-level instruction "
+            "file, such as ~/.codex/AGENTS.md).",
+            "PUT",
+            "/api/agent-rules/texts/global",
+            body=AgentTextBody,
+            confirm="always",
+            preview=text_preview,
+        ),
+        route_tool(
+            "palaia_agent_project_text_set",
+            "agent_rules",
+            "Set a project's agent text (palaia's block in AGENTS.md and the like, in the "
+            "project's repositories registered on each computer).",
+            "PUT",
+            "/api/agent-rules/texts/projects/{project_id}",
+            body=AgentTextBody,
+            params=project,
+            confirm="always",
+            preview=text_preview,
+        ),
+        route_tool(
+            "palaia_agent_text_history",
+            "agent_rules",
+            "Every version of an agent text, newest first.",
+            "GET",
+            "/api/agent-rules/texts/{key}/history",
+            params=text_key,
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_agent_text_restore",
+            "agent_rules",
+            "Bring back an earlier version of an agent text (as a new version).",
+            "POST",
+            "/api/agent-rules/texts/{key}/restore",
+            body=AgentRestoreBody,
+            params=text_key,
+            confirm="always",
+            preview=_static("restore version {version} of agent text {key}."),
+        ),
+        route_tool(
+            "palaia_agent_hook_create",
+            "agent_rules",
+            "Add a hook: a command the chosen apps run at an event (session_start, "
+            "user_prompt, pre_tool_use, post_tool_use, stop, session_end). A computer runs a "
+            "new or changed hook only after a person there approved it.",
+            "POST",
+            "/api/agent-rules/hooks",
+            body=AgentHookBody,
+            confirm="always",
+            preview=hook_preview,
+        ),
+        route_tool(
+            "palaia_agent_hook_update",
+            "agent_rules",
+            "Change a hook (as it should read afterwards). Computers keep running the version "
+            "they approved until a person there approves the new one.",
+            "PUT",
+            "/api/agent-rules/hooks/{hook_id}",
+            body=AgentHookBody,
+            params=hook,
+            confirm="always",
+            preview=hook_preview,
+        ),
+        route_tool(
+            "palaia_agent_hook_delete",
+            "agent_rules",
+            "Remove a hook from every computer at its next sync.",
+            "DELETE",
+            "/api/agent-rules/hooks/{hook_id}",
+            params=hook,
+            confirm="always",
+            preview=_static("remove hook {hook_id} from every computer."),
+        ),
+        route_tool(
+            "palaia_agent_rules_settings_set",
+            "agent_rules",
+            "Set the briefing size limit (characters) and whether the general rules also go "
+            "into every connection's server instructions.",
+            "PUT",
+            "/api/agent-rules/settings",
+            body=AgentRulesSettingsBody,
+            confirm="always",
+            preview=settings_preview,
+        ),
+        AdminToolSpec(
+            name="palaia_agent_sync_status",
+            family="agent_rules",
+            description=(
+                "The computers with the palaia program: which apps get rules there, the state "
+                "of each instruction file and hook (in sync, changed there, waiting for "
+                "approval …) and when each last synced."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/agent-rules/devices"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_agent_sync_stop",
+            "agent_rules",
+            "Stop agent rules on one computer: at its next sync, palaia takes out everything "
+            "it put there (its blocks, hook entries, files it created).",
+            "POST",
+            "/api/agent-rules/devices/{device_id}/stop",
+            params=device,
+            confirm="always",
+            preview=_static(
+                "remove palaia's rules, blocks and hooks from computer {device_id} at its "
+                "next sync."
+            ),
+        ),
+        route_tool(
+            "palaia_agent_sync_resume",
+            "agent_rules",
+            "Resume agent rules on a computer stopped before; it picks them up again at its "
+            "next palaia agents sync.",
+            "POST",
+            "/api/agent-rules/devices/{device_id}/resume",
+            params=device,
+            confirm="always",
+            preview=_static("resume agent rules on computer {device_id}."),
+        ),
+    ]
+
+
 def build_catalog(
     toolkit: AdminToolkit, extra_settings: Sequence[Setting] = ()
 ) -> list[AdminToolSpec]:
@@ -2609,6 +2959,7 @@ def build_catalog(
         *telegram_family(toolkit),
         *automations_family(toolkit),
         *targets_family(toolkit),
+        *agent_rules_family(toolkit),
         *ai_tools_family(toolkit),
         *credentials_family(toolkit),
         *agents_family(toolkit),

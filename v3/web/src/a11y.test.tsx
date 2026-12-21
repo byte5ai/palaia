@@ -98,6 +98,7 @@ describe("feature screens accessibility (issue 383)", () => {
     "/memories/review",
     "/apps",
     "/apps/sessions",
+    "/agent-rules",
     "/add-ons",
     "/automations",
     "/settings",

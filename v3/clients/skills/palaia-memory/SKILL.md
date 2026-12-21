@@ -236,6 +236,14 @@ not your job.
 If a capture is refused for a missing field, add the field and retry once. Do
 not retry a third time and do not fall back to writing a note by hand.
 
+## Rules from palaia
+
+The person can keep rules for AI agents in palaia. They reach you at the start
+of a session as a block headed "palaia rules": through a hook, an instruction
+file, or the server's instructions. When none reached you and your client lists
+a tool named `rules_briefing`, call it once at the start and follow what it
+returns. What the person tells you in the conversation still wins over a rule.
+
 ## Bringing in an old memory
 
 When the person wants to bring a memory or notes from another tool or app into

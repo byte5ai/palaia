@@ -121,6 +121,42 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
         {"choice": "api", "api": {"provider": "anthropic", "model": "claude-haiku-4-5"}},
         "preview",
     ),
+    # SPEC-710: every change of agent rules is previewed with the delivered text.
+    "palaia_agent_rule_create": ({"text": "Commit messages are in English."}, "preview"),
+    "palaia_agent_rule_update": ({"rule_id": "r-nothere", "text": "Write tests."}, "preview"),
+    "palaia_agent_rule_remove": ({"rule_id": "r-nothere"}, "preview"),
+    "palaia_agent_rule_restore": ({"rule_id": "r-nothere", "version": 1}, "preview"),
+    "palaia_agent_rules_import": ({"text": "- One\n- Two", "apply": True}, "preview"),
+    "palaia_agent_project_create": (
+        {"id": "palaia", "name": "palaia", "remotes": ["github.com/byte5ai/palaia"]},
+        "preview",
+    ),
+    "palaia_agent_project_update": (
+        {"project_id": "palaia", "name": "palaia", "remotes": ["github.com/byte5ai/palaia"]},
+        "preview",
+    ),
+    "palaia_agent_project_delete": ({"project_id": "palaia"}, "preview"),
+    "palaia_agent_text_set": ({"body": "Build with just test."}, "preview"),
+    "palaia_agent_project_text_set": ({"project_id": "nothere", "body": "Hi."}, "preview"),
+    "palaia_agent_text_restore": ({"key": "global", "version": 1}, "preview"),
+    "palaia_agent_hook_create": (
+        {"name": "fmt", "event": "post_tool_use", "command": "true", "apps": ["codex"]},
+        "preview",
+    ),
+    "palaia_agent_hook_update": (
+        {
+            "hook_id": "h-nothere",
+            "name": "fmt",
+            "event": "post_tool_use",
+            "command": "true",
+            "apps": ["codex"],
+        },
+        "preview",
+    ),
+    "palaia_agent_hook_delete": ({"hook_id": "h-nothere"}, "preview"),
+    "palaia_agent_rules_settings_set": ({"briefing_max_chars": 5000}, "preview"),
+    "palaia_agent_sync_stop": ({"device_id": "dev-nothere"}, "preview"),
+    "palaia_agent_sync_resume": ({"device_id": "dev-nothere"}, "preview"),
 }
 
 

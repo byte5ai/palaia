@@ -19,6 +19,7 @@
   "Tool sets & access": { "de": "Tool-Sets & Zugang", "es": "Conjuntos de herramientas y acceso", "fr": "Jeux d'outils et accès", "it": "Set di strumenti e accesso" },
   "Let your AI manage palaia": { "de": "Lass deine KI palaia verwalten", "es": "Deja que tu IA administre palaia", "fr": "Laisser ton IA gérer palaia", "it": "Fai gestire palaia alla tua AI" },
   "Agents & messages": { "de": "Agenten & Nachrichten", "es": "Agentes y mensajes", "fr": "Agents et messages", "it": "Agenti e messaggi" },
+  "Agent rules": { "de": "Agent-Regeln", "es": "Reglas de agentes", "fr": "Règles des agents", "it": "Regole degli agenti" },
   "Telegram": { "de": "Telegram", "es": "Telegram", "fr": "Telegram", "it": "Telegram" },
   "Credentials": { "de": "Zugangsdaten", "es": "Credenciales", "fr": "Identifiants", "it": "Credenziali" },
   "Automations": { "de": "Automationen", "es": "Automatizaciones", "fr": "Automatisations", "it": "Automazioni" },
