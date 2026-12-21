@@ -16,7 +16,7 @@ translated_from:
   update-or-start-fresh: "fbfa28672d"
   from-a-claude-chat-the-setup-extension: "44c93d5369"
   finding-it-on-your-network-palaialocal: "16f6b89435"
-  later-updating: "ba43469faa"
+  later-updating: "acd2c6c5b6"
 ---
 
 palaia tourne dans un seul conteneur. Si tu as déjà Docker (Docker Engine sur
@@ -482,7 +482,11 @@ Ce que l'outil de mise à jour peut faire et ne peut pas faire :
 - Sur un serveur installé avec la ligne, il lance l'installateur de la
   nouvelle version avec les options utilisées pour installer ton palaia,
   exactement comme si tu relançais la ligne. Sur le Raspberry Pi, il fait
-  passer palaia à la nouvelle image.
+  passer palaia à la nouvelle image et amène l'assistant des outils d'IA et
+  lui-même à cette version : la mise à jour suivante passe donc déjà par le
+  nouvel outil de mise à jour. Un Raspberry Pi flashé avec une image
+  antérieure à `3.0.0-rc23` garde l'assistant et l'outil de mise à jour de
+  son image : son outil de mise à jour ne les renouvelle pas encore.
 - Il n'ouvre aucun port et n'écoute pas sur le réseau. Il n'agit que sur une
   demande que palaia écrit dans son propre dossier de données.
 

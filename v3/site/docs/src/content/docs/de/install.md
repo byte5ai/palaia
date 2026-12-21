@@ -16,7 +16,7 @@ translated_from:
   update-or-start-fresh: "fbfa28672d"
   from-a-claude-chat-the-setup-extension: "44c93d5369"
   finding-it-on-your-network-palaialocal: "16f6b89435"
-  later-updating: "ba43469faa"
+  later-updating: "acd2c6c5b6"
 ---
 
 palaia läuft als ein einziger Container. Hast du schon Docker (Docker
@@ -478,7 +478,11 @@ Was der Updater kann und was nicht:
 - Auf einem mit der Zeile eingerichteten Server führt er den Installer der
   neuen Version mit den Optionen aus, mit denen dein palaia installiert
   wurde, genau wie ein erneuter Lauf der Zeile. Auf dem Raspberry Pi stellt
-  er palaia auf das neue Image um.
+  er palaia auf das neue Image um und bringt den Helfer für die
+  KI-Werkzeuge und sich selbst auf dieselbe Version; das nächste Update
+  läuft also schon mit dem neuen Updater. Ein Pi, der mit einem Image vor
+  `3.0.0-rc23` bespielt wurde, behält Helfer und Updater seines Images:
+  Sein Updater erneuert sie noch nicht.
 - Er öffnet keinen Port und lauscht nicht im Netzwerk. Er reagiert nur auf
   eine Anfrage, die palaia in seinen eigenen Datenordner schreibt.
 
