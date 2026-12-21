@@ -202,6 +202,11 @@ and whether the component's own traffic went through it.
   ignoring the route.
 - A helper too old for routes, or a kernel without Landlock network rules,
   is shown, never hidden.
+- Settings › AI tools shows the same per tool (`GET /api/ai-tools`:
+  `route_error`, `route_enforced`, `route_enforcement_reason`): why its
+  route cannot be used now (none of its programs start), or for a tool on a
+  route whether the helper holds it there, with a link to Settings ›
+  Network route.
 - A palaia command outside the running server (`palaia curator`, `palaia
   doctor`) has no route gateway: a component on `proxy` or `tailscale` is
   refused there with a plain reason, never started or sent directly; the
@@ -222,6 +227,12 @@ and whether the component's own traffic went through it.
   `network-proxy-password` and `network-tailscale-auth-key`. The six fields
   leave the add-on's own settings. The add-on's former Tailscale device can
   be removed in the Tailscale admin console.
+- The add-on's own password and auth key are deleted only after their copy
+  reads back unchanged from the route's secret (the secret store syncs every
+  commit); a differing route secret keeps them. The settings change that
+  drops the fields records which secret names it keeps, so a start that
+  completes a cut-off change deletes nothing else: at every step either the
+  old or the new secrets are in the store.
 
 ## MCP (SPEC-703)
 `palaia_settings_*` keys: `network_route`, `network_proxy_url`,

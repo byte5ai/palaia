@@ -78,6 +78,9 @@ const CODEX_READY: AiToolsView = {
       can_sign_out: true,
       sign_in_hint: null,
       ram_warning: false,
+      route_error: null,
+      route_enforced: null,
+      route_enforcement_reason: null,
     },
   ],
 };

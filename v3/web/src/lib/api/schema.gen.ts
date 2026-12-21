@@ -1554,6 +1554,12 @@ export interface components {
             state: "not_installed" | "signed_out" | "sign_in_unknown" | "signed_in" | "cannot_confine" | "checking" | "check_incomplete";
             /** Ram Warning */
             ram_warning: boolean;
+            /** Route Error */
+            route_error: string | null;
+            /** Route Enforced */
+            route_enforced: boolean | null;
+            /** Route Enforcement Reason */
+            route_enforcement_reason: string | null;
         };
         /** TunnelGuidanceOut */
         TunnelGuidanceOut: {

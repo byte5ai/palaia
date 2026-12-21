@@ -490,6 +490,10 @@ class SecretStore:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(self._path, check_same_thread=False)
         self._conn.execute("PRAGMA journal_mode=WAL")
+        # Every commit synced to disk, not only at a checkpoint: a caller
+        # that deletes an old secret once its copy is stored relies on the
+        # copy surviving a power cut (#1242).
+        self._conn.execute("PRAGMA synchronous=FULL")
         self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS secrets (

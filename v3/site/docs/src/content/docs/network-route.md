@@ -32,6 +32,9 @@ Under **Server-wide route** pick one of three:
 | Proxy | Everything goes through the proxy you name. |
 | Tailscale exit node | palaia joins your Tailscale network as a device of its own and sends the traffic through the exit node you name. |
 
+On this server's own connection, palaia keeps using a proxy that is set
+in its own environment (`HTTPS_PROXY`).
+
 Then fill in what the route needs and press **Save**. palaia applies it
 right away: add-ons that change their route restart once.
 
@@ -103,6 +106,9 @@ until it does, and the page says so.
 An AI tool is held to its route: it can only connect to the route and to
 palaia itself. That needs a Linux kernel 6.7 or newer; on an older one its
 row says **Not enforced on this server**.
+
+**Settings › AI tools** shows this for each tool as well, and says when a
+tool's route does not work.
 
 ## Let your AI change the route
 

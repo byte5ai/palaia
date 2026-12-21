@@ -121,6 +121,9 @@ function row(tool: AiToolRow["tool"], label: string, overrides: Partial<AiToolRo
     can_sign_out: true,
     sign_in_hint: null,
     ram_warning: false,
+    route_error: null,
+    route_enforced: null,
+    route_enforcement_reason: null,
     ...overrides,
   };
 }
@@ -261,6 +264,72 @@ describe("Settings › AI tools", () => {
       fireEvent.click(claude.getByRole("button", { name: "Anmelden" }));
       expect(await claude.findByText(german)).toBeInTheDocument();
       expect(claude.queryByText(new RegExp(english.slice(0, 30)))).toBeNull();
+    } finally {
+      Object.defineProperty(navigator, "languages", { value: ["en-US", "en"], configurable: true });
+    }
+  });
+
+  it("shows each tool's network route and links to its settings", async () => {
+    const signedIn = { ...INSTALLED, signed_in: true, state: "signed_in" as const };
+    fakeHub(
+      view([
+        row("claude", "Claude Code", signedIn),
+        row("codex", "Codex", { ...signedIn, route_enforced: true }),
+        row("agy", "Antigravity", {
+          ...signedIn,
+          route_enforced: false,
+          route_enforcement_reason: "this kernel has no Landlock",
+        }),
+        row("grok", "Grok Build", {
+          ...INSTALLED,
+          route_error: "The route gateway is not running.",
+        }),
+      ]),
+    );
+    renderPage();
+
+    await screen.findByTestId("ai-tool-claude");
+    // On the direct route there is nothing to say.
+    expect(rowOf("claude").queryByRole("link")).toBeNull();
+    expect(
+      rowOf("codex").getByText(/Goes online only through its network route/),
+    ).toBeInTheDocument();
+    expect(
+      rowOf("agy").getByText(/can't block other ways online: this kernel has no Landlock/),
+    ).toBeInTheDocument();
+    expect(
+      rowOf("grok").getByText(
+        /can't be used right now, so palaia doesn't start it: The route gateway is not running\./,
+      ),
+    ).toBeInTheDocument();
+    for (const tool of ["codex", "agy", "grok"]) {
+      expect(rowOf(tool).getByRole("link", { name: "Settings › Network route" })).toHaveAttribute(
+        "href",
+        "/settings/network",
+      );
+    }
+  });
+
+  it("shows the network route in the browser's language", async () => {
+    Object.defineProperty(navigator, "languages", { value: ["de-DE", "en"], configurable: true });
+    try {
+      fakeHub(
+        view([
+          row("codex", "Codex", {
+            ...INSTALLED,
+            signed_in: true,
+            state: "signed_in",
+            route_enforced: false,
+            route_enforcement_reason: null,
+          }),
+        ]),
+      );
+      renderPage();
+      const codex = await findRow("codex");
+      expect(
+        codex.getByText(/aber palaia kann andere Wege ins Netz nicht sperren\./),
+      ).toBeInTheDocument();
+      expect(codex.getByRole("link", { name: "Einstellungen › Netzwerkroute" })).toBeInTheDocument();
     } finally {
       Object.defineProperty(navigator, "languages", { value: ["en-US", "en"], configurable: true });
     }
