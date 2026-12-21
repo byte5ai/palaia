@@ -7,7 +7,7 @@ translated_from:
   the-shape-of-a-rule: "0e820bd7ec"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
-  agent-targets: "21efaa6050"
+  agent-targets: "d0ba6f44e7"
   webhooks: "832df82e01"
 ---
 
@@ -88,7 +88,10 @@ Acceso e inicio de sesión).
 Cada destino y cada automatización tienen un límite de llamadas por hora
 (20 si no lo cambias). Si una llamada falla, palaia solo lo reintenta donde
 eso no puede iniciar el agente dos veces: una rutina de Claude, o un
-mensaje a un Managed Agent, que quizá ya llegó no se vuelve a enviar.
+mensaje a un Managed Agent, que quizá ya llegó no se vuelve a enviar. Si
+palaia se detiene en medio de una llamada así de una automatización, el
+registro de la automatización muestra la entrega como **Incierto**, y palaia
+tampoco la vuelve a enviar después del reinicio.
 **Probar** envía un mensaje de prueba corto como una llamada real. Los
 detalles de cada tipo están en la
 [referencia de destinos de agentes](https://github.com/byte5ai/palaia/blob/main/v3/docs/targets.md).

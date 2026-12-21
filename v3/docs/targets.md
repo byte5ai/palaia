@@ -103,7 +103,11 @@ to do with the content.
     retried (at worst an empty, idle session is left over, never a second
     run).
 - Automations retry through their durable outbox (five attempts with
-  backoff). A retry is not counted against the limits again.
+  backoff). A retry is not counted against the limits again. Each attempt
+  is marked in the outbox before it is sent: when palaia stops during a
+  call, the call is made again after the restart only for a kind that
+  recognises a retry (HTTP with `retry` on, ChatGPT); for a routine or a
+  Managed Agent the delivery is marked `unclear` and not sent again.
 
 ## 5. The kinds in detail
 

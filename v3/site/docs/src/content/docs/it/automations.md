@@ -7,7 +7,7 @@ translated_from:
   the-shape-of-a-rule: "0e820bd7ec"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
-  agent-targets: "21efaa6050"
+  agent-targets: "d0ba6f44e7"
   webhooks: "832df82e01"
 ---
 
@@ -87,7 +87,9 @@ Ogni destinazione e ogni automazione hanno un limite di chiamate all'ora
 (20 se non lo cambi). Quando una chiamata fallisce, palaia riprova solo
 dove questo non può avviare l'agente due volte: una routine di Claude, o un
 messaggio a un Managed Agent, che forse è già arrivato non viene inviato di
-nuovo. **Prova** invia un breve messaggio di prova come una vera chiamata. I
+nuovo. Se palaia si ferma nel mezzo di una chiamata del genere di
+un'automazione, il registro dell'automazione mostra la consegna come
+**Incerto**, e palaia non la invia di nuovo nemmeno dopo il riavvio. **Prova** invia un breve messaggio di prova come una vera chiamata. I
 dettagli di ogni tipo sono nel
 [riferimento delle destinazioni agente](https://github.com/byte5ai/palaia/blob/main/v3/docs/targets.md).
 

@@ -7,7 +7,7 @@ translated_from:
   the-shape-of-a-rule: "0e820bd7ec"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
-  agent-targets: "21efaa6050"
+  agent-targets: "d0ba6f44e7"
   webhooks: "832df82e01"
 ---
 
@@ -91,7 +91,10 @@ Jedes Ziel und jede Automation hat eine Grenze für Aufrufe pro Stunde (20,
 solange du nichts änderst). Schlägt ein Aufruf fehl, versucht palaia es nur
 dort erneut, wo das den Agenten nicht doppelt starten kann: Eine
 Claude-Routine oder eine Nachricht an einen Managed Agent, die vielleicht
-schon angekommen ist, wird nicht noch einmal gesendet. **Testen** schickt
+schon angekommen ist, wird nicht noch einmal gesendet. Hält palaia mitten
+in einem solchen Aufruf einer Automation an, zeigt das Protokoll der
+Automation die Zustellung als **Unklar**, und palaia sendet sie auch nach
+dem Neustart nicht noch einmal. **Testen** schickt
 eine kurze Testnachricht als echten Aufruf. Die Einzelheiten zu jeder Art
 stehen in der [Referenz zu Agenten-Zielen](https://github.com/byte5ai/palaia/blob/main/v3/docs/targets.md).
 

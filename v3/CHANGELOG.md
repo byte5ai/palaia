@@ -42,6 +42,14 @@ capability a user would notice.
   stopped running, and one on the default address could use the key there
   (#1194).
 
+### Automations
+
+- An automation no longer fires a Claude routine twice when palaia stops
+  during the call. Every attempt is marked in the outbox before it is sent;
+  after a restart, an interrupted call to a target that recognises a retry
+  is sent again, while one to a Claude routine or a Managed Agent shows as
+  **Unclear** in the automation's log and is not sent again (#1153).
+
 ### AI tools on the server
 
 - Codex installs again from the dashboard. The helper's service no longer
