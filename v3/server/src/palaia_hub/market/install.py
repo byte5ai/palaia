@@ -271,11 +271,11 @@ _T = define_messages(
                 "{other!r}. Uninstall that one first."
             ),
             "curator_profile": (
-                "the curator profile never mounts an external server: it "
+                "the curator's tool set never mounts an external server: it "
                 "runs a model over your own notes, and an outside tool in "
                 "that session could exfiltrate them."
             ),
-            "no_profile": "no profile at path {path!r}",
+            "no_profile": "there is no tool set at path {path!r}",
             "not_installed": "no add-on installed under {key!r}",
             "only_container": (
                 "only a container add-on can be updated one-click — reconnect a "

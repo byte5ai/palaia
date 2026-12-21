@@ -4,10 +4,10 @@ description: Come palaia unisce i doppioni, sistema le note importate e segna qu
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "ed5a9aeb1e"
+  you-decide-per-memory: "dbadd1db05"
   what-a-run-does: "658e0600c8"
-  what-it-never-does: "605ea271cb"
-  the-journal-and-undo: "91a6d93a82"
+  what-it-never-does: "ea743503fe"
+  the-journal-and-undo: "ff8260d8c6"
   which-model-and-what-it-costs: "5677f581f7"
 ---
 
@@ -26,7 +26,7 @@ palaia lo chiede in quattro punti, e non cambia nulla finché non hai risposto:
   scelto nessuno,
 - prima di ogni importazione (la schermata di importazione della dashboard, la tua AI
   nella chat, oppure `palaia import` sulla riga di comando),
-- in qualsiasi momento in **Memorie › Consolidamento**.
+- in qualsiasi momento in **Memorie › Riordino**.
 
 Le risposte possibili sono tre:
 
@@ -78,7 +78,7 @@ gli viene richiesto di nuovo finché una di quelle note non cambia.
   spostata in `archive/`, con un link alla nota che la sostituisce. I link alla vecchia
   nota continuano a funzionare.
 - **Non tocca le note che hai scritto tu.** Una nota modificata per ultima da una
-  persona resta com'è, a meno che tu non lo consenta in **Memorie › Consolidamento**.
+  persona resta com'è, a meno che tu non lo consenta in **Memorie › Riordino**.
   Questo vale anche per le modifiche che fai tu stesso con un commit git: conta come di
   palaia solo una nota che palaia stesso ha modificato per ultimo. Una nota con la riga
   `consolidation: locked` nella sua intestazione non viene mai modificata.
@@ -95,7 +95,7 @@ gli viene richiesto di nuovo finché una di quelle note non cambia.
 
 ## Il registro e l'annullamento {#the-journal-and-undo}
 
-Ogni esecuzione compare nel registro in **Memorie › Consolidamento**, la più recente per
+Ogni esecuzione compare nel registro in **Memorie › Riordino**, la più recente per
 prima, e come nota in `meta/consolidation/`. Apri un'esecuzione per vedere ogni modifica
 con la motivazione del modello. **Annulla** ripristina una modifica o l'intera
 esecuzione.

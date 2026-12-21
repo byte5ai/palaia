@@ -30,6 +30,10 @@ capability a user would notice.
 - The Overview's AI apps card says "Connected" once for apps that sign in
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
+- One word per concept: the hub's English messages say "tool set" where they
+  said "profile" (the config key `profile` stays), and the Memories tab is
+  "Tidying up" like its page, in every language (it was "Consolidation"
+  and the like in English, Spanish, French and Italian) (#1152).
 
 ### Documentation
 

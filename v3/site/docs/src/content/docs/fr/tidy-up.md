@@ -4,10 +4,10 @@ description: Comment palaia fusionne les doublons, classe les notes importées e
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "ed5a9aeb1e"
+  you-decide-per-memory: "dbadd1db05"
   what-a-run-does: "658e0600c8"
-  what-it-never-does: "605ea271cb"
-  the-journal-and-undo: "91a6d93a82"
+  what-it-never-does: "ea743503fe"
+  the-journal-and-undo: "ff8260d8c6"
   which-model-and-what-it-costs: "5677f581f7"
 ---
 
@@ -28,7 +28,7 @@ n'as pas répondu :
   choisi,
 - avant chaque import (l'écran d'import du tableau de bord, ton IA dans le
   chat, ou `palaia import` en ligne de commande),
-- à tout moment sous **Mémoires › Consolidation**.
+- à tout moment sous **Mémoires › Rangement**.
 
 Il y a trois réponses :
 
@@ -87,7 +87,7 @@ le lui redemande pas tant qu'aucune de ces notes ne change.
   fonctionner.
 - **Il ne touche pas aux notes que tu as écrites toi-même.** Une note
   modifiée en dernier par une personne reste telle quelle, sauf si tu
-  l'autorises sous **Mémoires › Consolidation**. Cela inclut les
+  l'autorises sous **Mémoires › Rangement**. Cela inclut les
   modifications que tu enregistres toi-même avec git : seule une note que
   palaia a modifiée en dernier compte comme celle de palaia. Une note qui
   a la ligne `consolidation: locked` dans son en-tête n'est jamais
@@ -107,7 +107,7 @@ le lui redemande pas tant qu'aucune de ces notes ne change.
 
 ## Le journal et l'annulation {#the-journal-and-undo}
 
-Chaque passage apparaît dans le journal sous **Mémoires › Consolidation**,
+Chaque passage apparaît dans le journal sous **Mémoires › Rangement**,
 le plus récent d'abord, et sous forme de note dans `meta/consolidation/`.
 Ouvre un passage pour voir chaque modification avec la raison donnée par
 le modèle. **Annuler** revient sur une modification ou sur tout le passage.

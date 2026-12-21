@@ -25,7 +25,7 @@ export const tidyUpMessages = defineMessages("tidyUp", {
     afterImport: "after every import",
     onRequest: "when you start it",
     reviewHint: "Suggestions wait for you under Memories › Needs review.",
-    changeLater: "You can change all of this under Settings › Model and Memories › Consolidation.",
+    changeLater: "You can change all of this under Settings › Model and Memories › Tidying up.",
     toOverview: "To the Overview",
   },
   de: {
@@ -83,7 +83,7 @@ export const tidyUpMessages = defineMessages("tidyUp", {
     afterImport: "después de cada importación",
     onRequest: "cuando lo inicies",
     reviewHint: "Las propuestas te esperan en Memorias › Por revisar.",
-    changeLater: "Puedes cambiar todo esto en Ajustes › Modelo y Memorias › Consolidación.",
+    changeLater: "Puedes cambiar todo esto en Ajustes › Modelo y Memorias › Ordenar.",
     toOverview: "Al Resumen",
   },
   fr: {
@@ -112,7 +112,7 @@ export const tidyUpMessages = defineMessages("tidyUp", {
     afterImport: "après chaque import",
     onRequest: "quand tu le lances",
     reviewHint: "Les propositions t'attendent sous Mémoires › À vérifier.",
-    changeLater: "Tu peux tout changer sous Réglages › Modèle et Mémoires › Consolidation.",
+    changeLater: "Tu peux tout changer sous Réglages › Modèle et Mémoires › Rangement.",
     toOverview: "Vers l'Aperçu",
   },
   it: {
@@ -141,7 +141,7 @@ export const tidyUpMessages = defineMessages("tidyUp", {
     afterImport: "dopo ogni importazione",
     onRequest: "quando lo avvii",
     reviewHint: "Le proposte ti aspettano in Memorie › Da controllare.",
-    changeLater: "Puoi cambiare tutto in Impostazioni › Modello e Memorie › Consolidamento.",
+    changeLater: "Puoi cambiare tutto in Impostazioni › Modello e Memorie › Riordino.",
     toOverview: "Alla Panoramica",
   },
 });

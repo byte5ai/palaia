@@ -4,10 +4,10 @@ description: Cómo une palaia los duplicados, coloca las notas importadas y marc
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "ed5a9aeb1e"
+  you-decide-per-memory: "dbadd1db05"
   what-a-run-does: "658e0600c8"
-  what-it-never-does: "605ea271cb"
-  the-journal-and-undo: "91a6d93a82"
+  what-it-never-does: "ea743503fe"
+  the-journal-and-undo: "ff8260d8c6"
   which-model-and-what-it-costs: "5677f581f7"
 ---
 
@@ -27,7 +27,7 @@ palaia lo pregunta en cuatro sitios, y no cambia nada hasta que respondas:
   elegido,
 - antes de cada importación (la pantalla de importación del panel, tu IA en
   el chat o `palaia import` en la línea de comandos),
-- en cualquier momento en **Memorias › Consolidación**.
+- en cualquier momento en **Memorias › Ordenar**.
 
 Hay tres respuestas:
 
@@ -83,7 +83,7 @@ como está no se le vuelve a preguntar hasta que cambie una de esas notas.
   Los enlaces a la nota antigua siguen funcionando.
 - **No toca las notas que escribiste tú.** Una nota que editó una persona por
   última vez se queda como está, salvo que lo permitas en **Memorias ›
-  Consolidación**. Eso incluye los cambios que confirmas tú mismo con git:
+  Ordenar**. Eso incluye los cambios que confirmas tú mismo con git:
   solo cuenta como de palaia una nota que cambió palaia por última vez. Una
   nota con la línea `consolidation: locked` en su cabecera nunca se cambia.
 - **No toca las entradas rápidas que esperan a ser ordenadas.** Las entradas
@@ -100,7 +100,7 @@ como está no se le vuelve a preguntar hasta que cambie una de esas notas.
 
 ## El registro y deshacer {#the-journal-and-undo}
 
-Cada ejecución aparece en el registro de **Memorias › Consolidación**, la más
+Cada ejecución aparece en el registro de **Memorias › Ordenar**, la más
 reciente primero, y como nota en `meta/consolidation/`. Abre una ejecución
 para ver cada cambio con el motivo del modelo. **Deshacer** revierte un
 cambio o toda la ejecución.
