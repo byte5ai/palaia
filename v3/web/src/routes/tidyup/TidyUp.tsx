@@ -104,7 +104,12 @@ export function TidyUp() {
         step === "when"
           ? "current"
           : model && !runs(model)
-            ? "skipped"
+            ? // Without a model it is skipped, but only once the model step
+              // is answered; while that step is open it is still to come,
+              // neither skipped nor done (issue #1240).
+              step === "model"
+              ? "todo"
+              : "skipped"
             : setup && open.length === 0
               ? "done"
               : "todo",

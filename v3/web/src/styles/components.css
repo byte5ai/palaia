@@ -186,6 +186,8 @@ a.btn[aria-disabled="true"] { pointer-events: none; }
   font-size: var(--type-caption-size); line-height: var(--type-caption-lh); font-weight: var(--type-caption-weight);
   white-space: nowrap; flex: none; }
 .pill__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+/* Something runs now (a check, say): the dot pulses, so the pill never looks frozen. */
+.pill__dot--busy { animation: update-pulse 0.9s ease-in-out infinite alternate; }
 .pill--ok { background: var(--ok-bg); color: var(--ok); }
 .pill--warn { background: var(--warn-bg); color: var(--warn); }
 .pill--error { background: var(--error-bg); color: var(--error); }

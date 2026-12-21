@@ -169,10 +169,15 @@ describe("first-run setup: the model step", () => {
     expect(rail().getByRole("button", { name: /Tidying up/ })).toBeInTheDocument();
     expect(await screen.findByText(/can't use AI tools on its server/)).toBeInTheDocument();
     const go = screen.getByRole("button", { name: "Continue" });
-    // Nothing is chosen for the person: the step needs an answer.
-    expect(go).toBeDisabled();
+    // Nothing is chosen for the person: the step needs an answer, and
+    // Continue says so instead of being a dead button (issue #1240).
+    expect(go).toBeEnabled();
+    fireEvent.click(go);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose one of the options.");
+    expect(hub.calls.some((c) => c.method === "PUT" && c.path === "/api/model")).toBe(false);
 
     fireEvent.click(screen.getByRole("radio", { name: /No model/ }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.click(go);
 
     expect(await screen.findByRole("heading", { name: /you're set up/i })).toBeInTheDocument();
@@ -185,7 +190,8 @@ describe("first-run setup: the model step", () => {
     renderWizard();
 
     const codex = await screen.findByRole("radio", { name: /^Codex/ });
-    expect(codex).toHaveTextContent("plan: Pro");
+    expect(codex).toHaveTextContent("Plan: Pro");
+    expect(codex).not.toHaveTextContent("Signed in");
     expect(screen.getByText(/same usage limits as your own use of the tool/)).toBeInTheDocument();
     fireEvent.click(codex);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
