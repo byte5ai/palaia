@@ -17,7 +17,9 @@ the journal is on disk (synced with its folder) before the first move.
 from __future__ import annotations
 
 import errno
+import fcntl
 import json
+import os
 import subprocess
 import sys
 import tarfile
@@ -435,3 +437,66 @@ def test_a_journal_in_the_archive_never_replaces_the_running_restores(tmp_path: 
     )
     assert matrix.after["config.yaml"] == b"version: backup\n"
     assert JOURNAL_NAME not in matrix.after
+
+
+# ---------------- #1200: a restore an earlier build runs, during an upgrade
+
+
+def _earlier_builds_restore_running(into: Path) -> tuple[int, Path]:
+    """What a restore of an earlier build holds while it unpacks: its lock
+    file, locked exclusively, and its journal with the folder it names."""
+    fd = os.open(into / restore.LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    staging = into / ".palaia-restore-bbbbbbbbbbbb"
+    staging.mkdir(mode=0o700)
+    (staging / "config.yaml").write_text("version: backup\n", encoding="utf-8")
+    (into / JOURNAL_NAME).write_text(
+        json.dumps(
+            {
+                "staging": staging.name,
+                "old": ".palaia-restore-old-bbbbbbbbbbbb",
+                "state": "unpacking",
+            }
+        ),
+        encoding="utf-8",
+    )
+    return fd, staging
+
+
+@pytest.mark.parametrize(
+    "readable",
+    [
+        pytest.param(True, id="readable"),
+        pytest.param(
+            False,
+            id="root-owned",
+            marks=pytest.mark.skipif(
+                not Path("/proc/locks").exists(), reason="the kernel's lock list is Linux's"
+            ),
+        ),
+    ],
+)
+def test_a_start_leaves_a_restore_an_earlier_build_runs_alone(
+    tmp_path: Path, readable: bool
+) -> None:
+    """The new start took the folder's lock, which the earlier build does
+    not hold, and removed the folder that restore was unpacking into."""
+    into = tmp_path / "home"
+    _home(into, "old")
+    fd, staging = _earlier_builds_restore_running(into)
+    if not readable:
+        (into / restore.LOCK_NAME).chmod(0)
+    try:
+        with pytest.raises(RestoreError, match="earlier version"):
+            finish_interrupted(into)
+        with pytest.raises(BackupError, match="earlier version"):
+            write_archive_file(into, tmp_path / "taken.tar.gz", mode=0o600)
+        assert (staging / "config.yaml").is_file()
+        assert (into / JOURNAL_NAME).is_file()
+    finally:
+        (into / restore.LOCK_NAME).chmod(0o600)
+        os.close(fd)  # the earlier build's restore ends
+    # Once it has ended, its lock file left behind stops nothing.
+    finish_interrupted(into)
+    assert not (into / JOURNAL_NAME).exists()
+    assert not staging.exists()

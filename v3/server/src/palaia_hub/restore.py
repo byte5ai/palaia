@@ -63,6 +63,7 @@ import logging
 import os
 import secrets
 import shutil
+import stat
 import tarfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -140,9 +141,73 @@ def _target_lock(into: Path, *, shared: bool = False) -> Iterator[int]:
         ) from exc
     try:
         _lock(fd, into, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        _refuse_while_an_earlier_build_restores(into)
         yield fd
     finally:
         os.close(fd)  # releases the lock
+
+
+def _refuse_while_an_earlier_build_restores(into: Path) -> None:
+    """Stop while a restore an earlier build runs holds its lock file
+    (issue #1200).
+
+    Earlier builds locked :data:`LOCK_NAME` in the folder, not the folder
+    itself. While one of them restores (an upgrade in the middle of it),
+    its journal is a live one, never a cut-off one. The lock is only
+    tested, never kept: no process of this build ever holds it, so a lock
+    the kernel lists on it is such a restore's. A file this process cannot
+    open (left by a run as ``root``) is looked up in ``/proc/locks``.
+    """
+    flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(into / LOCK_NAME, flags)
+    except PermissionError:
+        if _locked_by_anyone(into / LOCK_NAME):
+            raise _earlier_restore_running(into) from None
+        return
+    except OSError:
+        return  # none there, or not a file palaia would lock
+    try:
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise _earlier_restore_running(into) from None
+    finally:
+        os.close(fd)  # never kept
+
+
+def _earlier_restore_running(into: Path) -> RestoreError:
+    return RestoreError(
+        f"A restore into {into} by an earlier version of palaia is running right now. "
+        "Wait until it has ended, then try again."
+    )
+
+
+def _locked_by_anyone(path: Path) -> bool:
+    """Whether the kernel lists a lock held on ``path`` (``/proc/locks``);
+    ``False`` where that list cannot be read."""
+    try:
+        info = os.stat(path, follow_symlinks=False)
+        listed = Path("/proc/locks").read_text(encoding="ascii", errors="replace")
+    except OSError:
+        return False
+    wanted = (os.major(info.st_dev), os.minor(info.st_dev), info.st_ino)
+    for line in listed.splitlines():
+        fields = line.split()
+        if "->" in fields:
+            continue  # waiting for the lock, not holding it
+        for field in fields:
+            parts = field.split(":")
+            if len(parts) != 3 or not all(parts):
+                continue
+            try:
+                seen = (int(parts[0], 16), int(parts[1], 16), int(parts[2]))
+            except ValueError:
+                continue
+            if seen == wanted:
+                return True
+    return False
 
 
 def _lock(fd: int, into: Path, operation: int) -> None:

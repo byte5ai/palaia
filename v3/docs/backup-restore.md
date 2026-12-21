@@ -568,7 +568,10 @@ same lock shared while it reads `DIR`: a restore started meanwhile stops
 with a message, a backup started while a restore runs stops too, and a
 backup finishes a cut-off restore before it reads anything, so no archive
 holds a restore's journal or its private folders. A restore never moves a
-journal an archive holds into `DIR`. A folder an earlier restore
+journal an archive holds into `DIR`. Earlier builds locked a file
+`DIR/.palaia-restore.lock` instead; while a restore of such a build holds
+it (an upgrade in the middle of a restore), the start, a restore and a
+backup stop with a message too. A folder an earlier restore
 left that both the backup and `DIR` hold under one name is kept twice: the
 one from the backup gets a new name ending in a short random suffix.
 

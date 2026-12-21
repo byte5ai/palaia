@@ -66,6 +66,9 @@ capability a user would notice.
   held the restore's half-moved files, and restoring it later could leave
   memories outside their place, or lose files if that restore was cut off
   too (#1171).
+- Upgrading palaia while a restore of the earlier version runs no longer
+  lets the new version take that running restore for a cut-off one: the
+  start and backups stop with a message until it has ended (#1200).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
