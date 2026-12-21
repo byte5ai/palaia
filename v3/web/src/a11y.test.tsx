@@ -102,6 +102,7 @@ describe("feature screens accessibility (issue 383)", () => {
     "/automations",
     "/settings",
     "/settings/access",
+    "/settings/network",
     "/settings/backups",
     "/settings/telegram",
     "/settings/ai-tools",
