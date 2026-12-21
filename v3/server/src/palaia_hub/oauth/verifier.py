@@ -501,7 +501,7 @@ def summarize_profile_auth(providers: Mapping[str, AuthProvider]) -> list[str]:
                 methods.append("per-client token (plt_)")
             else:  # pragma: no cover - defensive: an auth type we did not wire
                 methods.append(type(source).__name__)
-        lines.append(f"profile {profile!r} accepts: {', '.join(methods) or 'nothing'}")
+        lines.append(f"tool set {profile!r} accepts: {', '.join(methods) or 'nothing'}")
     return lines
 
 

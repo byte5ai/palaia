@@ -173,7 +173,7 @@ class _Generation:
                 started.set_exception(exc)
             else:
                 logger.exception(
-                    "closing a retired generation of profile %r failed", self.profile_path
+                    "closing a retired generation of tool set %r failed", self.profile_path
                 )
         finally:
             self.closed.set()
@@ -1184,7 +1184,7 @@ class DynamicGateway:
         async with self._lock:
             profile = next((p for p in self._config.profiles if p.path == path), None)
             if profile is None:
-                raise KeyError(f"no profile {path!r} mounted at this gateway")
+                raise KeyError(f"no tool set {path!r} mounted at this gateway")
             verifiers = {k: v for k, v in self._token_verifiers.items() if k != path}
             plan = _Plan(
                 config=self._config.model_copy(
@@ -1291,7 +1291,7 @@ class DynamicGateway:
                 proxy = await service.proxy_for(key)
             except UpstreamCredentialError as exc:
                 logger.warning(
-                    "not mounting external server %r on profile %r: %s",
+                    "not mounting external server %r on tool set %r: %s",
                     key,
                     profile.path,
                     exc,
@@ -1316,11 +1316,11 @@ class DynamicGateway:
         missing = sorted(p for p in paths if p not in known)
         if missing:
             raise AuthPolicyError(
-                f"mode {self._mode!r} requires every mounted MCP profile to have a "
+                f"mode {self._mode!r} requires every mounted tool set to have a "
                 f"token verifier attached, but {missing} would be mounted without "
                 f"one. Nothing was changed. Fix: pass `auth=` (or an "
                 f"`auth_provider_factory` that covers this path), or set `mode: "
-                f"locked` in config.yaml if these profiles are meant to stay "
+                f"locked` in config.yaml if these tool sets are meant to stay "
                 f"VPN/tailnet-only."
             )
 

@@ -9,7 +9,7 @@
  *
  * Issue 463 made it the place the connector is *set up*, too — MASTERPLAN
  * P7: "no config-file editing as a required path". Bots, the rules that
- * decide where their messages go, and which tool profiles may send are
+ * decide where their messages go, and which tool sets may send are
  * all edited here. Every save is written to the hub's config.yaml and
  * applied to the running hub at once; the answer is the new status, so
  * the screen shows what the hub now runs. A bot's token never passes

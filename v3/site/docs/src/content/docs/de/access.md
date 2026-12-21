@@ -1,8 +1,8 @@
 ---
-title: Profile & Zugang
+title: Tool-Sets & Zugang
 description: Wie weit dein Gedächtnis reicht, wer sich anmelden kann und was jedes verbundene Tool tatsächlich tun darf.
 translated_from:
-  _frontmatter: "dd15b056ae"
+  _frontmatter: "930463ee16"
   _intro: "4dba5b2f72"
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
   who-can-sign-in: "dbe9691599"
