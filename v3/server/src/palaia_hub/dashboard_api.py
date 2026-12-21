@@ -805,6 +805,9 @@ def build_dashboard_router(
                     # guard the curator wiring just taught this vault's tools.
                     profile_paths.append(CONSOLIDATION_PROFILE_PATH)
                 await dynamic_gateway.add_vault(mount, service, profile_paths=profile_paths)
+                # Issue #1170: the commit below can still fail (a full disk).
+                gateway = dynamic_gateway
+                undo.append(lambda: gateway.remove_vault(body.key))
             tx.commit()
         except BaseException as exc:
             undone = True
@@ -816,7 +819,8 @@ def build_dashboard_router(
                     logger.exception("could not undo a step of creating the memory %r", body.key)
             # Issue #1091: the journal goes only once every step is undone;
             # otherwise it stays, and the next start finishes the undo. The
-            # name stays held until then.
+            # name stays held until then. Issue #1170: also after a commit
+            # that failed, which kept the journal for these steps.
             tx.rollback(finished=undone)
             if not undone:
                 logger.error(

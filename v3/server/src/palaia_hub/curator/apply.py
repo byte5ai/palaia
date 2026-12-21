@@ -237,10 +237,15 @@ async def supersede_note(
         on_step,
     )
     if not note.path.startswith(ARCHIVE_PREFIX):
+        # Issue #1175: only the text the edit above wrote is archived; an
+        # edit someone made in between keeps its place.
+        edited_path, edited_checksum = outcome
         outcome = await _step(
             engine.move_note(
                 reference,
                 f"{ARCHIVE_PREFIX}{note.path}",
+                expected_checksum=edited_checksum,
+                expected_path=edited_path,
                 attribution=attribution,
                 summary=f"archive {note.permalink or note.path}",
             ),
@@ -424,6 +429,7 @@ class ProposalApplier:
             filename = note.path.rsplit("/", 1)[-1]
             folder = operation.folder.strip("/")
             new_path = f"{folder}/{filename}" if folder else filename
+            expected = (note.path, note.checksum)
             if new_path != note.path:
                 await write(
                     operation.target,
@@ -433,7 +439,18 @@ class ProposalApplier:
                         expected_checksum=note.checksum,
                     ),
                 )
-            await write(operation.target, self._engine.move_note(operation.target, new_path))
+                expected = wrote[self._permalink(operation.target)]
+            # Issue #1175: what was read or written just now, checked under
+            # the lock of the move.
+            await write(
+                operation.target,
+                self._engine.move_note(
+                    operation.target,
+                    new_path,
+                    expected_checksum=expected[1],
+                    expected_path=expected[0],
+                ),
+            )
         elif isinstance(operation, SupersedeOp):
             note = await self._read(operation.target)
             wrote[self._permalink(operation.target)] = await supersede_note(

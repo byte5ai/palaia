@@ -88,6 +88,9 @@ class Transaction:
         self.id = secrets.token_hex(8)
         self._parts: dict[Path, _Part] = {}
         self._intents: list[dict[str, Any]] = []
+        #: Some intent has no in-process undo: its caller takes it back and
+        #: says with :meth:`rollback` whether it could (issue #1170).
+        self._caller_undoes = False
         self._on_commit: list[Callable[[], object]] = []
         self._on_rollback: list[Callable[[], object]] = []
         self._journaled = False
@@ -188,6 +191,8 @@ class Transaction:
                 self._on_rollback.append(undo)
             return
         self._intents.append({"kind": kind, "data": dict(data)})
+        if undo is None:
+            self._caller_undoes = True
         self._write_journal("prepared", [])
         if undo is not None:
             self._on_rollback.append(undo)
@@ -291,7 +296,12 @@ class Transaction:
             faults.point("commit", self.journal_path)
             self._write_journal("committed", parts)
         except BaseException:
-            self._roll_back()
+            # Issue #1170: a part the caller recorded without an undo is not
+            # taken back yet. The journal stays until the caller says with
+            # :meth:`rollback` that it is; otherwise the next start does it.
+            self._roll_back(keep_journal=self._caller_undoes)
+            if self._caller_undoes:
+                self._state = "commit failed"
             raise
         finally:
             for lock in reversed(held):
@@ -321,9 +331,33 @@ class Transaction:
         with :meth:`intent` (issue #1091). The journal then stays, so the
         next start's :func:`recover` undoes that part — undo handlers are
         safe to repeat.
+
+        After a :meth:`commit` that failed, the files and the in-process
+        undo steps are already taken back (issue #1170): only the journal
+        is left, which kept the caller's own parts, and goes now if
+        ``finished``. Any other second rollback raises.
         """
+        if self._state == "commit failed":
+            self._state = "rolled back"
+            if finished:
+                self._drop_journal()
+            return
         self._require_open()
         self._roll_back(keep_journal=not finished)
+
+    def _drop_journal(self) -> None:
+        try:
+            journal = self.journal_path
+            fs.remove(journal)
+            fs.fsync_dir(journal.parent)
+        except faults.Crash:
+            pass
+        except OSError as exc:
+            logger.error(
+                "could not remove the journal of the change %r (%s); the next start does",
+                self.label,
+                exc,
+            )
 
     def _roll_back(self, *, keep_journal: bool = False) -> None:
         self._state = "rolled back"

@@ -46,12 +46,15 @@ as soon as the hub stores a credential (:func:`credentials_stored`, read
 from the credential store itself): a key file lost while credentials exist
 stops every archive with a message instead of letting a plain one carry
 them. The first password and a plain archive being written are serialised
-through a lock file beside the key (:func:`plain_archive_lease`): the
+through a lock on the hub folder itself (:func:`plain_archive_lease`): the
 password is set only once every plain archive already running has been
 written completely, and a plain archive never starts once it is set, so no
 file the hub writes after the password (a credential above all) ever lands
 in a plain archive. The lock is ``flock``, so it holds between the hub and
-a ``palaia backup`` or ``palaia backup-password`` run in another process.
+a ``palaia backup`` or ``palaia backup-password`` run in another process;
+it ends with the process that holds it and leaves no file behind (issue
+#1183: a lock file made by a ``root`` run could not be opened by the hub's
+own account again).
 
 **The password never leaves this module's callers' request.** It is never
 stored, logged, put in an event, or accepted or returned by an MCP tool;
@@ -96,11 +99,11 @@ _T = define_messages(
             "backup without a password that would carry them unencrypted. Fix: set a backup "
             "password in the dashboard (Settings › Backups), or move back from that folder "
             "what you need and delete it.",
-            "no_lock_plain": "palaia could not open {lock} ({reason}), which keeps a backup "
-            "without a password apart from setting one. Fix: make the hub folder writable for "
-            "the user palaia runs as.",
-            "no_lock": "palaia could not open {lock} ({reason}). Fix: make the hub folder and "
-            "that file writable for the user palaia runs as.",
+            "no_lock_plain": "palaia could not open the hub folder {lock} ({reason}) to keep "
+            "a backup without a password apart from setting one. Fix: make the hub folder "
+            "readable for the user palaia runs as.",
+            "no_lock": "palaia could not open the hub folder {lock} ({reason}). Fix: make the "
+            "hub folder readable for the user palaia runs as.",
             "plain_running": "A backup without a password is being written right now. Set the "
             "backup password once it has finished.",
             "key_unreadable": "the backup key file {path} cannot be read ({reason}). Fix: "
@@ -133,11 +136,11 @@ _T = define_messages(
             "enthielte. Lösung: setz im Dashboard (Einstellungen › Backups) ein "
             "Backup-Passwort oder hol dir aus diesem Ordner zurück, was du brauchst, und "
             "lösch ihn dann.",
-            "no_lock_plain": "palaia konnte {lock} nicht öffnen ({reason}). Diese Datei hält "
-            "ein Backup ohne Passwort vom Setzen eines Passworts fern. Lösung: mach den "
-            "Hub-Ordner für den Benutzer beschreibbar, unter dem palaia läuft.",
-            "no_lock": "palaia konnte {lock} nicht öffnen ({reason}). Lösung: mach den "
-            "Hub-Ordner und diese Datei für den Benutzer beschreibbar, unter dem palaia läuft.",
+            "no_lock_plain": "palaia konnte den Hub-Ordner {lock} nicht öffnen ({reason}), "
+            "um ein Backup ohne Passwort vom Setzen eines Passworts fernzuhalten. Lösung: mach "
+            "den Hub-Ordner für den Benutzer lesbar, unter dem palaia läuft.",
+            "no_lock": "palaia konnte den Hub-Ordner {lock} nicht öffnen ({reason}). Lösung: "
+            "mach den Hub-Ordner für den Benutzer lesbar, unter dem palaia läuft.",
             "plain_running": "Gerade wird ein Backup ohne Passwort geschrieben. Setz das "
             "Backup-Passwort, sobald es fertig ist.",
             "key_unreadable": "Die Backup-Schlüsseldatei {path} lässt sich nicht lesen "
@@ -172,11 +175,12 @@ _T = define_messages(
             "escribirá una copia sin contraseña que los llevaría sin cifrar. Solución: fija "
             "una contraseña en el panel (Ajustes › Copias de seguridad) o recupera de esa "
             "carpeta lo que necesites y bórrala.",
-            "no_lock_plain": "palaia no pudo abrir {lock} ({reason}), que mantiene una copia "
-            "sin contraseña separada de la fijación de una contraseña. Solución: haz que la "
-            "carpeta del hub sea escribible para el usuario con el que corre palaia.",
-            "no_lock": "palaia no pudo abrir {lock} ({reason}). Solución: haz que la carpeta "
-            "del hub y ese archivo sean escribibles para el usuario con el que corre palaia.",
+            "no_lock_plain": "palaia no pudo abrir la carpeta del hub {lock} ({reason}) para "
+            "mantener una copia sin contraseña separada de la fijación de una contraseña. "
+            "Solución: haz que la carpeta del hub sea legible para el usuario con el que corre "
+            "palaia.",
+            "no_lock": "palaia no pudo abrir la carpeta del hub {lock} ({reason}). Solución: "
+            "haz que la carpeta del hub sea legible para el usuario con el que corre palaia.",
             "plain_running": "Ahora mismo se está escribiendo una copia de seguridad sin "
             "contraseña. Fija la contraseña cuando termine.",
             "key_unreadable": "No se puede leer el archivo de clave de las copias de seguridad "
@@ -212,13 +216,13 @@ _T = define_messages(
             "clair. Solution : définis un mot de passe de sauvegarde dans le tableau de bord "
             "(Réglages › Sauvegardes), ou récupère dans ce dossier ce dont tu as besoin, puis "
             "supprime-le.",
-            "no_lock_plain": "palaia n'a pas pu ouvrir {lock} ({reason}), qui tient une "
-            "sauvegarde sans mot de passe à l'écart de la définition d'un mot de passe. "
-            "Solution : rends le dossier du hub accessible en écriture à l'utilisateur sous "
+            "no_lock_plain": "palaia n'a pas pu ouvrir le dossier du hub {lock} ({reason}) "
+            "pour tenir une sauvegarde sans mot de passe à l'écart de la définition d'un mot "
+            "de passe. Solution : rends le dossier du hub lisible pour l'utilisateur sous "
             "lequel tourne palaia.",
-            "no_lock": "palaia n'a pas pu ouvrir {lock} ({reason}). Solution : rends le "
-            "dossier du hub et ce fichier accessibles en écriture à l'utilisateur sous lequel "
-            "tourne palaia.",
+            "no_lock": "palaia n'a pas pu ouvrir le dossier du hub {lock} ({reason}). "
+            "Solution : rends le dossier du hub lisible pour l'utilisateur sous lequel tourne "
+            "palaia.",
             "plain_running": "Une sauvegarde sans mot de passe est en cours d'écriture. "
             "Définis le mot de passe une fois qu'elle est terminée.",
             "key_unreadable": "Le fichier de clé des sauvegardes {path} est illisible "
@@ -253,11 +257,12 @@ _T = define_messages(
             "backup senza password che li conterrebbe in chiaro. Soluzione: imposta una "
             "password dei backup nella dashboard (Impostazioni › Backup) oppure recupera da "
             "quella cartella ciò che ti serve e poi cancellala.",
-            "no_lock_plain": "palaia non ha potuto aprire {lock} ({reason}), che tiene un "
-            "backup senza password separato dall'impostazione di una password. Soluzione: "
-            "rendi la cartella dell'hub scrivibile per l'utente con cui gira palaia.",
-            "no_lock": "palaia non ha potuto aprire {lock} ({reason}). Soluzione: rendi la "
-            "cartella dell'hub e questo file scrivibili per l'utente con cui gira palaia.",
+            "no_lock_plain": "palaia non ha potuto aprire la cartella dell'hub {lock} "
+            "({reason}) per tenere un backup senza password separato dall'impostazione di una "
+            "password. Soluzione: rendi la cartella dell'hub leggibile per l'utente con cui "
+            "gira palaia.",
+            "no_lock": "palaia non ha potuto aprire la cartella dell'hub {lock} ({reason}). "
+            "Soluzione: rendi la cartella dell'hub leggibile per l'utente con cui gira palaia.",
             "plain_running": "In questo momento viene scritto un backup senza password. "
             "Imposta la password quando ha finito.",
             "key_unreadable": "Il file della chiave dei backup {path} non si può leggere "
@@ -294,8 +299,10 @@ _T = define_messages(
 #: encrypted with the password, like the ``key.age`` next to it.
 KEY_FILE_NAME = "backup-key.json"
 
-#: The lock that serialises the first password with plain archives being
-#: written (:func:`plain_archive_lease`). Empty; never put into an archive.
+#: The lock file earlier builds used to serialise the first password with
+#: plain archives being written; the lock is now on the hub folder itself
+#: (:func:`plain_archive_lease`). One left behind is never opened and never
+#: put into an archive.
 LOCK_FILE_NAME = "backup-key.lock"
 
 #: How long setting the first password waits for a plain archive that is
@@ -446,8 +453,12 @@ def plain_archive_refusal(home: Path) -> str | None:
 
 
 def _open_lock_file(home: Path) -> int:
-    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    return os.open(home / LOCK_FILE_NAME, flags, 0o600)
+    """The hub folder itself, opened to ``flock`` it (issue #1183).
+
+    Nothing is created: a lock file a ``root`` run made stayed, owned by
+    ``root``, and the hub's own account could not open it any more."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0)
+    return os.open(home, flags)
 
 
 @contextlib.contextmanager
@@ -455,17 +466,15 @@ def plain_archive_lease(home: Path) -> Iterator[None]:
     """Hold off the first backup password while a plain archive is written.
 
     Taken by every plain archive for the whole time it reads the hub home:
-    a shared lock on :data:`LOCK_FILE_NAME`, which :func:`set_password`
-    takes exclusively. Under the lock the plan is checked again, so an
+    a shared ``flock`` on the hub folder, which :func:`set_password` takes
+    exclusively. Under the lock the plan is checked again, so an
     archive planned plain before a password was set is refused with
     :class:`PlainArchiveRefusedError` instead of written.
     """
     try:
         fd = _open_lock_file(home)
     except OSError as exc:
-        raise PlainArchiveRefusedError(
-            _T("no_lock_plain", lock=home / LOCK_FILE_NAME, reason=exc.strerror)
-        ) from exc
+        raise PlainArchiveRefusedError(_T("no_lock_plain", lock=home, reason=exc.strerror)) from exc
     try:
         fcntl.flock(fd, fcntl.LOCK_SH)
         refusal = plain_archive_refusal(home)
@@ -483,9 +492,7 @@ def _no_plain_archive_running(home: Path) -> Iterator[None]:
     try:
         fd = _open_lock_file(home)
     except OSError as exc:
-        raise BackupPasswordError(
-            _T("no_lock", lock=home / LOCK_FILE_NAME, reason=exc.strerror)
-        ) from exc
+        raise BackupPasswordError(_T("no_lock", lock=home, reason=exc.strerror)) from exc
     try:
         deadline = time.monotonic() + FIRST_PASSWORD_WAIT_SECONDS
         while True:

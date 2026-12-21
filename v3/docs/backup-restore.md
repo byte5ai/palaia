@@ -425,8 +425,10 @@ password_is_set(home)` is true as soon as the file exists; SPEC-705's
 credential store refuses the first credential while it is false.
 
 Setting the first password and writing a plain archive exclude each other
-through `backup-key.lock` beside the key file (`flock`, so also between the
-hub and a `palaia backup` or `palaia backup-password` in another process):
+through a lock on the hub folder itself (`flock`, so also between the hub
+and a `palaia backup` or `palaia backup-password` in another process; it
+ends with its holder and leaves no file behind, so a `palaia backup` run as
+`root` never locks the hub's own account out):
 a plain archive holds a shared lock from the moment it starts reading the
 home until its last file is read, and checks under it that no password is
 set and no credential stored; setting the first password takes the lock
@@ -561,7 +563,15 @@ lock ends with the process that holds it and leaves no file behind, so a
 restore cut off as `root` never keeps palaia from starting under its own
 account. A second `palaia restore`, or a
 start of palaia on `DIR`, while it runs stops with a message instead of
-taking the running restore for a cut-off one. A folder an earlier restore
+taking the running restore for a cut-off one. A backup of `DIR` holds the
+same lock shared while it reads `DIR`: a restore started meanwhile stops
+with a message, a backup started while a restore runs stops too, and a
+backup finishes a cut-off restore before it reads anything, so no archive
+holds a restore's journal or its private folders. A restore never moves a
+journal an archive holds into `DIR`. Earlier builds locked a file
+`DIR/.palaia-restore.lock` instead; while a restore of such a build holds
+it (an upgrade in the middle of a restore), the start, a restore and a
+backup stop with a message too. A folder an earlier restore
 left that both the backup and `DIR` hold under one name is kept twice: the
 one from the backup gets a new name ending in a short random suffix.
 

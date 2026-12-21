@@ -82,6 +82,45 @@ capability a user would notice.
   tool set and name the `profile` / `gateway.profiles` key only as where
   it lives in config.yaml (#1152).
 
+### Memories
+
+- With a relative `PALAIA_HOME` (for example `./data`), creating a memory
+  with the default folder works again; it was refused as "not an absolute
+  path". The hub home is made absolute before any path is built from it
+  (#1178).
+- A memory whose creation fails at the very last step (for example on a
+  full disk) is taken back completely: it is no longer left mounted, its
+  name is free for another try right away, and if a part cannot be taken
+  back the next start of palaia finishes it (#1170).
+- A note someone edits while consolidation (or the curator) moves or
+  archives it keeps that edit: the move is refused for a note that changed
+  since it was checked, instead of moving the edited text and letting a
+  later undo write the older text back (#1175).
+- Consolidation applies and undoes a group of changes as a whole, also
+  across a restart: the group is closed in one step, an undo is recorded
+  before its first write and finished at the next start if palaia stops in
+  between, and an undo that stopped half way can simply be run again
+  (#1176).
+- Undoing a consolidation run recorded by rc18 never changes a newer memory
+  of the same name: such a run is undone only in the memory whose history
+  holds its commits (#1179).
+
+### Backups
+
+- A `palaia backup` run as `root` no longer stops the hub's own backups
+  without a password, or setting the first backup password: it left a lock
+  file the hub's account could not open. The lock is now on the hub folder
+  itself and leaves no file behind (#1183).
+- A backup and a restore of the same palaia folder no longer run at once: a
+  backup started during a restore stops with a message, and one taken after
+  a restore was cut off finishes that restore first. Before, such a backup
+  held the restore's half-moved files, and restoring it later could leave
+  memories outside their place, or lose files if that restore was cut off
+  too (#1171).
+- Upgrading palaia while a restore of the earlier version runs no longer
+  lets the new version take that running restore for a cut-off one: the
+  start and backups stop with a message until it has ended (#1200).
+
 ### Agent targets
 
 - A web service target's header is checked completely when it is saved: a

@@ -11,7 +11,7 @@ translated_from:
   copy-notes-to-git: "47ec6a52b8"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
-  an-encrypted-backup-zip: "3a4ee5c2b4"
+  an-encrypted-backup-zip: "1d00595e2f"
   a-backup-without-a-password-targz: "7dd6449111"
   not-yet-supported: "cd93988382"
 ---
@@ -379,9 +379,10 @@ docker run --rm -it \
 nachdem das Passwort angenommen wurde: Ein falsches Passwort ändert nichts.
 Wird die Wiederherstellung abgebrochen, während sie die Daten ersetzt
 (beendet oder durch einen Stromausfall), schließt die nächste
-Wiederherstellung oder der nächste Start von palaia sie ab, sodass der
-Ordner entweder die alten Daten oder das ganze Backup enthält, nie eine
-Mischung. Starte palaia dann wieder so, wie du es installiert hast:
+Wiederherstellung, das nächste Backup oder der nächste Start von palaia sie
+ab, sodass der Ordner entweder die alten Daten oder das ganze Backup
+enthält, nie eine Mischung. Ein Backup, das während einer Wiederherstellung
+startet, hält stattdessen mit einer Meldung an. Starte palaia dann wieder so, wie du es installiert hast:
 `curl -fsSL https://get.palaia.ai | sh` beim Installer, den Befehl
 `docker run -d …` unten bei der Einzeilen-Installation oder
 `docker compose up -d` bei der Compose-Datei. Mit der Compose-Datei stoppst
