@@ -29,6 +29,13 @@
         "Memories › Consolidation",
         "Memories > Consolidation"
       ]
+    },
+    {
+      "concept": "Agent rules (rules every AI app follows, SPEC-710)",
+      "term": "Agent rules",
+      "not": [
+        "agent policies"
+      ]
     }
   ],
   "de": [
@@ -170,6 +177,14 @@
         "Memories › Consolidation",
         "Gedächtnisse › Konsolidierung"
       ]
+    },
+    {
+      "concept": "Agent rules",
+      "term": "Agent-Regeln",
+      "not": [
+        "Agentenregeln",
+        "Agenten-Regeln"
+      ]
     }
   ],
   "es": [
@@ -266,6 +281,13 @@
       "not": [
         "Memorias › Consolidación"
       ]
+    },
+    {
+      "concept": "Agent rules",
+      "term": "reglas de agentes",
+      "not": [
+        "reglas del agente"
+      ]
     }
   ],
   "fr": [
@@ -346,6 +368,14 @@
       "term": "Rangement",
       "not": [
         "Mémoires › Consolidation"
+      ]
+    },
+    {
+      "concept": "Agent rules",
+      "term": "règles des agents",
+      "not": [
+        "règles d'agent",
+        "règles de l'agent"
       ]
     }
   ],
@@ -463,6 +493,13 @@
       "term": "Riordino",
       "not": [
         "Memorie › Consolidamento"
+      ]
+    },
+    {
+      "concept": "Agent rules",
+      "term": "regole degli agenti",
+      "not": [
+        "regole dell'agente"
       ]
     }
   ]

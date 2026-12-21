@@ -24,6 +24,7 @@ const PAGES: [string, PageTitleKey][] = [
   ["/", "overview"],
   ["/memories", "memories"],
   ["/apps", "aiApps"],
+  ["/agent-rules", "agentRules"],
   ["/add-ons", "addOns"],
   ["/automations", "automations"],
   ["/settings", "settings"],

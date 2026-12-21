@@ -46,18 +46,14 @@ import { useLocale, useMessages } from "../../lib/i18n";
 import { useCopy } from "../../lib/useCopy";
 import { CopyIcon } from "../../shell/icons";
 import { devicesMessages } from "./Devices.messages";
+import { systemName } from "./deviceSystem";
 
 /** How often the screen looks for a newly pasted line's sign-in. */
 export const DEVICES_REFRESH_MS = 3000;
 
-type Text = (typeof devicesMessages)["byLocale"]["en"];
-
-function systemName(platform: string, t: Text): string {
-  const [os, arch] = platform.split("-", 2);
-  return arch ? `${t.os(os)} · ${t.arch(arch)}` : t.os(platform);
-}
-
-function CopyLine({ label, line }: { label: string; line: string }) {
+/** A command to copy, with its label and a Copy button. Also used by Agent
+ * rules › Computers. */
+export function CopyLine({ label, line }: { label: string; line: string }) {
   const t = useMessages(devicesMessages);
   const copy = useCopy();
   const code = useRef<HTMLElement>(null);

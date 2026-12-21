@@ -66,6 +66,7 @@ describe("Sidebar destinations (#570)", () => {
       ["Overview", "/"],
       ["Memories", "/memories"],
       ["AI apps", "/apps"],
+      ["Agent rules", "/agent-rules"],
       ["Add-ons", "/add-ons"],
       ["Automations", "/automations"],
       ["Agents", "/agents"],

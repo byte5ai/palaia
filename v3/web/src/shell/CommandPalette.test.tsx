@@ -60,6 +60,7 @@ describe("the command palette", () => {
       "Needs review",
       "AI apps",
       "Live sessions",
+      "Agent rules",
       "Add-ons",
       "Automations",
       "Agents",

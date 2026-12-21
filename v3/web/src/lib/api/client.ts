@@ -711,6 +711,250 @@ export interface TargetTestResult {
   limited: boolean;
 }
 
+/** SPEC-710's agent rules — opt-in on the hub (the router is mounted only
+ * when an `agent_rules_service` is given to `create_app`), hand-written like
+ * the target types above. Mirrors `palaia_hub.agent_rules.models` and the
+ * bodies and answers in `palaia_hub.agent_rules.routes`. Every write needs
+ * the signed-in owner (403 otherwise); a refused change is a 400 with a
+ * plain `detail` (a briefing over the budget names the app, the project
+ * and the length). */
+export type AgentRuleKind = "always" | "situational";
+
+export type AgentHookEvent =
+  | "session_start"
+  | "user_prompt"
+  | "pre_tool_use"
+  | "post_tool_use"
+  | "stop"
+  | "session_end";
+
+/** When and by whom: `owner` or the account's name (dashboard sign-in),
+ * `admin-tool:<connection>`, `import:<…>`. `at` is ISO 8601 UTC. */
+export interface AgentRulesStamp {
+  at: string;
+  by: string;
+}
+
+export type AgentRulesChange = "created" | "edited" | "removed" | "restored";
+
+/** One past version of a rule or an agent text (newest first from the
+ * history routes). */
+export interface AgentRulesVersion {
+  version: number;
+  at: string;
+  by: string;
+  change: AgentRulesChange;
+  /** For a restore: which version it brought back. */
+  restored_from: number | null;
+  /** The fields as they were: a rule's `RULE_FIELDS`, a text's `body`. */
+  snapshot: Record<string, unknown>;
+}
+
+export interface AgentRule {
+  id: string;
+  text: string;
+  kind: AgentRuleKind;
+  when: string | null;
+  recall: string | null;
+  /** `null`: every project (and none). */
+  project: string | null;
+  /** `[]`: every app. */
+  apps: string[];
+  /** Rules of less specific levels this one replaces where it applies. */
+  overrides: string[];
+  reason: string;
+  /** `YYYY-MM-DD` or `null`. */
+  review_by: string | null;
+  enabled: boolean;
+  removed: boolean;
+  order: number;
+  version: number;
+  created: AgentRulesStamp;
+  updated: AgentRulesStamp;
+}
+
+/** A rule as `GET /api/agent-rules` lists it. */
+export interface AgentRuleRow extends AgentRule {
+  /** `review_by` is today or earlier. */
+  review_due: boolean;
+}
+
+/** `PUT`/`POST /api/agent-rules/rules` (`RuleBody`). A `PUT` replaces every
+ * field: send the whole rule, not only the changed one. */
+export interface AgentRuleInput {
+  text: string;
+  kind: AgentRuleKind;
+  when: string | null;
+  recall: string | null;
+  project: string | null;
+  apps: string[];
+  overrides: string[];
+  reason: string;
+  review_by: string | null;
+  enabled: boolean;
+  /** Left out: a new rule goes last, a changed one keeps its place. */
+  order?: number | null;
+}
+
+export interface AgentText {
+  body: string;
+  version: number;
+  updated: AgentRulesStamp | null;
+}
+
+export interface AgentProject {
+  id: string;
+  name: string;
+  /** Normalised `host/owner/repo`. */
+  remotes: string[];
+  paths: string[];
+  text: AgentText;
+  version: number;
+  created: AgentRulesStamp;
+  updated: AgentRulesStamp;
+}
+
+/** `PUT /api/agent-rules/projects/{id}` (`ProjectBody`). */
+export interface AgentProjectInput {
+  name: string;
+  remotes: string[];
+  paths: string[];
+}
+
+export interface AgentHook {
+  id: string;
+  name: string;
+  event: AgentHookEvent;
+  matcher: string;
+  command: string;
+  timeout_s: number;
+  apps: string[];
+  enabled: boolean;
+  removed: boolean;
+  version: number;
+  /** What a computer approves: sha256 over event, matcher, command, timeout. */
+  sha: string;
+  created: AgentRulesStamp;
+  updated: AgentRulesStamp;
+}
+
+/** `POST`/`PUT /api/agent-rules/hooks` (`HookBody`). */
+export interface AgentHookInput {
+  name: string;
+  event: AgentHookEvent;
+  matcher: string;
+  command: string;
+  timeout_s: number;
+  apps: string[];
+  enabled: boolean;
+}
+
+export interface AgentRulesSettings {
+  briefing_max_chars: number;
+  /** The general rules as a short digest in every connection's server
+   * instructions. */
+  instructions_digest: boolean;
+}
+
+/** One app of the catalog: how the briefing reaches it, and the hook
+ * events it has (empty for an app that runs no hooks). */
+export interface AgentRulesApp {
+  id: string;
+  name: string;
+  channel: "hook" | "instructions";
+  hook_events: AgentHookEvent[];
+}
+
+/** `GET /api/agent-rules`: everything but the version histories. */
+export interface AgentRulesOverview {
+  revision: number;
+  settings: AgentRulesSettings;
+  limits: { briefing_min: number; briefing_max: number };
+  longest_briefing: { chars: number; app: string; project: string | null };
+  rules: AgentRuleRow[];
+  projects: AgentProject[];
+  global_text: AgentText;
+  hooks: AgentHook[];
+  apps: AgentRulesApp[];
+}
+
+/** `POST /api/agent-rules/import`: `apply: false` lists the rules the text
+ * holds (`rules`), `apply: true` adds them all or none (`rule_ids`). */
+export interface AgentRulesImportResult {
+  applied: boolean;
+  rule_ids: string[];
+  rules: string[];
+}
+
+/** `POST /api/agent-rules/preview`. */
+export interface AgentRulesPreview {
+  app: string;
+  project: string | null;
+  briefing: string;
+  chars: number;
+  budget: number;
+  /** Ids of rules the defensive cut left out. */
+  left_out: string[];
+  /** palaia's block in the app's user-level instruction file, markers included. */
+  user_file_block: string | null;
+  /** palaia's block in a project's instruction file; `null` without a project. */
+  project_file_block: string | null;
+}
+
+export type AgentFileState =
+  | "in_sync"
+  | "changed"
+  | "removed"
+  | "paused"
+  | "damaged"
+  | "declined"
+  | "error";
+
+export type AgentHookState = "approved" | "waiting" | "not_supported" | "changed" | "damaged";
+
+/** What the `palaia` program on a computer last reported (SPEC-710
+ * "Device endpoints"); kept by the hub as it came, so every field may be
+ * missing on an older or broken program. */
+export interface AgentDeviceReport {
+  revision?: number | null;
+  apps?: { app: string; mode: "hook" | "file"; files: boolean }[];
+  files?: {
+    slot: string;
+    level: "user" | "project";
+    apps: string[];
+    repo?: string | null;
+    /** Home-relative, e.g. `~/.codex/AGENTS.md`. */
+    path: string;
+    state: AgentFileState;
+    detail?: string | null;
+  }[];
+  hooks?: {
+    id: string;
+    app: string;
+    approved_version: number | null;
+    pending_version: number | null;
+    state: AgentHookState;
+  }[];
+}
+
+/** `GET /api/agent-rules/devices`: every signed-in computer. */
+export interface AgentDevice {
+  id: string;
+  name: string;
+  platform: string;
+  stopped: boolean;
+  /** ISO 8601 UTC of the last report, `null` before `palaia agents setup`. */
+  reported_at: string | null;
+  report: AgentDeviceReport | null;
+}
+
+/** `POST …/devices/{id}/stop` and `…/resume` answer the device's entry. */
+export interface AgentDeviceEntry {
+  stopped: boolean;
+  report: AgentDeviceReport | null;
+  reported_at: string | null;
+}
+
 /** SPEC-704's palaia agents — opt-in on the hub (present only when an
  * `agent_service` is given to `create_app`), hand-written like the
  * automation types above. */
@@ -2490,6 +2734,60 @@ export const api = {
       `/api/targets/${seg(name)}/test`,
       text ? { text } : {},
     ),
+
+  // ---- SPEC-710: agent rules (404 when the hub has no agent rules) ----
+  agentRules: () => getJson<AgentRulesOverview>("/api/agent-rules"),
+  createAgentRule: (body: AgentRuleInput) =>
+    postJson<AgentRule>("/api/agent-rules/rules", body),
+  /** Replaces every field of the rule (also to switch it on or off). */
+  updateAgentRule: (id: string, body: AgentRuleInput) =>
+    putJson<AgentRule>(`/api/agent-rules/rules/${seg(id)}`, body),
+  /** Marks the rule removed; it stays restorable from its history. */
+  removeAgentRule: (id: string) => deleteJson<AgentRule>(`/api/agent-rules/rules/${seg(id)}`),
+  agentRuleHistory: (id: string) =>
+    getJson<AgentRulesVersion[]>(`/api/agent-rules/rules/${seg(id)}/history`),
+  restoreAgentRule: (id: string, version: number) =>
+    postJson<AgentRule>(`/api/agent-rules/rules/${seg(id)}/restore`, { version }),
+  importAgentRules: (body: {
+    text: string;
+    kind?: AgentRuleKind;
+    when?: string | null;
+    project?: string | null;
+    apps?: string[];
+    apply: boolean;
+  }) => postJson<AgentRulesImportResult>("/api/agent-rules/import", body),
+  createAgentProject: (body: AgentProjectInput & { id: string }) =>
+    postJson<AgentProject>("/api/agent-rules/projects", body),
+  updateAgentProject: (id: string, body: AgentProjectInput) =>
+    putJson<AgentProject>(`/api/agent-rules/projects/${seg(id)}`, body),
+  /** 409 with a plain `detail` naming the rules that still point at it. */
+  deleteAgentProject: (id: string) => deleteRequest(`/api/agent-rules/projects/${seg(id)}`),
+  setGlobalAgentText: (body: string) =>
+    putJson<AgentText>("/api/agent-rules/texts/global", { body }),
+  setProjectAgentText: (projectId: string, body: string) =>
+    putJson<AgentText>(`/api/agent-rules/texts/projects/${seg(projectId)}`, { body }),
+  /** `key` is `global` or `project:<id>`. */
+  agentTextHistory: (key: string) =>
+    getJson<AgentRulesVersion[]>(`/api/agent-rules/texts/${seg(key)}/history`),
+  restoreAgentText: (key: string, version: number) =>
+    postJson<AgentText>(`/api/agent-rules/texts/${seg(key)}/restore`, { version }),
+  createAgentHook: (body: AgentHookInput) =>
+    postJson<AgentHook>("/api/agent-rules/hooks", body),
+  /** Replaces every field of the hook (also to switch it on or off). */
+  updateAgentHook: (id: string, body: AgentHookInput) =>
+    putJson<AgentHook>(`/api/agent-rules/hooks/${seg(id)}`, body),
+  deleteAgentHook: (id: string) => deleteJson<AgentHook>(`/api/agent-rules/hooks/${seg(id)}`),
+  /** A field left out stays as it is. */
+  setAgentRulesSettings: (body: Partial<AgentRulesSettings>) =>
+    putJson<AgentRulesSettings>("/api/agent-rules/settings", body),
+  previewAgentRules: (app: string, project: string | null) =>
+    postJson<AgentRulesPreview>("/api/agent-rules/preview", { app, project }),
+  agentRuleDevices: () => getJson<AgentDevice[]>("/api/agent-rules/devices"),
+  /** palaia takes out everything it put on that computer at its next sync. */
+  stopAgentRulesOnDevice: (id: string) =>
+    postJson<AgentDeviceEntry>(`/api/agent-rules/devices/${seg(id)}/stop`, {}),
+  resumeAgentRulesOnDevice: (id: string) =>
+    postJson<AgentDeviceEntry>(`/api/agent-rules/devices/${seg(id)}/resume`, {}),
 
   // ---- SPEC-307's automations editor ----
   listAutomations: () => getJson<AutomationInfo[]>("/api/automations"),

@@ -3,6 +3,7 @@ import type { ComponentType, SVGProps } from "react";
 import {
   AutomationsIcon,
   ClientsIcon,
+  ExplorerIcon,
   HomeIcon,
   MarketplaceIcon,
   SettingsIcon,
@@ -17,6 +18,7 @@ export interface NavItemConfig {
     | "navOverview"
     | "navMemories"
     | "navAiApps"
+    | "navAgentRules"
     | "navAddOns"
     | "navAutomations"
     | "navAgents"
@@ -31,15 +33,17 @@ export interface NavItemConfig {
 }
 
 /**
- * Six places, organised around what people do: see whether palaia is
- * fine, find what it remembered, connect AI apps, add tools, automate,
- * and let agents work on their own (SPEC-704).
+ * Seven places, organised around what people do: see whether palaia is
+ * fine, find what it remembered, connect AI apps, tell them the rules
+ * they follow (SPEC-710), add tools, automate, and let agents work on
+ * their own (SPEC-704).
  * Everything about the server itself is under Settings, at the bottom.
  */
 export const NAV_ITEMS: NavItemConfig[] = [
   { path: "/", labelKey: "navOverview", icon: HomeIcon, end: true },
   { path: "/memories", labelKey: "navMemories", icon: VaultsIcon, liveBadge: "vaultChanges" },
   { path: "/apps", labelKey: "navAiApps", icon: ClientsIcon },
+  { path: "/agent-rules", labelKey: "navAgentRules", icon: ExplorerIcon },
   { path: "/add-ons", labelKey: "navAddOns", icon: MarketplaceIcon },
   { path: "/automations", labelKey: "navAutomations", icon: AutomationsIcon },
   { path: "/agents", labelKey: "navAgents", icon: SparkleIcon },
