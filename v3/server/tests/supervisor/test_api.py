@@ -233,7 +233,7 @@ async def test_the_hub_reads_the_health_output_and_tolerates_an_older_supervisor
     await client.apply("browser", AddonSpec(image=IMAGE, port=8931))
     assert await client.health_output("browser") is None
     fake_docker.containers["palaia-addon-browser"]["State"]["Health"] = {
-        "Log": [{"Output": '{"route":{"route":"direct"}}'}]
+        "Log": [{"ExitCode": 0, "Output": '{"route":{"route":"direct"}}'}]
     }
     assert await client.health_output("browser") == '{"route":{"route":"direct"}}'
 

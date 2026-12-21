@@ -36,6 +36,10 @@ capability a user would notice.
 - The add-on list no longer waits up to 30 seconds while a container add-on
   is being updated: the supervisor reads the add-on's health output without
   waiting for the update, and palaia waits at most 3 seconds for it (#1207).
+- An add-on's route line no longer disappears for good after one failed
+  health check or a restart: palaia reads the route from the last check that
+  passed, and the Add-ons page keeps following it until it shows up again
+  (#1208).
 
 ### Security
 

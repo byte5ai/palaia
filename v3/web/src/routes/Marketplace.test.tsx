@@ -701,6 +701,43 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(routeSpy.mock.calls.length).toBe(asked);
   });
 
+  it("keeps following a route when one poll answers without it (issue 1208)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      {
+        ...INSTALLED_FETCH,
+        upstream_key: "palaia-browser",
+        name: "Browser",
+        update_available: false,
+        route: { route: "tailscale", target: "exit node home-box", state: "starting" },
+      },
+    ]);
+    const routeSpy = vi
+      .spyOn(api, "installedAddonRoute")
+      // The add-on restarted: its health log is empty for a moment.
+      .mockResolvedValueOnce({ route: null })
+      .mockResolvedValue({
+        route: { route: "tailscale", target: "exit node home-box", state: "reachable" },
+      });
+
+    mount("/add-ons");
+
+    expect(await screen.findByTestId("addon-route")).toHaveTextContent(
+      "Route: exit node home-box · being checked",
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(routeSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByTestId("addon-route")).toBeNull());
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(routeSpy).toHaveBeenCalledTimes(2);
+    expect(await screen.findByTestId("addon-route")).toHaveTextContent(
+      "Route: exit node home-box · reachable",
+    );
+  });
+
   it("removes an installed add-on after confirming", async () => {
     vi.spyOn(api, "searchMarket").mockResolvedValue({
       entries: [],

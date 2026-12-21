@@ -610,7 +610,11 @@ function useAddonRoute(addon: InstalledAddon): AddonRoute | null {
     route: AddonRoute | null;
   } | null>(null);
   const route = polled !== null && polled.of === listed ? polled.route : (listed ?? null);
-  const follow = route !== null && route.route !== "direct";
+  // Followed while the listed route is not direct, until a poll says it
+  // is (#1208): a poll without a route (the add-on just restarted, or its
+  // health check failed once) does not end it, so the line comes back.
+  const follow =
+    listed != null && listed.route !== "direct" && (route === null || route.route !== "direct");
   useEffect(() => {
     if (!follow) return;
     let cancelled = false;

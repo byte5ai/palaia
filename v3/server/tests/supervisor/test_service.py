@@ -321,11 +321,14 @@ async def test_the_health_check_output_is_passed_on_while_the_add_on_runs(
     await supervisor.apply("browser", _spec())
     assert await supervisor.health_output("browser") is None
     state = fake_docker.containers["palaia-addon-browser"]["State"]
-    state["Health"] = {"Status": "healthy", "Log": [{"Output": "old"}, {"Output": "  \n"}]}
+    state["Health"] = {
+        "Status": "healthy",
+        "Log": [{"ExitCode": 0, "Output": "old"}, {"ExitCode": 0, "Output": "  \n"}],
+    }
     assert await supervisor.health_output("browser") is None
-    state["Health"]["Log"].append({"Output": '  {"route":{"route":"direct"}}\n'})
+    state["Health"]["Log"].append({"ExitCode": 0, "Output": '  {"route":{"route":"direct"}}\n'})
     assert await supervisor.health_output("browser") == '{"route":{"route":"direct"}}'
-    state["Health"]["Log"].append({"Output": "x" * 10_000})
+    state["Health"]["Log"].append({"ExitCode": 0, "Output": "x" * 10_000})
     assert await supervisor.health_output("browser") == "x" * 4096
     state["Running"] = False
     assert await supervisor.health_output("browser") is None
@@ -339,7 +342,29 @@ async def test_the_health_output_is_read_while_an_apply_holds_the_add_on(
     supervisor = await _supervisor(engine, fake_docker, hub="host")
     await supervisor.apply("browser", _spec())
     state = fake_docker.containers["palaia-addon-browser"]["State"]
-    state["Health"] = {"Log": [{"Output": '{"route":{"route":"direct"}}'}]}
+    state["Health"] = {"Log": [{"ExitCode": 0, "Output": '{"route":{"route":"direct"}}'}]}
     async with supervisor._locks["browser"]:  # an apply pulling the image
         output = await asyncio.wait_for(supervisor.health_output("browser"), 2)
     assert output == '{"route":{"route":"direct"}}'
+
+
+async def test_a_failed_health_check_does_not_hide_the_route_reported_before(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    """#1208: a failed check prints why it failed (``unhealthy: ...``); the
+    output passed on is the last one of a check that passed."""
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    await supervisor.apply("browser", _spec())
+    state = fake_docker.containers["palaia-addon-browser"]["State"]
+    route = '{"route":{"route":"proxy","state":"reachable"}}'
+    state["Health"] = {
+        "Status": "healthy",
+        "Log": [
+            {"ExitCode": 0, "Output": route},
+            {"ExitCode": 1, "Output": "unhealthy: the MCP server did not answer"},
+        ],
+    }
+    assert await supervisor.health_output("browser") == route
+    # Only failed checks so far (as right after a restart that fails): nothing.
+    state["Health"]["Log"] = [{"ExitCode": 1, "Output": "unhealthy: starting"}]
+    assert await supervisor.health_output("browser") is None
