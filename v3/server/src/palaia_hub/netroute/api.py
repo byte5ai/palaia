@@ -1,0 +1,230 @@
+"""``/api/network`` — the network route in the dashboard (SPEC-709 "REST").
+
+The two route credentials are never part of these routes: the dashboard
+stores them through the write-only ``PUT /api/secrets/<name>`` and sees here
+only whether each is set.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from .common import (
+    AI_TOOLS,
+    PROXY_PASSWORD_SECRET,
+    TAILSCALE_AUTH_KEY_SECRET,
+    RouteKind,
+)
+from .service import TOOL_LABELS, NetworkRouteService
+from .settings import NetworkSettings
+
+Override = Literal["default", "direct", "proxy", "tailscale"]
+ComponentKind = Literal["hub", "addon", "aitool"]
+ComponentState = Literal["ok", "failing", "unverified", "ignores", "not_enforced", "no_traffic"]
+
+
+class NetworkComponentOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: ``hub``, ``addon:<key>`` or ``aitool:<tool>``.
+    id: str
+    kind: ComponentKind
+    name: str
+    #: The component's own choice; ``default`` = the server-wide route.
+    override: Override
+    #: The route in effect.
+    effective: RouteKind
+    #: AI tools: installed on this server; the hub and add-ons: always true.
+    installed: bool
+
+
+class NetworkRouteOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    route: RouteKind
+    proxy_url: str | None
+    proxy_username: str | None
+    proxy_password_set: bool
+    tailscale_exit_node: str | None
+    tailscale_auth_key_set: bool
+    components: list[NetworkComponentOut]
+
+
+class NetworkRouteIn(BaseModel):
+    """``PUT /api/network``: the settings without the secrets."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    route: RouteKind = "direct"
+    proxy_url: str | None = None
+    proxy_username: str | None = None
+    tailscale_exit_node: str | None = None
+    #: Components not listed use the server-wide route.
+    overrides: dict[str, RouteKind] = Field(default_factory=dict)
+
+
+class RouteStateOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: Literal["starting", "reachable", "unreachable"]
+    #: E.g. ``proxy socks5://proxy.example.net:1080``; never a credential.
+    target: str
+    detail: str | None = None
+    address: str | None = None
+    checked_at: str | None = None
+    last_ok_at: str | None = None
+    last_error_at: str | None = None
+
+
+class DirectStateOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    address: str | None = None
+    checked_at: str | None = None
+
+
+class RoutesOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    proxy: RouteStateOut | None = None
+    tailscale: RouteStateOut | None = None
+    direct: DirectStateOut
+
+
+class GatewayOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: Literal["off", "starting", "running", "unavailable"]
+    detail: str | None = None
+
+
+class ComponentStatusOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    effective: RouteKind
+    state: ComponentState
+    #: The address the component leaves through, as the address service saw it.
+    address: str | None = None
+    detail: str | None = None
+    checked_at: str | None = None
+    #: The last time the gateway saw the component's traffic.
+    last_used_at: str | None = None
+    #: Whether nothing but the route is open to it (``None``: unknown).
+    enforced: bool | None = None
+
+
+class NetworkStatusOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    gateway: GatewayOut
+    routes: RoutesOut
+    components: list[ComponentStatusOut]
+
+
+def _plain(exc: ValidationError) -> str:
+    """The first problem in words, without the value that caused it (a user
+    may have pasted a password into the proxy address)."""
+    for error in exc.errors(include_input=False, include_url=False):
+        message = str(error.get("msg", ""))
+        for prefix in ("Value error, ", "Assertion failed, "):
+            if message.startswith(prefix):
+                message = message[len(prefix) :]
+        if message:
+            return message
+    return "The network route settings are not valid."
+
+
+def network_view(service: NetworkRouteService, secrets_get) -> NetworkRouteOut:  # noqa: ANN001
+    settings = service.settings
+    detect_tools = service.installed_tools()
+    components: list[NetworkComponentOut] = [
+        NetworkComponentOut(
+            id="hub",
+            kind="hub",
+            name="palaia",
+            override=settings.overrides.get("hub", "default"),
+            effective=settings.kind_for("hub"),
+            installed=True,
+        )
+    ]
+    for tool in AI_TOOLS:
+        component = f"aitool:{tool}"
+        components.append(
+            NetworkComponentOut(
+                id=component,
+                kind="aitool",
+                name=TOOL_LABELS[tool],
+                override=settings.overrides.get(component, "default"),
+                effective=settings.kind_for(component),
+                installed=bool(detect_tools and tool in detect_tools),
+            )
+        )
+    for addon in service.addon_components():
+        component = f"addon:{addon.addon_key}"
+        components.append(
+            NetworkComponentOut(
+                id=component,
+                kind="addon",
+                name=addon.name,
+                override=settings.overrides.get(component, "default"),
+                effective=settings.kind_for(component),
+                installed=True,
+            )
+        )
+    return NetworkRouteOut(
+        route=settings.route,
+        proxy_url=settings.proxy_url,
+        proxy_username=settings.proxy_username,
+        proxy_password_set=secrets_get(PROXY_PASSWORD_SECRET) is not None,
+        tailscale_exit_node=settings.tailscale_exit_node,
+        tailscale_auth_key_set=secrets_get(TAILSCALE_AUTH_KEY_SECRET) is not None,
+        components=components,
+    )
+
+
+def build_network_router(service: NetworkRouteService, secrets_get) -> APIRouter:  # noqa: ANN001
+    """``secrets_get``: name → value or ``None`` (only whether one is set is used)."""
+    router = APIRouter(prefix="/api/network", tags=["network"])
+
+    @router.get("", response_model=NetworkRouteOut)
+    async def get_network() -> NetworkRouteOut:
+        return network_view(service, secrets_get)
+
+    @router.put("", response_model=NetworkRouteOut)
+    async def put_network(body: NetworkRouteIn) -> NetworkRouteOut:
+        try:
+            new = NetworkSettings.model_validate(body.model_dump())
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=_plain(exc)) from None
+        known = set(service.component_ids())
+        unknown = sorted(c for c in new.overrides if c not in known)
+        if unknown:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{unknown[0]} is not a component on this server.",
+            )
+        await service.update(new)
+        return network_view(service, secrets_get)
+
+    @router.get("/status", response_model=NetworkStatusOut)
+    async def get_status() -> NetworkStatusOut:
+        return NetworkStatusOut.model_validate(await service.status())
+
+    @router.post("/check", response_model=NetworkStatusOut)
+    async def post_check() -> NetworkStatusOut:
+        return NetworkStatusOut.model_validate(await service.status(check=True))
+
+    return router
+
+
+__all__ = [
+    "NetworkRouteIn",
+    "NetworkRouteOut",
+    "NetworkStatusOut",
+    "build_network_router",
+    "network_view",
+]
