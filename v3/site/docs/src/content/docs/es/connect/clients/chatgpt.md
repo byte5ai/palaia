@@ -12,7 +12,7 @@ En la misma red privada que tu hub, usa [ChatGPT de escritorio / Codex](/connect
 ## Lo que tiene que cumplirse antes {#what-has-to-be-true-first}
 
 - **Si tu palaia está en modo Privado:** ChatGPT se conecta desde internet, así que necesita acceso a la nube. Actívalo en la configuración inicial o en Ajustes › Acceso e inicio de sesión; tu panel sigue en tu red privada.
-- **Si tu palaia está en modo Nube o Público:** ChatGPT inicia sesión en palaia con tu cuenta, así que el inicio de sesión de palaia debe estar activado. Si aún no lo está, termina de activar el acceso a la nube en Ajustes › Acceso e inicio de sesión. Para guardar notas en la conexión web necesitas un espacio de trabajo de ChatGPT Business, Enterprise o Edu, donde quizá un administrador tenga que añadir palaia o permitírtelo. Con Pro, ChatGPT solo puede consultar; OpenAI no menciona Plus, Go ni Free (centro de ayuda de OpenAI, comprobado el 2026-11-28).
+- **Si tu palaia está en modo Nube o Público:** ChatGPT inicia sesión en palaia con tu cuenta, así que el inicio de sesión de palaia debe estar activado. Si aún no lo está, termina de activar el acceso a la nube en Ajustes › Acceso e inicio de sesión. Para guardar notas en la conexión web necesitas un espacio de trabajo de ChatGPT Business, Enterprise o Edu, donde quizá un administrador tenga que añadir palaia o permitírtelo. Con un plan personal, usa Codex en la app de escritorio (centro de ayuda de OpenAI, comprobado el 2026-12-21).
 
 ## Cuando el inicio de sesión esté activado {#once-sign-in-is-on}
 
@@ -36,4 +36,4 @@ Las skills y los conectores viven en un único directorio de plugins, compartido
 
 ## Comprueba que funciona {#check-it-worked}
 
-Con permiso de escritura, pide a ChatGPT que guarde una nota de prueba y que la vuelva a leer. Con Pro, pídele que busque en palaia y te diga el resultado, aunque la búsqueda no encuentre nada.
+Con permiso de escritura, pide a ChatGPT que guarde una nota de prueba y que la vuelva a leer. Con acceso de solo lectura, pídele que busque en palaia y te diga el resultado, aunque la búsqueda no encuentre nada.

@@ -6,7 +6,7 @@ translated_from:
   _intro: "e4cd60cacd"
   first-let-the-hub-check-itself: "55f7288ae8"
   sign-in-fails-immediately-every-time-for-every-ai-tool: "4a2367e8db"
-  chatgpt-can-look-things-up-but-wont-save-anything: "afb460c248"
+  chatgpt-can-look-things-up-but-wont-save-anything: "2a1bae4c0a"
   palaialocal-doesnt-resolve-on-my-network: "93abebddb3"
   is-my-ai-app-still-using-palaia: "3e76624d64"
   how-do-i-know-a-save-actually-happened: "697dbcd0ed"
@@ -63,22 +63,18 @@ Umgebung schon eingestellt ist, statt die Prüfung ganz abzuschalten.
 OpenAI legt die Berechtigungen für direkte Cloud-Verbindungen fest. Seine
 Hilfeseite
 [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461)
-(geprüft am 28.11.2026) nennt diese Grenzen:
+(geprüft am 21.12.2026) nennt volle Unterstützung, Speichern inklusive, für
+Business, Enterprise und Edu. In einem Business-Workspace kann nur ein Admin
+oder Owner palaia hinzufügen; bei Enterprise und Edu kann ein Admin es
+anderen Mitgliedern erlauben. Füg die Cloud-Verbindung auf
+[chatgpt.com](/connect/clients/chatgpt/) hinzu.
 
-- **Business, Enterprise und Edu** werden voll unterstützt, Speichern
-  inklusive. In einem Business-Workspace kann nur ein Admin oder Owner
-  palaia hinzufügen; bei Enterprise und Edu kann ein Admin es anderen
-  Mitgliedern erlauben.
-- **Pro** kann palaia nur mit Lese- und Abrufrechten hinzufügen:
-  Nachschlagen funktioniert, Speichern nicht.
-- **Plus, Go und Free** werden auf dieser Seite nicht erwähnt.
-
-Füg die Cloud-Verbindung auf [chatgpt.com](/connect/clients/chatgpt/)
-hinzu. Auf einem Computer, der deinen Hub über dein privates Netzwerk
-erreicht, nimm die
-[Verbindung über die ChatGPT-Desktop-App](/connect/clients/codex/). Damit
-lassen sich Notizen im lokalen Codex speichern, sogar mit Free und Go.
-Local Work kann dieselben Einstellungen nutzen, wenn dein Konto es anbietet.
+Mit einem persönlichen Tarif, auch mit Free und Go, nimm die
+[Verbindung über die ChatGPT-Desktop-App](/connect/clients/codex/) auf einem
+Computer, der deinen Hub erreicht, und teste sie in einem neuen lokalen
+Codex-Chat. Speichert es dann immer noch nichts, prüf, ob das gewählte
+Tool-Set Speichern erlaubt. Mit einem Zugangsschlüssel prüf außerdem seine
+Rechte und ob der Wert bei Authorization mit `Bearer ` beginnt.
 
 ## „`palaia.local` wird in meinem Netzwerk nicht gefunden“ {#palaialocal-doesnt-resolve-on-my-network}
 

@@ -7,11 +7,22 @@ description: "Verbinde Codex mit deinem gemeinsamen Gedächtnis."
 
 ## Aus der Desktop-App verbinden {#connect-from-the-desktop-app}
 
-Öffne auf dem Computer, auf dem ChatGPT läuft, dein palaia-Dashboard und wähl **ChatGPT Desktop / Codex**. Erstell einen Zugangsschlüssel und kopier die Einstellungen für deinen eigenen Hub.
+Öffne auf dem Computer, auf dem ChatGPT läuft, dein palaia-Dashboard und wähl **ChatGPT Desktop / Codex**. Kopier die URL für das Tool-Set, das du nutzen willst.
+
+1. Öffne in ChatGPT **Settings › MCP servers** und wähl **Add server**. Steht palaia dort schon, bearbeite stattdessen seinen Eintrag.
+2. Nenn den Server **palaia**, wähl **Streamable HTTP** und füg die URL ein.
+3. Bietet das Dashboard die Anmeldung im Browser an, wähl **Save** und dann **Restart**. Wähl neben palaia **Authenticate** und erlaub den Zugriff im Browser. Hast du abgebrochen, wähl noch einmal **Authenticate**.
+4. Verlangt das Dashboard einen Zugangsschlüssel, erstell ihn zuerst. Wähl unter **Headers** den Punkt **Add header**, gib `Authorization` als Namen ein und füg den ganzen Wert ein, samt `Bearer `. Lass **Bearer token env var** leer. Wähl **Save** und dann **Restart**.
+
+Öffne einen neuen lokalen Codex-Chat und mach den [Verbindungstest](#check-it-worked). Mit reinem Lesezugriff bittest du Codex stattdessen, in palaia zu suchen. Fehlt **MCP servers**, aktualisier ChatGPT und prüf deine Rechte im Workspace.
+
+## Die Verbindung über die Einstellungsdatei einrichten {#set-up-the-connection-with-the-settings-file}
+
+Um sie von Hand einzurichten, wähl in palaia den Zugangsschlüssel und öffne **Einstellungsdatei**.
 
 1. Wechsle in der Desktop-App zu Codex. Wähl unter Settings › Configuration User config und öffne `config.toml`.
 2. Füg diese Einstellungen in die Datei ein und speichere sie. Steht palaia dort schon, ersetz nur seinen Servereintrag.
-3. Starte die ChatGPT-Desktop-App neu und beginne einen Chat, der diesen Computer nutzen darf. Nimm local Work, wenn es das gibt, sonst Codex (auch bei Free und Go).
+3. Starte ChatGPT neu und beginne einen lokalen Codex-Chat (auch bei Free und Go).
 
 ```toml
 [mcp_servers.palaia]

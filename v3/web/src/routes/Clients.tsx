@@ -27,9 +27,11 @@ import { api, ApiError } from "../lib/api/client";
 import {
   CLIENTS,
   type ClientEntry,
+  desktopSignInIssuer,
   type DownloadClient,
   type HubMode,
   type NotYetClient,
+  requestSinceSignIn,
   whenToUse,
 } from "../lib/clients";
 import { clientMessages, clientText } from "../lib/clients.messages";
@@ -61,8 +63,8 @@ interface AppStatus {
 
 /** The app's sign-ins with the owner's account, newest first. */
 function signInsOf(client: ClientEntry, signIns: SignedInApp[]): SignedInApp[] {
-  if (client.kind !== "guided" || !client.signIn) return [];
-  const id = client.signIn.clientId;
+  if (client.kind !== "guided") return [];
+  const id = client.signIn?.clientId ?? client.desktopSetup?.clientId;
   return signIns.filter((entry) => entry.client_id === id);
 }
 
@@ -96,7 +98,7 @@ function statusOf(
   const mine = signInsOf(client, signIns);
   const lastUsed = newest([
     keys.find((k) => k.last_used_at)?.last_used_at,
-    ...mine.map((entry) => entry.last_used_at),
+    ...mine.map(requestSinceSignIn),
   ]);
   if (client.kind === "notYet") {
     const base = { how: t.connectsFromInternet, untouched: false, lastUsed: null, signedInAt: null };
@@ -131,6 +133,17 @@ function statusOf(
       untouched: false,
       lastUsed,
       signedInAt: signedIn,
+    };
+  }
+  if (signedIn && client.kind === "guided" && client.desktopSetup) {
+    return {
+      tone: "info",
+      label: t.waitingForFirstUse,
+      line: t.signedIn(timeAgo(signedIn, undefined, locale)),
+      how: t.signsInWithAccount,
+      untouched: false,
+      lastUsed: null,
+      signedInAt: null,
     };
   }
   if (signedIn) {
@@ -451,6 +464,9 @@ export function Clients() {
   const [attempt, setAttempt] = useState(0);
   // Issue 703: apps signed in with the owner's account instead of a key.
   const [signIns, setSignIns] = useState<SignedInApp[]>([]);
+  // Issues 1110, 1111: the HTTPS sign-in address ChatGPT desktop can use,
+  // private or public; `null` without one, `undefined` until known.
+  const [desktopIssuer, setDesktopIssuer] = useState<string | null>();
   // Issue 1059: which extension a download builds (with a key, or signing in).
   const [signInActive, setSignInActive] = useState<boolean | null>(null);
 
@@ -482,7 +498,9 @@ export function Clients() {
     api
       .setupStatus()
       .then((setup) => {
-        if (!cancelled) setSignInActive(setup.sign_in_active);
+        if (cancelled) return;
+        setSignInActive(setup.sign_in_active);
+        setDesktopIssuer(desktopSignInIssuer(setup));
       })
       .catch(() => {
         // Unknown: the extension's steps cover both kinds.
@@ -612,6 +630,9 @@ export function Clients() {
   // Issue 703: an app that can sign in (Claude Code) does so through the
   // public sign-in address, which has to be https.
   const signInIssuer = issuer?.startsWith("https://") ? issuer : null;
+  const desktopSelected = selected?.kind === "guided" && selected.desktopSetup;
+  const guidedIssuer = desktopSelected && desktopIssuer !== undefined ? desktopIssuer : signInIssuer;
+  const needsKeyStore = selected?.kind !== "notYet" && !(desktopSelected && guidedIssuer);
   const selectedStatus = selected ? statusFor(selected) : null;
 
   return (
@@ -724,7 +745,7 @@ export function Clients() {
         <Dialog open onClose={close} size="side" title={clientText(selected.name, ct)} description={selectedStatus.how}>
           {/* Issue 734: when this app is the right one, as the setup's cards say it. */}
           <p className="t-muted">{clientText(whenToUse(selected, cloudReady), ct)}</p>
-          {keyStoreMissing && selected.kind !== "notYet" ? (
+          {keyStoreMissing && needsKeyStore ? (
             <Callout tone="neutral" title={t.noKeysTitle}>
               {t.noKeysBody(selected.name)}
             </Callout>
@@ -733,7 +754,8 @@ export function Clients() {
               // Remounted per app: the panel reads its starting state once.
               key={selected.id}
               client={selected}
-              signInIssuer={signInIssuer}
+              signInIssuer={guidedIssuer}
+              hasKeyStore={!keyStoreMissing}
               onTokenIssued={upsert}
               onTokenRevoked={markRevoked}
               onSignedIn={markSignedIn}
