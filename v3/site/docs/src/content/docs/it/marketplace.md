@@ -9,6 +9,7 @@ translated_from:
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "1676023533"
+  new-add-on-versions-without-a-palaia-update: "6624e66984"
   the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -171,6 +172,31 @@ aggiuntivo cancella anche le chiavi che hai inserito per esso. Un'installazione 
 aggiornamento interrotto a metà da un riavvio o da un'interruzione di corrente viene
 completato o annullato quando palaia riparte. Un componente aggiuntivo la cui versione in
 funzione non hai approvato non viene collegato, e palaia ti dice cosa fare.
+
+## Nuove versioni dei componenti senza aggiornare palaia {#new-add-on-versions-without-a-palaia-update}
+
+I componenti aggiuntivi di palaia (Browser, Finance e X) arrivano con un
+catalogo: quale versione di ogni componente palaia offre e quali
+impostazioni chiede. Il tuo server carica online il catalogo attuale di
+palaia, circa una volta all'ora mentre usi la pagina **Componenti
+aggiuntivi**, quindi una nuova versione di uno di questi componenti compare
+come aggiornamento senza aspettare la prossima versione di palaia.
+
+- palaia verifica la firma del catalogo prima di usarlo. Un catalogo che
+  palaia non ha firmato, più vecchio di quello che il tuo server ha già, o
+  che punta a un componente che palaia non pubblica non viene usato.
+- Se il catalogo non si può caricare, per esempio senza internet,
+  **Sfoglia** lo dice e mostra il catalogo che il tuo server ha caricato per
+  ultimo, o quello arrivato con la tua versione di palaia, con il motivo per
+  chi amministra il server e un pulsante **Verifica di nuovo**. Da un
+  catalogo che palaia non ha potuto verificare non si installa nulla.
+- Un'app di AI a cui hai permesso di [gestire palaia](/manage-palaia/) può
+  anche ricaricare il catalogo e ti dice da dove viene l'elenco.
+- Il catalogo viene caricato attraverso il [percorso di rete](/network-route/)
+  di palaia, come tutto ciò che palaia prende da internet.
+- Una nuova versione di un componente che richiede un palaia più recente
+  viene offerta solo dopo che hai aggiornato palaia. Fino ad allora palaia
+  offre la versione arrivata con esso.
 
 ## Il browser {#the-browser}
 

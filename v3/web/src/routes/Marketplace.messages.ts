@@ -110,6 +110,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
       (updates > 0 ? ` · ${updates} ${updates === 1 ? "update" : "updates"} available` : ""),
 
     searchLabel: "Search add-ons",
+    catalogOnline: (date: string) =>
+      `palaia's official add-ons are up to date: catalog of ${date}, loaded online and signature checked.`,
+    catalogBundledCurrent: (date: string) =>
+      `palaia's official add-ons are up to date: the catalog of ${date} that came with this palaia version is the newest.`,
+    catalogFailedTitle: "Couldn't check for new add-on versions",
+    catalogSaved: (date: string) =>
+      `palaia couldn't load the current catalog of its official add-ons, so it shows the one it last loaded online, from ${date}. Newer versions may be missing until it loads again. Nothing is installed from a catalog palaia could not check.`,
+    catalogBundled: (date: string) =>
+      `palaia couldn't load the current catalog of its official add-ons, so it shows the one that came with this palaia version, from ${date}. Newer versions may be missing until it loads again. Nothing is installed from a catalog palaia could not check.`,
+    catalogCheckAgain: "Check again",
+    catalogHeldBackTitle: "Some add-ons need a newer palaia",
+    catalogHeldBack: (ids: string) =>
+      `These add-ons stay at the version that came with this palaia version, because their newer version needs a newer palaia: ${ids}.`,
     staleTitle: "Showing a saved copy",
     staleText: "palaia couldn't reach every source just now, so some add-ons may be out of date.",
     offerTitle: "What you find here",
@@ -236,6 +249,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
       (updates > 0 ? ` · ${updates} ${updates === 1 ? "Update" : "Updates"} verfügbar` : ""),
 
     searchLabel: "Add-ons suchen",
+    catalogOnline: (date: string) =>
+      `Die offiziellen Add-ons von palaia sind aktuell: Katalog vom ${date}, online geladen, Signatur geprüft.`,
+    catalogBundledCurrent: (date: string) =>
+      `Die offiziellen Add-ons von palaia sind aktuell: Der Katalog vom ${date}, der mit dieser palaia-Version kam, ist der neueste.`,
+    catalogFailedTitle: "Neue Versionen von Add-ons konnten nicht geprüft werden",
+    catalogSaved: (date: string) =>
+      `palaia konnte den aktuellen Katalog seiner offiziellen Add-ons nicht laden und zeigt den zuletzt online geladenen vom ${date}. Neuere Versionen können fehlen, bis er wieder lädt. Aus einem Katalog, den palaia nicht prüfen konnte, wird nichts installiert.`,
+    catalogBundled: (date: string) =>
+      `palaia konnte den aktuellen Katalog seiner offiziellen Add-ons nicht laden und zeigt den, der mit dieser palaia-Version kam, vom ${date}. Neuere Versionen können fehlen, bis er wieder lädt. Aus einem Katalog, den palaia nicht prüfen konnte, wird nichts installiert.`,
+    catalogCheckAgain: "Erneut prüfen",
+    catalogHeldBackTitle: "Manche Add-ons brauchen ein neueres palaia",
+    catalogHeldBack: (ids: string) =>
+      `Diese Add-ons bleiben bei der Version, die mit dieser palaia-Version kam, weil ihre neuere Version ein neueres palaia braucht: ${ids}.`,
     staleTitle: "Gespeicherte Kopie",
     staleText:
       "palaia hat gerade nicht jede Quelle erreicht, deshalb sind manche Add-ons vielleicht nicht aktuell.",
@@ -363,6 +389,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
         : ""),
 
     searchLabel: "Buscar complementos",
+    catalogOnline: (date: string) =>
+      `Los complementos oficiales de palaia están al día: catálogo del ${date}, cargado en línea y con la firma comprobada.`,
+    catalogBundledCurrent: (date: string) =>
+      `Los complementos oficiales de palaia están al día: el catálogo del ${date} que vino con esta versión de palaia es el más reciente.`,
+    catalogFailedTitle: "No se pudo comprobar si hay versiones nuevas de complementos",
+    catalogSaved: (date: string) =>
+      `palaia no pudo cargar el catálogo actual de sus complementos oficiales, así que muestra el último que cargó en línea, del ${date}. Pueden faltar versiones más nuevas hasta que vuelva a cargar. No se instala nada de un catálogo que palaia no pudo comprobar.`,
+    catalogBundled: (date: string) =>
+      `palaia no pudo cargar el catálogo actual de sus complementos oficiales, así que muestra el que vino con esta versión de palaia, del ${date}. Pueden faltar versiones más nuevas hasta que vuelva a cargar. No se instala nada de un catálogo que palaia no pudo comprobar.`,
+    catalogCheckAgain: "Comprobar de nuevo",
+    catalogHeldBackTitle: "Algunos complementos necesitan un palaia más nuevo",
+    catalogHeldBack: (ids: string) =>
+      `Estos complementos se quedan en la versión que vino con esta versión de palaia, porque su versión más nueva necesita un palaia más nuevo: ${ids}.`,
     staleTitle: "Mostrando una copia guardada",
     staleText: "palaia no pudo llegar a todas las fuentes ahora mismo, así que algunos complementos pueden estar desactualizados.",
     offerTitle: "Lo que encuentras aquí",
@@ -488,6 +527,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
         : ""),
 
     searchLabel: "Rechercher des modules",
+    catalogOnline: (date: string) =>
+      `Les modules officiels de palaia sont à jour : catalogue du ${date}, chargé en ligne, signature vérifiée.`,
+    catalogBundledCurrent: (date: string) =>
+      `Les modules officiels de palaia sont à jour : le catalogue du ${date} livré avec cette version de palaia est le plus récent.`,
+    catalogFailedTitle: "Impossible de vérifier les nouvelles versions des modules",
+    catalogSaved: (date: string) =>
+      `palaia n'a pas pu charger le catalogue actuel de ses modules officiels ; il affiche le dernier chargé en ligne, du ${date}. Des versions plus récentes peuvent manquer jusqu'au prochain chargement réussi. Rien n'est installé depuis un catalogue que palaia n'a pas pu vérifier.`,
+    catalogBundled: (date: string) =>
+      `palaia n'a pas pu charger le catalogue actuel de ses modules officiels ; il affiche celui livré avec cette version de palaia, du ${date}. Des versions plus récentes peuvent manquer jusqu'au prochain chargement réussi. Rien n'est installé depuis un catalogue que palaia n'a pas pu vérifier.`,
+    catalogCheckAgain: "Vérifier à nouveau",
+    catalogHeldBackTitle: "Certains modules demandent un palaia plus récent",
+    catalogHeldBack: (ids: string) =>
+      `Ces modules restent à la version livrée avec cette version de palaia, car leur version plus récente demande un palaia plus récent : ${ids}.`,
     staleTitle: "Affichage d'une copie enregistrée",
     staleText: "palaia n'a pas pu joindre toutes les sources à l'instant, donc certains modules peuvent ne pas être à jour.",
     offerTitle: "Ce que tu trouves ici",
@@ -613,6 +665,19 @@ export const marketplaceMessages = defineMessages("marketplace", {
         : ""),
 
     searchLabel: "Cerca componenti aggiuntivi",
+    catalogOnline: (date: string) =>
+      `I componenti aggiuntivi ufficiali di palaia sono aggiornati: catalogo del ${date}, caricato online e con la firma verificata.`,
+    catalogBundledCurrent: (date: string) =>
+      `I componenti aggiuntivi ufficiali di palaia sono aggiornati: il catalogo del ${date} arrivato con questa versione di palaia è il più recente.`,
+    catalogFailedTitle: "Impossibile verificare le nuove versioni dei componenti",
+    catalogSaved: (date: string) =>
+      `palaia non è riuscito a caricare il catalogo attuale dei suoi componenti aggiuntivi ufficiali, quindi mostra l'ultimo caricato online, del ${date}. Le versioni più recenti possono mancare finché non si carica di nuovo. Da un catalogo che palaia non ha potuto verificare non si installa nulla.`,
+    catalogBundled: (date: string) =>
+      `palaia non è riuscito a caricare il catalogo attuale dei suoi componenti aggiuntivi ufficiali, quindi mostra quello arrivato con questa versione di palaia, del ${date}. Le versioni più recenti possono mancare finché non si carica di nuovo. Da un catalogo che palaia non ha potuto verificare non si installa nulla.`,
+    catalogCheckAgain: "Verifica di nuovo",
+    catalogHeldBackTitle: "Alcuni componenti richiedono un palaia più recente",
+    catalogHeldBack: (ids: string) =>
+      `Questi componenti restano alla versione arrivata con questa versione di palaia, perché la loro versione più recente richiede un palaia più recente: ${ids}.`,
     staleTitle: "Mostro una copia salvata",
     staleText: "palaia non è riuscita a raggiungere tutte le fonti proprio ora, quindi alcuni componenti aggiuntivi potrebbero non essere aggiornati.",
     offerTitle: "Cosa trovi qui",

@@ -920,10 +920,30 @@ export interface MarketEntry {
   provenance: MarketProvenance;
 }
 
+/** Where palaia's official add-ons come from (issue 409). Mirrors
+ * `palaia_hub.market.official.OfficialCatalogStatus`: `online` loaded and
+ * signature-checked on the last check, `saved` the last copy loaded online,
+ * `bundled` the catalog that came with this palaia version. */
+export interface OfficialCatalogStatus {
+  source: "online" | "saved" | "bundled";
+  generated_at: string;
+  /** Whether the last check found a catalog that passed. */
+  ok: boolean;
+  checked_at: string;
+  /** Why the last check failed, per address, in the hub's English. */
+  problem: string;
+  address: string;
+  /** Add-ons kept at this release's version: their newer one needs a newer palaia. */
+  held_back: string[];
+  summary: string;
+}
+
 export interface MarketSearchResult {
   entries: MarketEntry[];
   stale: boolean;
   notes: Record<string, string>;
+  /** `null` when the search left palaia's own add-ons out. */
+  catalog?: OfficialCatalogStatus | null;
 }
 
 /** What installing an entry would actually run or connect to (issue 349) —
@@ -2585,6 +2605,12 @@ export const api = {
     ),
   getMarketEntry: (entryId: string) =>
     getJson<MarketEntry>(`/api/market/entry/${seg(entryId)}`),
+  /** Load palaia's official catalog (and the reviewed list, if any) again now. */
+  refreshMarketCatalog: () =>
+    postJson<{ status: string; catalog?: OfficialCatalogStatus | null }>(
+      "/api/market/curated/refresh",
+      {},
+    ),
   createManualMarketEntry: (body: {
     id: string;
     name: string;

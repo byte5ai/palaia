@@ -17,13 +17,15 @@ page is about. It is a plain JSON file with one entry per add-on, signed
 by the index maintainer's private key so a hub can tell a real update
 from a tampered one.
 
-> **Current state for 3.0.0 (issue #409):** palaia does not publish a
-> curated index yet — there is no index URL and no signing key, so a hub
-> with default settings shows the add-ons bundled with the release and
-> says so. The flow below is the one submissions will go through, and it
-> is worth preparing against, but a merged entry cannot reach hubs until
-> the index is published for the first time. Ask the maintainer where a
-> submission stands before you build a release around it.
+> **Current state for 3.0.0 (issues #409, #903):** palaia lists only its
+> own official add-ons (Browser, Finance, X). Their catalog is signed and
+> every hub loads it online from palaia's `main` branch
+> (`v3/tools/README.md`, "official_catalog.py"), so a new version of an
+> official add-on reaches hubs without a palaia release. There is no
+> community index: an add-on from anyone else is not listed for now, and
+> the flow below describes how one would be reviewed once there is. Until
+> then, such an add-on reaches a hub as an entry added by hand, or through
+> an index the hub's operator signs and configures (`sign_market_index.py`).
 
 ## Before you open a PR
 

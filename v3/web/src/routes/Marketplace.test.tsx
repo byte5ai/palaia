@@ -8,6 +8,7 @@ import type {
   InstalledAddon,
   MarketConfigSchema,
   MarketEntry,
+  OfficialCatalogStatus,
   PlanPreview,
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
@@ -1245,5 +1246,72 @@ describe("Add-ons in German (issue 704)", () => {
     expect(screen.getByText("Von palaia geprüft")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Details" })).toBeInTheDocument();
     expect(screen.queryByText("What you find here")).not.toBeInTheDocument();
+  });
+});
+
+describe("the official add-on catalog's status (issue 409)", () => {
+  const CATALOG: OfficialCatalogStatus = {
+    source: "online",
+    generated_at: "2026-12-20T10:00:00Z",
+    ok: true,
+    checked_at: "2026-12-21T09:00:00Z",
+    problem: "",
+    address: "https://get.palaia.ai/addons",
+    held_back: [],
+    summary: "",
+  };
+
+  function browse(catalog: OfficialCatalogStatus) {
+    const search = vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [FETCH_ENTRY],
+      stale: false,
+      notes: {},
+      catalog,
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    mount();
+    return search;
+  }
+
+  it("says the catalog was loaded online and checked", async () => {
+    browse(CATALOG);
+    expect(await screen.findByTestId("catalog-status")).toHaveTextContent(
+      /up to date: catalog of .*2026, loaded online and signature checked/,
+    );
+    expect(screen.queryByText("Couldn't check for new add-on versions")).not.toBeInTheDocument();
+  });
+
+  it("warns when it fell back to the saved copy, says why, and checks again", async () => {
+    const search = browse({
+      ...CATALOG,
+      source: "saved",
+      ok: false,
+      problem: "get.palaia.ai: index host answered HTTP 502",
+    });
+    const refresh = vi
+      .spyOn(api, "refreshMarketCatalog")
+      .mockResolvedValue({ status: "refreshed", catalog: CATALOG });
+
+    expect(await screen.findByText("Couldn't check for new add-on versions")).toBeInTheDocument();
+    expect(screen.getByText(/shows the one it last loaded online, from .*2026/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing is installed from a catalog palaia could not check/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("For the server admin"));
+    expect(screen.getByText(/HTTP 502/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
+  });
+
+  it("names the bundled catalog when nothing was ever loaded online", async () => {
+    browse({ ...CATALOG, source: "bundled", ok: false, problem: "network error" });
+    expect(await screen.findByText(/shows the one that came with this palaia version/)).toBeInTheDocument();
+  });
+
+  it("names add-ons held back because they need a newer palaia", async () => {
+    browse({ ...CATALOG, held_back: ["palaia.browser"] });
+    expect(await screen.findByText("Some add-ons need a newer palaia")).toBeInTheDocument();
+    expect(screen.getByText(/needs a newer palaia: palaia.browser/)).toBeInTheDocument();
   });
 });

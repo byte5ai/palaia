@@ -92,6 +92,7 @@ from .market import (
     ManualEntryStore,
     MarketService,
 )
+from .market.official import OfficialCatalogClient
 from .market.supervisor_client import SupervisorClient
 from .messenger.refs import build_vault_ref_validator
 from .messenger.service import MessengerService
@@ -333,7 +334,13 @@ async def build_production_app(
     }
     market_service = MarketService(
         curated_client=CuratedIndexClient(
-            last_good_path=home / "market_curated_index.json" if home else None, **market_kwargs
+            last_good_path=home / "market_curated_index.json" if home else None,
+            # Issue #409: palaia's official add-ons come from the signed
+            # catalog loaded online; the bundled one is its fallback.
+            official=OfficialCatalogClient(
+                last_good_path=home / "market_official_catalog.json" if home else None
+            ),
+            **market_kwargs,
         ),
         manual_store=ManualEntryStore(home / "market_manual.sqlite3" if home else None),
     )

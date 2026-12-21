@@ -5,7 +5,7 @@ from, regardless of which source produced them.
 
 from __future__ import annotations
 
-from typing import Any, cast, get_args
+from typing import cast, get_args
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from ..i18n import define_messages
 from .manual import ManualEntryError
 from .models import ManualEntryCreate, MarketEntry, Provenance
+from .official import OfficialCatalogStatus
 from .service import MarketService, unknown_entry_message
 
 #: The sources ``?source=`` may name.
@@ -23,6 +24,16 @@ class SearchResponse(BaseModel):
     entries: list[MarketEntry]
     stale: bool
     notes: dict[str, str]
+    #: Where palaia's official add-ons come from (issue #409): loaded online,
+    #: the last verified online copy, or the catalog bundled with the
+    #: release, and why. ``null`` when the search left the curated source out.
+    catalog: OfficialCatalogStatus | None = None
+
+
+class RefreshResponse(BaseModel):
+    status: str
+    #: Where palaia's official add-ons come from after the refresh.
+    catalog: OfficialCatalogStatus | None = None
 
 
 _T = define_messages(
@@ -87,7 +98,12 @@ def build_market_router(service: MarketService) -> APIRouter:
             # source until rc16 (owner decision 2026-12-12, SPEC-303).
             raise HTTPException(status_code=400, detail=_T("unknown_source", source=source))
         result = await service.search(q, source=cast(Provenance | None, source))
-        return SearchResponse(entries=list(result.entries), stale=result.stale, notes=result.notes)
+        return SearchResponse(
+            entries=list(result.entries),
+            stale=result.stale,
+            notes=result.notes,
+            catalog=result.catalog,
+        )
 
     @router.get("/entry/{entry_id:path}", response_model=MarketEntry)
     async def get_entry(entry_id: str) -> MarketEntry:
@@ -105,12 +121,12 @@ def build_market_router(service: MarketService) -> APIRouter:
                 status_code=409, detail=_T("manual_exists", entry_id=payload.id)
             ) from exc
 
-    @router.post("/curated/refresh", status_code=202)
-    async def refresh_curated_index() -> dict[str, Any]:
-        await service.refresh_curated_index()
-        return {"status": "refreshed"}
+    @router.post("/curated/refresh", status_code=202, response_model=RefreshResponse)
+    async def refresh_curated_index() -> RefreshResponse:
+        result = await service.refresh_curated_index()
+        return RefreshResponse(status="refreshed", catalog=result.catalog)
 
     return router
 
 
-__all__ = ["SOURCES", "SearchResponse", "build_market_router"]
+__all__ = ["SOURCES", "RefreshResponse", "SearchResponse", "build_market_router"]
