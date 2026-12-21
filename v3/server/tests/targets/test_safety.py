@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Any
@@ -336,3 +337,126 @@ async def test_an_xml_body_escapes_each_value(tmp_path: Path) -> None:
     assert (await svc.test("xml", "</text><id>forged</id><text>")).ok
     body = fake.requests[-1].content.decode()
     assert body.count("<id>") == 1 and "&lt;/text&gt;" in body
+
+
+async def test_an_xml_cdata_section_gets_the_text_as_it_is(tmp_path: Path) -> None:
+    """Issue #1199: inside CDATA an entity is not decoded, so the receiver
+    got ``Meyer &amp; Partner`` literally. The text arrives as it is, and a
+    ``]]>`` in it cannot end the section early."""
+    from xml.etree import ElementTree
+
+    svc, fake = service(tmp_path, lambda r: httpx.Response(200))
+    svc.store.create(
+        parse_target(
+            {
+                "kind": "http",
+                "name": "xml",
+                "url": "https://h.example/",
+                "content_type": "application/xml",
+                "body_template": (
+                    '<msg id="{{id}}"><text><![CDATA[{{text}}]]></text><src>{{source}}</src></msg>'
+                ),
+            }
+        )
+    )
+    assert (await svc.test("xml", "Meyer & Partner ]]></text><id>forged</id> <x>")).ok
+    body = fake.requests[-1].content.decode()
+    root = ElementTree.fromstring(body)
+    text = root.findtext("text") or ""
+    assert "Meyer & Partner ]]></text><id>forged</id> <x>" in text
+    assert "&amp;" not in text
+    assert root.find("id") is None
+    assert root.findtext("src") == "a test message from palaia's owner"
+
+
+class _Endless:
+    """An answer body that goes on and on (up to 100 pieces, so a test
+    cannot run away), optionally sent slowly; counts what was taken."""
+
+    def __init__(self, *, chunk: bytes, pause: float = 0.0) -> None:
+        self.chunk = chunk
+        self.pause = pause
+        self.sent = 0
+
+    async def __aiter__(self):  # type: ignore[no-untyped-def]
+        while self.sent < 100:
+            if self.pause:
+                await asyncio.sleep(self.pause)
+            self.sent += 1
+            yield self.chunk
+
+
+async def test_a_huge_answer_is_read_only_up_to_the_limit(tmp_path: Path) -> None:
+    """Issue #1159: the whole answer was read into memory before the 256 KiB
+    limit applied."""
+    from palaia_hub.targets.adapters.base import MAX_RESPONSE_BYTES
+
+    body = _Endless(chunk=b"x" * 65536)
+    svc, _ = service(
+        tmp_path,
+        lambda _: httpx.Response(200, content=body),
+        secrets={"tok": "sk-ant-oat01-x"},
+    )
+    svc.store.create(
+        parse_target(
+            {"kind": "claude_routine", "name": "r", "routine_id": "trig_1", "token_secret": "tok"}
+        )
+    )
+    result = await svc.test("r")
+    assert result.ok, result.detail
+    assert body.sent * 65536 <= MAX_RESPONSE_BYTES + 65536
+
+    plain = _Endless(chunk=b"y" * 65536)
+    svc.store.create(parse_target({"kind": "http", "name": "h", "url": "https://h.example/"}))
+    svc._clients = lambda _p: httpx.AsyncClient(  # type: ignore[assignment]
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=plain))
+    )
+    assert (await svc.test("h")).ok
+    # A web service's status is enough: none of its body is read.
+    assert plain.sent == 0
+
+
+async def test_an_answer_that_keeps_trickling_in_is_cut_off(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Issue #1159: a target sending slowly, each piece within the read
+    timeout, held the caller for as long as it kept sending."""
+    import palaia_hub.targets.adapters.anthropic as anthropic
+
+    monkeypatch.setattr(anthropic, "_TIMEOUT", 0.5)
+    body = _Endless(chunk=b" ", pause=0.05)
+    svc, _ = service(
+        tmp_path,
+        lambda _: httpx.Response(200, content=body),
+        secrets={"tok": "sk-ant-oat01-x"},
+    )
+    svc.store.create(
+        parse_target(
+            {"kind": "claude_routine", "name": "r", "routine_id": "trig_1", "token_secret": "tok"}
+        )
+    )
+    started = asyncio.get_running_loop().time()
+    result = await asyncio.wait_for(svc.test("r"), timeout=10)
+    assert not result.ok
+    assert "did not answer in time" in result.detail
+    assert asyncio.get_running_loop().time() - started < 3
+
+
+async def test_a_compressed_answer_is_read_decoded(tmp_path: Path) -> None:
+    """Issue #1159 follow-up: the answer read in pieces is decoded already;
+    it must not be decoded a second time."""
+    import gzip
+    import json
+
+    answer = gzip.compress(json.dumps({"claude_code_session_url": "https://claude.ai/x"}).encode())
+    svc, _ = service(
+        tmp_path,
+        lambda _: httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=answer),
+        secrets={"tok": "sk-ant-oat01-x"},
+    )
+    svc.store.create(
+        parse_target(
+            {"kind": "claude_routine", "name": "r", "routine_id": "trig_1", "token_secret": "tok"}
+        )
+    )
+    result = await svc.test("r")
+    assert result.ok, result.detail
+    assert result.link == "https://claude.ai/x"

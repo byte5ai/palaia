@@ -73,6 +73,9 @@ export const targetsMessages = defineMessages("targets", {
     testing: "Testing…",
     edit: "Edit",
     delete: "Delete",
+    invalidTitle: "This target is not valid as it is saved",
+    invalidBody: (problem: string) =>
+      `palaia switched it off and does not call it until you edit it and save it again. ${problem}`,
     missingTitle: "A stored secret is missing",
     missingBody: (names: string) =>
       `palaia has no value stored for ${names}, so calls to this target fail. Edit it and type the value again.`,
@@ -243,6 +246,9 @@ export const targetsMessages = defineMessages("targets", {
     testing: "Wird getestet …",
     edit: "Bearbeiten",
     delete: "Löschen",
+    invalidTitle: "Dieses Ziel ist so, wie es gespeichert ist, nicht gültig",
+    invalidBody: (problem: string) =>
+      `palaia hat es ausgeschaltet und ruft es erst wieder auf, wenn du es bearbeitest und erneut speicherst. ${problem}`,
     missingTitle: "Ein gespeichertes Geheimnis fehlt",
     missingBody: (names: string) =>
       `palaia hat keinen gespeicherten Wert für ${names}, darum schlagen Aufrufe an dieses Ziel fehl. Bearbeite es und gib den Wert noch einmal ein.`,
@@ -407,6 +413,9 @@ export const targetsMessages = defineMessages("targets", {
     testing: "Probando…",
     edit: "Editar",
     delete: "Eliminar",
+    invalidTitle: "Este destino no es válido tal como está guardado",
+    invalidBody: (problem: string) =>
+      `palaia lo apagó y no lo llama hasta que lo edites y lo vuelvas a guardar. ${problem}`,
     missingTitle: "Falta un secreto guardado",
     missingBody: (names: string) =>
       `palaia no tiene guardado un valor para ${names}, así que las llamadas a este destino fallan. Edítalo y vuelve a escribir el valor.`,
@@ -571,6 +580,9 @@ export const targetsMessages = defineMessages("targets", {
     testing: "Test en cours…",
     edit: "Modifier",
     delete: "Supprimer",
+    invalidTitle: "Cette cible n'est pas valide telle qu'elle est enregistrée",
+    invalidBody: (problem: string) =>
+      `palaia l'a désactivée et ne l'appelle plus tant que tu ne l'as pas modifiée et enregistrée à nouveau. ${problem}`,
     missingTitle: "Un secret enregistré manque",
     missingBody: (names: string) =>
       `palaia n'a pas de valeur enregistrée pour ${names}, donc les appels vers cette cible échouent. Modifie-la et saisis à nouveau la valeur.`,
@@ -736,6 +748,9 @@ export const targetsMessages = defineMessages("targets", {
     testing: "Prova in corso…",
     edit: "Modifica",
     delete: "Elimina",
+    invalidTitle: "Questa destinazione non è valida così come è salvata",
+    invalidBody: (problem: string) =>
+      `palaia l'ha spenta e non la chiama finché non la modifichi e la salvi di nuovo. ${problem}`,
     missingTitle: "Manca un segreto salvato",
     missingBody: (names: string) =>
       `palaia non ha un valore salvato per ${names}, quindi le chiamate a questa destinazione falliscono. Modificala e digita di nuovo il valore.`,
