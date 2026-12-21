@@ -55,6 +55,7 @@ type Hub struct {
 	keys      map[string]string   // device key → device id
 	revoked   map[string]bool
 	forwarded []Forwarded
+	agents    *Agents
 }
 
 type pending struct {
@@ -73,6 +74,9 @@ func New() *Hub {
 	mux.HandleFunc("POST /gateway/v1/device/signout", h.signout)
 	mux.HandleFunc("GET /gateway/v1/config", h.config)
 	mux.HandleFunc("/gateway/v1/forward", h.forward)
+	mux.HandleFunc("POST /gateway/v1/agents/briefing", h.agentsBriefing)
+	mux.HandleFunc("POST /gateway/v1/agents/sync", h.agentsSync)
+	mux.HandleFunc("POST /gateway/v1/agents/report", h.agentsReport)
 	mux.HandleFunc("/confirm", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "confirm page") })
 	h.Server = httptest.NewUnstartedServer(mux)
 	h.url = "http://" + h.Server.Listener.Addr().String()
