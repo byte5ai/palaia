@@ -154,7 +154,9 @@ describe("Agent targets tab (issue 1103)", () => {
     fireEvent.change(token, { target: { value: "sk-routine-secret" } });
     // The secret's name is pre-filled from the target's name, and editable.
     expect(within(dialog).getByLabelText("Stored under the name")).toHaveValue("target-triage-token");
+    // The list as it is when saving, then as it is after.
     list.mockResolvedValue([ok(ROUTINE)]);
+    list.mockResolvedValueOnce([]);
     save(dialog);
 
     await waitFor(() => expect(create).toHaveBeenCalled());
@@ -499,7 +501,105 @@ describe("Agent targets tab (issue 1103)", () => {
     type(dialog, /^Routine token$/, "fresh");
     fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(replace).toHaveBeenCalled());
-    expect(store).toHaveBeenCalledWith("target-triage-token", "fresh");
+    // The target names that secret, so the new value is a new version.
+    const [stored, value] = store.mock.calls[0]!;
+    expect(stored).toMatch(/^target-triage-token-v[0-9a-z]{6}$/);
+    expect(value).toBe("fresh");
+    expect(replace).toHaveBeenCalledWith("triage", { ...ROUTINE, token_secret: stored });
+  });
+
+  it("stores a new key as a new version and switches to it with the target (issue 1158)", async () => {
+    const zap: TargetConfig = {
+      ...HTTP,
+      headers: [{ name: "Authorization", secret: "target-zap-header-1", prefix: "Bearer " }],
+    };
+    vi.spyOn(api, "listAutomations").mockResolvedValue([]);
+    vi.spyOn(api, "listTargets").mockResolvedValue([ok(zap)]);
+    const store = vi
+      .spyOn(api, "storeSecret")
+      .mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
+    const drop = vi.spyOn(api, "deleteSecret").mockResolvedValue(undefined);
+    const replace = vi.spyOn(api, "replaceTarget").mockResolvedValue(ok(zap));
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit zap" });
+    type(dialog, /^Address$/, "https://new.example.com/hook");
+    type(dialog, "Secret value", "tok-new");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    // The secret the old address uses is never overwritten.
+    expect(store.mock.calls.map(([name]) => name)).not.toContain("target-zap-header-1");
+    const [version, value] = store.mock.calls[0]!;
+    expect(version).toMatch(/^target-zap-header-1-v[0-9a-z]{6}$/);
+    expect(value).toBe("tok-new");
+    expect(store.mock.invocationCallOrder[0]).toBeLessThan(replace.mock.invocationCallOrder[0]!);
+    const sent = replace.mock.calls[0]![1] as { url: string; headers: unknown[] };
+    expect(sent.url).toBe("https://new.example.com/hook");
+    expect(sent.headers).toEqual([{ name: "Authorization", secret: version, prefix: "Bearer " }]);
+    // Once the hub took the new configuration, the old key goes.
+    await waitFor(() => expect(drop).toHaveBeenCalledWith("target-zap-header-1"));
+  });
+
+  it("leaves the old key and the old address as they were when the hub refuses the change (issue 1158)", async () => {
+    const zap: TargetConfig = {
+      ...HTTP,
+      headers: [{ name: "Authorization", secret: "target-zap-header-1", prefix: "Bearer " }],
+    };
+    vi.spyOn(api, "listAutomations").mockResolvedValue([]);
+    vi.spyOn(api, "listTargets").mockResolvedValue([ok(zap)]);
+    const store = vi
+      .spyOn(api, "storeSecret")
+      .mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
+    const drop = vi.spyOn(api, "deleteSecret").mockResolvedValue(undefined);
+    vi.spyOn(api, "replaceTarget").mockRejectedValue(
+      new ApiError("/api/targets/zap", 422, {
+        detail: "the address carries a user name, a password or a token",
+      }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit zap" });
+    type(dialog, /^Address$/, "https://user:pw@new.example.com/hook");
+    type(dialog, "Secret value", "tok-new");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("password or a token");
+    expect(store.mock.calls.map(([name]) => name)).not.toContain("target-zap-header-1");
+    // The version stored for the refused change is removed again; the key
+    // the old address uses stays.
+    const [version] = store.mock.calls[0]!;
+    expect(drop).toHaveBeenCalledWith(version);
+    expect(drop).not.toHaveBeenCalledWith("target-zap-header-1");
+  });
+
+  it("does not overwrite another target's key when its name is taken (issue 1158)", async () => {
+    vi.spyOn(api, "listAutomations").mockResolvedValue([]);
+    vi.spyOn(api, "listTargets").mockResolvedValue([ok(ROUTINE)]);
+    const store = vi
+      .spyOn(api, "storeSecret")
+      .mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
+    const drop = vi.spyOn(api, "deleteSecret").mockResolvedValue(undefined);
+    vi.spyOn(api, "createTarget").mockRejectedValue(
+      new ApiError("/api/targets", 400, {
+        detail: "a target named 'triage' already exists. Fix: pick another name.",
+      }),
+    );
+
+    mount();
+    await screen.findByText("Triage routine");
+    const dialog = openDialog("claude_routine");
+    type(dialog, /^Name$/, "triage");
+    type(dialog, /^Routine$/, "trig_other");
+    type(dialog, "Routine token", "sk-someone-else");
+    save(dialog);
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("already exists");
+    expect(store.mock.calls.map(([name]) => name)).not.toContain("target-triage-token");
+    const [version] = store.mock.calls[0]!;
+    expect(drop).toHaveBeenCalledWith(version);
   });
 
   it("tests a target and shows the result, the link and the answer", async () => {

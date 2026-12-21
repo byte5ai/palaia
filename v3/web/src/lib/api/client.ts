@@ -2805,4 +2805,6 @@ export const api = {
       `/api/secrets/${seg(name)}`,
       { value },
     ),
+  /** Remove a stored secret (404 when there is none under that name). */
+  deleteSecret: (name: string) => deleteRequest(`/api/secrets/${seg(name)}`),
 };

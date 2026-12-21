@@ -309,6 +309,75 @@ function SelectField<V extends string>({
   );
 }
 
+/** Every secret name a target configuration uses. */
+function secretsOf(config: TargetConfig): string[] {
+  const held: (string | null | undefined)[] = [];
+  if (config.kind === "http") {
+    held.push(config.url_secret);
+    for (const header of config.headers) held.push(headerSecret(header));
+  } else if (config.kind === "claude_managed_agent") {
+    held.push(config.api_key_secret);
+  } else {
+    held.push(config.token_secret);
+  }
+  return held.filter((name): name is string => Boolean(name));
+}
+
+/** A version suffix this dialog adds to a secret name: `-v` and six
+ * letters or digits. */
+const VERSION_SUFFIX = /-v[0-9a-z]{6}$/;
+
+/** A new name for a new value of the secret `name`: its name without an
+ * earlier version suffix, plus a fresh one. */
+function newSecretVersion(name: string): string {
+  const random = new Uint32Array(1);
+  crypto.getRandomValues(random);
+  const suffix = random[0]!.toString(36).padStart(6, "0").slice(-6);
+  return `${name.replace(VERSION_SUFFIX, "")}-v${suffix}`;
+}
+
+/** `config` with the secret names in `renamed` replaced. */
+function withSecretNames(config: TargetConfig, renamed: Map<string, string>): TargetConfig {
+  const to = (name: string): string => renamed.get(name) ?? name;
+  if (config.kind === "http") {
+    return {
+      ...config,
+      url_secret: config.url_secret ? to(config.url_secret) : config.url_secret,
+      headers: config.headers.map((header): TargetHeader => {
+        const secret = headerSecret(header);
+        if (secret === null) return header;
+        const prefix = "prefix" in header && header.prefix ? { prefix: header.prefix } : {};
+        return { name: header.name, secret: to(secret), ...prefix };
+      }),
+    };
+  }
+  if (config.kind === "claude_managed_agent") {
+    return { ...config, api_key_secret: to(config.api_key_secret) };
+  }
+  return { ...config, token_secret: to(config.token_secret) };
+}
+
+/** After a target was saved: remove the secrets it no longer names that
+ * palaia made for it (`target-<name>-…`) and no other target names, so an
+ * old key does not stay in the store. A failure only leaves one behind. */
+async function forgetReplacedSecrets(
+  before: TargetConfig,
+  after: TargetConfig,
+  everyTarget: TargetInfo[],
+): Promise<void> {
+  const kept = new Set(secretsOf(after));
+  const elsewhere = new Set(
+    everyTarget
+      .filter((other) => other.target.name !== before.name)
+      .flatMap((other) => secretsOf(other.target)),
+  );
+  const own = `target-${before.name}-`;
+  for (const name of secretsOf(before)) {
+    if (kept.has(name) || elsewhere.has(name) || !name.startsWith(own)) continue;
+    await api.deleteSecret(name).catch(() => undefined);
+  }
+}
+
 /** The secret a header takes its value from, or `null` for a plain one. */
 function headerSecret(header: TargetHeader): string | null {
   return "secret" in header && header.secret ? header.secret : null;
@@ -625,18 +694,8 @@ export function TargetDialog({
   // The secret names the target already holds, and which of them are stored.
   const storedNames = new Set<string>();
   if (info) {
-    const config = info.target;
-    const held: (string | null | undefined)[] = [];
-    if (config.kind === "http") {
-      held.push(config.url_secret);
-      for (const header of config.headers) held.push(headerSecret(header));
-    } else if (config.kind === "claude_managed_agent") {
-      held.push(config.api_key_secret);
-    } else {
-      held.push(config.token_secret);
-    }
-    for (const name of held) {
-      if (name && !info.missing_secrets.includes(name)) storedNames.add(name);
+    for (const name of secretsOf(info.target)) {
+      if (!info.missing_secrets.includes(name)) storedNames.add(name);
     }
   }
 
@@ -650,14 +709,37 @@ export function TargetDialog({
       return;
     }
     setSaving(true);
+    // Versions stored by this save, removed again if the target is refused.
+    const fresh: string[] = [];
     try {
-      // The values go first, so the target never exists without its secrets.
-      for (const item of built.secrets) await api.storeSecret(item.name, item.value);
+      // A typed value never overwrites a secret a target uses now (issue
+      // 1158): until the hub accepts the new configuration, the old one
+      // (its address, its other secrets) stays active and must keep the old
+      // value, and a refused target must leave every secret as it was. So
+      // such a value goes in as a new version under a name of its own, and
+      // the target's reference switches to it together with the rest of
+      // its configuration. The values go first, so the target never exists
+      // without its secrets.
+      const everyTarget = await api.listTargets();
+      const inUse = new Set(everyTarget.flatMap((other) => secretsOf(other.target)));
+      const renamed = new Map<string, string>();
+      for (const item of built.secrets) {
+        const name = inUse.has(item.name) ? newSecretVersion(item.name) : item.name;
+        await api.storeSecret(name, item.value);
+        if (name !== item.name) {
+          fresh.push(name);
+          renamed.set(item.name, name);
+        }
+      }
+      const config = withSecretNames(built.config, renamed);
       const saved = info
-        ? await api.replaceTarget(info.target.name, built.config)
-        : await api.createTarget(built.config);
+        ? await api.replaceTarget(info.target.name, config)
+        : await api.createTarget(config);
+      fresh.length = 0;
+      if (info) await forgetReplacedSecrets(info.target, config, everyTarget);
       onSaved(saved);
     } catch (err) {
+      for (const name of fresh) await api.deleteSecret(name).catch(() => undefined);
       if (err instanceof ApiError && err.status === 403) setNeedsSignIn(true);
       else setError(describeSaveError(err));
     } finally {

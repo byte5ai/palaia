@@ -37,6 +37,15 @@ answer or a delivery log. A header that carries a credential by convention
 (`Authorization`, `X-Api-Key`, `Cookie`, …) can only take its value from a
 secret; `prefix` puts a scheme in front (`"Bearer "`).
 
+When you type a new value in the dashboard for a secret that a target
+already names, it is stored as a new version (the name plus `-v` and six
+letters or digits), and the target switches to it together with the rest
+of the change. Until the hub accepts the change, the old configuration (its
+address, its other secrets) keeps the old value; a refused change, or a new
+target under a name that is already taken, leaves every stored secret as it
+was. Afterwards the replaced secret is removed if palaia made it for this
+target (`target-<name>-…`) and no other target names it.
+
 An add-on install can never take over a secret a target names, the same
 protection a Telegram bot's token has.
 

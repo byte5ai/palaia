@@ -96,6 +96,13 @@ capability a user would notice.
   secret for it when saving, and a new secret header gets a secret name no
   other header of the target uses: after removing a header and adding one,
   two headers could share one secret (#1160).
+- Changing a target's key in the dashboard no longer overwrites the key
+  the target uses before the hub has accepted the change. The new key is
+  stored as a new version and the target switches to it together with the
+  rest of the change; before, a refused change left the old address active
+  with the new key, a call running meanwhile could send the new key to the
+  old address, and creating a target under a taken name overwrote that
+  target's key (#1158).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
