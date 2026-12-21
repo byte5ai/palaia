@@ -46,6 +46,9 @@ capability a user would notice.
   prompt that asks for the password. A server whose first question at login
   was a hidden one-time code got the password typed into that field; now
   the extension stops and says so (#1181).
+- The setup extension no longer hangs when the lock of its list of server
+  keys cannot be used (a link in its place, or a left-over lock it may not
+  remove); it stops and names the file to remove (#1182).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

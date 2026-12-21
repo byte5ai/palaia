@@ -233,10 +233,23 @@ function pause(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** A lasting problem with the lock file: waiting would not end it. */
+function lockFileError(lockFile, what, err) {
+  const code = err && err.code ? ` (${err.code})` : "";
+  return new HostKeyError(
+    `the lock of the extension's list of server keys (${lockFile}) ${what}${code}. Nothing was sent to the ` +
+      "server. Remove that file, then try again.",
+  );
+}
+
 /**
  * Runs `work` while holding `lockFile`, a file only one process can create.
  * A lock older than `staleMs` was left by a process that died while holding
- * it, and is taken over. Gives up with a HostKeyError after `waitMs`.
+ * it, and is taken over. Gives up with a HostKeyError after `waitMs`, and at
+ * once when the lock path cannot be used at all: something other than a
+ * file in its place (a link, even one that points nowhere, or a folder), or
+ * a stale lock that cannot be read or removed (issue #1182). Every way
+ * round the loop checks the time, so it never spins.
  */
 export function withLock(lockFile, work, { waitMs = 10000, staleMs = 30000 } = {}) {
   fs.mkdirSync(path.dirname(lockFile), { recursive: true, mode: 0o700 });
@@ -249,13 +262,28 @@ export function withLock(lockFile, work, { waitMs = 10000, staleMs = 30000 } = {
     } catch (err) {
       if (!err || err.code !== "EEXIST") throw err;
     }
+    // lstat, not stat: a link at the lock path makes the exclusive open fail
+    // while stat, following it, finds nothing.
+    let held = null;
     try {
-      if (Date.now() - fs.statSync(lockFile).mtimeMs > staleMs) {
-        fs.rmSync(lockFile, { force: true });
-        continue;
+      held = fs.lstatSync(lockFile);
+    } catch (err) {
+      if (!err || err.code !== "ENOENT") throw lockFileError(lockFile, "could not be read", err);
+      // released meanwhile: try again at once
+    }
+    if (held && !held.isFile()) {
+      throw lockFileError(lockFile, "is not a lock file of the extension but a link or a folder", null);
+    }
+    let retryNow = !held;
+    if (held && Date.now() - held.mtimeMs > staleMs) {
+      try {
+        fs.unlinkSync(lockFile);
+      } catch (err) {
+        if (!err || err.code !== "ENOENT") {
+          throw lockFileError(lockFile, "is left over from a connection that ended and could not be removed", err);
+        }
       }
-    } catch {
-      continue; // released meanwhile
+      retryNow = true;
     }
     if (Date.now() >= until) {
       throw new HostKeyError(
@@ -263,7 +291,7 @@ export function withLock(lockFile, work, { waitMs = 10000, staleMs = 30000 } = {
           "to the server. Try again in a moment.",
       );
     }
-    pause(50);
+    if (!retryNow) pause(50);
   }
   try {
     fs.writeSync(fd, String(process.pid));
