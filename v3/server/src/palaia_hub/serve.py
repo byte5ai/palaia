@@ -106,6 +106,7 @@ from .oauth.verifier import (
     build_run_token_auth,
     oauth_client_connected_hook,
 )
+from .setup_api import clear_skipped
 from .stash.service import StashService
 from .stash.store import StashStore
 from .targets import LEDGER_RELATIVE_PATH as TARGETS_LEDGER_RELATIVE_PATH
@@ -775,6 +776,7 @@ async def build_production_app(
         ledger=model_ledger,
         runner_override=runner_override(config),
         curator_active=model_runner.active,
+        model_chosen=lambda: clear_skipped(stash_home, "model"),
     )
     # SPEC-501 amendment 2026-12-09: the update button's file contract with
     # the host updater lives in `<home>/host/`, created here at start.

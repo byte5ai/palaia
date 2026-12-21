@@ -3,11 +3,14 @@ on the hub, whichever browser asks next."""
 
 from __future__ import annotations
 
+import asyncio
 import stat
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
+from palaia_hub import notices_api
 from palaia_hub.app import create_app
 from palaia_hub.config import HubConfig
 from palaia_hub.notices_api import NOTICES_FILE
@@ -72,3 +75,35 @@ def test_a_damaged_file_shows_every_notice_again_instead_of_failing(tmp_path: Pa
     response = _client(tmp_path).get("/api/notices")
     assert response.status_code == 200
     assert response.json() == {"dismissed": {}}
+
+
+def test_the_file_is_read_and_written_off_the_event_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Issue #1210: the file I/O under a threading lock must not block the
+    # event loop, so it runs where no loop is running (FastAPI's thread pool).
+    on_loop: list[bool] = []
+
+    def running_loop() -> bool:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return False
+        return True
+
+    read, write = notices_api.read_dismissed, notices_api.dismiss
+
+    def watched_read(home: Path) -> dict[str, str]:
+        on_loop.append(running_loop())
+        return read(home)
+
+    def watched_dismiss(home: Path, key: str, value: str) -> dict[str, str]:
+        on_loop.append(running_loop())
+        return write(home, key, value)
+
+    monkeypatch.setattr(notices_api, "read_dismissed", watched_read)
+    monkeypatch.setattr(notices_api, "dismiss", watched_dismiss)
+    client = _client(tmp_path)
+    assert client.put("/api/notices/first-memory", json={"value": "1"}).status_code == 200
+    assert client.get("/api/notices").json() == {"dismissed": {"first-memory": "1"}}
+    assert on_loop and not any(on_loop)

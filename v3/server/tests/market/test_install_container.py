@@ -61,6 +61,9 @@ class FakeSupervisor:
     #: What each add-on's health check printed last (issue #1204); ``None``
     #: in place of a text stands for an older supervisor that cannot say.
     health: dict[str, str | None] = field(default_factory=dict)
+    #: What each add-on printed (issue #1210); an add-on missing here has no
+    #: container to ask, as the supervisor answers then.
+    output: dict[str, str] = field(default_factory=dict)
 
     def _check(self) -> None:
         if not self.available:
@@ -133,6 +136,12 @@ class FakeSupervisor:
     async def health_output(self, key: str) -> str | None:
         self._check()
         return self.health.get(key)
+
+    async def logs(self, key: str, *, tail: int) -> str:
+        self._check()
+        if key not in self.output:
+            raise SupervisorRequestError(f"no add-on {key!r} is installed.")
+        return "\n".join(self.output[key].splitlines()[-tail:])
 
     async def attach_hub(self) -> None:
         self._check()
@@ -394,6 +403,32 @@ async def test_an_add_on_that_exits_is_removed_again(
     # An install that failed after the container started leaves none behind.
     assert fake.applied
     assert fake.removed == ["acme-tool"]
+
+
+async def test_an_add_on_that_stops_at_once_says_its_own_reason(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    # Issue #1210: an add-on that refuses its settings (the browser's proxy
+    # route without a proxy) says why in its output; the error quotes it.
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        fake.exits = True
+        fake.output["acme-tool"] = (
+            "starting\n\nloading settings\n"
+            "route 'proxy' needs a proxy: set proxy_url, or choose another route\n"
+        )
+        install = await _install(http, "acme.tool", consent["token"])
+        assert install.status_code == 400
+        detail = install.json()["detail"]
+        assert "exit code 1" in detail
+        assert detail.endswith(
+            "It said last: loading settings route 'proxy' needs a proxy: set proxy_url, "
+            "or choose another route"
+        )
+        assert "starting" not in detail.split("It said last:")[1]
 
 
 async def test_an_update_runs_the_new_digest_only_after_consent(

@@ -108,7 +108,7 @@ def request_run(store: ConsolidationStore, memory: str) -> None:
         raise ConsolidationCliError(
             f"consolidation of {memory!r} is {state}. Fix: choose it with "
             f"`palaia consolidate {memory} --mode suggest` (or auto), or in the "
-            "dashboard under Memories > Consolidation."
+            "dashboard under Memories > Tidying up."
         )
     store.set_state(memory, RUN_REQUEST_STATE, "")
 

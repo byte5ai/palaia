@@ -884,7 +884,7 @@ def memories_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             preview=import_preview,
             secret_args=frozenset({"zip_base64"}),
         ),
-        # SPEC-702: consolidation, the same as Memories › Consolidation.
+        # SPEC-702: consolidation, the same as Memories › Tidying up.
         route_tool(
             "palaia_memory_consolidation_status",
             "memories",

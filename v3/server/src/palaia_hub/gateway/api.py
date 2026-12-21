@@ -325,16 +325,16 @@ _T = define_messages(
                 "changed. Fix: check that palaia's data folder is writable, then try again."
             ),
             "curator_managed": (
-                "the curator profile is managed automatically from "
+                "the curator's tool set is managed automatically from "
                 "`curator:` settings, not through this API. Fix: edit "
                 "config.yaml's `curator:` section, or add a vault through "
-                "the wizard (it joins the curator profile on its own)."
+                "the wizard (it joins the curator's tool set on its own)."
             ),
-            "no_profile": "no profile at path {path!r}",
+            "no_profile": "there is no tool set at path {path!r}",
             "default_profile": (
-                "the default profile cannot be deleted — it is where "
+                "the default tool set cannot be deleted — it is where "
                 "clients connect when nothing else is configured. Fix: "
-                "create another profile and point clients at it instead."
+                "create another tool set and point clients at it instead."
             ),
         },
         "de": {
@@ -562,7 +562,7 @@ def build_gateway_profiles_router(
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"the profile {profile_path!r} belongs to a palaia agent and is managed "
+                    f"the tool set {profile_path!r} belongs to a palaia agent and is managed "
                     "from the agent's tools (Agents, or palaia_agent_update). Fix: change "
                     "the agent, or choose another path."
                 ),
