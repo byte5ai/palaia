@@ -10,6 +10,7 @@ palaia signout [--local]       sign out and remove the device key
                                (--local: forget the sign-in here only)
 palaia status                  hub, device, granted credentials (never values)
 palaia run -- COMMAND [ARG…]   run a command that can use the credentials
+palaia agents …                AI apps' rules, instruction files and hooks
 palaia version
 ```
 
@@ -117,6 +118,104 @@ name that later points elsewhere does not get the device key in clear text.
 Config folder: `PALAIA_DEVICE_DIR`, else the OS's user config folder
 (`~/.config/palaia`, `~/Library/Application Support/palaia`,
 `%AppData%\palaia`).
+
+## Agent rules and files (`palaia agents`)
+
+SPEC-710: palaia keeps the rules agents must follow, an agent text for the
+instruction files, and hooks in one place in the hub. `palaia agents`
+brings them to the AI apps on this computer: Claude Code (CLI), Codex,
+Gemini CLI and Antigravity. Nothing happens on a computer until
+`palaia agents setup` ran there, and palaia installs no background service.
+
+```
+palaia agents setup [--app A …] [--hook|--no-hook] [--files|--no-files] [--yes]
+palaia agents sync [--dry-run] [--quiet]
+palaia agents status
+palaia agents diff
+palaia agents resolve FILE --take-palaia | --keep-mine
+palaia agents approve [HOOK-ID …] [--yes]
+palaia agents repo add [FOLDER] [--yes] | repo remove [FOLDER]
+palaia agents remove [--app A …]
+palaia agents hook briefing --app A | HOOK-ID     (run by the apps)
+```
+
+- `setup` finds the apps here (their config folder, or the program on
+  `PATH`) and asks per app: rules by a hook at each session start
+  (recommended) or inside the app's instruction file, and whether the agent
+  text goes into that file; then, for every existing file palaia did not
+  create, whether it may add its block there (default no). Without a
+  terminal it needs `--yes` with `--hook`/`--no-hook` and
+  `--files`/`--no-files`; `--yes` then also allows adding the block to
+  existing files. The choices go to `agents.json` in the config folder
+  (readable only by you, like `device.json`), then a first sync runs.
+- `sync` tells the hub which apps and modes, file slots and registered repos
+  (with their git remotes) this computer serves, writes what comes back, and
+  reports each file's and hook's state to the hub. `--dry-run` only says
+  what would change. Run it by hand or from your own scheduler; the
+  session-start hook also syncs when the last sync is older than 10 minutes.
+- `status` shows apps, files, hooks and repos from the last sync; `diff`
+  fetches palaia's blocks and shows how the files differ.
+- `repo add` registers a git repo (default: the current folder), so palaia
+  writes its project block into the repo's files; `repo remove` takes it
+  out again.
+- `remove` takes out palaia's blocks and hook entries, deletes the files and
+  folders palaia created (when nothing else is in them), undoes its
+  `.git/info/exclude` lines and forgets the choices, approvals and saved
+  briefings. Files that existed before are byte for byte as they were.
+  `--app` removes only those apps.
+
+Which files palaia writes (a fixed table in the program; the hub sends
+content only, never paths):
+
+| App | Instruction file | In a registered repo | Hook config |
+|---|---|---|---|
+| Claude Code | `$CLAUDE_CONFIG_DIR/CLAUDE.md`, else `~/.claude/CLAUDE.md` | `CLAUDE.local.md` | `…/settings.json` next to it |
+| Codex | `$CODEX_HOME/AGENTS.md`, else `~/.codex/AGENTS.md` | `AGENTS.md` | `…/hooks.json` next to it |
+| Gemini CLI | `~/.gemini/GEMINI.md` | `GEMINI.md` | `~/.gemini/settings.json` |
+| Antigravity | `~/.gemini/GEMINI.md` when Gemini CLI is set up too, else `~/.gemini/AGENTS.md` | `AGENTS.md` when Codex is set up, else `GEMINI.md` when Gemini CLI is, else `AGENTS.md` | `~/.gemini/config/hooks.json` |
+
+A file two apps read carries one block for both. `setup` and `status` warn
+when a non-empty `AGENTS.override.md` next to Codex's `AGENTS.md` would win.
+
+**The block.** palaia writes only between
+`<!-- palaia:begin — managed by palaia (Agent rules). … -->` and
+`<!-- palaia:end -->`; the rest of a file is never changed. A new block goes
+at the end of an existing file after one blank line; line endings (CRLF),
+the file's mode and a link to a dotfiles folder are kept. A file palaia
+creates in a repo gets one line in that repo's `.git/info/exclude` (the
+shared one for worktrees), so it never lands in a commit.
+
+**Local edits.** palaia remembers a hash of each block as it wrote it. A
+block changed by hand is left as it is and shown as changed here and on the
+dashboard; `resolve FILE --take-palaia` writes palaia's version, `--keep-mine`
+pauses the file until then. A block you deleted is not added again; broken
+or doubled markers leave the file alone ("damaged"). The same holds for
+palaia's entries in a hook config; a config that is not valid JSON is never
+touched.
+
+**Hooks.** In hook mode each app gets one session-start entry,
+`"<palaia>" agents hook briefing --app <app>`: it finds the repo and its
+remotes from the session's folder (reading `.git` itself, no `git` needed),
+asks the hub for the briefing within 5 seconds and prints it in the app's
+format. When the hub cannot be reached it prints the last copy it got for
+that app and project, marked with its date, or nothing; it always exits 0.
+JSON hook configs are edited in place: palaia's entries are added at the
+end and taken out again exactly, the person's entries, their order and
+formatting stay.
+
+**Approval.** Your own hooks from the dashboard run as
+`"<palaia>" agents hook <id>`, which runs the command approved on this
+computer (`sh -c`, Windows `cmd /c`) with the app's stdin, stdout, stderr
+and exit code. A new or changed hook (event, matcher, command, timeout or
+apps) waits for `palaia agents approve`, which shows all of it; until then
+the version approved before keeps running, or nothing. The command is never
+fetched at run time, so a changed hub cannot run anything new here. Events
+an app does not have are reported as not supported. Codex asks once to
+trust palaia's hook in `/hooks`; the command line never changes.
+
+**Stop.** "Stop on this computer" on the dashboard removes everything palaia
+put here at the next sync and keeps the choices; after "Resume", run
+`palaia agents sync`.
 
 ## Development
 
