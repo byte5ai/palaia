@@ -357,12 +357,14 @@ function withSecretNames(config: TargetConfig, renamed: Map<string, string>): Ta
   return { ...config, token_secret: to(config.token_secret) };
 }
 
-/** After a target was saved: remove the secrets it no longer names that
- * palaia made for it (`target-<name>-…`) and no other target names, so an
- * old key does not stay in the store. A failure only leaves one behind. */
+/** After a target was saved: remove each secret it named that a new
+ * version replaced, if palaia made it for this target (`target-<name>-…`)
+ * and no other target names it, so an old key does not stay in the store.
+ * A failure only leaves one behind. */
 async function forgetReplacedSecrets(
   before: TargetConfig,
   after: TargetConfig,
+  renamed: Map<string, string>,
   everyTarget: TargetInfo[],
 ): Promise<void> {
   const kept = new Set(secretsOf(after));
@@ -373,7 +375,9 @@ async function forgetReplacedSecrets(
   );
   const own = `target-${before.name}-`;
   for (const name of secretsOf(before)) {
-    if (kept.has(name) || elsewhere.has(name) || !name.startsWith(own)) continue;
+    if (!renamed.has(name) || kept.has(name) || elsewhere.has(name) || !name.startsWith(own)) {
+      continue;
+    }
     await api.deleteSecret(name).catch(() => undefined);
   }
 }
@@ -736,7 +740,7 @@ export function TargetDialog({
         ? await api.replaceTarget(info.target.name, config)
         : await api.createTarget(config);
       fresh.length = 0;
-      if (info) await forgetReplacedSecrets(info.target, config, everyTarget);
+      if (info) await forgetReplacedSecrets(info.target, config, renamed, everyTarget);
       onSaved(saved);
     } catch (err) {
       for (const name of fresh) await api.deleteSecret(name).catch(() => undefined);
