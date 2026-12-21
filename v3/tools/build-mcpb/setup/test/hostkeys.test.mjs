@@ -2,7 +2,7 @@
 // behind the extension's check of the server's identity.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -255,6 +255,64 @@ test("the list's lock is shared with other processes, and a dead holder's lock i
     fs.utimesSync(lock, old, old);
     assert.equal(withLock(lock, () => "ran", { waitMs: 200 }), "ran");
     assert.equal(fs.existsSync(lock), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
+ * `withLock` on `lock` with a 300 ms wait, in a child process: the lock loop
+ * blocks its thread, so a loop that never ends must not take the test run
+ * with it. Returns { status, out, ms }, status null when it was stopped.
+ */
+function lockInChild(lock) {
+  const url = new URL("../server/hostkeys.mjs", import.meta.url).href;
+  const script =
+    `import { withLock } from ${JSON.stringify(url)};` +
+    "try { console.log(withLock(process.argv[1], () => 'ran', { waitMs: 300 })); }" +
+    "catch (err) { console.log(`${err.constructor.name}: ${err.message}`); process.exitCode = 3; }";
+  const start = Date.now();
+  const res = spawnSync(process.execPath, ["--input-type=module", "-e", script, lock], {
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  return { status: res.status, out: res.stdout + res.stderr, ms: Date.now() - start };
+}
+
+test("a lock path that cannot be used ends with a message instead of spinning forever (#1182)", () => {
+  const dir = scratch();
+  try {
+    // A link that points nowhere: the exclusive open says the path exists,
+    // stat (following the link) says it does not.
+    const dangling = path.join(dir, "dangling.lock");
+    fs.symlinkSync(path.join(dir, "nowhere"), dangling);
+    let res = lockInChild(dangling);
+    assert.equal(res.status, 3, `stopped after ${res.ms} ms: ${res.out}`);
+    assert.match(res.out, /HostKeyError: .*is not a lock file of the extension.*Nothing was sent/);
+    assert.equal(fs.lstatSync(dangling).isSymbolicLink(), true, "the link is left alone");
+    // A folder in its place.
+    const folder = path.join(dir, "folder.lock");
+    fs.mkdirSync(folder);
+    res = lockInChild(folder);
+    assert.equal(res.status, 3, `stopped after ${res.ms} ms: ${res.out}`);
+    assert.match(res.out, /HostKeyError: .*is not a lock file of the extension/);
+    // A stale lock in a folder where it cannot be removed (root can remove it anyway).
+    if (process.getuid?.() !== 0 && process.platform !== "win32") {
+      const locked = path.join(dir, "readonly");
+      fs.mkdirSync(locked);
+      const stale = path.join(locked, "known_hosts.lock");
+      fs.writeFileSync(stale, "1");
+      const old = new Date(Date.now() - 60000);
+      fs.utimesSync(stale, old, old);
+      fs.chmodSync(locked, 0o500);
+      try {
+        res = lockInChild(stale);
+      } finally {
+        fs.chmodSync(locked, 0o700);
+      }
+      assert.equal(res.status, 3, `stopped after ${res.ms} ms: ${res.out}`);
+      assert.match(res.out, /HostKeyError: .*could not be removed \(EACCES\)/);
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
