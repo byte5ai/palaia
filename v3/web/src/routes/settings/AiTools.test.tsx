@@ -237,6 +237,31 @@ describe("Settings › AI tools", () => {
     vi.restoreAllMocks();
   });
 
+  it("shows the sign-in hint in the browser's language, not the helper's English", async () => {
+    Object.defineProperty(navigator, "languages", { value: ["de-DE", "en"], configurable: true });
+    try {
+      const english = "Open the link, sign in with your Claude account, then paste the code the browser shows.";
+      fakeHub(
+        view([
+          row("claude", "Claude Code", {
+            ...INSTALLED,
+            signed_in: false,
+            state: "signed_out",
+            sign_in_hint: english,
+          }),
+        ]),
+      );
+      renderPage();
+      const claude = await findRow("claude");
+      expect(
+        claude.getByText(/Öffne den Link, melde dich mit deinem Claude-Konto an/),
+      ).toBeInTheDocument();
+      expect(claude.queryByText(new RegExp(english.slice(0, 30)))).toBeNull();
+    } finally {
+      Object.defineProperty(navigator, "languages", { value: ["en-US", "en"], configurable: true });
+    }
+  });
+
   it("shows each tool's state with the action that moves it on", async () => {
     fakeHub(
       view([
