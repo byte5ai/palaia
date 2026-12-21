@@ -667,6 +667,9 @@ class AgentRulesService:
             raise _refuse(404, "not_found_rule", id=rule_id)
         return rule
 
+    def rule_history(self, rule_id: str) -> list[Version]:
+        return list(self._require_rule(self.load(), rule_id).history)
+
     def update_rule(self, rule_id: str, data: RuleInput, *, by: str) -> Rule:
         def mutate(doc: AgentRulesDoc, stamp: Stamp) -> tuple[str, str, Rule]:
             rule = self._require_rule(doc, rule_id)

@@ -189,6 +189,8 @@ def profile_instructions(
     how to use a memory (#1061), where to look up what palaia can do (#746)
     and the migration guide (#744), then one IDENTITY line per outside
     service. ``lead`` comes first: the semantic router's own explanation.
+    ``rules_block`` (SPEC-710) is the owner's general rules for agents,
+    after the memory habits; only for a profile an agent talks to.
 
     A client may keep only the first :data:`INSTRUCTIONS_LIMIT` characters
     (issue #1091): the memories' purposes, which their owners write and
@@ -197,7 +199,13 @@ def profile_instructions(
     """
     fixed: list[str] = [lead] if lead else []
     if vaults and agent_facing:
-        fixed += [memory_habits_block(), help_pointer(), migration_pointer(vaults)]
+        fixed.append(memory_habits_block())
+    # SPEC-710: the owner's general rules for agents, early (a client that
+    # cuts keeps the start) and never squeezed: the purposes give way.
+    if rules_block and agent_facing:
+        fixed.append(rules_block)
+    if vaults and agent_facing:
+        fixed += [help_pointer(), migration_pointer(vaults)]
     tail = [upstream_identity_block(u) for u in upstreams]
     if not vaults and not fixed and not tail:
         return None
@@ -680,6 +688,7 @@ def build_gateway(
     telegram_service: TelegramService | None = None,
     client_usage: ClientUsageStore | None = None,
     admin_server: FastMCP | None = None,
+    agent_rules_service: AgentRulesService | None = None,
 ) -> GatewayASGI:
     """Build the full gateway from a validated config and its backing services.
 
@@ -715,6 +724,10 @@ def build_gateway(
             contract again, and never onto the curator. The tools are built
             per profile path, because that path is what the connector's
             outbound grant is keyed by.
+        agent_rules_service: the agent rules (SPEC-710): the
+            ``rules_briefing`` tool and the general rules in the server
+            instructions of every profile an agent talks to. ``None`` (the
+            default) adds neither.
         admin_server: the admin tools (SPEC-703, :class:`palaia_hub.admin.
             AdminToolkit`'s ``server``), mounted into every profile but the
             curator's. ``None`` (the default) mounts none.
@@ -737,6 +750,7 @@ def build_gateway(
         directory_service=directory_service,
         messenger_service=messenger_service,
         telegram_service=telegram_service,
+        agent_rules_service=agent_rules_service,
     )
 
     mounts: dict[str, ASGIApp] = {}

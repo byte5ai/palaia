@@ -1,0 +1,66 @@
+{
+  "rules_briefing": {
+    "annotations": {
+      "destructiveHint": null,
+      "idempotentHint": true,
+      "openWorldHint": null,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "Get palaia's rules for this session: the instructions the owner set for agents, for your app and the project you work in. Call it at the start of a session unless a 'palaia rules' block already reached you, and follow the rules it returns. Give the project as its id, or the working folder (cwd) or the git remote, and palaia finds it.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Your app: one of claude-code-cli, codex, gemini-cli, antigravity, claude-desktop, claude-ai, chatgpt, grok, lm-studio, generic. Found out when left out."
+        },
+        "cwd": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Your working folder."
+        },
+        "git_remote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The git remote of the repository you work in."
+        },
+        "project": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The project's id in palaia, if you know it."
+        }
+      },
+      "type": "object"
+    }
+  }
+}

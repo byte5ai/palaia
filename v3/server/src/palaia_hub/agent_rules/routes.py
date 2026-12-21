@@ -53,6 +53,10 @@ _T = define_messages(
                 "your computers. Fix: turn on sign-in in Settings › Access & sign-in, then "
                 "sign in."
             ),
+            "no_device": (
+                "There is no signed-in computer {id}. Fix: reload the page; a computer signed out "
+                "is gone from the list."
+            ),
         },
         "de": {
             "owner_only": (
@@ -60,6 +64,10 @@ _T = define_messages(
                 "Dashboard ist niemand angemeldet: Regeln sind Anweisungen an jeden KI-Agenten, "
                 "und Hooks laufen auf deinen Computern. So geht's: Schalte die Anmeldung unter "
                 "Einstellungen › Zugang & Anmeldung ein und melde dich an."
+            ),
+            "no_device": (
+                "Es gibt keinen angemeldeten Computer {id}. So geht's: Lade die Seite neu; ein "
+                "abgemeldeter Computer steht nicht mehr in der Liste."
             ),
         },
         "es": {
@@ -69,6 +77,10 @@ _T = define_messages(
                 "todos los agentes de IA y los hooks se ejecutan en tus ordenadores. Solución: "
                 "activa el inicio de sesión en Ajustes › Acceso e inicio de sesión e inicia sesión."
             ),
+            "no_device": (
+                "No hay ningún ordenador con sesión iniciada {id}. Solución: recarga la página; un "
+                "ordenador que cerró sesión ya no aparece en la lista."
+            ),
         },
         "fr": {
             "owner_only": (
@@ -77,6 +89,10 @@ _T = define_messages(
                 "tous les agents d'IA, et les hooks s'exécutent sur tes ordinateurs. Solution : "
                 "active la connexion dans Réglages › Accès et connexion, puis connecte-toi."
             ),
+            "no_device": (
+                "Il n'y a pas d'ordinateur connecté {id}. Solution : recharge la page ; un "
+                "ordinateur déconnecté n'est plus dans la liste."
+            ),
         },
         "it": {
             "owner_only": (
@@ -84,6 +100,10 @@ _T = define_messages(
                 "agenti, e nessuno ha effettuato l'accesso a questa dashboard: le regole sono "
                 "istruzioni per ogni agente IA e gli hook vengono eseguiti sui tuoi computer. "
                 "Soluzione: attiva l'accesso in Impostazioni › Accesso, poi accedi."
+            ),
+            "no_device": (
+                "Non c'è nessun computer collegato {id}. Soluzione: ricarica la pagina; un "
+                "computer scollegato non è più nell'elenco."
             ),
         },
     },
@@ -281,10 +301,11 @@ def build_agent_rules_router(
 
     @router.get("/rules/{rule_id}/history")
     async def rule_history(rule_id: str) -> list[dict[str, Any]]:
-        rule = service.load().rule(rule_id)
-        if rule is None:
-            raise HTTPException(status_code=404, detail=f"There is no rule {rule_id}.")
-        return [v.model_dump(mode="json") for v in reversed(rule.history)]
+        try:
+            history = service.rule_history(rule_id)
+        except AgentRulesError as exc:
+            raise _fail(exc) from exc
+        return [v.model_dump(mode="json") for v in reversed(history)]
 
     async def restore_rule(rule_id: str, body: RestoreBody, request: Request) -> dict[str, Any]:
         try:
@@ -460,12 +481,18 @@ def build_agent_rules_router(
             )
         return out
 
+    def known_device(device_id: str) -> None:
+        if list_devices is not None and device_id not in {d.id for d in list_devices()}:
+            raise _fail(AgentRulesError(404, _T.later("no_device", id=device_id)))
+
     async def stop_device(device_id: str, request: Request) -> dict[str, Any]:
+        known_device(device_id)
         return service.set_device_stopped(device_id, True, by=_by(request)).model_dump(mode="json")
 
     write("/devices/{device_id}/stop", ["POST"], stop_device)
 
     async def resume_device(device_id: str, request: Request) -> dict[str, Any]:
+        known_device(device_id)
         return service.set_device_stopped(device_id, False, by=_by(request)).model_dump(mode="json")
 
     write("/devices/{device_id}/resume", ["POST"], resume_device)
