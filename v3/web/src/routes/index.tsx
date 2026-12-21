@@ -8,6 +8,7 @@ import {
   About,
   Activity,
   AddonScreen,
+  AgentRules,
   Agents,
   AiApps,
   AiTools,
@@ -120,6 +121,12 @@ export const routes: RouteObject[] = [
               { index: true, element: <Clients /> },
               { path: "sessions", element: <Agents /> },
             ],
+          },
+          {
+            // SPEC-710: rules every AI app follows, next to AI apps.
+            path: "agent-rules",
+            element: <AgentRules />,
+            ...page("agentRules"),
           },
           {
             path: "add-ons",

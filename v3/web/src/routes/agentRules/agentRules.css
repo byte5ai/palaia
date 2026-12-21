@@ -1,0 +1,35 @@
+/* Agent rules (SPEC-710). Tokens only — see styles/tokens.css. */
+
+.agentrules-row { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5);
+  border-top: 1px solid var(--border); }
+.card > .agentrules-row:first-child { border-top: 0; }
+.agentrules-row__head { display: flex; align-items: flex-start; gap: var(--space-3); flex-wrap: wrap; }
+.agentrules-row__main { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 280px; min-width: 0; }
+.agentrules-row__actions { display: flex; align-items: center; gap: var(--space-2); flex: none; margin-left: auto; }
+.agentrules-row__tools { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+
+/* A rule or an agent text keeps its line breaks and never overflows. */
+.agentrules-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.agentrules-path { font-family: var(--font-mono); font-size: var(--type-mono-size); overflow-wrap: anywhere; }
+.agentrules-textarea { min-height: calc(var(--control-height) * 4); }
+
+/* The briefing and the file blocks: long lines wrap, nothing scrolls sideways. */
+.agentrules-block code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.agentrules-pickers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+.agentrules-limit { display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap; }
+.agentrules-limit .field { flex: 1 1 240px; }
+.agentrules-checks { display: flex; flex-direction: column; gap: var(--space-2); }
+
+.agentrules-states { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.agentrules-found { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding-left: var(--space-6); }
+
+.agentrules-history { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.agentrules-history__item { display: flex; flex-direction: column; gap: var(--space-1); padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border); }
+.agentrules-history__item:last-child { border-bottom: 0; padding-bottom: 0; }
+
+@media (max-width: 767px) {
+  .agentrules-row { padding: var(--space-4); }
+  .agentrules-pickers { grid-template-columns: minmax(0, 1fr); }
+}
