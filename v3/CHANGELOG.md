@@ -27,6 +27,15 @@ capability a user would notice.
 
 ### Dashboard
 
+- The AI tools on the server say less and mean it (#1240): the pill
+  carries a tool's state and the row adds only its version, plan or what
+  is wrong; the sign-in hint shows when the sign-in starts. A running
+  check pulses and says it takes up to 5 minutes; a check that ended
+  without a result says so, with *Check again* on the row, instead of
+  showing "Checking" for good. The model choice offers only tools that
+  are ready, *Continue* says what is missing instead of staying greyed
+  out, and "When to tidy up" no longer shows as skipped before a model
+  was chosen.
 - The sign-in hint of an AI tool on the server (Claude Code, Codex,
   Antigravity, Grok Build) is in the dashboard's language; it came in
   English in every language (#1238).

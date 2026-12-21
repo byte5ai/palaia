@@ -103,6 +103,7 @@ export function ModelChooser({
   const [priceOut, setPriceOut] = useState(amountText(model.api?.price_output_per_mtok));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [missed, setMissed] = useState(false);
 
   const provider: ModelProvider | undefined = model.providers.find((p) => p.id === providerId);
   const keyStored = Boolean(model.api?.has_key && model.api.provider === providerId);
@@ -170,12 +171,16 @@ export function ModelChooser({
 
   const rows = tools.view?.available ? tools.view.tools : [];
   const usable = rows.filter((row) => row.state === "signed_in");
-  const others = rows.filter((row) => row.state !== "signed_in");
+  // The tools list above shows every tool with its state; here only what
+  // can be chosen, plus a saved tool that is no longer ready (issue #1240).
+  const others = rows.filter(
+    (row) => row.state !== "signed_in" && model.choice === "tool" && model.tool === row.tool,
+  );
 
-  function toolLine(row: AiToolRow): string {
+  function toolLine(row: AiToolRow): string | null {
     switch (row.state) {
       case "signed_in":
-        return row.plan ? t.toolPlan(row.plan) : t.toolSignedIn;
+        return row.plan ? t.toolPlan(row.plan) : null;
       case "not_installed":
         return t.toolNotInstalled;
       case "signed_out":
@@ -184,6 +189,8 @@ export function ModelChooser({
         return t.toolSignInUnknown;
       case "checking":
         return t.toolChecking;
+      case "check_incomplete":
+        return t.toolCheckIncomplete;
       case "cannot_confine":
         return row.confinement_reason
           ? t.toolCannotConfine(row.confinement_reason)
@@ -201,7 +208,6 @@ export function ModelChooser({
     name: ReactNode,
     when: ReactNode,
     extra?: ReactNode,
-    disabled = false,
   ) => {
     const on = isPicked(candidate);
     return (
@@ -209,12 +215,11 @@ export function ModelChooser({
         type="button"
         role="radio"
         aria-checked={on}
-        aria-disabled={disabled || undefined}
         className={["radiocard", on ? "radiocard--on" : ""].filter(Boolean).join(" ")}
         onClick={() => {
-          if (disabled) return;
           setPick(candidate);
           setProblem(null);
+          setMissed(false);
         }}
       >
         <span className="radiocard__pick" />
@@ -223,7 +228,7 @@ export function ModelChooser({
             <span className="radiocard__name">{name}</span>
             {extra}
           </span>
-          <span className="radiocard__when">{when}</span>
+          {when ? <span className="radiocard__when">{when}</span> : null}
         </span>
       </button>
     );
@@ -270,16 +275,8 @@ export function ModelChooser({
 
       <div className="model-choices radiocards" role="radiogroup" aria-label={t.title}>
         {usable.map((row) => card({ kind: "tool", tool: row.tool }, row.label, toolLine(row)))}
-        {others.map((row) =>
-          card(
-            { kind: "tool", tool: row.tool },
-            row.label,
-            toolLine(row),
-            undefined,
-            // A saved tool that is no longer ready stays visible as chosen.
-            !(model.choice === "tool" && model.tool === row.tool),
-          ),
-        )}
+        {/* A saved tool that is no longer ready stays visible as chosen. */}
+        {others.map((row) => card({ kind: "tool", tool: row.tool }, row.label, toolLine(row)))}
         {card(
           { kind: "api" },
           t.apiTitle,
@@ -401,12 +398,20 @@ export function ModelChooser({
         <Button
           variant="primary"
           loading={busy}
-          disabled={!canSave}
-          onClick={() => void save()}
+          disabled={pick !== null && !canSave}
+          onClick={() => {
+            // Never a silent dead button: without a pick it says what is missing.
+            if (pick === null) setMissed(true);
+            else void save();
+          }}
         >
           {busy ? t.saving : (saveLabel ?? t.save)}
         </Button>
-        {pick === null ? <span className="t-sm t-muted">{t.pickOne}</span> : null}
+        {pick === null ? (
+          <span className={missed ? "t-sm field__error" : "t-sm t-muted"} role={missed ? "alert" : undefined}>
+            {t.pickOne}
+          </span>
+        ) : null}
       </div>
     </div>
   );
