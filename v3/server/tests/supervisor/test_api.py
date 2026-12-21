@@ -242,3 +242,18 @@ async def test_the_hub_reads_the_health_output_and_tolerates_an_older_supervisor
         transport=httpx.MockTransport(lambda _r: httpx.Response(404, json={"detail": "Not Found"})),
     )
     assert await older.health_output("browser") is None
+
+
+async def test_the_hub_waits_only_briefly_for_the_health_output(tmp_path: Path) -> None:
+    """#1207: every listing of the installed add-ons asks for it; a slow
+    answer costs seconds, not the client's 30-second default."""
+    (tmp_path / "token").write_text(TOKEN, encoding="utf-8")
+    timeouts: list[dict[str, float]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"])
+        return httpx.Response(200, json={"output": None})
+
+    client = SupervisorClient(tmp_path, transport=httpx.MockTransport(handler))
+    assert await client.health_output("browser") is None
+    assert timeouts and timeouts[0]["read"] <= 3.0

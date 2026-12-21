@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -328,3 +329,17 @@ async def test_the_health_check_output_is_passed_on_while_the_add_on_runs(
     assert await supervisor.health_output("browser") == "x" * 4096
     state["Running"] = False
     assert await supervisor.health_output("browser") is None
+
+
+async def test_the_health_output_is_read_while_an_apply_holds_the_add_on(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    """#1207: an update holds the add-on's lock through its whole image
+    pull; the installed list's health output does not wait for it."""
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    await supervisor.apply("browser", _spec())
+    state = fake_docker.containers["palaia-addon-browser"]["State"]
+    state["Health"] = {"Log": [{"Output": '{"route":{"route":"direct"}}'}]}
+    async with supervisor._locks["browser"]:  # an apply pulling the image
+        output = await asyncio.wait_for(supervisor.health_output("browser"), 2)
+    assert output == '{"route":{"route":"direct"}}'

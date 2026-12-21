@@ -378,10 +378,12 @@ class AddonSupervisor:
         or the check has printed nothing yet. The browser add-on reports
         the state of its route there (issue #1204); the supervisor passes
         the text on unread, cut to :data:`MAX_HEALTH_OUTPUT` characters.
+
+        Read without the add-on's lock, as :meth:`logs` is (#1207): an
+        :meth:`apply` holds it through a whole image pull, and the hub asks
+        for this on every listing of the installed add-ons.
         """
-        check_key(key)
-        async with self._locks[key]:
-            attrs = await self._managed_container(key)
+        attrs = await self._managed_container(check_key(key))
         if attrs is None:
             return None
         state = attrs.get("State") or {}

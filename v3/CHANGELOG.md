@@ -31,6 +31,12 @@ capability a user would notice.
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
 
+### Add-ons
+
+- The add-on list no longer waits up to 30 seconds while a container add-on
+  is being updated: the supervisor reads the add-on's health output without
+  waiting for the update, and palaia waits at most 3 seconds for it (#1207).
+
 ### Security
 
 - The dashboard's development tooling is updated for two published
