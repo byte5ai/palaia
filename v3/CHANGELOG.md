@@ -44,6 +44,10 @@ capability a user would notice.
   update, settings) no longer pass on the route text an add-on writes in its
   container: your AI reads those results as palaia's own words, so an
   add-on could have used that text to slip in instructions (#1209).
+- The add-on update dialog says when the new version comes from another
+  source than before, and shows the exact image right away when the source
+  changed, when the version alone does not show what changed, or when palaia
+  has not reviewed the add-on (#1223).
 
 ### Security
 

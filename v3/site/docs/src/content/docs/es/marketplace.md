@@ -8,7 +8,7 @@ translated_from:
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "c4d0cdb6f4"
+  keeping-tools-current: "1676023533"
   the-browser: "cf3281ebb8"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -170,7 +170,10 @@ guardaría de otra forma. Un ajuste que la nueva versión guarda de otra forma
 (por ejemplo, una clave que pasó a ser un ajuste normal) no se puede
 trasladar: solo en ese caso, quita la herramienta y vuelve a instalarla. Para
 un complemento que se ejecuta en su propio contenedor, la confirmación también
-muestra la nueva versión. Antes de actualizar, el complemento tiene diez
+muestra la nueva versión, y lo dice cuando viene de otra fuente que antes. La
+imagen exacta está a un clic, y se muestra directamente cuando cambió la
+fuente, cuando la versión sola no muestra qué cambió o cuando palaia no ha
+revisado el complemento. Antes de actualizar, el complemento tiene diez
 segundos para guardar lo que está haciendo, y si la nueva versión no arranca,
 palaia vuelve a arrancar la anterior exactamente con los permisos, puertos y
 ajustes que aprobaste, y te lo dice. Una instalación o actualización que
