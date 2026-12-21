@@ -49,6 +49,10 @@ capability a user would notice.
   after a restart, an interrupted call to a target that recognises a retry
   is sent again, while one to a Claude routine or a Managed Agent shows as
   **Unclear** in the automation's log and is not sent again (#1153).
+- An automation's order to a palaia agent that is waiting behind a running
+  run is no longer lost when palaia restarts before it starts: the agent
+  keeps the order in its journal until the run starts, and queues it again
+  after a restart (#1189).
 
 ### AI tools on the server
 

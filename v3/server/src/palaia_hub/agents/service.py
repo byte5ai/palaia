@@ -140,6 +140,10 @@ class _Pending:
     #: folded into another waiting run (that would drop the input while the
     #: automation counts it as taken).
     keep: bool = False
+    #: The journal's record of an automation's order (#1189): removed once
+    #: its run starts or it is dropped; still there after a restart, which
+    #: queues it again.
+    order: int | None = None
 
 
 @dataclass
@@ -238,7 +242,24 @@ class AgentService:
         for agent in self.store.list():
             if agent.enabled and agent.tools.messenger:
                 await self._answer_waiting(agent.name)
+        await self._resume_orders()
         self._scheduler = asyncio.create_task(self._schedule_loop(), name="palaia-agents")
+
+    async def _resume_orders(self) -> None:
+        """Queue again the automations' orders the agents took before the
+        last stop and had not started a run for (#1189)."""
+        for order in self.journal.orders():
+            state: TriggerState | None = None
+            if self.store.get(order.agent) is not None:
+                pending = _automation_pending(order.automation, order.text, order.id)
+                state = await self.trigger(order.agent, pending)
+            if state not in ("started", "queued"):
+                logger.warning(
+                    "agents: an automation's order for %r taken before the stop was dropped (%s)",
+                    order.agent,
+                    state or "the agent is gone",
+                )
+                self.journal.remove_order(order.id)
 
     async def aclose(self) -> None:
         if self._scheduler is not None:
@@ -404,6 +425,8 @@ class AgentService:
             # or a dry run still does, as it would have started now.
             queue = self._queues.get(name)
             if queue is not None:
+                for dropped in [p for p in queue.pending if p.kind in AUTOMATIC]:
+                    self._settle_order(dropped)
                 queue.pending[:] = [p for p in queue.pending if p.kind not in AUTOMATIC]
         elif updated.tools.messenger:
             # Messages written to it while it was off are answered now.
@@ -674,6 +697,9 @@ class AgentService:
         try:
             while current is not None:
                 agent = self.store.get(name)
+                # The order's run starts now, or it is dropped: either way
+                # a restart must not queue it again.
+                self._settle_order(current)
                 if agent is not None and (agent.enabled or current.kind not in AUTOMATIC):
                     outcome = await self._execute(name, current)
                     if outcome is not None and current.done is not None and not current.done.done():
@@ -747,7 +773,9 @@ class AgentService:
         Returns whether the agent took the order: ``started`` or ``queued``
         (it runs with this text), ``disabled`` (the agent is switched off)
         or ``full`` (too many runs wait already; the automation tries again
-        later). The order is never collapsed into another waiting run.
+        later). The order is never collapsed into another waiting run, and a
+        taken one is kept in the journal until its run starts, so a restart
+        before that queues it again (#1189).
 
         Raises:
             LookupError: there is no agent of that name.
@@ -756,13 +784,24 @@ class AgentService:
             self.store.require(agent)
         except AgentNotFound as exc:
             raise LookupError(str(exc)) from exc
-        pending = _Pending(
-            kind="event",
-            detail=f"automation {automation}",
-            inputs=[UntrustedInput(f"automation {automation}", text[:MAX_EVENT_CHARS])],
-            keep=True,
-        )
-        return await self.trigger(agent, pending)
+        text = text[:MAX_EVENT_CHARS]
+        # On disk before the automation counts it as taken (#1189): a
+        # restart before its run starts queues it again.
+        order = self.journal.add_order(agent, automation, text)
+        state: TriggerState | None = None
+        try:
+            state = await self.trigger(agent, _automation_pending(automation, text, order))
+        finally:
+            if state not in ("started", "queued"):
+                self.journal.remove_order(order)
+        return state
+
+    def _settle_order(self, pending: _Pending) -> None:
+        """``pending``'s order is no longer waiting (its run starts, or it
+        was dropped): a restart does not queue it again."""
+        if pending.order is not None:
+            self.journal.remove_order(pending.order)
+            pending.order = None
 
     def on_event(self, envelope: Envelope) -> None:
         """The bus subscriber: start agents whose event trigger matches."""
@@ -1204,6 +1243,17 @@ class AgentService:
     def runs_of(self, name: str, *, limit: int = 50, before: int | None = None) -> list[RunRecord]:
         self.store.require(name)
         return self.journal.runs(name, limit=limit, before=before)
+
+
+def _automation_pending(automation: str, text: str, order: int) -> _Pending:
+    """The run an automation's order asks for: never folded into another."""
+    return _Pending(
+        kind="event",
+        detail=f"automation {automation}",
+        inputs=[UntrustedInput(f"automation {automation}", text)],
+        keep=True,
+        order=order,
+    )
 
 
 def _messenger_input(item: Taken) -> UntrustedInput:
