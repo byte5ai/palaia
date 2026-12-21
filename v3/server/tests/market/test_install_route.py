@@ -17,6 +17,7 @@ import pytest
 from palaia_hub.market.install import ROUTE_FIELDS, MarketInstallError
 from palaia_hub.netroute.provider import AddonRouteMode, DirectRoutes
 from palaia_hub.serve import ProductionApp
+from palaia_hub.state import faults
 
 from .conftest import HttpUpstream
 from .test_install_container import (
@@ -29,6 +30,7 @@ from .test_install_container import (
     _hub,
     _running,
 )
+from .test_install_crash_safe import _cut_off_at, _reconciled, _restart
 
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
 
@@ -303,6 +305,49 @@ async def test_an_add_on_s_own_proxy_route_is_taken_over_and_dropped(
         assert await service.take_route_settings() == []
         await service.drop_route_settings(KEY, delete_secrets=True)
         assert len(fake.applied) == applied
+
+
+@pytest.mark.parametrize("delete_secrets", [True, False])
+async def test_a_drop_cut_off_by_a_process_end_keeps_secrets_it_was_not_told_to_delete(
+    tmp_path: Path,
+    http_upstream: HttpUpstream,
+    monkeypatch: pytest.MonkeyPatch,
+    delete_secrets: bool,
+) -> None:
+    """#1242: the next start completes the cut-off drop and deletes the
+    add-on's own proxy password only when the drop was told its copy is
+    stored; otherwise it stays."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _settings_entry(http_upstream),
+            {
+                "region": "eu",
+                "route": "proxy",
+                "proxy_url": "http://proxy.example.net:3128",
+                "proxy_password": PROXY_PASSWORD,
+            },
+        )
+        (found,) = await service.take_route_settings()
+        service.route_provider = Routes()
+        _cut_off_at(monkeypatch, "_point_upstream_at")
+        with pytest.raises(faults.Crash):
+            await service.drop_route_settings(KEY, delete_secrets=delete_secrets)
+        assert _secret(production, found.proxy_password_secret) == PROXY_PASSWORD
+    monkeypatch.undo()
+
+    restarted = await _restart(tmp_path, fake)
+    async with _running(restarted):
+        await _reconciled(restarted)
+        record = _service(restarted).installed_store.get(KEY)
+        assert record.pending is None
+        assert record.plain_env == {"REGION": "eu"} and record.secret_env == {}
+        stored = _secret(restarted, found.proxy_password_secret)
+        assert stored == (None if delete_secrets else PROXY_PASSWORD)
 
 
 async def test_a_tailscale_route_names_its_auth_key(

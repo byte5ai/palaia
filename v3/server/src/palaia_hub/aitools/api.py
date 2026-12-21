@@ -81,6 +81,7 @@ from .client import (
     StreamFrame,
     ToolStatus,
     describe_failure,
+    route_unsupported_text,
 )
 from .model_settings import (
     TOOL_NAMES,
@@ -167,6 +168,14 @@ class ToolOut(BaseModel):
     sign_in_hint: str | None
     state: ToolState
     ram_warning: bool
+    #: Why the tool's network route cannot be used right now (SPEC-709);
+    #: palaia then starts none of its programs.
+    route_error: str | None
+    #: Whether the helper keeps the tool on its network route (Landlock):
+    #: ``None`` when the tool's route is ``direct`` or cannot be used now.
+    route_enforced: bool | None
+    #: Why the route is not enforced, as the helper says it.
+    route_enforcement_reason: str | None
 
 
 class MovedOut(BaseModel):
@@ -353,17 +362,27 @@ def moved_note_path(client: HelperClient) -> Path | None:
 
 def _view(result: DetectResult, note: MovedOut | None = None) -> AiToolsView:
     mem = result.helper.mem_mb
-    tools = [
-        ToolOut(
-            # The network route's state is shown by the network status
-            # (SPEC-709), not here.
-            **row.model_dump(exclude={"route_error"}),
-            label=TOOL_LABELS.get(row.tool, row.tool),
-            state=tool_state(row),
-            ram_warning=mem < _RAM_NEEDS_MB.get(row.tool, 0),
+    enforced = result.helper.route_enforcement == "landlock"
+    tools = []
+    for row in result.tools:
+        route_error = row.route_error
+        if route_error is None and row.routed and not result.helper.supports_route:
+            # palaia starts none of its programs on a helper this old.
+            route_error = route_unsupported_text()
+        on_route = row.routed and route_error is None
+        tools.append(
+            ToolOut(
+                **row.model_dump(exclude={"routed", "route_error"}),
+                route_error=route_error,
+                label=TOOL_LABELS.get(row.tool, row.tool),
+                state=tool_state(row),
+                ram_warning=mem < _RAM_NEEDS_MB.get(row.tool, 0),
+                route_enforced=enforced if on_route else None,
+                route_enforcement_reason=(
+                    result.helper.route_enforcement_reason if on_route and not enforced else None
+                ),
+            )
         )
-        for row in result.tools
-    ]
     moved = None
     # A note about a user the helper still runs as is not a move. A tool the
     # move left behind stays named until palaia sees it signed in: one whose

@@ -4,12 +4,12 @@ description: Schick palaia, seine Add-ons und die KI-Werkzeuge auf deinem Server
 translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "8c9810f6a4"
-  choose-a-route: "5d34fe60ce"
+  choose-a-route: "671e496c50"
   a-proxy: "8f8602cf45"
   a-tailscale-exit-node: "1f027a30d5"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "215653c9a0"
+  check-that-it-works: "d744e40b87"
   let-your-ai-change-the-route: "198851e225"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
@@ -45,6 +45,9 @@ Unter **Route für den ganzen Server** wählst du eine von dreien:
 | Die eigene Verbindung dieses Servers | palaia verbindet sich so wie der Server selbst (die Voreinstellung). |
 | Proxy | Alles geht über den Proxy, den du angibst. |
 | Tailscale-Exit-Node | palaia tritt deinem Tailscale-Netz als eigenes Gerät bei und schickt den Verkehr über den Exit-Node, den du angibst. |
+
+Mit der eigenen Verbindung dieses Servers nutzt palaia weiterhin einen Proxy,
+der in seiner eigenen Umgebung gesetzt ist (`HTTPS_PROXY`).
 
 Fülle dann aus, was die Route braucht, und drück **Speichern**. palaia
 übernimmt sie sofort: Add-ons, deren Route sich ändert, starten einmal neu.
@@ -120,6 +123,9 @@ Ein KI-Werkzeug ist an seine Route gebunden: Es kann sich nur mit der Route
 und mit palaia selbst verbinden. Das braucht einen Linux-Kernel 6.7 oder
 neuer; auf einem älteren steht in seiner Zeile **Auf diesem Server nicht
 erzwungen**.
+
+**Einstellungen › KI-Werkzeuge** zeigt das auch für jedes Werkzeug und sagt,
+wenn seine Route nicht funktioniert.
 
 ## Deine KI die Route ändern lassen {#let-your-ai-change-the-route}
 

@@ -4047,8 +4047,9 @@ class InstallService:
             logger.warning("the settings change of %s was cut off; undone", record.name)
 
     def _complete_interrupted(self, record: InstalledAddonRecord, pending: PendingChange) -> None:
-        """Commit ``pending``; the secret names only the old settings used go."""
-        kept = set(pending.secret_env.values())
+        """Commit ``pending``; the secret names only the old settings used go,
+        except those the change was told to keep (#1242)."""
+        kept = {*pending.secret_env.values(), *pending.keep_secrets}
         done = replace(
             record,
             installed_ref=pending.installed_ref,
@@ -4287,7 +4288,9 @@ class InstallService:
 
         The six route fields leave its settings and its settings form; its
         stored proxy password and auth key are deleted from the secret store
-        only with ``delete_secrets`` (the caller copied them). The approved
+        only with ``delete_secrets``, which the caller passes only once their
+        copy is stored (#1242). Without it they stay, also when the next
+        start completes a change a process end cut off. The approved
         fingerprint is recorded for the settings without them, and the
         add-on is started again with them, crash-safe like a settings
         change (#844). An add-on that does not run only has its record
@@ -4363,6 +4366,9 @@ class InstallService:
                         plain_env=plain,
                         secret_env=secret_env,
                         config_schema=schema,
+                        # Recorded with the change, so the next start
+                        # completing a cut-off one keeps them as well.
+                        keep_secrets=() if delete_secrets else tuple(dropped),
                     ),
                 )
             )
