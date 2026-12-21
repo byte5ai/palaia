@@ -759,10 +759,12 @@ export function Home() {
             <CardHeader
               title={t.cardApps}
               actions={
-                tokens !== null ? (
-                  <span className="t-meta">
-                    {signedInApp ? t.connectedWord : t.nConnected(connected.length)}
-                  </span>
+                // With only "Apps that sign in" the row's own pill says
+                // "Connected"; a count can't be given (the hub keeps no
+                // number of them), so the header stays empty instead of
+                // repeating the word.
+                tokens !== null && !signedInApp ? (
+                  <span className="t-meta">{t.nConnected(connected.length)}</span>
                 ) : undefined
               }
             />

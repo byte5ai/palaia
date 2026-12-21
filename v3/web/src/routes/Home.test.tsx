@@ -209,6 +209,8 @@ describe("Overview — the verdict comes first (issue 570)", () => {
     expect(screen.queryByText("No AI app connected yet.")).toBeNull();
     expect(screen.queryByRole("link", { name: "Connect an AI app" })).toBeNull();
     expect(screen.getByText("Apps that sign in")).toBeInTheDocument();
+    // Said once, on the row: the card header does not repeat it.
+    expect(screen.getAllByText("Connected")).toHaveLength(1);
   });
 
   it("without sign-in running, a past first request alone is no connection", async () => {
