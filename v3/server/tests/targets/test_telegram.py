@@ -341,3 +341,107 @@ def test_a_rule_to_a_missing_target_is_warned_about_at_startup(tmp_path: Path) -
 
     _add_http(targets)
     assert TelegramRuntime(telegram, bot, mode="cloud").startup_warnings() == []  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
+async def test_an_in_memory_retry_sends_the_same_body_under_the_same_key(tmp_path: Path) -> None:
+    """Issue #1164: every attempt framed the content with a new marker, so a
+    retry sent a different body under the same ``Idempotency-Key``."""
+    answers = iter([httpx.Response(503), httpx.Response(204)])
+    targets, hook = target_service(tmp_path, lambda _: next(answers))
+    _add_http(targets)
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+
+    await telegram.handle_update("ops", _update(60, "deploy", 12))
+    await _settle(targets)
+
+    assert len(hook.requests) == 2
+    first, second = hook.requests
+    assert first.headers["idempotency-key"] == second.headers["idempotency-key"]
+    assert first.content == second.content
+    await targets.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_switched_off_target_or_a_used_up_limit_is_reported_not_delivered(
+    tmp_path: Path,
+) -> None:
+    """Issue #1155: the webhook answer, the recent list and
+    ``telegram.handled`` said ``delivered`` as soon as the target existed;
+    only the background call found it switched off or over its limit."""
+    targets, hook = target_service(tmp_path, lambda _: httpx.Response(204))
+    _add_http(targets)
+    telegram, _, events = _telegram(
+        {"kind": "target", "target": "n8n", "max_calls_per_hour": 1}, targets
+    )
+
+    first = await telegram.handle_update("ops", _update(70, "one", 1))
+    assert first.delivered
+    await _settle(targets)
+    over = await telegram.handle_update("ops", _update(71, "two", 2))
+    assert not over.delivered
+    assert "limit" in over.detail
+
+    targets.store.set_enabled("n8n", False)
+    off = await telegram.handle_update("ops", _update(72, "three", 3))
+    assert not off.delivered
+    assert "switched off" in off.detail
+    await _settle(targets)
+
+    assert len(hook.requests) == 1
+    recent = telegram.recent_messages()
+    assert [m.delivered for m in recent] == [False, False, True]
+    handled = [data["delivered"] for name, data in events if name == "telegram.message.handled"]
+    assert handled == [True, False, False]
+    await targets.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_redelivery_after_a_failed_connect_and_a_restart_is_delivered(
+    tmp_path: Path,
+) -> None:
+    """Issue #1198: a connection attempt that surely failed, then a restart
+    during the retry pause: Telegram's redelivery of the same update was
+    dropped as a duplicate, so the message never arrived."""
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    targets, hook = target_service(tmp_path, unreachable)
+    pause = asyncio.Event()
+
+    async def stuck(_: float) -> None:
+        await pause.wait()  # the hub stops during the retry pause
+
+    targets._sleep = stuck
+    _add_http(targets)
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+    outcome = await telegram.handle_update("ops", _update(80, "deploy", 12))
+    assert outcome.delivered
+    for _ in range(50):
+        if hook.requests:
+            break
+        await asyncio.sleep(0.01)
+    assert len(hook.requests) == 1
+    # Redelivered while its retries still run here: not a second call.
+    again = await telegram.handle_update("ops", _update(80, "deploy", 12))
+    assert "not sent again" in again.detail
+    await targets.aclose()
+    targets.ledger.close()
+
+    restarted, hook_after = target_service(tmp_path, lambda _: httpx.Response(204))
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, restarted)
+    redelivered = await telegram.handle_update("ops", _update(80, "deploy", 12))
+    await _settle(restarted)
+    assert redelivered.delivered
+    assert len(hook_after.requests) == 1
+    assert (
+        hook_after.requests[0].headers["idempotency-key"]
+        == hook.requests[0].headers["idempotency-key"]
+    )
+    # Under its first slot, and handed over once from now on.
+    assert restarted.ledger.calls_last_hour("n8n") == 1
+    await telegram.handle_update("ops", _update(80, "deploy", 12))
+    await _settle(restarted)
+    assert len(hook_after.requests) == 1
+    await restarted.aclose()

@@ -151,6 +151,9 @@ async def test_an_automation_hands_the_event_to_a_target_and_a_retry_keeps_its_i
     assert len(fake.requests) == 2 and len(keys) == 1
     assert "captured Hi" in fake.json()["text"]
     assert svc.ledger.calls_last_hour("hook") == 1
+    # Issue #1164: the same key comes with the same body; the label's
+    # marker was drawn anew for every attempt.
+    assert fake.requests[0].content == fake.requests[1].content
 
 
 async def test_an_automation_never_retries_a_routine_that_may_have_started(
@@ -339,3 +342,285 @@ async def test_automations_that_react_to_failed_calls_cannot_feed_each_other_for
     # to a failure its own call caused.
     for rule in rules:
         assert len(outbox.list_for_automation(rule.id, limit=10)) == 2
+
+
+async def test_an_address_with_a_password_is_refused_without_repeating_it(
+    tmp_path: Path,
+) -> None:
+    """Issue #1157: the refusal names ``url_secret`` and never the password."""
+    svc, _ = service(tmp_path, lambda _: httpx.Response(204))
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        answer = await client.post(
+            "/api/targets",
+            json={
+                "target": {
+                    "kind": "http",
+                    "name": "hook",
+                    "url": "https://ops:hunter2-secret@hooks.example.com/in",
+                }
+            },
+        )
+    assert answer.status_code == 422
+    assert "url_secret" in answer.text
+    assert "hunter2" not in answer.text
+    assert svc.store.get("hook") is None
+
+
+async def test_a_target_cannot_be_named_like_the_kind_list(tmp_path: Path) -> None:
+    """Issue #1163: ``GET /api/targets/kinds`` answered with the kind list,
+    so a target named ``kinds`` could not be read by name."""
+    svc, _ = service(tmp_path, lambda _: httpx.Response(204))
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        answer = await client.post(
+            "/api/targets",
+            json={"target": {"kind": "http", "name": "kinds", "url": "https://example.com/"}},
+        )
+        assert answer.status_code == 422
+        assert "reserved" in answer.text
+        assert svc.store.get("kinds") is None
+        kinds = await client.get("/api/targets/kinds")
+        assert isinstance(kinds.json(), list)
+
+
+def test_a_target_name_with_a_trailing_newline_is_refused() -> None:
+    with pytest.raises(ValueError, match="name cannot be used"):
+        parse_target({"kind": "http", "name": "hook\n", "url": "https://example.com/"})
+
+
+async def test_an_invalid_record_in_targets_yaml_loads_switched_off_and_editable(
+    tmp_path: Path,
+) -> None:
+    """Issue #1196: one invalid record (valid on an earlier build, or hand
+    edited) stopped the whole hub start. It now loads switched off, says
+    what is wrong, is never called, and can be fixed by saving it again; a
+    record wrong in shape is kept in the file as it is."""
+    import yaml
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "targets.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "targets": [
+                    {
+                        "kind": "http",
+                        "name": "page",
+                        "url": "https://h.example/in",
+                        "content_type": "text/html",
+                        "body_template": "<p>{{text}}</p>",
+                    },
+                    {"kind": "http", "name": "fine", "url": "https://h.example/ok"},
+                    {"kind": "carrier-pigeon", "name": "odd"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    svc, fake = service(tmp_path, lambda _: httpx.Response(204))
+    assert {r.name for r in svc.store.records()} == {"page", "fine"}
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        listed = (await client.get("/api/targets")).json()
+        by_name = {item["target"]["name"]: item for item in listed}
+        assert by_name["page"]["target"]["enabled"] is False
+        assert "JSON, form" in by_name["page"]["problem"]
+        assert by_name["fine"]["problem"] is None
+        one = await client.get("/api/targets/page")
+        assert one.status_code == 200 and one.json()["problem"]
+
+        tested = (await client.post("/api/targets/page/test", json={})).json()
+        assert tested["ok"] is False and "not valid" in tested["detail"]
+        enabled = await client.patch("/api/targets/page", json={"enabled": True})
+        assert enabled.status_code == 400
+        assert fake.requests == []
+
+        fixed = await client.put(
+            "/api/targets/page",
+            json={
+                "target": {
+                    "kind": "http",
+                    "name": "page",
+                    "url": "https://h.example/in",
+                    "content_type": "text/plain",
+                    "body_template": "{{text}}",
+                }
+            },
+        )
+        assert fixed.status_code == 200, fixed.text
+        assert fixed.json()["problem"] is None
+        assert (await client.patch("/api/targets/page", json={"enabled": True})).status_code == 200
+        assert (await client.post("/api/targets/page/test", json={})).json()["ok"] is True
+
+    saved = yaml.safe_load((home / "targets.yaml").read_text(encoding="utf-8"))["targets"]
+    assert {"kind": "carrier-pigeon", "name": "odd"} in saved
+
+
+async def test_an_automation_waits_as_long_as_the_target_asked(tmp_path: Path) -> None:
+    """Issue #1165: on ``429`` with ``Retry-After: 300`` the outbox used only
+    its own backoff (seconds) and could use up every attempt before the
+    service's wait was over."""
+    import time
+
+    svc, fake = service(tmp_path, lambda r: httpx.Response(429, headers={"Retry-After": "300"}))
+    svc.store.create(
+        parse_target({"kind": "http", "name": "hook", "url": "https://h.example.com/"})
+    )
+    store, outbox, dispatcher = _dispatcher(tmp_path, svc)
+    automation = store.create(
+        name="to n8n",
+        trigger_event="inbox.captured",
+        action=TargetAction(target="hook", text_template="captured {{data.title}}"),
+    )
+    dispatcher.on_event(_event())
+    before = time.time()
+    await dispatcher.deliver_due()
+    [row] = outbox.list_for_automation(automation.id, limit=5)
+    assert row.status == "pending" and row.attempts == 1
+    (next_at,) = outbox._conn.execute(
+        "SELECT next_attempt_at FROM deliveries WHERE id = ?", (row.id,)
+    ).fetchone()
+    assert next_at - before >= 299
+    # Not due again until then.
+    assert await dispatcher.deliver_due() == 0
+    assert len(fake.requests) == 1
+
+    # A wait beyond the bound is cut to an hour.
+    svc2, _ = service(
+        tmp_path / "b", lambda r: httpx.Response(429, headers={"Retry-After": "86400"})
+    )
+    svc2.store.create(
+        parse_target({"kind": "http", "name": "hook", "url": "https://h.example.com/"})
+    )
+    store2, outbox2, dispatcher2 = _dispatcher(tmp_path / "b", svc2)
+    automation2 = store2.create(
+        name="to n8n",
+        trigger_event="inbox.captured",
+        action=TargetAction(target="hook", text_template="x"),
+    )
+    dispatcher2.on_event(_event())
+    before = time.time()
+    await dispatcher2.deliver_due()
+    [row2] = outbox2.list_for_automation(automation2.id, limit=5)
+    (next_at,) = outbox2._conn.execute(
+        "SELECT next_attempt_at FROM deliveries WHERE id = ?", (row2.id,)
+    ).fetchone()
+    assert 3590 <= next_at - before <= 3610
+
+
+# ------------------------------------------------------ kept sessions (#1154)
+
+MANAGED = {
+    "kind": "claude_managed_agent",
+    "name": "support",
+    "api_key_secret": "anthropic",
+    "agent_id": "agent_011abc",
+    "environment_id": "env_011abc",
+}
+
+
+class _ManagedAgents:
+    """Managed Agents sessions, each created for the agent the request named;
+    a creation can be held until the test lets it finish."""
+
+    def __init__(self) -> None:
+        self.created: dict[str, str] = {}
+        self.messages: list[str] = []
+        self.hold: Any = None
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        import json
+
+        if request.method == "POST" and request.url.path == "/v1/sessions":
+            if self.hold is not None:
+                await self.hold.wait()
+            session = f"sesn_{len(self.created) + 1:03d}"
+            self.created[session] = json.loads(request.content)["agent"]
+            return httpx.Response(200, json={"id": session})
+        session = request.url.path.split("/")[3]
+        self.messages.append(session)
+        return httpx.Response(200, json={"data": [{"id": "sevt_1", "type": "user.message"}]})
+
+
+def _chat(text: str = "hi") -> Any:
+    from palaia_hub.targets.framing import Forward
+
+    return Forward(text=text, source="a test", conversation="telegram:ops:-1", call_id=text)
+
+
+async def test_a_new_label_keeps_the_kept_sessions_and_a_new_agent_drops_them(
+    tmp_path: Path,
+) -> None:
+    """Issue #1154: every edit, even of the label, dropped every kept session."""
+    agents = _ManagedAgents()
+    svc, _ = service(tmp_path, agents, secrets={"anthropic": "sk-ant-api-x"})
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        assert (await client.post("/api/targets", json={"target": MANAGED})).status_code == 200
+        assert (await svc.call("support", _chat("one"), rule="r")).ok
+        relabelled = {**MANAGED, "label": "Support", "max_calls_per_hour": 50}
+        assert (
+            await client.put("/api/targets/support", json={"target": relabelled})
+        ).status_code == 200
+        assert (await svc.call("support", _chat("two"), rule="r")).ok
+        assert list(agents.created) == ["sesn_001"]
+        assert agents.messages == ["sesn_001", "sesn_001"]
+
+        moved = {**relabelled, "agent_id": "agent_022def"}
+        assert (await client.put("/api/targets/support", json={"target": moved})).status_code == 200
+        assert (await svc.call("support", _chat("three"), rule="r")).ok
+        assert agents.created == {"sesn_001": "agent_011abc", "sesn_002": "agent_022def"}
+        assert agents.messages[-1] == "sesn_002"
+
+
+async def test_a_session_created_for_the_old_agent_is_not_kept_after_the_change(
+    tmp_path: Path,
+) -> None:
+    """Issue #1154: a creation that began before the target was pointed at
+    another agent stored its old session again, so the chat kept talking to
+    the old agent."""
+    import asyncio
+
+    agents = _ManagedAgents()
+    svc, _ = service(tmp_path, agents, secrets={"anthropic": "sk-ant-api-x"})
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        assert (await client.post("/api/targets", json={"target": MANAGED})).status_code == 200
+        agents.hold = asyncio.Event()
+        slow = asyncio.ensure_future(svc.call("support", _chat("one"), rule="r"))
+        await asyncio.sleep(0.05)
+        moved = {**MANAGED, "agent_id": "agent_022def"}
+        assert (await client.put("/api/targets/support", json={"target": moved})).status_code == 200
+        agents.hold.set()
+        assert (await slow).ok
+        agents.hold = None
+        assert (await svc.call("support", _chat("two"), rule="r")).ok
+    assert agents.created == {"sesn_001": "agent_011abc", "sesn_002": "agent_022def"}
+    assert agents.messages == ["sesn_001", "sesn_002"]
+
+
+def test_sessions_kept_before_generations_existed_are_adopted(tmp_path: Path) -> None:
+    """A ledger written before issue #1154 keeps its sessions on upgrade."""
+    import sqlite3
+
+    from palaia_hub.targets.ledger import TargetLedger
+
+    path = tmp_path / "targets.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE conversations (target TEXT NOT NULL, conversation TEXT NOT NULL, "
+        "session TEXT NOT NULL, updated_at REAL NOT NULL, PRIMARY KEY (target, conversation));"
+        "INSERT INTO conversations VALUES ('support', 'telegram:ops:-1', 'sesn_old', 0);"
+    )
+    conn.commit()
+    conn.close()
+    ledger = TargetLedger(path)
+    generation = parse_target(MANAGED).session_generation()
+    assert ledger.session_for("support", "telegram:ops:-1", generation) == "sesn_old"
+    ledger.close()

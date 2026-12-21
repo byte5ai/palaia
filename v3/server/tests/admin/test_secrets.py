@@ -306,3 +306,58 @@ async def test_a_secret_a_target_names_changes_only_with_the_owner(
     rotated = await run(specs["palaia_secret_set"], {"name": "zap-key", "value": "rotated-key"})
     assert not getattr(rotated, "is_error", False), rotated.content
     assert secrets.get("zap-key") == "rotated-key"
+
+
+async def test_a_refused_target_call_journals_only_its_name_and_kind(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+) -> None:
+    """Issue #1188: a new token pasted by mistake into a field that is not a
+    secret (``routine_id``) is refused, but the arguments went into the
+    admin journal and ``admin.action`` all the same."""
+    toolkit = production.admin_toolkit
+    assert toolkit is not None
+    events = production.event_bus.subscribe()
+    created = production.token_store.create("ops", "default", ["hub:admin"])
+    as_caller(access_token(created))
+    pasted = "sk-ant-oat01-pasted-into-the-wrong-field-0815"
+    refused = await toolkit.run_tool(
+        toolkit.specs["palaia_target_create"],
+        {
+            "target": {
+                "kind": "claude_routine",
+                "name": "triage",
+                "routine_id": pasted,
+                "token_secret": "triage-token",
+                "label": pasted,
+            }
+        },
+    )
+    assert getattr(refused, "is_error", False)
+    updated = await toolkit.run_tool(
+        toolkit.specs["palaia_target_update"],
+        {
+            "name": "triage",
+            "target": {
+                "kind": "claude_routine",
+                "name": "triage",
+                "routine_id": pasted,
+                "token_secret": "triage-token",
+            },
+        },
+    )
+    assert getattr(updated, "is_error", False)
+
+    journal = [e for e in toolkit.journal.entries() if e.tool.startswith("palaia_target_")]
+    assert [e.outcome for e in journal] == ["failed", "failed"]
+    assert journal[1].arguments == {"target": {"kind": "claude_routine", "name": "triage"}}
+    assert journal[0].arguments == {
+        "name": "triage",
+        "target": {"kind": "claude_routine", "name": "triage"},
+    }
+    published = []
+    while not events.empty():
+        published.append(json.dumps(events.get_nowait().to_json(), default=str))
+    assert any("palaia_target_create" in p for p in published)
+    for seen in [json.dumps([e.model_dump() for e in journal]), *published]:
+        assert "pasted-into-the-wrong-field" not in seen

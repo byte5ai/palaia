@@ -12,13 +12,27 @@ disk, so a restart does not reset the count, and pruned to the last hour.
 handed the same thing twice (Telegram redelivers an update it saw no answer
 to, also across a hub restart) names it with a key, and the key is kept
 together with the call it took, in the same transaction. A second
-admission under the same key is refused as a duplicate and takes no slot.
-Kept for :data:`OPERATION_WINDOW_SECONDS`: an id, never content.
+admission under the same key is refused as a duplicate and takes no slot,
+unless every attempt so far certainly did not reach the target and none is
+running (:data:`UNDELIVERED`): then it resumes under the same key and slot,
+so a message whose in-memory retries a restart cut off is still delivered
+once Telegram hands it over again (issue #1198). Kept for
+:data:`OPERATION_WINDOW_SECONDS`: an id and its state, never content.
 
 **Conversations**, for targets that continue a session: ``(target,
 conversation) -> session id``, so the next message from the same Telegram
 chat continues the same Managed Agents session. An id only, never content:
 ADR-006's "no message store" holds.
+
+Each kept session belongs to a **generation**: the target's provider
+identity when the session was created (agent, version, environment, API key
+secret; :meth:`~palaia_hub.targets.models.ClaudeManagedAgentTarget.
+session_generation`). Changing a target's label or limit keeps its sessions;
+pointing it at another agent starts a new generation and drops the old
+generation's sessions (:meth:`TargetLedger.set_generation`). A session
+created for an older generation, by a call that began before the change, is
+never written back, and a mapping of another generation is never read
+(issue #1154).
 """
 
 from __future__ import annotations
@@ -40,6 +54,15 @@ WINDOW_SECONDS = 3600.0
 #: at most a day before it gives up on it; two days leave a margin.
 OPERATION_WINDOW_SECONDS = 2 * 24 * 3600.0
 
+#: An operation's state: admitted, with an attempt running or one that may
+#: have reached the target (a duplicate is refused)...
+PENDING = "pending"
+#: ...every attempt so far certainly did not reach it, and none runs now
+#: (a redelivery resumes it)...
+UNDELIVERED = "undelivered"
+#: ...or the target took it.
+DONE = "done"
+
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS calls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -51,14 +74,20 @@ CREATE INDEX IF NOT EXISTS idx_target_calls_target ON calls(target, at);
 CREATE INDEX IF NOT EXISTS idx_target_calls_rule ON calls(rule, at);
 CREATE TABLE IF NOT EXISTS operations (
     key TEXT PRIMARY KEY,
-    at REAL NOT NULL
+    at REAL NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending'
 );
 CREATE TABLE IF NOT EXISTS conversations (
     target TEXT NOT NULL,
     conversation TEXT NOT NULL,
     session TEXT NOT NULL,
     updated_at REAL NOT NULL,
+    generation TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (target, conversation)
+);
+CREATE TABLE IF NOT EXISTS generations (
+    target TEXT PRIMARY KEY,
+    generation TEXT NOT NULL
 );
 """
 
@@ -74,6 +103,9 @@ class Admission:
     maximum: int = 0
     #: Refused because this operation was admitted before.
     duplicate: bool = False
+    #: Allowed as the resumption of an operation whose earlier attempts
+    #: certainly did not arrive; it took no new slot.
+    resumed: bool = False
 
 
 class TargetLedger:
@@ -89,6 +121,20 @@ class TargetLedger:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
+        operation_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(operations)")}
+        if "state" not in operation_columns:
+            # A ledger from before issue #1198: its operations count as
+            # pending, which refuses a redelivery as before.
+            self._conn.execute(
+                "ALTER TABLE operations ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'"
+            )
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(conversations)")}
+        if "generation" not in columns:
+            # A ledger from before issue #1154: its sessions have no
+            # generation yet ('') and are adopted by the target's first one.
+            self._conn.execute(
+                "ALTER TABLE conversations ADD COLUMN generation TEXT NOT NULL DEFAULT ''"
+            )
         self._conn.commit()
         harden_sqlite_database(self.path)
 
@@ -107,10 +153,13 @@ class TargetLedger:
         target_limit: int,
         rule_limit: int | None,
         operation: str | None = None,
+        resume: bool = False,
     ) -> Admission:
         """Count one call of ``rule`` to ``target`` if both limits allow it,
         and, when ``operation`` names it, only if that operation was never
-        admitted before.
+        admitted before. With ``resume`` (the caller runs no attempt of it
+        now), an operation whose attempts so far certainly did not arrive is
+        allowed again, under its first slot.
 
         The checks, the count and the operation's key are one transaction,
         so two calls racing for the last slot cannot both get it, and a
@@ -125,9 +174,15 @@ class TargetLedger:
                     "DELETE FROM operations WHERE at < ?", (now - OPERATION_WINDOW_SECONDS,)
                 )
                 seen = self._conn.execute(
-                    "SELECT 1 FROM operations WHERE key = ?", (operation,)
+                    "SELECT state FROM operations WHERE key = ?", (operation,)
                 ).fetchone()
                 if seen is not None:
+                    if resume and seen[0] == UNDELIVERED:
+                        self._conn.execute(
+                            "UPDATE operations SET state = ? WHERE key = ?", (PENDING, operation)
+                        )
+                        self._conn.commit()
+                        return Admission(True, resumed=True)
                     self._conn.commit()
                     return Admission(False, duplicate=True)
             (target_count,) = self._conn.execute(
@@ -148,10 +203,18 @@ class TargetLedger:
             )
             if operation is not None:
                 self._conn.execute(
-                    "INSERT INTO operations(key, at) VALUES (?, ?)", (operation, now)
+                    "INSERT INTO operations(key, at, state) VALUES (?, ?, ?)",
+                    (operation, now, PENDING),
                 )
             self._conn.commit()
         return Admission(True)
+
+    def mark_operation(self, operation: str, state: str) -> None:
+        """Record what the attempts of ``operation`` did so far
+        (:data:`PENDING`, :data:`UNDELIVERED` or :data:`DONE`)."""
+        with self._lock:
+            self._conn.execute("UPDATE operations SET state = ? WHERE key = ?", (state, operation))
+            self._conn.commit()
 
     def calls_last_hour(self, target: str) -> int:
         since = self._now() - WINDOW_SECONDS
@@ -163,23 +226,63 @@ class TargetLedger:
 
     # -------------------------------------------------------- conversations
 
-    def session_for(self, target: str, conversation: str) -> str | None:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT session FROM conversations WHERE target = ? AND conversation = ?",
-                (target, conversation),
-            ).fetchone()
+    def _stored_generation(self, target: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT generation FROM generations WHERE target = ?", (target,)
+        ).fetchone()
         return str(row[0]) if row is not None else None
 
-    def remember_session(self, target: str, conversation: str, session: str) -> None:
+    def session_for(self, target: str, conversation: str, generation: str = "") -> str | None:
+        """The session kept for ``conversation`` in ``generation``, or
+        ``None``. A session of another generation is not returned."""
         with self._lock:
+            row = self._conn.execute(
+                "SELECT session, generation FROM conversations "
+                "WHERE target = ? AND conversation = ?",
+                (target, conversation),
+            ).fetchone()
+            if row is None:
+                return None
+            session, kept = str(row[0]), str(row[1])
+            if kept == generation:
+                return session
+            if kept == "" and self._stored_generation(target) in (None, generation):
+                # Kept before sessions had a generation, and the target has
+                # not been pointed elsewhere since: it is this generation's.
+                self._conn.execute(
+                    "UPDATE conversations SET generation = ? WHERE target = ? AND conversation = ?",
+                    (generation, target, conversation),
+                )
+                self._conn.commit()
+                return session
+            return None
+
+    def remember_session(
+        self, target: str, conversation: str, session: str, generation: str = ""
+    ) -> bool:
+        """Keep ``session`` for ``conversation``, unless ``generation`` is
+        no longer the target's: a call that began before the target was
+        pointed elsewhere must not bring its session back. ``True`` when
+        it was kept."""
+        with self._lock:
+            stored = self._stored_generation(target)
+            if stored is None:
+                self._conn.execute(
+                    "INSERT INTO generations(target, generation) VALUES (?, ?)",
+                    (target, generation),
+                )
+            elif stored != generation:
+                self._conn.commit()
+                return False
             self._conn.execute(
-                "INSERT INTO conversations(target, conversation, session, updated_at) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT(target, conversation) DO UPDATE SET "
-                "session = excluded.session, updated_at = excluded.updated_at",
-                (target, conversation, session, self._now()),
+                "INSERT INTO conversations(target, conversation, session, updated_at, generation) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(target, conversation) DO UPDATE SET "
+                "session = excluded.session, updated_at = excluded.updated_at, "
+                "generation = excluded.generation",
+                (target, conversation, session, self._now(), generation),
             )
             self._conn.commit()
+        return True
 
     def forget_session(self, target: str, conversation: str) -> None:
         with self._lock:
@@ -189,18 +292,44 @@ class TargetLedger:
             )
             self._conn.commit()
 
+    def set_generation(self, target: str, generation: str, *, previous: str) -> None:
+        """The target's provider identity is now ``generation`` (it was
+        ``previous``): a target created, or changed. When it changed, the
+        sessions of every other generation are dropped; when only something
+        else changed (a label, a limit), they stay."""
+        with self._lock:
+            # Sessions kept before they had a generation were the previous one's.
+            self._conn.execute(
+                "UPDATE conversations SET generation = ? WHERE target = ? AND generation = ''",
+                (previous, target),
+            )
+            self._conn.execute(
+                "DELETE FROM conversations WHERE target = ? AND generation != ?",
+                (target, generation),
+            )
+            self._conn.execute(
+                "INSERT INTO generations(target, generation) VALUES (?, ?) "
+                "ON CONFLICT(target) DO UPDATE SET generation = excluded.generation",
+                (target, generation),
+            )
+            self._conn.commit()
+
     def forget_target(self, target: str) -> None:
-        """Drop the sessions kept for a deleted or re-pointed target. Its
-        calls stay counted: deleting and re-creating a target does not reset
-        its hourly limit."""
+        """Drop the sessions kept for a deleted target. Its calls stay
+        counted: deleting and re-creating a target does not reset its hourly
+        limit."""
         with self._lock:
             self._conn.execute("DELETE FROM conversations WHERE target = ?", (target,))
+            self._conn.execute("DELETE FROM generations WHERE target = ?", (target,))
             self._conn.commit()
 
 
 __all__ = [
+    "DONE",
     "LEDGER_RELATIVE_PATH",
     "OPERATION_WINDOW_SECONDS",
+    "PENDING",
+    "UNDELIVERED",
     "WINDOW_SECONDS",
     "Admission",
     "TargetLedger",

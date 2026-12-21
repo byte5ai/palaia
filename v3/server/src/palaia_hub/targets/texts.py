@@ -21,6 +21,10 @@ T = define_messages(
                 "nothing under that name. Fix: store the value under that name in palaia's "
                 "secrets."
             ),
+            "invalid": (
+                "target {target!r} is not valid as it is saved, so nothing was sent. Edit it "
+                "and save it again: {problem}"
+            ),
             "disabled": "target {target!r} is switched off, so nothing was sent.",
             "limit_target": (
                 "target {target!r} already took {maximum} calls in the last hour, its limit, so "
@@ -83,6 +87,10 @@ T = define_messages(
                 "Das Ziel {target!r} nennt das Geheimnis {secret!r}, aber palaias "
                 "Geheimnisspeicher hat nichts unter diesem Namen. Lösung: Speicher den Wert "
                 "unter diesem Namen in palaias Geheimnissen."
+            ),
+            "invalid": (
+                "Das Ziel {target!r} ist so, wie es gespeichert ist, nicht gültig, darum wurde "
+                "nichts gesendet. Bearbeite es und speicher es erneut: {problem}"
             ),
             "disabled": "Das Ziel {target!r} ist ausgeschaltet, darum wurde nichts gesendet.",
             "limit_target": (
@@ -162,6 +170,10 @@ T = define_messages(
                 "secretos de palaia no tiene nada con ese nombre. Solución: guarda el valor "
                 "con ese nombre en los secretos de palaia."
             ),
+            "invalid": (
+                "El destino {target!r} no es válido tal como está guardado, así que no se envió "
+                "nada. Edítalo y vuelve a guardarlo: {problem}"
+            ),
             "disabled": "El destino {target!r} está apagado, así que no se envió nada.",
             "limit_target": (
                 "El destino {target!r} ya recibió {maximum} llamadas en la última hora, su "
@@ -232,6 +244,10 @@ T = define_messages(
                 "La cible {target!r} nomme le secret {secret!r}, mais le stock de secrets de "
                 "palaia ne contient rien sous ce nom. Solution : enregistre la valeur sous ce "
                 "nom dans les secrets de palaia."
+            ),
+            "invalid": (
+                "La cible {target!r} n'est pas valide telle qu'elle est enregistrée, donc rien "
+                "n'a été envoyé. Modifie-la et enregistre-la à nouveau : {problem}"
             ),
             "disabled": "La cible {target!r} est désactivée, donc rien n'a été envoyé.",
             "limit_target": (
@@ -307,6 +323,10 @@ T = define_messages(
                 "La destinazione {target!r} indica il segreto {secret!r}, ma l'archivio dei "
                 "segreti di palaia non contiene nulla con quel nome. Soluzione: salva il valore "
                 "con quel nome nei segreti di palaia."
+            ),
+            "invalid": (
+                "La destinazione {target!r} non è valida così come è salvata, quindi non è stato "
+                "inviato nulla. Modificala e salvala di nuovo: {problem}"
             ),
             "disabled": "La destinazione {target!r} è spenta, quindi non è stato inviato nulla.",
             "limit_target": (
