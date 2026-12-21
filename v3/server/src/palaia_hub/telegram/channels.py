@@ -693,7 +693,7 @@ class SessionChannels:
         handle: str,
         session_secret: str,
         wait_seconds: float = DEFAULT_WAIT_SECONDS,
-        envelopes: bool = False,
+        envelopes: bool | Callable[[], bool] = False,
         pushed: Collection[str] = (),
     ) -> ChannelBatch:
         """Hand over what arrived for this session, waiting up to
@@ -709,13 +709,16 @@ class SessionChannels:
         over before but not named in ``pushed`` (its answer was lost) comes
         along with the batch. A superseded session is told so only once no
         envelope is left that the plugin did not name in ``pushed``
-        (issue #1167).
+        (issue #1167). ``envelopes`` may be a callable: it is asked before
+        every inbox read, so a wait in flight stops reading mail once the
+        profile's messenger is switched off (issue #1193).
         """
         listener = await self._verified(profile, handle, session_secret)
         held = frozenset(pushed)
 
         async def collect() -> list[ChannelEnvelope]:
-            return await self._mail(handle, session_secret, held) if envelopes else []
+            allowed = envelopes() if callable(envelopes) else envelopes
+            return await self._mail(handle, session_secret, held) if allowed else []
 
         def news(mail: list[ChannelEnvelope]) -> bool:
             return any(not item.redelivered for item in mail)

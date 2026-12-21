@@ -414,6 +414,58 @@ async def test_a_tool_set_without_the_messenger_gets_no_envelopes(
         await gateway.aclose()
 
 
+async def test_a_wait_in_flight_stops_reading_mail_once_the_messenger_is_off(
+    service: TelegramService,
+    messenger: MessengerService,
+    directory: DirectoryService,
+    store: MessengerStore,
+) -> None:
+    """Issue #1193: a wait call holds its request open, and the owner
+    switches the tool set's messenger off meanwhile. The wait already in
+    progress must not read the session's mail after that: the profile is
+    asked again before every inbox read. Through the real gateway assembly
+    and a real rebuild of the profile."""
+    gateway = DynamicGateway(
+        GatewayConfig(
+            vaults=[VAULT],
+            profiles=[
+                ProfileConfig(path="default", vaults=["work"], telegram=True, messenger=True)
+            ],
+        ),
+        {"work": FakeVaultService()},
+        directory_service=directory,
+        messenger_service=messenger,
+        telegram_service=service,
+    )
+    await gateway.start()
+    try:
+        sender = await _agent(directory)
+        async with Client(gateway.profile_servers["default"]) as client:
+            opened = await client.call_tool("telegram_channel_open", {"name": "laptop"})
+            handle = opened.structured_content["handle"]
+            args = {
+                "handle": handle,
+                "session_secret": opened.structured_content["session_secret"],
+            }
+            await client.call_tool("telegram_channel_wait", {**args, "wait_seconds": 0})
+            waiting = asyncio.create_task(
+                client.call_tool("telegram_channel_wait", {**args, "wait_seconds": 30})
+            )
+            listener = _channels(service)._listeners[handle]
+            for _ in range(500):
+                if listener.waiting:
+                    break
+                await asyncio.sleep(0.01)
+            assert listener.waiting, "the wait call never started waiting"
+            await gateway.upsert_profile("default", ["work"], telegram=True, messenger=False)
+            sent = await _send(messenger, sender, handle, "status?")
+            waited = await asyncio.wait_for(waiting, 5)
+        assert waited.structured_content["envelopes"] == []
+        assert _state(store, sent.id) == "pending"
+    finally:
+        await gateway.aclose()
+
+
 async def test_a_watcher_that_fails_does_not_fail_the_send(
     messenger: MessengerService, directory: DirectoryService, store: MessengerStore
 ) -> None:

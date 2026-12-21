@@ -42,6 +42,9 @@ capability a user would notice.
   Code session takes the channel over right after the first session's
   answer from palaia went missing on the way: the first session gets the
   message again before it hears that it was taken over (#1167).
+- Switching a tool set's messenger off now also stops a Claude Code
+  session's wait that is already running from reading that session's
+  messenger mail (#1193).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
