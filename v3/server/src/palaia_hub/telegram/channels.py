@@ -143,6 +143,12 @@ MAX_RELAY_CHATS = 5
 #: characters): the plugin splits a long one.
 MAX_PROMPT_PARTS = 8
 
+#: How many messenger envelopes a channel session holds handed over but not
+#: acknowledged at most (issue #1168): a wait hands over new ones only while
+#: the ones the plugin names as pushed leave room, so the plugin never needs
+#: to name more than this many — the most one wait call accepts.
+MAX_OPEN_ENVELOPES = 500
+
 
 class ChannelError(TelegramError):
     """A channel call the hub cannot serve. Every message names the fix and
@@ -388,14 +394,18 @@ def channel_name(name: str) -> str:
 MayReceive = Callable[[str, ChannelMessage], bool]
 
 #: What the rule that routes a message says about its sender now (issue
-#: #1083): ``None`` — the rule names its senders and this one is not among
-#: them, so the message is not handed over; ``True`` — it is, so they may
-#: answer the session's permission prompts; ``False`` — the rule is open to
-#: everyone in the chat. Asked at delivery and again at hand-over.
-ApproverOf = Callable[[ChannelMessage], bool | None]
+#: #1083), for the session of a profile holding a channel name, asked as
+#: ``approver_of(profile, name, message)``: ``None`` — the rule names its
+#: senders and this one is not among them, so the message is not handed
+#: over; ``True`` — it is, and the rule is a ``kind: session`` rule pointing
+#: at that profile's channel, so they may answer the session's permission
+#: prompts; ``False`` — the rule is open to everyone in the chat, or
+#: delivers somewhere else (issue #1166). Asked at delivery and again at
+#: hand-over.
+ApproverOf = Callable[[str, str, ChannelMessage], bool | None]
 
 
-def _open_to_all(message: ChannelMessage) -> bool | None:
+def _open_to_all(profile: str, name: str, message: ChannelMessage) -> bool | None:
     return False
 
 
@@ -418,6 +428,10 @@ class _Listener:
     #: ``(bot, chat_id)`` → the chat an approver wrote from, newest last
     #: (issue #1083). This session's own: a takeover starts empty.
     relay_chats: dict[tuple[str, int], RelayChat] = field(default_factory=dict)
+    #: Ids of the envelopes a wait handed to this session that are not acked
+    #: yet (issue #1168): only these count as redelivered. One the messenger
+    #: marked delivered but a wait held back for lack of room is still news.
+    handed: set[str] = field(default_factory=set)
 
     def remember_approver(self, message: ChannelMessage) -> None:
         if message.sender_id is None:
@@ -650,13 +664,17 @@ class SessionChannels:
             listener.arrived.set()
 
     async def _mail(
-        self, handle: str, secret: str, pushed: Collection[str]
+        self, listener: _Listener, secret: str, pushed: Collection[str]
     ) -> list[ChannelEnvelope]:
         """The session's envelopes not acked yet, as ``messenger_check``
-        hands them over — new ones marked delivered, the rest flagged
-        redelivered — except the ones the plugin already pushed."""
+        hands them over — new ones marked delivered, the ones handed over
+        before flagged redelivered — except the ones the plugin already
+        pushed, and no more than leaves the session at most
+        :data:`MAX_OPEN_ENVELOPES` open ones (issue #1168): the rest wait,
+        oldest first, until Claude acknowledged some."""
         if self._inbox is None:
             return []
+        handle = listener.handle
         try:
             result = await self._inbox.check(handle, secret)
         except MessengerError as exc:
@@ -664,11 +682,15 @@ class SessionChannels:
                 "channel session %s: could not read its messenger inbox: %s", handle, exc
             )
             return []
-        repeated = set(result.redelivered)
+        unacked = {envelope.id for envelope in result.envelopes}
+        listener.handed &= unacked
+        room = MAX_OPEN_ENVELOPES - len(unacked & set(pushed))
         mail: list[ChannelEnvelope] = []
         for envelope in result.envelopes:
             if envelope.id in pushed:
                 continue
+            if len(mail) >= room:
+                break
             thread = envelope.id
             if envelope.reply_to:
                 try:
@@ -677,9 +699,10 @@ class SessionChannels:
                     thread = envelope.reply_to
             mail.append(
                 ChannelEnvelope(
-                    envelope=envelope, thread=thread, redelivered=envelope.id in repeated
+                    envelope=envelope, thread=thread, redelivered=envelope.id in listener.handed
                 )
             )
+        listener.handed.update(item.envelope.id for item in mail)
         return mail
 
     async def wait(
@@ -689,7 +712,7 @@ class SessionChannels:
         handle: str,
         session_secret: str,
         wait_seconds: float = DEFAULT_WAIT_SECONDS,
-        envelopes: bool = False,
+        envelopes: bool | Callable[[], bool] = False,
         pushed: Collection[str] = (),
     ) -> ChannelBatch:
         """Hand over what arrived for this session, waiting up to
@@ -701,15 +724,20 @@ class SessionChannels:
         the ones named in ``pushed``: the plugin already pushed them into
         Claude Code and acknowledges them once Claude acts on them
         (issue #1125). Only news — a Telegram message, or an envelope no
-        earlier call handed over — ends the wait early or keeps a superseded
-        session going; an envelope handed over before but not named in
-        ``pushed`` (its answer was lost) comes along with the batch.
+        earlier call handed over — ends the wait early; an envelope handed
+        over before but not named in ``pushed`` (its answer was lost) comes
+        along with the batch. A superseded session is told so only once no
+        envelope is left that the plugin did not name in ``pushed``
+        (issue #1167). ``envelopes`` may be a callable: it is asked before
+        every inbox read, so a wait in flight stops reading mail once the
+        profile's messenger is switched off (issue #1193).
         """
         listener = await self._verified(profile, handle, session_secret)
         held = frozenset(pushed)
 
         async def collect() -> list[ChannelEnvelope]:
-            return await self._mail(handle, session_secret, held) if envelopes else []
+            allowed = envelopes() if callable(envelopes) else envelopes
+            return await self._mail(listener, session_secret, held) if allowed else []
 
         def news(mail: list[ChannelEnvelope]) -> bool:
             return any(not item.redelivered for item in mail)
@@ -717,8 +745,11 @@ class SessionChannels:
         if listener.superseded and not listener.queue:
             # Envelopes addressed to this session's handle are still its own:
             # handed over first, then the session hears it was superseded.
+            # Every one the plugin did not name as pushed counts, handed
+            # over before or not: an earlier answer may have been lost on
+            # the way, and nothing else would ever bring it (issue #1167).
             mail = await collect()
-            if not news(mail):
+            if not mail:
                 raise self._superseded(listener)
             return ChannelBatch(name=listener.name, handle=handle, envelopes=mail)
         timeout = min(max(float(wait_seconds), 0.0), MAX_WAIT_SECONDS)
@@ -739,17 +770,20 @@ class SessionChannels:
                 mail = await collect()
         else:
             listener.last_seen_at = self._now()
-        if listener.superseded and not listener.queue and not news(mail):
+        if listener.superseded and not listener.queue and not mail:
             raise self._superseded(listener)
         queued = list(listener.queue)
         listener.queue.clear()
         # The grant, or the rule's senders, may have been narrowed since the
-        # message was queued.
+        # message was queued. A queued message never gains an approval right
+        # it did not have when it was queued, nor keeps one the rule routing
+        # its chat now does not give this channel (issue #1166).
         messages = []
         for message in queued:
-            approver = self._approver_of(message)
-            if approver is None or not self._may_receive(listener.profile, message):
+            now_approver = self._approver_of(listener.profile, listener.name, message)
+            if now_approver is None or not self._may_receive(listener.profile, message):
                 continue
+            approver = message.approver and now_approver
             if approver:
                 listener.remember_approver(message)
             messages.append(message.model_copy(update={"approver": approver}))
@@ -788,6 +822,13 @@ class SessionChannels:
             name=listener.name,
             chats=tuple(listener.relay_chats.values()),
         )
+
+    def holds(self, *, profile: str, handle: str) -> bool:
+        """Whether session ``handle`` of ``profile`` still holds its channel
+        name right now — asked again before every part of a tool prompt
+        (issue #1192), after :meth:`relay_recipients` authenticated it."""
+        listener = self._listeners.get(handle)
+        return listener is not None and listener.profile == profile and not listener.superseded
 
     async def close(self, *, profile: str, handle: str, session_secret: str) -> bool:
         """Close the channel and deregister the session — only a session
@@ -829,7 +870,7 @@ class SessionChannels:
                 "listening are not kept."
             )
         received = ChannelMessage.from_inbound(message)
-        received.approver = self._approver_of(received) is True
+        received.approver = self._approver_of(listener.profile, name, received) is True
         if not self._may_receive(listener.profile, received):
             raise NotPermittedError(
                 f"the session listening on channel {name!r} uses tool set "
@@ -879,6 +920,7 @@ __all__ = [
     "DEFAULT_WAIT_SECONDS",
     "LISTENER_EXPIRY_SECONDS",
     "LISTEN_GRACE_SECONDS",
+    "MAX_OPEN_ENVELOPES",
     "MAX_PROMPT_PARTS",
     "MAX_RELAY_CHATS",
     "MAX_WAIT_SECONDS",

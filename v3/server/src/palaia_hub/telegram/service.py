@@ -993,13 +993,24 @@ class TelegramService:
                 f"{chat_ref} by its id."
             )
 
-    def _approver_of(self, message: ChannelMessage) -> bool | None:
-        """What the rule routing ``message`` now says about its sender
-        (:data:`~palaia_hub.telegram.channels.ApproverOf`)."""
+    def _approver_of(self, profile: str, name: str, message: ChannelMessage) -> bool | None:
+        """What the rule routing ``message`` now says about its sender, for
+        the session of ``profile`` holding channel ``name``
+        (:data:`~palaia_hub.telegram.channels.ApproverOf`). A sender counts
+        as an approver only where that rule is a ``kind: session`` rule
+        pointing at this very channel (issue #1166): one named on a rule
+        that delivers elsewhere approves nothing here."""
         route = self._routes.resolve_chat(message.bot, str(message.chat_id), message.chat_username)
         if route is None or not route.senders:
             return False
-        return True if route.admits(message.sender_id) else None
+        if not route.admits(message.sender_id):
+            return None
+        destination = route.destination
+        return (
+            destination.kind == "session"
+            and destination.profile == profile
+            and destination.session == name
+        )
 
     def channel_info(self, profile: str, name: str) -> ChannelInfo:
         """What the rules pointing at channel ``name`` of ``profile`` say
@@ -1020,11 +1031,14 @@ class TelegramService:
             permission_relay=any(route.senders for route in routes),
         )
 
-    def _relays_to(self, recipients: RelayRecipients, chat: RelayChat) -> bool:
-        """Whether the rule routing ``chat`` now still points at the
-        session's channel and names one of the senders who wrote from it
-        (issue #1083) — the owner may have changed either since."""
-        route = self._routes.resolve_chat(chat.bot, str(chat.chat_id), chat.chat_username)
+    def _relays_to(
+        self, recipients: RelayRecipients, chat: RelayChat, username: str | None
+    ) -> bool:
+        """Whether the rule routing ``chat`` (public name ``username``) now
+        still points at the session's channel and names one of the senders
+        who wrote from it (issue #1083) — the owner may have changed either
+        since."""
+        route = self._routes.resolve_chat(chat.bot, str(chat.chat_id), username)
         if route is None or not route.senders:
             return False
         destination = route.destination
@@ -1054,17 +1068,24 @@ class TelegramService:
             raise ChannelError(
                 "this hub has no session directory, so no Claude Code channel is open here."
             )
-        recipients = await self._channels.relay_recipients(
+        channels = self._channels
+        recipients = await channels.relay_recipients(
             profile=profile, handle=handle, session_secret=session_secret
         )
         result = ChannelPrompted(name=recipients.name)
         for chat in recipients.chats:
-            if not self._relays_to(recipients, chat):
-                result.skipped += 1
-                continue
             last: SentMessage | None = None
             try:
                 for part in parts:
+                    # Before every part, not once (issue #1192): the channel
+                    # may have been taken over, the rule changed, or the
+                    # chat's public name moved while the earlier parts went
+                    # out — then the rest does not go out with the old rights.
+                    if not channels.holds(
+                        profile=profile, handle=handle
+                    ) or not await self._relays_now(recipients, chat):
+                        last = None
+                        break
                     last = await self.send(
                         profile=profile, bot=chat.bot, chat=str(chat.chat_id), text=part
                     )
@@ -1078,11 +1099,38 @@ class TelegramService:
                 )
                 result.skipped += 1
                 continue
-            if last is not None:
-                result.sent.append(
-                    RelayDelivery(bot=chat.bot, chat_id=last.chat_id, message_id=last.message_id)
-                )
+            if last is None:
+                result.skipped += 1
+                continue
+            result.sent.append(
+                RelayDelivery(bot=chat.bot, chat_id=last.chat_id, message_id=last.message_id)
+            )
         return result
+
+    async def _relays_now(self, recipients: RelayRecipients, chat: RelayChat) -> bool:
+        """:meth:`_relays_to`, with the chat's public name as Telegram reports
+        it now wherever the rule does not name the chat by its id: the name
+        the approver wrote under may since belong to another chat, or this
+        chat may have another one (issue #1192)."""
+        route = self._routes.resolve_chat(chat.bot, str(chat.chat_id), None)
+        if route is not None and route.chat == str(chat.chat_id):
+            return self._relays_to(recipients, chat, None)
+        token = self._token(self.require_bot(chat.bot))
+        try:
+            info = await self._api.get_chat(token, chat_id=str(chat.chat_id))
+        except TelegramApiError as exc:
+            logger.info(
+                "telegram channel %r: could not confirm chat %s's public name (%s); "
+                "no tool prompt goes there",
+                recipients.name,
+                chat.chat_id,
+                exc,
+            )
+            return False
+        current = info.get("username")
+        name = str(current).lower() if isinstance(current, str) and current else None
+        self._remember_chat_name(chat.bot, chat.chat_id, name)
+        return self._relays_to(recipients, chat, name)
 
     def _may_receive(self, profile: str, message: ChannelMessage) -> bool:
         """Whether ``profile``'s grant, as it is now, covers ``message``'s
