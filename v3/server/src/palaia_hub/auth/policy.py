@@ -34,11 +34,11 @@ def check_gateway_auth_policy(mode: str, profile_servers: Mapping[str, FastMCP])
     )
     if unauthenticated:
         raise AuthPolicyError(
-            f"mode {mode!r} requires every mounted MCP profile to have a token "
+            f"mode {mode!r} requires every mounted tool set to have a token "
             f"verifier attached, but {unauthenticated} do not. Fix: build the "
-            f"gateway with `token_verifiers` covering every profile (see "
+            f"gateway with `token_verifiers` covering every tool set (see "
             f"palaia_hub.auth.wiring.build_profile_verifiers), or set "
-            f"`mode: locked` in config.yaml if these profiles are meant to stay "
+            f"`mode: locked` in config.yaml if these tool sets are meant to stay "
             f"VPN/tailnet-only."
         )
 

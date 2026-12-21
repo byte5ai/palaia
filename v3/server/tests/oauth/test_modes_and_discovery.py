@@ -98,8 +98,8 @@ def test_the_summary_names_both_credential_types_per_profile(tmp_path: Path) -> 
     lines = summarize_profile_auth(providers)
 
     assert lines == [
-        "profile 'alpha' accepts: oauth2 (access JWT), per-client token (plt_)",
-        "profile 'beta' accepts: oauth2 (access JWT), per-client token (plt_)",
+        "tool set 'alpha' accepts: oauth2 (access JWT), per-client token (plt_)",
+        "tool set 'beta' accepts: oauth2 (access JWT), per-client token (plt_)",
     ]
 
 
@@ -109,7 +109,7 @@ def test_the_summary_names_oauth_only_when_that_is_all_there_is(tmp_path: Path) 
 
     lines = summarize_profile_auth(build_profile_auth(["alpha"], key=key, resources=resources))
 
-    assert lines == ["profile 'alpha' accepts: oauth2 (access JWT)"]
+    assert lines == ["tool set 'alpha' accepts: oauth2 (access JWT)"]
 
 
 def test_a_profile_with_no_credential_is_left_unauthenticated_not_half_wired() -> None:
@@ -128,7 +128,7 @@ def test_the_summary_is_logged_at_startup(tmp_path: Path, caplog: pytest.LogCapt
 
     log_profile_auth(build_profile_auth(["alpha"], key=key, resources=resources))
 
-    assert "profile 'alpha' accepts: oauth2 (access JWT)" in caplog.text
+    assert "tool set 'alpha' accepts: oauth2 (access JWT)" in caplog.text
 
 
 # ---------------------------------------------------------- discovery documents

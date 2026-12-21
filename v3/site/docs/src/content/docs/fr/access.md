@@ -1,8 +1,8 @@
 ---
-title: Profils et accès
+title: Jeux d'outils et accès
 description: Jusqu'où ta mémoire est joignable, qui peut se connecter, et ce que chaque outil connecté a vraiment le droit de faire.
 translated_from:
-  _frontmatter: "dd15b056ae"
+  _frontmatter: "930463ee16"
   _intro: "4dba5b2f72"
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
   who-can-sign-in: "dbe9691599"

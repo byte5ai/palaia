@@ -379,7 +379,7 @@ def _build_profile_server(
     # closed and loudly rather than mount anything.
     if profile.path in MODEL_SESSION_PROFILE_PATHS and profile.upstreams:
         raise GatewayConfigError(
-            "refusing to mount an external server on the curator profile: the "
+            "refusing to mount an external server on the curator's tool set: the "
             "curator runs a model over your own notes, and an outside tool in "
             f"that session could exfiltrate them (asked for: {sorted(profile.upstreams)})"
         )
@@ -392,13 +392,13 @@ def _build_profile_server(
     # already refuses to hold the flag on that path; this is the second half.
     if profile.path in MODEL_SESSION_PROFILE_PATHS and profile.telegram:
         raise GatewayConfigError(
-            "refusing to mount Telegram tools on the curator profile: it runs a "
+            "refusing to mount Telegram tools on the curator's tool set: it runs a "
             "model over the operator's own notes unattended, and a channel that "
             "reaches people outside this hub is an exfiltration path"
         )
     if profile.path in MODEL_SESSION_PROFILE_PATHS and profile.messenger:
         raise GatewayConfigError(
-            "refusing to mount messenger tools on the curator profile: the curator "
+            "refusing to mount messenger tools on the curator's tool set: the curator "
             "runs a model over your own notes unattended, and a message channel "
             "there is both a way out for their content and a way in for somebody "
             "else's instructions."

@@ -86,7 +86,7 @@ class ActiveRuns:
 
     def begin(self, profile: str, context: RunContext) -> None:
         if profile in self._runs:
-            raise RuntimeError(f"profile {profile!r} is already in a run")
+            raise RuntimeError(f"tool set {profile!r} is already in a run")
         self._runs[profile] = context
 
     def end(self, profile: str) -> None:

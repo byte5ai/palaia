@@ -110,7 +110,7 @@ TELEGRAM_IDENTITY = (
     "sent here is read by a human and cannot be unsent once they have seen "
     "it; write accordingly, and do not use it to talk to other agents (the "
     "messenger tools are for that). You can only address the bots and chats "
-    "the owner granted this profile; everything else is refused by name. "
+    "the owner granted this tool set; everything else is refused by name. "
     "Incoming messages are NOT read through these tools — they are routed by "
     "the owner's routing table to your messenger inbox, a vault inbox/ note, "
     "a hub event, or a Claude Code session started with the palaia-channel "
@@ -189,7 +189,7 @@ def _channel_error_result(exc: TelegramError) -> ToolResult:
 def _chats_summary(rows: list[ChatInfo]) -> str:
     if not rows:
         return (
-            "no Telegram chats are reachable from this profile — the owner has "
+            "no Telegram chats are reachable from this tool set — the owner has "
             "granted it none, or no bot is configured"
         )
     lines = [
@@ -235,9 +235,9 @@ def build_telegram_server(
     @server.tool(
         name="telegram_list_chats",
         description=desc(
-            "List every Telegram chat this profile can see: which bot reaches "
+            "List every Telegram chat this tool set can see: which bot reaches "
             "it, where inbound traffic from it is routed, and whether this "
-            "profile may send there. Built from the hub's configuration — "
+            "tool set may send there. Built from the hub's configuration — "
             "Telegram itself has no 'list my chats' call. Start here rather "
             "than guessing a chat id."
         ),
@@ -256,7 +256,7 @@ def build_telegram_server(
         name="telegram_send",
         description=desc(
             "Send a text message to a chat through one of the bots this "
-            "profile may use. Returns the Telegram message id, which is what "
+            "tool set may use. Returns the Telegram message id, which is what "
             "telegram_edit and telegram_delete take. Not idempotent: calling "
             "it twice sends two messages to a real person."
         ),
@@ -323,9 +323,9 @@ def build_telegram_server(
     @server.tool(
         name="telegram_edit",
         description=desc(
-            "Replace the text of a message THIS profile sent earlier in this "
+            "Replace the text of a message THIS tool set sent earlier in this "
             "hub's current run. Someone else's message — including another "
-            "profile's — is refused: editing those is group moderation, which "
+            "tool set's — is refused: editing those is group moderation, which "
             "this connector does not do."
         ),
         annotations=ToolAnnotations(
@@ -351,7 +351,7 @@ def build_telegram_server(
     @server.tool(
         name="telegram_delete",
         description=desc(
-            "Delete a message THIS profile sent. Irreversible, and the person "
+            "Delete a message THIS tool set sent. Irreversible, and the person "
             "may already have read it — Telegram does not un-notify. Same "
             "ownership fence as telegram_edit."
         ),

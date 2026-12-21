@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "2bd0f2f21a"
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
-  set-up-a-bot: "818d004a0c"
+  set-up-a-bot: "eb1438546f"
   decide-where-messages-go: "f9a1cdb0bf"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
@@ -57,7 +57,7 @@ loro solo nel modo in cui li hai indirizzati.
      un firewall e in modalità Privato, ed è la scelta semplice.
    - **Telegram li invia**: Telegram consegna ogni messaggio all'indirizzo pubblico di
      palaia, quindi serve la modalità Cloud o Pubblico (vedi
-     [Profili e accesso](/access/)). Inserisci un **Segreto di consegna**, un valore
+     [Set di strumenti e accesso](/access/)). Inserisci un **Segreto di consegna**, un valore
      casuale a tua scelta. Poi punta tu il bot su palaia con la chiamata `setWebhook` di
      Telegram: l'indirizzo è l'indirizzo pubblico del tuo palaia seguito da
      `/telegram/webhook/` e dal nome del bot, e `secret_token` è lo stesso segreto di

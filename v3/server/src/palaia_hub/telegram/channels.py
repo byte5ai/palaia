@@ -552,7 +552,7 @@ class SessionChannels:
             where = f" on {holder.host}" if holder.host else ""
             raise ChannelBusyError(
                 f"another Claude Code session{where} ({holder.scope or holder.handle}) is "
-                f"listening on channel {name!r} for MCP profile {profile!r}, so this one "
+                f"listening on channel {name!r} for tool set {profile!r}, so this one "
                 "did not take it over. Fix: end that session, and this one can open the "
                 "channel; or open it with takeover set to take it over now."
             )
@@ -600,9 +600,9 @@ class SessionChannels:
             )
         if binding[0] != profile:
             raise NotPermittedError(
-                f"channel session {handle!r} was opened through MCP profile "
+                f"channel session {handle!r} was opened through tool set "
                 f"{binding[0]!r}, not {profile!r}; it can only be used "
-                "through the profile that opened it."
+                "through the tool set that opened it."
             )
         return binding
 
@@ -756,7 +756,7 @@ class SessionChannels:
         if len(messages) < len(queued):
             logger.warning(
                 "telegram channel %r: %d queued message(s) not handed to session %s; "
-                "its profile %r may no longer answer in their chat, or their rule "
+                "its tool set %r may no longer answer in their chat, or their rule "
                 "no longer lists the sender",
                 listener.name,
                 len(queued) - len(messages),
@@ -822,9 +822,9 @@ class SessionChannels:
         listener = self._holder(profile, name, now)
         if listener is None:
             raise NoListenerError(
-                f"no Claude Code session of MCP profile {profile!r} is listening "
+                f"no Claude Code session of tool set {profile!r} is listening "
                 f"on channel {name!r} right now. Fix: start Claude Code with the "
-                f"palaia-channel plugin, an access key for that profile and "
+                f"palaia-channel plugin, an access key for that tool set and "
                 f"PALAIA_CHANNEL={name}; messages that arrive while none is "
                 "listening are not kept."
             )
@@ -832,11 +832,11 @@ class SessionChannels:
         received.approver = self._approver_of(received) is True
         if not self._may_receive(listener.profile, received):
             raise NotPermittedError(
-                f"the session listening on channel {name!r} uses MCP profile "
+                f"the session listening on channel {name!r} uses tool set "
                 f"{listener.profile!r}, whose Telegram grant does not cover bot "
                 f"{message.bot!r} and chat {message.chat_ref}. A channel answers "
-                "in the same chat, so its profile needs that grant. Fix: add the "
-                "chat to the profile's grant under Who may send."
+                "in the same chat, so its tool set needs that grant. Fix: add the "
+                "chat to the tool set's grant under Who may send."
             )
         if len(listener.queue) >= QUEUE_LIMIT:
             raise ChannelError(

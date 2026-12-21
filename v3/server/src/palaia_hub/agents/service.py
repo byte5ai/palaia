@@ -231,7 +231,7 @@ class AgentService:
                 # The agent does not start: every run of it fails with this
                 # until its profile is its own again (#1090 rc19 review).
                 self._mount_errors[agent.name] = str(exc)
-                logger.exception("agents: could not mount the profile of %r", agent.name)
+                logger.exception("agents: could not mount the tool set of %r", agent.name)
         # The handles come back with new secrets; mail already in them stays
         # and is answered now.
         await self._keep_handles()

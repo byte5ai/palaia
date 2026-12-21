@@ -1,5 +1,5 @@
 ---
-title: Profiles & access
+title: Tool sets & access
 description: How far your memory reaches, who can sign in, and what each connected tool is actually allowed to do.
 ---
 

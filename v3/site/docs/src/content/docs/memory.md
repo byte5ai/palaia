@@ -166,7 +166,7 @@ may read and write.
 You can keep separate memories — work and personal is the common split —
 and decide per AI tool, or per connection, which one it can see. They stay
 genuinely separate: nothing crosses from one into the other on its own.
-[Profiles & access](/access/) covers how that's set up.
+[Tool sets & access](/access/) covers how that's set up.
 
 ## A temporary memory for one task
 

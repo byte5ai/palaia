@@ -697,7 +697,7 @@ class OAuthSettings(BaseModel):
             message = (
                 "config.yaml: `oauth.profiles` is deprecated and no longer read — "
                 "the OAuth server now always issues tokens for the gateway's own "
-                "profiles (the `gateway:` section, or the single 'default' profile "
+                "tool sets (`gateway.profiles`, or the single 'default' tool set "
                 "when that section is absent). Fix: remove `oauth.profiles` from "
                 "config.yaml."
             )
