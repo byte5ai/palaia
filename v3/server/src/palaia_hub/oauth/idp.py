@@ -45,6 +45,7 @@ from urllib.parse import urlencode
 import httpx
 
 from ..config import GitHubIdpSettings, IdpSettings, OidcIdpSettings
+from ..netroute.transport import routed_client
 from .errors import OAuthError
 
 logger = logging.getLogger("palaia_hub.oauth.idp")
@@ -101,7 +102,7 @@ class HttpxIdpHttp:
             raise OAuthError("server_error", "the sign-in provider must be reached over https.")
         merged_headers = {"Accept": "application/json", **(headers or {})}
         try:
-            async with httpx.AsyncClient(
+            async with routed_client(
                 timeout=self._timeout, follow_redirects=False, verify=True
             ) as client:
                 response = await client.request(method, url, data=data, headers=merged_headers)

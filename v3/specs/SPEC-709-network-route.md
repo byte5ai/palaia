@@ -1,0 +1,245 @@
+---
+id: SPEC-709
+title: Network route — how everything palaia runs reaches the internet
+phase: 7
+depends_on: [SPEC-302, SPEC-701, SPEC-703, SPEC-704]
+model: opus-5
+effort: high
+status: in-progress
+---
+
+# SPEC-709: Network route
+
+## Goal
+Issue #1242. The owner chooses, for everything palaia runs, how it reaches
+the internet: directly (the default), through an upstream proxy, or through
+an exit node of the owner's tailnet. One setting for the whole server, with
+an optional override per component: the hub itself, each add-on, each AI
+tool on the server (its installer included). Typical reasons: a company
+network that allows traffic only through a proxy, services that refuse or
+limit requests from datacenter address ranges, a fixed and known egress
+address.
+
+The browser add-on had its own route setting (palaia-browser#9, #1204). It
+becomes one case of this one: the same route types and words, set in one
+place.
+
+## Words
+- **Route**: `direct` (this server's own connection), `proxy` (an HTTP or
+  SOCKS5 proxy, optionally with user name and password) or `tailscale` (an
+  exit node of the owner's tailnet).
+- **Component**: `hub`, `addon:<addon key>`, `aitool:<claude|codex|agy|grok>`.
+- **Server-wide route**: the route every component uses unless it has an
+  override.
+- **Override**: a component's own choice of `direct`, `proxy` or
+  `tailscale`. There is one proxy and one exit node per server; an override
+  chooses which of them (or direct) a component uses.
+- **Route gateway**: a container palaia runs (`palaia-route`) that carries
+  the traffic of every component on a `proxy` or `tailscale` route.
+
+## Settings (config.yaml, `network:`)
+```yaml
+network:
+  route: direct              # server-wide: direct | proxy | tailscale
+  proxy_url: null            # http://host:port or socks5://host:port, no credentials
+  proxy_username: null
+  tailscale_exit_node: null  # the exit node's name or Tailscale IP address
+  overrides:                 # component -> direct | proxy | tailscale
+    "aitool:agy": tailscale
+```
+- Secrets, in the secret store (SPEC-302), never in config.yaml, a
+  settings response, a log or a tool result:
+  `network-proxy-password`, `network-tailscale-auth-key`. They are written
+  through the existing write-only `PUT /api/secrets/<name>` (and
+  `palaia_secret_set`); a change re-applies the route.
+- Validation: `proxy_url` is `http://` or `socks5://` (`socks5h://` is
+  accepted and stored as `socks5://`; the gateway always lets the proxy
+  resolve names), host and port required, no user info, no path. `proxy`
+  needs `proxy_url`; `tailscale` needs `tailscale_exit_node` and, until the
+  gateway has signed in once, the auth key. A route a component uses that is
+  missing its fields is refused with the field's name.
+- Overrides for components that do not exist (an add-on that was removed)
+  are dropped when the add-on is removed.
+
+## How the route is applied
+Every component on `direct` behaves as before (the hub's clients keep
+following a proxy named in the hub's own environment, issue #1045). For
+`proxy` and `tailscale` that environment is ignored, and:
+
+| Component | Mechanism | Enforcement (no silent direct egress) |
+|---|---|---|
+| hub (updates check, marketplace, Telegram and messengers, webhooks, agent targets, upstream MCP servers and their sign-in, model APIs, credential gateway, sign-in providers) and script steps of palaia agents | every outbound HTTP client of the hub goes through one routed transport to the gateway; script steps get the proxy variables | the hub has no other client; script-step containers sit on an internal network whose only way out is the gateway |
+| add-ons | the proxy variables in the container (or, for an add-on that takes the route through its own settings, those settings) | the add-on loses the shared egress network; the gateway joins the add-on's internal network as `palaia-route`, its only way out |
+| AI tools, their status, sign-in and installer | the helper sets the proxy variables (plus each tool's extra switch) in the tool's environment | the helper confines each started process with Landlock to TCP connections to the gateway's port, palaia's own MCP port and port 53; where the kernel lacks Landlock network rules, the dashboard says the route is not enforced |
+
+- Proxy variables: `HTTPS_PROXY`, `HTTP_PROXY`, `https_proxy`, `http_proxy`,
+  `NO_PROXY`, `no_proxy`, and `NODE_USE_ENV_PROXY=1` for Node programs.
+  The proxy URL is the gateway's, with a per-component credential; the
+  owner's proxy password never leaves the gateway.
+- Local and tailnet addresses always stay direct: `NO_PROXY` lists
+  `localhost`, `127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `fc00::/7`,
+  `fe80::/10`, `fd7a:115c:a1e0::/48`, `.local`, `.internal`, `.lan`,
+  `.home.arpa`, `.ts.net`. The hub's transport also sends a name that
+  resolves only to such addresses, and a single-label name, directly. When
+  an add-on sends such a destination to the gateway anyway, the gateway
+  connects it directly (never through the proxy or exit node): an add-on has
+  no other way out. The hub and the AI tools reach local destinations on
+  their own, so the gateway refuses those destinations for them (403).
+  Loopback, multicast and every network the gateway itself is attached to
+  are refused for everyone, so a component cannot use it to reach another
+  add-on.
+- An external server the hub starts as a process (a `stdio` upstream) gets
+  the proxy variables of the hub's route; a route that cannot be used starts
+  no process, and a new route (or a new gateway address) restarts them. The
+  hub cannot hold such a process to the route.
+- Docker image downloads (add-ons, updates) are made by Docker itself and
+  follow Docker's own proxy setting, not this one. The server installer and
+  Tailscale on the host are not routed either.
+
+## Route gateway (`palaia route-gateway`)
+- Runs as its own container `palaia-route`, started by the add-on
+  supervisor from the supervisor's own image (no second image), posture as
+  an add-on: all capabilities dropped, `no-new-privileges`, read-only root,
+  tmpfs `/tmp`, memory and process ceilings, no published port, volume
+  `palaia-route-data` at `/data` (the Tailscale device's state), restart
+  `unless-stopped`. It runs only while some component uses `proxy` or
+  `tailscale`.
+- Networks: `palaia-route` (its own, with egress; a bridge hub joins it,
+  the host reaches it by address), plus the internal network of every routed
+  add-on and script step, with the alias `palaia-route`.
+- Configuration: one environment variable `PALAIA_ROUTE_CONFIG`, JSON:
+  ```json
+  {"version": 1, "key": "<64 hex>", "default": "direct",
+   "proxy": {"url": "socks5://proxy.example.net:1080", "username": "u", "password": "p"},
+   "tailscale": {"exit_node": "home-router", "auth_key": "tskey-…", "hostname": "palaia-route"},
+   "routes": {"hub": "proxy", "aitool-agy": "tailscale", "addon-browser": "tailscale"}}
+  ```
+  `default` is the server-wide route, for a component that has no entry in
+  `routes`. `proxy`/`tailscale` are `null` when unused. A change recreates the
+  container; the Tailscale state on the volume keeps the device signed in.
+- Listens on TCP 3128. Proxy requests (`CONNECT host:port`, and absolute-form
+  plain-HTTP requests) need `Proxy-Authorization: Basic`. User name:
+  `<component>[.<tag>]`, component `hub`, `addon-<key>` or `aitool-<tool>`,
+  tag `[a-z0-9]{1,16}` (e.g. one run). Password:
+  `hex(HMAC-SHA256(key, "palaia-route:" + username))[:40]`. The component
+  decides the route (`routes`, else `default`); a bad credential gets 407,
+  and a component whose route is `direct` gets 403: it must not use the
+  gateway at all.
+- Upstreams: HTTP proxy (CONNECT, `Proxy-Authorization` when a user name is
+  set), SOCKS5 (user/password auth RFC 1929 when set; names resolved by the
+  proxy), Tailscale: `tailscaled --tun=userspace-networking
+  --socks5-server=127.0.0.1:1055` inside the container (its own device in
+  the tailnet; the host's routing is never changed), signed in with the auth
+  key from a private file, exit node chosen with `tailscale set
+  --exit-node=<name> --exit-node-allow-lan-access=false`, as the browser
+  add-on does. If the route is down, the request fails with 502 and a plain
+  reason; nothing falls back to direct.
+- `GET /status` and `POST /probe` (origin-form, `Authorization: Bearer
+  hex(HMAC-SHA256(key, "palaia-route-status"))[:40]`): per route `state`
+  (`starting`, `reachable`, `unreachable`), `target` (e.g. `proxy
+  socks5://proxy.example.net:1080`, `exit node home-router`; never a
+  credential), `detail` (plain words), `address` (the egress address seen by
+  the address service through that route), `checked_at`, `last_ok_at`,
+  `last_error_at`; per user name `connections`, `last_at`, `last_error`
+  (bounded). Probes run at start, every 5 minutes and on `POST /probe`.
+- Egress address: `https://www.cloudflare.com/cdn-cgi/trace` (`ip=` line),
+  asked only by a probe or a check.
+
+## Supervisor (ADR-008 amendment)
+- `PUT /v1/route` `{"config": {…}|null}`: create or recreate (or remove)
+  the gateway, its network and volume; join a bridge hub to `palaia-route`;
+  join the gateway to every routed add-on network.
+- `GET /v1/route`: `{"state": "running|stopped|missing", "address": "<IP on
+  palaia-route>"|null, "port": 3128}`.
+- `AddonSpec.route: {"env": {…}} | null`. With a route the container gets
+  that env on top of its own, is not joined to the egress network, and the
+  gateway is joined to its network with the alias `palaia-route`. The route
+  is **not** part of the spec's fingerprint (the hub's approval identity);
+  it has its own label `ai.palaia.route`, and a different route recreates
+  the container.
+- `JobSpec.route: {"env": {…}} | null`: with network access and a route,
+  the step runs on its own internal network with the gateway as its only way
+  out; the network is removed afterwards.
+
+## Host helper (SPEC-701 amendment, helper 1.1.0)
+- `detect`, `run`, `install` and `login` take a required `route` key:
+  for `detect` an object `{tool: route|null|false}`, for the others
+  `route|null`. A route is `{"proxy": "http://<user>:<password>@<host>:<port>",
+  "no_proxy": "<comma list>"}`; `false` in `detect` means the tool's route
+  cannot be used right now, so the helper starts none of that tool's
+  programs and reports only whether it is installed. A hub talking to a 1.0
+  helper (which refuses the key) retries without it only when every route
+  in the request is `null`; a routed request fails with `route_unsupported`
+  ("update palaia") and starts nothing.
+- The confinement: TCP connect only to the route's port, palaia's own MCP
+  port and port 53 (Landlock ABI 4, Linux 6.7); on ABI 10 and later also UDP
+  only to port 53. Below ABI 4 the tool gets the proxy variables only and
+  the dashboard says the route is not enforced. If the confinement cannot be
+  built or applied, the process is not started.
+- New op `route_check` `{"op": "route_check", "tool": t, "route": route|null}`:
+  a short Python child under exactly the tool's environment and confinement
+  tries a direct connection to the address service (must fail when the
+  route is enforced) and a request through the route; answers
+  `{"type": "route_check", "enforced": bool, "via_route": {"ok", "address",
+  "error"}, "direct_blocked": bool|null}` (a frame of its own type, not
+  `result`). `direct_blocked` is `null` when the direct attempt failed for a
+  reason other than the confinement.
+- `detect`'s `helper` object reports `route_enforcement`: `landlock` or
+  `null`, with `route_enforcement_reason`.
+
+## Verification (dashboard and `GET /api/network/status`)
+Per component: the route in effect, whether it works, the egress address,
+and whether the component's own traffic went through it.
+- hub: a request to the address service through the hub's own transport.
+- AI tool: `route_check` (route works under the tool's confinement; direct
+  connection blocked) plus the gateway's count for that tool: a run since
+  the route was applied that left no connection at the gateway means the
+  tool **ignores the route**.
+- add-on: applied (container recreated with the route) plus the gateway's
+  count for the add-on: "uses the route (last …)" or "no traffic through the
+  route yet". A catalog entry with `"network_route": "ignored"` is shown as
+  ignoring the route.
+- A helper too old for routes, or a kernel without Landlock network rules,
+  is shown, never hidden.
+- A palaia command outside the running server (`palaia curator`, `palaia
+  doctor`) has no route gateway: a component on `proxy` or `tailscale` is
+  refused there with a plain reason, never started or sent directly; the
+  doctor reports such a tool as on its route instead of checking it.
+
+## Add-on catalog
+- `network_route`: `"env"` (default: the proxy variables), `"settings"`
+  (the add-on reads `ROUTE`, `PROXY_URL`, `PROXY_USERNAME`,
+  `PROXY_PASSWORD`, the contract of palaia-browser 0.2: palaia sets
+  `ROUTE=proxy` with the gateway as the proxy), `"ignored"` (known not to
+  honour the variables).
+- The browser entry drops its six route fields from its settings form and
+  declares `"network_route": "settings"`.
+- Migration (once, at start): an installed browser add-on with `ROUTE`
+  `proxy` or `tailscale` becomes the override `addon:<key>` with that
+  route; its proxy URL, user name and exit node fill the server's (empty)
+  proxy and exit-node fields; its proxy password and auth key move to
+  `network-proxy-password` and `network-tailscale-auth-key`. The six fields
+  leave the add-on's own settings. The add-on's former Tailscale device can
+  be removed in the Tailscale admin console.
+
+## MCP (SPEC-703)
+`palaia_settings_*` keys: `network_route`, `network_proxy_url`,
+`network_proxy_username`, `network_tailscale_exit_node`,
+`network_route_hub`, `network_route_claude`, `network_route_codex`,
+`network_route_agy`, `network_route_grok`, `network_route_addon_<key>`
+(override keys take `default`, `direct`, `proxy`, `tailscale`). Secrets with
+`palaia_secret_set` under the two names above.
+
+## REST
+- `GET /api/network` → the settings (secrets only as `*_set: bool`) and the
+  component list with each override and effective route.
+- `PUT /api/network` → replaces the settings (not the secrets), applies.
+- `GET /api/network/status`, `POST /api/network/check` → verification.
+
+## Tests
+Route applied per component kind (hub transport, add-on spec and network
+topology, script step, helper env and confinement), `NO_PROXY` for local
+and tailnet, secrets never in responses, logs or the gateway's status,
+migration of the browser's old setting, "ignores the route" detection,
+gateway credential and destination rules, dashboard.

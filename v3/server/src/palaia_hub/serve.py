@@ -96,6 +96,9 @@ from .market.supervisor_client import SupervisorClient
 from .messenger.refs import build_vault_ref_validator
 from .messenger.service import MessengerService
 from .messenger.store import MessengerStore
+from .netroute.api import build_network_router
+from .netroute.service import NetworkRouteRuntime, NetworkRouteService, migrate_addon_routes
+from .netroute.transport import routed_client, set_route_provider
 from .notifications import NotificationStore
 from .notifications.store import NOTIFICATIONS_RELATIVE_PATH
 from .oauth import AuthorizationServer
@@ -453,6 +456,23 @@ async def build_production_app(
     # token with the scopes `palaia curator token` would give.
     model_selection = ModelSelection(config.model)
     helper_client = HelperClient.from_env()
+
+    # SPEC-709: how everything palaia runs reaches the internet. Built
+    # before every component that goes online, so each asks it for its
+    # route; the route gateway itself is started by the add-on supervisor.
+    network_route_service = NetworkRouteService(
+        settings=config.network,
+        config_path=config_file_path(stash_home),
+        home=stash_home,
+        secrets_get=secret_store.get,
+        runtime=SupervisorClient(),
+        helper=helper_client,
+        routed_http_factory=routed_client,
+    )
+    # Every outbound HTTP client of the hub and every AI tool process the
+    # helper starts ask this service for their route from here on.
+    set_route_provider(network_route_service)
+    helper_client.routes = network_route_service
     model_ledger = SpendingLedger(stash_home)
 
     def _curator_scopes() -> list[str]:
@@ -729,6 +749,8 @@ async def build_production_app(
         hub_model=lambda: model_selection.current,
         telegram_routes=lambda: routes_to_agents(telegram_runtime.service.settings),
         handles=AgentHandles(directory_service, messenger_service),
+        # SPEC-709: script steps with network access follow the hub's route.
+        route_provider=network_route_service,
     )
     telegram_runtime.service.agents = agent_service
     telegram_runtime.service.fence = agent_service.fence
@@ -752,6 +774,7 @@ async def build_production_app(
     )
 
     install_service = InstallService(
+        route_provider=network_route_service,
         market_service=market_service,
         dynamic_gateway=dynamic_gateway,
         upstream_service=upstream_service,
@@ -767,6 +790,33 @@ async def build_production_app(
             _telegram_secret_names(telegram_runtime) | target_service.store.secret_names()
         ),
     )
+
+    network_route_service.set_addon_routes(install_service)
+
+    async def _restart_programs_on_the_hub_route() -> None:
+        # SPEC-709: an external server's process got the hub's route in its
+        # environment when it started; a new route means a new process.
+        keys = [c.key for c in upstream_service.configs.values() if c.kind == "stdio"]
+        for key in keys:
+            await upstream_service.register(upstream_service.config(key))
+        if keys:
+            await dynamic_gateway.refresh_upstreams(keys)
+
+    network_route_service.on_hub_route_change(_restart_programs_on_the_hub_route)
+
+    async def _adopt_addon_routes() -> int:
+        return await migrate_addon_routes(
+            network_route_service,
+            install_service.take_route_settings,
+            lambda addon_key, copied: install_service.drop_route_settings(
+                addon_key, delete_secrets=copied
+            ),
+            secret_store.get,
+            secret_store.put,
+        )
+
+    network_route = NetworkRouteRuntime(network_route_service, migrate=_adopt_addon_routes)
+    network_router = build_network_router(network_route_service, secret_store.get)
 
     ai_tools_router = build_ai_tools_router(
         client=helper_client,
@@ -812,13 +862,14 @@ async def build_production_app(
         upstream_monitor=upstream_monitor,
         secret_store=secret_store,
         telegram_runtime=telegram_runtime,
-        extra_routers=[ai_tools_router],
+        extra_routers=[ai_tools_router, network_router],
         home=home,
         admin_toolkit=admin_toolkit,
         update_service=update_service,
         credential_service=credential_service,
         agent_service=agent_service,
         target_service=target_service,
+        network_route=network_route,
     )
     return ProductionApp(
         app=app,

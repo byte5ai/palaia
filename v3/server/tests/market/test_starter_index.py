@@ -13,8 +13,10 @@ import shutil
 import subprocess
 
 import pytest
+from pydantic import ValidationError
 
-from palaia_hub.market.curated import load_starter_index
+from palaia_hub.market.curated import index_entries, load_starter_index
+from palaia_hub.market.models import MarketEntry
 
 
 def _container_images() -> list[str]:
@@ -77,24 +79,24 @@ def test_the_browser_entry_installs_the_browser_add_on() -> None:
     assert entry["container"]["web_port"] is not None
     assert entry["permissions"] == ["network"]
     properties = entry["config_schema"]["properties"]
-    assert set(properties) == {
-        "site_access",
-        "allowed_sites",
-        # The route its traffic takes (#1204).
-        "route",
-        "proxy_url",
-        "proxy_username",
-        "proxy_password",
-        "tailscale_auth_key",
-        "tailscale_exit_node",
-    }
+    # The route its traffic takes is palaia's network route (SPEC-709): the
+    # entry takes it through the add-on's own route settings, which palaia
+    # fills in, so they are no longer part of its form.
+    assert set(properties) == {"site_access", "allowed_sites"}
+    assert entry["network_route"] == "settings"
     assert properties["site_access"]["enum"] == ["all", "listed"]
     assert properties["site_access"]["default"] == "all"
-    assert properties["route"]["enum"] == ["direct", "proxy", "tailscale"]
-    assert properties["route"]["default"] == "direct"
-    # Credentials go to the secret store, never into plain settings.
-    assert properties["proxy_password"]["type"] == "secret"
-    assert properties["tailscale_auth_key"]["type"] == "secret"
+
+
+def test_an_entry_takes_the_route_through_the_proxy_variables_by_default() -> None:
+    """SPEC-709: ``network_route`` is ``env`` unless an entry says otherwise,
+    and only the three known ways are accepted."""
+    entries = {e.id: e for e in index_entries(load_starter_index())}
+    assert entries["palaia.browser"].network_route == "settings"
+    assert {e.network_route for i, e in entries.items() if i != "palaia.browser"} == {"env"}
+    raw = next(e for e in load_starter_index()["entries"] if e["id"] == "palaia.finance")
+    with pytest.raises(ValidationError):
+        MarketEntry.model_validate({**raw, "network_route": "sometimes", "provenance": "curated"})
 
 
 def test_the_finance_entry_installs_the_finance_add_on() -> None:

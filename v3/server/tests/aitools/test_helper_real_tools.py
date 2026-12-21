@@ -71,7 +71,9 @@ def test_a_real_tool_sign_in_prints_a_link(
 ) -> None:
     _real(henv, tool)
     conn = helper.connect()
-    conn.send({"op": "login", "tool": tool, "action": "sign_in", "cols": 200, "rows": 50})
+    conn.send(
+        {"op": "login", "tool": tool, "action": "sign_in", "cols": 200, "rows": 50, "route": None}
+    )
     seen = b""
     picked = False
     try:

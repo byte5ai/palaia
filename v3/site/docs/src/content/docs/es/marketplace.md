@@ -9,7 +9,7 @@ translated_from:
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "1676023533"
-  the-browser: "cf3281ebb8"
+  the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
   if-nothing-here-fits: "cfcdcdca0e"
@@ -201,6 +201,11 @@ cualquier otro complemento.
   vale también para ti en su pantalla. Los sitios web que cargan imágenes o
   inicios de sesión de otros dominios necesitan también esos dominios en la
   lista («Sign in with Google» necesita los de Google).
+- **Cómo llega a los sitios web.** El navegador sigue la
+  [ruta de red](/network-route/) de palaia como cualquier otro complemento:
+  la conexión propia de este servidor, un proxy o un nodo de salida de tu red
+  de Tailscale. La configuras en **Ajustes › Ruta de red**, solo para el
+  navegador o para todo lo que palaia ejecuta.
 - **Inicia sesión tú una vez.** En el complemento instalado, **Abrir
   pantalla** muestra la pantalla del navegador en el panel. Úsalo como
   cualquier navegador: inicia sesión en los sitios web que deban usar tus

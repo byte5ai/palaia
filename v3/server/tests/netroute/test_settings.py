@@ -1,0 +1,109 @@
+"""SPEC-709: the ``network:`` settings and their validation."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from palaia_hub.config import HubConfig
+from palaia_hub.netroute.settings import (
+    NetworkSettings,
+    normalize_proxy_url,
+    render_network_section,
+)
+
+
+@pytest.mark.parametrize(
+    ("given", "stored"),
+    [
+        ("socks5://proxy.example.net:1080", "socks5://proxy.example.net:1080"),
+        ("SOCKS5H://Proxy.Example.NET:1080/", "socks5://proxy.example.net:1080"),
+        ("http://10.0.0.5:3128", "http://10.0.0.5:3128"),
+        ("http://[2001:db8::1]:8080", "http://[2001:db8::1]:8080"),
+    ],
+)
+def test_proxy_urls_are_normalised(given: str, stored: str) -> None:
+    assert normalize_proxy_url(given) == stored
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "https://proxy.example.net:443",
+        "ftp://proxy.example.net:21",
+        "proxy.example.net:1080",
+        "http://proxy.example.net",
+        "http://proxy.example.net:3128/path",
+        "http://proxy.example.net:3128?x=1",
+        "http://bad_host!:3128",
+    ],
+)
+def test_bad_proxy_urls_are_refused(given: str) -> None:
+    with pytest.raises(ValueError):
+        normalize_proxy_url(given)
+
+
+def test_credentials_in_the_proxy_url_are_refused_without_echoing_them() -> None:
+    with pytest.raises(ValueError) as caught:
+        normalize_proxy_url("http://alice:s3cret-pw@proxy.example.net:3128")
+    assert "s3cret-pw" not in str(caught.value)
+    assert "user name and password fields" in str(caught.value)
+
+
+def test_default_is_direct_everywhere() -> None:
+    settings = HubConfig().network
+    assert settings.route == "direct"
+    assert settings.kind_for("hub") == "direct"
+    assert settings.kind_for("aitool:agy") == "direct"
+
+
+def test_override_beats_the_server_wide_route() -> None:
+    settings = NetworkSettings(
+        route="proxy",
+        proxy_url="http://proxy.example.net:3128",
+        tailscale_exit_node="home-router",
+        overrides={"aitool:agy": "tailscale", "hub": "direct"},
+    )
+    assert settings.kind_for("addon:browser") == "proxy"
+    assert settings.kind_for("aitool:agy") == "tailscale"
+    assert settings.kind_for("hub") == "direct"
+    assert settings.kinds_in_use() == {"proxy", "tailscale", "direct"}
+
+
+def test_a_route_in_use_needs_its_fields() -> None:
+    with pytest.raises(ValidationError, match="proxy address is empty"):
+        NetworkSettings(route="proxy")
+    with pytest.raises(ValidationError, match="no exit node"):
+        NetworkSettings(overrides={"aitool:agy": "tailscale"})
+    # Fields of a route nobody uses are kept, not required.
+    NetworkSettings(route="direct", proxy_url="http://proxy.example.net:3128")
+
+
+@pytest.mark.parametrize("component", ["addon:Browser", "aitool:gemini", "hubs", "addon:"])
+def test_unknown_components_are_refused(component: str) -> None:
+    with pytest.raises(ValidationError, match="is not a component"):
+        NetworkSettings(overrides={component: "direct"})
+
+
+def test_username_and_exit_node_rules() -> None:
+    with pytest.raises(ValidationError):
+        NetworkSettings(proxy_username="ali:ce")
+    with pytest.raises(ValidationError):
+        NetworkSettings(tailscale_exit_node="home router!")
+    settings = NetworkSettings(proxy_username=" alice ", tailscale_exit_node=" 100.101.1.2 ")
+    assert settings.proxy_username == "alice"
+    assert settings.tailscale_exit_node == "100.101.1.2"
+
+
+def test_rendered_section_round_trips_and_holds_no_secret_field() -> None:
+    settings = NetworkSettings(
+        route="tailscale",
+        tailscale_exit_node="home-router",
+        overrides={"hub": "direct"},
+    )
+    body = render_network_section(settings)
+    assert "password" not in body and "auth_key" not in body
+    import yaml
+
+    parsed = yaml.safe_load("network:\n" + body)["network"]
+    assert NetworkSettings.model_validate(parsed) == settings

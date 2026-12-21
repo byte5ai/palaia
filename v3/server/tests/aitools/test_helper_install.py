@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 def _install(helper: HelperClient, tool: str) -> tuple[bytes, list[dict[str, Any]]]:
     output = b""
     others = []
-    for frame in helper.request({"op": "install", "tool": tool}, timeout=60):
+    for frame in helper.request({"op": "install", "tool": tool, "route": None}, timeout=60):
         if frame["type"] == "output":
             output += base64.b64decode(frame["data"])
         else:

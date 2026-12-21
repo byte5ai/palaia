@@ -34,6 +34,8 @@ HELPER_PYTHON = os.environ.get("PALAIA_TOOLS_TEST_PYTHON") or sys.executable
 TOOLS = ("claude", "codex", "agy", "grok")
 TOKEN = "tok_ABCdef0123456789.session-xyz"
 MCP_URL = "http://127.0.0.1:8420/mcp/curator"
+#: ``detect``'s ``route`` with every tool on direct (SPEC-709).
+NO_ROUTES: dict[str, Any] = {tool: None for tool in TOOLS}
 
 
 class HelperEnv:
@@ -179,7 +181,7 @@ class HelperClient:
             conn.close()
 
     def detect(self, refresh: bool = False) -> dict[str, dict[str, Any]]:
-        (reply,) = self.request({"op": "detect", "refresh": refresh})
+        (reply,) = self.request({"op": "detect", "refresh": refresh, "route": NO_ROUTES})
         assert reply["type"] == "result", reply
         return {row["tool"]: row for row in reply["tools"]}
 
@@ -203,6 +205,7 @@ class HelperClient:
             "token": TOKEN,
             "timeout": 60,
             "max_turns": 7,
+            "route": None,
         }
         message.update(overrides)
         (reply,) = self.request(message, timeout=90)

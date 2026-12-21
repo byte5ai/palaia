@@ -22,6 +22,7 @@ import time
 import httpx
 
 from ..events.schema import Envelope
+from ..netroute.transport import routed_client
 from .outbox import HookOutbox, OutboxRow
 from .signing import ATTEMPT_HEADER, EVENT_HEADER, EVENT_ID_HEADER, SIGNATURE_HEADER, sign
 from .store import HookStore
@@ -60,7 +61,7 @@ class HookDispatcher:
     ) -> None:
         self._store = store
         self._outbox = outbox
-        self._client = client or httpx.AsyncClient(timeout=_DELIVERY_TIMEOUT_SECONDS)
+        self._client = client or routed_client(timeout=_DELIVERY_TIMEOUT_SECONDS)
         self._owns_client = client is None
         self._max_attempts = max_attempts
 

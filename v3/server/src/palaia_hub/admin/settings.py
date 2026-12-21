@@ -23,6 +23,8 @@ MODE_ROUTE = RouteRef("POST", "/api/mode")
 MODE_READ = RouteRef("GET", "/api/mode")
 UPDATE_CHANNEL_ROUTE = RouteRef("PUT", "/api/update/channel")
 UPDATE_STATUS_READ = RouteRef("GET", "/api/update/status")
+NETWORK_ROUTE = RouteRef("PUT", "/api/network")
+NETWORK_READ = RouteRef("GET", "/api/network")
 
 
 @dataclass(frozen=True)
@@ -266,6 +268,195 @@ def update_settings() -> list[Setting]:
     ]
 
 
+_NETWORK = "Settings › Network route"
+_NETWORK_APPLIES = (
+    "right away: palaia restarts the route gateway and the add-ons whose route changes"
+)
+#: Override keys for the hub and the AI tools; add-ons follow the pattern
+#: ``network_route_addon_<key>`` (:func:`network_addon_setting`).
+NETWORK_COMPONENT_KEYS: dict[str, str] = {
+    "network_route_hub": "hub",
+    "network_route_claude": "aitool:claude",
+    "network_route_codex": "aitool:codex",
+    "network_route_agy": "aitool:agy",
+    "network_route_grok": "aitool:grok",
+}
+NETWORK_ADDON_PREFIX = "network_route_addon_"
+
+
+async def _network_read(context: CallContext) -> dict[str, Any]:
+    current = await context.route(NETWORK_READ.method, NETWORK_READ.path)
+    if not isinstance(current, dict):
+        raise AdminToolError("palaia did not return its network route settings.")
+    return current
+
+
+def _network_body(current: dict[str, Any]) -> dict[str, Any]:
+    overrides = {
+        c["id"]: c["override"]
+        for c in current.get("components") or []
+        if isinstance(c, dict) and c.get("override") not in (None, "default")
+    }
+    return {
+        "route": current.get("route", "direct"),
+        "proxy_url": current.get("proxy_url"),
+        "proxy_username": current.get("proxy_username"),
+        "tailscale_exit_node": current.get("tailscale_exit_node"),
+        "overrides": overrides,
+    }
+
+
+def _network_field(
+    field: str,
+) -> tuple[
+    Callable[[CallContext], Awaitable[Any]],
+    Callable[[CallContext, Any], Awaitable[Any]],
+]:
+    async def read(context: CallContext) -> Any:
+        return (await _network_read(context)).get(field)
+
+    async def write(context: CallContext, value: Any) -> Any:
+        body = _network_body(await _network_read(context))
+        body[field] = value
+        return await context.route(NETWORK_ROUTE.method, NETWORK_ROUTE.path, json_body=body)
+
+    return read, write
+
+
+def _network_override(
+    component: str,
+) -> tuple[
+    Callable[[CallContext], Awaitable[Any]],
+    Callable[[CallContext, Any], Awaitable[Any]],
+]:
+    async def read(context: CallContext) -> Any:
+        for row in (await _network_read(context)).get("components") or []:
+            if isinstance(row, dict) and row.get("id") == component:
+                return row.get("override")
+        raise AdminToolError(f"{component} is not a component on this palaia server.")
+
+    async def write(context: CallContext, value: Any) -> Any:
+        body = _network_body(await _network_read(context))
+        if value == "default":
+            body["overrides"].pop(component, None)
+        else:
+            body["overrides"][component] = value
+        return await context.route(NETWORK_ROUTE.method, NETWORK_ROUTE.path, json_body=body)
+
+    return read, write
+
+
+def _override_setting(key: str, component: str, label: str) -> Setting:
+    read, write = _network_override(component)
+    return Setting(
+        key=key,
+        kind="choice",
+        description=(
+            f"How {label} reaches the internet: default (the server-wide network_route), "
+            "direct (this server's own connection), proxy (the proxy in network_proxy_url) "
+            "or tailscale (the exit node in network_tailscale_exit_node)."
+        ),
+        where=_NETWORK,
+        read=read,
+        write=write,
+        route=NETWORK_ROUTE,
+        choices=("default", "direct", "proxy", "tailscale"),
+        applies=_NETWORK_APPLIES,
+    )
+
+
+def network_addon_setting(key: str) -> Setting | None:
+    """The override setting ``network_route_addon_<addon key>``, or ``None``."""
+    if not key.startswith(NETWORK_ADDON_PREFIX):
+        return None
+    addon_key = key[len(NETWORK_ADDON_PREFIX) :]
+    if not addon_key or not all(c.isdigit() or ("a" <= c <= "z") or c == "-" for c in addon_key):
+        return None
+    return _override_setting(key, f"addon:{addon_key}", f"the add-on {addon_key}")
+
+
+async def network_addon_settings(context: CallContext) -> list[Setting]:
+    """One override setting per installed add-on, from ``GET /api/network``."""
+    out: list[Setting] = []
+    for row in (await _network_read(context)).get("components") or []:
+        if isinstance(row, dict) and str(row.get("id", "")).startswith("addon:"):
+            setting = network_addon_setting(NETWORK_ADDON_PREFIX + row["id"].split(":", 1)[1])
+            if setting is not None:
+                out.append(setting)
+    return out
+
+
+def network_settings() -> list[Setting]:
+    """Settings › Network route: what ``PUT /api/network`` changes (SPEC-709).
+
+    The proxy password and the Tailscale auth key are secrets, stored with
+    ``palaia_secret_set`` under ``network-proxy-password`` and
+    ``network-tailscale-auth-key``; no setting holds or returns them.
+    """
+    settings: list[Setting] = []
+
+    def add(key: str, field: str, kind: Kind, description: str, **extra: Any) -> None:
+        read, write = _network_field(field)
+        settings.append(
+            Setting(
+                key=key,
+                kind=kind,
+                description=description,
+                where=_NETWORK,
+                read=read,
+                write=write,
+                route=NETWORK_ROUTE,
+                applies=_NETWORK_APPLIES,
+                **extra,
+            )
+        )
+
+    add(
+        "network_route",
+        "route",
+        "choice",
+        "How everything palaia runs reaches the internet, unless a component has its own "
+        "choice: direct (this server's own connection), proxy (through network_proxy_url) or "
+        "tailscale (through the exit node network_tailscale_exit_node of your tailnet). Used "
+        "for company networks that require a proxy, services that refuse datacenter "
+        "addresses, or a fixed, known egress address.",
+        choices=("direct", "proxy", "tailscale"),
+    )
+    add(
+        "network_proxy_url",
+        "proxy_url",
+        "text",
+        "The proxy, as socks5://host:port or http://host:port, without user name or password. "
+        "Its password is the secret network-proxy-password (palaia_secret_set).",
+        nullable=True,
+    )
+    add(
+        "network_proxy_username",
+        "proxy_username",
+        "text",
+        "The proxy's user name, if it wants a sign-in.",
+        nullable=True,
+    )
+    add(
+        "network_tailscale_exit_node",
+        "tailscale_exit_node",
+        "text",
+        "The exit node's name in your tailnet or its Tailscale IP address. The first sign-in "
+        "needs an auth key in the secret network-tailscale-auth-key (palaia_secret_set).",
+        nullable=True,
+    )
+    labels = {
+        "hub": "palaia itself (updates, marketplace, messengers, webhooks, agent targets)",
+        "aitool:claude": "Claude Code on this server",
+        "aitool:codex": "Codex on this server",
+        "aitool:agy": "Antigravity on this server",
+        "aitool:grok": "Grok Build on this server",
+    }
+    for key, component in NETWORK_COMPONENT_KEYS.items():
+        settings.append(_override_setting(key, component, labels[component]))
+    return settings
+
+
 def settings_by_key(settings: Sequence[Setting]) -> dict[str, Setting]:
     by_key: dict[str, Setting] = {}
     for setting in settings:
@@ -275,4 +466,13 @@ def settings_by_key(settings: Sequence[Setting]) -> dict[str, Setting]:
     return by_key
 
 
-__all__ = ["MODE_ROUTE", "Setting", "mode_settings", "settings_by_key"]
+__all__ = [
+    "MODE_ROUTE",
+    "NETWORK_ADDON_PREFIX",
+    "Setting",
+    "mode_settings",
+    "network_addon_setting",
+    "network_addon_settings",
+    "network_settings",
+    "settings_by_key",
+]

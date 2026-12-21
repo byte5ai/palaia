@@ -60,7 +60,9 @@ class FakeHelper:
         self.path = self.dir / "helper.sock"
         self.tools: dict[str, dict[str, Any]] = {tool: _row(tool) for tool in TOOLS}
         self.helper = {
-            "version": "1.0.0",
+            "version": "1.1.0",
+            "route_enforcement": "landlock",
+            "route_enforcement_reason": None,
             "user": "palaia-tools",
             "arch": "x86_64",
             "glibc": "2.39",
@@ -75,6 +77,14 @@ class FakeHelper:
         self.errors: dict[str, tuple[str, str]] = {}
         #: Called (in a worker thread) for every ``run``; returns the result.
         self.run_handler: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+        #: Answer as a 1.0 helper does (no ``route`` key, no ``route_check``).
+        self.legacy = False
+        #: ``route_check``'s answer (without its ``type``).
+        self.route_check_result: dict[str, Any] = {
+            "enforced": True,
+            "via_route": {"ok": True, "address": "203.0.113.7", "error": None},
+            "direct_blocked": True,
+        }
         self._loop: asyncio.AbstractEventLoop | None = None
         self._server: asyncio.AbstractServer | None = None
         self._thread: threading.Thread | None = None
@@ -155,7 +165,24 @@ class FakeHelper:
             request = json.loads(line)
             self.requests.append(request)
             op = request.get("op")
-            if op in self.errors:
+            if self.legacy and op == "route_check":
+                await send(
+                    {
+                        "type": "error",
+                        "code": "bad_request",
+                        "message": "unknown op; known: detect, install, login, run",
+                    }
+                )
+            elif self.legacy and "route" in request:
+                keys = ", ".join(sorted(k for k in request if k != "route"))
+                await send(
+                    {
+                        "type": "error",
+                        "code": "bad_request",
+                        "message": f"op {op} takes exactly the keys: {keys}",
+                    }
+                )
+            elif op in self.errors:
                 code, message = self.errors[op]
                 await send({"type": "error", "code": code, "message": message})
             elif op == "detect":
@@ -181,6 +208,8 @@ class FakeHelper:
                 else:
                     result = await asyncio.to_thread(handler, request)
                 await send({"type": "result", **result})
+            elif op == "route_check":
+                await send({"type": "route_check", **self.route_check_result})
             elif op == "install":
                 for chunk in INSTALL_FRAMES:
                     await output(chunk)

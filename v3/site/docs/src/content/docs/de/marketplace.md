@@ -9,7 +9,7 @@ translated_from:
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "1676023533"
-  the-browser: "cf3281ebb8"
+  the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
   if-nothing-here-fits: "cfcdcdca0e"
@@ -207,6 +207,11 @@ ihn wie jedes andere Add-on.
   schicken, und das gilt auch für dich auf seinem Bildschirm. Websites, die
   Bilder oder Anmeldungen von anderen Domains laden, brauchen auch diese
   Domains auf der Liste („Sign in with Google“ braucht die von Google).
+- **Wie er Websites erreicht.** Der Browser folgt palaias
+  [Netzwerkroute](/network-route/) wie jedes andere Add-on: der eigenen
+  Verbindung dieses Servers, einem Proxy oder einem Exit-Node deines
+  Tailscale-Netzes. Du stellst sie unter **Einstellungen › Netzwerkroute**
+  ein, nur für den Browser oder für alles, was palaia betreibt.
 - **Melde dich einmal selbst an.** Beim installierten Add-on zeigt
   **Bildschirm öffnen** den Bildschirm des Browsers im Dashboard. Nutze ihn
   wie jeden Browser: Melde dich bei den Websites an, die deine KI-Apps nutzen
