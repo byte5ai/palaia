@@ -7,6 +7,7 @@ only whether each is set.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -138,7 +139,9 @@ def _plain(exc: ValidationError) -> str:
     return "The network route settings are not valid."
 
 
-def network_view(service: NetworkRouteService, secrets_get) -> NetworkRouteOut:  # noqa: ANN001
+def network_view(
+    service: NetworkRouteService, secrets_get: Callable[[str], str | None]
+) -> NetworkRouteOut:
     settings = service.settings
     detect_tools = service.installed_tools()
     components: list[NetworkComponentOut] = [
@@ -186,7 +189,9 @@ def network_view(service: NetworkRouteService, secrets_get) -> NetworkRouteOut: 
     )
 
 
-def build_network_router(service: NetworkRouteService, secrets_get) -> APIRouter:  # noqa: ANN001
+def build_network_router(
+    service: NetworkRouteService, secrets_get: Callable[[str], str | None]
+) -> APIRouter:
     """``secrets_get``: name → value or ``None`` (only whether one is set is used)."""
     router = APIRouter(prefix="/api/network", tags=["network"])
 
