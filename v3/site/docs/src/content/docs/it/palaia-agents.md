@@ -7,7 +7,7 @@ translated_from:
   setting-one-up: "71b6c1a08b"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "c58089fd7b"
+  talking-to-an-agent-in-palaias-messenger: "f46ff992a8"
   runs: "edd3df45a6"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
@@ -133,12 +133,17 @@ lo trovano nell'elenco delle sessioni (`directory_list`) come qualsiasi altra se
 gli scrivono con `messenger_send`. Un messaggio lì avvia un'esecuzione con il messaggio
 come input, e l'agente risponde a chi ha scritto, nello stesso thread.
 
-- L'handle esiste finché l'agente ha il messenger, e se ne va con l'agente. Mentre
+- L'handle esiste finché l'agente ha il messenger, e se ne va con l'agente, insieme ai
+  messaggi che lo aspettano ancora: un nuovo agente con lo stesso nome non li vede mai.
+  Mentre
   l'agente è disattivato, l'elenco lo mostra come inattivo; i messaggi per lui aspettano
   e ricevono risposta appena viene riattivato.
 - I messaggi che arrivano mentre l'agente gira vengono raccolti in un'esecuzione
   successiva (al massimo i 20 più recenti; all'esecuzione viene detto quanti ne sono
   stati lasciati fuori).
+- Un messaggio che arriva quando l'agente ha esaurito le sue esecuzioni del giorno
+  (`limits.max_runs_per_day`) aspetta e riceve risposta appena l'agente può girare di
+  nuovo, il giorno dopo; nessuno deve scrivere di nuovo.
 - palaia tiene per sé il segreto di sessione dell'handle, solo in memoria, e lo inserisce
   per l'agente. Il modello non lo vede mai; dopo un riavvio l'handle riceve un nuovo
   segreto e conserva i suoi messaggi.

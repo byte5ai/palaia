@@ -43,7 +43,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "contains",
       prefix: "starts with",
     }),
-    deliveryWord: lookup({ delivered: "Done", dead: "Failed", pending: "Waiting" }),
+    deliveryWord: lookup({ delivered: "Done", dead: "Failed", pending: "Waiting", unclear: "Unclear" }),
     detailOfEvent: "a detail of the event",
 
     // Recipes
@@ -184,7 +184,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "enthält",
       prefix: "beginnt mit",
     }),
-    deliveryWord: lookup({ delivered: "Erledigt", dead: "Fehlgeschlagen", pending: "Wartet" }),
+    deliveryWord: lookup({ delivered: "Erledigt", dead: "Fehlgeschlagen", pending: "Wartet", unclear: "Unklar" }),
     detailOfEvent: "ein Detail des Ereignisses",
 
     recipeReviewTitle: "Benachrichtige mich, wenn palaia eine Prüfung braucht",
@@ -321,7 +321,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "contiene",
       prefix: "empieza por",
     }),
-    deliveryWord: lookup({ delivered: "Hecho", dead: "Fallido", pending: "En espera" }),
+    deliveryWord: lookup({ delivered: "Hecho", dead: "Fallido", pending: "En espera", unclear: "Incierto" }),
     detailOfEvent: "un detalle del evento",
 
     recipeReviewTitle: "Avisarme cuando palaia necesite una revisión",
@@ -458,7 +458,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "contient",
       prefix: "commence par",
     }),
-    deliveryWord: lookup({ delivered: "Fait", dead: "Échoué", pending: "En attente" }),
+    deliveryWord: lookup({ delivered: "Fait", dead: "Échoué", pending: "En attente", unclear: "Incertain" }),
     detailOfEvent: "un détail de l'événement",
 
     recipeReviewTitle: "Me prévenir quand palaia a besoin d'une relecture",
@@ -595,7 +595,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "contiene",
       prefix: "inizia con",
     }),
-    deliveryWord: lookup({ delivered: "Fatto", dead: "Non riuscito", pending: "In attesa" }),
+    deliveryWord: lookup({ delivered: "Fatto", dead: "Non riuscito", pending: "In attesa", unclear: "Incerto" }),
     detailOfEvent: "un dettaglio dell'evento",
 
     recipeReviewTitle: "Avvisami quando palaia ha bisogno di una revisione",

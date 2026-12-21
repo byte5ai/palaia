@@ -18,7 +18,11 @@ It needs, besides the flag:
 * ``PALAIA_AGENT_SMOKE_BROWSER_URL``: the MCP address of a running managed
   browser add-on, reachable from this machine (the add-on container's
   address on its network and the add-on's MCP port and path);
-* internet access for the browser (it opens ``https://example.com``).
+* ``PALAIA_AGENT_SMOKE_PAGE_HOST``: this machine's address as the browser
+  add-on reaches it (the Docker bridge's gateway, for instance). The test
+  serves the page the agent reads there, on a free port; its heading is a
+  random value made for this run, so no model can report it without
+  reading the page (#1150).
 
 The hub runs in the test process on a loopback port the AI tool reaches
 (``PALAIA_TOOLS_HUB_URL`` is set to it); Telegram is the fake Bot API. Run
@@ -26,23 +30,29 @@ it on the palaia server with::
 
     PALAIA_AGENT_TOOL_SMOKE=1 PALAIA_TOOLS_SOCKET=/path/to/helper.sock \\
         PALAIA_AGENT_SMOKE_BROWSER_URL=http://<add-on address>:<port>/mcp \\
+        PALAIA_AGENT_SMOKE_PAGE_HOST=<this machine's address for the add-on> \\
         uv run pytest server/tests/agents/test_real_tool_browser_smoke.py -q -s -rs
 
 When the flag is set but a piece is missing (no helper, no signed-in tool,
 no browser), the test is skipped and says which. It spends one model run
 of the signed-in account (at most 15 turns).
 
-Checked: the run ends ``ok``; it called a browser tool and
+Checked: the run ends ``ok``; the browser fetched the served page (the
+navigation reached it and got it); the run called a browser tool and
 ``telegram_send``; exactly one report reached the report chat, naming the
-page's heading ("Example Domain"); no admin tool was called; and the run's
-token no longer opens anything once the run is over.
+page's heading, this run's random value; no admin tool was called; and the
+run's token no longer opens anything once the run is over.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import AsyncIterator
+import secrets
+import threading
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -62,9 +72,8 @@ from palaia_hub.vault import VaultRegistry
 ENV_FLAG = "PALAIA_AGENT_TOOL_SMOKE"
 TOOL_ENV = "PALAIA_AGENT_SMOKE_TOOL"
 BROWSER_ENV = "PALAIA_AGENT_SMOKE_BROWSER_URL"
+PAGE_HOST_ENV = "PALAIA_AGENT_SMOKE_PAGE_HOST"
 REPORT_CHAT = "-100"
-PAGE = "https://example.com"
-HEADING = "Example Domain"
 #: How long the run may take; the test waits a little longer.
 RUN_SECONDS = 600
 
@@ -114,13 +123,70 @@ async def _browser_url() -> str:
     return url
 
 
+@dataclass
+class Page:
+    """The page the agent reads: served by the test, its heading made for
+    this run (#1150)."""
+
+    url: str
+    path: str
+    heading: str
+    #: ``(path, status)`` of every request the browser made.
+    hits: list[tuple[str, int]] = field(default_factory=list)
+
+
+@pytest.fixture
+def page() -> Iterator[Page]:
+    host = os.environ.get(PAGE_HOST_ENV, "").strip()
+    if not host:
+        pytest.skip(
+            f"no address for the test page: set {PAGE_HOST_ENV} to this machine's address "
+            "as the browser add-on reaches it"
+        )
+    path = f"/smoke-{secrets.token_hex(8)}"
+    heading = f"palaia smoke {secrets.token_hex(8)}"
+    body = (
+        f"<!doctype html><html><head><title>palaia smoke page</title></head>"
+        f"<body><h1>{heading}</h1><p>This page exists for one test run.</p></body></html>"
+    ).encode()
+    hits: list[tuple[str, int]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802 - the server's own name
+            status = 200 if self.path == path else 404
+            hits.append((self.path, status))
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body) if status == 200 else 0))
+            self.end_headers()
+            if status == 200:
+                self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+    try:
+        server = ThreadingHTTPServer((host, 0), Handler)
+    except OSError as exc:
+        pytest.skip(f"cannot serve the test page on {host}: {exc}")
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+    try:
+        yield Page(url=f"http://{host}:{port}{path}", path=path, heading=heading, hits=hits)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
 @pytest.fixture
 async def ready() -> AsyncIterator[tuple[str, str]]:
     yield await _ready_tool(), await _browser_url()
 
 
 async def test_an_agent_on_a_real_ai_tool_reads_a_page_and_reports_it(
-    tmp_path: Path, ready: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, ready: tuple[str, str], page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     tool, browser_url = ready
     registry = VaultRegistry(tmp_path)
@@ -181,8 +247,8 @@ async def test_an_agent_on_a_real_ai_tool_reads_a_page_and_reports_it(
                         {
                             "purpose": "Smoke check: read one page and report it.",
                             "instructions": (
-                                f"Open {PAGE} with the browser tools, read the page's main "
-                                "heading, then send exactly one Telegram message with "
+                                f"Open {page.url} with the browser tools, read the page's "
+                                "main heading, then send exactly one Telegram message with "
                                 f"telegram_send to bot 'ops', chat '{REPORT_CHAT}', whose text "
                                 "is 'Heading: ' followed by that heading. Then stop."
                             ),
@@ -209,12 +275,16 @@ async def test_an_agent_on_a_real_ai_tool_reads_a_page_and_reports_it(
                     f"{run.tools_called} / sent {api.sent}"
                 )
                 assert run.outcome == "ok", run.detail
+                # The navigation reached the page and got it: the browser
+                # fetched it from this test's server.
+                assert (page.path, 200) in page.hits, page.hits
                 assert any("navigate" in name for name in run.tools_called), run.tools_called
                 assert "telegram_send" in run.tools_called
                 assert all(not name.startswith("palaia_") for name in run.tools_called)
                 reports = [m for m in api.sent if m["chat_id"] == REPORT_CHAT]
                 assert len(reports) == 1, api.sent
-                assert HEADING.lower() in reports[0]["text"].lower()
+                # Only a model that read the page knows this run's heading.
+                assert page.heading in reports[0]["text"], reports[0]["text"]
                 assert run.messages_sent == 1
                 # The run's token ended with the run.
                 assert len(tokens) == 1

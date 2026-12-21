@@ -92,7 +92,7 @@ export function AiToolsPanel({
         title={t.unavailableTitle}
         actions={modelLink ? <LinkButton to="/settings/model">{t.toModel}</LinkButton> : undefined}
       >
-        <p>{t.unavailableText}</p>
+        <p>{view.install === "pi" ? t.unavailableTextPi : t.unavailableText}</p>
       </Callout>
     );
   }
