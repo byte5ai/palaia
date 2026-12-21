@@ -140,6 +140,7 @@ export default defineConfig({
         { ...label("Automations"), slug: "automations" },
         { ...label("palaia agents"), slug: "palaia-agents" },
         { ...label("AI tools on your server"), slug: "ai-tools" },
+        { ...label("Network route"), slug: "network-route" },
         { ...label("Back up & restore"), slug: "backup-restore" },
         { ...label("Troubleshooting & FAQ"), slug: "troubleshooting" },
         { ...label("For developers"), slug: "developers" },

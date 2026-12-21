@@ -24,6 +24,7 @@
   "Automations": { "de": "Automationen", "es": "Automatizaciones", "fr": "Automatisations", "it": "Automazioni" },
   "palaia agents": { "de": "palaia-Agenten", "es": "Agentes de palaia", "fr": "Agents palaia", "it": "Agenti di palaia" },
   "AI tools on your server": { "de": "KI-Werkzeuge auf deinem Server", "es": "Herramientas de IA en tu servidor", "fr": "Outils d'IA sur ton serveur", "it": "Strumenti di AI sul tuo server" },
+  "Network route": { "de": "Netzwerkroute", "es": "Ruta de red", "fr": "Route réseau", "it": "Percorso di rete" },
   "Back up & restore": { "de": "Sichern & wiederherstellen", "es": "Copia de seguridad y restauración", "fr": "Sauvegarder et restaurer", "it": "Backup e ripristino" },
   "Troubleshooting & FAQ": { "de": "Fehlerbehebung & FAQ", "es": "Solución de problemas y preguntas frecuentes", "fr": "Dépannage et FAQ", "it": "Risoluzione dei problemi e FAQ" },
   "For developers": { "de": "Für Entwickler", "es": "Para desarrolladores", "fr": "Pour les développeurs", "it": "Per sviluppatori" }

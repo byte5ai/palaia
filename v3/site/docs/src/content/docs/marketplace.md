@@ -173,6 +173,11 @@ something up, fill in a form or read a page behind your login. Find it under
   tries to send data elsewhere, and that holds for you on its screen too.
   Websites that load pictures or sign-ins from other domains need those
   domains on the list as well ("Sign in with Google" needs Google's).
+- **How it reaches websites.** The browser follows palaia's
+  [network route](/network-route/) like every other add-on: this server's
+  own connection, a proxy or an exit node of your Tailscale network. You set
+  it under **Settings › Network route**, for the browser alone or for
+  everything palaia runs.
 - **Sign in once yourself.** On the installed add-on, **Open screen** shows
   the browser's screen in the dashboard. Use it like any browser: sign in to
   the websites your AI apps should use. The browser stays open while no AI
