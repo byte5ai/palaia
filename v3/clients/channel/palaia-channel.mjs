@@ -738,26 +738,40 @@ export class Channel {
     if (verdict) {
       // Never a message for Claude: an answer to a prompt, valid or not.
       const code = verdict[2].toLowerCase();
-      const why = this._verdictProblem(code, message);
-      if (why) {
-        log("info", `ignored an answer to tool approval ${code}: ${why}`);
+      const request = this.pending.get(code);
+      if (request?.sending && message.approver) {
+        // The hub is still sending the prompt to further chats, so where it
+        // went is not known yet: checked once it is (issue #1197).
+        request.early.push(message);
         return;
       }
-      // Used up before it is sent: a second answer, or a second copy of
-      // this one, finds nothing open.
-      const request = this.pending.get(code);
-      this.pending.delete(code);
-      this.emit({
-        jsonrpc: "2.0",
-        method: "notifications/claude/channel/permission",
-        params: {
-          request_id: request.requestId,
-          behavior: verdict[1].toLowerCase().startsWith("y") ? "allow" : "deny",
-        },
-      });
+      this._decide(code, message, verdict[1]);
       return;
     }
     this.emit(channelNotification(message));
+  }
+
+  /** Turns `message`, an answer naming code `code`, into Claude Code's
+   * verdict when it is one (see _verdictProblem); true when it was. */
+  _decide(code, message, word) {
+    const why = this._verdictProblem(code, message);
+    if (why) {
+      log("info", `ignored an answer to tool approval ${code}: ${why}`);
+      return false;
+    }
+    // Used up before it is sent: a second answer, or a second copy of
+    // this one, finds nothing open.
+    const request = this.pending.get(code);
+    this.pending.delete(code);
+    this.emit({
+      jsonrpc: "2.0",
+      method: "notifications/claude/channel/permission",
+      params: {
+        request_id: request.requestId,
+        behavior: word.toLowerCase().startsWith("y") ? "allow" : "deny",
+      },
+    });
+    return true;
   }
 
   /** A fresh answer code for one relayed prompt: never shown before in this
@@ -824,7 +838,9 @@ export class Channel {
     // Open before the prompt goes out, so an answer that comes back at once
     // finds it; its chats are filled in once the hub says where it went.
     const code = this._newCode();
-    const request = { requestId: id, at: Date.now(), chats: new Map() };
+    // `sending` until the hub says where the prompt went; answers that come
+    // back meanwhile wait in `early` (issue #1197).
+    const request = { requestId: id, at: Date.now(), chats: new Map(), sending: true, early: [] };
     this.pending.set(code, request);
     while (this.pending.size > MAX_PENDING_APPROVALS) {
       this.pending.delete(this.pending.keys().next().value);
@@ -845,6 +861,8 @@ export class Channel {
       result = { isError: true, content: [{ type: "text", text: hubProblem(err) }] };
     }
     const sent = result.isError ? [] : (result.structuredContent?.sent ?? []);
+    request.sending = false;
+    const early = request.early.splice(0);
     if (this.handle !== handle || this.pending.get(code) !== request) return;
     for (const chat of sent) {
       request.chats.set(`${chat.bot}/${chat.chat_id}`, Number(chat.message_id));
@@ -855,6 +873,13 @@ export class Channel {
         ? resultText(result)
         : "nobody the rule names has written in this session yet, or the rule no longer names them.";
       log("info", `tool approval ${id} was not sent to Telegram (${why}); it stays in the terminal.`);
+      return;
+    }
+    // Answers that came back while the prompt was still going out, checked
+    // against where it went, in the order they arrived: the first valid one
+    // decides.
+    for (const message of early) {
+      this._decide(code, message, PERMISSION_REPLY_RE.exec(message.text || "")[1]);
     }
   }
 

@@ -1093,6 +1093,33 @@ def test_an_answer_to_an_earlier_prompt_never_approves_one_with_the_same_id() ->
     assert out["verdicts"] == [{"request_id": "abcde", "behavior": "deny"}]
 
 
+def test_an_answer_that_comes_back_while_the_prompt_still_goes_out_counts() -> None:
+    """Issue #1197: the hub sends a prompt to one chat after the other, and
+    the person in the first chat may answer before the hub has said where
+    the prompt went. That answer is held until it has, then checked against
+    the prompt's message in that chat — not dropped, which left the request
+    open after a denial."""
+    out = _run_relay_script(
+        "  globalThis.HOLD = true;"
+        "  const asking = ask('abcde');"
+        "  while (!release.length) await new Promise((r) => setTimeout(r, 5));"
+        "  const c = code(prompts[0]);"
+        "  say(`yes ${c}`, 99);"
+        "  say(`no ${c}`, 101);"
+        "  const before = verdicts().length;"
+        "  release[0]();"
+        "  await asking;"
+        "  say(`yes ${c}`, 102);"
+        "  console.log(JSON.stringify({ before, verdicts: verdicts(),"
+        "    open: channel.pending.size }));"
+    )
+    assert out["before"] == 0
+    # Written before the prompt there: no answer to it. The denial counts,
+    # once; the prompt is closed.
+    assert out["verdicts"] == [{"request_id": "abcde", "behavior": "deny"}]
+    assert out["open"] == 0
+
+
 def _prompt_outcome(plugin: _Plugin, fake_api: FakeBotApi, sent_before: int) -> None:
     """Wait until the plugin has dealt with a permission request: a prompt
     went out, or it logged that the prompt stays in the terminal."""

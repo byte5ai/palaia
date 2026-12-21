@@ -53,6 +53,9 @@ capability a user would notice.
 - Each tool approval sent to Telegram carries a short code of its own. An
   answer to an earlier approval can no longer approve a newer one that
   Claude Code happened to ask under the same code (#1191).
+- An answer to a tool approval from the first chat now counts even when it
+  arrives while palaia is still sending the approval to further chats; it
+  was dropped, and the approval stayed open after a "no" (#1197).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
