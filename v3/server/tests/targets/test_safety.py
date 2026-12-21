@@ -438,3 +438,25 @@ async def test_an_answer_that_keeps_trickling_in_is_cut_off(tmp_path: Path, monk
     assert not result.ok
     assert "did not answer in time" in result.detail
     assert asyncio.get_running_loop().time() - started < 3
+
+
+async def test_a_compressed_answer_is_read_decoded(tmp_path: Path) -> None:
+    """Issue #1159 follow-up: the answer read in pieces is decoded already;
+    it must not be decoded a second time."""
+    import gzip
+    import json
+
+    answer = gzip.compress(json.dumps({"claude_code_session_url": "https://claude.ai/x"}).encode())
+    svc, _ = service(
+        tmp_path,
+        lambda _: httpx.Response(200, headers={"Content-Encoding": "gzip"}, content=answer),
+        secrets={"tok": "sk-ant-oat01-x"},
+    )
+    svc.store.create(
+        parse_target(
+            {"kind": "claude_routine", "name": "r", "routine_id": "trig_1", "token_secret": "tok"}
+        )
+    )
+    result = await svc.test("r")
+    assert result.ok, result.detail
+    assert result.link == "https://claude.ai/x"

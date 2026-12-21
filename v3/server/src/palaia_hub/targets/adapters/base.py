@@ -39,6 +39,9 @@ from ..texts import T
 MAX_RESPONSE_BYTES = 256 * 1024
 
 
+#: Headers about the body's bytes on the wire, not about what was read.
+_WIRE_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
+
 #: The whole call may take this many times its per-step timeout.
 TOTAL_TIMEOUT_FACTOR = 2.0
 
@@ -167,9 +170,16 @@ async def send(
                             body += chunk
                             if len(body) >= max_bytes:
                                 break
+                    # The body is decoded and cut already: the headers that
+                    # describe the bytes on the wire no longer apply to it.
+                    headers = [
+                        (key, value)
+                        for key, value in streamed.headers.multi_items()
+                        if key.lower() not in _WIRE_HEADERS
+                    ]
                     response = httpx.Response(
                         streamed.status_code,
-                        headers=streamed.headers,
+                        headers=headers,
                         content=bytes(body[:max_bytes]),
                         request=streamed.request,
                     )
