@@ -8,7 +8,7 @@ translated_from:
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "c4d0cdb6f4"
+  keeping-tools-current: "1676023533"
   the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -159,7 +159,10 @@ impostazioni tiene, quali non usa più (palaia le cancella) e quali conserverebb
 diverso. Un'impostazione che la nuova versione conserva in modo diverso (per esempio una
 chiave diventata un'impostazione normale) non si può trasferire: solo in questo caso,
 rimuovi lo strumento e installalo di nuovo. Per un componente aggiuntivo che gira in un
-proprio container, la conferma mostra anche la nuova versione. Prima dell'aggiornamento
+proprio container, la conferma mostra anche la nuova versione, e lo dice quando arriva
+da una fonte diversa da prima. L'immagine esatta è a un clic, e viene mostrata subito
+quando la fonte è cambiata, quando la versione da sola non mostra cosa è cambiato o
+quando palaia non ha verificato il componente aggiuntivo. Prima dell'aggiornamento
 il componente aggiuntivo ha dieci secondi per salvare ciò che sta facendo e, se la nuova
 versione non parte, palaia riavvia quella precedente con esattamente i diritti, le porte
 e le impostazioni che avevi approvato, e te lo dice. Un'installazione o un aggiornamento

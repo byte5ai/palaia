@@ -95,6 +95,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import ipaddress
 import json
 import logging
 import secrets as secrets_module
@@ -121,7 +122,7 @@ from ..i18n import define_messages
 from ..netroute.provider import AddonRouteMode, DirectRoutes, RouteProvider
 from ..startup import report_problem
 from ..state import StateError
-from ..supervisor.policy import AddonSpec
+from ..supervisor.policy import AddonSpec, container_name
 from ..supervisor.service import AddonStatus
 from ..upstream.models import (
     UpstreamAuthConfig,
@@ -189,6 +190,10 @@ CONSENT_TTL_SECONDS = 600.0
 #: How long an installed container add-on may take to become ready.
 READY_TIMEOUT_SECONDS = 120.0
 READY_POLL_SECONDS = 1.0
+#: How much of an add-on's own output an error quotes when it stopped right
+#: after starting (issue #1210): its last lines, so the owner reads its reason.
+LAST_WORDS_LINES = 3
+LAST_WORDS_CHARS = 400
 #: Reconnecting container add-ons at startup while the supervisor is not up
 #: yet: the first tries this far apart, then twice as far each time up to the
 #: longest wait. It never gives up: a held add-on comes back as soon as the
@@ -245,6 +250,10 @@ _T = define_messages(
             "cannot_be_started": "{name!r} cannot be started: {reason}",
             "could_not_start": "{name!r} could not be started: {reason}",
             "stopped_early": "{name!r} stopped right after starting (exit code {exit_code}).",
+            "stopped_early_said": (
+                "{name!r} stopped right after starting (exit code {exit_code}). "
+                "It said last: {output}"
+            ),
             "not_ready": (
                 "{name!r} did not become ready within {seconds} seconds "
                 "(state: {state}, health: {health})."
@@ -281,11 +290,11 @@ _T = define_messages(
                 "{other!r}. Uninstall that one first."
             ),
             "curator_profile": (
-                "the curator profile never mounts an external server: it "
+                "the curator's tool set never mounts an external server: it "
                 "runs a model over your own notes, and an outside tool in "
                 "that session could exfiltrate them."
             ),
-            "no_profile": "no profile at path {path!r}",
+            "no_profile": "there is no tool set at path {path!r}",
             "not_installed": "no add-on installed under {key!r}",
             "only_container": (
                 "only a container add-on can be updated one-click — reconnect a "
@@ -345,6 +354,11 @@ _T = define_messages(
                 "palaia could not put the previous settings back yet; it does so when it "
                 "starts next. Fix: restart palaia."
             ),
+            "settings_back_elsewhere": (
+                "A settings change of {name!r} was cut off, and the server under its name "
+                "now connects to another address, so palaia gave that server none of the "
+                "add-on's previous settings. Fix: uninstall the add-on and install it again."
+            ),
             "settings_not_back": (
                 "palaia could not put the previous settings back; see the hub's log."
             ),
@@ -389,6 +403,10 @@ _T = define_messages(
             "could_not_start": "{name!r} konnte nicht gestartet werden: {reason}",
             "stopped_early": (
                 "{name!r} hat direkt nach dem Start angehalten (Exit-Code {exit_code})."
+            ),
+            "stopped_early_said": (
+                "{name!r} hat direkt nach dem Start angehalten (Exit-Code {exit_code}). "
+                "Zuletzt hat es gemeldet: {output}"
             ),
             "not_ready": (
                 "{name!r} ist innerhalb von {seconds} Sekunden nicht bereit geworden "
@@ -502,6 +520,12 @@ _T = define_messages(
                 "palaia konnte die vorherigen Einstellungen noch nicht zurückholen; das "
                 "geschieht beim nächsten Start. Starte palaia neu."
             ),
+            "settings_back_elsewhere": (
+                "Eine Änderung der Einstellungen von {name!r} wurde abgebrochen, und der "
+                "Server unter diesem Namen verbindet sich jetzt mit einer anderen Adresse. "
+                "Deshalb hat palaia ihm keine der vorherigen Einstellungen des Add-ons "
+                "gegeben. Deinstalliere das Add-on und installiere es neu."
+            ),
             "settings_not_back": (
                 "palaia konnte die vorherigen Einstellungen nicht zurückholen; siehe das "
                 "Protokoll des Hubs."
@@ -546,6 +570,10 @@ _T = define_messages(
             "could_not_start": "{name!r} no se pudo iniciar: {reason}",
             "stopped_early": (
                 "{name!r} se detuvo justo después de iniciarse (código de salida {exit_code})."
+            ),
+            "stopped_early_said": (
+                "{name!r} se detuvo justo después de iniciarse (código de salida {exit_code}). "
+                "Lo último que dijo: {output}"
             ),
             "not_ready": (
                 "{name!r} no estuvo listo en {seconds} segundos (estado: {state}, salud: {health})."
@@ -653,6 +681,12 @@ _T = define_messages(
                 "palaia aún no pudo restaurar los ajustes anteriores; lo hará en su próximo "
                 "inicio. Reinicia palaia."
             ),
+            "settings_back_elsewhere": (
+                "Un cambio de ajustes de {name!r} se interrumpió, y el servidor con ese "
+                "nombre ahora se conecta a otra dirección, así que palaia no le dio ninguno "
+                "de los ajustes anteriores del complemento. Desinstala el complemento e "
+                "instálalo de nuevo."
+            ),
             "settings_not_back": (
                 "palaia no pudo restaurar los ajustes anteriores; consulta el registro del hub."
             ),
@@ -695,6 +729,10 @@ _T = define_messages(
             "could_not_start": "{name!r} n'a pas pu être démarré : {reason}",
             "stopped_early": (
                 "{name!r} s'est arrêté juste après son démarrage (code de sortie {exit_code})."
+            ),
+            "stopped_early_said": (
+                "{name!r} s'est arrêté juste après son démarrage (code de sortie {exit_code}). "
+                "Son dernier message : {output}"
             ),
             "not_ready": (
                 "{name!r} n'est pas devenu prêt en {seconds} secondes "
@@ -805,6 +843,12 @@ _T = define_messages(
                 "palaia n'a pas encore pu remettre les réglages précédents ; il le fera à "
                 "son prochain démarrage. Redémarre palaia."
             ),
+            "settings_back_elsewhere": (
+                "Un changement de réglages de {name!r} a été interrompu, et le serveur à ce "
+                "nom se connecte maintenant à une autre adresse : palaia ne lui a donc donné "
+                "aucun des réglages précédents du module. Désinstalle le module et "
+                "réinstalle-le."
+            ),
             "settings_not_back": (
                 "palaia n'a pas pu remettre les réglages précédents ; consulte le journal du hub."
             ),
@@ -850,6 +894,10 @@ _T = define_messages(
             "could_not_start": "{name!r} non è stato possibile avviarlo: {reason}",
             "stopped_early": (
                 "{name!r} si è fermato subito dopo l'avvio (codice di uscita {exit_code})."
+            ),
+            "stopped_early_said": (
+                "{name!r} si è fermato subito dopo l'avvio (codice di uscita {exit_code}). "
+                "Il suo ultimo messaggio: {output}"
             ),
             "not_ready": (
                 "{name!r} non è diventato pronto entro {seconds} secondi "
@@ -960,6 +1008,12 @@ _T = define_messages(
                 "palaia non è ancora riuscito a ripristinare le impostazioni precedenti; lo "
                 "farà al prossimo avvio. Riavvia palaia."
             ),
+            "settings_back_elsewhere": (
+                "Una modifica delle impostazioni di {name!r} è stata interrotta, e il server "
+                "con quel nome ora si collega a un altro indirizzo, quindi palaia non gli ha "
+                "dato nessuna delle impostazioni precedenti del componente aggiuntivo. "
+                "Disinstalla il componente aggiuntivo e installalo di nuovo."
+            ),
             "settings_not_back": (
                 "palaia non è riuscito a ripristinare le impostazioni precedenti; consulta il "
                 "log dell'hub."
@@ -970,12 +1024,26 @@ _T = define_messages(
 
 
 class _ReconcileIncomplete(RuntimeError):
-    """Add-ons whose check at startup failed for a reason other than the
-    supervisor; the others were checked. They stay held and are tried again."""
+    """Add-ons the start could not settle yet; the others were checked.
 
-    def __init__(self, keys: set[str]) -> None:
-        super().__init__(f"could not check {', '.join(sorted(keys))}")
-        self.keys = keys
+    ``failed``: the check failed for a reason other than the supervisor
+    being down. ``waiting``: the container does not run, so where it will
+    listen is not known yet (#1172). Both stay held and are tried again.
+    """
+
+    def __init__(self, failed: set[str], waiting: set[str] | None = None) -> None:
+        waiting = waiting or set()
+        parts = []
+        if failed:
+            parts.append(f"could not check {', '.join(sorted(failed))}")
+        if waiting:
+            parts.append(f"not running yet: {', '.join(sorted(waiting))}")
+        super().__init__("; ".join(parts))
+        self.keys = failed | waiting
+
+
+class _NotRunning(RuntimeError):
+    """The container does not run, so it has no address to connect to (#1172)."""
 
 
 #: The catalog entry whose add-on had route settings of its own before
@@ -1401,6 +1469,22 @@ def _addon_spec(
         raise MarketInstallError(_T("cannot_be_started", name=name, reason=_problems(exc))) from exc
 
 
+async def _last_words(runtime: AddonRuntime, addon_key: str) -> str | None:
+    """The last lines an add-on printed before it stopped (issue #1210): an
+    add-on that refuses its settings says why there, such as the browser's
+    proxy route without a proxy. ``None`` when it printed nothing or the
+    supervisor cannot say."""
+    try:
+        output = await runtime.logs(addon_key, tail=LAST_WORDS_LINES)
+    except (SupervisorUnavailable, SupervisorRequestError):
+        return None
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if not lines:
+        return None
+    said = " ".join(lines[-LAST_WORDS_LINES:])
+    return said if len(said) <= LAST_WORDS_CHARS else "…" + said[-LAST_WORDS_CHARS:]
+
+
 async def _start_and_wait(
     runtime: AddonRuntime, addon_key: str, spec: AddonSpec, *, name: str
 ) -> AddonStatus:
@@ -1412,7 +1496,12 @@ async def _start_and_wait(
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while True:
         if status.state in {"exited", "dead"}:
-            raise MarketInstallError(_T("stopped_early", name=name, exit_code=status.exit_code))
+            said = await _last_words(runtime, addon_key)
+            if said is None:
+                raise MarketInstallError(_T("stopped_early", name=name, exit_code=status.exit_code))
+            raise MarketInstallError(
+                _T("stopped_early_said", name=name, exit_code=status.exit_code, output=said)
+            )
         ready = (
             status.state == "running"
             and status.address is not None
@@ -1439,6 +1528,29 @@ async def _start_and_wait(
 
 def _addon_url(status: AddonStatus, approved: ApprovedContainer) -> str:
     return f"http://{status.address}:{approved.port}{approved.path}"
+
+
+def _may_be_container_upstream(config: UpstreamConfig) -> bool:
+    """Whether ``config`` can be a container add-on's server (#1172).
+
+    For when the list of installed add-ons cannot be read: such a server is
+    ``stateful`` plain ``http`` at the add-on's container name (a hub on the
+    bridge network) or at an IP address (on the host network), as
+    :func:`_addon_url` and :func:`_container_upstream` make it.
+    """
+    if config.kind != "http" or not config.stateful or not config.url:
+        return False
+    parts = urlsplit(config.url)
+    host = parts.hostname or ""
+    if parts.scheme != "http" or not host:
+        return False
+    if host == container_name(_addon_key(config.key)):
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def _container_upstream(
@@ -2287,7 +2399,7 @@ class InstallService:
                     complete = False
         if done.applied:
             complete = await self._remove_addon(plan, keep_data=done.keep_data) and complete
-        complete = self._restore_secrets(done.secrets) and complete
+        complete = self._restore_secrets(done.secrets, key=key) and complete
         if not done.recorded:
             return
         if not complete:
@@ -2385,16 +2497,35 @@ class InstallService:
         for name, value in secrets.items():
             self.secret_store.put(name, value)
 
-    def _restore_secrets(self, previous: dict[str, str | None]) -> bool:
+    def _secrets_referenced(self, key: str) -> frozenset[str] | None:
+        """Every secret name something other than ``key``'s job may still
+        need (#1174): what :meth:`_secrets_in_use` names for the others, and
+        what every server is set up with, active or saved, ``key``'s own
+        included. ``None`` when the saved configuration cannot be read."""
+        servers = self._server_references()
+        if servers is None:
+            return None
+        return self._secrets_in_use(except_key=key) | servers
+
+    def _restore_secrets(self, previous: dict[str, str | None], *, key: str) -> bool:
         """Give each name back what it held before :meth:`_write_secrets`.
 
-        Every name is tried; ``False`` if one could not be put back.
+        A name that held nothing before is deleted only while nothing
+        references it (#1174): another server or add-on may have been set
+        up with it meanwhile. Every name is tried; ``False`` if one could not
+        be put back, or when its references cannot be read.
         """
         restored = True
+        referenced: frozenset[str] | None = frozenset()
+        if any(value is None for value in previous.values()):
+            referenced = self._secrets_referenced(key)
         for name, value in previous.items():
             try:
                 if value is None:
-                    self.secret_store.delete(name)
+                    if referenced is None:
+                        restored = False
+                    elif name not in referenced:
+                        self.secret_store.delete(name)
                 else:
                     self.secret_store.put(name, value)
             except Exception:  # noqa: BLE001 - the original error is what matters
@@ -2406,11 +2537,15 @@ class InstallService:
         """Delete secrets ``key``'s install stored and no longer needs.
 
         Only ``market.*`` names, and none another add-on or server still
-        references (an rc15 install may share one, see :meth:`_secrets_in_use`).
-        ``False`` if one could not be deleted; a caller that is done anyway
-        logs it and goes on.
+        references (an rc15 install may share one, see :meth:`_secrets_in_use`),
+        ``key``'s own server included (#1174): whatever a server is set up
+        with, active or saved, stays. ``False`` if one could not be deleted,
+        or the saved configuration cannot be read; a caller that is done
+        anyway logs it and goes on.
         """
-        in_use = self._secrets_in_use(except_key=key)
+        in_use = self._secrets_referenced(key)
+        if in_use is None:
+            return False
         deleted = True
         for name in names:
             if not name.startswith("market.") or name in in_use:
@@ -3275,9 +3410,10 @@ class InstallService:
             secret_env=change.secret_env,
             config_schema=schema,
             # #1092: the role of each secret and the server as it was are
-            # journaled, so the next start completes or undoes exactly this.
+            # journaled, so the next start completes or undoes exactly this;
+            # #1173: with the address they were for.
             auth_env=auth_env,
-            previous=_server_settings(current),
+            previous={**_server_settings(current), "url": current.url},
         )
         self._claim(change.written, key)
         written: dict[str, str | None] = {}
@@ -3334,7 +3470,7 @@ class InstallService:
         """Put back a container add-on's record, container, server and the
         secrets the change wrote; True if it runs again."""
         restored = await self._undo_update(record, previous, approved, current)
-        self._restore_secrets(written)
+        self._restore_secrets(written, key=record.upstream_key)
         return restored
 
     async def _undo_remote_settings(
@@ -3381,7 +3517,7 @@ class InstallService:
                 ", ".join(named),
             )
             return open_left
-        if not self._restore_secrets(written):
+        if not self._restore_secrets(written, key=record.upstream_key):
             return open_left
         try:
             if self.installed_store.get(record.upstream_key) != record:
@@ -3398,12 +3534,25 @@ class InstallService:
         wanted = set(names)
         if not wanted:
             return []
+        referenced = self._server_references(key)
+        if referenced is None:
+            return sorted(wanted)
+        return sorted(wanted & referenced)
+
+    def _server_references(self, key: str | None = None) -> set[str] | None:
+        """The secret names servers are set up with: in the upstream
+        registry, in the gateway and in the saved ``config.yaml`` (#1092).
+        Only the server ``key``'s, or with ``None`` every server's (#1174).
+        ``None`` when the file cannot be read: then any name may be in it."""
         referenced: set[str] = set()
         configs: list[UpstreamConfig] = [
-            u for u in self.dynamic_gateway.config.upstreams if u.key == key
+            u for u in self.dynamic_gateway.config.upstreams if key is None or u.key == key
         ]
-        with contextlib.suppress(UpstreamNotConfiguredError):
-            configs.append(self.upstream_service.config(key))
+        if key is None:
+            configs.extend(self.upstream_service.configs.values())
+        else:
+            with contextlib.suppress(UpstreamNotConfiguredError):
+                configs.append(self.upstream_service.config(key))
         for upstream in configs:
             if upstream.auth is not None:
                 referenced.add(upstream.auth.secret_name)
@@ -3412,7 +3561,7 @@ class InstallService:
             saved = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}
             servers = (saved.get("gateway") or {}).get("upstreams") or []
             for server in servers:
-                if not isinstance(server, dict) or server.get("key") != key:
+                if not isinstance(server, dict) or (key is not None and server.get("key") != key):
                     continue
                 auth = server.get("auth")
                 if isinstance(auth, dict) and isinstance(auth.get("secret_name"), str):
@@ -3424,8 +3573,8 @@ class InstallService:
             pass
         except Exception:  # noqa: BLE001 - unreadable: every name may be in it
             logger.exception("could not read the saved server configuration")
-            return sorted(wanted)
-        return sorted(wanted & referenced)
+            return None
+        return referenced
 
     async def _settings_changed(
         self, record: InstalledAddonRecord, change: SettingsChange
@@ -3547,18 +3696,20 @@ class InstallService:
         then (#1091): an uninstall, update or settings change that ran while
         the supervisor was asked is never undone by an older copy. An add-on
         is released to the health monitor and the profiles only once its
-        container was checked; one that is not the approved version stays
-        held (see :meth:`start_reconcile`).
+        container was checked and its address is known; one that is not the
+        approved version stays held, and so does one whose container does
+        not run (#1172), until a later try finds it running.
 
         ``only``: just these keys (the ones the start still holds), also when
         their record has gone meanwhile, for instance a cut-off install that
         was taken back: their hold ends, so a new install under the same key
-        connects. An add-on whose check fails for a reason other than the
-        supervisor does not keep the others from theirs; they are named in
-        :class:`_ReconcileIncomplete` at the end. A supervisor error is
-        raised at once.
+        connects. An add-on whose check fails does not keep the others from
+        theirs, also when the supervisor refuses its request (#1195: a
+        foreign container of the same name, every time); they are named in
+        :class:`_ReconcileIncomplete` at the end. A supervisor that cannot
+        be reached is raised at once.
         """
-        await self._finish_interrupted()
+        unsettled = await self._finish_interrupted()
         if only is None:
             keys = [r.upstream_key for r in self.installed_store.list() if r.addon_key is not None]
         else:
@@ -3569,17 +3720,27 @@ class InstallService:
             await self.runtime.attach_hub()
         moved = 0
         failed: set[str] = set()
+        waiting: set[str] = set()
         for key in keys:
+            if key in unsettled:
+                # Its interrupted change is still open: it stays held.
+                failed.add(key)
+                continue
             async with self._lock_for(key):
                 try:
                     moved += await self._reconcile_one(key)
-                except (SupervisorUnavailable, SupervisorRequestError):
+                except SupervisorUnavailable:
                     raise
+                except SupervisorRequestError as exc:
+                    logger.warning("the supervisor refused the check of %s: %s", key, exc)
+                    failed.add(key)
+                except _NotRunning:
+                    waiting.add(key)
                 except Exception:  # noqa: BLE001 - the others are checked; this one again later
                     logger.exception("could not check the container add-on %s", key)
                     failed.add(key)
-        if failed:
-            raise _ReconcileIncomplete(failed)
+        if failed or waiting:
+            raise _ReconcileIncomplete(failed, waiting)
         return moved
 
     def _is_container(self, key: str) -> bool:
@@ -3611,11 +3772,11 @@ class InstallService:
             record = replace(record, spec=status.spec)
             self.installed_store.put(record)
         if status.address is None:
-            # Checked (#1091): the approved version, or no container at all.
-            # Nothing listens now; the monitor finds it once it does.
-            await self._release_checked(key)
-            await self.dynamic_gateway.refresh_upstreams([key])
-            return 0
+            # No container, or one that does not run: where it will listen
+            # is not known (#1172). Its recorded address may belong to
+            # another container by now, so it stays held, and the start
+            # checks it again until it runs.
+            raise _NotRunning(key)
         try:
             current = self.upstream_service.config(key)
         except UpstreamNotConfiguredError:
@@ -3684,7 +3845,7 @@ class InstallService:
         )
         return expected is not None and status.spec == expected.fingerprint()
 
-    async def _finish_interrupted(self) -> None:
+    async def _finish_interrupted(self) -> set[str]:
         """Finish or undo installs, updates and settings changes a process
         end cut off (#994, #844).
 
@@ -3692,11 +3853,14 @@ class InstallService:
         or update of this process that held the lock has finished by then,
         and only a change still open is taken back or completed. A remote
         install needs no supervisor and is settled even while it is down;
-        the first supervisor error is raised once every other record had
-        its turn, so the start-up retries the rest. Secret names a committed
-        change no longer uses are deleted too (#844).
+        a supervisor that cannot be reached is raised once every other
+        record had its turn, so the start-up retries the rest. Returns the
+        keys whose request the supervisor refused (#1195): their change
+        stays open, the others go on. Secret names a committed change no
+        longer uses are deleted too (#844).
         """
-        failed: SupervisorUnavailable | SupervisorRequestError | None = None
+        failed: SupervisorUnavailable | None = None
+        refused: set[str] = set()
         open_keys = [
             r.upstream_key for r in self.installed_store.list() if r.pending or r.unused_secrets
         ]
@@ -3716,10 +3880,16 @@ class InstallService:
                         await self._settle_interrupted_remote(record, pending)
                     else:
                         await self._settle_interrupted_update(record, pending)
-                except (SupervisorUnavailable, SupervisorRequestError) as exc:
+                except SupervisorUnavailable as exc:
                     failed = failed or exc
+                except SupervisorRequestError as exc:
+                    logger.warning(
+                        "the supervisor refused to settle the change of %s: %s", record.name, exc
+                    )
+                    refused.add(key)
         if failed is not None:
             raise failed
+        return refused
 
     async def _undo_interrupted_install(
         self, record: InstalledAddonRecord, pending: PendingChange
@@ -3828,11 +3998,21 @@ class InstallService:
         except UpstreamNotConfiguredError:
             live = None
         if pending.undo and pending.previous is not None:
+            previous = dict(pending.previous)
+            # A change journaled before #1173 was made at the installed
+            # address: a change refuses any other (see _change_remote_settings).
+            target = previous.pop("url", pending.installed_ref)
+            if live is not None and live.url != target:
+                # #1173: the server under this name now connects elsewhere;
+                # it gets none of the add-on's previous headers or key.
+                message = _T.later("settings_back_elsewhere", name=record.name)
+                logger.error("%s", message.render("en"))
+                report_problem(message)
+                self._undo_interrupted(record, pending)
+                return
             if live is not None:
                 try:
-                    before = UpstreamConfig.model_validate(
-                        {**live.model_dump(), **pending.previous}
-                    )
+                    before = UpstreamConfig.model_validate({**live.model_dump(), **previous})
                     await self._put_upstream_back(before, None)
                 except Exception:  # noqa: BLE001 - the next start tries again
                     logger.exception(
@@ -4210,6 +4390,12 @@ class InstallService:
             # message); the rest of the hub starts.
             logger.error("%s", exc)
             report_problem(str(exc))
+            # #1172: without the list no container add-on can be checked,
+            # and its recorded address may belong to another container by
+            # now: every server that can be one stays held.
+            for key, config in self.upstream_service.configs.items():
+                if _may_be_container_upstream(config):
+                    self.upstream_service.hold(key)
             return
         # #1091: no container add-on is probed or mounted before its
         # container was checked; whatever answers at its address until then

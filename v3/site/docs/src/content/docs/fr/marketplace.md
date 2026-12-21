@@ -8,7 +8,7 @@ translated_from:
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "c4d0cdb6f4"
+  keeping-tools-current: "1676023533"
   the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -178,7 +178,10 @@ les supprime) et lesquels elle garderait autrement. Un réglage que la
 nouvelle version garde autrement (par exemple une clé devenue un simple
 réglage) ne peut pas être repris : dans ce seul cas, retire l'outil et
 réinstalle-le. Pour un module qui tourne dans son propre conteneur, la
-confirmation montre aussi la nouvelle version. Avant la mise à jour, le
+confirmation montre aussi la nouvelle version, et le dit quand elle vient
+d'une autre source qu'avant. L'image exacte est à un clic, et affichée
+d'emblée quand la source a changé, quand la version seule ne montre pas ce
+qui a changé, ou quand palaia n'a pas vérifié le module. Avant la mise à jour, le
 module a dix secondes pour enregistrer ce qu'il est en train de faire, et
 si la nouvelle version ne démarre pas, palaia relance la précédente avec
 exactement les droits, ports et réglages que tu avais approuvés pour elle,

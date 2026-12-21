@@ -236,6 +236,26 @@ def record_cloud_check(home: Path, url: str, passed: bool) -> None:
     _update_choices(home, change, has_memories=lambda: bool(VaultRegistry(home).names()))
 
 
+def clear_skipped(home: Path, step: SkippableStep) -> None:
+    """Forget that ``step`` was skipped, once it was answered another way.
+
+    Issue #1225: "Don't tidy up" stores ``model`` as skipped; once a model is
+    chosen after all, that answer no longer holds, so a later return to no
+    model (``config.yaml``, ``palaia_model_set``) asks again on the
+    Overview. Nothing is written when the step was not skipped.
+    """
+
+    with _CHOICES_LOCK:
+        choices = _read_choices(home)
+        if not choices:
+            return
+        skipped = choices.get("skipped")
+        if not isinstance(skipped, list) or step not in skipped:
+            return
+        choices["skipped"] = [item for item in skipped if item != step]
+        _write_choices(home, choices)
+
+
 def build_setup_router(
     config: HubConfig,
     *,
@@ -429,5 +449,6 @@ __all__ = [
     "SetupStatus",
     "SetupUpdate",
     "build_setup_router",
+    "clear_skipped",
     "record_cloud_check",
 ]

@@ -8,7 +8,7 @@ translated_from:
   changing-a-tools-settings: "3fa5fbb9aa"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "c4d0cdb6f4"
+  keeping-tools-current: "1676023533"
   the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -174,7 +174,10 @@ die neue Version anders aufbewahrt (zum Beispiel ein Schlüssel, der zu einer
 normalen Einstellung geworden ist), lässt sich nicht übernehmen: In diesem
 einen Fall entfernst du das Tool und installierst es neu. Bei einem Add-on,
 das in seinem eigenen Container läuft, zeigt die Bestätigung auch die neue
-Version. Vor dem Update bekommt das Add-on zehn Sekunden, um zu speichern,
+Version und sagt es, wenn sie aus einer anderen Quelle kommt als bisher. Das
+genaue Image ist einen Klick entfernt und wird gleich gezeigt, wenn sich die
+Quelle geändert hat, wenn die Version allein die Änderung nicht zeigt oder
+wenn palaia das Add-on nicht geprüft hat. Vor dem Update bekommt das Add-on zehn Sekunden, um zu speichern,
 was es gerade tut. Startet die neue Version nicht, startet palaia die
 vorherige wieder, mit genau den Rechten, Ports und Einstellungen, die du für
 sie genehmigt hast, und sagt das. Eine Installation oder ein Update, das auf

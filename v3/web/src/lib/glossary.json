@@ -6,6 +6,26 @@
       "not": [
         "add-on helper"
       ]
+    },
+    {
+      "concept": "Tool set",
+      "term": "tool set",
+      "not": [
+        "curator profile",
+        "default profile",
+        "MCP profile",
+        "profile path",
+        "no profile at path",
+        "a profile of your own"
+      ]
+    },
+    {
+      "concept": "Tidying up (Memories › Tidying up)",
+      "term": "Tidying up",
+      "not": [
+        "Memories › Consolidation",
+        "Memories > Consolidation"
+      ]
     }
   ],
   "de": [
@@ -136,6 +156,14 @@
       "not": [
         "Add-on-Helfer"
       ]
+    },
+    {
+      "concept": "Tidying up (Gedächtnisse › Aufräumen)",
+      "term": "Aufräumen",
+      "not": [
+        "Memories › Consolidation",
+        "Gedächtnisse › Konsolidierung"
+      ]
     }
   ],
   "es": [
@@ -224,6 +252,13 @@
       "not": [
         "ayudante de complementos"
       ]
+    },
+    {
+      "concept": "Tidying up (Memorias › Ordenar)",
+      "term": "Ordenar",
+      "not": [
+        "Memorias › Consolidación"
+      ]
     }
   ],
   "fr": [
@@ -296,6 +331,13 @@
       "term": "superviseur des modules",
       "not": [
         "service auxiliaire des modules"
+      ]
+    },
+    {
+      "concept": "Tidying up (Mémoires › Rangement)",
+      "term": "Rangement",
+      "not": [
+        "Mémoires › Consolidation"
       ]
     }
   ],
@@ -405,6 +447,13 @@
       "not": [
         "aiutante per i componenti aggiuntivi",
         "aiutante dei componenti aggiuntivi"
+      ]
+    },
+    {
+      "concept": "Tidying up (Memorie › Riordino)",
+      "term": "Riordino",
+      "not": [
+        "Memorie › Consolidamento"
       ]
     }
   ]

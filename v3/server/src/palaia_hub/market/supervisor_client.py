@@ -20,6 +20,8 @@ from ..supervisor.service import AddonStatus, RouteGatewayStatus, SupervisorInfo
 DEFAULT_CONTROL_DIR = "/run/palaia-addons"
 SOCKET_NAME = "supervisor.sock"
 TOKEN_NAME = "token"
+#: Seconds the hub waits for an add-on's health output (#1207).
+HEALTH_OUTPUT_TIMEOUT = 3.0
 
 NOT_RUNNING = (
     "the add-on supervisor is not running on this server, so container add-ons "
@@ -57,6 +59,7 @@ class AddonRuntime(Protocol):
     async def remove(self, key: str, *, keep_data: bool = False) -> None: ...
     async def volume_exists(self, key: str) -> bool | None: ...
     async def health_output(self, key: str) -> str | None: ...
+    async def logs(self, key: str, *, tail: int) -> str: ...
     async def attach_hub(self) -> None: ...
 
 
@@ -179,13 +182,25 @@ class SupervisorClient:
     async def health_output(self, key: str) -> str | None:
         """What the add-on's health check printed last (issue #1204);
         ``None`` when there is nothing, or this supervisor cannot say (an
-        older one)."""
+        older one).
+
+        A short timeout (#1207): every listing of the installed add-ons asks
+        for it, one add-on after another, and the answer is only a hint.
+        """
         try:
-            response = await self._call("GET", f"/v1/addons/{key}/health")
+            response = await self._call(
+                "GET", f"/v1/addons/{key}/health", timeout=HEALTH_OUTPUT_TIMEOUT
+            )
         except SupervisorRequestError:
             return None
         output = response.json().get("output")
         return output if isinstance(output, str) else None
+
+    async def logs(self, key: str, *, tail: int) -> str:
+        """The add-on's last ``tail`` lines of output (issue #1210)."""
+        response = await self._call("GET", f"/v1/addons/{key}/logs", params={"tail": str(tail)})
+        logs = response.json().get("logs")
+        return logs if isinstance(logs, str) else ""
 
     async def attach_hub(self) -> None:
         await self._call("POST", "/v1/hub/attach")

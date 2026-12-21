@@ -148,7 +148,10 @@ your settings it keeps, which it no longer uses (palaia deletes them) and
 which it would keep differently. A setting the new version keeps
 differently (a key that became a plain setting, for example) cannot be
 carried over: in that one case, remove the tool and install it again. For an add-on that runs in its own container, the confirmation also
-shows the new version. Before the update the add-on gets ten seconds to save
+shows the new version, and says so when it comes from another source than
+before. The exact image is one click away, and shown right away when the
+source changed, when the version alone does not show what changed, or when
+palaia has not reviewed the add-on. Before the update the add-on gets ten seconds to save
 what it is doing, and if the new version does not start, palaia starts the
 previous one again with exactly the rights, ports and settings you approved
 for it, and says so. An install or update that fails halfway puts back what

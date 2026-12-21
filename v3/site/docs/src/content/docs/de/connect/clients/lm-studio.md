@@ -5,7 +5,7 @@ title: "LM Studio"
 description: "Verbinde LM Studio mit deinem gemeinsamen Gedächtnis."
 ---
 
-Dauer: etwa ein Befehl · 1 Min..
+Dauer: etwa ein Befehl · 1 Min.
 
 ## Eine Zeile kopieren {#copy-one-line}
 

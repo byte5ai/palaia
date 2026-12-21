@@ -1404,7 +1404,7 @@ def build_vault_server(
 
     # SPEC-702: tidy this memory up now. MASTERPLAN §4 rule 8 (MCP App?):
     # no; the run goes on in the background and its journal is a note, and
-    # the dashboard's Memories > Consolidation screen is the place to look at and undo it.
+    # the dashboard's Memories > Tidying up screen is the place to look at and undo it.
     @server.tool(
         name="consolidate_run",
         description=desc(

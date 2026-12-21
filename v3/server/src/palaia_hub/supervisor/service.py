@@ -483,25 +483,32 @@ class AddonSupervisor:
         )
 
     async def health_output(self, key: str) -> str | None:
-        """What the image's health check printed last, while the add-on runs.
+        """What the image's health check printed when it last passed, while it runs.
 
         ``None`` when it does not run, its image declares no health check,
-        or the check has printed nothing yet. The browser add-on reports
+        or no check has passed and printed something yet. The browser add-on reports
         the state of its route there (issue #1204); the supervisor passes
         the text on unread, cut to :data:`MAX_HEALTH_OUTPUT` characters.
+
+        Read without the add-on's lock, as :meth:`logs` is (#1207): an
+        :meth:`apply` holds it through a whole image pull, and the hub asks
+        for this on every listing of the installed add-ons.
         """
-        check_key(key)
-        async with self._locks[key]:
-            attrs = await self._managed_container(key)
+        attrs = await self._managed_container(check_key(key))
         if attrs is None:
             return None
         state = attrs.get("State") or {}
         if not state.get("Running"):
             return None
         log = (state.get("Health") or {}).get("Log")
-        if not isinstance(log, list) or not log or not isinstance(log[-1], dict):
+        if not isinstance(log, list):
             return None
-        output = log[-1].get("Output")
+        # The last check that passed (#1208): a failed one prints why it
+        # failed, not the route, and must not hide the route reported before.
+        passed = [entry for entry in log if isinstance(entry, dict) and entry.get("ExitCode") == 0]
+        if not passed:
+            return None
+        output = passed[-1].get("Output")
         if not isinstance(output, str) or not output.strip():
             return None
         return output.strip()[:MAX_HEALTH_OUTPUT]

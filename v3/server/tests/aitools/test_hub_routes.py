@@ -26,6 +26,7 @@ from palaia_hub.config import HubConfig
 from palaia_hub.curator.models import SessionResult
 from palaia_hub.curator.session import SessionRequest
 from palaia_hub.oauth.login import SESSION_COOKIE
+from palaia_hub.setup_api import SETUP_FILE, clear_skipped
 from palaia_hub.upstream.secrets import SecretStore
 
 CONFIG_TEXT = "# my own comment, keep it\nmode: locked\nport: 8420\n"
@@ -51,6 +52,7 @@ def _router(home: Path, fake_path: Path | None, selection: ModelSelection):  # t
         secret_store=secrets,
         ledger=SpendingLedger(home),
         curator_active=lambda: selection.current.choice != "none",
+        model_chosen=lambda: clear_skipped(home, "model"),
     )
     return router, secrets
 
@@ -455,6 +457,20 @@ def test_a_choice_is_persisted_to_config_yaml_keeping_the_rest(hub: Hub) -> None
         "choice": "none",
         "tool": "codex",
     }
+
+
+def test_choosing_a_model_forgets_an_earlier_dont_tidy_up(hub: Hub) -> None:
+    # Issue #1225: "Don't tidy up" stays only until a model is chosen, so a
+    # later return to no model asks on the Overview again.
+    setup = hub.home / SETUP_FILE
+    setup.write_text(json.dumps({"completed": True, "skipped": ["cloud", "model"]}))
+    assert hub.client.put("/api/model", json={"choice": "none"}).status_code == 200
+    assert json.loads(setup.read_text())["skipped"] == ["cloud", "model"]
+
+    hub.fake.ready_tool("codex")
+    assert hub.client.put("/api/model", json={"choice": "tool", "tool": "codex"}).status_code == 200
+    assert json.loads(setup.read_text()) == {"completed": True, "skipped": ["cloud"]}
+    assert hub.client.get("/api/setup").json()["skipped"] == ["cloud"]
 
 
 @dataclass
