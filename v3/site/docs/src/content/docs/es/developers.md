@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "61536d2d7d"
   _intro: "da442d95c5"
   the-memorys-file-format: "9b6a2b522c"
-  the-connection-protocol: "f5574b3113"
+  the-connection-protocol: "336821b4ca"
   building-an-add-on: "6dfe84fe57"
   automating-and-reacting-to-activity: "6796d0fde8"
   coming-from-the-previous-version: "688320bcfd"
@@ -73,7 +73,7 @@ Algunos detalles con los que se encuentra quien escribe un cliente:
   vuelve a iniciar sesión cuando caduca su token de acceso (por defecto, a
   los 15 minutos).
 - Los datos de inicio de sesión de una dirección de conexión se publican en
-  `/.well-known/oauth-protected-resource/mcp/<profile>`, y cada dirección de
+  `/.well-known/oauth-protected-resource/mcp/<tool set>`, y cada dirección de
   conexión responde con o sin barra al final.
 
 ## Crear un complemento {#building-an-add-on}

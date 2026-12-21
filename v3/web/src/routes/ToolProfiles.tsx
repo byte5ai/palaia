@@ -2,7 +2,7 @@
  * Settings › Advanced (SPEC-305, issues 570 and 571): tool sets and tool
  * names — the settings most setups never need.
  *
- * A tool set (a "tool profile" in config.yaml) is a named address that
+ * A tool set (a `gateway.profiles` entry in config.yaml) is a named address that
  * limits which memories and add-ons an AI app sees: "Codex gets the work
  * memory only; Claude Desktop gets everything". Everything here reads and
  * writes SPEC-301's REST surface (`/api/gateway/profiles`,

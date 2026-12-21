@@ -482,14 +482,14 @@ class ClientsCheck:
                         code="token-unknown-profile",
                         severity="error",
                         detail=(
-                            f"client {info.name!r} is bound to the profile "
+                            f"client {info.name!r} is bound to the tool set "
                             f"{info.profile!r}, which this hub no longer serves — every "
                             f"call it makes is refused."
                         ),
                         fix=(
-                            f"Bring that profile back in config.yaml's `gateway.profiles`, "
+                            f"Bring that tool set back in config.yaml's `gateway.profiles`, "
                             f"or revoke the token (`palaia token revoke {info.id}`) and "
-                            f"issue a new one for a profile that exists."
+                            f"issue a new one for a tool set that exists."
                         ),
                         subject=info.id,
                     )

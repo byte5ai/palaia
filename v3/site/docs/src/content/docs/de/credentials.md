@@ -8,7 +8,7 @@ translated_from:
   what-it-cannot-prevent: "30bc521623"
   add-a-credential: "35bd7f79e2"
   use-it-from-an-ai-app: "0a82d257c4"
-  use-it-from-your-scripts: "6b0e72100b"
+  use-it-from-your-scripts: "e93ae0261a"
   walkthrough-higgsfield: "22203fe476"
   when-a-request-is-refused: "6673019bae"
   behind-an-outbound-proxy: "e0572d850d"
@@ -133,7 +133,7 @@ und unverändert hinaus. Ein Programm, das palaia umgeht, sendet nur den
 Platzhalter, den der Dienst ablehnt, also gelangt nichts nach außen.
 
 Außerhalb deines Heimnetzes funktioniert das über deinen Cloud-Zugang
-(siehe [Profile & Zugang](/access/)), sobald er eingeschaltet ist.
+(siehe [Tool-Sets & Zugang](/access/)), sobald er eingeschaltet ist.
 
 ## Schritt für Schritt: Higgsfield {#walkthrough-higgsfield}
 

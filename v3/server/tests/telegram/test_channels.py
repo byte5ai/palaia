@@ -162,7 +162,7 @@ def test_a_session_destination_needs_a_channel_name() -> None:
 def test_a_session_destination_needs_the_profile_that_receives() -> None:
     with pytest.raises(ValidationError, match="needs `profile`"):
         TelegramDestination.model_validate({"kind": "session", "session": "laptop"})
-    with pytest.raises(ValidationError, match="`profile` is only meaningful"):
+    with pytest.raises(ValidationError, match=r"`profile` \(the tool set\) is only meaningful"):
         TelegramDestination.model_validate({"kind": "event", "profile": "default"})
 
 
@@ -226,7 +226,7 @@ async def test_nobody_listening_is_a_failed_delivery_that_says_so(
     outcome = await channel_service.handle_update("personal", _dm(1))
     assert outcome.routed is True
     assert outcome.delivered is False
-    assert "of MCP profile 'default' is listening on channel 'laptop'" in outcome.detail
+    assert "of tool set 'default' is listening on channel 'laptop'" in outcome.detail
     # The detail is the hub's own words, never the message text.
     assert "deploy please" not in outcome.detail
     recent = channel_service.recent_messages()[0]
@@ -401,7 +401,7 @@ async def test_a_wrong_secret_or_another_profile_is_refused(
         await channels.wait(
             profile="default", handle=opened.handle, session_secret="wrong", wait_seconds=0
         )
-    with pytest.raises(NotPermittedError, match="opened through MCP profile 'default'"):
+    with pytest.raises(NotPermittedError, match="opened through tool set 'default'"):
         await channels.wait(
             profile="other",
             handle=opened.handle,
@@ -484,7 +484,7 @@ async def test_after_a_restart_another_profile_cannot_claim_the_session(
     before = SessionChannels(directory, may_receive=_allow_default, now=clock)
     opened = await before.open(profile="default", name="laptop")
     after = SessionChannels(directory, may_receive=_allow_default, now=clock)
-    with pytest.raises(NotPermittedError, match="opened through MCP profile 'default'"):
+    with pytest.raises(NotPermittedError, match="opened through tool set 'default'"):
         await after.wait(
             profile="other",
             handle=opened.handle,
@@ -621,7 +621,7 @@ def test_a_session_route_whose_profile_may_not_send_warns(api: FakeBotApi) -> No
         directory=DirectoryService(DirectoryStore(":memory:")),
     )
     warnings = TelegramRuntime(service, api).startup_warnings()
-    assert any("of MCP profile 'default', which has no send permission" in w for w in warnings)
+    assert any("of tool set 'default', which has no send permission" in w for w in warnings)
 
 
 def test_a_hub_without_a_directory_warns_about_a_session_route(api: FakeBotApi) -> None:

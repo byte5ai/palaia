@@ -9,7 +9,7 @@ tooling.
   Node runtime). See its own docstring for the environment variables it
   reads and the wire protocol it speaks.
 - `manifest.template.json` — the MCPB manifest, with `user_config`
-  placeholders for the hub URL, token/OAuth issuer, and profile.
+  placeholders for the hub URL, token/OAuth issuer, and tool set.
 - `icon.png` — palaia's app icon, rendered from `v3/design/app-icon.svg`
   (`v3/deploy/stores/README.md` says how).
 - `build.mjs` — stages the template, validates it, packs it, and signs it

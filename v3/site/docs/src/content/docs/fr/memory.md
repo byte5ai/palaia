@@ -11,7 +11,7 @@ translated_from:
   when-a-note-has-a-known-problem: "429209c557"
   finding-things-again: "a9272756ae"
   is-your-ai-tool-actually-using-it: "95e8788bd6"
-  more-than-one-memory: "54f38d633d"
+  more-than-one-memory: "4f074dedfa"
   a-temporary-memory-for-one-task: "9fff55769a"
   starting-from-something-instead-of-nothing: "a450daa089"
 ---
@@ -195,7 +195,7 @@ mémoires qu'il a le droit de lire et d'écrire.
 Tu peux avoir des mémoires séparées — travail et perso, c'est la séparation la
 plus courante — et décider, par outil d'IA ou par connexion, laquelle il peut
 voir. Elles restent vraiment séparées : rien ne passe de l'une à l'autre tout
-seul. [Profils et accès](/access/) explique comment le configurer.
+seul. [Jeux d'outils et accès](/access/) explique comment le configurer.
 
 ## Une mémoire temporaire pour une tâche {#a-temporary-memory-for-one-task}
 

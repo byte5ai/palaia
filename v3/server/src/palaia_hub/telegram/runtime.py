@@ -232,10 +232,10 @@ class TelegramRuntime:
             ):
                 warnings.append(
                     f"telegram route {route.bot}/{route.chat} delivers to a Claude "
-                    f"Code session of MCP profile {destination.profile!r}, which has "
+                    f"Code session of tool set {destination.profile!r}, which has "
                     "no send permission, so every message it claims is refused: a "
                     "session only receives from chats it may answer. Fix: let that "
-                    "profile send to the chat."
+                    "tool set send to the chat."
                 )
         return warnings
 

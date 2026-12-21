@@ -446,7 +446,7 @@ class AuthorizationServer:
             resource = self.resources.resource_url(profile)
         except KeyError as exc:
             raise OAuthError(
-                "invalid_target", f"this hub serves no MCP profile named {profile!r}."
+                "invalid_target", f"this hub serves no tool set named {profile!r}."
             ) from exc
         return {
             "resource": resource,

@@ -174,7 +174,7 @@ def resolve_profiles(
             # profile may take its path, or it would collide with it.
             raise GatewaySettingsError(
                 f"config.yaml: gateway.profiles[path={profile.path!r}] uses the path of "
-                "palaia's own consolidation profile. Fix: give this profile another path "
+                "palaia's own consolidation tool set. Fix: give this tool set another path "
                 "(lowercase letters, digits, '-', '_')."
             )
         pending = [v for v in profile.vaults if v not in known]
@@ -184,7 +184,7 @@ def resolve_profiles(
                 "key(s) %s not yet registered on this hub — its tools stay "
                 "absent until the vault is created (the dashboard wizard, "
                 "or `palaia import ...`), but its OAuth scopes (if "
-                "oauth.enabled) are already reserved for this profile.",
+                "oauth.enabled) are already reserved for this tool set.",
                 profile.path,
                 sorted(pending),
             )
@@ -197,7 +197,7 @@ def resolve_profiles(
                 f"config.yaml: gateway.profiles[path={profile.path!r}] references "
                 f"external server(s) {unknown_upstreams} that are not listed under "
                 f"`gateway.upstreams` (it lists: {sorted(known_upstreams) or 'none'}). "
-                "Fix: add the server there, or remove it from this profile's "
+                "Fix: add the server there, or remove it from this tool set's "
                 "`upstreams` list."
             )
         resolved.append(
