@@ -147,16 +147,13 @@ describe("Settings › Model", () => {
     renderPage();
     const group = await choices();
     const codex = await group.findByRole("radio", { name: /^Codex/ });
-    expect(codex).toHaveTextContent("Signed in · plan: Plus");
+    expect(codex).toHaveTextContent("Plan: Plus");
     expect(group.getByRole("radio", { name: /No model/ })).toHaveAttribute("aria-checked", "true");
-    // A tool that is not signed in is shown, not offered.
-    const claude = group.getByRole("radio", { name: /^Claude Code/ });
-    expect(claude).toHaveAttribute("aria-disabled", "true");
-    fireEvent.click(claude);
-    expect(claude).toHaveAttribute("aria-checked", "false");
-    // Ready tools come first.
+    // A tool that is not ready is not offered here; the AI tools list shows
+    // it with its state (issue #1240).
+    expect(group.queryByRole("radio", { name: /^Claude Code/ })).not.toBeInTheDocument();
     const names = group.getAllByRole("radio").map((r) => r.querySelector(".radiocard__name")?.textContent);
-    expect(names.slice(0, 2)).toEqual(["Codex", "Claude Code"]);
+    expect(names[0]).toBe("Codex");
     expect(screen.getByText(/same usage limits as your own use of the tool/)).toBeInTheDocument();
 
     fireEvent.click(codex);
@@ -315,15 +312,15 @@ describe("Settings › Model", () => {
     expect(screen.getByText(/curator\.runner_command is set in palaia's config\.yaml/)).toBeInTheDocument();
   });
 
-  it("lists a tool whose sign-in could not be checked as unchecked, not as not signed in", async () => {
-    fakeHub(modelView(), {
+  it("keeps a saved tool that is no longer ready, with its state: unchecked, not as not signed in", async () => {
+    fakeHub(modelView({ choice: "tool", tool: "codex" }), {
       ...TOOLS,
       tools: [tool({ tool: "codex", label: "Codex", state: "sign_in_unknown", signed_in: null })],
     });
     renderPage();
     const group = await choices();
     const card = await group.findByRole("radio", { name: /^Codex/ });
-    expect(card).toHaveAttribute("aria-disabled", "true");
+    expect(card).toHaveAttribute("aria-checked", "true");
     expect(card).toHaveTextContent(/couldn't check the sign-in just now/i);
     expect(card).not.toHaveTextContent(/not signed in/i);
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
@@ -333,10 +330,11 @@ describe("Settings › Model", () => {
     const hub = fakeHub(modelView(), { ...TOOLS, tools: [tool({ tool: "codex", label: "Codex", state: "signed_out" })] });
     renderPage();
     const group = await choices();
-    expect(await group.findByRole("radio", { name: /^Codex/ })).toHaveAttribute("aria-disabled", "true");
+    await group.findByRole("radio", { name: /No model/ });
+    expect(group.queryByRole("radio", { name: /^Codex/ })).not.toBeInTheDocument();
     hub.state.tools = TOOLS;
     fireEvent.click(screen.getByRole("button", { name: "Check again" }));
-    await waitFor(() => expect(group.getByRole("radio", { name: /^Codex/ })).not.toHaveAttribute("aria-disabled"));
+    expect(await group.findByRole("radio", { name: /^Codex/ })).toBeInTheDocument();
     expect(hub.calls.filter((c) => c.method === "POST" && c.path === "/api/ai-tools/refresh")).toHaveLength(1);
   });
 });

@@ -1478,7 +1478,8 @@ export type AiToolState =
   | "sign_in_unknown"
   | "signed_in"
   | "cannot_confine"
-  | "checking";
+  | "checking"
+  | "check_incomplete";
 
 export interface AiToolRow {
   tool: AiToolName;
