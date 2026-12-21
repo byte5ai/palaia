@@ -18,9 +18,12 @@ component that is not on ``direct``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from .common import RouteKind
+
+if TYPE_CHECKING:
+    from .settings import NetworkSettings
 
 #: How an add-on takes the route (catalog ``network_route``).
 AddonRouteMode = Literal["env", "settings", "ignored"]
@@ -122,8 +125,56 @@ class DirectRoutes:
         return None
 
 
+class ConfiguredRoutes:
+    """The saved route, for a palaia command outside the running server.
+
+    Only the running server has the route gateway's address and key, so a
+    command such as ``palaia curator`` or ``palaia doctor`` cannot use a
+    ``proxy`` or ``tailscale`` route. It must not go out directly instead:
+    every component on such a route is refused here with a plain reason, and
+    only components on ``direct`` connect.
+    """
+
+    def __init__(self, settings: NetworkSettings) -> None:
+        self._settings = settings
+
+    def kind_for(self, component: str) -> RouteKind:
+        return self._settings.kind_for(component)
+
+    def _reason(self, component: str) -> str:
+        return (
+            f"{component} is set to the network route ({self.kind_for(component)}), which only "
+            "palaia's running server can use; this command does not connect directly instead"
+        )
+
+    def hub_route(self) -> HubRoute:
+        kind = self.kind_for("hub")
+        if kind == "direct":
+            return HubRoute(kind="direct")
+        return HubRoute(kind=kind, error=self._reason("palaia"))
+
+    async def helper_route(self, tool: str, *, tag: str | None = None) -> ProcessRoute | None:
+        if self.kind_for(f"aitool:{tool}") == "direct":
+            return None
+        raise RouteUnavailable(self._reason(tool))
+
+    async def addon_route_env(self, addon_key: str, mode: AddonRouteMode) -> dict[str, str] | None:
+        if self.kind_for(f"addon:{addon_key}") == "direct":
+            return None
+        raise RouteUnavailable(self._reason(addon_key))
+
+    async def job_route_env(self) -> dict[str, str] | None:
+        if self.kind_for("hub") == "direct":
+            return None
+        raise RouteUnavailable(self._reason("palaia"))
+
+    async def tool_used(self, tool: str, tag: str | None, *, network_expected: bool) -> None:
+        return None
+
+
 __all__ = [
     "AddonRouteMode",
+    "ConfiguredRoutes",
     "DirectRoutes",
     "HubRoute",
     "ProcessRoute",

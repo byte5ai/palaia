@@ -47,6 +47,7 @@ from .common import (
 )
 from .provider import AddonRouteMode, HubRoute, ProcessRoute, RouteUnavailable
 from .settings import NetworkSettings, render_network_section
+from .transport import set_route_provider
 
 logger = logging.getLogger(__name__)
 
@@ -176,12 +177,17 @@ class NetworkRouteService:
         self._routed_http_factory = routed_http_factory
         self._clock = clock
         self._key = self._load_key()
+        # Programs the hub starts itself (an external server's process) get
+        # the hub's route in their environment once; they are restarted
+        # whenever that route changes.
+        self._hub_listeners: list[Callable[[], Awaitable[None]]] = []
         self._gateway = _Gateway()
         self._addons: AddonRoutes | None = None
         self._lock = asyncio.Lock()
         self._tools: dict[str, _ToolEvidence] = {}
         self._checks = _Checks()
         self._applied_at = clock()
+        self._last_hub_route = self.hub_route()
 
     # ------------------------------------------------------------ settings
 
@@ -195,6 +201,22 @@ class NetworkRouteService:
 
     def set_addon_routes(self, addons: AddonRoutes | None) -> None:
         self._addons = addons
+
+    def on_hub_route_change(self, listener: Callable[[], Awaitable[None]]) -> None:
+        """Call ``listener`` whenever the hub's route (or the gateway's
+        address in it) changes."""
+        self._hub_listeners.append(listener)
+
+    async def _notify_hub_route(self) -> None:
+        current = self.hub_route()
+        previous, self._last_hub_route = self._last_hub_route, current
+        if (previous.kind, previous.proxy_url) == (current.kind, current.proxy_url):
+            return
+        for listener in self._hub_listeners:
+            try:
+                await listener()
+            except Exception:  # noqa: BLE001 - one listener must not stop the others
+                logger.exception("could not follow the hub's new network route")
 
     def set_helper(self, helper: Any | None) -> None:
         self._helper = helper
@@ -351,6 +373,7 @@ class NetworkRouteService:
                     )
                 else:
                     self._note_gateway(status, wanted=config is not None)
+        await self._notify_hub_route()
         if self._addons is not None:
             try:
                 await self._addons.apply_routes()
@@ -394,6 +417,7 @@ class NetworkRouteService:
             logger.warning("could not read the route gateway's state")
             return
         self._note_gateway(status, wanted=True)
+        await self._notify_hub_route()
 
     # ------------------------------------------------------------ provider
 
@@ -580,7 +604,7 @@ class NetworkRouteService:
             return None
         names = []
         for row in getattr(detect, "tools", []) or []:
-            if getattr(row, "installed", False) or getattr(row, "version", None):
+            if getattr(row, "found", False):
                 names.append(str(row.tool))
         return names
 
@@ -762,7 +786,7 @@ class NetworkRouteService:
             state.state, state.detail = "failing", str(exc)
             return state
         try:
-            result = await helper.route_check(tool, route.as_helper() if route else None)
+            result = await helper.route_check(tool, route)
         except Exception as exc:  # noqa: BLE001 - shown, not raised
             state.state = "failing"
             state.detail = clean_text(str(exc)) or "The check could not run."
@@ -937,3 +961,5 @@ class NetworkRouteRuntime:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._task
             self._task = None
+        # The hub is shutting down: nothing asks this service any more.
+        set_route_provider(None)

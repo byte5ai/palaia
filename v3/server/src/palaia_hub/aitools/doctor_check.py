@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 
 from ..doctor.context import DoctorContext
 from ..doctor.framework import Finding
+from ..netroute.provider import ConfiguredRoutes
 from .client import (
     HelperClient,
     HelperError,
@@ -32,7 +33,7 @@ class ModelAccessCheck:
     id = "model"
     title = "Model access"
 
-    def __init__(self, client_factory: Callable[[], HelperClient] = HelperClient.from_env) -> None:
+    def __init__(self, client_factory: Callable[[], HelperClient] | None = None) -> None:
         self._client_factory = client_factory
 
     async def run(self, context: DoctorContext) -> Sequence[Finding]:
@@ -40,7 +41,13 @@ class ModelAccessCheck:
         if model.choice != "tool" or model.tool is None:
             return []
         label = _LABELS.get(model.tool, model.tool)
-        client = self._client_factory()
+        # SPEC-709: this command cannot use a network route; a tool on one is
+        # not started from here (never directly instead).
+        client = (
+            self._client_factory()
+            if self._client_factory is not None
+            else HelperClient.from_env(routes=ConfiguredRoutes(context.config.network))
+        )
         reason = client.unavailable_reason()
         if reason is not None:
             return [
@@ -94,6 +101,19 @@ class ModelAccessCheck:
                 )
             ]
         row = result.tool(model.tool)
+        if row is not None and row.found and row.route_error is not None:
+            return [
+                Finding(
+                    code="ai-tool-on-network-route",
+                    severity="info",
+                    detail=(
+                        f"the curator uses {label} on its network route, which only palaia's "
+                        "running server can use, so this check does not start it."
+                    ),
+                    fix="Settings › Network route shows whether the route works for it.",
+                    subject="model.tool",
+                )
+            ]
         if row is None or not row.found or not row.signed_in or row.confinement == "failed":
             if row is None or not row.found:
                 state = "is no longer installed"

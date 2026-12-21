@@ -50,6 +50,7 @@ from fastmcp.server.providers.proxy import FastMCPProxy, StatefulProxyClient
 from mcp.shared.exceptions import McpError
 
 from ..i18n import Text, define_messages
+from ..netroute.transport import RouteUnavailable, mcp_client_factory, process_route_env
 from .models import UpstreamConfig
 from .oauth import UpstreamOAuth
 from .secrets import SecretStore, SecretStoreError
@@ -82,6 +83,11 @@ _T = define_messages(
                 "{name} needs a sign-in, but this hub keeps no "
                 "sign-ins. Fix: run the hub with a home directory it can write to."
             ),
+            "route_unavailable": (
+                "{name} is not started: palaia's network route cannot be used right now, "
+                "and palaia does not start it on this server's own connection instead. "
+                "Settings › Network route shows why."
+            ),
             "no_secret_store": (
                 "{name} needs the stored secret {secret!r}, but this "
                 "hub has no secret store. Fix: run the hub with a home directory "
@@ -111,6 +117,11 @@ _T = define_messages(
             "no_sign_in_store": (
                 "{name} braucht eine Anmeldung, aber dieser Hub speichert keine Anmeldungen. "
                 "Starte den Hub mit einem Home-Verzeichnis, in das er schreiben kann."
+            ),
+            "route_unavailable": (
+                "{name} wird nicht gestartet: Die Netzwerkroute von palaia ist gerade nicht "
+                "nutzbar, und palaia startet es nicht stattdessen über die eigene Verbindung "
+                "des Servers. Warum, steht unter Einstellungen › Netzwerkroute."
             ),
             "no_secret_store": (
                 "{name} braucht das gespeicherte Geheimnis {secret!r}, aber dieser Hub hat "
@@ -144,6 +155,11 @@ _T = define_messages(
                 "{name} necesita un inicio de sesión, pero este hub no guarda inicios de "
                 "sesión. Ejecuta el hub con un directorio de usuario en el que pueda escribir."
             ),
+            "route_unavailable": (
+                "{name} no se inicia: la ruta de red de palaia no se puede usar ahora, y "
+                "palaia no lo inicia en su lugar con la conexión propia del servidor. El "
+                "motivo está en Ajustes › Ruta de red."
+            ),
             "no_secret_store": (
                 "{name} necesita el secreto guardado {secret!r}, pero este hub no tiene "
                 "almacén de secretos. Ejecuta el hub con un directorio de usuario en el que "
@@ -171,6 +187,11 @@ _T = define_messages(
             "no_sign_in_store": (
                 "{name} nécessite une connexion, mais ce hub ne conserve aucune connexion. "
                 "Lance le hub avec un répertoire personnel où il peut écrire."
+            ),
+            "route_unavailable": (
+                "{name} n'est pas lancé : la route réseau de palaia est inutilisable pour "
+                "l'instant, et palaia ne le lance pas à la place sur la connexion propre du "
+                "serveur. La raison est dans Réglages › Route réseau."
             ),
             "no_secret_store": (
                 "{name} nécessite le secret enregistré {secret!r}, mais ce hub n'a pas de "
@@ -201,6 +222,11 @@ _T = define_messages(
             "no_sign_in_store": (
                 "{name} richiede un accesso, ma questo hub non conserva accessi. Avvia l'hub "
                 "con una home directory in cui può scrivere."
+            ),
+            "route_unavailable": (
+                "{name} non viene avviato: il percorso di rete di palaia ora non è "
+                "utilizzabile, e palaia non lo avvia al suo posto con la connessione del "
+                "server. Il motivo è in Impostazioni › Percorso di rete."
             ),
             "no_secret_store": (
                 "{name} richiede il segreto salvato {secret!r}, ma questo hub non ha un "
@@ -760,12 +786,24 @@ class UpstreamService:
                 # so a sign-in or renewal needs no new connection.
                 auth = self._oauth.auth(config.key)
             transport: ClientTransport = StreamableHttpTransport(
-                config.url, headers=headers or None, auth=auth
+                config.url,
+                headers=headers or None,
+                auth=auth,
+                httpx_client_factory=mcp_client_factory,
             )
         else:
             env = dict(config.env)
             for env_var, secret_name in sorted(config.env_secrets.items()):
                 env[env_var] = self._require_secret(config, secret_name)
+            # SPEC-709: a program started here follows the hub's network
+            # route through the proxy variables. A route that cannot be used
+            # starts nothing, never a program on the server's own connection.
+            try:
+                env.update(process_route_env())
+            except RouteUnavailable as exc:
+                raise UpstreamCredentialError(
+                    _T.later("route_unavailable", name=config.display_name)
+                ) from exc
             assert config.command is not None  # guaranteed by UpstreamConfig's validator
             transport = StdioTransport(
                 command=config.command,

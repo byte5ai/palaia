@@ -20,7 +20,7 @@ from palaia_hub.netroute.common import (
     gateway_password,
     status_token,
 )
-from palaia_hub.netroute.provider import RouteUnavailable
+from palaia_hub.netroute.provider import ProcessRoute, RouteUnavailable
 from palaia_hub.netroute.service import (
     CONTAINER_NO_PROXY,
     KEY_FILENAME,
@@ -357,7 +357,7 @@ async def test_check_measures_hub_and_tools_and_never_leaks_secrets(tmp_path: Pa
     assert rows["hub"]["address"] == "203.0.113.50"
     assert rows["aitool:claude"]["state"] == "ok"
     assert rows["aitool:claude"]["address"] == "192.0.2.10"
-    assert helper.checks[0][0] == "claude" and helper.checks[0][1] is not None
+    assert helper.checks[0][0] == "claude" and isinstance(helper.checks[0][1], ProcessRoute)
     assert ("codex", None) in helper.checks
     assert status["routes"]["direct"]["address"] == "203.0.113.50"
     text = json.dumps(status)
@@ -472,7 +472,7 @@ def _helper(
                     route_enforcement=enforcement,
                     route_enforcement_reason=reason,
                 ),
-                tools=[SimpleNamespace(tool=t, installed=True, version="1") for t in tools],
+                tools=[SimpleNamespace(tool=t, found=True) for t in tools],
             )
 
         async def route_check(self, tool: str, route: Any) -> Any:
