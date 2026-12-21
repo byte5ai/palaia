@@ -45,3 +45,14 @@ describe("generated connect pages", () => {
     }
   });
 });
+
+describe("connect page sentences", () => {
+  // Issue 1151: a catalog value that ends with an abbreviation's period
+  // (German "1 Min.") must not leave the template's own period after it.
+  it("never end a line with a doubled period", async () => {
+    const pages = await buildGeneratedPages();
+    for (const [relPath, contents] of pages) {
+      expect(contents, relPath).not.toMatch(/[^.]\.\.$/m);
+    }
+  });
+});

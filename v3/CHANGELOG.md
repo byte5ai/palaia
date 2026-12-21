@@ -31,6 +31,12 @@ capability a user would notice.
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
 
+### Documentation
+
+- The German "Connect your AI" pages end their time line with one period
+  instead of two ("… · 1 Min."); the page generator no longer adds its own
+  period after a value that already ends with one (#1151).
+
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
 palaia takes over the look of its website: the new logo everywhere, and in
