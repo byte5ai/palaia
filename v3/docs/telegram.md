@@ -242,9 +242,17 @@ message must not wait for it. A target that cannot answer through its API
 (a routine, a ChatGPT workspace agent, an HTTP service) gets the bot, chat
 and message id with the message, so an agent connected to palaia can answer
 with `telegram_reply`. Nothing is kept on disk: a call that is still
-retrying when the hub stops is lost (ADR-006). The route's
+retrying when the hub stops is lost (ADR-006). palaia remembers only the
+update's id and whether a call of it may have reached the target: Telegram's
+redelivery of an update is handed over once, except when no attempt before
+could have reached the target (no connection, or refused before the call);
+then it is handed over again under the same retry key and hourly slot. The route's
 `max_calls_per_hour` and the target's own limit both apply; a message over
-either limit is not handed on, and a `target.failed` event says so.
+either limit is not handed on, and a `target.failed` event says so. Whether
+the target takes the message (it exists, is switched on and has calls left)
+is decided before the route returns, so the webhook answer, the dashboard's
+recent list and `telegram.message.handled` report a refused message as not
+delivered, with the reason.
 
 There is no `kind: automation`. Automations fire off hub events, so
 `kind: event` *is* how a Telegram message triggers one.

@@ -36,7 +36,7 @@ from ..messenger.models import MessengerError
 from ..notifications.store import NotificationStore
 from ..stash.models import StashError
 from ..stash.service import StashService
-from ..targets.framing import Forward
+from ..targets.framing import Forward, new_marker
 from ..targets.service import TargetService
 from ..vault import VaultNotFoundError, VaultRegistry
 from . import conditions
@@ -62,6 +62,10 @@ logger = logging.getLogger("palaia_hub.automations.dispatcher")
 DEFAULT_MAX_ATTEMPTS = 5
 _BASE_BACKOFF_SECONDS = 2.0
 _MAX_BACKOFF_SECONDS = 300.0
+#: The longest wait a target's ``Retry-After`` may put before the next
+#: attempt of a delivery (issue #1165). Longer than the in-memory retries'
+#: bound: the outbox keeps the delivery on disk, so it can wait an hour.
+_MAX_RETRY_AFTER_SECONDS = 3600.0
 
 #: ``(event_name, data)`` — the same narrow shape
 #: :data:`palaia_hub.events.schema.HubEventHook` uses, so wiring this into
@@ -119,6 +123,16 @@ AGENT_BUSY_DEAD_LETTER_SECONDS = 24 * 3600.0
 class ActionError(RuntimeError):
     """A rendered action could not be executed. Always a plain-language
     message — never a bare exception repr."""
+
+
+class RetryLaterActionError(ActionError):
+    """An action that may be tried again, not before ``retry_after``
+    seconds when the receiver said so (a target's ``Retry-After``, issue
+    #1165)."""
+
+    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class PermanentActionError(ActionError):
@@ -202,6 +216,9 @@ def render_action(action: Action, envelope: Envelope, *, automation_id: str = ""
             # The same on every retry of this delivery, so a target that
             # recognises retries acts once (issue #1103).
             "call_id": f"palaia-automation-{automation_id}-{envelope.id}",
+            # The label's marker, drawn once: every retry sends the same body
+            # under the same ``Idempotency-Key`` (issue #1164).
+            "marker": new_marker(),
         }
     if isinstance(action, AgentAction):
         return {
@@ -405,6 +422,9 @@ class AutomationDispatcher:
         except _PERMANENT_FAILURES as exc:
             self._fail(row, attempt, automation, error=str(exc), permanent=True)
             return
+        except RetryLaterActionError as exc:
+            self._fail(row, attempt, automation, error=str(exc), retry_after=exc.retry_after)
+            return
         except (ActionError, VaultServiceError, VaultNotFoundError) as exc:
             self._fail(row, attempt, automation, error=str(exc))
             return
@@ -430,6 +450,7 @@ class AutomationDispatcher:
         *,
         error: str,
         permanent: bool = False,
+        retry_after: float | None = None,
     ) -> None:
         if permanent or attempt >= self._max_attempts:
             logger.warning(
@@ -447,7 +468,12 @@ class AutomationDispatcher:
                 attempt,
                 error,
             )
-            self._outbox.mark_retry(row.id, delay_seconds=_backoff_seconds(attempt), error=error)
+            # Not before the receiver's own wait, when it said one
+            # (bounded), so the attempts are not used up while it waits.
+            delay = max(
+                _backoff_seconds(attempt), min(retry_after or 0.0, _MAX_RETRY_AFTER_SECONDS)
+            )
+            self._outbox.mark_retry(row.id, delay_seconds=delay, error=error)
 
     def _emit_event(
         self,
@@ -543,6 +569,8 @@ class AutomationDispatcher:
             conversation=f"automation:{automation.id}",
             call_id=str(rendered.get("call_id") or f"palaia-automation-{automation.id}"),
             event=str(rendered.get("event", "")) or None,
+            # A row queued before the marker was kept gets a new one.
+            marker=str(rendered.get("marker") or "") or new_marker(),
         )
         result = await self._targets.call(
             str(rendered.get("target", "")),
@@ -555,7 +583,7 @@ class AutomationDispatcher:
         if result.ok:
             return
         if result.retryable:
-            raise ActionError(result.detail)
+            raise RetryLaterActionError(result.detail, retry_after=result.retry_after)
         raise PermanentActionError(result.detail)
 
     async def _execute_agent(self, automation: AutomationRecord, rendered: dict[str, Any]) -> None:
@@ -736,6 +764,7 @@ __all__ = [
     "AgentStarter",
     "OwnerMessenger",
     "PermanentActionError",
+    "RetryLaterActionError",
     "AutomationDispatcher",
     "render_action",
 ]

@@ -697,7 +697,7 @@ class OAuthSettings(BaseModel):
             message = (
                 "config.yaml: `oauth.profiles` is deprecated and no longer read — "
                 "the OAuth server now always issues tokens for the gateway's own "
-                "profiles (the `gateway:` section, or the single 'default' profile "
+                "tool sets (`gateway.profiles`, or the single 'default' tool set "
                 "when that section is absent). Fix: remove `oauth.profiles` from "
                 "config.yaml."
             )
@@ -1304,10 +1304,16 @@ class HubConfig(BaseModel):
 
 
 def palaia_home() -> Path:
-    """Return the platform data dir for the hub, honoring ``PALAIA_HOME``."""
+    """Return the platform data dir for the hub, honoring ``PALAIA_HOME``.
+
+    Always absolute (issue #1178): a relative ``PALAIA_HOME`` such as
+    ``./data`` is resolved against the current directory here, once, so no
+    path built from the hub home later (a memory's default folder, the
+    stores' files) is relative and refused or read from another place.
+    """
     override = os.environ.get("PALAIA_HOME")
     if override:
-        return Path(override).expanduser()
+        return Path(override).expanduser().absolute()
     return Path(user_data_dir(APP_NAME, appauthor=False))
 
 

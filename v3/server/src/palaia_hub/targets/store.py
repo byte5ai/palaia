@@ -20,7 +20,7 @@ from ..config import palaia_home
 from ..i18n import define_messages
 from ..security.files import harden_file
 from ..vault.atomic import atomic_write_text
-from .models import TargetConfig
+from .models import TargetConfig, collecting_problems
 
 logger = logging.getLogger("palaia_hub.targets.store")
 
@@ -45,6 +45,10 @@ _T = define_messages(
                 "a target's kind cannot change from {old!r} to {new!r}. Fix: create a new "
                 "target of that kind instead."
             ),
+            "invalid_enable": (
+                "target {name!r} cannot be switched on as it is saved. Edit it and save it "
+                "again: {problem}"
+            ),
         },
         "de": {
             "exists": "Ein Ziel namens {name!r} gibt es schon. Lösung: Wähl einen anderen Namen.",
@@ -57,6 +61,10 @@ _T = define_messages(
                 "Die Art eines Ziels lässt sich nicht von {old!r} zu {new!r} ändern. Lösung: "
                 "Leg stattdessen ein neues Ziel dieser Art an."
             ),
+            "invalid_enable": (
+                "Das Ziel {name!r} lässt sich so, wie es gespeichert ist, nicht einschalten. "
+                "Bearbeite es und speicher es erneut: {problem}"
+            ),
         },
         "es": {
             "exists": "Ya existe un destino llamado {name!r}. Solución: elige otro nombre.",
@@ -68,6 +76,10 @@ _T = define_messages(
                 "El tipo de un destino no puede pasar de {old!r} a {new!r}. Solución: crea un "
                 "destino nuevo de ese tipo."
             ),
+            "invalid_enable": (
+                "El destino {name!r} no se puede encender tal como está guardado. Edítalo y "
+                "vuelve a guardarlo: {problem}"
+            ),
         },
         "fr": {
             "exists": "Une cible nommée {name!r} existe déjà. Solution : choisis un autre nom.",
@@ -78,6 +90,10 @@ _T = define_messages(
             "kind_change": (
                 "Le type d'une cible ne peut pas passer de {old!r} à {new!r}. Solution : crée "
                 "plutôt une nouvelle cible de ce type."
+            ),
+            "invalid_enable": (
+                "La cible {name!r} ne peut pas être activée telle qu'elle est enregistrée. "
+                "Modifie-la et enregistre-la à nouveau : {problem}"
             ),
         },
         "it": {
@@ -92,6 +108,10 @@ _T = define_messages(
             "kind_change": (
                 "Il tipo di una destinazione non può passare da {old!r} a {new!r}. Soluzione: "
                 "crea invece una nuova destinazione di quel tipo."
+            ),
+            "invalid_enable": (
+                "La destinazione {name!r} non si può accendere così come è salvata. Modificala "
+                "e salvala di nuovo: {problem}"
             ),
         },
     },
@@ -115,12 +135,24 @@ def parse_target(data: Mapping[str, Any]) -> TargetConfig:
     return _ADAPTER.validate_python(dict(data))
 
 
+def _describe(exc: ValidationError) -> str:
+    return "; ".join(
+        f"{'.'.join(str(p) for p in error['loc']) or '<record>'}: {error['msg']}"
+        for error in exc.errors()
+    )
+
+
 class TargetStore:
     """Create, list, change, switch and delete targets."""
 
     def __init__(self, home: Path | None = None) -> None:
         self.home = Path(home).expanduser() if home is not None else palaia_home()
         self._records: dict[str, TargetConfig] = {}
+        #: What is wrong with a record loaded switched off (issue #1196).
+        self._problems: dict[str, str] = {}
+        #: Records of ``targets.yaml`` that are wrong in shape: kept as they
+        #: are and written back unchanged, so a hand-edit can still fix them.
+        self._unreadable: list[Any] = []
         self._load()
 
     @property
@@ -146,29 +178,63 @@ class TargetStore:
                 "delete it to start over."
             )
         for index, item in enumerate(raw["targets"], start=1):
+            data = item if isinstance(item, Mapping) else {}
             try:
-                record = parse_target(item if isinstance(item, Mapping) else {})
+                record = parse_target(data)
             except ValidationError as exc:
-                problems = "; ".join(
-                    f"{'.'.join(str(p) for p in error['loc']) or '<record>'}: {error['msg']}"
-                    for error in exc.errors()
-                )
-                raise TargetError(
-                    f"{path}: target record #{index} is invalid ({problems}). Fix: correct "
-                    "that record in the file, or remove it."
-                ) from exc
+                # One bad record must not stop the hub (issue #1196): a target
+                # an earlier build accepted, or a hand-edited one, loads
+                # switched off, with what is wrong, and stays editable; the
+                # service refuses to call it until it is saved valid again.
+                loaded = self._load_invalid(path, index, data, exc)
+                if loaded is None:
+                    self._unreadable.append(item)
+                    continue
+                record = loaded
             self._records[record.name] = record
 
-    def _save(self) -> None:
+    def _load_invalid(
+        self, path: Path, index: int, data: Mapping[str, Any], exc: ValidationError
+    ) -> TargetConfig | None:
+        try:
+            with collecting_problems() as problems:
+                record = parse_target(data)
+        except ValidationError as shape:
+            logger.warning(
+                "%s: target record #%d is invalid and was not loaded (%s). Fix: correct that "
+                "record in the file, or remove it.",
+                path,
+                index,
+                _describe(shape),
+            )
+            return None
+        problem = " ".join(problems) or _describe(exc)
+        logger.warning(
+            "%s: target %r is invalid, so it was loaded switched off. Edit it and save it "
+            "again: %s",
+            path,
+            record.name,
+            problem,
+        )
+        self._problems[record.name] = problem
+        return record.model_copy(update={"enabled": False})
+
+    def _commit(self, records: dict[str, TargetConfig]) -> None:
+        """Write ``records`` atomically, then make them the current state.
+
+        In that order: a write that fails leaves the running hub on the state
+        ``targets.yaml`` still holds, so the API's error and what applies
+        agree, before and after a restart.
+        """
         self.home.mkdir(parents=True, exist_ok=True)
         payload = {
-            "targets": [
-                r.model_dump(mode="json", exclude_none=True) for r in self._records.values()
-            ]
+            "targets": [r.model_dump(mode="json", exclude_none=True) for r in records.values()]
+            + list(self._unreadable)
         }
         text = _HEADER + yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
         atomic_write_text(self.store_path, text)
         harden_file(self.store_path)
+        self._records = records
 
     # ------------------------------------------------------------- queries
 
@@ -184,6 +250,11 @@ class TargetStore:
             raise TargetNotFoundError(_T("not_found", name=name))
         return record
 
+    def problem(self, name: str) -> str | None:
+        """What is wrong with the target ``name`` as it was loaded, or
+        ``None`` when it is valid (issue #1196)."""
+        return self._problems.get(name)
+
     def secret_names(self) -> set[str]:
         """Every secret any target names (so nothing else takes one over)."""
         names: set[str] = set()
@@ -198,8 +269,7 @@ class TargetStore:
             raise TargetError(_T("exists", name=target.name))
         now = _now()
         record = target.model_copy(update={"created_at": now, "updated_at": now})
-        self._records[record.name] = record
-        self._save()
+        self._commit({**self._records, record.name: record})
         logger.info("created target %r (%s)", record.name, record.kind)
         return record
 
@@ -210,22 +280,25 @@ class TargetStore:
         if target.kind != old.kind:
             raise TargetError(_T("kind_change", old=old.kind, new=target.kind))
         record = target.model_copy(update={"created_at": old.created_at, "updated_at": _now()})
-        self._records[name] = record
-        self._save()
+        self._commit({**self._records, name: record})
+        # It was validated as it came in, so whatever was wrong is fixed.
+        self._problems.pop(name, None)
         logger.info("changed target %r", name)
         return record
 
     def set_enabled(self, name: str, enabled: bool) -> TargetConfig:
         old = self.require(name)
+        problem = self._problems.get(name)
+        if enabled and problem is not None:
+            raise TargetError(_T("invalid_enable", name=name, problem=problem))
         record = old.model_copy(update={"enabled": enabled, "updated_at": _now()})
-        self._records[name] = record
-        self._save()
+        self._commit({**self._records, name: record})
         return record
 
     def delete(self, name: str) -> None:
         self.require(name)
-        del self._records[name]
-        self._save()
+        self._commit({key: record for key, record in self._records.items() if key != name})
+        self._problems.pop(name, None)
         logger.info("deleted target %r", name)
 
 

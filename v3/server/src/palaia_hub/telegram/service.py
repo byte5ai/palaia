@@ -278,6 +278,21 @@ class TargetRouteError(TelegramError):
     dashboard's recent list may show them as they are."""
 
 
+class HandOverOutcome(Protocol):
+    """Whether a target took a rule's message (issue #1155): decided before
+    the call is made, so a refusal (switched off, an hourly limit used up)
+    is reported as not delivered."""
+
+    @property
+    def accepted(self) -> bool: ...
+
+    @property
+    def detail(self) -> str: ...
+
+    @property
+    def duplicate(self) -> bool: ...
+
+
 class TargetSink(Protocol):
     """Where a ``kind: target`` route delivers (issue #1103): the agent
     targets, :class:`palaia_hub.targets.service.TargetService` structurally.
@@ -299,7 +314,7 @@ class TargetSink(Protocol):
         rule: str,
         rule_limit: int | None,
         on_reply: Any = None,
-    ) -> None: ...
+    ) -> HandOverOutcome: ...
 
 
 class OutboundFence(Protocol):
@@ -882,7 +897,7 @@ class TelegramService:
         async def relay(answer: str) -> None:
             await self.reply_to_origin(message, answer, sender=f"target:{name}")
 
-        self.targets.hand_over(
+        handed = self.targets.hand_over(
             name,
             text=self._body(message),
             # Fixed words and ids only: a display name or a group title is
@@ -900,6 +915,12 @@ class TelegramService:
             rule_limit=destination.max_calls_per_hour,
             on_reply=relay if can_reply else None,
         )
+        if not handed.accepted:
+            # The target's own sentence: it names the target and the limit,
+            # never the message.
+            raise TargetRouteError(handed.detail)
+        if handed.duplicate:
+            return f"already handed to agent target {name!r} before; not sent again"
         if can_reply:
             return f"handed to agent target {name!r}; its answer comes back to this chat"
         return f"handed to agent target {name!r}; it answers only through palaia's tools"
@@ -1176,15 +1197,15 @@ class TelegramService:
         grant = self.settings.grant(profile)
         if grant is None:
             raise NotPermittedError(
-                f"MCP profile {profile!r} may not send Telegram messages: no "
+                f"tool set {profile!r} may not send Telegram messages: no "
                 "telegram.grants entry names it. Fix: add one naming the bots "
-                "and chats this profile may address — there is no implicit "
-                "permission for an unlisted profile."
+                "and chats this tool set may address — there is no implicit "
+                "permission for an unlisted tool set."
             )
         allowed = self._grant_allows(grant, bot, chat)
         if not allowed:
             raise NotPermittedError(
-                f"MCP profile {profile!r} may not send to {chat} through bot "
+                f"tool set {profile!r} may not send to {chat} through bot "
                 f"{bot!r}. Its grant covers bots {grant.bots} and chats "
                 f"{grant.chats}."
             )
@@ -1264,7 +1285,7 @@ class TelegramService:
             },
         )
         logger.info(
-            "telegram: profile %r sent message %d to chat %s via bot %r",
+            "telegram: tool set %r sent message %d to chat %s via bot %r",
             profile,
             sent.message_id,
             sent.chat_id,
@@ -1302,8 +1323,8 @@ class TelegramService:
             )
         if sender != profile:
             raise NotPermittedError(
-                f"message {message_id} in chat {chat_id} was sent by MCP profile "
-                f"{sender!r}, not {profile!r}. A profile edits and deletes its "
+                f"message {message_id} in chat {chat_id} was sent by tool set "
+                f"{sender!r}, not {profile!r}. A tool set edits and deletes its "
                 "own messages only."
             )
 

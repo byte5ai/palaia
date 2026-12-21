@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "2bd0f2f21a"
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
-  set-up-a-bot: "818d004a0c"
+  set-up-a-bot: "eb1438546f"
   decide-where-messages-go: "f9a1cdb0bf"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
@@ -64,7 +64,7 @@ erreichen sie nur auf dem Weg, den du ihnen vorgegeben hast.
      einfache Wahl.
    - **Telegram schickt sie** — Telegram liefert jede Nachricht an palaias
      öffentliche Adresse, das braucht also den Modus Cloud oder Öffentlich
-     (siehe [Profile & Zugang](/access/)). Gib ein **Zustellgeheimnis** ein,
+     (siehe [Tool-Sets & Zugang](/access/)). Gib ein **Zustellgeheimnis** ein,
      einen zufälligen Wert deiner Wahl. Richte den Bot dann selbst mit
      Telegrams Aufruf `setWebhook` auf palaia aus: Die Adresse ist die
      öffentliche Adresse deines palaia, gefolgt von `/telegram/webhook/` und

@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "61536d2d7d"
   _intro: "da442d95c5"
   the-memorys-file-format: "9b6a2b522c"
-  the-connection-protocol: "f5574b3113"
+  the-connection-protocol: "336821b4ca"
   building-an-add-on: "6dfe84fe57"
   automating-and-reacting-to-activity: "6796d0fde8"
   coming-from-the-previous-version: "688320bcfd"
@@ -67,7 +67,7 @@ Alcuni dettagli in cui si imbatte chi scrive un client:
   l'accesso quando scade il suo access token (dopo 15 minuti per impostazione
   predefinita).
 - I dettagli di accesso per un indirizzo di connessione sono pubblicati in
-  `/.well-known/oauth-protected-resource/mcp/<profile>`, e ogni indirizzo di connessione
+  `/.well-known/oauth-protected-resource/mcp/<tool set>`, e ogni indirizzo di connessione
   risponde con o senza la barra finale.
 
 ## Creare un componente aggiuntivo {#building-an-add-on}

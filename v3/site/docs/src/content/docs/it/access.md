@@ -1,8 +1,8 @@
 ---
-title: Profili e accesso
+title: Set di strumenti e accesso
 description: Fin dove arriva la tua memoria, chi può accedere e cosa può fare davvero ogni strumento collegato.
 translated_from:
-  _frontmatter: "dd15b056ae"
+  _frontmatter: "930463ee16"
   _intro: "4dba5b2f72"
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
   who-can-sign-in: "dbe9691599"

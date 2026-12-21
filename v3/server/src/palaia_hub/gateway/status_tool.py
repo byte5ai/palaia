@@ -86,7 +86,7 @@ def _access(vault_key: str) -> tuple[bool, bool]:
 def _summary(result: MemoryStatusResult) -> str:
     who = f"as {result.client!r}" if result.client else "without a token"
     lines = [
-        f"Connected to palaia {result.hub_version} {who}, profile {result.profile!r}. "
+        f"Connected to palaia {result.hub_version} {who}, tool set {result.profile!r}. "
         "This answer came from the hub, so the connection works."
     ]
     if not result.memories:
@@ -156,7 +156,7 @@ async def memory_status() -> ToolResult:
     # server, also when a parent or a semantic-routing router calls it.
     server = get_server()
     if not isinstance(server, ProfileServer):
-        raise RuntimeError("memory_status runs only on a profile's own server")
+        raise RuntimeError("memory_status runs only on a tool set's own server")
     token = get_access_token()
     memories: list[MemoryAccess] = []
     for vault in server.palaia_vaults:

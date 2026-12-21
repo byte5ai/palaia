@@ -135,7 +135,7 @@ class UpstreamConfig(BaseModel):
             local command palaia spawns and talks to over its pipes.
         display_name: what a person calls this server ("Linear", "My
             weather box"). Shown in the dashboard and in the provenance line
-            a profile's IDENTITY block carries.
+            a tool set's IDENTITY block carries.
         namespace: the tool-name prefix its tools appear under
             (``<namespace>_<tool>``). Defaults to ``key`` with ``-`` turned
             into ``_``.

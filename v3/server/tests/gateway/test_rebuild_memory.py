@@ -77,7 +77,7 @@ async def _use(gateway: DynamicGateway) -> None:
         else:
             assert {"memory_status", "stash_set", "messenger_send"} <= names
             result = await client.call_tool("memory_status", {})
-        assert f"profile {PATH!r}" in str(result.content[0])
+        assert f"tool set {PATH!r}" in str(result.content[0])
 
 
 def _cached_functions() -> tuple[int, int]:

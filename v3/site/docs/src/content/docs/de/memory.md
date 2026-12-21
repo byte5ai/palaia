@@ -11,7 +11,7 @@ translated_from:
   when-a-note-has-a-known-problem: "429209c557"
   finding-things-again: "a9272756ae"
   is-your-ai-tool-actually-using-it: "95e8788bd6"
-  more-than-one-memory: "54f38d633d"
+  more-than-one-memory: "4f074dedfa"
   a-temporary-memory-for-one-task: "9fff55769a"
   starting-from-something-instead-of-nothing: "a450daa089"
 ---
@@ -190,7 +190,7 @@ auflistet, die sie lesen und beschreiben darf.
 Du kannst getrennte Gedächtnisse haben — Arbeit und Privates ist die übliche
 Aufteilung — und pro KI-App oder pro Verbindung festlegen, welches sie sehen
 kann. Sie bleiben wirklich getrennt: Nichts wandert von selbst vom einen ins
-andere. Wie du das einrichtest, steht unter [Profile & Zugang](/access/).
+andere. Wie du das einrichtest, steht unter [Tool-Sets & Zugang](/access/).
 
 ## Ein temporäres Gedächtnis für eine Aufgabe {#a-temporary-memory-for-one-task}
 

@@ -107,7 +107,7 @@ from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import BinaryIO
 
-from . import backup_check, backup_crypto
+from . import backup_check, backup_crypto, restore
 from .index.db import INDEX_RELATIVE_PATH
 from .index.embeddings import FASTEMBED_CACHE_RELATIVE_PATH, HF_HOME_RELATIVE_PATH
 from .state import faults
@@ -915,6 +915,12 @@ def _build_in_thread(
     writer = _QueueWriter(sink, cancelled)
     try:
         with contextlib.ExitStack() as stack:
+            # Issue #1171: no restore into the home while it is read, and
+            # one a process end cut off is finished before.
+            try:
+                stack.enter_context(restore.backup_lease(home))
+            except restore.RestoreError as exc:
+                raise BackupError(str(exc)) from exc
             if leased:
                 try:
                     stack.enter_context(backup_crypto.plain_archive_lease(home))

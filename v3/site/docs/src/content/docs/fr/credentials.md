@@ -8,7 +8,7 @@ translated_from:
   what-it-cannot-prevent: "30bc521623"
   add-a-credential: "35bd7f79e2"
   use-it-from-an-ai-app: "0a82d257c4"
-  use-it-from-your-scripts: "6b0e72100b"
+  use-it-from-your-scripts: "e93ae0261a"
   walkthrough-higgsfield: "22203fe476"
   when-a-request-is-refused: "6673019bae"
   behind-an-outbound-proxy: "e0572d850d"
@@ -131,7 +131,7 @@ palaia n'envoie que la valeur de remplacement, que le service refuse : rien
 ne fuit.
 
 En dehors de ton réseau domestique, ça fonctionne via ton accès cloud (voir
-[Profils et accès](/access/)) une fois qu'il est activé.
+[Jeux d'outils et accès](/access/)) une fois qu'il est activé.
 
 ## Exemple pas à pas : Higgsfield {#walkthrough-higgsfield}
 

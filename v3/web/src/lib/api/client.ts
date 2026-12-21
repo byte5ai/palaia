@@ -624,9 +624,11 @@ export type TargetSessionMode = "per_conversation" | "new" | "fixed";
 export type HttpMethod = "POST" | "PUT" | "PATCH" | "GET";
 
 /** A header an HTTP target sends: a plain value, or a stored secret. */
+/** A header to send. The hub answers both `value` and `secret` for every
+ * header, the unused one `null`; a request names only the one it uses. */
 export type TargetHeader =
-  | { name: string; value: string }
-  | { name: string; secret: string; prefix?: string };
+  | { name: string; value: string; secret?: null }
+  | { name: string; secret: string; prefix?: string; value?: null };
 
 interface TargetBase {
   name: string;
@@ -692,6 +694,10 @@ export interface TargetInfo {
   capabilities: TargetCapabilities;
   /** Secrets the target names that are not stored (yet). */
   missing_secrets: string[];
+  /** What is wrong with a target loaded from a file it is not valid in
+   * (issue 1196): it is switched off and never called until it is saved
+   * valid again. `null` for a valid target. */
+  problem?: string | null;
 }
 
 export interface TargetTestResult {
@@ -2804,4 +2810,6 @@ export const api = {
       `/api/secrets/${seg(name)}`,
       { value },
     ),
+  /** Remove a stored secret (404 when there is none under that name). */
+  deleteSecret: (name: string) => deleteRequest(`/api/secrets/${seg(name)}`),
 };

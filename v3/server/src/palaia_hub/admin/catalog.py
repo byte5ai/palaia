@@ -20,8 +20,8 @@ import asyncio
 import base64
 import binascii
 import dataclasses
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, get_args
 
 from ..agents.api import CreateAgentRequest, TestAgentRequest, UpdateAgentRequest
 from ..agents.api import SetEnabledRequest as AgentEnabledRequest
@@ -55,6 +55,8 @@ from ..messenger_api import SendAsOwnerRequest
 from ..modes.api import SelfTestRequest, TunnelRequest
 from ..oauth.sign_ins_api import SignInAdminRequest, SignOutRequest
 from ..stash_api import SetBody
+from ..targets.models import NAME_RE as TARGET_NAME_RE
+from ..targets.models import TargetKind
 from ..targets.routes import SetEnabledRequest as TargetEnabledRequest
 from ..targets.routes import TargetRequest
 from ..targets.routes import TestRequest as TargetTestRequest
@@ -1242,6 +1244,31 @@ async def _consent_matching(context: CallContext, entry_id: str, plan_hash: Any)
     return str(consent["token"])
 
 
+def _without_route(value: Any) -> Any:
+    """An installed add-on's REST shape (or a list of them) without its route.
+
+    #1209: the route's target and detail are text the add-on writes inside
+    its own container. The AI reads an admin tool's result as palaia's own
+    words, not labelled as untrusted content the way an add-on's tool
+    results are (:mod:`palaia_hub.upstream.untrusted`), so it is left out.
+    """
+    if isinstance(value, list):
+        return [_without_route(item) for item in value]
+    if isinstance(value, dict) and "upstream_key" in value and "route" in value:
+        return {key: item for key, item in value.items() if key != "route"}
+    return value
+
+
+def _routes_left_out(spec: AdminToolSpec) -> AdminToolSpec:
+    """``spec`` with :func:`_without_route` applied to its result (#1209)."""
+    inner = spec.handler
+
+    async def handler(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return _without_route(await inner(context, arguments))
+
+    return dataclasses.replace(spec, handler=handler)
+
+
 def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     install_fields, _install_required, install_defs = body_schema(InstallRequest)
     install_fields.pop("consent_token", None)
@@ -1303,7 +1330,7 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 
     async def list_addons(context: CallContext, arguments: dict[str, Any]) -> Any:
         return {
-            "installed": await context.route("GET", "/api/market/installed"),
+            "installed": _without_route(await context.route("GET", "/api/market/installed")),
             "container_support": await context.maybe("GET", "/api/market/supervisor"),
         }
 
@@ -1314,7 +1341,8 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             query={"q": arguments.get("query", ""), "source": arguments.get("source")},
         )
 
-    return [
+    # #1209: no result of these carries an add-on's route.
+    specs = [
         AdminToolSpec(
             name="palaia_addons_list",
             family="add-ons",
@@ -1450,6 +1478,7 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             body=ManualEntryCreate,
         ),
     ]
+    return [_routes_left_out(spec) for spec in specs]
 
 
 # --------------------------------------------------------------------- gateway
@@ -1487,8 +1516,9 @@ def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             name="palaia_tool_sets_list",
             family="gateway",
             description=(
-                "The tool sets (profiles) AI apps connect to: which memories, built-in "
-                "tools and outside servers each carries, and each memory's tool names."
+                "The tool sets AI apps connect to (`gateway.profiles` in config.yaml): which "
+                "memories, built-in tools and outside servers each carries, and each memory's "
+                "tool names."
             ),
             parameters=object_schema({}),
             handler=list_profiles,
@@ -1497,7 +1527,10 @@ def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_tool_set_create",
             "gateway",
-            "Create a tool set (profile) AI apps can connect to at /mcp/<path>.",
+            (
+                "Create a tool set (a `gateway.profiles` entry in config.yaml) AI apps can "
+                "connect to at /mcp/<path>."
+            ),
             "POST",
             "/api/gateway/profiles",
             body=CreateGatewayProfileRequest,
@@ -2028,6 +2061,30 @@ def automations_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 _TARGET_SECRET_ARGS = ("value", "url")
 
 
+def _target_refused_args(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """What a refused target create or update journals (issue #1188): the
+    target's name and kind, and only where they have the shape of one.
+    Whatever made the hub refuse it may be a token pasted into a field that
+    is not a secret (a routine id, a label), which neither the secret store
+    nor :data:`_TARGET_SECRET_ARGS` knows."""
+
+    def a_name(value: object) -> bool:
+        return isinstance(value, str) and TARGET_NAME_RE.fullmatch(value) is not None
+
+    safe: dict[str, Any] = {}
+    if a_name(arguments.get("name")):
+        safe["name"] = arguments["name"]
+    target = arguments.get("target")
+    if isinstance(target, Mapping):
+        kept: dict[str, Any] = {}
+        if target.get("kind") in get_args(TargetKind):
+            kept["kind"] = target["kind"]
+        if a_name(target.get("name")):
+            kept["name"] = target["name"]
+        safe["target"] = kept
+    return safe
+
+
 def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     """Issue #1103: the outside agents and services automations and Telegram
     rules hand work to. Secrets are named here, never passed: store a token
@@ -2053,6 +2110,7 @@ def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "/api/targets",
             body=TargetRequest,
             secret_args=_TARGET_SECRET_ARGS,
+            refused_args=_target_refused_args,
         ),
         route_tool(
             "palaia_target_update",
@@ -2063,6 +2121,7 @@ def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             body=TargetRequest,
             params=target,
             secret_args=_TARGET_SECRET_ARGS,
+            refused_args=_target_refused_args,
         ),
         route_tool(
             "palaia_target_enable",

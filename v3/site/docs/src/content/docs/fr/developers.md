@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "61536d2d7d"
   _intro: "da442d95c5"
   the-memorys-file-format: "9b6a2b522c"
-  the-connection-protocol: "f5574b3113"
+  the-connection-protocol: "336821b4ca"
   building-an-add-on: "6dfe84fe57"
   automating-and-reacting-to-activity: "6796d0fde8"
   coming-from-the-previous-version: "688320bcfd"
@@ -75,7 +75,7 @@ Quelques détails sur lesquels tombe l'auteur d'un client :
   Sans lui, le client se reconnecte quand son jeton d'accès expire (au
   bout de 15 minutes par défaut).
 - Les détails de connexion d'une adresse de connexion sont publiés à
-  `/.well-known/oauth-protected-resource/mcp/<profile>`, et chaque adresse
+  `/.well-known/oauth-protected-resource/mcp/<tool set>`, et chaque adresse
   de connexion répond avec ou sans barre oblique à la fin.
 
 ## Créer un module {#building-an-add-on}

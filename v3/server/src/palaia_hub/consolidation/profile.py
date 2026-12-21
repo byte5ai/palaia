@@ -56,7 +56,7 @@ CONSOLIDATION_TOOL_ACTIONS: tuple[str, ...] = ("search", "read", "list", "build_
 
 #: What a request without a live run token gets for a call.
 NO_RUN_TOKEN = (
-    "rejected: this profile serves only a consolidation run of this hub, with the "
+    "rejected: this tool set serves only a consolidation run of this hub, with the "
     "short-lived token the hub issued for that run."
 )
 
@@ -154,7 +154,7 @@ class ReadOnlyProfileMiddleware(Middleware):
         # a live run token gets nothing from this profile, not even its
         # server instructions.
         if self._run_scopes() is None:
-            logger.warning("consolidation profile refused %s: no live run token", context.method)
+            logger.warning("consolidation tool set refused %s: no live run token", context.method)
             raise _refusal(NO_RUN_TOKEN)
         return await call_next(context)
 
@@ -177,7 +177,7 @@ class ReadOnlyProfileMiddleware(Middleware):
         context: MiddlewareContext[mt.ReadResourceRequestParams],
         call_next: CallNext[mt.ReadResourceRequestParams, ResourceResult],
     ) -> ResourceResult:
-        logger.info("consolidation profile refused resource %s", context.message.uri)
+        logger.info("consolidation tool set refused resource %s", context.message.uri)
         raise _refusal(NOT_SERVED)
 
     async def on_list_prompts(
@@ -192,7 +192,7 @@ class ReadOnlyProfileMiddleware(Middleware):
         context: MiddlewareContext[mt.GetPromptRequestParams],
         call_next: CallNext[mt.GetPromptRequestParams, PromptResult],
     ) -> PromptResult:
-        logger.info("consolidation profile refused prompt %s", context.message.name)
+        logger.info("consolidation tool set refused prompt %s", context.message.name)
         raise _refusal(NOT_SERVED)
 
     async def on_list_tools(
@@ -215,10 +215,10 @@ class ReadOnlyProfileMiddleware(Middleware):
         name = context.message.name
         scopes = self._run_scopes()
         if scopes is None:
-            logger.warning("consolidation profile refused %s: no live run token", name)
+            logger.warning("consolidation tool set refused %s: no live run token", name)
             return ToolResult(content=NO_RUN_TOKEN, is_error=True)
         if name not in self.allowed_tool_names(scopes):
-            logger.info("consolidation profile refused %s", name)
+            logger.info("consolidation tool set refused %s", name)
             return ToolResult(
                 content=(
                     f"rejected: {name!r} is not available to this consolidation session. "

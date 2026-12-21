@@ -162,6 +162,11 @@ class AdminToolSpec:
     lockout: Lockout | None = None
     #: Arguments never written to the journal.
     secret_args: frozenset[str] = frozenset()
+    #: What a call that did not go through (refused, failed) journals
+    #: instead of its arguments: only what is safe to keep. A refused
+    #: argument may be a token pasted into the wrong field, which no secret
+    #: store knows yet (issue #1188). ``None`` journals the arguments.
+    refused_args: Callable[[Mapping[str, Any]], dict[str, Any]] | None = None
     read_only: bool = False
 
     @property
@@ -217,6 +222,7 @@ def route_tool(
     preview: Preview | None = None,
     lockout: Lockout | None = None,
     secret_args: Sequence[str] = (),
+    refused_args: Callable[[Mapping[str, Any]], dict[str, Any]] | None = None,
     read_only: bool = False,
 ) -> AdminToolSpec:
     """An admin tool that stands for exactly one hub route.
@@ -290,6 +296,7 @@ def route_tool(
         preview=preview,
         lockout=spec_lockout,
         secret_args=frozenset(secret_args),
+        refused_args=refused_args,
         read_only=read_only,
     )
 
@@ -479,6 +486,8 @@ class AdminToolkit:
         error: bool = False,
     ) -> ToolResult:
         secrets = self.secret_values()
+        if outcome == "failed" and spec.refused_args is not None:
+            args = spec.refused_args(args)
         safe_args = redact(args, secret_keys=spec.secret_args, secret_values=secrets)
         safe_message = str(redact(message, secret_values=secrets))
         safe_structured = (

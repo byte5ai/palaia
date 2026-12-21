@@ -27,8 +27,14 @@ A header that conventionally carries a credential (``Authorization``,
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import json
 import re
+from collections.abc import Iterator
+from contextvars import ContextVar
 from typing import Annotated, Literal
+from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -48,10 +54,22 @@ class TargetConfigError(ValueError):
 
 
 #: A target's name: what automations and Telegram rules refer to it by.
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+#: Checked with ``fullmatch``: ``$`` alone would also accept a trailing
+#: newline.
+NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
-#: An HTTP header name (RFC 9110 token characters).
-_HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$")
+#: Names the REST surface uses below ``/api/targets/`` for itself
+#: (``GET /api/targets/kinds``): a target with one could not be read by name.
+RESERVED_NAMES = frozenset({"kinds"})
+
+#: An HTTP header name (RFC 9110 token characters). Checked with
+#: ``fullmatch``: ``$`` alone would also accept a trailing newline.
+_HEADER_NAME_RE = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}")
+
+#: Control characters a header part must not hold (RFC 9110 field values
+#: allow a tab, nothing else below space, and no DEL): a line break would end
+#: the header and start another.
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 
 #: Headers whose value is a credential by convention: they take their value
 #: from the secret store only, never from ``targets.yaml``.
@@ -79,6 +97,45 @@ RESERVED_HEADERS = frozenset(
     }
 )
 
+#: Query parameters whose value is a credential by convention: an address
+#: carrying one belongs in the secret store (``url_secret``), not in plain
+#: ``targets.yaml``.
+CREDENTIAL_QUERY_PARAMS = frozenset(
+    {
+        "token",
+        "access_token",
+        "auth_token",
+        "api_key",
+        "apikey",
+        "api-key",
+        "key",
+        "secret",
+        "client_secret",
+        "password",
+        "passwd",
+        "pwd",
+        "auth",
+        "signature",
+        "sig",
+    }
+)
+
+
+def url_holds_credential(url: str) -> bool:
+    """Whether ``url`` carries a credential by its form: user info
+    (``user:pass@host``) or a query parameter named like a token."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if "@" in parts.netloc:
+        return True
+    return any(
+        name.strip().lower() in CREDENTIAL_QUERY_PARAMS
+        for name, _ in parse_qsl(parts.query, keep_blank_values=True)
+    )
+
+
 #: How many calls a target accepts per hour unless its owner says otherwise.
 DEFAULT_CALLS_PER_HOUR = 20
 
@@ -104,9 +161,17 @@ _T = define_messages(
                 "this name cannot be used. Fix: use 1-64 lowercase letters, digits, "
                 "'_' or '-', starting with a letter or digit."
             ),
+            "reserved_name": "the name {name!r} is reserved by palaia. Fix: pick another name.",
             "bad_header_name": (
                 "a header name is not valid. Fix: use letters, digits and '-', without spaces or "
                 "':'."
+            ),
+            "header_control": (
+                "a header's value or prefix holds a line break or another control character. "
+                "Fix: remove it."
+            ),
+            "content_type_control": (
+                "the content type holds a line break or another control character. Fix: remove it."
             ),
             "header_value_or_secret": (
                 "each header needs either a value or the name of a stored secret, not both."
@@ -122,6 +187,11 @@ _T = define_messages(
                 "address, not both."
             ),
             "bad_url": ("the address is not usable. Fix: use a full http:// or https:// address."),
+            "url_credential": (
+                "the address carries a user name, a password or a token, and a plain address is "
+                "stored and shown as it is. Fix: store the whole address as a secret and name "
+                "that secret as the address secret (url_secret) instead."
+            ),
             "get_no_body": "a GET call sends no body; leave the body empty or pick POST.",
             "bad_routine": (
                 "that is not a routine id. Fix: paste the routine's id (trig_...) or its "
@@ -156,9 +226,20 @@ _T = define_messages(
                 "Dieser Name geht nicht. Lösung: 1–64 Kleinbuchstaben, Ziffern, '_' oder "
                 "'-', beginnend mit einem Buchstaben oder einer Ziffer."
             ),
+            "reserved_name": (
+                "Den Namen {name!r} verwendet palaia selbst. Lösung: Wähl einen anderen Namen."
+            ),
             "bad_header_name": (
                 "Ein Header-Name ist ungültig. Lösung: Nur Buchstaben, Ziffern und '-', ohne "
                 "Leerzeichen und ':'."
+            ),
+            "header_control": (
+                "Der Wert oder das Präfix eines Headers enthält einen Zeilenumbruch oder ein "
+                "anderes Steuerzeichen. Lösung: Entferne es."
+            ),
+            "content_type_control": (
+                "Der Inhaltstyp enthält einen Zeilenumbruch oder ein anderes Steuerzeichen. "
+                "Lösung: Entferne es."
             ),
             "header_value_or_secret": (
                 "Jeder Header braucht entweder einen Wert oder den Namen eines "
@@ -178,6 +259,12 @@ _T = define_messages(
             "bad_url": (
                 "Die Adresse ist nicht verwendbar. Lösung: Gib eine vollständige "
                 "http://- oder https://-Adresse an."
+            ),
+            "url_credential": (
+                "Die Adresse enthält einen Benutzernamen, ein Passwort oder einen Token, und eine "
+                "einfache Adresse wird so gespeichert und angezeigt, wie sie ist. Lösung: "
+                "Speicher die ganze Adresse als Geheimnis und nenn stattdessen dieses Geheimnis "
+                "als Adress-Geheimnis (url_secret)."
             ),
             "get_no_body": (
                 "Ein GET-Aufruf sendet keinen Inhalt; lass den Inhalt leer oder wähl POST."
@@ -218,9 +305,18 @@ _T = define_messages(
                 "Este nombre no sirve. Solución: usa de 1 a 64 minúsculas, dígitos, '_' "
                 "o '-', empezando por una letra o un dígito."
             ),
+            "reserved_name": ("El nombre {name!r} lo reserva palaia. Solución: elige otro nombre."),
             "bad_header_name": (
                 "Un nombre de cabecera no es válido. Solución: usa letras, dígitos y '-', sin "
                 "espacios ni ':'."
+            ),
+            "header_control": (
+                "El valor o el prefijo de una cabecera contiene un salto de línea u otro carácter "
+                "de control. Solución: quítalo."
+            ),
+            "content_type_control": (
+                "El tipo de contenido contiene un salto de línea u otro carácter de control. "
+                "Solución: quítalo."
             ),
             "header_value_or_secret": (
                 "Cada cabecera necesita un valor o el nombre de un secreto guardado, no ambos."
@@ -239,6 +335,12 @@ _T = define_messages(
             "bad_url": (
                 "La dirección no es utilizable. Solución: usa una dirección completa "
                 "http:// o https://."
+            ),
+            "url_credential": (
+                "La dirección lleva un nombre de usuario, una contraseña o un token, y una "
+                "dirección simple se guarda y se muestra tal cual. Solución: guarda la dirección "
+                "completa como secreto y pon ese secreto como secreto de la dirección "
+                "(url_secret)."
             ),
             "get_no_body": "Una llamada GET no envía cuerpo; deja el cuerpo vacío o elige POST.",
             "bad_routine": (
@@ -275,9 +377,20 @@ _T = define_messages(
                 "Ce nom ne convient pas. Solution : 1 à 64 minuscules, chiffres, '_' "
                 "ou '-', en commençant par une lettre ou un chiffre."
             ),
+            "reserved_name": (
+                "Le nom {name!r} est réservé par palaia. Solution : choisis un autre nom."
+            ),
             "bad_header_name": (
                 "Un nom d'en-tête n'est pas valide. Solution : lettres, chiffres et '-' seulement,"
                 " sans espace ni ':'."
+            ),
+            "header_control": (
+                "La valeur ou le préfixe d'un en-tête contient un saut de ligne ou un autre "
+                "caractère de contrôle. Solution : retire-le."
+            ),
+            "content_type_control": (
+                "Le type de contenu contient un saut de ligne ou un autre caractère de contrôle. "
+                "Solution : retire-le."
             ),
             "header_value_or_secret": (
                 "Chaque en-tête a besoin d'une valeur ou du nom d'un secret enregistré, "
@@ -297,6 +410,12 @@ _T = define_messages(
             "bad_url": (
                 "L'adresse n'est pas utilisable. Solution : utilise une adresse "
                 "complète http:// ou https://."
+            ),
+            "url_credential": (
+                "L'adresse contient un nom d'utilisateur, un mot de passe ou un jeton, et une "
+                "adresse simple est enregistrée et affichée telle quelle. Solution : enregistre "
+                "l'adresse entière comme secret et indique plutôt ce secret comme secret de "
+                "l'adresse (url_secret)."
             ),
             "get_no_body": (
                 "Un appel GET n'envoie pas de contenu ; laisse le contenu vide ou choisis POST."
@@ -345,9 +464,20 @@ _T = define_messages(
                 "Questo nome non va bene. Soluzione: usa da 1 a 64 lettere minuscole, "
                 "cifre, '_' o '-', iniziando con una lettera o una cifra."
             ),
+            "reserved_name": (
+                "Il nome {name!r} è riservato a palaia. Soluzione: scegli un altro nome."
+            ),
             "bad_header_name": (
                 "Un nome di intestazione non è valido. Soluzione: usa lettere, cifre e '-', senza "
                 "spazi né ':'."
+            ),
+            "header_control": (
+                "Il valore o il prefisso di un'intestazione contiene un a capo o un altro "
+                "carattere di controllo. Soluzione: toglilo."
+            ),
+            "content_type_control": (
+                "Il tipo di contenuto contiene un a capo o un altro carattere di controllo. "
+                "Soluzione: toglilo."
             ),
             "header_value_or_secret": (
                 "Ogni intestazione ha bisogno di un valore o del nome di un segreto "
@@ -367,6 +497,12 @@ _T = define_messages(
             "bad_url": (
                 "L'indirizzo non è utilizzabile. Soluzione: usa un indirizzo completo "
                 "http:// o https://."
+            ),
+            "url_credential": (
+                "L'indirizzo contiene un nome utente, una password o un token, e un indirizzo "
+                "semplice viene salvato e mostrato così com'è. Soluzione: salva l'intero "
+                "indirizzo come segreto e indica invece quel segreto come segreto dell'indirizzo "
+                "(url_secret)."
             ),
             "get_no_body": (
                 "Una chiamata GET non invia contenuto; lascia vuoto il contenuto o scegli POST."
@@ -410,17 +546,53 @@ _T = define_messages(
 )
 
 
+#: While :func:`collecting_problems` runs: the refusals collected instead of
+#: raised. ``None`` otherwise, and every refusal raises.
+_PROBLEMS: ContextVar[list[str] | None] = ContextVar("target_problems", default=None)
+
+
+def _refuse(key: str, **fields: object) -> None:
+    """Refuse a target with the sentence ``key``: raise
+    :class:`TargetConfigError`, or, while :func:`collecting_problems` runs,
+    note the sentence and let validation go on."""
+    message = _T(key, **fields)
+    problems = _PROBLEMS.get()
+    if problems is None:
+        raise TargetConfigError(message)
+    if message not in problems:
+        problems.append(message)
+
+
+@contextlib.contextmanager
+def collecting_problems() -> Iterator[list[str]]:
+    """Validate leniently inside the block: a record whose fields have the
+    right shape but break a rule (a body type palaia cannot fill, a header
+    an earlier build accepted) is built anyway, and the sentences saying
+    what is wrong are collected in the list this yields (issue #1196).
+    Only :class:`palaia_hub.targets.store.TargetStore` uses this, to load
+    such a record switched off instead of refusing to start; a record that
+    is wrong in shape still fails."""
+    problems: list[str] = []
+    token = _PROBLEMS.set(problems)
+    try:
+        yield problems
+    finally:
+        _PROBLEMS.reset(token)
+
+
 def check_name(name: str) -> str:
     """``name`` if it can name a target; :class:`ValueError` otherwise."""
-    if not NAME_RE.match(name):
-        raise TargetConfigError(_T("bad_name"))
+    if not NAME_RE.fullmatch(name):
+        _refuse("bad_name")
+    if name in RESERVED_NAMES:
+        _refuse("reserved_name", name=name)
     return name
 
 
 def _secret_name(value: str) -> str:
     text = value.strip()
     if not text:
-        raise TargetConfigError(_T("secret_name_empty"))
+        _refuse("secret_name_empty")
     return text
 
 
@@ -440,19 +612,21 @@ class HeaderSpec(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> HeaderSpec:
-        if not _HEADER_NAME_RE.match(self.name):
-            raise TargetConfigError(_T("bad_header_name"))
+        if not _HEADER_NAME_RE.fullmatch(self.name):
+            _refuse("bad_header_name")
+        if _CONTROL_RE.search(self.value or "") or _CONTROL_RE.search(self.prefix):
+            _refuse("header_control")
         lowered = self.name.lower()
         if lowered in RESERVED_HEADERS:
-            raise TargetConfigError(_T("header_reserved", name=self.name))
+            _refuse("header_reserved", name=self.name)
         if (self.value is None) == (self.secret is None):
-            raise TargetConfigError(_T("header_value_or_secret"))
+            _refuse("header_value_or_secret")
         if self.secret is not None:
             self.secret = _secret_name(self.secret)
         elif lowered in CREDENTIAL_HEADERS:
-            raise TargetConfigError(_T("header_needs_secret", name=self.name))
+            _refuse("header_needs_secret", name=self.name)
         if self.prefix and self.secret is None:
-            raise TargetConfigError(_T("prefix_needs_secret"))
+            _refuse("prefix_needs_secret")
         return self
 
 
@@ -480,6 +654,13 @@ class _TargetBase(BaseModel):
     def secret_names(self) -> set[str]:
         """Every secret this target reads. Overridden per kind."""
         return set()
+
+    def session_generation(self) -> str:
+        """The provider identity the sessions this target keeps belong to
+        (issue #1154): a change of it starts new sessions, a change of
+        anything else (a label, a limit) keeps them. Overridden by kinds
+        that keep sessions."""
+        return ""
 
 
 #: The placeholders an HTTP target's body template knows.
@@ -553,18 +734,22 @@ class HttpTarget(_TargetBase):
     @model_validator(mode="after")
     def _check_http(self) -> HttpTarget:
         if (self.url is None) == (self.url_secret is None):
-            raise TargetConfigError(_T("url_or_secret"))
+            _refuse("url_or_secret")
         if self.url is not None:
             url = self.url.strip()
             if not re.match(r"^https?://[^\s/?#]+", url):
-                raise TargetConfigError(_T("bad_url"))
+                _refuse("bad_url")
+            if url_holds_credential(url):
+                _refuse("url_credential")
             self.url = url
         if self.url_secret is not None:
             self.url_secret = _secret_name(self.url_secret)
+        if _CONTROL_RE.search(self.content_type):
+            _refuse("content_type_control")
         if self.method == "GET" and self.body_template.strip():
-            raise TargetConfigError(_T("get_no_body"))
+            _refuse("get_no_body")
         if PLACEHOLDER_RE.search(self.body_template) and body_encoding(self.content_type) is None:
-            raise TargetConfigError(_T("body_needs_encoding"))
+            _refuse("body_needs_encoding")
         return self
 
     def secret_names(self) -> set[str]:
@@ -595,7 +780,7 @@ class ClaudeRoutineTarget(_TargetBase):
         if found:
             return found.group(1)
         if not _ROUTINE_ID_RE.match(text):
-            raise TargetConfigError(_T("bad_routine"))
+            _refuse("bad_routine")
         return text
 
     @field_validator("token_secret")
@@ -637,21 +822,28 @@ class ClaudeManagedAgentTarget(_TargetBase):
         self.agent_id = self.agent_id.strip()
         self.environment_id = self.environment_id.strip()
         if not _AGENT_ID_RE.match(self.agent_id):
-            raise TargetConfigError(_T("bad_agent_id"))
+            _refuse("bad_agent_id")
         if not _ENV_ID_RE.match(self.environment_id):
-            raise TargetConfigError(_T("bad_env_id"))
+            _refuse("bad_env_id")
         if self.session == "fixed":
             if not self.session_id:
-                raise TargetConfigError(_T("fixed_needs_session"))
-            self.session_id = self.session_id.strip()
-            if not _SESSION_ID_RE.match(self.session_id):
-                raise TargetConfigError(_T("bad_session_id"))
+                _refuse("fixed_needs_session")
+            else:
+                self.session_id = self.session_id.strip()
+                if not _SESSION_ID_RE.match(self.session_id):
+                    _refuse("bad_session_id")
         elif self.session_id is not None:
-            raise TargetConfigError(_T("session_only_fixed"))
+            _refuse("session_only_fixed")
         return self
 
     def secret_names(self) -> set[str]:
         return {self.api_key_secret}
+
+    def session_generation(self) -> str:
+        identity = json.dumps(
+            [self.agent_id, self.agent_version, self.environment_id, self.api_key_secret]
+        )
+        return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
 
 
 class ChatGptWorkspaceAgentTarget(_TargetBase):
@@ -680,7 +872,7 @@ class ChatGptWorkspaceAgentTarget(_TargetBase):
         if found:
             return found.group(1)
         if not _WORKSPACE_TRIGGER_RE.match(text):
-            raise TargetConfigError(_T("bad_workspace_trigger"))
+            _refuse("bad_workspace_trigger")
         return text
 
     @model_validator(mode="after")
@@ -689,12 +881,12 @@ class ChatGptWorkspaceAgentTarget(_TargetBase):
         if self.conversation == "fixed":
             key = (self.conversation_key or "").strip()
             if not key:
-                raise TargetConfigError(_T("fixed_needs_key"))
+                _refuse("fixed_needs_key")
             if not _CONVERSATION_KEY_RE.match(key):
-                raise TargetConfigError(_T("bad_conversation_key"))
+                _refuse("bad_conversation_key")
             self.conversation_key = key
         elif self.conversation_key is not None:
-            raise TargetConfigError(_T("key_only_fixed"))
+            _refuse("key_only_fixed")
         return self
 
     def secret_names(self) -> set[str]:
@@ -745,10 +937,15 @@ class TargetInfo(BaseModel):
     capabilities: KindInfo
     #: Secrets this target names that the secret store does not hold.
     missing_secrets: list[str] = Field(default_factory=list)
+    #: What is wrong with a target loaded from a ``targets.yaml`` it is not
+    #: valid in (issue #1196): it is switched off and never called until it is
+    #: saved valid again. ``None`` for a valid target.
+    problem: str | None = None
 
 
 __all__ = [
     "CREDENTIAL_HEADERS",
+    "CREDENTIAL_QUERY_PARAMS",
     "DEFAULT_CALLS_PER_HOUR",
     "DEFAULT_HTTP_BODY",
     "MAX_CALLS_PER_HOUR",
@@ -768,4 +965,6 @@ __all__ = [
     "TargetConfigError",
     "body_encoding",
     "check_name",
+    "collecting_problems",
+    "url_holds_credential",
 ]

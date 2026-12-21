@@ -19,7 +19,7 @@
  * personalized manifest before signing and streaming it (see
  * `palaia_hub.mcpb.builder`):
  *
- *   PALAIA_HUB_URL      required. The profile's MCP endpoint, e.g.
+ *   PALAIA_HUB_URL      required. The tool set's MCP endpoint, e.g.
  *                        "https://hub.example.com/mcp/default".
  *   PALAIA_TOKEN         a bearer token (SPEC-108). Mutually exclusive
  *                        with PALAIA_OAUTH — token mode wins if both are
@@ -29,9 +29,10 @@
  *                        a static token. Requires PALAIA_ISSUER.
  *   PALAIA_ISSUER        the authorization server's issuer origin, e.g.
  *                        "https://hub.example.com". OAuth mode only.
- *   PALAIA_PROFILE       the gateway profile name (used as the OAuth
- *                        `resource` indicator and to key the on-disk
- *                        credential cache). Defaults to "default".
+ *   PALAIA_PROFILE       the tool set's path (a `gateway.profiles` entry in
+ *                        config.yaml); used as the OAuth `resource`
+ *                        indicator and to key the on-disk credential
+ *                        cache. Defaults to "default".
  *   PALAIA_CREDENTIALS_FILE
  *                        override the on-disk path OAuth tokens are
  *                        cached at. Defaults under the OS config dir —
@@ -80,7 +81,7 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Where OAuth tokens are cached, keyed by hub URL so two profiles on the
+/** Where OAuth tokens are cached, keyed by hub URL so two tool sets on the
  * same machine never collide. Kept out of the bundle's own install
  * directory (which Claude Desktop can wipe/replace on update) — under the
  * user's own config-style directory instead. */

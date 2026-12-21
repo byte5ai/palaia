@@ -131,7 +131,7 @@ class ResourceRegistry:
             KeyError: ``profile`` is not served by this hub.
         """
         if profile not in self._profiles:
-            raise KeyError(f"no MCP profile {profile!r} on this hub")
+            raise KeyError(f"no tool set {profile!r} on this hub")
         return self.canonical_audience(profile)
 
     def canonical_audience(self, profile: str) -> str:
@@ -175,7 +175,7 @@ class ResourceRegistry:
             KeyError: ``profile`` is not served by this hub.
         """
         if profile not in self._profiles:
-            raise KeyError(f"no MCP profile {profile!r} on this hub")
+            raise KeyError(f"no tool set {profile!r} on this hub")
         return f"{self.issuer}/{_MCP_SEGMENT}/{profile}"
 
     def audiences(self) -> dict[str, str]:
@@ -198,7 +198,7 @@ class ResourceRegistry:
         ``<origin>/.well-known/oauth-protected-resource[/<base>]/<profile>``.
         """
         if profile not in self._profiles:
-            raise KeyError(f"no MCP profile {profile!r} on this hub")
+            raise KeyError(f"no tool set {profile!r} on this hub")
         suffix = "/".join((*self._base_segments, profile))
         return f"{self._origin}/.well-known/oauth-protected-resource/{suffix}"
 
@@ -225,8 +225,8 @@ class ResourceRegistry:
         if not self._profiles:
             raise OAuthError(
                 "invalid_target",
-                "this hub serves no MCP profiles, so no access token can be "
-                "audience-scoped to one. Fix: mount at least one gateway profile.",
+                "this hub serves no tool sets, so no access token can be "
+                "audience-scoped to one. Fix: mount at least one tool set.",
             )
         if resource is None or not resource.strip():
             if len(self._profiles) == 1:
@@ -234,17 +234,17 @@ class ResourceRegistry:
             raise OAuthError(
                 "invalid_target",
                 "a 'resource' parameter is required because this hub serves "
-                f"several MCP profiles ({', '.join(self._profiles)}). Fix: send "
-                "the resource indicator from the profile's protected-resource "
+                f"several tool sets ({', '.join(self._profiles)}). Fix: send "
+                "the resource indicator from the tool set's protected-resource "
                 "metadata document (RFC 8707).",
             )
         profile = self._match(resource.strip())
         if profile is None:
             raise OAuthError(
                 "invalid_target",
-                "the requested 'resource' does not identify an MCP profile on "
+                "the requested 'resource' does not identify a tool set on "
                 f"this hub (it serves: {', '.join(self._profiles)}). Fix: use the "
-                "'resource' value from the profile's protected-resource metadata "
+                "'resource' value from the tool set's protected-resource metadata "
                 "document.",
             )
         return self.audience(profile)

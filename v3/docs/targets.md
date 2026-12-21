@@ -37,6 +37,15 @@ answer or a delivery log. A header that carries a credential by convention
 (`Authorization`, `X-Api-Key`, `Cookie`, …) can only take its value from a
 secret; `prefix` puts a scheme in front (`"Bearer "`).
 
+When you type a new value in the dashboard for a secret that a target
+already names, it is stored as a new version (the name plus `-v` and six
+letters or digits), and the target switches to it together with the rest
+of the change. Until the hub accepts the change, the old configuration (its
+address, its other secrets) keeps the old value; a refused change, or a new
+target under a name that is already taken, leaves every stored secret as it
+was. Afterwards the replaced secret is removed if palaia made it for this
+target (`target-<name>-…`) and no other target names it.
+
 An add-on install can never take over a secret a target names, the same
 protection a Telegram bot's token has.
 
@@ -55,7 +64,10 @@ and deleting a target stay as they were.
 A refused request never repeats what was sent: the answer says what to fix
 in palaia's own words, so a token typed into a plain header value does not
 come back in it. The admin journal hides a target's header `value` and its
-`url` the same way (an address can be the credential itself). The HTTP
+`url` the same way (an address can be the credential itself), and for a
+refused `palaia_target_create` or `palaia_target_update` it keeps only the
+target's name and kind: what was refused may be a token pasted into the
+wrong field. The HTTP
 library's own request log is muted for target calls, for the same reason.
 
 ## 3. What arrives at the target
@@ -76,7 +88,9 @@ the content (its first line, `From … in …`), never in the label or the HTTP
 body's `source` field.
 
 The marker is drawn at random for every call, so the content cannot fake
-the end of the label. This is the same idea as Claude Code's own
+the end of the label. A retry of the same call keeps its marker (an
+automation keeps it in its outbox row), so it sends the same body under the
+same `Idempotency-Key`. This is the same idea as Claude Code's own
 `<routine-fire-payload>` wrapper: the target's saved instructions decide what
 to do with the content.
 
@@ -103,15 +117,20 @@ to do with the content.
     retried (at worst an empty, idle session is left over, never a second
     run).
 - Automations retry through their durable outbox (five attempts with
-  backoff). A retry is not counted against the limits again. Each attempt
-  is marked in the outbox before it is sent: when palaia stops during a
-  call, the call is made again after the restart only for a kind that
-  recognises a retry (HTTP with `retry` on, ChatGPT); for a routine or a
-  Managed Agent the delivery is marked `unclear` and not sent again.
+  backoff). When the service says how long to wait (`Retry-After`, on a
+  "too many requests" or server error answer), the next attempt waits at
+  least that long, at most an hour; a Telegram rule's in-memory retries
+  wait for it up to five minutes. A retry is not counted against the limits
+  again. Each attempt is marked in the outbox before it is sent: when
+  palaia stops during a call, the call is made again after the restart
+  only for a kind that recognises a retry (HTTP with `retry` on, ChatGPT);
+  for a routine or a Managed Agent the delivery is marked `unclear` and
+  not sent again.
 
 ## 5. The kinds in detail
 
-Every record has `name` (lowercase letters, digits, `_`, `-`), `kind`,
+Every record has `name` (lowercase letters, digits, `_`, `-`; `kinds` is
+reserved for `GET /api/targets/kinds`), `kind`,
 optional `label`, `enabled` and `max_calls_per_hour`.
 
 ### 5.1 HTTP
@@ -119,13 +138,13 @@ optional `label`, `enabled` and `max_calls_per_hour`.
 | Field | Meaning |
 |---|---|
 | `method` | `POST` (default), `PUT`, `PATCH` or `GET` (no body) |
-| `url` / `url_secret` | the address, or the secret that holds it (Zapier, Make and n8n webhook addresses are credentials) |
-| `headers` | list of `{name, value}` or `{name, secret, prefix}` |
+| `url` / `url_secret` | the address, or the secret that holds it (Zapier, Make and n8n webhook addresses are credentials). A plain `url` with a user name or password (`user:pass@host`) or a token-like query parameter (`token`, `api_key`, `key`, `secret`, `sig`, …) is refused: store such an address as a secret |
+| `headers` | list of `{name, value}` or `{name, secret, prefix}`; a name is a header token, and a value or prefix holds no line break or other control character (a tab is allowed) |
 | `body_template` | default `{"text": "{{text}}", "source": "{{source}}", "id": "{{id}}", "untrusted": true}` |
-| `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
+| `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`; inside a `<![CDATA[…]]>` section as is, with a `]]>` in the value split across two sections), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
 | `private_network` | allow an address on palaia's own network (off by default) |
 | `retry` | retry a failed call (default on) |
-| `timeout_seconds` | 1–120, default 15 |
+| `timeout_seconds` | 1–120, default 15: the limit for each step (connecting, sending, each read); a whole call takes at most twice as long. The answer's body is not read, its status says whether the call was taken |
 
 Placeholders: `{{text}}` (the labelled content), `{{source}}`, `{{id}}`
 (the call's stable id, also the `Idempotency-Key`), `{{event}}`,
@@ -168,7 +187,9 @@ Fields: `api_key_secret` (a Claude Platform API key), `agent_id`
 
 - `per_conversation` (default): one session per Telegram chat or per
   automation, kept and continued. If the kept session is gone, palaia
-  starts a new one once.
+  starts a new one once. Kept sessions belong to the target's agent,
+  `agent_version`, `environment_id` and `api_key_secret`: changing one of
+  these starts new sessions; changing the label or the limit keeps them.
 - `new`: a new session for every call.
 - `fixed`: always `session_id` (`sesn_…`), an existing session you name.
 
@@ -235,6 +256,12 @@ are not documented. Runs use the workspace's shared credits.
   target's hourly limit. It also works for a switched-off target.
 - A target in use by an automation or a Telegram rule cannot be deleted;
   the refusal names who uses it.
+- A record in `targets.yaml` that breaks a rule (valid on an earlier
+  build, or edited by hand) loads switched off, with `problem` in its REST
+  view saying what is wrong. It is never called, not even by a test, and
+  cannot be switched on until it is saved valid again (`PUT`). A record
+  palaia cannot read at all (an unknown `kind`, a missing field) is kept in
+  the file unchanged and named in the hub log; the other targets work.
 
 Example: a routine that triages new inbox captures.
 
