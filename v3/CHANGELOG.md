@@ -31,6 +31,10 @@ capability a user would notice.
   the day is answered once the agent may run again; before, it waited until
   a new message, a restart or switching the agent off and on, and could
   expire meanwhile (#1147).
+- A new agent created under a deleted agent's name no longer reads the
+  messages written to its predecessor: deleting an agent expires the
+  messages still waiting in its messenger inbox, and a new agent starts with
+  an empty one (#1146).
 
 ### AI tools on the server
 

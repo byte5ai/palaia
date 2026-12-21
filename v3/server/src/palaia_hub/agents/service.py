@@ -329,6 +329,10 @@ class AgentService:
     async def save(self, agent: AgentDefinition) -> AgentDefinition:
         async with self._lock:
             previous = self.store.get(agent.name)
+            if previous is None:
+                # A new agent never reads mail left for an earlier agent of
+                # its name (#1146): nobody could write to it before now.
+                await self._clear_inbox(agent.name, strict=True)
             # The handle first: when it cannot be had, nothing changed yet.
             await self._sync_handle(agent, strict=True)
             self.store.put(agent)
@@ -361,6 +365,17 @@ class AgentService:
                 handle = agent_handle(agent.name if agent is not None else name)
                 raise AgentError(T("handle_failed", handle=handle, error=exc)) from exc
             logger.exception("agents: could not update the messenger handle of %r", name)
+
+    async def _clear_inbox(self, name: str, *, strict: bool = False) -> None:
+        if self._handles is None:
+            return
+        try:
+            await self._handles.clear_inbox(name)
+        except Exception as exc:
+            if strict:
+                handle = agent_handle(name)
+                raise AgentError(T("handle_failed", handle=handle, error=exc)) from exc
+            logger.exception("agents: could not clear the messenger inbox of %r", name)
 
     async def _keep_handles(self) -> None:
         if self._handles is None:
@@ -429,6 +444,8 @@ class AgentService:
                     logger.info("agents: %r never ran a script step; no step data to remove", name)
             self.store.delete(name)
             await self._sync_handle(None, name=name)
+            # Its waiting mail goes with it (#1146).
+            await self._clear_inbox(name)
             with contextlib.suppress(KeyError):
                 await self._profiles.remove(agent_profile_path(name))
             self._mounted.discard(agent_profile_path(name))

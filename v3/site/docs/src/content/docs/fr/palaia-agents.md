@@ -7,7 +7,7 @@ translated_from:
   setting-one-up: "71b6c1a08b"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "e37e9e8750"
+  talking-to-an-agent-in-palaias-messenger: "9cdf7dbe94"
   runs: "edd3df45a6"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
@@ -153,7 +153,8 @@ message comme entrée, et l'agent répond à celui qui a écrit, dans le même
 fil.
 
 - L'identifiant existe tant que l'agent a la messagerie, et disparaît avec
-  l'agent. Tant que l'agent est désactivé, l'annuaire l'affiche comme
+  l'agent, avec les messages qui l'attendent encore : un nouvel agent du
+  même nom commence avec une boîte de réception vide. Tant que l'agent est désactivé, l'annuaire l'affiche comme
   inactif ; les messages qui lui sont adressés attendent et reçoivent une
   réponse dès qu'il est réactivé.
 - Les messages qui arrivent pendant que l'agent tourne sont regroupés dans

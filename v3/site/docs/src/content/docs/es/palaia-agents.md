@@ -7,7 +7,7 @@ translated_from:
   setting-one-up: "71b6c1a08b"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "e37e9e8750"
+  talking-to-an-agent-in-palaias-messenger: "9cdf7dbe94"
   runs: "edd3df45a6"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
@@ -146,7 +146,8 @@ sesiones (`directory_list`) como a cualquier otra sesión y le escriben con
 entrada, y el agente responde a quien escribió, en el mismo hilo.
 
 - El identificador existe mientras el agente tenga el messenger, y se va
-  con el agente. Mientras el agente está desactivado, el directorio lo
+  con el agente, junto con los mensajes que aún lo esperan: un agente nuevo
+  con el mismo nombre empieza con la bandeja vacía. Mientras el agente está desactivado, el directorio lo
   muestra como inactivo; los mensajes que le llegan esperan y se responden
   cuando vuelve a estar activo.
 - Los mensajes que llegan mientras el agente se ejecuta se reúnen en una

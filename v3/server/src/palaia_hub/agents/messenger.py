@@ -105,6 +105,8 @@ class Inbox(Protocol):
 
     async def ack(self, handle: str, session_secret: str, envelope_id: str) -> Any: ...
 
+    async def expire_inbox(self, handle: str) -> Any: ...
+
 
 def _scope(agent: AgentDefinition) -> str:
     state = "" if agent.enabled else " (switched off: messages wait until it is on)"
@@ -141,6 +143,12 @@ class AgentHandles:
         messenger switched off)."""
         self._identities.pop(name, None)
         await self._directory.deregister_owned(agent_handle(name))
+
+    async def clear_inbox(self, name: str) -> None:
+        """Expire what waits in ``name``'s inbox: the agent of that name is
+        gone, or a new one takes the name, which must never read its
+        predecessor's messages (#1146)."""
+        await self._inbox.expire_inbox(agent_handle(name))
 
     async def keep_alive(self, agents: list[AgentDefinition]) -> None:
         """One heartbeat per handle; a handle that is gone (the owner removed

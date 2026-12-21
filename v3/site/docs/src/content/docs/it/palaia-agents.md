@@ -7,7 +7,7 @@ translated_from:
   setting-one-up: "71b6c1a08b"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "e37e9e8750"
+  talking-to-an-agent-in-palaias-messenger: "9cdf7dbe94"
   runs: "edd3df45a6"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
@@ -133,7 +133,9 @@ lo trovano nell'elenco delle sessioni (`directory_list`) come qualsiasi altra se
 gli scrivono con `messenger_send`. Un messaggio lì avvia un'esecuzione con il messaggio
 come input, e l'agente risponde a chi ha scritto, nello stesso thread.
 
-- L'handle esiste finché l'agente ha il messenger, e se ne va con l'agente. Mentre
+- L'handle esiste finché l'agente ha il messenger, e se ne va con l'agente, insieme ai
+  messaggi che lo aspettano ancora: un nuovo agente con lo stesso nome parte con la
+  casella vuota. Mentre
   l'agente è disattivato, l'elenco lo mostra come inattivo; i messaggi per lui aspettano
   e ricevono risposta appena viene riattivato.
 - I messaggi che arrivano mentre l'agente gira vengono raccolti in un'esecuzione

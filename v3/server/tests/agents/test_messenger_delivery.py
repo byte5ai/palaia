@@ -8,7 +8,9 @@ names what it holds:
 * a message is acknowledged only for a journaled run, and one that cannot be
   acknowledged never takes the others with it (#1145);
 * a message left waiting by the daily run limit is answered once the agent
-  may run again, without a new message (#1147).
+  may run again, without a new message (#1147);
+* a new agent with a deleted agent's name never reads its predecessor's
+  inbox (#1146).
 """
 
 from __future__ import annotations
@@ -251,3 +253,34 @@ async def test_the_scheduler_starts_no_run_for_a_message_from_another_agent(hub:
     await service.tick()
     assert hub.runs() == []
     assert hub.runner.requests == []
+
+
+async def test_a_new_agent_of_a_deleted_agents_name_does_not_read_its_mail(hub: Hub) -> None:
+    service = hub.service
+    await service.create("watcher", _messenger_spec())
+    await service.set_enabled("watcher", False)
+    await hub.send("for the old one", "body-old")
+    await service.delete("watcher")
+
+    await service.create("watcher", _messenger_spec())
+    assert await hub.handles.peek("watcher") == []
+    await hub.send("for the new one", "body-new")
+    await service._answer_waiting("watcher")  # noqa: SLF001
+    await until(lambda: len(hub.runs()) == 1)
+    [request] = hub.runner.requests
+    assert "body-new" in request.prompt and "body-old" not in request.prompt
+
+
+async def test_a_new_agent_starts_with_an_empty_inbox_even_after_a_cut_delete(hub: Hub) -> None:
+    """The hub stopped in the middle of a delete: the definition and the
+    handle are gone, the mail is still there. A new agent of that name still
+    starts with an empty inbox."""
+    service = hub.service
+    await service.create("watcher", _messenger_spec())
+    await service.set_enabled("watcher", False)
+    await hub.send("for the old one", "body-old")
+    service.store.delete("watcher")
+    await hub.handles.drop("watcher")
+
+    await service.create("watcher", _messenger_spec())
+    assert await hub.handles.peek("watcher") == []
