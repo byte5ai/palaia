@@ -336,6 +336,11 @@ _T = define_messages(
                 "palaia could not put the previous settings back yet; it does so when it "
                 "starts next. Fix: restart palaia."
             ),
+            "settings_back_elsewhere": (
+                "A settings change of {name!r} was cut off, and the server under its name "
+                "now connects to another address, so palaia gave that server none of the "
+                "add-on's previous settings. Fix: uninstall the add-on and install it again."
+            ),
             "settings_not_back": (
                 "palaia could not put the previous settings back; see the hub's log."
             ),
@@ -493,6 +498,12 @@ _T = define_messages(
                 "palaia konnte die vorherigen Einstellungen noch nicht zurückholen; das "
                 "geschieht beim nächsten Start. Starte palaia neu."
             ),
+            "settings_back_elsewhere": (
+                "Eine Änderung der Einstellungen von {name!r} wurde abgebrochen, und der "
+                "Server unter diesem Namen verbindet sich jetzt mit einer anderen Adresse. "
+                "Deshalb hat palaia ihm keine der vorherigen Einstellungen des Add-ons "
+                "gegeben. Deinstalliere das Add-on und installiere es neu."
+            ),
             "settings_not_back": (
                 "palaia konnte die vorherigen Einstellungen nicht zurückholen; siehe das "
                 "Protokoll des Hubs."
@@ -643,6 +654,12 @@ _T = define_messages(
             "settings_back_at_start": (
                 "palaia aún no pudo restaurar los ajustes anteriores; lo hará en su próximo "
                 "inicio. Reinicia palaia."
+            ),
+            "settings_back_elsewhere": (
+                "Un cambio de ajustes de {name!r} se interrumpió, y el servidor con ese "
+                "nombre ahora se conecta a otra dirección, así que palaia no le dio ninguno "
+                "de los ajustes anteriores del complemento. Desinstala el complemento e "
+                "instálalo de nuevo."
             ),
             "settings_not_back": (
                 "palaia no pudo restaurar los ajustes anteriores; consulta el registro del hub."
@@ -795,6 +812,12 @@ _T = define_messages(
             "settings_back_at_start": (
                 "palaia n'a pas encore pu remettre les réglages précédents ; il le fera à "
                 "son prochain démarrage. Redémarre palaia."
+            ),
+            "settings_back_elsewhere": (
+                "Un changement de réglages de {name!r} a été interrompu, et le serveur à ce "
+                "nom se connecte maintenant à une autre adresse : palaia ne lui a donc donné "
+                "aucun des réglages précédents du module. Désinstalle le module et "
+                "réinstalle-le."
             ),
             "settings_not_back": (
                 "palaia n'a pas pu remettre les réglages précédents ; consulte le journal du hub."
@@ -950,6 +973,12 @@ _T = define_messages(
             "settings_back_at_start": (
                 "palaia non è ancora riuscito a ripristinare le impostazioni precedenti; lo "
                 "farà al prossimo avvio. Riavvia palaia."
+            ),
+            "settings_back_elsewhere": (
+                "Una modifica delle impostazioni di {name!r} è stata interrotta, e il server "
+                "con quel nome ora si collega a un altro indirizzo, quindi palaia non gli ha "
+                "dato nessuna delle impostazioni precedenti del componente aggiuntivo. "
+                "Disinstalla il componente aggiuntivo e installalo di nuovo."
             ),
             "settings_not_back": (
                 "palaia non è riuscito a ripristinare le impostazioni precedenti; consulta il "
@@ -3226,9 +3255,10 @@ class InstallService:
             secret_env=change.secret_env,
             config_schema=schema,
             # #1092: the role of each secret and the server as it was are
-            # journaled, so the next start completes or undoes exactly this.
+            # journaled, so the next start completes or undoes exactly this;
+            # #1173: with the address they were for.
             auth_env=auth_env,
-            previous=_server_settings(current),
+            previous={**_server_settings(current), "url": current.url},
         )
         self._claim(change.written, key)
         written: dict[str, str | None] = {}
@@ -3779,11 +3809,21 @@ class InstallService:
         except UpstreamNotConfiguredError:
             live = None
         if pending.undo and pending.previous is not None:
+            previous = dict(pending.previous)
+            # A change journaled before #1173 was made at the installed
+            # address: a change refuses any other (see _change_remote_settings).
+            target = previous.pop("url", pending.installed_ref)
+            if live is not None and live.url != target:
+                # #1173: the server under this name now connects elsewhere;
+                # it gets none of the add-on's previous headers or key.
+                message = _T.later("settings_back_elsewhere", name=record.name)
+                logger.error("%s", message.render("en"))
+                report_problem(message)
+                self._undo_interrupted(record, pending)
+                return
             if live is not None:
                 try:
-                    before = UpstreamConfig.model_validate(
-                        {**live.model_dump(), **pending.previous}
-                    )
+                    before = UpstreamConfig.model_validate({**live.model_dump(), **previous})
                     await self._put_upstream_back(before, None)
                 except Exception:  # noqa: BLE001 - the next start tries again
                     logger.exception(

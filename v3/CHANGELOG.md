@@ -39,6 +39,10 @@ capability a user would notice.
   the list of installed add-ons cannot be read, every server that can be a
   container add-on stays disconnected: Docker may have given the old address
   to another container, which would have been asked for tools (#1172).
+- A remote add-on's settings change that was cut off while being undone no
+  longer sends the add-on's previous headers and key to another server: if
+  the server under its name connects to another address by the next start,
+  palaia leaves that server's settings alone and says so (#1173).
 - The add-on list no longer waits up to 30 seconds while a container add-on
   is being updated: the supervisor reads the add-on's health output without
   waiting for the update, and palaia waits at most 3 seconds for it (#1207).

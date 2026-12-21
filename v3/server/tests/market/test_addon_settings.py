@@ -20,6 +20,7 @@ import yaml
 
 from palaia_hub.market import install as install_module
 from palaia_hub.serve import ProductionApp
+from palaia_hub.startup import PROBLEMS
 from palaia_hub.state import faults
 from palaia_hub.supervisor.policy import AddonSpec
 from palaia_hub.supervisor.service import AddonStatus
@@ -495,6 +496,50 @@ async def test_a_rollback_whose_server_cannot_be_put_back_is_finished_at_the_nex
         saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
         [server] = [u for u in saved["gateway"]["upstreams"] if u["key"] == key]
         assert server["auth"]["secret_name"] == old.secret_env["API_KEY"]
+
+
+async def test_an_undo_at_the_start_gives_a_server_at_another_address_nothing(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1173: the undo of a cut-off change puts the previous headers and key
+    back only on the server they were for. Pointed at another server since,
+    the server under that name keeps its own settings and gets none of the
+    add-on's, and palaia says so."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        key = await _remote_installed(production, http, http_upstream)
+
+        async def fails(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("refresh failed")
+
+        monkeypatch.setattr(production.dynamic_gateway, "refresh_upstreams", fails)
+        monkeypatch.setattr(install_module.InstallService, "_put_upstream_back", fails)
+        changed = await _change(http, {"config": {"api_key": NEW_SECRET}}, key=key)
+        assert changed.status_code == 500, changed.text
+        pending = _record(production, key).pending
+        assert pending is not None and pending.undo
+    monkeypatch.undo()
+    # Before the next start, the server under that name is pointed elsewhere.
+    elsewhere = "http://127.0.0.1:9/elsewhere"
+    saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
+    [server] = [u for u in saved["gateway"]["upstreams"] if u["key"] == key]
+    server.update({"url": elsewhere, "headers": {"X-OWN": "b"}})
+    server.pop("auth", None)
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(saved))
+
+    restarted = await _restart(tmp_path, fake)
+    try:
+        async with _running(restarted):
+            await _reconciled(restarted)
+            upstream = restarted.upstream_service.config(key)
+            assert upstream.url == elsewhere
+            assert upstream.headers == {"X-OWN": "b"}
+            assert upstream.auth is None
+            assert _record(restarted, key).pending is None
+            assert any("now connects to another address" in str(p) for p in PROBLEMS)
+    finally:
+        PROBLEMS.clear()
 
 
 # ------------------------------------------------------- #1092 edge cases
