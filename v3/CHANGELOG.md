@@ -12,6 +12,13 @@ capability a user would notice.
 
 ## Unreleased
 
+### AI tools on the server
+
+- Codex installs again from the dashboard. The helper's service no longer
+  sets `RestrictSUIDSGID=`, which makes systemd refuse `openat2()`; tar
+  builds that open archive members that way failed on every file with
+  "Cannot open: Function not implemented" (#1235).
+
 ### Dashboard
 
 - The sign-in hint of an AI tool on the server (Claude Code, Codex,
