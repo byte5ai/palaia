@@ -205,6 +205,35 @@ async def test_only_news_ends_a_wait_early(
     ]
 
 
+async def test_a_wait_hands_over_no_more_envelopes_than_the_plugin_may_name(
+    service: TelegramService,
+    messenger: MessengerService,
+    directory: DirectoryService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue #1168: the plugin names every envelope it pushed and Claude has
+    not acknowledged, and a wait accepts only so many names. So a wait hands
+    over new envelopes only while the open ones leave room; the rest follow,
+    oldest first and still as news, once Claude acknowledged some."""
+    monkeypatch.setattr("palaia_hub.telegram.channels.MAX_OPEN_ENVELOPES", 3)
+    opened = await _open(service)
+    sender = await _agent(directory)
+    sent = [await _send(messenger, sender, opened.handle, f"n{i}") for i in range(5)]
+    first = await _wait(service, opened)
+    assert [e.envelope.id for e in first.envelopes] == [e.id for e in sent[:3]]
+    held = [e.id for e in sent[:3]]
+    # Full: nothing new, and the wait does not end early for what is held back.
+    waiting = asyncio.create_task(_wait(service, opened, wait_seconds=30, pushed=held))
+    await asyncio.sleep(0.2)
+    assert not waiting.done()
+    waiting.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await waiting
+    await messenger.ack(opened.handle, opened.session_secret, held[0])
+    nxt = await asyncio.wait_for(_wait(service, opened, wait_seconds=30, pushed=held), 5)
+    assert [(e.envelope.id, e.redelivered) for e in nxt.envelopes] == [(sent[3].id, False)]
+
+
 async def test_a_wait_in_progress_returns_when_an_envelope_lands(
     service: TelegramService, messenger: MessengerService, directory: DirectoryService
 ) -> None:
@@ -283,12 +312,34 @@ async def test_a_superseded_session_hands_over_its_mail_before_it_stops(
     sent = await _send(messenger, sender, old.handle, "for the old session")
     batch = await _wait(service, old)
     assert [e.envelope.id for e in batch.envelopes] == [sent.id]
-    # Issue #1125: what it was handed and Claude has not acted on does not
-    # keep it going — with or without the plugin naming it as pushed — and
-    # stays delivered, not acked.
-    for pushed in ([sent.id], []):
-        with pytest.raises(ChannelSupersededError):
-            await _wait(service, old, pushed=pushed)
+    # Issue #1125: what the plugin pushed and Claude has not acted on does
+    # not keep it going, and stays delivered, not acked.
+    with pytest.raises(ChannelSupersededError):
+        await _wait(service, old, pushed=[sent.id])
+    assert _state(store, sent.id) == "delivered"
+
+
+async def test_a_superseded_session_gets_mail_whose_answer_was_lost(
+    service: TelegramService,
+    messenger: MessengerService,
+    directory: DirectoryService,
+    store: MessengerStore,
+) -> None:
+    """Issue #1167: the wait that handed an envelope over never reached the
+    plugin, so it does not name it as pushed; then another session takes
+    the channel over. The old session's next wait hands it over again
+    instead of ending as superseded — only once the plugin names it as
+    pushed does the session hear it was superseded."""
+    old = await _open(service)
+    sender = await _agent(directory)
+    sent = await _send(messenger, sender, old.handle, "for the old session")
+    lost = await _wait(service, old)
+    assert [e.envelope.id for e in lost.envelopes] == [sent.id]
+    await _open(service, takeover=True)
+    again = await _wait(service, old)
+    assert [(e.envelope.id, e.redelivered) for e in again.envelopes] == [(sent.id, True)]
+    with pytest.raises(ChannelSupersededError):
+        await _wait(service, old, pushed=[sent.id])
     assert _state(store, sent.id) == "delivered"
 
 
@@ -388,6 +439,58 @@ async def test_a_tool_set_without_the_messenger_gets_no_envelopes(
         mail_id, mail = await wait_once()
         assert [item["envelope"]["id"] for item in mail] == [mail_id]
         assert _state(store, mail_id) == "delivered"
+    finally:
+        await gateway.aclose()
+
+
+async def test_a_wait_in_flight_stops_reading_mail_once_the_messenger_is_off(
+    service: TelegramService,
+    messenger: MessengerService,
+    directory: DirectoryService,
+    store: MessengerStore,
+) -> None:
+    """Issue #1193: a wait call holds its request open, and the owner
+    switches the tool set's messenger off meanwhile. The wait already in
+    progress must not read the session's mail after that: the profile is
+    asked again before every inbox read. Through the real gateway assembly
+    and a real rebuild of the profile."""
+    gateway = DynamicGateway(
+        GatewayConfig(
+            vaults=[VAULT],
+            profiles=[
+                ProfileConfig(path="default", vaults=["work"], telegram=True, messenger=True)
+            ],
+        ),
+        {"work": FakeVaultService()},
+        directory_service=directory,
+        messenger_service=messenger,
+        telegram_service=service,
+    )
+    await gateway.start()
+    try:
+        sender = await _agent(directory)
+        async with Client(gateway.profile_servers["default"]) as client:
+            opened = await client.call_tool("telegram_channel_open", {"name": "laptop"})
+            handle = opened.structured_content["handle"]
+            args = {
+                "handle": handle,
+                "session_secret": opened.structured_content["session_secret"],
+            }
+            await client.call_tool("telegram_channel_wait", {**args, "wait_seconds": 0})
+            waiting = asyncio.create_task(
+                client.call_tool("telegram_channel_wait", {**args, "wait_seconds": 30})
+            )
+            listener = _channels(service)._listeners[handle]
+            for _ in range(500):
+                if listener.waiting:
+                    break
+                await asyncio.sleep(0.01)
+            assert listener.waiting, "the wait call never started waiting"
+            await gateway.upsert_profile("default", ["work"], telegram=True, messenger=False)
+            sent = await _send(messenger, sender, handle, "status?")
+            waited = await asyncio.wait_for(waiting, 5)
+        assert waited.structured_content["envelopes"] == []
+        assert _state(store, sent.id) == "pending"
     finally:
         await gateway.aclose()
 
