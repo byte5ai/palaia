@@ -35,7 +35,7 @@ Binding findings this module follows exactly (SPEC-002,
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -285,6 +285,11 @@ class ToolServers:
         self._directory: FastMCP | None = None
         self._messenger: FastMCP | None = None
         self._telegram: dict[tuple[str, bool], FastMCP] = {}
+        #: Profile path → whether its latest build has the messenger on. A
+        #: Telegram server built for the messenger asks this before each
+        #: inbox read, so a wait in flight stops reading mail once the owner
+        #: switched the messenger off (issue #1193).
+        self._messenger_on: dict[str, bool] = {}
 
     def stash(self) -> FastMCP | None:
         if self._stash is None and self._stash_service is not None:
@@ -301,6 +306,15 @@ class ToolServers:
             self._messenger = build_messenger_server(self._messenger_service)
         return self._messenger
 
+    def note_profile(self, profile_path: str, *, messenger: bool) -> None:
+        """Record what the profile being built now has on (issue #1193)."""
+        self._messenger_on[profile_path] = messenger
+
+    def messenger_on(self, profile_path: str) -> Callable[[], bool]:
+        """Whether ``profile_path``'s latest build has the messenger on,
+        asked when called."""
+        return lambda: self._messenger_on.get(profile_path, False)
+
     def telegram(self, profile_path: str, *, messenger: bool = False) -> FastMCP | None:
         if self._telegram_service is None:
             return None
@@ -308,7 +322,10 @@ class ToolServers:
         server = self._telegram.get(key)
         if server is None:
             server = build_telegram_server(
-                self._telegram_service, profile=profile_path, messenger=messenger
+                self._telegram_service,
+                profile=profile_path,
+                messenger=messenger,
+                messenger_now=self.messenger_on(profile_path),
             )
             self._telegram[key] = server
         return server
@@ -338,6 +355,7 @@ class ToolServers:
         """
         for messenger in (False, True):
             self._telegram.pop((profile_path, messenger), None)
+        self._messenger_on.pop(profile_path, None)
         self._credentials.pop(profile_path, None)
         if self._credential_service is not None:
             self._credential_service.forget_profile(profile_path)
@@ -373,6 +391,7 @@ def _build_profile_server(
     admin_server: FastMCP | None = None,
 ) -> FastMCP:
     tools = tool_servers if tool_servers is not None else ToolServers()
+    tools.note_profile(profile.path, messenger=profile.messenger)
     # SPEC-302 deliverable #6, second half of the fence: `ProfileConfig`
     # already refuses to *hold* upstreams on the curator path, so reaching
     # this line means a caller built the profile some other way. Fail

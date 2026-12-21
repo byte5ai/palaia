@@ -593,6 +593,48 @@ async def test_who_may_approve_tool_use_changes_only_with_a_signed_in_owner(
     assert ("personal", "4242", [8]) in _relay_rules(config_path)
 
 
+async def test_a_rule_that_takes_chats_from_a_relay_wildcard_needs_the_owner(
+    app: FastAPI, config_path: Path
+) -> None:
+    """Issue #1190: a wildcard rule that names its senders lets them approve
+    tool use from every chat of its bot that no more specific rule claims.
+    Removing the ordinary rule of one chat hands that chat to the wildcard —
+    and adding one takes it away — so both need the signed-in owner, like
+    any other change of who may approve from where. Another bot's rules stay
+    open."""
+    signed_in = SignedInOwner(app)
+    wildcard = {**RELAY_RULE, "chat": "*"}
+    assert (await _call(signed_in, "POST", "/api/telegram/routes", wildcard)).status_code == 200
+
+    # The personal bot's ordinary rule for chat -1002 shadows the wildcard.
+    removed = await _call(app, "DELETE", "/api/telegram/routes/personal/-1002")
+    assert removed.status_code == 403, removed.text
+    assert any(r.chat == "-1002" for r in _saved(config_path).routes)
+    added = await _call(
+        app,
+        "POST",
+        "/api/telegram/routes",
+        {"bot": "personal", "chat": "-1009", "destination": {"kind": "event"}},
+    )
+    assert added.status_code == 403, added.text
+    # Changing where the shadowing rule delivers takes no chat from anyone.
+    await _ok(
+        app,
+        "PUT",
+        "/api/telegram/routes/personal/-1002",
+        {"bot": "personal", "chat": "-1002", "destination": {"kind": "event"}},
+    )
+    await _ok(
+        app,
+        "POST",
+        "/api/telegram/routes",
+        {"bot": "support", "chat": "-1009", "destination": {"kind": "event"}},
+    )
+    assert (
+        await _call(signed_in, "DELETE", "/api/telegram/routes/personal/-1002")
+    ).status_code == 200
+
+
 async def test_an_admin_tool_may_change_who_approves_tool_use(
     app: FastAPI, config_path: Path
 ) -> None:
