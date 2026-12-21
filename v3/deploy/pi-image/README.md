@@ -99,10 +99,11 @@ Raspberry Pi OS Lite.
   [`updater.conf`](updater.conf)) starts when the hub asks for an update
   (`palaia-updater.path` watches `host/update-request.json` in the
   `palaia_home` volume; no open port), pulls the requested version, pins it,
-  brings the AI tools helper and its units to that version (copied out of
-  the image, as the installer does; issue #1237) and restarts both units;
-  if the new version does not answer, it restores the file, the helper and
-  its units and restarts the old one.
+  brings the AI tools helper and its units, and itself with its
+  configuration and units, to that version (copied out of the image, as
+  the installer does; issue #1237) and restarts both units; if the new
+  version does not answer, it restores the file, the helper, the updater
+  and their units and restarts the old one.
   `palaia-updater-setup.service` writes `host/updater.json` once palaia
   runs, which turns the button on. See the deploy README's "The update
   button" for what it accepts. `python3` is installed explicitly for it.

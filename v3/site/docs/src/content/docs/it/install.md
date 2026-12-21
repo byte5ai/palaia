@@ -16,7 +16,7 @@ translated_from:
   update-or-start-fresh: "fbfa28672d"
   from-a-claude-chat-the-setup-extension: "44c93d5369"
   finding-it-on-your-network-palaialocal: "16f6b89435"
-  later-updating: "ba43469faa"
+  later-updating: "acd2c6c5b6"
 ---
 
 palaia gira come un unico container. Se hai già Docker (Docker Engine su
@@ -476,7 +476,12 @@ Che cosa può e non può fare il programma di aggiornamento:
 - Su un server configurato con la riga, esegue l'installer della nuova
   versione con le opzioni con cui è stato installato il tuo palaia,
   esattamente come farebbe eseguire di nuovo la riga. Sul Raspberry Pi
-  passa palaia alla nuova immagine.
+  passa palaia alla nuova immagine e porta l'helper degli strumenti di AI e
+  se stesso alla stessa versione, così l'aggiornamento successivo lo fa già
+  il nuovo programma di aggiornamento. Un Raspberry Pi scritto con
+  un'immagine precedente a `3.0.0-rc23` tiene l'helper e il programma di
+  aggiornamento della sua immagine: il suo programma di aggiornamento non li
+  rinnova ancora.
 - Non apre nessuna porta e non è in ascolto sulla rete. Agisce solo su una
   richiesta che palaia scrive nella propria cartella dei dati.
 

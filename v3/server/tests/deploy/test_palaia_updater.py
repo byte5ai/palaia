@@ -148,7 +148,8 @@ def registry() -> Iterator[tuple[Registry, str]]:
 #: docker: `inspect`, `image inspect`, `pull` and `rm` against state.json;
 #: `create <ref>` and `cp <id>:<dir>/. <folder>` hand out the files an image's
 #: `tools_helper` lists (the AI tools helper in the image's
-#: /usr/share/palaia/tools-helper); `fake-run <name> <ref>` (used by the fake
+#: /usr/share/palaia/tools-helper) and `pi_updater` (the Pi's updater in
+#: /usr/share/palaia/pi-updater); `fake-run <name> <ref>` (used by the fake
 #: installer and systemctl) starts
 #: the container on that image, or leaves it stopped for a `crash` image. An
 #: add-on supervisor (`*-addons`) has its own health check: healthy unless
@@ -216,8 +217,12 @@ elif args[0] == "create":
 elif args[0] == "cp":
     cid, folder = args[1].split(":", 1)
     image_id = s.get("created", {}).get(cid)
-    files = s["images"].get(image_id, {}).get("tools_helper") if image_id else None
-    if folder != "/usr/share/palaia/tools-helper/." or not files:
+    key = {
+        "/usr/share/palaia/tools-helper/.": "tools_helper",
+        "/usr/share/palaia/pi-updater/.": "pi_updater",
+    }.get(folder)
+    files = s["images"].get(image_id, {}).get(key) if image_id and key else None
+    if not files:
         print("Error: Could not find the file in container", file=sys.stderr); code = 1
     else:
         for name, text in files.items():
@@ -269,6 +274,28 @@ def tools_helper_files(version: str, user: str | None = None) -> dict[str, str]:
         "palaia-tools-helper.py": f"# the AI tools helper, {version}\n",
         "palaia-tools.socket": f"[Socket]\n# {version}\nListenStream=/run/helper.sock\n",
         "palaia-tools.service": f"[Service]\n# {version}\nUser={user or '@HELPER_USER@'}\n",
+    }
+
+
+UPDATER_FILES = (
+    "palaia-updater",
+    "updater.conf",
+    "palaia-updater.path",
+    "palaia-updater.service",
+    "palaia-updater-setup.service",
+)
+
+
+def updater_files(version: str, cfg: dict[str, Any]) -> dict[str, str]:
+    """The Pi's updater as an image of ``version`` carries it: this program
+    (marked with the version), the configuration ``cfg`` and the units (the
+    path unit's ``@HOST_DIR@`` not yet filled in)."""
+    return {
+        "palaia-updater": UPDATER.read_text(encoding="utf-8") + f"# {version}\n",
+        "updater.conf": json.dumps({**cfg, "version_note": version}, indent=2) + "\n",
+        "palaia-updater.path": "[Path]\nPathExists=@HOST_DIR@/update-request.json\n",
+        "palaia-updater.service": f"[Service]\n# {version}\n",
+        "palaia-updater-setup.service": f"[Service]\n# setup {version}\n",
     }
 
 
@@ -340,6 +367,7 @@ class Host:
                     "helper_file": str(self.helper_file),
                     "unit_dir": str(self.unit_dir),
                 },
+                updater={"program": str(self.program), "unit_dir": str(self.unit_dir)},
             )
             # The helper and its units as the image this Pi was flashed with
             # wrote them; each image carries its own version of them.
@@ -352,7 +380,22 @@ class Host:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8")
                 path.chmod(0o644)
+            # This updater as the flashed image installed it, and the new
+            # image's version of it (configured for this test's folders).
+            state = self.state()
+            state["images"][NEW_ID]["pi_updater"] = updater_files("rc14", cfg)
+            self.write_state(state)
+            for name, text in updater_files("rc13", cfg).items():
+                if name == "updater.conf":
+                    continue
+                path = self.updater_path(name)
+                if name == "palaia-updater.path":
+                    text = text.replace("@HOST_DIR@", str(self.host))
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+                path.chmod(0o755 if name == "palaia-updater" else 0o644)
         self.config.write_text(json.dumps(cfg), encoding="utf-8")
+        self.config.chmod(0o644)
 
     @property
     def helper_file(self) -> Path:
@@ -361,6 +404,20 @@ class Host:
     @property
     def unit_dir(self) -> Path:
         return self.tmp / "etc" / "systemd" / "system"
+
+    @property
+    def program(self) -> Path:
+        return self.tmp / "usr" / "local" / "lib" / "palaia" / "palaia-updater"
+
+    def updater_path(self, name: str) -> Path:
+        if name == "palaia-updater":
+            return self.program
+        if name == "updater.conf":
+            return self.config
+        return self.unit_dir / name
+
+    def updater_state(self) -> dict[str, str]:
+        return {name: self.updater_path(name).read_text(encoding="utf-8") for name in UPDATER_FILES}
 
     def tools_path(self, name: str) -> Path:
         return self.helper_file if name == "palaia-tools-helper.py" else self.unit_dir / name
@@ -1187,8 +1244,10 @@ def test_a_pi_update_brings_the_ai_tools_helper_to_the_new_version(pi: Host) -> 
     assert pi.state().get("created") == {}
     assert any(call.startswith("rm -v ") for call in calls)
     # Every file was written next to its place and renamed: nothing is left.
-    assert sorted(os.listdir(pi.unit_dir)) == ["palaia-tools.service", "palaia-tools.socket"]
-    assert os.listdir(pi.helper_file.parent) == ["palaia-tools-helper.py"]
+    assert sorted(os.listdir(pi.unit_dir)) == sorted(
+        ["palaia-tools.service", "palaia-tools.socket", *UPDATER_FILES[2:]]
+    )
+    assert sorted(os.listdir(pi.helper_file.parent)) == ["palaia-tools-helper.py", "palaia-updater"]
 
 
 def test_a_pi_roll_back_takes_the_ai_tools_helper_back_too(pi: Host) -> None:
@@ -1220,7 +1279,8 @@ def test_a_pi_image_without_the_helper_leaves_the_helper_here(pi: Host) -> None:
     status = pi.status()
     assert status["state"] == "done", status
     assert pi.tools_files() == before
-    assert _systemctl(pi.calls()) == [RESTART_BOTH]
+    # Only the updater's own files changed (no path unit among them).
+    assert _systemctl(pi.calls()) == ["systemctl daemon-reload", RESTART_BOTH]
     assert any("carries no AI tools helper" in line for line in status["log_tail"]), status
     assert pi.state().get("created") == {}
 
@@ -1264,6 +1324,128 @@ def test_a_helper_that_cannot_be_written_is_put_back_as_it_was(pi: Host) -> None
     assert pi.tools_files() == before
     assert RESTART_BOTH not in pi.calls()
     assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+
+
+def test_a_pi_update_replaces_this_updater_with_the_new_images(pi: Host) -> None:
+    """#1237: a Pi kept the updater (and so the helper refresh it brings) of
+    the image it was flashed with. The update now puts the new image's
+    updater, configuration and units in place; the run under way finishes
+    with the program it started with, and the next run is the new one."""
+    image = pi.state()["images"][NEW_ID]["pi_updater"]
+    pi.request()
+    result = pi.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert pi.status()["state"] == "done", pi.status()
+    installed = pi.updater_state()
+    assert installed["palaia-updater"] == image["palaia-updater"]
+    assert installed["updater.conf"] == image["updater.conf"]
+    assert installed["palaia-updater.service"] == image["palaia-updater.service"]
+    assert installed["palaia-updater-setup.service"] == image["palaia-updater-setup.service"]
+    # The path unit as build.sh renders it, for this Pi's host folder.
+    assert installed["palaia-updater.path"] == image["palaia-updater.path"].replace(
+        "@HOST_DIR@", str(pi.host)
+    )
+    assert stat.S_IMODE(pi.program.stat().st_mode) == 0o755
+    assert stat.S_IMODE(pi.config.stat().st_mode) == 0o644
+    # systemd reads the new units before palaia restarts; the path unit did
+    # not change, so it keeps watching as it is.
+    calls = _systemctl(pi.calls())
+    assert calls == [*HELPER_RESTART, RESTART_BOTH]
+    # The next run is the new program, with the new configuration.
+    after = subprocess.run(
+        [sys.executable, "-I", str(pi.program), "finish"],
+        env=pi.env(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert after.returncode == 0, after.stdout + after.stderr
+    assert pi.status()["state"] == "done"
+
+
+def test_a_pi_roll_back_puts_the_old_updater_back(pi: Host) -> None:
+    pi.env_file.write_text(f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n", encoding="utf-8")
+    state = pi.state()
+    state["images"][NEW_ID]["crash"] = True
+    pi.write_state(state)
+    before = pi.updater_state()
+    modes = {name: stat.S_IMODE(pi.updater_path(name).stat().st_mode) for name in UPDATER_FILES}
+    pi.request()
+    pi.run()
+    assert pi.status()["message"] == (
+        "Version 3.0.0-rc14 did not start; palaia went back to 3.0.0-rc13."
+    )
+    assert pi.updater_state() == before
+    for name in UPDATER_FILES:
+        assert stat.S_IMODE(pi.updater_path(name).stat().st_mode) == modes[name], name
+
+
+def test_a_changed_path_unit_watches_again(pi: Host) -> None:
+    state = pi.state()
+    files = state["images"][NEW_ID]["pi_updater"]
+    files["palaia-updater.path"] += "# rc14\n"
+    pi.write_state(state)
+    pi.request()
+    pi.run()
+    assert pi.status()["state"] == "done", pi.status()
+    assert _systemctl(pi.calls()) == [
+        *HELPER_RESTART,
+        "systemctl try-restart palaia-updater.path",
+        RESTART_BOTH,
+    ]
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"palaia-updater": "#!/usr/bin/env python3\ndef cut_off(\n"},
+        {"palaia-updater": "echo not python\n"},
+        {"updater.conf": "{not json\n"},
+        {"updater.conf": json.dumps({"kind": "installer", "host_dir": "/x", "container": "p"})},
+    ],
+)
+def test_an_updater_in_the_image_that_cannot_run_is_not_installed(
+    pi: Host, broken: dict[str, str]
+) -> None:
+    """A cut-off or foreign program, or a configuration this program cannot
+    act on, would leave the Pi without a working update button."""
+    state = pi.state()
+    state["images"][NEW_ID]["pi_updater"].update(broken)
+    pi.write_state(state)
+    before = pi.updater_state()
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["state"] == "done", status
+    assert pi.updater_state() == before
+    # The helper still comes along.
+    assert pi.tools_files() == tools_helper_files("rc14", user="palaia-tools")
+    assert any("updater cannot be used" in line for line in status["log_tail"]), status
+
+
+def test_the_pi_image_installs_the_updater_files_the_hub_image_carries() -> None:
+    """The files the updater takes out of the new image are the ones
+    pi-image/build.sh installs, at the places updater.conf names."""
+    dockerfile = (DEPLOY_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert (
+        "COPY v3/deploy/palaia-updater.py /usr/share/palaia/pi-updater/palaia-updater" in dockerfile
+    )
+    assert re.search(
+        r"COPY v3/deploy/pi-image/updater\.conf v3/deploy/pi-image/systemd/palaia-updater\.path "
+        r"v3/deploy/pi-image/systemd/palaia-updater\.service "
+        r"v3/deploy/pi-image/systemd/palaia-updater-setup\.service /usr/share/palaia/pi-updater/",
+        dockerfile,
+    )
+    program = UPDATER.read_text(encoding="utf-8")
+    assert 'UPDATER_IMAGE_DIR = "/usr/share/palaia/pi-updater"' in program
+    conf = json.loads((DEPLOY_ROOT / "pi-image" / "updater.conf").read_text(encoding="utf-8"))
+    build_sh = (DEPLOY_ROOT / "pi-image" / "build.sh").read_text(encoding="utf-8")
+    own = conf["updater"]
+    assert f'"${{rootfs}}{own["program"]}"' in build_sh
+    assert '"${rootfs}/etc/palaia/updater.conf"' in build_sh
+    for unit in ("palaia-updater.path", "palaia-updater.service", "palaia-updater-setup.service"):
+        assert f'"${{rootfs}}{own["unit_dir"]}/{unit}"' in build_sh, unit
 
 
 def test_the_updater_takes_the_helper_from_where_the_image_and_installer_keep_it() -> None:
