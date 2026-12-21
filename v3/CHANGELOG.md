@@ -41,6 +41,12 @@ capability a user would notice.
 - An add-on that stops right after starting, such as the browser with the
   proxy route but no proxy, says why: the error quotes its last lines
   instead of only the exit code (#1210).
+- Add-ons: the update dialog says "Your settings stay as they are" only
+  when no setting is deleted or stored differently, and says that a new
+  setting without a default stays empty. On Browse, an add-on you just
+  installed keeps its place in the list; **Manage**, and an "Install and
+  connect" link for an add-on installed already, open that add-on under
+  Installed (#1224).
 
 ### Documentation
 
