@@ -624,9 +624,11 @@ export type TargetSessionMode = "per_conversation" | "new" | "fixed";
 export type HttpMethod = "POST" | "PUT" | "PATCH" | "GET";
 
 /** A header an HTTP target sends: a plain value, or a stored secret. */
+/** A header to send. The hub answers both `value` and `secret` for every
+ * header, the unused one `null`; a request names only the one it uses. */
 export type TargetHeader =
-  | { name: string; value: string }
-  | { name: string; secret: string; prefix?: string };
+  | { name: string; value: string; secret?: null }
+  | { name: string; secret: string; prefix?: string; value?: null };
 
 interface TargetBase {
   name: string;

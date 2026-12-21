@@ -173,15 +173,20 @@ function formFrom(info: TargetInfo): Form {
       url: config.url ?? "",
       urlIsSecret: Boolean(config.url_secret),
       urlSecretName: config.url_secret ?? null,
-      headers: config.headers.map((header, index) => ({
-        key: index,
-        name: header.name,
-        secret: "secret" in header,
-        value: "value" in header ? header.value : "",
-        secretValue: "",
-        prefix: "secret" in header ? (header.prefix ?? "") : "",
-        secretName: "secret" in header ? header.secret : null,
-      })),
+      headers: config.headers.map((header, index) => {
+        // The hub answers both fields for every header, the unused one
+        // `null` (issue 1160): a plain header is one without a secret name.
+        const secret = headerSecret(header);
+        return {
+          key: index,
+          name: header.name,
+          secret: secret !== null,
+          value: secret === null ? ("value" in header ? (header.value ?? "") : "") : "",
+          secretValue: "",
+          prefix: secret !== null && "prefix" in header ? (header.prefix ?? "") : "",
+          secretName: secret,
+        };
+      }),
       body: config.body_template,
       contentType: config.content_type,
       privateNetwork: config.private_network,
@@ -304,6 +309,39 @@ function SelectField<V extends string>({
   );
 }
 
+/** The secret a header takes its value from, or `null` for a plain one. */
+function headerSecret(header: TargetHeader): string | null {
+  return "secret" in header && header.secret ? header.secret : null;
+}
+
+/** The secret name of every secret header row: the one it holds or was
+ * given, or for a new row the first `header-N` name that neither another
+ * row nor a stored secret of this target uses (issue 1160). Never from the
+ * row's position: removing a header and adding one must not give two
+ * headers the same secret. */
+function headerSecretNames(
+  targetName: string,
+  rows: HeaderRow[],
+  storedNames: Set<string>,
+): Map<number, string> {
+  const names = new Map<number, string>();
+  const taken = new Set<string>(storedNames);
+  for (const row of rows) if (row.secretName) taken.add(row.secretName);
+  let next = 1;
+  for (const row of rows) {
+    if (!row.secret) continue;
+    if (row.secretName) {
+      names.set(row.key, row.secretName);
+      continue;
+    }
+    let name = secretNameFor(targetName, `header-${next}`);
+    while (taken.has(name)) name = secretNameFor(targetName, `header-${++next}`);
+    taken.add(name);
+    names.set(row.key, name);
+  }
+  return names;
+}
+
 function HeaderEditor({
   t,
   rows,
@@ -318,6 +356,7 @@ function HeaderEditor({
   onChange: (rows: HeaderRow[]) => void;
 }) {
   const nextKey = rows.reduce((max, row) => Math.max(max, row.key + 1), 0);
+  const secretNames = headerSecretNames(targetName, rows, storedNames);
   function update(key: number, patch: Partial<HeaderRow>) {
     onChange(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   }
@@ -327,9 +366,8 @@ function HeaderEditor({
         <span className="field__label">{t.headers}</span>
         <span className="field__hint">{t.headersHint}</span>
       </div>
-      {rows.map((row, index) => {
-        const suggested = secretNameFor(targetName, `header-${index + 1}`);
-        const secretName = row.secretName ?? suggested;
+      {rows.map((row) => {
+        const secretName = secretNames.get(row.key) ?? "";
         return (
           <div key={row.key} className="targets-header">
             <div className="automations-condition">
@@ -526,11 +564,12 @@ function buildTarget(
   const timeout = intOf(form.timeout);
   if (timeout === null) return t.numberInvalid(t.timeout);
   const headers: TargetHeader[] = [];
-  for (const [index, row] of form.headers.entries()) {
+  const headerNames = headerSecretNames(form.name, form.headers, storedNames);
+  for (const row of form.headers) {
     const headerName = row.name.trim();
     if (!headerName) return t.required(t.headerName);
     if (row.secret) {
-      const name = row.secretName ?? secretNameFor(form.name, `header-${index + 1}`);
+      const name = headerNames.get(row.key) ?? "";
       const missing = secret(name, row.secretValue, `${t.headerSecretValue} (${headerName})`);
       if (missing) return missing;
       headers.push({ name: headerName, secret: name, ...(row.prefix ? { prefix: row.prefix } : {}) });
@@ -590,7 +629,7 @@ export function TargetDialog({
     const held: (string | null | undefined)[] = [];
     if (config.kind === "http") {
       held.push(config.url_secret);
-      for (const header of config.headers) if ("secret" in header) held.push(header.secret);
+      for (const header of config.headers) held.push(headerSecret(header));
     } else if (config.kind === "claude_managed_agent") {
       held.push(config.api_key_secret);
     } else {

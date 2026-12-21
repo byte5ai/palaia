@@ -92,6 +92,10 @@ capability a user would notice.
   admin journal and the `admin.action` event keep only the target's name and
   kind. A token pasted by mistake into a field that is not a secret (a
   routine id, say) was refused but still written there (#1188).
+- Editing a web service target with a plain header no longer asks for a
+  secret for it when saving, and a new secret header gets a secret name no
+  other header of the target uses: after removing a header and adding one,
+  two headers could share one secret (#1160).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
