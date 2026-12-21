@@ -198,6 +198,12 @@ COPY v3/deploy/mdns_announce.py /opt/palaia/mdns_announce.py
 # `docker cp`), so helper and hub always come from the same release.
 COPY v3/server/src/palaia_hub/aitools/helper.py /usr/share/palaia/tools-helper/palaia-tools-helper.py
 COPY v3/deploy/tools-helper/palaia-tools.socket v3/deploy/tools-helper/palaia-tools.service /usr/share/palaia/tools-helper/
+# The Raspberry Pi appliance's host updater with its configuration and units
+# (v3/deploy/pi-image/), the files pi-image/build.sh installs. Nothing in the
+# container runs them either: the Pi's updater copies them out of the image
+# it updates to, so its next run is that release's updater (issue #1237).
+COPY v3/deploy/palaia-updater.py /usr/share/palaia/pi-updater/palaia-updater
+COPY v3/deploy/pi-image/updater.conf v3/deploy/pi-image/systemd/palaia-updater.path v3/deploy/pi-image/systemd/palaia-updater.service v3/deploy/pi-image/systemd/palaia-updater-setup.service /usr/share/palaia/pi-updater/
 RUN chmod +x /opt/palaia/entrypoint.sh \
     && mkdir -p /var/lib/nginx/body /tmp/nginx \
     && chown -R palaia:palaia /var/lib/nginx /tmp/nginx

@@ -42,8 +42,16 @@ capability a user would notice.
   helper and its systemd units to the new version too, and takes them back
   with the rest if the update is rolled back. Until now a Pi kept the helper
   of the image it was flashed with, so fixes to it (such as the one above)
-  never reached it. This works from the first update the new updater
-  carries out, that is on a Pi flashed with this version or later (#1237).
+  never reached it. The update also replaces the updater itself, with its
+  settings and systemd units, by the new version's, so every later update
+  runs the updater of the version installed before it. A Pi flashed with
+  an older image keeps its old updater, which does neither: there every
+  update, the first to this version and every later one, changes only the
+  palaia container (#1237).
+- On the Raspberry Pi, the AI tools' messages name the Pi's own fix: update
+  palaia in Settings › Updates, or restart the Raspberry Pi, instead of
+  "update palaia with its installer", which a Pi does not have; in all five
+  languages, and in `palaia doctor` (#1237).
 
 ### Dashboard
 

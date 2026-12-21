@@ -104,6 +104,8 @@ POLL_SECONDS = float(os.environ.get("PALAIA_UPDATER_POLL", "1"))
 VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?")
 UUID4_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 REQUESTED_AT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|\+00:00)")
+#: An absolute path without white space: host_dir also goes into a unit file.
+HOST_DIR_RE = re.compile(r"/[^\s]*")
 CONTAINER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 UNIT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,250}\.service")
 REQUEST_FIELDS = frozenset(("action", "version", "request_id", "requested_at"))
@@ -131,6 +133,15 @@ TOOLS_SOCKET = "palaia-tools.socket"
 TOOLS_SERVICE = "palaia-tools.service"
 TOOLS_USER_RE = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 MAX_TOOLS_FILE_BYTES = 4 * 1024 * 1024
+#: This program, its configuration and its units on a Pi as the hub image
+#: carries them (pi-image/build.sh installs the same files): an update
+#: replaces them with the new image's, so the next run is the new updater.
+UPDATER_IMAGE_DIR = "/usr/share/palaia/pi-updater"
+UPDATER_PROGRAM = "palaia-updater"
+UPDATER_CONF = "updater.conf"
+UPDATER_PATH_UNIT = WATCHER
+UPDATER_SERVICE = "palaia-updater.service"
+UPDATER_SETUP_SERVICE = "palaia-updater-setup.service"
 MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 LOG_TAIL_LINES = 20
@@ -304,10 +315,15 @@ class HostDir:
 def load_config(path: str = CONFIG) -> dict[str, Any]:
     with open(path, encoding="utf-8") as handle:
         cfg = json.load(handle)
+    return check_config(cfg, path)
+
+
+def check_config(cfg: object, path: str) -> dict[str, Any]:
+    """``cfg`` when it is a configuration this program can act on."""
     if not isinstance(cfg, dict) or cfg.get("kind") not in ("installer", "pi"):
         raise ValueError(f"{path}: kind must be 'installer' or 'pi'")
     host_dir = cfg.get("host_dir")
-    if not isinstance(host_dir, str) or not host_dir.startswith("/"):
+    if not isinstance(host_dir, str) or not HOST_DIR_RE.fullmatch(host_dir):
         raise ValueError(f"{path}: host_dir must be an absolute path")
     container = cfg.get("container")
     if not isinstance(container, str) or not CONTAINER_RE.fullmatch(container):
@@ -346,6 +362,13 @@ def load_config(path: str = CONFIG) -> dict[str, Any]:
             raise ValueError(
                 f"{path}: tools_helper must name the helper's user, helper_file and unit_dir"
             )
+        own = cfg.get("updater")
+        if own is not None and not (
+            isinstance(own, dict)
+            and set(own) == {"program", "unit_dir"}
+            and all(isinstance(value, str) and os.path.isabs(value) for value in own.values())
+        ):
+            raise ValueError(f"{path}: updater must name the program and unit_dir")
     return cfg
 
 
@@ -885,92 +908,178 @@ def _restore_file(path: str, saved: tuple[bytes, int] | None) -> None:
         _write_root_file(path, saved[0], saved[1])
 
 
-class ToolsHelper:
-    """The helper for the AI tools on a Pi (issue #1237): the image it was
-    flashed with wrote it once, so an update brings it, as the installer
-    does, to the version of the new image, and a roll-back takes it back.
-    ``tools_helper`` in the configuration says where it lives and as whom
-    it runs."""
+class HostFiles:
+    """Files on the host that an update replaces with the new image's
+    version and a roll-back puts back: ``targets`` maps each file's name in
+    ``image_dir`` to where it goes and its mode. Each is written to a new
+    file next to its place and renamed over it; none is read or written
+    through a link."""
 
-    def __init__(self, run: Run, cfg: dict[str, Any]) -> None:
+    def __init__(
+        self, run: Run, what: str, image_dir: str, targets: dict[str, tuple[str, int]]
+    ) -> None:
         self.run = run
-        self.user: str = cfg["user"]
-        unit_dir: str = cfg["unit_dir"]
-        self.paths = {
-            TOOLS_HELPER_NAME: cfg["helper_file"],
-            TOOLS_SOCKET: os.path.join(unit_dir, TOOLS_SOCKET),
-            TOOLS_SERVICE: os.path.join(unit_dir, TOOLS_SERVICE),
-        }
+        self.what = what
+        self.image_dir = image_dir
+        self.targets = targets
         self.saved: dict[str, tuple[bytes, int] | None] = {}
         #: The files written so far, which a roll-back puts back.
         self.written: list[str] = []
+        #: The names whose content the update changed.
+        self.changed: set[str] = set()
 
-    def extract(self, image: str, work: str) -> dict[str, bytes] | None:
-        """The helper and its units from ``image``, the units rendered for
-        the helper's user; None (with a note) when the image has none."""
-        folder = os.path.join(work, "tools-helper")
-        os.mkdir(folder, 0o700)
-        cid = _docker("create", image)
-        if not cid or not CONTAINER_RE.fullmatch(cid):
-            self.run.note(f"could not take the AI tools helper out of {image}")
-            return None
-        try:
-            copied = _docker("cp", f"{cid}:{TOOLS_IMAGE_DIR}/.", folder) is not None
-        finally:
-            # -v: the image declares a volume, and `create` made an empty one.
-            _docker("rm", "-v", cid)
+    def read(self, folder: str) -> dict[str, bytes] | None:
+        """The files as ``docker cp`` put them into ``folder``; None (with
+        a note) when one is missing or empty."""
         files: dict[str, bytes] = {}
-        for name in self.paths:
+        for name in self.targets:
             try:
                 found = _read_plain_file(os.path.join(folder, name), MAX_TOOLS_FILE_BYTES)
             except OSError:
                 found = None
-            if not copied or found is None or not found[0]:
-                self.run.note(f"{image} carries no AI tools helper; the one here stays")
+            if found is None or not found[0]:
+                self.run.note(f"the new image carries no {self.what}; the one here stays")
                 return None
             files[name] = found[0]
-        for unit in (TOOLS_SOCKET, TOOLS_SERVICE):
-            files[unit] = files[unit].replace(b"@HELPER_USER@", self.user.encode())
         return files
 
     def install(self, files: dict[str, bytes]) -> bool:
-        """Saves the files there are now and writes ``files`` in their place,
-        each to a new file renamed over it. False (with everything as it
-        was) when one cannot be read or written."""
+        """Saves the files there are now and writes ``files`` in their place.
+        False (with everything as it was) when one cannot be read or
+        written."""
         try:
-            for name, path in self.paths.items():
+            for name, (path, _mode) in self.targets.items():
                 self.saved[name] = _read_plain_file(path, MAX_TOOLS_FILE_BYTES)
         except OSError as exc:
-            self.run.note(f"left the AI tools helper as it is: {exc}")
+            self.run.note(f"left the {self.what} as it is: {exc}")
             self.saved = {}
             return False
         try:
-            for name, path in self.paths.items():
-                _write_root_file(path, files[name], 0o644)
+            for name, (path, mode) in self.targets.items():
+                _write_root_file(path, files[name], mode)
                 self.written.append(name)
+                saved = self.saved[name]
+                if saved is None or saved[0] != files[name]:
+                    self.changed.add(name)
         except OSError as exc:
-            self.run.note(f"could not write the AI tools helper: {exc}")
+            self.run.note(f"could not write the {self.what}: {exc}")
             self.restore()
             return False
-        self.restart()
         return True
 
     def restore(self) -> None:
         """Puts back the files :meth:`install` replaced."""
-        if not self.written:
-            return
         for name in self.written:
-            _restore_file(self.paths[name], self.saved[name])
+            _restore_file(self.targets[name][0], self.saved[name])
         self.written = []
-        self.restart()
 
-    def restart(self) -> None:
-        """systemd reads the units again; the helper that runs stops, and
-        its socket starts the one now in place on the hub's next request.
-        A socket that is not running stays off."""
-        self.run.step(["systemctl", "daemon-reload"])
-        self.run.step(["systemctl", "stop", TOOLS_SERVICE])
-        self.run.step(["systemctl", "try-restart", TOOLS_SOCKET])
+
+def _tools_helper_files(run: Run, cfg: dict[str, Any]) -> HostFiles:
+    """The helper for the AI tools on a Pi (issue #1237): the image it was
+    flashed with wrote it once, so an update brings it, as the installer
+    does, to the version of the new image. ``tools_helper`` in the
+    configuration says where it lives and as whom it runs."""
+    unit_dir: str = cfg["unit_dir"]
+    return HostFiles(
+        run,
+        "AI tools helper",
+        TOOLS_IMAGE_DIR,
+        {
+            TOOLS_HELPER_NAME: (cfg["helper_file"], 0o644),
+            TOOLS_SOCKET: (os.path.join(unit_dir, TOOLS_SOCKET), 0o644),
+            TOOLS_SERVICE: (os.path.join(unit_dir, TOOLS_SERVICE), 0o644),
+        },
+    )
+
+
+def _updater_files(run: Run, cfg: dict[str, Any]) -> HostFiles:
+    """This program, its configuration and its units on a Pi (issue #1237):
+    replaced with the new image's, they take effect with the next run. The
+    run under way keeps the program it started with (Python has read it
+    whole), so nothing is swapped under it."""
+    unit_dir: str = cfg["unit_dir"]
+    return HostFiles(
+        run,
+        "updater",
+        UPDATER_IMAGE_DIR,
+        {
+            UPDATER_PROGRAM: (cfg["program"], 0o755),
+            UPDATER_CONF: (CONFIG, 0o644),
+            UPDATER_PATH_UNIT: (os.path.join(unit_dir, UPDATER_PATH_UNIT), 0o644),
+            UPDATER_SERVICE: (os.path.join(unit_dir, UPDATER_SERVICE), 0o644),
+            UPDATER_SETUP_SERVICE: (os.path.join(unit_dir, UPDATER_SETUP_SERVICE), 0o644),
+        },
+    )
+
+
+def _ready_tools_helper(cfg: dict[str, Any], files: dict[str, bytes]) -> dict[str, bytes]:
+    """The helper's units rendered for the user it runs as, as get-palaia.sh's
+    tools_helper_render does."""
+    ready = dict(files)
+    for unit in (TOOLS_SOCKET, TOOLS_SERVICE):
+        ready[unit] = files[unit].replace(b"@HELPER_USER@", cfg["user"].encode())
+    return ready
+
+
+def _ready_updater(run: Run, files: dict[str, bytes]) -> dict[str, bytes] | None:
+    """The new updater's files as they are installed: the program only when
+    it is a complete Python program, the configuration only when this kind
+    of configuration, and the path unit with the configuration's host_dir
+    (as build.sh renders it). None (with a note) otherwise."""
+    program = files[UPDATER_PROGRAM]
+    try:
+        if not program.startswith(b"#!/usr/bin/env python3\n"):
+            raise ValueError("it does not start as a Python program")
+        compile(program, UPDATER_PROGRAM, "exec")
+        cfg = check_config(json.loads(files[UPDATER_CONF].decode("utf-8")), UPDATER_CONF)
+        if cfg["kind"] != "pi":
+            raise ValueError("its configuration is not a Pi's")
+    except (ValueError, SyntaxError, UnicodeDecodeError, RecursionError) as exc:
+        run.note(f"the new image's updater cannot be used ({exc}); the one here stays")
+        return None
+    ready = dict(files)
+    ready[UPDATER_PATH_UNIT] = files[UPDATER_PATH_UNIT].replace(
+        b"@HOST_DIR@", cfg["host_dir"].encode()
+    )
+    return ready
+
+
+def _from_image(
+    run: Run, image: str, work: str, sets: list[HostFiles]
+) -> list[dict[str, bytes] | None]:
+    """Each set's files out of ``image``: one container is created (never
+    started), each set's folder copied out of it, and the container removed
+    with its anonymous volume, as get-palaia.sh's tools_helper_extract does."""
+    found: list[dict[str, bytes] | None] = [None] * len(sets)
+    cid = _docker("create", image)
+    if not cid or not CONTAINER_RE.fullmatch(cid):
+        run.note(f"could not create a container of {image} to copy files out of")
+        return found
+    try:
+        for index, files in enumerate(sets):
+            folder = os.path.join(work, f"image-{index}")
+            os.mkdir(folder, 0o700)
+            if _docker("cp", f"{cid}:{files.image_dir}/.", folder) is None:
+                run.note(f"the new image carries no {files.what}; the one here stays")
+                continue
+            found[index] = files.read(folder)
+    finally:
+        # -v: the image declares a volume, and `create` made an empty one.
+        _docker("rm", "-v", cid)
+    return found
+
+
+def _reload(run: Run, sets: list[HostFiles]) -> None:
+    """systemd reads the units again. A helper that runs stops, and its
+    socket starts the one now in place on the hub's next request (a socket
+    that is not running stays off); a changed path unit watches again."""
+    run.step(["systemctl", "daemon-reload"])
+    names = {name for files in sets for name in files.changed}
+    if names & {TOOLS_HELPER_NAME, TOOLS_SOCKET, TOOLS_SERVICE}:
+        run.step(["systemctl", "stop", TOOLS_SERVICE])
+        run.step(["systemctl", "try-restart", TOOLS_SOCKET])
+    if UPDATER_PATH_UNIT in names:
+        run.step(["systemctl", "try-restart", UPDATER_PATH_UNIT])
 
 
 def update_pi(run: Run, version: str, work: str) -> None:
@@ -988,19 +1097,36 @@ def update_pi(run: Run, version: str, work: str) -> None:
             f"palaia still runs {current}.",
         )
         return
-    tools: ToolsHelper | None = None
+    # The AI tools helper and this updater come out of the new image with it.
+    sets: list[HostFiles] = []
     if run.cfg.get("tools_helper"):
-        tools = ToolsHelper(run, run.cfg["tools_helper"])
-        files = tools.extract(target, work)
-        if files is not None:
-            run.note(f"bringing the AI tools helper to the version of {version}")
-            if not tools.install(files):
+        sets.append(_tools_helper_files(run, run.cfg["tools_helper"]))
+    if run.cfg.get("updater"):
+        sets.append(_updater_files(run, run.cfg["updater"]))
+    installed: list[HostFiles] = []
+    if sets:
+        for files, found in zip(sets, _from_image(run, target, work, sets), strict=True):
+            if found is not None and files.image_dir == TOOLS_IMAGE_DIR:
+                found = _ready_tools_helper(run.cfg["tools_helper"], found)
+            elif found is not None and files.image_dir == UPDATER_IMAGE_DIR:
+                found = _ready_updater(run, found)
+            if found is None:
+                continue
+            run.note(f"bringing the {files.what} to the version of {version}")
+            if not files.install(found):
+                for done in installed:
+                    done.restore()
+                if installed:
+                    _reload(run, installed)
                 run.write(
                     "failed",
-                    f"Could not bring the AI tools helper to version {version}; nothing was "
+                    f"Could not bring the {files.what} to version {version}; nothing was "
                     f"changed, palaia still runs {current}.",
                 )
                 return
+            installed.append(files)
+        if installed:
+            _reload(run, installed)
     try:
         with open(env_file, "rb") as handle:
             before: bytes | None = handle.read()
@@ -1018,8 +1144,10 @@ def update_pi(run: Run, version: str, work: str) -> None:
             os.unlink(env_file)
     else:
         _write_root_file(env_file, before, 0o644)
-    if tools is not None:
-        tools.restore()
+    if installed:
+        for files in installed:
+            files.restore()
+        _reload(run, installed)
     run.step(["systemctl", "restart", *services])
     if _wait_until_on(run, old_id):
         run.write("failed", f"Version {version} did not start; palaia went back to {current}.")

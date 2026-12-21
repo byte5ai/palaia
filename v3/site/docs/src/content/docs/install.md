@@ -431,7 +431,11 @@ What the updater can and cannot do:
   back to an older one and never installs anything else.
 - On a server set up with the line, it runs the new version's installer
   with the options your palaia was installed with, just as running the line
-  again would. On the Raspberry Pi it switches palaia to the new image.
+  again would. On the Raspberry Pi it switches palaia to the new image and
+  brings the helper for the AI tools and the updater itself to that
+  version, so the next update already runs the new updater. A Pi flashed
+  with an image older than `3.0.0-rc23` keeps the helper and the updater of
+  its image: its updater does not renew them yet.
 - It opens no port and does not listen on the network. It only acts on a
   request palaia writes into its own data folder.
 
