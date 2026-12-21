@@ -60,6 +60,10 @@ capability a user would notice.
   as soon as the right to send it is gone: when the owner changes the rule,
   another session takes the channel over, or a group named by its public
   @name gives that name up. palaia checks this before every part (#1192).
+- Removing or adding a rule for one chat of a bot now needs the signed-in
+  owner when a rule for every chat (or for a public @name) of that bot lets
+  named people approve tool use: the change decides whether that chat falls
+  under the approval rule (#1190).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
