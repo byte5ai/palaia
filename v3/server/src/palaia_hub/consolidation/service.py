@@ -865,7 +865,7 @@ class ConsolidationService:
     async def _undo(self, engine: VaultEngine, run: RunRecord, changes: list[ChangeRecord]) -> None:
         if self.is_running(run.vault):
             raise UndoRefused(_T.later("undo_while_running"))
-        if run.memory_id is not None and await engine.identity() != run.memory_id:
+        if not await _run_of_this_memory(engine, run):
             # A memory of the same name created after this run is another
             # memory: its notes are never "restored" from this journal.
             raise UndoRefused(_T.later("undo_other_memory", vault=run.vault, run=run.id))
@@ -977,11 +977,10 @@ class ConsolidationService:
             except LookupError:
                 continue
             run = self.store.run(change.run_id, with_changes=False)
-            if run is not None and run.memory_id is not None:
-                if await engine.identity() != run.memory_id:
-                    # The memory was created anew: its notes are not the
-                    # ones this change wrote, and are never rolled back.
-                    continue
+            if run is not None and not await _run_of_this_memory(engine, run):
+                # The memory was created anew: its notes are not the ones
+                # this change wrote, and are never rolled back.
+                continue
             try:
                 await PlanApplier(engine, self.store).recover(change)
                 logger.info(
@@ -1097,6 +1096,18 @@ def due_slot(settings: ConsolidationSettings, now: datetime) -> str | None:
         )
         return f"w{moment.date().isoformat()}" if now >= moment else None
     return None
+
+
+async def _run_of_this_memory(engine: VaultEngine, run: RunRecord) -> bool:
+    """``run`` worked on this memory, not on an earlier one of its name.
+
+    A run records the memory's identity. One recorded by rc18 has none
+    (issue #1179): its journal belongs to this memory only if this memory's
+    history holds a commit of that run, which a memory created anew under
+    the same name never has — however alike its copied notes are."""
+    if run.memory_id is not None:
+        return await engine.identity() == run.memory_id
+    return await engine.session_in_history(run.id)
 
 
 def _event(run: RunRecord) -> dict[str, Any]:

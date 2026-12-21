@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ..security.files import harden_sqlite_database
@@ -245,21 +245,61 @@ class ConsolidationStore:
 
     def update_change(self, vault: str, change: ChangeRecord) -> None:
         """Rewrite a journaled change (a pending one records its progress)."""
+        self.update_changes(vault, [change])
+
+    def update_changes(self, vault: str, changes: Sequence[ChangeRecord]) -> None:
+        """Rewrite journaled changes together, in one SQLite transaction
+        (issue #1176: a group is closed whole or not at all)."""
         with self._lock:
-            self._conn.execute(
-                "UPDATE changes SET data = ?, pending = ? WHERE run_id = ? AND idx = ?",
-                (
-                    change.model_dump_json(exclude={"undone_at"}),
-                    int(change.pending),
-                    change.run_id,
-                    change.index,
-                ),
-            )
-            self._conn.execute(
-                "DELETE FROM touched WHERE run_id = ? AND idx = ?", (change.run_id, change.index)
-            )
-            self._insert_touched(vault, change)
-            self._conn.commit()
+            try:
+                for change in changes:
+                    self._conn.execute(
+                        "UPDATE changes SET data = ?, pending = ? WHERE run_id = ? AND idx = ?",
+                        (
+                            change.model_dump_json(exclude={"undone_at"}),
+                            int(change.pending),
+                            change.run_id,
+                            change.index,
+                        ),
+                    )
+                    self._conn.execute(
+                        "DELETE FROM touched WHERE run_id = ? AND idx = ?",
+                        (change.run_id, change.index),
+                    )
+                    self._insert_touched(vault, change)
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+
+    def set_pending(self, pending: Mapping[tuple[str, int], bool]) -> None:
+        """Set ``{(run_id, index): pending}`` together, in one transaction.
+
+        An undo marks its changes pending before its first write (issue
+        #1176), so a stop in the middle is finished at the next start."""
+        with self._lock:
+            try:
+                for (run_id, index), value in pending.items():
+                    row = self._conn.execute(
+                        "SELECT data FROM changes WHERE run_id = ? AND idx = ?", (run_id, index)
+                    ).fetchone()
+                    if row is None:
+                        continue
+                    record = ChangeRecord.model_validate_json(row["data"])
+                    record.pending = value
+                    self._conn.execute(
+                        "UPDATE changes SET data = ?, pending = ? WHERE run_id = ? AND idx = ?",
+                        (
+                            record.model_dump_json(exclude={"undone_at"}),
+                            int(value),
+                            run_id,
+                            index,
+                        ),
+                    )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
 
     def _insert_touched(self, vault: str, change: ChangeRecord) -> None:
         for touched in change.touched:
@@ -315,12 +355,21 @@ class ConsolidationStore:
         return None
 
     def mark_undone(self, run_id: str, index: int, when: str) -> None:
+        self.mark_all_undone([(run_id, index)], when)
+
+    def mark_all_undone(self, keys: Sequence[tuple[str, int]], when: str) -> None:
+        """Close an undo: every change in ``keys`` together (issue #1176)."""
         with self._lock:
-            self._conn.execute(
-                "UPDATE changes SET undone_at = ? WHERE run_id = ? AND idx = ?",
-                (when, run_id, index),
-            )
-            self._conn.commit()
+            try:
+                for run_id, index in keys:
+                    self._conn.execute(
+                        "UPDATE changes SET undone_at = ? WHERE run_id = ? AND idx = ?",
+                        (when, run_id, index),
+                    )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
 
     def later_changes(
         self, vault: str, permalink: str, after: str, *, exclude: tuple[str, int]

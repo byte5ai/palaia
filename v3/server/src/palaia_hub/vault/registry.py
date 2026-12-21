@@ -104,7 +104,9 @@ class VaultRegistry:
         bus: EventBus | None = None,
         policy: GitPolicy = DEFAULT_POLICY,
     ) -> None:
-        self.home = Path(home).expanduser() if home is not None else palaia_home()
+        # Issue #1178: absolute, because every memory's default folder is
+        # built from it and a relative one is refused.
+        self.home = Path(home).expanduser().absolute() if home is not None else palaia_home()
         self.bus = bus
         self.policy = policy
         self._records: dict[str, VaultRecord] = {}

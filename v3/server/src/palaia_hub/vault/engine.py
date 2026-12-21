@@ -906,6 +906,13 @@ class VaultEngine:
             self._identity = await asyncio.to_thread(self.git.root_commit)
         return self._identity
 
+    async def session_in_history(self, session: str) -> bool:
+        """True when this vault's history holds a commit of ``session``
+        (its ``Palaia-Session`` trailer): the session wrote in this vault,
+        not in an earlier one of the same name."""
+        self._require_open()
+        return await asyncio.to_thread(self.git.session_in_history, session)
+
     async def file_matches_commit(self, reference: str, sha: str) -> bool:
         """True when the note's file is exactly what commit ``sha`` wrote
         for it — not edited since, also not by an edit not committed yet."""
@@ -1501,14 +1508,24 @@ class VaultEngine:
         reference: str,
         new_path: str,
         *,
+        expected_checksum: str | None = None,
+        expected_path: str | None = None,
         attribution: Attribution = ENGINE,
         summary: str | None = None,
     ) -> WriteResult:
-        """Move/rename a note's *file*. The permalink does not change (§3.1)."""
+        """Move/rename a note's *file*. The permalink does not change (§3.1).
+
+        ``expected_checksum`` and ``expected_path`` (issue #1175): the note
+        the caller checked, compared under the same lock as the move. A note
+        edited or moved since is not moved (:class:`ChecksumConflictError`),
+        so a caller never moves, and journals, a text it did not check.
+        """
         self._require_writable()
         entry = self.resolve(reference)
         return await self._locked(
-            lambda: self._move_note_sync(entry.path, new_path, attribution, summary)
+            lambda: self._move_note_sync(
+                entry.path, new_path, attribution, summary, expected_checksum, expected_path
+            )
         )
 
     def _move_note_sync(
@@ -1517,7 +1534,22 @@ class VaultEngine:
         new_path: str,
         attribution: Attribution,
         summary: str | None,
+        expected_checksum: str | None = None,
+        expected_path: str | None = None,
     ) -> tuple[WriteResult, list[ChangeEvent]]:
+        if expected_path is not None and relative != expected_path:
+            raise ChecksumConflictError(
+                f"note {expected_path!r} was moved to {relative!r} since you read it; "
+                f"it was not moved. Fix: re-read the note and decide again."
+            )
+        if expected_checksum is not None:
+            existing = self._read_note_sync(relative)
+            if existing.checksum != expected_checksum:
+                raise ChecksumConflictError(
+                    f"note {relative!r} changed since you read it "
+                    f"(expected {expected_checksum[:12]}…, on disk {existing.checksum[:12]}…); "
+                    f"it was not moved. Fix: re-read the note and decide again."
+                )
         destination = self.normalize_path(new_path)
         if destination == relative:
             note = self._read_note_sync(relative)
