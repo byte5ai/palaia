@@ -1389,6 +1389,13 @@ _INSTALL_ENV = f"{_ENV_PREFIX}INSTALL"
 _INSTALL_KINDS = frozenset(("installer", "pi", "docker"))
 
 
+def installed_with(environ: Mapping[str, str] | None = None) -> str | None:
+    """How palaia was installed as ``PALAIA_INSTALL`` says (``installer``,
+    ``pi`` or ``docker``); ``None`` when it is not set or not one of them."""
+    value = (os.environ if environ is None else environ).get(_INSTALL_ENV, "").strip()
+    return value if value in _INSTALL_KINDS else None
+
+
 def _read_env_values() -> dict[str, Any]:
     values: dict[str, Any] = {}
     for key in _ENV_KEYS:

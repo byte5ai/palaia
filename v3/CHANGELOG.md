@@ -28,6 +28,10 @@ capability a user would notice.
   an older image keeps its old updater, which does neither: there every
   update, the first to this version and every later one, changes only the
   palaia container (#1237).
+- On the Raspberry Pi, the AI tools' messages name the Pi's own fix: update
+  palaia in Settings › Updates, or restart the Raspberry Pi, instead of
+  "update palaia with its installer", which a Pi does not have; in all five
+  languages, and in `palaia doctor` (#1237).
 
 ### Dashboard
 
