@@ -953,6 +953,8 @@ export interface components {
             /** Tools */
             tools?: components["schemas"]["ToolOut"][];
             moved?: components["schemas"]["MovedOut"] | null;
+            /** Install */
+            install?: ("installer" | "pi" | "docker") | null;
         };
         /**
          * ApiModelSettings

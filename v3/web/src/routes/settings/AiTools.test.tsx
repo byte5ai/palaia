@@ -11,7 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../../components/Toast";
 import type { AiToolRow, AiToolsView } from "../../lib/api/client";
 import { BrowserLocaleProvider } from "../../lib/LocaleProvider";
+import { pageTitlesMessages } from "../../shell/PageTitles.messages";
 import { AiTools } from "./AiTools";
+import { aiToolsMessages } from "./AiTools.messages";
 
 const xterm = vi.hoisted(() => {
   /** Records what the page writes and lets a test type; its "screen" is
@@ -538,6 +540,37 @@ describe("Settings › AI tools", () => {
       "/settings/model",
     );
     expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument();
+  });
+
+  it("names the Raspberry Pi's own fix, not the installer, when palaia runs on a Pi", async () => {
+    fakeHub(view([], { available: false, reason: "no helper socket", helper: null, install: "pi" }));
+    renderPage();
+    expect(
+      await screen.findByText("This palaia can't use AI tools on its server"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/restart the Raspberry Pi/)).toBeInTheDocument();
+    expect(screen.getByText(/Settings › Updates/)).toBeInTheDocument();
+    expect(screen.queryByText(/installer|Docker Compose/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Choose a model" })).toBeInTheDocument();
+  });
+
+  it("keeps the installer hint on installer installs", async () => {
+    fakeHub(view([], { available: false, reason: "no helper socket", helper: null, install: "installer" }));
+    renderPage();
+    expect(await screen.findByText(/the palaia installer sets up/)).toBeInTheDocument();
+    expect(screen.queryByText(/Raspberry Pi/)).not.toBeInTheDocument();
+  });
+
+  it("names Settings › Updates and the Raspberry Pi in every language's Pi hint", () => {
+    const installer = { en: "installer", de: "Installer", es: "instalador", fr: "installateur", it: "installer" };
+    for (const [locale, word] of Object.entries(installer)) {
+      const t = aiToolsMessages.byLocale[locale as keyof typeof installer];
+      const titles = pageTitlesMessages.byLocale[locale as keyof typeof installer];
+      expect(t.unavailableTextPi, locale).toContain(`${titles.settings} › ${titles.updates}`);
+      expect(t.unavailableTextPi, locale).toContain("Raspberry Pi");
+      expect(t.unavailableTextPi, locale).not.toContain(word);
+      expect(t.unavailableText, locale).toContain(word);
+    }
   });
 
   it("streams the installer's output without colour codes, then reads the state again", async () => {

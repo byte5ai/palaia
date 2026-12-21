@@ -37,6 +37,48 @@ capability a user would notice.
   is not started. On this server's own connection palaia keeps using a
   proxy set in its own environment (`HTTPS_PROXY`), as before.
 
+### palaia agents
+
+- A messenger message without a body reaches the agent whole: its subject
+  now travels with the message text instead of in the input's label, which
+  was cut at 120 characters, so a question at the end of a long subject got
+  lost (#1148).
+- A script step stopped too late can no longer stop the agent's next run:
+  each step container carries its run, and a run's stop reaches only that
+  run's containers. Before, a stop that arrived after its timeout stopped
+  whatever step of the agent was running then (#1149).
+- A message to an agent's messenger handle is no longer lost when palaia
+  cannot acknowledge another message of the same batch: messages are
+  acknowledged one by one once the run is in the journal, the run keeps
+  every message it took, and one that could not be acknowledged waits in
+  the inbox for the next run (#1145).
+- A messenger message that arrived after an agent had used up its runs for
+  the day is answered once the agent may run again; before, it waited until
+  a new message, a restart or switching the agent off and on, and could
+  expire meanwhile (#1147).
+- A new agent created under a deleted agent's name no longer reads the
+  messages written to its predecessor: deleting an agent expires the
+  messages still waiting in its messenger inbox, and a new agent starts with
+  an empty one (#1146).
+- Switching Settings › Model from one API provider to another keeps the
+  first provider's stored key bound to the endpoint it was set up for (kept
+  as `model.key_endpoints` in `config.yaml`). Before, that binding fell back
+  to the provider's default address, so an agent on the key's own endpoint
+  stopped running, and one on the default address could use the key there
+  (#1194).
+
+### Automations
+
+- An automation no longer fires a Claude routine twice when palaia stops
+  during the call. Every attempt is marked in the outbox before it is sent;
+  after a restart, an interrupted call to a target that recognises a retry
+  is sent again, while one to a Claude routine or a Managed Agent shows as
+  **Unclear** in the automation's log and is not sent again (#1153).
+- An automation's order to a palaia agent that is waiting behind a running
+  run is no longer lost when palaia restarts before it starts: the agent
+  keeps the order in its journal until the run starts, and queues it again
+  after a restart (#1189).
+
 ### AI tools on the server
 
 - Codex installs again from the dashboard. The helper's service no longer
@@ -60,6 +102,11 @@ capability a user would notice.
 
 ### Dashboard
 
+- On the Raspberry Pi, the AI tools page's hint when the AI tools are not
+  available names the Pi's own fix: restart the Raspberry Pi, or update
+  palaia in Settings › Updates, instead of the installer, which a Pi does
+  not have; installer installs keep their hint; in all five languages
+  (#1237).
 - The AI tools on the server say less and mean it (#1240): the pill
   carries a tool's state and the row adds only its version, plan or what
   is wrong; the sign-in hint shows when the sign-in starts. A running

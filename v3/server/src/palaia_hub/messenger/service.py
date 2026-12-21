@@ -977,6 +977,17 @@ class MessengerService:
         self._emit_expired(thread_expired)
         return EndConversationResult(root_id=root_id, expired=thread_expired)
 
+    async def expire_inbox(self, handle: str) -> list[EnvelopeMetadata]:
+        """Hub control: expire what waits unacked in ``handle``'s inbox,
+        because the hub's own session behind it is gone for good (a deleted
+        palaia agent, issue #1146), so a later owner of the same handle never
+        reads it. Fires ``message.expired`` for each, and for whatever the
+        routine TTL sweep found on the way in."""
+        expired, swept = await asyncio.to_thread(self._store.expire_inbox, handle)
+        self._emit_expired(swept)
+        self._emit_expired(expired)
+        return expired
+
     async def sweep(self) -> list[EnvelopeMetadata]:
         """Run the TTL sweep alone and fire ``message.expired`` for each.
 

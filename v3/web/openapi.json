@@ -1741,6 +1741,22 @@
                 "type": "null"
               }
             ]
+          },
+          "install": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "installer",
+                  "pi",
+                  "docker"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install"
           }
         },
         "additionalProperties": false,

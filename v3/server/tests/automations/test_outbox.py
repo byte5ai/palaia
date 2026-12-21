@@ -173,7 +173,7 @@ def test_an_outbox_from_before_rc19_keeps_its_rows_and_learns_the_causing_chain(
 
     outbox = AutomationOutbox(path)
     [row] = outbox.claim_due()
-    assert row.automation_id == "a1" and row.caused_by == ()
+    assert row.automation_id == "a1" and row.caused_by == () and row.attempt_state == ""
     outbox.enqueue_many(
         [
             PendingDelivery(

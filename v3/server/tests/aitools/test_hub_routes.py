@@ -188,6 +188,32 @@ def test_a_helper_too_old_for_the_route_shows_why_its_tool_does_not_start(
     assert rows["claude"]["route_error"] is None
 
 
+@pytest.mark.parametrize("install", ["pi", "installer", None])
+def test_the_view_says_how_palaia_was_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, install: str | None
+) -> None:
+    # The dashboard picks its "not available" hint by this (#1237).
+    if install is None:
+        monkeypatch.delenv("PALAIA_INSTALL", raising=False)
+    else:
+        monkeypatch.setenv("PALAIA_INSTALL", install)
+    selection = ModelSelection(ModelSettings())
+    router, _secrets = _router(tmp_path, None, selection)
+    app = create_app(HubConfig(), home=tmp_path, extra_routers=[router])
+    with TestClient(app) as client:
+        view = client.get("/api/ai-tools").json()
+    assert view["available"] is False
+    assert view["install"] == install
+
+
+def test_an_available_view_says_how_palaia_was_installed(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PALAIA_INSTALL", "pi")
+    view = hub.client.get("/api/ai-tools").json()
+    assert view["available"] is True and view["install"] == "pi"
+
+
 def test_no_helper_is_a_plain_view_not_an_error(tmp_path: Path) -> None:
     selection = ModelSelection(ModelSettings())
     router, secrets = _router(tmp_path, None, selection)
@@ -579,3 +605,40 @@ def test_a_new_choice_reaches_the_next_session_without_a_restart(hub: Hub) -> No
     assert result.stdout == "api ran"
     assert api.requests[0].endpoint == "http://127.0.0.1:8421/mcp/curator"
     assert [r["op"] for r in hub.fake.requests].count("run") == 1
+
+
+def test_another_api_provider_keeps_the_stored_keys_endpoint(hub: Hub) -> None:
+    """#1194: Settings › Model switched from one API provider to another
+    keeps the first provider's key bound to the endpoint it was set up for,
+    also across a restart (config.yaml)."""
+    from palaia_hub.agents.model import bound_endpoint, endpoint_problem
+    from palaia_hub.config import load_config
+
+    local = "http://localhost:11434/v1"
+    proxy = "https://proxy.example/v1"
+    hub.secrets.put(api_key_secret_name("openai_compatible"), "sk-test-local")
+    hub.secrets.put(api_key_secret_name("anthropic"), "sk-test-proxy")
+    hub.secrets.put(api_key_secret_name("openai"), "sk-test-openai")
+    local_api = {"provider": "openai_compatible", "base_url": local, "model": "llama3"}
+    assert hub.client.put("/api/model", json={"choice": "api", "api": local_api}).status_code == 200
+    proxied = {"provider": "anthropic", "base_url": proxy}
+    assert hub.client.put("/api/model", json={"choice": "api", "api": proxied}).status_code == 200
+    plain = {"provider": "openai"}
+    assert hub.client.put("/api/model", json={"choice": "api", "api": plain}).status_code == 200
+
+    for current in (
+        hub.selection.current,
+        load_config(hub.home, create_if_missing=False).model,
+    ):
+        assert bound_endpoint("openai_compatible", current) == local
+        assert bound_endpoint("anthropic", current) == proxy
+        own = ModelSettings.model_validate({"choice": "api", "api": local_api})
+        assert endpoint_problem(own, current) is None
+        # The anthropic key never goes to Anthropic's own address.
+        assert endpoint_problem(
+            ModelSettings.model_validate({"choice": "api", "api": {"provider": "anthropic"}}),
+            current,
+        )
+    # Nothing a client sends sets the record.
+    body = {"choice": "api", "api": plain, "key_endpoints": {"anthropic": "https://x.example"}}
+    assert hub.client.put("/api/model", json=body).status_code == 422

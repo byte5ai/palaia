@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +20,7 @@ from palaia_hub.automations.models import (
     NotificationAction,
     TargetAction,
 )
-from palaia_hub.automations.outbox import AutomationOutbox
+from palaia_hub.automations.outbox import AutomationOutbox, DeliveryRow
 from palaia_hub.automations.store import AutomationStore
 from palaia_hub.events.schema import Envelope
 from palaia_hub.i18n import LocaleMiddleware
@@ -170,6 +173,85 @@ async def test_an_automation_never_retries_a_routine_that_may_have_started(
     [row] = outbox.list_for_automation(automation.id, limit=5)
     assert row.status == "dead" and row.attempts == 1
     assert len(fake.requests) == 1
+
+
+def _stops_during_the_first_call() -> Callable[[httpx.Request], httpx.Response]:
+    """A target that is being called when the hub stops: the first call is
+    cut off by the stop (the task is cancelled mid-request), later ones are
+    answered."""
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            raise asyncio.CancelledError
+        return httpx.Response(200, json={"claude_code_session_url": "https://claude.ai/x"})
+
+    return handler
+
+
+async def _stopped_during_delivery(dispatcher: AutomationDispatcher) -> None:
+    with contextlib.suppress(asyncio.CancelledError):
+        await dispatcher.deliver_due()
+
+
+async def _after_a_restart(
+    tmp_path: Path, svc: Any, store: AutomationStore, automation_id: str
+) -> DeliveryRow:
+    """A new outbox and dispatcher on the same files, as after a restart; its
+    worker runs until the row is resolved."""
+    outbox = AutomationOutbox(tmp_path / "outbox.sqlite3")
+    dispatcher = AutomationDispatcher(store, outbox, targets=svc)
+    worker = asyncio.create_task(dispatcher.run_forever(poll_seconds=0.01))
+    try:
+        for _ in range(500):
+            [row] = outbox.list_for_automation(automation_id, limit=5)
+            if row.status != "pending":
+                return row
+            await asyncio.sleep(0.01)
+        raise AssertionError(f"the delivery was never resolved: {row}")
+    finally:
+        worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker
+
+
+async def test_a_routine_call_cut_off_by_a_stop_is_not_sent_again(tmp_path: Path) -> None:
+    """#1153: the hub stopped while a routine was being fired. The call may
+    have arrived, and a routine has no idempotency key: after the restart the
+    delivery is unclear, not fired a second time."""
+    svc, fake = service(tmp_path, _stops_during_the_first_call(), secrets={"triage-token": TOKEN})
+    svc.store.create(parse_target(ROUTINE))
+    store, _outbox, dispatcher = _dispatcher(tmp_path, svc)
+    automation = store.create(
+        name="triage", trigger_event="inbox.captured", action=TargetAction(target="triage")
+    )
+    dispatcher.on_event(_event())
+    await _stopped_during_delivery(dispatcher)
+    assert len(fake.requests) == 1
+
+    row = await _after_a_restart(tmp_path, svc, store, automation.id)
+    assert row.status == "unclear"
+    assert "may have arrived" in row.last_error
+    assert len(fake.requests) == 1
+
+
+async def test_a_web_service_call_cut_off_by_a_stop_is_sent_again(tmp_path: Path) -> None:
+    """A target that recognises a retry gets the interrupted call again,
+    with the same idempotency key."""
+    svc, fake = service(tmp_path, _stops_during_the_first_call())
+    svc.store.create(parse_target({"kind": "http", "name": "hook", "url": "https://h.example/"}))
+    store, _outbox, dispatcher = _dispatcher(tmp_path, svc)
+    automation = store.create(
+        name="to n8n", trigger_event="inbox.captured", action=TargetAction(target="hook")
+    )
+    dispatcher.on_event(_event())
+    await _stopped_during_delivery(dispatcher)
+
+    row = await _after_a_restart(tmp_path, svc, store, automation.id)
+    assert row.status == "delivered"
+    assert len(fake.requests) == 2
+    assert len({r.headers["idempotency-key"] for r in fake.requests}) == 1
 
 
 async def test_an_automations_own_hourly_limit_drops_further_calls(tmp_path: Path) -> None:
