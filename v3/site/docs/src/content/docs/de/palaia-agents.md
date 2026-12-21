@@ -7,7 +7,7 @@ translated_from:
   setting-one-up: "71b6c1a08b"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "9cdf7dbe94"
+  talking-to-an-agent-in-palaias-messenger: "f46ff992a8"
   runs: "edd3df45a6"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
@@ -154,7 +154,7 @@ Thread.
 
 - Das Handle gibt es, solange der Agent den Messenger hat, und es geht mit
   dem Agenten, samt den Nachrichten, die noch auf ihn warten: Ein neuer
-  Agent mit demselben Namen beginnt mit einem leeren Posteingang. Ist der Agent ausgeschaltet, zeigt ihn das Verzeichnis als
+  Agent mit demselben Namen sieht sie nie. Ist der Agent ausgeschaltet, zeigt ihn das Verzeichnis als
   untätig; Nachrichten an ihn warten und werden beantwortet, sobald er
   wieder an ist.
 - Nachrichten, die ankommen, während der Agent läuft, werden in einem Lauf

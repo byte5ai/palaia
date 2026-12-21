@@ -125,7 +125,7 @@ input, and the agent answers the one who wrote, in the same thread.
 
 - The handle is there as long as the agent has the messenger, and goes
   with the agent, together with the messages still waiting for it: a new
-  agent of the same name starts with an empty inbox. While the agent is switched off, the directory shows it
+  agent of the same name never sees them. While the agent is switched off, the directory shows it
   as idle; messages to it wait and are answered once it is on again.
 - Messages that arrive while the agent runs are gathered into one run
   after it (the newest 20 at most; the run is told how many were left
