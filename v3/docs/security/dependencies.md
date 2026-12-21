@@ -248,6 +248,25 @@ build without the override; and svgo's selector-driven plugins (`inlineStyles`,
 tooling only: svgo optimizes this repository's own SVGs at build time.
 **Remove the override** once svgo declares `css-what` ^8.1.0 or newer.
 
+### Resolved: vite GHSA-p4f5-76q4-ffq7 (critical) and semver GHSA-rfgr-cjwv-66j6 (moderate) — dashboard
+
+The batch audit before `3.0.0-rc20` reported the dashboard's `vite` 8.3.5 and
+Ladle's own `vite` 6.4.5 under GHSA-p4f5-76q4-ffq7 (a Vite development
+server exposed on the network allows remote code execution; affected 4.0.0 to
+6.4.5 and 8.3.0 to 8.3.6), and `semver` 6.3.1 under GHSA-rfgr-cjwv-66j6 (ReDoS
+in range parsing; reached through Ladle's Babel). All three are development
+tooling: the dashboard ships as built static files, and no user runs the Vite
+development server or Ladle.
+
+On 2026-12-21 (issue #1212) the lockfile moved within the declared ranges,
+limited to releases from before 2026-11-15 so that no days-old version came
+in: `npm update vite semver --package-lock-only --before=2026-11-15` gave
+`vite` 8.3.8 (with `rolldown` 1.2.19), Ladle's `vite` 6.4.6 and `semver`
+6.3.2; `package.json` is unchanged. (`npm audit fix` would have taken `vite`
+8.4.5, published the same day, with `rolldown` 1.5.) `npm audit` reports 0
+vulnerabilities; lint, typecheck, the full test suite, the build and the
+Ladle build pass.
+
 ### Open: zod, GHSA-mrhx-c7xc-m3w5 (high) — extension tooling
 
 Memory exhaustion when an unbounded array schema validates a large

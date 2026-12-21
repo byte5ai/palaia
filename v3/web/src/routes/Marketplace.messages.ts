@@ -82,6 +82,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateDrops: (names: string) => `No longer needed, so palaia deletes: ${names}.`,
     updateChanged: (names: string) =>
       `This version stores ${names} differently. Remove the add-on and install it again to enter the values.`,
+    updateNewSource: (now: string, before: string) =>
+      `This version comes from another source: ${now} (until now: ${before}).`,
     technicalDetails: "Technical details",
     exactVersion: "Exact version:",
     updatedToast: (name: string) => `${name} is up to date.`,
@@ -204,6 +206,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateDrops: (names: string) => `Nicht mehr gebraucht, darum löscht palaia: ${names}.`,
     updateChanged: (names: string) =>
       `Diese Version speichert ${names} anders. Entferne das Add-on und installiere es neu, um die Werte einzugeben.`,
+    updateNewSource: (now: string, before: string) =>
+      `Diese Version kommt aus einer anderen Quelle: ${now} (bisher: ${before}).`,
     technicalDetails: "Technische Details",
     exactVersion: "Genaue Version:",
     updatedToast: (name: string) => `${name} ist auf dem neuesten Stand.`,
@@ -329,6 +333,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateDrops: (names: string) => `Ya no hace falta, así que palaia borra: ${names}.`,
     updateChanged: (names: string) =>
       `Esta versión guarda ${names} de otra forma. Quita el complemento e instálalo de nuevo para introducir los valores.`,
+    updateNewSource: (now: string, before: string) =>
+      `Esta versión viene de otra fuente: ${now} (hasta ahora: ${before}).`,
     technicalDetails: "Detalles técnicos",
     exactVersion: "Versión exacta:",
     updatedToast: (name: string) => `${name} está al día.`,
@@ -452,6 +458,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateDrops: (names: string) => `Plus nécessaire, donc palaia supprime : ${names}.`,
     updateChanged: (names: string) =>
       `Cette version enregistre ${names} autrement. Retire le module et réinstalle-le pour saisir les valeurs.`,
+    updateNewSource: (now: string, before: string) =>
+      `Cette version vient d'une autre source : ${now} (jusqu'ici : ${before}).`,
     technicalDetails: "Détails techniques",
     exactVersion: "Version exacte :",
     updatedToast: (name: string) => `${name} est à jour.`,
@@ -575,6 +583,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateDrops: (names: string) => `Non serve più, quindi palaia elimina: ${names}.`,
     updateChanged: (names: string) =>
       `Questa versione salva ${names} in modo diverso. Rimuovi il componente aggiuntivo e installalo di nuovo per inserire i valori.`,
+    updateNewSource: (now: string, before: string) =>
+      `Questa versione arriva da un'altra fonte: ${now} (finora: ${before}).`,
     technicalDetails: "Dettagli tecnici",
     exactVersion: "Versione esatta:",
     updatedToast: (name: string) => `${name} è aggiornato.`,
