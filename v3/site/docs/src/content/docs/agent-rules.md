@@ -154,9 +154,10 @@ block. Register a repository for its project text with:
 palaia agents repo add ~/code/my-project
 ```
 
-palaia keeps the files up to date whenever a session starts. To update by
-hand, run `palaia agents sync`; `palaia agents status` shows each file and
-hook with its state. `palaia agents remove` takes out everything palaia
+For an app that gets its rules by hook, palaia also brings the files up to
+date when a session starts. Otherwise, and whenever you like, run
+`palaia agents sync`, by hand or from your own scheduler;
+`palaia agents status` shows each file and hook with its state. `palaia agents remove` takes out everything palaia
 added on that computer.
 
 To stop palaia on a computer without going to it, use **Stop on this
