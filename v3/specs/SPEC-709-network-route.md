@@ -159,16 +159,27 @@ Every component on `direct` behaves as before. For `proxy` and
 
 ## Host helper (SPEC-701 amendment, helper 1.1.0)
 - `detect`, `run`, `install` and `login` take a required `route` key:
-  for `detect` an object `{tool: route|null}`, for the others `route|null`.
-  A route is `{"proxy": "http://<user>:<password>@<host>:<port>",
-  "no_proxy": "<comma list>"}`. A hub talking to a 1.0 helper (which refuses
-  the key) retries without it and shows the AI tools as ignoring the route.
+  for `detect` an object `{tool: route|null|false}`, for the others
+  `route|null`. A route is `{"proxy": "http://<user>:<password>@<host>:<port>",
+  "no_proxy": "<comma list>"}`; `false` in `detect` means the tool's route
+  cannot be used right now, so the helper starts none of that tool's
+  programs and reports only whether it is installed. A hub talking to a 1.0
+  helper (which refuses the key) retries without it only when every route
+  in the request is `null`; a routed request fails with `route_unsupported`
+  ("update palaia") and starts nothing.
+- The confinement: TCP connect only to the route's port, palaia's own MCP
+  port and port 53 (Landlock ABI 4, Linux 6.7); on ABI 10 and later also UDP
+  only to port 53. Below ABI 4 the tool gets the proxy variables only and
+  the dashboard says the route is not enforced. If the confinement cannot be
+  built or applied, the process is not started.
 - New op `route_check` `{"op": "route_check", "tool": t, "route": route|null}`:
   a short Python child under exactly the tool's environment and confinement
   tries a direct connection to the address service (must fail when the
   route is enforced) and a request through the route; answers
   `{"type": "route_check", "enforced": bool, "via_route": {"ok", "address",
-  "error"}, "direct_blocked": bool|null}`.
+  "error"}, "direct_blocked": bool|null}` (a frame of its own type, not
+  `result`). `direct_blocked` is `null` when the direct attempt failed for a
+  reason other than the confinement.
 - `detect`'s `helper` object reports `route_enforcement`: `landlock` or
   `null`, with `route_enforcement_reason`.
 
@@ -186,6 +197,10 @@ and whether the component's own traffic went through it.
   ignoring the route.
 - A helper too old for routes, or a kernel without Landlock network rules,
   is shown, never hidden.
+- A palaia command outside the running server (`palaia curator`, `palaia
+  doctor`) has no route gateway: a component on `proxy` or `tailscale` is
+  refused there with a plain reason, never started or sent directly; the
+  doctor reports such a tool as on its route instead of checking it.
 
 ## Add-on catalog
 - `network_route`: `"env"` (default: the proxy variables), `"settings"`
