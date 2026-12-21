@@ -761,17 +761,26 @@ select.input, select.vaultpick { appearance: none; -webkit-appearance: none; pad
 .update-progress__spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--action);
   border-right-color: transparent; animation: spin 700ms linear infinite; flex: none; }
 .update-progress { display: flex; flex-direction: column; gap: var(--space-2); }
-.update-progress__bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-.update-progress__segment { height: 6px; border-radius: var(--radius-pill); background: var(--surface-muted); overflow: hidden; position: relative; }
-.update-progress__segment[data-state="done"] { background: var(--action); }
-.update-progress__segment[data-state="current"]::after { content: ""; position: absolute; inset: 0; width: 40%;
-  background: var(--action); border-radius: var(--radius-pill); animation: update-sweep 1.4s var(--easing-standard) infinite; }
-@keyframes update-sweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-.update-progress__steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0; padding: 0;
+.update-progress__bar { position: relative; height: 6px; border-radius: var(--radius-pill); background: var(--surface-muted); overflow: hidden; }
+/* One continuous track: the finished steps fill it from the left, the
+   current step's third follows without a gap and pulses. */
+.update-progress__done, .update-progress__current { position: absolute; top: 0; bottom: 0; left: 0; background: var(--action); }
+.update-progress__done[data-phase="0"] { width: 0; }
+.update-progress__done[data-phase="1"] { width: 33.333%; }
+.update-progress__done[data-phase="2"] { width: 66.667%; }
+.update-progress__current { width: 33.334%; animation: update-pulse 1.4s var(--easing-standard) infinite alternate; }
+.update-progress__current[data-phase="1"] { left: 33.333%; }
+.update-progress__current[data-phase="2"] { left: 66.667%; }
+@keyframes update-pulse { from { opacity: 0.35; } to { opacity: 0.85; } }
+.update-progress__steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); margin: 0; padding: 0;
   list-style: none; font-size: var(--type-caption-size); color: var(--text-2); }
 .update-progress__steps [aria-current="step"] { color: var(--text); font-weight: 600; }
+/* Each name sits under its third: the first at the start, the middle one
+   centred, the last at the end, so a long middle name keeps clear of both. */
+.update-progress__steps li:nth-child(2) { text-align: center; }
+.update-progress__steps li:nth-child(3) { text-align: right; }
 
 @media (prefers-reduced-motion: reduce) {
-  .update-progress__segment[data-state="current"]::after { width: 100%; transform: none; opacity: 0.6; }
+  .update-progress__current { opacity: 0.6; }
   *, *::before, *::after { animation-duration: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0ms !important; }
 }
