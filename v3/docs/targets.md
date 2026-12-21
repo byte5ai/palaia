@@ -55,7 +55,10 @@ and deleting a target stay as they were.
 A refused request never repeats what was sent: the answer says what to fix
 in palaia's own words, so a token typed into a plain header value does not
 come back in it. The admin journal hides a target's header `value` and its
-`url` the same way (an address can be the credential itself). The HTTP
+`url` the same way (an address can be the credential itself), and for a
+refused `palaia_target_create` or `palaia_target_update` it keeps only the
+target's name and kind: what was refused may be a token pasted into the
+wrong field. The HTTP
 library's own request log is muted for target calls, for the same reason.
 
 ## 3. What arrives at the target
