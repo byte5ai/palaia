@@ -7,7 +7,7 @@ translated_from:
   setting-one-up: "71b6c1a08b"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "c58089fd7b"
+  talking-to-an-agent-in-palaias-messenger: "e37e9e8750"
   runs: "edd3df45a6"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
@@ -152,6 +152,9 @@ entrada, y el agente responde a quien escribió, en el mismo hilo.
 - Los mensajes que llegan mientras el agente se ejecuta se reúnen en una
   ejecución posterior (como mucho los 20 más recientes; a la ejecución se le
   dice cuántos se dejaron fuera).
+- Un mensaje que llega cuando el agente ya agotó sus ejecuciones del día
+  (`limits.max_runs_per_day`) espera y se responde en cuanto el agente puede
+  volver a ejecutarse, al día siguiente; nadie tiene que volver a escribir.
 - palaia guarda para sí el secreto de sesión del identificador, solo en
   memoria, y lo rellena por el agente. El modelo nunca lo ve; después de un
   reinicio el identificador recibe un secreto nuevo y conserva sus mensajes.

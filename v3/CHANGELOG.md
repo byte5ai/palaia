@@ -27,6 +27,10 @@ capability a user would notice.
   acknowledged one by one once the run is in the journal, the run keeps
   every message it took, and one that could not be acknowledged waits in
   the inbox for the next run (#1145).
+- A messenger message that arrived after an agent had used up its runs for
+  the day is answered once the agent may run again; before, it waited until
+  a new message, a restart or switching the agent off and on, and could
+  expire meanwhile (#1147).
 
 ### AI tools on the server
 

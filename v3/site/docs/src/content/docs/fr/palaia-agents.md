@@ -7,7 +7,7 @@ translated_from:
   setting-one-up: "71b6c1a08b"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "c58089fd7b"
+  talking-to-an-agent-in-palaias-messenger: "e37e9e8750"
   runs: "edd3df45a6"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
@@ -159,6 +159,9 @@ fil.
 - Les messages qui arrivent pendant que l'agent tourne sont regroupés dans
   une exécution après celle-ci (les 20 plus récents au plus ; l'exécution
   apprend combien ont été laissés de côté).
+- Un message qui arrive alors que l'agent a épuisé ses exécutions du jour
+  (`limits.max_runs_per_day`) attend et reçoit une réponse dès que l'agent
+  peut de nouveau tourner, le lendemain ; personne n'a besoin de réécrire.
 - palaia garde pour lui le secret de session de l'identifiant, en mémoire
   vive uniquement, et le renseigne pour l'agent. Le modèle ne le voit
   jamais ; après un redémarrage, l'identifiant reçoit un nouveau secret et

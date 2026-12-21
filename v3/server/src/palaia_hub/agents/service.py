@@ -866,8 +866,9 @@ class AgentService:
         return None
 
     async def tick(self) -> list[str]:
-        """One scheduler pass: keep the messenger handles live and start
-        every agent whose schedule is due."""
+        """One scheduler pass: keep the messenger handles live, start every
+        agent whose schedule is due, and answer messenger mail that is still
+        waiting once its agent may run again (#1147)."""
         await self._keep_handles()
         now = self._clock()
         started: list[str] = []
@@ -882,7 +883,28 @@ class AgentService:
                 agent.name, _Pending(kind="schedule", detail=f"schedule {expression}")
             )
             started.append(agent.name)
+        for agent in self.store.list():
+            if self._may_answer_waiting(agent, now):
+                await self._answer_waiting(agent.name)
         return started
+
+    def _may_answer_waiting(self, agent: AgentDefinition, now: datetime) -> bool:
+        """Whether the scheduler should look for messenger mail ``agent`` left
+        waiting: a message that came while it had used up its runs for the
+        day, or while its queue was full, starts no run of its own again.
+
+        Only for an agent that is idle (a waiting run takes the whole inbox
+        anyway), under its daily cap (else every pass would journal one
+        more skipped run) and able to run."""
+        if not agent.enabled or not agent.tools.messenger or self._handles is None:
+            return False
+        queue = self._queues.get(agent.name)
+        if queue is not None and (queue.running or queue.pending):
+            return False
+        day = _day(now, parse_timezone(agent.timezone))
+        if self.journal.runs_on(agent.name, day) >= agent.limits.max_runs_per_day:
+            return False
+        return self._profile_problem(agent) is None
 
     async def _schedule_loop(self) -> None:
         while True:

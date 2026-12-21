@@ -159,12 +159,23 @@ class AgentHandles:
                 logger.exception("agents: could not keep the handle of %r live", agent.name)
 
     async def waiting(self, name: str) -> bool:
-        """Whether a message written to ``name`` waits in its inbox."""
+        """Whether a message that starts a run waits in ``name``'s inbox:
+        written to it (no broadcast), and not by another agent (#1147: the
+        scheduler asks this every pass, and agents must not keep each other
+        running)."""
         identity = self._identities.get(name)
         if identity is None:
             return False
         result = await self._inbox.check(identity.handle, identity.secret)
-        return any(envelope.type != "broadcast" for envelope in result.envelopes)
+        return any(
+            envelope.type != "broadcast" and not self.is_agent(envelope.from_)
+            for envelope in result.envelopes
+        )
+
+    def is_agent(self, handle: str) -> bool:
+        """Whether ``handle`` is one of the agents' own handles."""
+        other = agent_of_handle(handle)
+        return other is not None and other in self._identities
 
     async def peek(self, name: str) -> list[Taken]:
         """What is in ``name``'s inbox now, oldest first, not acknowledged.

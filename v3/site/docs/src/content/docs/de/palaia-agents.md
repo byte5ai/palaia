@@ -7,7 +7,7 @@ translated_from:
   setting-one-up: "71b6c1a08b"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "c58089fd7b"
+  talking-to-an-agent-in-palaias-messenger: "e37e9e8750"
   runs: "edd3df45a6"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
@@ -159,6 +159,10 @@ Thread.
 - Nachrichten, die ankommen, während der Agent läuft, werden in einem Lauf
   danach gesammelt (höchstens die neuesten 20; der Lauf erfährt, wie viele
   weggelassen wurden).
+- Eine Nachricht, die ankommt, nachdem der Agent seine Läufe für den Tag
+  aufgebraucht hat (`limits.max_runs_per_day`), wartet und wird beantwortet,
+  sobald er wieder laufen darf, am nächsten Tag; niemand muss noch einmal
+  schreiben.
 - palaia behält das Sitzungsgeheimnis des Handles für sich, nur im
   Arbeitsspeicher, und setzt es für den Agenten ein. Das Modell sieht es
   nie; nach einem Neustart bekommt das Handle ein neues Geheimnis und

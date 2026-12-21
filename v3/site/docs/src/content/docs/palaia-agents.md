@@ -129,6 +129,9 @@ input, and the agent answers the one who wrote, in the same thread.
 - Messages that arrive while the agent runs are gathered into one run
   after it (the newest 20 at most; the run is told how many were left
   out).
+- A message that arrives after the agent has used up its runs for the day
+  (`limits.max_runs_per_day`) waits and is answered once the agent may run
+  again, on the next day; nobody has to write again.
 - palaia keeps the handle's session secret to itself, in memory only, and
   fills it in for the agent. The model never sees it; after a restart the
   handle gets a new secret and keeps its messages.

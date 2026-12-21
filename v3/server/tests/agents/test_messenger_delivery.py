@@ -6,13 +6,16 @@ names what it holds:
 
 * a long subject without a body reaches the model whole (#1148);
 * a message is acknowledged only for a journaled run, and one that cannot be
-  acknowledged never takes the others with it (#1145).
+  acknowledged never takes the others with it (#1145);
+* a message left waiting by the daily run limit is answered once the agent
+  may run again, without a new message (#1147).
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +24,7 @@ import pytest
 from palaia_hub.agents.messenger import AgentHandles, Taken
 from palaia_hub.agents.models import AgentDefinition
 from palaia_hub.agents.prompt import RunTrigger, build_prompt
-from palaia_hub.agents.service import AgentService, _messenger_input
+from palaia_hub.agents.service import AgentService, _messenger_input, _Pending
 from palaia_hub.agents.store import AgentJournal, AgentStore
 from palaia_hub.aitools.model_settings import ModelSettings
 from palaia_hub.auth.store import TokenStore
@@ -197,3 +200,54 @@ async def test_a_message_is_acknowledged_only_once_its_run_is_journaled(
     assert acked_when_journaled == [[]]
     assert acked == [sent]
     assert await hub.handles.peek("watcher") == []
+
+
+async def test_a_message_left_waiting_by_the_daily_limit_is_answered_the_next_day(
+    hub: Hub,
+) -> None:
+    service = hub.service
+    await service.create("watcher", _messenger_spec(limits={"max_runs_per_day": 1}))
+    await hub.send("first", "body-one")
+    await service._answer_waiting("watcher")  # noqa: SLF001
+    await until(lambda: len(hub.runs()) == 1)
+
+    # The day's one run is used: the next message is journaled as skipped
+    # and waits in the inbox.
+    await hub.send("second", "body-two")
+    await service.trigger(
+        "watcher", _Pending(kind="message", detail="messenger, from someone", messenger=True)
+    )
+    await until(lambda: len(hub.runs()) == 2)
+    assert hub.runs()[0].outcome == "skipped"
+    # The scheduler does not keep journaling skipped runs meanwhile.
+    await service.tick()
+    await service.tick()
+    assert len(hub.runs()) == 2
+
+    hub.clock.now += timedelta(days=1)
+    await service.tick()
+    await until(lambda: len(hub.runs()) == 3)
+    assert hub.runs()[0].outcome == "ok"
+    assert "body-two" in hub.runner.requests[-1].prompt
+    assert await hub.handles.peek("watcher") == []
+    await service.tick()
+    assert len(hub.runs()) == 3
+
+
+async def test_the_scheduler_starts_no_run_for_a_message_from_another_agent(hub: Hub) -> None:
+    service = hub.service
+    await service.create("watcher", _messenger_spec())
+    await service.create("helper", _messenger_spec())
+    helper = hub.handles.identity("helper")
+    assert helper is not None
+    await hub.messenger.send(
+        sender=helper.handle,
+        session_secret=helper.secret,
+        message_type="question",
+        to=HANDLE,
+        subject="from an agent",
+    )
+    await service.tick()
+    await service.tick()
+    assert hub.runs() == []
+    assert hub.runner.requests == []
