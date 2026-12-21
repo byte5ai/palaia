@@ -115,6 +115,50 @@ capability a user would notice.
   lets the new version take that running restore for a cut-off one: the
   start and backups stop with a message until it has ended (#1200).
 
+### Add-ons
+
+- At the start, palaia no longer connects a container add-on at its recorded
+  address before it knows where the add-on runs now. A container that does
+  not run stays disconnected and is checked again until it runs, and when
+  the list of installed add-ons cannot be read, every server that can be a
+  container add-on stays disconnected: Docker may have given the old address
+  to another container, which would have been asked for tools (#1172).
+- A remote add-on's settings change that was cut off while being undone no
+  longer sends the add-on's previous headers and key to another server: if
+  the server under its name connects to another address by the next start,
+  palaia leaves that server's settings alone and says so (#1173).
+- Undoing an add-on's settings change no longer deletes a stored key that a
+  server is still set up with: before palaia deletes a key, it checks every
+  server and add-on, the add-on's own server included, in what runs and in
+  the saved configuration (#1174).
+- One container add-on the supervisor keeps refusing (a foreign container
+  of the same name, for example) no longer keeps the others disconnected at
+  the start: each add-on is checked on its own, and only the refused one
+  stays disconnected and is tried again (#1195).
+- The add-on list no longer waits up to 30 seconds while a container add-on
+  is being updated: the supervisor reads the add-on's health output without
+  waiting for the update, and palaia waits at most 3 seconds for it (#1207).
+- An add-on's route line no longer disappears for good after one failed
+  health check or a restart: palaia reads the route from the last check that
+  passed, and the Add-ons page keeps following it until it shows up again
+  (#1208).
+- palaia's own add-on tools for your AI (`palaia_addons_list`, install,
+  update, settings) no longer pass on the route text an add-on writes in its
+  container: your AI reads those results as palaia's own words, so an
+  add-on could have used that text to slip in instructions (#1209).
+- The add-on update dialog says when the new version comes from another
+  source than before, and shows the exact image right away when the source
+  changed, when the version alone does not show what changed, or when palaia
+  has not reviewed the add-on (#1223).
+
+### Security
+
+- The dashboard's development tooling is updated for two published
+  advisories: Vite 8.3.8 (and Ladle's Vite 6.4.6) for remote code execution
+  through a development server exposed on the network, and semver 6.3.2 for
+  a slow regular expression. Neither is in the built dashboard, and no user
+  runs these tools, so palaia was not exposed (#1212).
+
 ### Install and update
 
 - The install skill keeps the setup code to you: with your own SSH key it

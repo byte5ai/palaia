@@ -29,6 +29,7 @@ from palaia_hub.market.curated import CuratedIndexResult
 from palaia_hub.market.install import InstallRequest
 from palaia_hub.market.installed_store import PendingChange
 from palaia_hub.market.models import MarketEntry
+from palaia_hub.market.supervisor_client import SupervisorRequestError
 from palaia_hub.serve import ProductionApp
 from palaia_hub.startup import PROBLEMS
 from palaia_hub.state import faults
@@ -413,3 +414,145 @@ async def test_a_new_install_after_the_start_took_back_a_cut_off_one_connects(
         installed = await _install(http, "acme.tool", consent["token"])
         assert installed.status_code == 200, installed.text
         assert restarted.upstream_service.is_up(KEY)
+
+
+# --------------------------------------------- no release to a stale address
+
+
+async def test_a_container_that_does_not_run_at_the_start_stays_held_until_it_runs(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1172: with no container, the recorded address may belong to another
+    container by now. Nothing there is asked for tools; the add-on connects
+    once a later try finds its container running."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _installed_v1(production, http, http_upstream)
+        assert production.upstream_service.is_up(KEY)
+    v1 = fake.running.pop(KEY)  # the container is gone at the next start
+
+    monkeypatch.setattr(install_module, "RECONCILE_RETRY_SECONDS", 0.01)
+    status_calls = 0
+    original_status = fake.status
+
+    async def counted(key: str) -> AddonStatus:
+        nonlocal status_calls
+        status_calls += 1
+        return await original_status(key)
+
+    monkeypatch.setattr(fake, "status", counted)
+    restarted = await _restarted(tmp_path, fake)
+    async with _running(restarted):
+        async with asyncio.timeout(10):
+            while status_calls < 1:
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.2)  # the start has acted on the answer
+        # The health monitor's pass: what answers at the old address (here
+        # the test server, standing in for another container) is not asked.
+        await restarted.upstream_service.probe_all()
+        assert restarted.upstream_service.is_held(KEY)
+        assert not restarted.upstream_service.is_up(KEY)
+        fake.running[KEY] = v1  # it runs again
+        await _reconciled(restarted)
+        assert not restarted.upstream_service.is_held(KEY)
+        assert restarted.upstream_service.is_up(KEY)
+
+
+async def test_container_add_ons_stay_held_when_the_installed_list_cannot_be_read(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """#1172: without the list nothing can check a container add-on; what
+    answers at its recorded address is not asked for tools. A server that
+    cannot be a container add-on is still connected."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _installed_v1(production, http, http_upstream)
+        assert production.upstream_service.is_up(KEY)
+        own = await http.post(
+            "/api/gateway/upstreams",
+            json={
+                "upstream": {
+                    "key": "own-server",
+                    "kind": "http",
+                    "display_name": "Own server",
+                    "url": http_upstream.url,
+                }
+            },
+        )
+        assert own.status_code in (200, 201), own.text
+    (tmp_path / "market_installed.json").write_bytes(b"{")
+
+    restarted = await _restarted(tmp_path, fake)
+    try:
+        async with _running(restarted):
+            await restarted.upstream_service.probe_all()
+            assert restarted.upstream_service.is_held(KEY)
+            assert not restarted.upstream_service.is_up(KEY)
+            assert not restarted.upstream_service.is_held("own-server")
+            assert restarted.upstream_service.is_up("own-server")
+    finally:
+        PROBLEMS.clear()
+
+
+# ------------------------------------ one refused add-on holds back no other
+
+
+@dataclass
+class _RefusesOne(FakeSupervisor):
+    """Answers every request about ``refused`` with an error (HTTP 400), as
+    for a foreign container of the same name."""
+
+    refused: str = "acme-tool"
+    asked: int = 0
+
+    async def status(self, key: str) -> AddonStatus:
+        if key == self.refused:
+            self.asked += 1
+            raise SupervisorRequestError(f"a container named palaia-addon-{key} is not palaia's")
+        return await super().status(key)
+
+
+@pytest.mark.parametrize("open_change", [False, True], ids=["check", "open-change"])
+async def test_an_add_on_the_supervisor_keeps_refusing_holds_back_no_other(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch, open_change: bool
+) -> None:
+    """#1195: every pass stopped at the refused add-on, so the healthy ones
+    after it stayed held. Now each add-on is checked on its own, also when
+    the refused one has an interrupted change to settle first."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    listing = _follow(production, _entry("acme.tool", http_upstream))
+    listing["result"] = _listed(
+        _entry("acme.tool", http_upstream), _entry("beta.tool", http_upstream, name="Beta Tool")
+    )
+    async with _running(production) as http:
+        for entry_id in ("acme.tool", "beta.tool"):
+            consent = await _consent(http, entry_id)
+            assert (await _install(http, entry_id, consent["token"])).status_code == 200
+        if open_change:
+            store = _service(production).installed_store
+            record = store.get(KEY)
+            assert record is not None
+            pending = PendingChange(
+                action="update",
+                image=record.image,
+                spec=record.spec,
+                approved=record.approved,
+                installed_ref=record.installed_ref,
+                plain_env=record.plain_env,
+                secret_env=record.secret_env,
+            )
+            store.put(replace(record, pending=pending))
+
+    monkeypatch.setattr(install_module, "RECONCILE_RETRY_SECONDS", 0.01)
+    refusing = _RefusesOne(host=fake.host, running=fake.running, volumes=fake.volumes)
+    restarted = await _restarted(tmp_path, refusing)
+    async with _running(restarted):
+        async with asyncio.timeout(10):
+            while refusing.asked < 3 or restarted.upstream_service.is_held("beta-tool"):
+                await asyncio.sleep(0.01)
+        assert restarted.upstream_service.is_held(KEY)
+        assert not restarted.upstream_service.is_held("beta-tool")
+        assert restarted.upstream_service.is_up("beta-tool")

@@ -20,9 +20,11 @@ import yaml
 
 from palaia_hub.market import install as install_module
 from palaia_hub.serve import ProductionApp
+from palaia_hub.startup import PROBLEMS
 from palaia_hub.state import faults
 from palaia_hub.supervisor.policy import AddonSpec
 from palaia_hub.supervisor.service import AddonStatus
+from palaia_hub.upstream.models import UpstreamAuthConfig, UpstreamConfig
 
 from .conftest import HttpUpstream
 from .test_install_container import (
@@ -495,6 +497,118 @@ async def test_a_rollback_whose_server_cannot_be_put_back_is_finished_at_the_nex
         saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
         [server] = [u for u in saved["gateway"]["upstreams"] if u["key"] == key]
         assert server["auth"]["secret_name"] == old.secret_env["API_KEY"]
+
+
+async def test_an_undo_at_the_start_gives_a_server_at_another_address_nothing(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1173: the undo of a cut-off change puts the previous headers and key
+    back only on the server they were for. Pointed at another server since,
+    the server under that name keeps its own settings and gets none of the
+    add-on's, and palaia says so."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        key = await _remote_installed(production, http, http_upstream)
+
+        async def fails(*_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("refresh failed")
+
+        monkeypatch.setattr(production.dynamic_gateway, "refresh_upstreams", fails)
+        monkeypatch.setattr(install_module.InstallService, "_put_upstream_back", fails)
+        changed = await _change(http, {"config": {"api_key": NEW_SECRET}}, key=key)
+        assert changed.status_code == 500, changed.text
+        pending = _record(production, key).pending
+        assert pending is not None and pending.undo
+    monkeypatch.undo()
+    # Before the next start, the server under that name is pointed elsewhere.
+    elsewhere = "http://127.0.0.1:9/elsewhere"
+    saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
+    [server] = [u for u in saved["gateway"]["upstreams"] if u["key"] == key]
+    server.update({"url": elsewhere, "headers": {"X-OWN": "b"}})
+    server.pop("auth", None)
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(saved))
+
+    restarted = await _restart(tmp_path, fake)
+    try:
+        async with _running(restarted):
+            await _reconciled(restarted)
+            upstream = restarted.upstream_service.config(key)
+            assert upstream.url == elsewhere
+            assert upstream.headers == {"X-OWN": "b"}
+            assert upstream.auth is None
+            assert _record(restarted, key).pending is None
+            assert any("now connects to another address" in str(p) for p in PROBLEMS)
+    finally:
+        PROBLEMS.clear()
+
+
+async def test_a_rollback_keeps_a_new_key_another_server_was_set_up_with(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1174: a server set up meanwhile with the key the change had just
+    stored keeps it when the change is rolled back."""
+    production = await _hub(tmp_path, _fake(http_upstream))
+    async with _running(production) as http:
+        key = await _remote_installed(production, http, http_upstream)
+        service = production.upstream_service
+        register = service.register
+        taken: list[str] = []
+
+        async def refusing(upstream: Any) -> Any:
+            status = await register(upstream)
+            if upstream.key == key and upstream.auth is not None and not taken:
+                # Another server is set up with the new key, then the add-on's
+                # server refuses it.
+                taken.append(upstream.auth.secret_name)
+                await register(
+                    UpstreamConfig(
+                        key="other",
+                        kind="http",
+                        display_name="Other",
+                        url="http://127.0.0.1:9/other",
+                        auth=UpstreamAuthConfig(secret_name=upstream.auth.secret_name),
+                    )
+                )
+                return replace(status, up=False, detail="The server answered 401.")
+            return status
+
+        monkeypatch.setattr(service, "register", refusing)
+        changed = await _change(http, {"config": {"api_key": NEW_SECRET}}, key=key)
+
+        assert changed.status_code == 400, changed.text
+        assert taken
+        assert _market_secrets(production).get(taken[0]) == NEW_SECRET
+
+
+async def test_the_start_keeps_a_new_key_its_own_server_is_still_set_up_with(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1174: the new key reached config.yaml, then a header there changed,
+    so the change counts as not reached and is undone at the start. The
+    server is still set up with the new key; it is not deleted under it."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        key = await _remote_installed(production, http, http_upstream)
+        _cut_off(monkeypatch, production.dynamic_gateway, "refresh_upstreams")
+        with pytest.raises(faults.Crash):
+            await _change(http, {"config": {"api_key": NEW_SECRET}}, key=key)
+        assert _record(production, key).pending is not None
+    monkeypatch.undo()
+    saved = yaml.safe_load((tmp_path / "config.yaml").read_text())
+    [server] = [u for u in saved["gateway"]["upstreams"] if u["key"] == key]
+    new_name = server["auth"]["secret_name"]
+    server["headers"] = {"REGION": "changed-by-hand"}
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(saved))
+
+    restarted = await _restart(tmp_path, fake)
+    async with _running(restarted):
+        await _reconciled(restarted)
+        assert _record(restarted, key).pending is None
+        upstream = restarted.upstream_service.config(key)
+        assert upstream.auth is not None and upstream.auth.secret_name == new_name
+        assert _market_secrets(restarted).get(new_name) == NEW_SECRET
 
 
 # ------------------------------------------------------- #1092 edge cases
