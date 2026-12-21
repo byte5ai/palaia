@@ -14,6 +14,13 @@ A hub that runs on another daemon but shares this daemon's network
 namespace (the Umbrel package, where the supervisor drives a Docker daemon
 of its own) is declared with ``PALAIA_HUB_NETWORK=host`` instead of a hub
 container: it reaches add-ons by address exactly like a host-network hub.
+
+The network route (SPEC-709, ADR-008 amendment 2026-12-21): the supervisor
+also runs the route gateway ``palaia-route`` from its own image, on a
+network of its own with egress. An add-on or script step on a route gets
+no egress network; the gateway joins its internal network under the alias
+``palaia-route`` and is its only way out. Without the gateway, such an
+add-on has no way out at all (fail closed).
 """
 
 from __future__ import annotations
@@ -21,21 +28,35 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import secrets
+import socket
 from collections import defaultdict, deque
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from ..netroute.common import (
+    GATEWAY_ALIAS,
+    GATEWAY_CONTAINER,
+    GATEWAY_NETWORK,
+    GATEWAY_PORT,
+    GATEWAY_VOLUME,
+)
 from .docker_api import DockerAPIError, DockerEngine
 from .policy import (
     ADDON_LABEL,
     EGRESS_NETWORK,
+    GATEWAY_CONFIG_LABEL,
     JOB_LABEL,
     JOB_MAX_OUTPUT,
+    JOB_NETWORK_LABEL,
     MANAGED_LABEL,
     MANAGED_VALUE,
     PORT_LABEL,
+    ROUTE_LABEL,
     SPEC_LABEL,
     WEB_PORT_LABEL,
     AddonSpec,
@@ -46,13 +67,21 @@ from .policy import (
     container_create_body,
     container_name,
     egress_network_create_body,
+    gateway_config_hash,
+    gateway_config_json,
+    gateway_network_create_body,
+    gateway_volume_create_body,
+    is_gateway,
     is_managed,
     job_container_create_body,
     job_container_name,
+    job_network_create_body,
+    job_network_name,
     job_volume_create_body,
     job_volume_name,
     network_create_body,
     network_name,
+    route_gateway_create_body,
     volume_create_body,
     volume_name,
 )
@@ -90,8 +119,23 @@ class AddonStatus(BaseModel):
     web_port: int | None = None
     network: bool = False
     spec: str | None = None
+    #: The hash of the network route it was created with (SPEC-709), or
+    #: ``None`` without one.
+    route: str | None = None
     exit_code: int | None = None
     error: str | None = None
+
+
+class RouteGatewayStatus(BaseModel):
+    """``GET /v1/route``: the route gateway (SPEC-709)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    state: Literal["running", "stopped", "missing"]
+    #: Its address on :data:`GATEWAY_NETWORK`, where the hub and the host
+    #: reach it; ``None`` while it does not run.
+    address: str | None = None
+    port: int = GATEWAY_PORT
 
 
 class SupervisorInfo(BaseModel):
@@ -108,6 +152,38 @@ def _label_port(labels: dict[str, str], name: str) -> int | None:
     return int(value) if value.isdigit() else None
 
 
+_CONTAINER_ID = re.compile(r"(?<![0-9a-f])([0-9a-f]{64})(?![0-9a-f])")
+_SHORT_ID = re.compile(r"^[0-9a-f]{12,64}$")
+#: Files Docker bind-mounts into every container from the container's own
+#: folder (``.../containers/<id>/hostname``), whatever its network mode.
+_ID_MOUNTS = ("/etc/hostname", "/etc/hosts", "/etc/resolv.conf")
+
+
+def own_container_ids(mountinfo: Path = Path("/proc/self/mountinfo")) -> list[str]:
+    """The ids this process's container may have, most certain first.
+
+    The full id from the source folder of ``/etc/hostname`` and its
+    siblings, then the host name, which Docker sets to the short id unless
+    a host name was configured. Each is only a candidate: the caller keeps
+    one only if the daemon knows a container whose id starts with it.
+    """
+    found: list[str] = []
+    try:
+        lines = mountinfo.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        fields = line.split()
+        if len(fields) > 4 and fields[4] in _ID_MOUNTS:
+            for candidate in _CONTAINER_ID.findall(fields[3]):
+                if candidate not in found:
+                    found.append(candidate)
+    host = socket.gethostname()
+    if _SHORT_ID.match(host) and host not in found:
+        found.append(host)
+    return found
+
+
 class AddonSupervisor:
     """Applies add-on specs to Docker under the fixed rules of :mod:`.policy`."""
 
@@ -117,12 +193,24 @@ class AddonSupervisor:
         *,
         hub_container: str | None,
         hub_on_daemon_network: bool = False,
+        supervisor_image: str | None = None,
+        own_ids: Callable[[], list[str]] = own_container_ids,
     ) -> None:
+        """``supervisor_image`` (``PALAIA_SUPERVISOR_IMAGE``) names the image
+        the route gateway runs where the supervisor cannot find its own
+        container on the daemon it drives (Umbrel: a daemon of its own).
+        ``own_ids`` lists the candidates for its own container id."""
         if hub_container and hub_on_daemon_network:
             raise ValueError("name the hub container or declare its network, not both")
         self.engine = engine
         self.hub_container = hub_container or None
         self.hub_on_daemon_network = hub_on_daemon_network
+        self.supervisor_image = supervisor_image or None
+        self._own_ids = own_ids
+        self._own_image: str | None = None
+        # The gateway, and joining it to a network or leaving one, one at a
+        # time: a gateway created meanwhile joins exactly the routed networks.
+        self._gateway_lock = asyncio.Lock()
         self._locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         #: Runs whose jobs were stopped, newest last, per job owner: a job of
         #: such a run that is still fetching its image never starts.
@@ -138,6 +226,7 @@ class AddonSupervisor:
     async def start(self) -> None:
         self._daemon = await self.engine.negotiate()
         await self.attach_hub()
+        await self._sweep_job_networks()
 
     # ------------------------------------------------------------- hub
 
@@ -188,6 +277,12 @@ class AddonSupervisor:
                 await self._attach_hub_to(network_name(key))
             except (DockerAPIError, PolicyError) as exc:
                 logger.warning("could not join the hub to %s: %s", key, exc)
+        gateway_network = await self.engine.inspect_network(GATEWAY_NETWORK)
+        if gateway_network is not None and is_gateway(gateway_network.get("Labels")):
+            try:
+                await self._attach_hub_to(GATEWAY_NETWORK)
+            except DockerAPIError as exc:
+                logger.warning("could not join the hub to %s: %s", GATEWAY_NETWORK, exc)
 
     # ------------------------------------------------------- resolving
 
@@ -276,7 +371,12 @@ class AddonSupervisor:
         await self.engine.remove_container(container_id)
 
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
-        """Make add-on ``key`` run exactly ``spec``: create, keep, or recreate."""
+        """Make add-on ``key`` run exactly ``spec``: create, keep, or recreate.
+
+        The container is kept only if both its spec label and its route
+        label match; otherwise it is recreated (SPEC-709: a new route takes
+        effect without anything else changing).
+        """
         check_key(key)
         async with self._locks[key]:
             if await self.engine.inspect_image(spec.image) is None:
@@ -285,17 +385,22 @@ class AddonSupervisor:
             await self._ensure_network(key)
             existing = await self._managed_container(key)
             fingerprint = spec.fingerprint()
+            route = spec.route_fingerprint()
             if existing is not None:
                 labels = (existing.get("Config") or {}).get("Labels") or {}
-                if labels.get(SPEC_LABEL) == fingerprint:
-                    # The label is set when the container is created, before
-                    # it is joined to the egress network and started (#1047):
-                    # an apply cut off in between is finished here.
+                if labels.get(SPEC_LABEL) == fingerprint and labels.get(ROUTE_LABEL) == route:
+                    # The labels are set when the container is created, before
+                    # it is joined to its way out and started (#1047): an
+                    # apply cut off in between is finished here.
                     networks = (existing.get("NetworkSettings") or {}).get("Networks") or {}
-                    if spec.network and EGRESS_NETWORK not in networks:
+                    if spec.network and route is None and EGRESS_NETWORK not in networks:
                         async with self._egress_lock:
                             await self._ensure_egress()
                             await self.engine.connect_network(EGRESS_NETWORK, str(existing["Id"]))
+                    elif route is not None and EGRESS_NETWORK in networks:
+                        await self.engine.disconnect_network(EGRESS_NETWORK, str(existing["Id"]))
+                        await self._release_egress()
+                    await self._route_way_out(key, routed=route is not None)
                     if not (existing.get("State") or {}).get("Running"):
                         await self.engine.start_container(str(existing["Id"]))
                     await self._attach_hub_to(network_name(key))
@@ -304,13 +409,16 @@ class AddonSupervisor:
             container_id = await self.engine.create_container(
                 container_name(key), container_create_body(key, spec)
             )
-            if spec.network:
+            if spec.network and route is None:
                 async with self._egress_lock:
                     await self._ensure_egress()
                     await self.engine.connect_network(EGRESS_NETWORK, container_id)
             elif existing is not None:
-                # The add-on may have had the permission before this spec.
+                # The add-on may have had the egress network before this spec.
                 await self._release_egress()
+            # The gateway is there before the add-on starts, so the add-on
+            # finds its route at once.
+            await self._route_way_out(key, routed=route is not None)
             await self.engine.start_container(container_id)
             await self._attach_hub_to(network_name(key))
             return await self._status(key)
@@ -338,6 +446,9 @@ class AddonSupervisor:
             existing = await self._managed_container(key)
             if existing is not None:
                 await self._stop_and_remove(existing)
+            # The gateway too while it is stopped: the network's own view
+            # below lists running containers only.
+            await self._leave_gateway(network_name(key))
             network = await self.engine.inspect_network(network_name(key))
             if network is not None and is_managed(network.get("Labels"), key):
                 # Whatever is still attached (the hub, when it was joined) is
@@ -432,7 +543,10 @@ class AddonSupervisor:
             # gets no container (#1090).
             if self._stopped(key, spec):
                 return _STOPPED_BEFORE_START
-            if spec.network:
+            # With a route, the step gets a network of its own instead of
+            # the egress network (SPEC-709).
+            egress = spec.network and spec.route is None
+            if egress:
                 async with self._egress_lock:
                     await self._ensure_egress()
             try:
@@ -441,7 +555,7 @@ class AddonSupervisor:
                     return _STOPPED_BEFORE_START
                 exit_code, output, errors, timed_out = started
             finally:
-                if spec.network:
+                if egress:
                     await self._release_egress()
             return JobResult(
                 exit_code=exit_code,
@@ -487,10 +601,29 @@ class AddonSupervisor:
         self, key: str, spec: JobSpec
     ) -> tuple[int, str, str, bool] | None:
         """Create, start, wait for and remove one job container; ``None``
-        when its run was stopped before it could start."""
-        name = job_container_name(key, secrets.token_hex(4))
+        when its run was stopped before it could start.
+
+        A step with a route runs on an internal network made for it alone,
+        which the gateway joins; the network is removed afterwards, whatever
+        the step's end (done, failed, timed out, stopped)."""
+        token = secrets.token_hex(4)
+        network: str | None = None
+        if spec.route is not None:
+            network = job_network_name(key, token)
+            await self.engine.create_network(job_network_create_body(key, token))
+        try:
+            if network is not None:
+                await self._join_gateway(network)
+            return await self._run_job_in(key, spec, job_container_name(key, token), network)
+        finally:
+            if network is not None:
+                await self._remove_job_network(network)
+
+    async def _run_job_in(
+        self, key: str, spec: JobSpec, name: str, network: str | None
+    ) -> tuple[int, str, str, bool] | None:
         container_id = await self.engine.create_container(
-            name, job_container_create_body(key, spec)
+            name, job_container_create_body(key, spec, network=network)
         )
         timed_out = False
         try:
@@ -515,6 +648,229 @@ class AddonSupervisor:
         finally:
             await self.engine.remove_container(container_id)
         return exit_code, output, errors, timed_out
+
+    async def _remove_job_network(self, network: str) -> None:
+        """Remove a routed step's network (cleanup: a failure is logged)."""
+        try:
+            await self._leave_gateway(network)
+            existing = await self.engine.inspect_network(network)
+            labels = (existing or {}).get("Labels") or {}
+            if existing is None or not is_managed(labels) or JOB_NETWORK_LABEL not in labels:
+                return
+            for container_id in existing.get("Containers") or {}:
+                await self.engine.disconnect_network(network, str(container_id))
+            await self.engine.remove_network(network)
+        except DockerAPIError as exc:
+            logger.warning("could not remove %s: %s", network, exc)
+
+    async def _sweep_job_networks(self) -> None:
+        """Remove routed steps' networks an earlier run of the supervisor
+        left behind (it ended during a step): no step runs at start."""
+        try:
+            found = await self.engine.list_networks(label=f"{JOB_NETWORK_LABEL}=1")
+        except DockerAPIError as exc:
+            logger.warning("could not list the script steps' networks: %s", exc)
+            return
+        for item in found:
+            labels = item.get("Labels") or {}
+            if is_managed(labels) and JOB_NETWORK_LABEL in labels and item.get("Name"):
+                await self._remove_job_network(str(item["Name"]))
+
+    # ---------------------------------------------------- route gateway
+
+    async def _gateway(self, *, strict: bool) -> dict[str, Any] | None:
+        """The route gateway container, ``None`` when there is none.
+
+        A container of that name palaia did not create is never touched:
+        ``strict`` refuses it, otherwise it counts as no gateway.
+        """
+        existing = await self.engine.inspect_container(GATEWAY_CONTAINER)
+        if existing is None:
+            return None
+        if not is_gateway((existing.get("Config") or {}).get("Labels")):
+            if strict:
+                raise PolicyError(
+                    f"a container named {GATEWAY_CONTAINER} exists and palaia did not create it."
+                )
+            return None
+        return existing
+
+    async def _route_way_out(self, key: str, *, routed: bool) -> None:
+        """Join the gateway to add-on ``key``'s network, or have it leave."""
+        if routed:
+            await self._join_gateway(network_name(key))
+        else:
+            await self._leave_gateway(network_name(key))
+
+    async def _join_gateway(self, network: str) -> None:
+        """Join the gateway to ``network`` as ``palaia-route``. Without a
+        gateway nothing happens: the add-on or step then has no way out."""
+        async with self._gateway_lock:
+            gateway = await self._gateway(strict=False)
+            if gateway is None:
+                return
+            joined = (gateway.get("NetworkSettings") or {}).get("Networks") or {}
+            if network not in joined:
+                await self.engine.connect_network(
+                    network, str(gateway["Id"]), aliases=[GATEWAY_ALIAS]
+                )
+
+    async def _leave_gateway(self, network: str) -> None:
+        async with self._gateway_lock:
+            gateway = await self._gateway(strict=False)
+            if gateway is None:
+                return
+            joined = (gateway.get("NetworkSettings") or {}).get("Networks") or {}
+            if network in joined:
+                await self.engine.disconnect_network(network, str(gateway["Id"]))
+
+    async def own_image(self) -> str:
+        """The image id the supervisor itself runs from: the gateway's image.
+
+        Read off the supervisor's own container (its id from
+        :func:`own_container_ids`, checked against the daemon). Where the
+        daemon does not know that container (Umbrel, where the supervisor
+        drives a daemon of its own), ``PALAIA_SUPERVISOR_IMAGE`` names it,
+        pulled when missing.
+        """
+        if self._own_image is not None:
+            return self._own_image
+        for candidate in self._own_ids():
+            attrs = await self.engine.inspect_container(candidate)
+            if attrs is None or not str(attrs.get("Id", "")).startswith(candidate):
+                continue
+            image = str(attrs.get("Image") or "")
+            if image.startswith("sha256:"):
+                self._own_image = image
+                return image
+        if self.supervisor_image is not None:
+            # Pulled once per supervisor start (every palaia update starts it
+            # anew), so the gateway runs the release the supervisor runs, not
+            # whatever this daemon pulled under that name before. Offline, a
+            # copy already on the daemon is used.
+            try:
+                await self.engine.pull(self.supervisor_image)
+            except DockerAPIError:
+                logger.warning("could not refresh the route gateway's image; using the local copy")
+            info = await self.engine.inspect_image(self.supervisor_image)
+            image = str((info or {}).get("Id") or "")
+            if image.startswith("sha256:"):
+                self._own_image = image
+                return image
+        raise PolicyError(
+            "palaia cannot tell which image its add-on supervisor runs from, so it cannot "
+            "start the route gateway. Fix: set PALAIA_SUPERVISOR_IMAGE on the supervisor's "
+            "container to the image it runs."
+        )
+
+    async def _ensure_gateway_network(self) -> None:
+        existing = await self.engine.inspect_network(GATEWAY_NETWORK)
+        if existing is None:
+            await self.engine.create_network(gateway_network_create_body())
+        elif not is_gateway(existing.get("Labels")):
+            raise PolicyError(
+                f"a network named {GATEWAY_NETWORK} exists and palaia did not create it."
+            )
+
+    async def _ensure_gateway_volume(self) -> None:
+        existing = await self.engine.inspect_volume(GATEWAY_VOLUME)
+        if existing is None:
+            await self.engine.create_volume(gateway_volume_create_body())
+        elif not is_gateway(existing.get("Labels")):
+            raise PolicyError(
+                f"a volume named {GATEWAY_VOLUME} exists and palaia did not create it."
+            )
+
+    async def _routed_networks(self) -> list[str]:
+        """The networks the gateway belongs on: every add-on created with a
+        route, and every routed script step running now."""
+        networks: list[str] = []
+        for container in await self.engine.list_containers(
+            label=f"{MANAGED_LABEL}={MANAGED_VALUE}"
+        ):
+            labels = container.get("Labels") or {}
+            key = labels.get(ADDON_LABEL)
+            if key and labels.get(ROUTE_LABEL):
+                try:
+                    networks.append(network_name(key))
+                except PolicyError:
+                    continue
+        for item in await self.engine.list_networks(label=f"{JOB_NETWORK_LABEL}=1"):
+            labels = item.get("Labels") or {}
+            if is_managed(labels) and item.get("Name"):
+                networks.append(str(item["Name"]))
+        return networks
+
+    async def put_route(self, config: dict[str, Any] | None) -> RouteGatewayStatus:
+        """Run the route gateway with ``config``, or remove it (``None``).
+
+        A different configuration, or a new supervisor image, recreates it;
+        the volume, and with it the Tailscale device's sign-in, stays. On
+        create it joins every routed network, and a bridge hub joins its
+        network. Removed, add-ons on a route keep no way out (fail closed).
+        """
+        async with self._gateway_lock:
+            if config is None:
+                await self._remove_gateway()
+                return await self._gateway_status()
+            config_json = gateway_config_json(config)
+            config_hash = gateway_config_hash(config_json)
+            image = await self.own_image()
+            await self._ensure_gateway_network()
+            await self._ensure_gateway_volume()
+            existing = await self._gateway(strict=True)
+            if existing is not None:
+                labels = (existing.get("Config") or {}).get("Labels") or {}
+                same = labels.get(GATEWAY_CONFIG_LABEL) == config_hash
+                if not same or existing.get("Image") != image:
+                    await self._stop_and_remove(existing)
+                    existing = None
+            if existing is None:
+                await self.engine.create_container(
+                    GATEWAY_CONTAINER, route_gateway_create_body(image, config_json)
+                )
+            gateway = await self._gateway(strict=True)
+            assert gateway is not None
+            joined = (gateway.get("NetworkSettings") or {}).get("Networks") or {}
+            for network in await self._routed_networks():
+                if network in joined:
+                    continue
+                try:
+                    await self.engine.connect_network(
+                        network, str(gateway["Id"]), aliases=[GATEWAY_ALIAS]
+                    )
+                except DockerAPIError as exc:
+                    # A step's network may be gone by now; the add-on is
+                    # joined again when it is next applied.
+                    logger.warning("could not join the route gateway to %s: %s", network, exc)
+            if not (gateway.get("State") or {}).get("Running"):
+                await self.engine.start_container(str(gateway["Id"]))
+            await self._attach_hub_to(GATEWAY_NETWORK)
+            return await self._gateway_status()
+
+    async def _remove_gateway(self) -> None:
+        existing = await self._gateway(strict=True)
+        if existing is not None:
+            await self._stop_and_remove(existing)
+        network = await self.engine.inspect_network(GATEWAY_NETWORK)
+        if network is not None and is_gateway(network.get("Labels")):
+            for container_id in network.get("Containers") or {}:
+                await self.engine.disconnect_network(GATEWAY_NETWORK, str(container_id))
+            await self.engine.remove_network(GATEWAY_NETWORK)
+
+    async def _gateway_status(self) -> RouteGatewayStatus:
+        gateway = await self._gateway(strict=True)
+        if gateway is None:
+            return RouteGatewayStatus(state="missing")
+        if not (gateway.get("State") or {}).get("Running"):
+            return RouteGatewayStatus(state="stopped")
+        networks = (gateway.get("NetworkSettings") or {}).get("Networks") or {}
+        address = str((networks.get(GATEWAY_NETWORK) or {}).get("IPAddress") or "")
+        return RouteGatewayStatus(state="running", address=address or None)
+
+    async def route_status(self) -> RouteGatewayStatus:
+        async with self._gateway_lock:
+            return await self._gateway_status()
 
     # ----------------------------------------------------------- status
 
@@ -544,6 +900,7 @@ class AddonSupervisor:
             web_port=_label_port(labels, WEB_PORT_LABEL),
             network=EGRESS_NETWORK in networks,
             spec=labels.get(SPEC_LABEL),
+            route=labels.get(ROUTE_LABEL),
             exit_code=state.get("ExitCode") if not running else None,
             error=str(state.get("Error") or "") or None,
         )
@@ -564,4 +921,10 @@ class AddonSupervisor:
         return [await self.status(key) for key in keys]
 
 
-__all__ = ["AddonStatus", "AddonSupervisor", "SupervisorInfo"]
+__all__ = [
+    "AddonStatus",
+    "AddonSupervisor",
+    "RouteGatewayStatus",
+    "SupervisorInfo",
+    "own_container_ids",
+]

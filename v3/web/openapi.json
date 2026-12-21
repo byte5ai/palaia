@@ -1491,6 +1491,108 @@
           }
         }
       }
+    },
+    "/api/network": {
+      "get": {
+        "tags": [
+          "network"
+        ],
+        "summary": "Get Network",
+        "operationId": "get_network_api_network_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkRouteOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "network"
+        ],
+        "summary": "Put Network",
+        "operationId": "put_network_api_network_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkRouteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkRouteOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/network/status": {
+      "get": {
+        "tags": [
+          "network"
+        ],
+        "summary": "Get Status",
+        "operationId": "get_status_api_network_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/network/check": {
+      "post": {
+        "tags": [
+          "network"
+        ],
+        "summary": "Post Check",
+        "operationId": "post_check_api_network_check_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkStatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1844,6 +1946,98 @@
         ],
         "title": "ChecklistItemOut"
       },
+      "ComponentStatusOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "effective": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "proxy",
+              "tailscale"
+            ],
+            "title": "Effective"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "failing",
+              "unverified",
+              "ignores",
+              "not_enforced",
+              "no_traffic"
+            ],
+            "title": "State"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "enforced": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enforced"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "effective",
+          "state"
+        ],
+        "title": "ComponentStatusOut"
+      },
       "CreateOwnerRequest": {
         "properties": {
           "username": {
@@ -1885,6 +2079,35 @@
           "cloudflared"
         ],
         "title": "DetectionOut"
+      },
+      "DirectStateOut": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DirectStateOut"
       },
       "DismissIn": {
         "properties": {
@@ -2008,6 +2231,37 @@
         ],
         "title": "FunnelStatusOut",
         "description": "The wizard-step timestamps plus the derived time-to-first-memory.\n\nEvery ``*_at`` field is a Unix timestamp (seconds) or ``null`` when\nthat step has not happened yet on this hub. ``time_to_first_memory_\nseconds``/``_display`` are ``null`` until both ``hub_started_at`` and\n``first_memory_at`` are set."
+      },
+      "GatewayOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "starting",
+              "running",
+              "unavailable"
+            ],
+            "title": "State"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "GatewayOut"
       },
       "HTTPValidationError": {
         "properties": {
@@ -2419,6 +2673,222 @@
         "title": "MovedOut",
         "description": "Securing this server moved the AI tools from ``from_user`` to the\nhelper's own user (issue #826). Their sign-ins stayed with ``from_user``,\nwhich palaia never reads or copies (SPEC-701)."
       },
+      "NetworkComponentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "hub",
+              "addon",
+              "aitool"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "override": {
+            "type": "string",
+            "enum": [
+              "default",
+              "direct",
+              "proxy",
+              "tailscale"
+            ],
+            "title": "Override"
+          },
+          "effective": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "proxy",
+              "tailscale"
+            ],
+            "title": "Effective"
+          },
+          "installed": {
+            "type": "boolean",
+            "title": "Installed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "override",
+          "effective",
+          "installed"
+        ],
+        "title": "NetworkComponentOut"
+      },
+      "NetworkRouteIn": {
+        "properties": {
+          "route": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "proxy",
+              "tailscale"
+            ],
+            "title": "Route",
+            "default": "direct"
+          },
+          "proxy_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy Url"
+          },
+          "proxy_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy Username"
+          },
+          "tailscale_exit_node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tailscale Exit Node"
+          },
+          "overrides": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "direct",
+                "proxy",
+                "tailscale"
+              ]
+            },
+            "type": "object",
+            "title": "Overrides"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "NetworkRouteIn",
+        "description": "``PUT /api/network``: the settings without the secrets."
+      },
+      "NetworkRouteOut": {
+        "properties": {
+          "route": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "proxy",
+              "tailscale"
+            ],
+            "title": "Route"
+          },
+          "proxy_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy Url"
+          },
+          "proxy_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy Username"
+          },
+          "proxy_password_set": {
+            "type": "boolean",
+            "title": "Proxy Password Set"
+          },
+          "tailscale_exit_node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tailscale Exit Node"
+          },
+          "tailscale_auth_key_set": {
+            "type": "boolean",
+            "title": "Tailscale Auth Key Set"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/NetworkComponentOut"
+            },
+            "type": "array",
+            "title": "Components"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "route",
+          "proxy_url",
+          "proxy_username",
+          "proxy_password_set",
+          "tailscale_exit_node",
+          "tailscale_auth_key_set",
+          "components"
+        ],
+        "title": "NetworkRouteOut"
+      },
+      "NetworkStatusOut": {
+        "properties": {
+          "gateway": {
+            "$ref": "#/components/schemas/GatewayOut"
+          },
+          "routes": {
+            "$ref": "#/components/schemas/RoutesOut"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentStatusOut"
+            },
+            "type": "array",
+            "title": "Components"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "gateway",
+          "routes",
+          "components"
+        ],
+        "title": "NetworkStatusOut"
+      },
       "NoticesOut": {
         "properties": {
           "dismissed": {
@@ -2572,6 +3042,118 @@
           "restarting"
         ],
         "title": "RestartOut"
+      },
+      "RouteStateOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "reachable",
+              "unreachable"
+            ],
+            "title": "State"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "last_error_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "state",
+          "target"
+        ],
+        "title": "RouteStateOut"
+      },
+      "RoutesOut": {
+        "properties": {
+          "proxy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteStateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tailscale": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteStateOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "direct": {
+            "$ref": "#/components/schemas/DirectStateOut"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "direct"
+        ],
+        "title": "RoutesOut"
       },
       "SelfTestCheckOut": {
         "properties": {

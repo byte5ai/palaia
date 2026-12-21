@@ -206,3 +206,47 @@ first official add-ons (#512) are due now. Checked against `main` on
      Installationswege dem User anzubieten und hinterher zu sagen: Ätsch,
      über Deinen Weg kannst Du relevante Funktionen gar nicht nutzen."
      "HA-Paket fällt weg."
+
+## Amendment 2026-12-21: the network route (SPEC-709, issue #1242)
+
+The owner can send everything palaia runs through an upstream proxy or an
+exit node of the owner's tailnet instead of this server's own connection
+(company networks that allow traffic only through a proxy, services that
+refuse datacenter address ranges, a fixed egress address). Rules 3 and 5
+change as follows; everything else stands.
+
+1. **The supervisor runs one container that is no add-on: the route
+   gateway** (`palaia-route`). It runs from the supervisor's own image
+   (read off the supervisor's own container; where the supervisor drives a
+   daemon of its own, as on Umbrel, `PALAIA_SUPERVISOR_IMAGE` names it),
+   with the command `palaia route-gateway`, so there is still no second
+   image. Its posture is fixed like an add-on's: the image's non-root user,
+   all capabilities dropped, `no-new-privileges`, read-only root, a tmpfs
+   `/tmp`, memory and process ceilings, no published port, no host path,
+   only its own volume (`palaia-route-data`, the Tailscale device's state).
+   The hub hands the supervisor its configuration (`PUT /v1/route`), which
+   the supervisor passes on unread; it carries the route's credentials and
+   is never logged or put in a label. It runs only while some component
+   uses a route, and a changed configuration or a new image recreates it.
+
+2. **A routed add-on loses the egress network.** An add-on with the
+   `network` permission on a route gets the route's proxy settings in its
+   environment and is not joined to the egress network; the gateway joins
+   the add-on's internal network under the alias `palaia-route` and is its
+   only way out. Without the gateway it has none (fail closed). The route
+   is not part of the spec's fingerprint, which stays the hub's approval
+   identity; it has its own label, and a different route recreates the
+   container. An add-on without `network` gets no route and still has no
+   egress.
+
+3. **A routed script step (SPEC-704) runs on a network of its own.** A
+   step with internet access on a route runs on an internal network made
+   for that one step, which the gateway joins, instead of the egress
+   network; the network is removed when the step ends, however it ends.
+
+4. **Networks.** The gateway has its own bridge network with egress
+   (`palaia-route`); a bridge hub joins it, a host-network hub and the host
+   reach the gateway by address. Rule 5's invariant holds: no add-on port
+   and no gateway port is reachable from outside the host, and the gateway
+   refuses connections to the networks it is attached to, so an add-on
+   cannot use it to reach another add-on.

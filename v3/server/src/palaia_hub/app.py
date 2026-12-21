@@ -100,6 +100,7 @@ from .messenger.service import MessengerService
 from .messenger_api import build_messenger_router
 from .modes import ADMIN_PREFIX, AuthRateLimitMiddleware, ModeAuditLog, build_modes_router
 from .modes.cloud_entry import CloudEntryMiddleware
+from .netroute.service import NetworkRouteRuntime
 from .notices_api import build_notices_router
 from .notifications import NotificationStore, build_notifications_router
 from .oauth import (
@@ -228,6 +229,7 @@ def create_app(
     consolidation: ConsolidationService | None = None,
     agent_service: AgentService | None = None,
     target_service: TargetService | None = None,
+    network_route: NetworkRouteRuntime | None = None,
 ) -> FastAPI:
     """Build the hub's ASGI app.
 
@@ -486,6 +488,11 @@ def create_app(
             services automations and Telegram rules hand work to. Given,
             mounts ``/api/targets``, backs the automations' ``target``
             action, and its ``target.*`` events go onto this app's bus.
+        network_route: the network route (SPEC-709). Given, its background
+            work (adopting add-ons' own route settings, applying the route,
+            following the gateway's address) runs in this app's lifespan and
+            a change of a route secret re-applies it. Its ``/api/network``
+            router is passed in ``extra_routers``.
         import_jobs: the hub's import jobs (issue #782). Omitted while a
             ``vault_registry`` is given, one is built under ``home``'s
             ``import-jobs/`` folder; it resumes interrupted imports from
@@ -792,6 +799,11 @@ def create_app(
         # that runs another version or other settings for its tools.
         if install_service is not None:
             install_service.start_reconcile()
+        # SPEC-709: in the background, like the reconcile above; it applies
+        # the network route and takes over add-ons' own former route
+        # settings, each add-on under its key's lock.
+        if network_route is not None:
+            await network_route.start()
         # SPEC-302: the first external-server probe pass runs here, in the
         # background — after the gateway has already mounted every profile,
         # so a hub whose upstream is unreachable still starts instantly and
@@ -860,6 +872,8 @@ def create_app(
             # upstream connection — for a `stdio` upstream that is what
             # kills its child process (SPEC-302 acceptance: "process reaped
             # on hub shutdown").
+            if network_route is not None:
+                await network_route.aclose()
             if install_service is not None:
                 await install_service.aclose()
             if upstream_monitor is not None:
@@ -1243,6 +1257,7 @@ def create_app(
                     if upstream_service is not None and dynamic_gateway is not None
                     else None,
                     telegram_runtime,
+                    network_route,
                 ),
                 approval_secret=_approval_secret(telegram_runtime),
                 # Issue #1103: only the owner creates or changes an agent
@@ -1461,6 +1476,7 @@ def _default_automations_outbox_path() -> Path:
 def _secret_change_hook(
     upstreams: Callable[[str], Awaitable[None]] | None,
     telegram_runtime: TelegramRuntime | None,
+    network_route: NetworkRouteRuntime | None = None,
 ) -> Callable[[str], Awaitable[None]] | None:
     """Everything that reacts to a stored secret changing, as one hook.
 
@@ -1468,11 +1484,14 @@ def _secret_change_hook(
     Telegram connector: a bot token stored from the dashboard wakes that
     bot's poller out of its backoff instead of leaving it to find the token
     up to a minute later, and forgets a connection check that described the
-    old token. ``None`` when nothing listens.
+    old token. Since SPEC-709 the network route: a new proxy password or
+    Tailscale auth key re-applies the route. ``None`` when nothing listens.
     """
     hooks = [hook for hook in (upstreams,) if hook is not None]
     if telegram_runtime is not None:
         hooks.append(telegram_runtime.secret_changed)
+    if network_route is not None:
+        hooks.append(network_route.secret_changed)
     if not hooks:
         return None
 

@@ -19,6 +19,17 @@ passed on or stored unread.
 Nothing that passes through ``install`` or ``login`` is logged or parsed
 here; the callers relay the bytes and forget them.
 
+**The network route (SPEC-709).** Every request that starts a tool's
+processes carries that tool's route, asked of the client's
+:class:`~palaia_hub.netroute.provider.RouteProvider` per operation with a
+fresh tag (so the route gateway can tell whether that operation's traffic
+went through it); afterwards the provider hears that the operation finished
+(:meth:`~palaia_hub.netroute.provider.RouteProvider.tool_used`). A route
+that cannot be used right now refuses the operation (``route_unavailable``).
+A 1.0 helper refuses the ``route`` key: the request is sent again without
+it only when the route is direct; a routed tool is never started on such a
+helper (``route_unsupported``), so it can never go out directly.
+
 No socket (compose and store installs have no helper) is not an error the
 caller has to decode: :meth:`HelperClient.unavailable_reason` says so in
 plain words, naming the API-key alternative.
@@ -31,9 +42,11 @@ import base64
 import binascii
 import contextlib
 import json
+import logging
 import os
+import secrets
 import stat
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -42,10 +55,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..config import installed_with
 from ..i18n import define_messages
+from ..netroute.provider import DirectRoutes, ProcessRoute, RouteProvider, RouteUnavailable
 from .model_settings import TOOL_NAMES, ToolName
 
 #: The environment variable naming the helper's socket inside the container.
 SOCKET_ENV = "PALAIA_TOOLS_SOCKET"
+
+logger = logging.getLogger(__name__)
 
 _T = define_messages(
     "aitools_client",
@@ -77,6 +93,10 @@ _T = define_messages(
             "helper_output_limit": (
                 "The sign-in printed far more than a sign-in does, so palaia stopped it. "
                 "Start the sign-in again."
+            ),
+            "route_unsupported": (
+                "The AI tools helper on this server is too old to use the network route, so "
+                "palaia does not start this tool. Update palaia with its installer."
             ),
             "helper_internal": (
                 "The helper on the server ran into an error. Check again in a moment."
@@ -153,6 +173,10 @@ _T = define_messages(
             "helper_output_limit": (
                 "Die Anmeldung hat weit mehr ausgegeben, als eine Anmeldung sollte, deshalb "
                 "hat palaia sie gestoppt. Starte die Anmeldung neu."
+            ),
+            "route_unsupported": (
+                "Der KI-Werkzeug-Helfer auf diesem Server ist zu alt für den Netzwerkweg, "
+                "deshalb startet palaia dieses Tool nicht. Aktualisiere palaia mit dem Installer."
             ),
             "helper_internal": (
                 "Der Helfer auf dem Server hat einen Fehler gemeldet. Prüf es gleich noch einmal."
@@ -238,6 +262,11 @@ _T = define_messages(
                 "El inicio de sesión imprimió mucho más de lo normal, así que palaia lo "
                 "detuvo. Empieza el inicio de sesión de nuevo."
             ),
+            "route_unsupported": (
+                "El ayudante de herramientas de IA de este servidor es demasiado antiguo para "
+                "usar la ruta de red, así que palaia no inicia esta herramienta. Actualiza "
+                "palaia con su instalador."
+            ),
             "helper_internal": (
                 "El ayudante del servidor encontró un error. Vuelve a comprobarlo en un momento."
             ),
@@ -317,6 +346,11 @@ _T = define_messages(
             "helper_output_limit": (
                 "La connexion a affiché bien plus qu'une connexion ne le fait, donc palaia "
                 "l'a arrêtée. Relance la connexion."
+            ),
+            "route_unsupported": (
+                "L'assistant d'outils d'IA de ce serveur est trop ancien pour utiliser la route "
+                "réseau, donc palaia ne démarre pas cet outil. Mets palaia à jour avec son "
+                "installateur."
             ),
             "helper_internal": (
                 "L'assistant sur le serveur a rencontré une erreur. Revérifie dans un instant."
@@ -399,6 +433,11 @@ _T = define_messages(
             "helper_output_limit": (
                 "L'accesso ha stampato molto più di quanto faccia un accesso, quindi palaia "
                 "lo ha fermato. Riavvia l'accesso."
+            ),
+            "route_unsupported": (
+                "L'helper degli strumenti di AI su questo server è troppo vecchio per usare il "
+                "percorso di rete, quindi palaia non avvia questo strumento. Aggiorna palaia con "
+                "il suo installer."
             ),
             "helper_internal": "L'helper sul server ha incontrato un errore. Ricontrolla tra poco.",
             "unknown_helper_error": (
@@ -498,6 +537,9 @@ MAX_FRAME_BYTES = 16 * 1024 * 1024
 #: Longest chunk the hub forwards in one ``input`` frame.
 MAX_INPUT_BYTES = 64 * 1024
 
+#: Seconds a ``route_check`` may take (the helper stops its check at 30).
+ROUTE_CHECK_TIMEOUT = 60.0
+
 LoginAction = Literal["sign_in", "sign_out"]
 
 
@@ -517,6 +559,39 @@ class HelperError(RuntimeError):
 
 class HelperProtocolError(RuntimeError):
     """The helper sent something that is not a valid frame of this protocol."""
+
+
+#: Error codes the client raises itself (as :class:`HelperError`), never
+#: sent by the helper: the tool's route cannot be used right now (the
+#: message is the route provider's, plain words), and the helper is too old
+#: for the route.
+ROUTE_UNAVAILABLE = "route_unavailable"
+ROUTE_UNSUPPORTED = "route_unsupported"
+
+#: The first helper version that takes the ``route`` key (SPEC-709).
+ROUTE_HELPER_VERSION: tuple[int, ...] = (1, 1, 0)
+
+
+def version_tuple(version: str) -> tuple[int, ...]:
+    """``"1.1.0"`` → ``(1, 1, 0)``; anything unreadable sorts lowest."""
+    try:
+        return tuple(int(part) for part in version.split("+", 1)[0].split("-", 1)[0].split("."))
+    except ValueError:
+        return (0,)
+
+
+def _old_helper_refusal(exc: HelperError) -> bool:
+    """A 1.0 helper's answer to a request with the ``route`` key (or to an
+    operation it does not know): its key list does not name ``route``."""
+    if exc.code != "bad_request":
+        return False
+    if "takes exactly the keys" in exc.message:
+        return "route" not in exc.message
+    return exc.message.startswith("unknown op")
+
+
+def _route_unsupported() -> HelperError:
+    return HelperError(ROUTE_UNSUPPORTED, _T("route_unsupported"))
 
 
 # ----------------------------------------------------------- plain messages
@@ -577,6 +652,11 @@ def describe_failure(exc: BaseException) -> HelperFailure:
     if isinstance(exc, HelperUnavailable):
         return HelperFailure(503, "helper_unavailable", str(exc) or _fix("no_helper"))
     if isinstance(exc, HelperError):
+        if exc.code == ROUTE_UNAVAILABLE:
+            # The provider's own words: plain, and never a secret.
+            return HelperFailure(503, exc.code, exc.message)
+        if exc.code == ROUTE_UNSUPPORTED:
+            return HelperFailure(502, exc.code, _T("route_unsupported"))
         if exc.code in HELPER_ERROR_MESSAGES:
             return HelperFailure(
                 _HELPER_ERROR_STATUS[exc.code], exc.code, _fix(f"helper_{exc.code}")
@@ -602,6 +682,16 @@ class HelperInfo(_Frame):
     arch: str
     glibc: str | None = None
     mem_mb: int
+    #: How a tool's network route is enforced: ``landlock``, or ``None``
+    #: (the proxy variables only; ``route_enforcement_reason`` says why).
+    #: A helper older than 1.1.0 sends neither.
+    route_enforcement: Literal["landlock"] | None = None
+    route_enforcement_reason: str | None = None
+
+    @property
+    def supports_route(self) -> bool:
+        """Whether this helper takes the network route (1.1.0 or later)."""
+        return version_tuple(self.version) >= ROUTE_HELPER_VERSION
 
 
 Confinement = Literal["passed", "failed", "pending"]
@@ -620,6 +710,9 @@ class ToolStatus(_Frame):
     confinement_reason: str | None = None
     can_sign_out: bool = False
     sign_in_hint: str | None = None
+    #: Set by the hub, never by the helper: the tool's network route cannot
+    #: be used right now, so none of its programs ran in this detect.
+    route_error: str | None = None
 
 
 class DetectResult(_Frame):
@@ -630,6 +723,25 @@ class DetectResult(_Frame):
 
     def tool(self, name: str) -> ToolStatus | None:
         return next((row for row in self.tools if row.tool == name), None)
+
+
+class RouteCheckVia(_Frame):
+    #: A request to the address service through the route worked (with
+    #: ``route: null``: directly).
+    ok: bool
+    address: str | None = None
+    error: str | None = None
+
+
+class RouteCheckResult(_Frame):
+    """``route_check``'s answer (SPEC-709 "Host helper")."""
+
+    #: The tool's processes are confined to the route (Landlock).
+    enforced: bool
+    via_route: RouteCheckVia
+    #: ``True``: a direct connection was refused by the confinement;
+    #: ``False``: it connected; ``None``: it failed for another reason.
+    direct_blocked: bool | None = None
 
 
 class RunUsage(_Frame):
@@ -759,10 +871,23 @@ class LoginSession:
     the hub's ``close`` frame or end of stream.
     """
 
-    def __init__(self, connection: _Connection) -> None:
+    def __init__(
+        self,
+        connection: _Connection,
+        *,
+        fallback: Callable[[], Awaitable[_Connection]] | None = None,
+        on_close: Callable[[int | None], Awaitable[None]] | None = None,
+    ) -> None:
         self._connection = connection
         self._closed = False
         self._write_lock = asyncio.Lock()
+        #: Sent with the ``route`` key to a helper whose version is not
+        #: known yet: a 1.0 helper's refusal (the first frame) calls this
+        #: for a connection with the request sent again without the key,
+        #: or it raises ``route_unsupported``.
+        self._fallback = fallback
+        self._on_close = on_close
+        self._exit_code: int | None = None
 
     async def send_input(self, data: bytes) -> None:
         if self._closed or not data:
@@ -790,25 +915,72 @@ class LoginSession:
             payload = await self._connection.receive()
             if payload is None:
                 raise HelperProtocolError("the AI tools helper ended the session without an exit")
+            fallback, self._fallback = self._fallback, None
+            if fallback is not None and payload["type"] == "error":
+                try:
+                    _raise_if_error(payload)
+                except HelperError as exc:
+                    if not _old_helper_refusal(exc):
+                        raise
+                    connection = await fallback()
+                    async with self._write_lock:
+                        old, self._connection = self._connection, connection
+                    await old.close()
+                    continue
             frame = _stream_frame(payload)
+            if isinstance(frame, ExitFrame):
+                self._exit_code = frame.code
             yield frame
             if isinstance(frame, ExitFrame):
                 return
 
     async def aclose(self) -> None:
-        if self._closed:
+        on_close, self._on_close = self._on_close, None
+        try:
+            if self._closed:
+                await self._connection.close()
+                return
+            self._closed = True
+            with contextlib.suppress(OSError, ConnectionError):
+                await self._connection.send({"type": "close"})
             await self._connection.close()
-            return
-        self._closed = True
-        with contextlib.suppress(OSError, ConnectionError):
-            await self._connection.send({"type": "close"})
-        await self._connection.close()
+        finally:
+            if on_close is not None:
+                await on_close(self._exit_code)
 
     async def __aenter__(self) -> LoginSession:
         return self
 
     async def __aexit__(self, *exc: object) -> None:
         await self.aclose()
+
+
+class _FromProvider:
+    """The default ``route`` of :class:`HelperClient` operations: ask the
+    client's route provider (with a fresh tag) and report the operation's end
+    to it."""
+
+    def __repr__(self) -> str:
+        return "FROM_PROVIDER"
+
+
+FROM_PROVIDER: Any = _FromProvider()
+
+#: A route argument: a route, ``None`` (direct), or :data:`FROM_PROVIDER`.
+RouteArg = ProcessRoute | None | _FromProvider
+
+
+def _new_tag() -> str:
+    """A fresh tag for one operation (8 lowercase hex digits)."""
+    return secrets.token_hex(4)
+
+
+def _wire(route: ProcessRoute | None) -> dict[str, str] | None:
+    return route.as_helper() if route is not None else None
+
+
+def _without_route(request: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in request.items() if key != "route"}
 
 
 class HelperClient:
@@ -819,18 +991,38 @@ class HelperClient:
             helper (no ``PALAIA_TOOLS_SOCKET``): every call raises
             :class:`HelperUnavailable` with :data:`NO_HELPER_REASON`.
         connect_timeout: seconds to wait for the socket to accept.
+        routes: where each tool's network route comes from (SPEC-709);
+            every tool on ``direct`` by default. Settable later
+            (:attr:`routes`).
     """
 
     def __init__(
-        self, socket_path: Path | str | None, *, connect_timeout: float = CONNECT_TIMEOUT
+        self,
+        socket_path: Path | str | None,
+        *,
+        connect_timeout: float = CONNECT_TIMEOUT,
+        routes: RouteProvider | None = None,
     ) -> None:
         self.socket_path = Path(socket_path) if socket_path else None
         self._connect_timeout = connect_timeout
+        self.routes: RouteProvider = routes if routes is not None else DirectRoutes()
+        #: The most recent successful ``detect``, whoever asked for it.
+        self.last_detect: DetectResult | None = None
+        # Whether the helper takes the ``route`` key: from the last detect,
+        # or from a 1.0 helper's refusal; ``None`` until one of them.
+        self._route_support: bool | None = None
 
     @classmethod
-    def from_env(cls, environ: dict[str, str] | None = None) -> HelperClient:
+    def from_env(
+        cls, environ: dict[str, str] | None = None, *, routes: RouteProvider | None = None
+    ) -> HelperClient:
         env = os.environ if environ is None else environ
-        return cls(env.get(SOCKET_ENV, "").strip() or None)
+        return cls(env.get(SOCKET_ENV, "").strip() or None, routes=routes)
+
+    @property
+    def route_support(self) -> bool | None:
+        """Whether the helper takes the network route; ``None``: not known yet."""
+        return self._route_support
 
     def unavailable_reason(self) -> str | None:
         """Why there is no helper to ask, or ``None`` when its socket is there.
@@ -861,8 +1053,10 @@ class HelperClient:
             raise HelperUnavailable(_fix("not_answering")) from exc
         return _Connection(reader, writer)
 
-    async def _single(self, request: dict[str, Any], *, timeout: float) -> dict[str, Any]:
-        """Send one request and read its one ``result`` frame."""
+    async def _single(
+        self, request: dict[str, Any], *, timeout: float, expect: str = "result"
+    ) -> dict[str, Any]:
+        """Send one request and read its one answer frame (type ``expect``)."""
         connection = await self._connect()
         try:
             await connection.send(request)
@@ -877,21 +1071,124 @@ class HelperClient:
         if payload is None:
             raise HelperProtocolError("the AI tools helper closed the connection without answering")
         _raise_if_error(payload)
-        if payload["type"] != "result":
+        if payload["type"] != expect:
             raise HelperProtocolError(
                 f"the AI tools helper sent an unexpected {payload['type']!r} frame"
             )
         return payload
 
-    async def detect(self, *, refresh: bool = False) -> DetectResult:
-        """Which tools exist on the server, signed in or not, confined or not."""
-        payload = await self._single(
-            {"op": "detect", "refresh": bool(refresh)}, timeout=DETECT_TIMEOUT
-        )
+    def _prepare(self, request: dict[str, Any], *, routed: bool) -> dict[str, Any]:
+        """``request`` as this helper takes it: without the route for a 1.0
+        helper when the route is direct; refused when it is not."""
+        if self._route_support is False:
+            if routed:
+                raise _route_unsupported()
+            return _without_route(request)
+        return request
+
+    def _refused_route(self, exc: HelperError, *, routed: bool) -> None:
+        """After a 1.0 helper refused the ``route`` key: remember it, and
+        raise ``route_unsupported`` when the request was routed."""
+        self._route_support = False
+        if routed:
+            raise _route_unsupported() from exc
+
+    async def _request(
+        self,
+        request: dict[str, Any],
+        *,
+        routed: bool,
+        timeout: float,
+        expect: str = "result",
+        retry: bool = True,
+    ) -> dict[str, Any]:
+        """One request with a ``route`` key, sent again without it when a
+        1.0 helper refuses the key and the route is direct (``retry``)."""
+        request = self._prepare(request, routed=routed)
         try:
-            return DetectResult.model_validate(payload)
+            return await self._single(request, timeout=timeout, expect=expect)
+        except HelperError as exc:
+            if "route" not in request or not _old_helper_refusal(exc):
+                raise
+            self._refused_route(exc, routed=routed or not retry)
+            return await self._single(_without_route(request), timeout=timeout, expect=expect)
+
+    async def _route_for(
+        self, tool: str, route: RouteArg
+    ) -> tuple[ProcessRoute | None, str | None]:
+        """The route for one operation of ``tool`` and its tag (``None``
+        when the caller passed the route itself)."""
+        if not isinstance(route, _FromProvider):
+            return route, None
+        tag = _new_tag()
+        try:
+            resolved = await self.routes.helper_route(tool, tag=tag)
+        except RouteUnavailable as exc:
+            raise HelperError(ROUTE_UNAVAILABLE, str(exc)) from exc
+        return resolved, tag
+
+    async def _used(self, tool: str, tag: str | None, network_expected: bool) -> None:
+        """Tell the route provider an operation tagged ``tag`` finished."""
+        if tag is None:
+            return
+        try:
+            await self.routes.tool_used(tool, tag, network_expected=network_expected)
+        except Exception:  # noqa: BLE001 - the operation's own outcome stands
+            logger.warning("the network route could not record the end of a %s operation", tool)
+
+    async def detect(
+        self,
+        *,
+        refresh: bool = False,
+        routes: Mapping[str, ProcessRoute | None] | _FromProvider = FROM_PROVIDER,
+    ) -> DetectResult:
+        """Which tools exist on the server, signed in or not, confined or not.
+
+        A tool whose route cannot be used right now (the provider raised
+        :class:`RouteUnavailable`) has none of its programs started: the
+        helper reports only whether it is installed, and its row carries the
+        reason (``route_error``).
+        """
+        wire: dict[str, Any] = {}
+        tags: dict[str, str] = {}
+        errors: dict[str, str] = {}
+        for tool in TOOL_NAMES:
+            if isinstance(routes, _FromProvider):
+                tag = _new_tag()
+                try:
+                    route = await self.routes.helper_route(tool, tag=tag)
+                except RouteUnavailable as exc:
+                    errors[tool] = str(exc)
+                    wire[tool] = False  # the helper starts none of its programs
+                    continue
+                tags[tool] = tag
+            else:
+                route = routes.get(tool)
+            wire[tool] = _wire(route)
+        routed = any(value is not None for value in wire.values())
+        try:
+            payload = await self._request(
+                {"op": "detect", "refresh": bool(refresh), "route": wire},
+                routed=routed,
+                timeout=DETECT_TIMEOUT,
+            )
+        finally:
+            for used, tag in tags.items():
+                await self._used(used, tag, False)
+        try:
+            result = DetectResult.model_validate(payload)
         except ValidationError as exc:
             raise HelperProtocolError("the AI tools helper sent a malformed detect result") from exc
+        if errors:
+            result.tools = [
+                row.model_copy(update={"route_error": errors[row.tool]})
+                if row.tool in errors
+                else row
+                for row in result.tools
+            ]
+        self._route_support = result.helper.supports_route
+        self.last_detect = result
+        return result
 
     async def run(
         self,
@@ -902,77 +1199,181 @@ class HelperClient:
         token: str,
         timeout: int,
         max_turns: int,
+        route: RouteArg = FROM_PROVIDER,
     ) -> RunResult:
         """One confined session of ``tool``; returns once it has ended."""
+        name = _check_tool(tool)
+        resolved, tag = await self._route_for(name, route)
         request = {
             "op": "run",
-            "tool": _check_tool(tool),
+            "tool": name,
             "prompt": prompt,
             "mcp_url": mcp_url,
             "token": token,
             "timeout": int(timeout),
             "max_turns": int(max_turns),
+            "route": _wire(resolved),
         }
-        payload = await self._single(request, timeout=float(timeout) + RUN_GRACE_SECONDS)
+        network = False
         try:
-            return RunResult.model_validate(payload)
-        except ValidationError as exc:
-            raise HelperProtocolError("the AI tools helper sent a malformed run result") from exc
-
-    async def install(self, tool: str) -> AsyncGenerator[StreamFrame, None]:
-        """Run ``tool``'s official installer; yield its output, then its exit."""
-        request = {"op": "install", "tool": _check_tool(tool)}
-        connection = await self._connect()
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + INSTALL_TIMEOUT
-        try:
-            await connection.send(request)
-            while True:
-                # A deadline per read, not one timeout around the loop: this
-                # is a generator, and a scope spanning its `yield` would
-                # cancel whatever the consumer is doing at that moment.
-                try:
-                    payload = await asyncio.wait_for(
-                        connection.receive(), timeout=max(0.0, deadline - loop.time())
-                    )
-                except TimeoutError as exc:
-                    raise HelperUnavailable(_T("install_timeout")) from exc
-                if payload is None:
-                    raise HelperProtocolError(
-                        "the AI tools helper ended the install without an exit"
-                    )
-                frame = _stream_frame(payload)
-                yield frame
-                if isinstance(frame, ExitFrame):
-                    return
+            payload = await self._request(
+                request,
+                routed=resolved is not None,
+                timeout=float(timeout) + RUN_GRACE_SECONDS,
+            )
+            try:
+                result = RunResult.model_validate(payload)
+            except ValidationError as exc:
+                raise HelperProtocolError(
+                    "the AI tools helper sent a malformed run result"
+                ) from exc
+            # A run that finished, or hit the usage limit, reached the model.
+            network = (result.exit_code == 0 and result.error is None) or result.limit_hit
+            return result
         finally:
-            await connection.close()
+            await self._used(name, tag, network)
 
-    async def login(self, tool: str, action: LoginAction, cols: int, rows: int) -> LoginSession:
+    async def install(
+        self, tool: str, *, route: RouteArg = FROM_PROVIDER
+    ) -> AsyncGenerator[StreamFrame, None]:
+        """Run ``tool``'s official installer; yield its output, then its exit."""
+        name = _check_tool(tool)
+        resolved, tag = await self._route_for(name, route)
+        routed = resolved is not None
+        network = False
+        try:
+            request = self._prepare(
+                {"op": "install", "tool": name, "route": _wire(resolved)}, routed=routed
+            )
+            connection = await self._connect()
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + INSTALL_TIMEOUT
+            first = "route" in request
+            try:
+                await connection.send(request)
+                while True:
+                    # A deadline per read, not one timeout around the loop:
+                    # this is a generator, and a scope spanning its `yield`
+                    # would cancel whatever the consumer is doing then.
+                    try:
+                        payload = await asyncio.wait_for(
+                            connection.receive(), timeout=max(0.0, deadline - loop.time())
+                        )
+                    except TimeoutError as exc:
+                        raise HelperUnavailable(_T("install_timeout")) from exc
+                    if payload is None:
+                        raise HelperProtocolError(
+                            "the AI tools helper ended the install without an exit"
+                        )
+                    if first:
+                        first = False
+                        try:
+                            _raise_if_error(payload)
+                        except HelperError as exc:
+                            if not _old_helper_refusal(exc):
+                                raise
+                            self._refused_route(exc, routed=routed)
+                            await connection.close()
+                            connection = await self._connect()
+                            await connection.send(_without_route(request))
+                            continue
+                    frame = _stream_frame(payload)
+                    if isinstance(frame, ExitFrame):
+                        network = frame.code == 0 and not frame.timed_out
+                    yield frame
+                    if isinstance(frame, ExitFrame):
+                        return
+            finally:
+                await connection.close()
+        finally:
+            await self._used(name, tag, network)
+
+    async def login(
+        self,
+        tool: str,
+        action: LoginAction,
+        cols: int,
+        rows: int,
+        *,
+        route: RouteArg = FROM_PROVIDER,
+    ) -> LoginSession:
         """Start ``tool``'s sign-in (or sign-out) in a terminal on the server."""
         if action not in ("sign_in", "sign_out"):
             raise ValueError(f"unknown login action {action!r}")
-        request = {
-            "op": "login",
-            "tool": _check_tool(tool),
-            "action": action,
-            "cols": max(20, min(500, int(cols))),
-            "rows": max(5, min(200, int(rows))),
-        }
-        connection = await self._connect()
+        name = _check_tool(tool)
+        resolved, tag = await self._route_for(name, route)
+        routed = resolved is not None
+
+        async def on_close(exit_code: int | None) -> None:
+            # Only a finished sign-in surely talked to the network.
+            await self._used(name, tag, action == "sign_in" and exit_code == 0)
+
         try:
-            await connection.send(request)
-        except (OSError, ConnectionError) as exc:
-            await connection.close()
-            raise HelperUnavailable(_T("closed")) from exc
-        return LoginSession(connection)
+            request = self._prepare(
+                {
+                    "op": "login",
+                    "tool": name,
+                    "action": action,
+                    "cols": max(20, min(500, int(cols))),
+                    "rows": max(5, min(200, int(rows))),
+                    "route": _wire(resolved),
+                },
+                routed=routed,
+            )
+            connection = await self._connect()
+            try:
+                await connection.send(request)
+            except (OSError, ConnectionError) as exc:
+                await connection.close()
+                raise HelperUnavailable(_T("closed")) from exc
+        except BaseException:
+            await self._used(name, tag, False)
+            raise
+
+        async def fallback() -> _Connection:
+            # Reached only through a 1.0 helper's refusal of the route key.
+            self._route_support = False
+            if routed:
+                raise _route_unsupported()
+            retry = await self._connect()
+            await retry.send(_without_route(request))
+            return retry
+
+        return LoginSession(
+            connection, fallback=fallback if "route" in request else None, on_close=on_close
+        )
+
+    async def route_check(self, tool: str, route: RouteArg = FROM_PROVIDER) -> RouteCheckResult:
+        """Whether ``tool``'s route works under exactly the tool's
+        environment and confinement, and whether a direct connection is
+        blocked (SPEC-709 "Verification"). A helper too old for routes
+        raises ``route_unsupported`` whatever the route."""
+        name = _check_tool(tool)
+        if self._route_support is False:
+            raise _route_unsupported()
+        resolved, _tag = await self._route_for(name, route)
+        payload = await self._request(
+            {"op": "route_check", "tool": name, "route": _wire(resolved)},
+            routed=resolved is not None,
+            timeout=ROUTE_CHECK_TIMEOUT,
+            expect="route_check",
+            retry=False,
+        )
+        try:
+            return RouteCheckResult.model_validate(payload)
+        except ValidationError as exc:
+            raise HelperProtocolError("the AI tools helper sent a malformed route check") from exc
 
 
 __all__ = [
+    "FROM_PROVIDER",
     "HELPER_ERROR_MESSAGES",
     "LOGIN_MAX_SECONDS",
     "NO_HELPER_REASON",
     "PROTOCOL_ERROR_MESSAGE",
+    "ROUTE_HELPER_VERSION",
+    "ROUTE_UNAVAILABLE",
+    "ROUTE_UNSUPPORTED",
     "SOCKET_ENV",
     "UNKNOWN_HELPER_ERROR",
     "DetectResult",
@@ -986,9 +1387,13 @@ __all__ = [
     "LoginAction",
     "LoginSession",
     "OutputFrame",
+    "RouteArg",
+    "RouteCheckResult",
+    "RouteCheckVia",
     "RunResult",
     "RunUsage",
     "StreamFrame",
     "ToolStatus",
     "describe_failure",
+    "version_tuple",
 ]

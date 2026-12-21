@@ -38,7 +38,17 @@ SyslogIdentifier=palaia-tools
 
 # Hardening, limited to what keeps the user's home and ~/.local/bin usable.
 # No setuid program (sudo, su) can raise the helper or a tool above its user.
+# It is also what lets the helper confine a tool with Landlock (SPEC-709).
 NoNewPrivileges=yes
+# Network route (SPEC-709): a tool on a proxy or tailscale route is confined
+# per process, not here. The helper puts each process it starts for such a
+# tool under Landlock network rules before exec (TCP only to the route
+# gateway's port, palaia's MCP port and DNS). Not a unit-wide
+# IPAddressDeny=/IPAddressAllow=: the route is chosen per tool and can
+# change while the helper runs, and a tool on "direct" must keep reaching
+# the internet directly. For the same reason no RestrictAddressFamilies= or
+# system-call filter is set: the helper needs the landlock_* system calls
+# and its tools need TCP to the gateway.
 # /usr, /boot and /etc are read-only for the helper and every tool it starts;
 # the home stays writable (so no ProtectHome=: it would hide the tools, their
 # settings and their sign-ins).

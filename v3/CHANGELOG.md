@@ -12,6 +12,26 @@ capability a user would notice.
 
 ## Unreleased
 
+### Network route
+
+- **Choose how palaia and everything it runs reach the internet** (#1242).
+  Under **Settings › Network route** you pick one route for the whole
+  server: this server's own connection (as before), a proxy (HTTP or
+  SOCKS5, with user name and password if it wants one) or an exit node of
+  your Tailscale network. Each part can take another one: palaia itself,
+  each add-on, and each AI tool on the server with its sign-in and
+  installer. Use it for a company network that only lets traffic out
+  through a proxy, for services that refuse requests from data centres, or
+  to leave from a fixed, known address. Addresses in your own networks and
+  your Tailscale network always stay direct. The proxy password and the
+  Tailscale auth key are kept in palaia's secret store. For every part the
+  page shows whether its route works, which address it leaves through, and
+  when a part ignores the route; nothing set to a proxy or an exit node
+  falls back to the server's own connection. On a Linux kernel 6.7 or newer,
+  the AI tools can only connect through their route. Your AI app reads and
+  changes the route with the settings tools. The browser add-on's own route
+  setting moves here, with the route you had set.
+
 ### AI tools on the server
 
 - Codex installs again from the dashboard. The helper's service no longer

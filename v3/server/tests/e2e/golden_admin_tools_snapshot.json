@@ -3637,6 +3637,36 @@
       "type": "object"
     }
   },
+  "palaia_network_check": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Check the network route now, as the dashboard's Check now button does: asks each route and each component which address it leaves through. Changes nothing.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_network_status": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The network route per component (palaia itself, each AI tool on this server, each add-on): the route in effect, whether it works, the address it leaves through, and whether a component ignores the route. Shows the last check; palaia_network_check runs a new one.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
   "palaia_notifications_list": {
     "annotations": {
       "destructiveHint": false,
@@ -4224,19 +4254,36 @@
       "additionalProperties": false,
       "properties": {
         "key": {
-          "description": "The setting's key.",
-          "enum": [
-            "auth_enabled",
-            "dashboard_require_sign_in",
-            "host",
-            "mode",
-            "oauth_enabled",
-            "oauth_issuer",
-            "public_url",
-            "tunnel",
-            "update_channel"
+          "anyOf": [
+            {
+              "enum": [
+                "auth_enabled",
+                "dashboard_require_sign_in",
+                "host",
+                "mode",
+                "network_proxy_url",
+                "network_proxy_username",
+                "network_route",
+                "network_route_agy",
+                "network_route_claude",
+                "network_route_codex",
+                "network_route_grok",
+                "network_route_hub",
+                "network_tailscale_exit_node",
+                "oauth_enabled",
+                "oauth_issuer",
+                "public_url",
+                "tunnel",
+                "update_channel"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^network_route_addon_[a-z0-9][a-z0-9-]{0,47}$",
+              "type": "string"
+            }
           ],
-          "type": "string"
+          "description": "The setting's key. Besides the listed keys, each installed add-on has network_route_addon_<add-on key> (see palaia_settings_list)."
         }
       },
       "required": [
@@ -4278,19 +4325,36 @@
           "type": "boolean"
         },
         "key": {
-          "description": "The setting's key.",
-          "enum": [
-            "auth_enabled",
-            "dashboard_require_sign_in",
-            "host",
-            "mode",
-            "oauth_enabled",
-            "oauth_issuer",
-            "public_url",
-            "tunnel",
-            "update_channel"
+          "anyOf": [
+            {
+              "enum": [
+                "auth_enabled",
+                "dashboard_require_sign_in",
+                "host",
+                "mode",
+                "network_proxy_url",
+                "network_proxy_username",
+                "network_route",
+                "network_route_agy",
+                "network_route_claude",
+                "network_route_codex",
+                "network_route_grok",
+                "network_route_hub",
+                "network_tailscale_exit_node",
+                "oauth_enabled",
+                "oauth_issuer",
+                "public_url",
+                "tunnel",
+                "update_channel"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "^network_route_addon_[a-z0-9][a-z0-9-]{0,47}$",
+              "type": "string"
+            }
           ],
-          "type": "string"
+          "description": "The setting's key. Besides the listed keys, each installed add-on has network_route_addon_<add-on key> (see palaia_settings_list)."
         },
         "value": {
           "description": "The new value (see palaia_settings_list).",

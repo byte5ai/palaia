@@ -56,6 +56,7 @@ from urllib.parse import urlsplit
 
 from .events.schema import HubEventHook
 from .i18n import define_messages
+from .netroute.transport import RouteUnavailable, git_route_env
 from .security.files import FILE_MODE, enforce_private_mode
 from .startup import BACKUPS_PAGE, report_problem
 from .state import StateError, StateFile
@@ -344,31 +345,37 @@ def validate_username(username: str) -> str:
     return value
 
 
-def _credential_env(remote: VaultRemote, token: str) -> dict[str, str]:
+def _credential_env(
+    remote: VaultRemote, token: str, extra: list[tuple[str, str]] | None = None
+) -> dict[str, str]:
     """The environment that carries the token into one ``git push``.
 
     ``http.<scheme>://<host>/.extraHeader`` applies the header only to URLs
     on the repository's own host, so a redirect elsewhere never sees it.
     ``credential.helper`` is emptied so a helper configured on the machine
-    can neither prompt nor store anything.
+    can neither prompt nor store anything. ``extra`` are further config
+    entries (the hub's network route), passed the same way.
     """
     parts = urlsplit(remote.url)
     basic = base64.b64encode(f"{remote.username}:{token}".encode()).decode("ascii")
-    return {
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_CONFIG_COUNT": "2",
-        "GIT_CONFIG_KEY_0": f"http.{parts.scheme}://{parts.netloc}/.extraHeader",
-        "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
-        "GIT_CONFIG_KEY_1": "credential.helper",
-        "GIT_CONFIG_VALUE_1": "",
-    }
+    entries = [
+        (f"http.{parts.scheme}://{parts.netloc}/.extraHeader", f"Authorization: Basic {basic}"),
+        ("credential.helper", ""),
+        *(extra or []),
+    ]
+    env = {"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": str(len(entries))}
+    for index, (key, value) in enumerate(entries):
+        env[f"GIT_CONFIG_KEY_{index}"] = key
+        env[f"GIT_CONFIG_VALUE_{index}"] = value
+    return env
 
 
-def _scrub(text: str, remote: VaultRemote, token: str) -> str:
-    """Remove every form of the credential from text git printed, and git's
-    ``hint:`` lines, which only repeat advice for a person at a terminal."""
+def _scrub(text: str, remote: VaultRemote, token: str, also: Collection[str] = ()) -> str:
+    """Remove every form of the credential (and the secrets in ``also``) from
+    text git printed, and git's ``hint:`` lines, which only repeat advice
+    for a person at a terminal."""
     basic = base64.b64encode(f"{remote.username}:{token}".encode()).decode("ascii")
-    for secret in (basic, token):
+    for secret in (basic, token, *also):
         if secret:
             text = text.replace(secret, "***")
     lines = [line for line in text.splitlines() if not line.lstrip().startswith("hint:")]
@@ -727,7 +734,13 @@ class VaultRemotes:
                 f"no access token is stored for vault {remote.vault!r}. Fix: enter one in "
                 "the dashboard's Backups screen."
             )
-        env = {**os.environ, **_credential_env(remote, token)}
+        # The hub's network route (SPEC-709): git gets the route gateway as
+        # its proxy, and none of the environment's, unless the push goes direct.
+        try:
+            base_env, route_config = git_route_env(remote.url, os.environ)
+        except RouteUnavailable as exc:
+            raise VaultRemoteError(f"vault {remote.vault!r} was not pushed: {exc}.") from exc
+        env = {**base_env, **_credential_env(remote, token, route_config)}
         head = self._git(root, ["rev-parse", "HEAD"], env=env, timeout=30.0)
         if head.returncode != 0:
             raise VaultRemoteError(f"vault {remote.vault!r} has no commit to push yet.")
@@ -745,7 +758,12 @@ class VaultRemotes:
                 f"{int(PUSH_TIMEOUT_SECONDS)} seconds and was stopped."
             ) from exc
         if result.returncode != 0:
-            detail = _scrub(f"{result.stderr}\n{result.stdout}", remote, token)
+            route_secrets = [
+                secret
+                for key, value in route_config
+                if key == "http.proxy" and (secret := urlsplit(value).password)
+            ]
+            detail = _scrub(f"{result.stderr}\n{result.stdout}", remote, token, route_secrets)
             raise VaultRemoteError(f"{_explain(detail)} (git: {detail[:_REASON_LIMIT]})")
         return commit
 

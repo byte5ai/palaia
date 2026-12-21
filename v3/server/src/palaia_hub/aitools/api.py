@@ -355,7 +355,9 @@ def _view(result: DetectResult, note: MovedOut | None = None) -> AiToolsView:
     mem = result.helper.mem_mb
     tools = [
         ToolOut(
-            **row.model_dump(),
+            # The network route's state is shown by the network status
+            # (SPEC-709), not here.
+            **row.model_dump(exclude={"route_error"}),
             label=TOOL_LABELS.get(row.tool, row.tool),
             state=tool_state(row),
             ram_warning=mem < _RAM_NEEDS_MB.get(row.tool, 0),
@@ -375,7 +377,9 @@ def _view(result: DetectResult, note: MovedOut | None = None) -> AiToolsView:
             moved = MovedOut(from_user=note.from_user, tools=waiting)
     return AiToolsView(
         available=True,
-        helper=HelperOut(**result.helper.model_dump()),
+        helper=HelperOut(
+            **result.helper.model_dump(exclude={"route_enforcement", "route_enforcement_reason"})
+        ),
         tools=tools,
         moved=moved,
     )

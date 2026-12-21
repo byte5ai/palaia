@@ -6,6 +6,7 @@ type AreaKey = Exclude<keyof (typeof settingsAreasMessages.byLocale)["en"], "nav
 const AREAS: { to: string; key: AreaKey; end?: boolean }[] = [
   { to: "/settings", key: "general", end: true },
   { to: "/settings/access", key: "access" },
+  { to: "/settings/network", key: "network" },
   { to: "/settings/devices", key: "devices" },
   { to: "/settings/backups", key: "backups" },
   { to: "/settings/credentials", key: "credentials" },

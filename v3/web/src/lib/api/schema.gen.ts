@@ -856,6 +856,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/network": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Network */
+        get: operations["get_network_api_network_get"];
+        /** Put Network */
+        put: operations["put_network_api_network_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/network/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Status */
+        get: operations["get_status_api_network_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/network/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Check */
+        post: operations["post_check_api_network_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -965,6 +1017,31 @@ export interface components {
             /** Passed */
             passed: boolean | null;
         };
+        /** ComponentStatusOut */
+        ComponentStatusOut: {
+            /** Id */
+            id: string;
+            /**
+             * Effective
+             * @enum {string}
+             */
+            effective: "direct" | "proxy" | "tailscale";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "failing" | "unverified" | "ignores" | "not_enforced" | "no_traffic";
+            /** Address */
+            address?: string | null;
+            /** Detail */
+            detail?: string | null;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Last Used At */
+            last_used_at?: string | null;
+            /** Enforced */
+            enforced?: boolean | null;
+        };
         /** CreateOwnerRequest */
         CreateOwnerRequest: {
             /** Username */
@@ -978,6 +1055,13 @@ export interface components {
             tailscale: boolean;
             /** Cloudflared */
             cloudflared: boolean;
+        };
+        /** DirectStateOut */
+        DirectStateOut: {
+            /** Address */
+            address?: string | null;
+            /** Checked At */
+            checked_at?: string | null;
         };
         /** DismissIn */
         DismissIn: {
@@ -1013,6 +1097,16 @@ export interface components {
             time_to_first_memory_seconds: number | null;
             /** Time To First Memory Display */
             time_to_first_memory_display: string | null;
+        };
+        /** GatewayOut */
+        GatewayOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "starting" | "running" | "unavailable";
+            /** Detail */
+            detail?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1128,6 +1222,79 @@ export interface components {
             /** Tools */
             tools: ("claude" | "codex" | "agy" | "grok")[];
         };
+        /** NetworkComponentOut */
+        NetworkComponentOut: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "hub" | "addon" | "aitool";
+            /** Name */
+            name: string;
+            /**
+             * Override
+             * @enum {string}
+             */
+            override: "default" | "direct" | "proxy" | "tailscale";
+            /**
+             * Effective
+             * @enum {string}
+             */
+            effective: "direct" | "proxy" | "tailscale";
+            /** Installed */
+            installed: boolean;
+        };
+        /**
+         * NetworkRouteIn
+         * @description ``PUT /api/network``: the settings without the secrets.
+         */
+        NetworkRouteIn: {
+            /**
+             * Route
+             * @default direct
+             * @enum {string}
+             */
+            route: "direct" | "proxy" | "tailscale";
+            /** Proxy Url */
+            proxy_url?: string | null;
+            /** Proxy Username */
+            proxy_username?: string | null;
+            /** Tailscale Exit Node */
+            tailscale_exit_node?: string | null;
+            /** Overrides */
+            overrides?: {
+                [key: string]: "direct" | "proxy" | "tailscale";
+            };
+        };
+        /** NetworkRouteOut */
+        NetworkRouteOut: {
+            /**
+             * Route
+             * @enum {string}
+             */
+            route: "direct" | "proxy" | "tailscale";
+            /** Proxy Url */
+            proxy_url: string | null;
+            /** Proxy Username */
+            proxy_username: string | null;
+            /** Proxy Password Set */
+            proxy_password_set: boolean;
+            /** Tailscale Exit Node */
+            tailscale_exit_node: string | null;
+            /** Tailscale Auth Key Set */
+            tailscale_auth_key_set: boolean;
+            /** Components */
+            components: components["schemas"]["NetworkComponentOut"][];
+        };
+        /** NetworkStatusOut */
+        NetworkStatusOut: {
+            gateway: components["schemas"]["GatewayOut"];
+            routes: components["schemas"]["RoutesOut"];
+            /** Components */
+            components: components["schemas"]["ComponentStatusOut"][];
+        };
         /**
          * NoticesOut
          * @description Each dismissed notice and what was dismissed; absent ones still show.
@@ -1181,6 +1348,32 @@ export interface components {
         RestartOut: {
             /** Restarting */
             restarting: boolean;
+        };
+        /** RouteStateOut */
+        RouteStateOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "starting" | "reachable" | "unreachable";
+            /** Target */
+            target: string;
+            /** Detail */
+            detail?: string | null;
+            /** Address */
+            address?: string | null;
+            /** Checked At */
+            checked_at?: string | null;
+            /** Last Ok At */
+            last_ok_at?: string | null;
+            /** Last Error At */
+            last_error_at?: string | null;
+        };
+        /** RoutesOut */
+        RoutesOut: {
+            proxy?: components["schemas"]["RouteStateOut"] | null;
+            tailscale?: components["schemas"]["RouteStateOut"] | null;
+            direct: components["schemas"]["DirectStateOut"];
         };
         /** SelfTestCheckOut */
         SelfTestCheckOut: {
@@ -2852,6 +3045,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_api_network_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkRouteOut"];
+                };
+            };
+        };
+    };
+    put_network_api_network_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkRouteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkRouteOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_status_api_network_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkStatusOut"];
+                };
+            };
+        };
+    };
+    post_check_api_network_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkStatusOut"];
                 };
             };
         };

@@ -378,6 +378,7 @@ def test_detect_answers_during_a_long_run(start_helper: Any, henv: HelperEnv) ->
             "token": henv.token,
             "timeout": 60,
             "max_turns": 3,
+            "route": None,
         }
     )
     time.sleep(0.5)

@@ -62,6 +62,9 @@ export const Memories = lazy(() =>
 export const Model = lazy(() =>
   import("./settings/Model").then((m) => ({ default: m.Model })),
 );
+export const NetworkRoute = lazy(() =>
+  import("./settings/NetworkRoute").then((m) => ({ default: m.NetworkRoute })),
+);
 export const Onboarding = lazy(() =>
   import("./onboarding/Onboarding").then((m) => ({ default: m.Onboarding })),
 );

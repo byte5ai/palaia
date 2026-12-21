@@ -24,6 +24,7 @@ import {
   Marketplace,
   Memories,
   Model,
+  NetworkRoute,
   Onboarding,
   PalaiaAgents,
   ReviewQueue,
@@ -160,6 +161,12 @@ export const routes: RouteObject[] = [
                 path: "access",
                 element: <Exposure />,
                 ...page("access"),
+              },
+              {
+                // SPEC-709: how everything palaia runs reaches the internet.
+                path: "network",
+                element: <NetworkRoute />,
+                ...page("network"),
               },
               {
                 path: "devices",

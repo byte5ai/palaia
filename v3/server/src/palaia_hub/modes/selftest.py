@@ -56,6 +56,8 @@ from urllib.parse import urlsplit
 import httpx
 from fastmcp.server.auth.ssrf import format_ip_for_url, is_ip_allowed
 
+from ..netroute.transport import routed_client
+
 _DEFAULT_TIMEOUT_SECONDS = 8.0
 #: Every request of one check together, name lookup included.
 _OVERALL_TIMEOUT_SECONDS = 20.0
@@ -258,7 +260,7 @@ async def check_public_url(
     # What the address names (host and port, as written), sent as `Host`.
     authority = parts.netloc.rpartition("@")[2]
     owns_client = client is None
-    http = client or httpx.AsyncClient(timeout=timeout)
+    http = client or routed_client(timeout=timeout)
     checks: list[SelfTestCheck] = []
     first_status: int | None = None
     latency_ms: float | None = None

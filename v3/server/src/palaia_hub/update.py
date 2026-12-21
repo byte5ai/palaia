@@ -52,6 +52,7 @@ from typing import Literal
 
 import httpx
 
+from .netroute.transport import routed_client
 from .security.bounded_fetch import ResponseTooLargeError, get_bounded
 
 Channel = Literal["edge", "beta", "stable"]
@@ -801,7 +802,7 @@ async def check_for_update(
         )
 
     owns_client = client is None
-    http = client or httpx.AsyncClient()
+    http = client or routed_client()
     published: list[tuple[ChannelTag, str]] = []
     try:
         token = await _fetch_token(

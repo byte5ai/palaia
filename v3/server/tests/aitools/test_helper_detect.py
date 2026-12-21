@@ -6,6 +6,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _helper_harness import NO_ROUTES
 
 if TYPE_CHECKING:
     from _helper_harness import HelperClient, HelperEnv
@@ -33,9 +34,17 @@ def test_nothing_installed(helper: HelperClient) -> None:
 
 
 def test_helper_facts(helper: HelperClient) -> None:
-    (reply,) = helper.request({"op": "detect", "refresh": False})
+    (reply,) = helper.request({"op": "detect", "refresh": False, "route": NO_ROUTES})
     info = reply["helper"]
-    assert set(info) == {"version", "user", "arch", "glibc", "mem_mb"}
+    assert set(info) == {
+        "version",
+        "user",
+        "arch",
+        "glibc",
+        "mem_mb",
+        "route_enforcement",
+        "route_enforcement_reason",
+    }
     assert info["mem_mb"] > 0
     assert info["arch"]
 
@@ -68,7 +77,7 @@ def test_signed_in(helper: HelperClient, henv: HelperEnv, tool: str) -> None:
 def test_claude_identity_never_leaves_the_helper(helper: HelperClient, henv: HelperEnv) -> None:
     henv.add_tool("claude", signed_in=True)
     conn = helper.connect()
-    conn.send({"op": "detect", "refresh": True})
+    conn.send({"op": "detect", "refresh": True, "route": NO_ROUTES})
     conn.frames()
     for private in (b"someone@example.com", b"org-secret-1", b"Secret Org", b"max_20x"):
         assert private not in conn.raw

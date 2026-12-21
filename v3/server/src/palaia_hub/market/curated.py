@@ -52,6 +52,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
 
 from ..config import palaia_home
+from ..netroute.transport import routed_client
 from ..security.bounded_fetch import ResponseTooLargeError, get_bounded
 from ..security.files import harden_file
 from .cache import DiskCache
@@ -176,6 +177,8 @@ def _entry_from_raw(raw: dict[str, Any], *, provenance: str) -> MarketEntry:
         config_schema=raw.get("config_schema"),
         permissions=list(raw.get("permissions", [])),
         container=raw.get("container"),
+        # SPEC-709: how a container add-on takes the network route.
+        network_route=raw.get("network_route", "env"),
         maintainer=raw["maintainer"],
         verified=bool(raw.get("verified", False)),
         provenance=provenance,  # type: ignore[arg-type]
@@ -329,7 +332,7 @@ class CuratedIndexClient:
         self.index_url = index_url
         self.public_key_b64 = public_key_b64
         self._owns_client = client is None
-        self._client = client or httpx.AsyncClient(timeout=timeout_seconds)
+        self._client = client or routed_client(timeout=timeout_seconds)
         self.last_good_path = last_good_path or (palaia_home() / LAST_GOOD_RELATIVE_PATH)
         self._cache = DiskCache(cache_dir or (self.last_good_path.parent / CACHE_RELATIVE_PATH))
         self.ttl_seconds = ttl_seconds
