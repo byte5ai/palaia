@@ -166,7 +166,7 @@ _SCOPE_HELP = (
     "'stash:read' / 'stash:write' for the stash, 'directory:read' / "
     "'directory:write' for the session directory, 'messenger:read' / "
     "'messenger:send' for the messenger, 'telegram:read' / 'telegram:send' "
-    "for the Telegram connector. Omit for everything the profile mounts."
+    "for the Telegram connector. Omit for everything the tool set mounts."
 )
 
 
@@ -193,7 +193,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     create_parser = token_subparsers.add_parser("create", help="Issue a new client token")
     create_parser.add_argument("--name", required=True, help="Human-readable client name")
-    create_parser.add_argument("--profile", required=True, help="Gateway profile path to bind to")
+    create_parser.add_argument("--profile", required=True, help="Path of the tool set to bind to")
     create_parser.add_argument(
         "--scope",
         dest="scopes",
@@ -383,7 +383,7 @@ def _add_oauth_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentPa
     )
     machine_parser.add_argument("--name", required=True, help="Human-readable client name")
     machine_parser.add_argument(
-        "--profile", required=True, help="MCP profile path this client is pinned to"
+        "--profile", required=True, help="Path of the tool set this client is pinned to"
     )
     machine_parser.add_argument(
         "--scope",
@@ -419,7 +419,7 @@ def _add_curator_parser(subparsers: argparse._SubParsersAction[argparse.Argument
     _add_curator_common_args(apply_parser)
 
     token_parser = curator_subparsers.add_parser(
-        "token", help="Mint the curator's own token, bound to the curator profile"
+        "token", help="Mint the curator's own token, bound to the curator's tool set"
     )
     token_parser.add_argument("--name", default="curator", help="Human-readable name for the token")
 
@@ -712,7 +712,7 @@ def _maybe_oauth_server(config: HubConfig) -> AuthorizationServer | None:
     server = AuthorizationServer.build(config, _profile_scopes(profiles))
     print(
         f"OAuth 2.1 authorization server enabled (issuer {server.issuer}); "
-        f"profiles: {', '.join(p.path for p in profiles) or 'none yet'}"
+        f"tool sets: {', '.join(p.path for p in profiles) or 'none yet'}"
     )
     return server
 
@@ -802,7 +802,7 @@ def _token_create(name: str, profile: str, scopes: list[str]) -> None:
     except TokenError as exc:
         print(f"palaia: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    print(f"Created token {created.info.id!r} for {name!r} (profile={profile!r}).")
+    print(f"Created token {created.info.id!r} for {name!r} (tool set {profile!r}).")
     print("Copy it now — it will not be shown again:")
     print(f"  {created.token}")
 
@@ -816,7 +816,7 @@ def _token_list() -> None:
     for info in tokens:
         status = "revoked" if info.revoked_at else "active"
         print(
-            f"{info.id}  {status:8}  {info.name!r}  profile={info.profile!r}  scopes={info.scopes}"
+            f"{info.id}  {status:8}  {info.name!r}  tool set={info.profile!r}  scopes={info.scopes}"
         )
 
 
@@ -943,7 +943,7 @@ def _curator_token(name: str) -> None:
     except TokenError as exc:
         print(f"palaia: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    print(f"Created curator token {created.info.id!r} (profile={CURATOR_PROFILE_PATH!r}).")
+    print(f"Created curator token {created.info.id!r} (tool set {CURATOR_PROFILE_PATH!r}).")
     print("Copy it now — it will not be shown again, and put it in the environment:")
     print(f"  export {TOKEN_ENV}={created.token}")
 

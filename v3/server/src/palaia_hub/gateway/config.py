@@ -217,7 +217,7 @@ class ProfileConfig(BaseModel):
     def _check_path(cls, value: str) -> str:
         if value == CONSOLIDATION_PROFILE_PATH:
             return value
-        return _validate_key(value, what="profile path")
+        return _validate_key(value, what="tool set path")
 
     @model_validator(mode="after")
     def _no_upstreams_on_the_curator(self) -> ProfileConfig:
@@ -233,10 +233,10 @@ class ProfileConfig(BaseModel):
         """
         if self.path in MODEL_SESSION_PROFILE_PATHS and self.upstreams:
             raise ValueError(
-                "the curator profile never mounts an external server: it runs a "
+                "the curator's tool set never mounts an external server: it runs a "
                 "model over your own notes, and an outside tool in that session "
                 "could exfiltrate them. Fix: mount "
-                f"{sorted(self.upstreams)} on a profile your clients use instead."
+                f"{sorted(self.upstreams)} on a tool set your clients use instead."
             )
         return self
 
@@ -259,10 +259,10 @@ class ProfileConfig(BaseModel):
         """
         if self.path in MODEL_SESSION_PROFILE_PATHS and self.messenger:
             raise ValueError(
-                "the curator profile never carries messenger tools: it runs a model "
+                "the curator's tool set never carries messenger tools: it runs a model "
                 "over your own notes unattended, and a message channel there is "
                 "both a way out for their content and a way in for somebody else's "
-                "instructions. Fix: put `messenger: true` on a profile your own "
+                "instructions. Fix: put `messenger: true` on a tool set your own "
                 "clients connect to instead."
             )
         return self
@@ -279,10 +279,10 @@ class ProfileConfig(BaseModel):
         """
         if self.path in MODEL_SESSION_PROFILE_PATHS and self.telegram:
             raise ValueError(
-                "the curator profile never carries Telegram tools: it runs a model "
+                "the curator's tool set never carries Telegram tools: it runs a model "
                 "over your own notes unattended, and a channel that reaches people "
                 "outside this hub is an exfiltration path with a delivery receipt. "
-                "Fix: put `telegram: true` on a profile your own clients connect "
+                "Fix: put `telegram: true` on a tool set your own clients connect "
                 "to instead."
             )
         return self
@@ -291,7 +291,7 @@ class ProfileConfig(BaseModel):
     @classmethod
     def _check_vaults_non_empty_entries(cls, value: list[str]) -> list[str]:
         if any(not v for v in value):
-            raise ValueError("profile vaults list must not contain empty entries")
+            raise ValueError("a tool set's vaults list must not contain empty entries")
         return value
 
     @property
@@ -343,7 +343,9 @@ class GatewayConfig(BaseModel):
             raise ValueError(f"duplicate vault keys in gateway config: {vault_keys}")
         profile_paths = [p.path for p in self.profiles]
         if len(set(profile_paths)) != len(profile_paths):
-            raise ValueError(f"duplicate profile paths in gateway config: {profile_paths}")
+            raise ValueError(
+                f"duplicate tool set paths in gateway config (`gateway.profiles`): {profile_paths}"
+            )
         upstream_keys = [u.key for u in self.upstreams]
         if len(set(upstream_keys)) != len(upstream_keys):
             raise ValueError(f"duplicate upstream keys in gateway config: {upstream_keys}")
@@ -353,12 +355,12 @@ class GatewayConfig(BaseModel):
             unknown = [v for v in profile.vaults if v not in known]
             if unknown:
                 raise ValueError(
-                    f"profile {profile.path!r} references unknown vault key(s) {unknown}"
+                    f"tool set {profile.path!r} references unknown vault key(s) {unknown}"
                 )
             unknown_up = [u for u in profile.upstreams if u not in known_upstreams]
             if unknown_up:
                 raise ValueError(
-                    f"profile {profile.path!r} references unknown external server(s) {unknown_up}"
+                    f"tool set {profile.path!r} references unknown external server(s) {unknown_up}"
                 )
         # SPEC-302 deliverable #5: two upstreams (or an upstream and a
         # vault's memory tool family) claiming the same tool-name prefix is

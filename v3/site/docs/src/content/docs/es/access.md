@@ -1,8 +1,8 @@
 ---
-title: Perfiles y acceso
+title: Conjuntos de herramientas y acceso
 description: Hasta dónde llega tu memoria, quién puede iniciar sesión y qué puede hacer de verdad cada herramienta conectada.
 translated_from:
-  _frontmatter: "dd15b056ae"
+  _frontmatter: "930463ee16"
   _intro: "4dba5b2f72"
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
   who-can-sign-in: "dbe9691599"

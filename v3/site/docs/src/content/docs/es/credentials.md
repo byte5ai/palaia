@@ -8,7 +8,7 @@ translated_from:
   what-it-cannot-prevent: "30bc521623"
   add-a-credential: "35bd7f79e2"
   use-it-from-an-ai-app: "0a82d257c4"
-  use-it-from-your-scripts: "6b0e72100b"
+  use-it-from-your-scripts: "e93ae0261a"
   walkthrough-higgsfield: "22203fe476"
   when-a-request-is-refused: "6673019bae"
   behind-an-outbound-proxy: "e0572d850d"
@@ -126,7 +126,7 @@ programa que se salta palaia solo envía el valor de relleno, que el servicio
 rechaza, así que no se filtra nada.
 
 Fuera de la red de tu casa, esto funciona a través de tu acceso en la nube
-(consulta [Perfiles y acceso](/access/)) una vez que lo activas.
+(consulta [Conjuntos de herramientas y acceso](/access/)) una vez que lo activas.
 
 ## Paso a paso: Higgsfield {#walkthrough-higgsfield}
 

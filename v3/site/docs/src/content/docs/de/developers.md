@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "61536d2d7d"
   _intro: "da442d95c5"
   the-memorys-file-format: "9b6a2b522c"
-  the-connection-protocol: "f5574b3113"
+  the-connection-protocol: "336821b4ca"
   building-an-add-on: "6dfe84fe57"
   automating-and-reacting-to-activity: "6796d0fde8"
   coming-from-the-previous-version: "688320bcfd"
@@ -75,7 +75,7 @@ Ein paar Details, auf die du beim Schreiben eines Clients stößt:
   keine `grant_types` nennt. Ohne ihn meldet sich der Client neu an, wenn
   sein Zugriffstoken abläuft (standardmäßig nach 15 Minuten).
 - Die Anmeldedaten für eine Verbindungsadresse werden unter
-  `/.well-known/oauth-protected-resource/mcp/<profile>` veröffentlicht, und
+  `/.well-known/oauth-protected-resource/mcp/<tool set>` veröffentlicht, und
   jede Verbindungsadresse antwortet mit oder ohne Schrägstrich am Ende.
 
 ## Ein Add-on bauen {#building-an-add-on}

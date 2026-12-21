@@ -107,7 +107,7 @@ program that bypasses palaia sends only the stand-in, which the service
 refuses, so nothing leaks.
 
 Outside your home network, this works through your cloud access (see
-[Profiles & access](/access/)) once it is turned on.
+[Tool sets & access](/access/)) once it is turned on.
 
 ## Walkthrough: Higgsfield
 

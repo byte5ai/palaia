@@ -1544,8 +1544,9 @@ def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             name="palaia_tool_sets_list",
             family="gateway",
             description=(
-                "The tool sets (profiles) AI apps connect to: which memories, built-in "
-                "tools and outside servers each carries, and each memory's tool names."
+                "The tool sets AI apps connect to (`gateway.profiles` in config.yaml): which "
+                "memories, built-in tools and outside servers each carries, and each memory's "
+                "tool names."
             ),
             parameters=object_schema({}),
             handler=list_profiles,
@@ -1554,7 +1555,10 @@ def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_tool_set_create",
             "gateway",
-            "Create a tool set (profile) AI apps can connect to at /mcp/<path>.",
+            (
+                "Create a tool set (a `gateway.profiles` entry in config.yaml) AI apps can "
+                "connect to at /mcp/<path>."
+            ),
             "POST",
             "/api/gateway/profiles",
             body=CreateGatewayProfileRequest,

@@ -133,7 +133,7 @@ class CuratorScopeMiddleware(Middleware):
         action = self.action_for(name)
         if action is None:
             return _refusal(
-                f"rejected: {name!r} is not a tool this curator profile serves. "
+                f"rejected: {name!r} is not a tool the curator's tool set serves. "
                 f"The curator's surface is {', '.join(CURATOR_TOOL_ACTIONS)}, "
                 "on this vault's own tools only."
             )
@@ -143,7 +143,7 @@ class CuratorScopeMiddleware(Middleware):
             resolver = self._targets.get(self._tool_vaults.get(name, ""))
             if resolver is None:
                 return _refusal(
-                    f"rejected: this curator profile cannot tell which note {name!r} "
+                    f"rejected: the curator's tool set cannot tell which note {name!r} "
                     "would change, so it refuses the change rather than guess. Read "
                     "and search still work; the hub needs a restart to curate this "
                     "vault."

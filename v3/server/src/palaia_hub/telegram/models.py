@@ -175,7 +175,9 @@ _T = define_messages(
                 "palaia-channel plugin uses."
             ),
             "session_only_session": "`session` is only meaningful for kind: session, not {kind!r}",
-            "profile_only_session": "`profile` is only meaningful for kind: session, not {kind!r}",
+            "profile_only_session": (
+                "`profile` (the tool set) is only meaningful for kind: session, not {kind!r}"
+            ),
             "bot_twice": (
                 "telegram bot key {key!r} is configured twice; keys "
                 "address a bot everywhere (routes, grants, tool calls) and "
@@ -267,7 +269,7 @@ _T = define_messages(
                 "`session` ist nur für kind: session sinnvoll, nicht für {kind!r}."
             ),
             "profile_only_session": (
-                "`profile` ist nur für kind: session sinnvoll, nicht für {kind!r}."
+                "`profile` (das Tool-Set) ist nur für kind: session sinnvoll, nicht für {kind!r}."
             ),
             "bot_twice": (
                 "Der Telegram-Bot-Schlüssel {key!r} ist doppelt eingerichtet; Schlüssel "
@@ -361,7 +363,8 @@ _T = define_messages(
                 "`session` solo tiene sentido para kind: session, no para {kind!r}."
             ),
             "profile_only_session": (
-                "`profile` solo tiene sentido para kind: session, no para {kind!r}."
+                "`profile` (el conjunto de herramientas) solo tiene sentido para kind: session, "
+                "no para {kind!r}."
             ),
             "bot_twice": (
                 "La clave de bot de Telegram {key!r} está configurada dos veces; las claves "
@@ -453,7 +456,7 @@ _T = define_messages(
                 "`session` n'a de sens que pour kind: session, pas pour {kind!r}."
             ),
             "profile_only_session": (
-                "`profile` n'a de sens que pour kind: session, pas pour {kind!r}."
+                "`profile` (le jeu d'outils) n'a de sens que pour kind: session, pas pour {kind!r}."
             ),
             "bot_twice": (
                 "La clé de bot Telegram {key!r} est configurée deux fois ; les clés "
@@ -540,7 +543,9 @@ _T = define_messages(
                 "di accesso usata dal plugin palaia-channel."
             ),
             "session_only_session": "`session` ha senso solo per kind: session, non per {kind!r}.",
-            "profile_only_session": "`profile` ha senso solo per kind: session, non per {kind!r}.",
+            "profile_only_session": (
+                "`profile` (il set di strumenti) ha senso solo per kind: session, non per {kind!r}."
+            ),
             "bot_twice": (
                 "La chiave del bot Telegram {key!r} è configurata due volte; le chiavi "
                 "indirizzano un bot ovunque (route, permessi, chiamate agli strumenti) e "

@@ -11,7 +11,7 @@ translated_from:
   when-a-note-has-a-known-problem: "429209c557"
   finding-things-again: "a9272756ae"
   is-your-ai-tool-actually-using-it: "95e8788bd6"
-  more-than-one-memory: "54f38d633d"
+  more-than-one-memory: "4f074dedfa"
   a-temporary-memory-for-one-task: "9fff55769a"
   starting-from-something-instead-of-nothing: "a450daa089"
 ---
@@ -189,7 +189,7 @@ che elenca le memorie che può leggere e scrivere.
 Puoi tenere memorie separate — lavoro e personale è la divisione più comune
 — e decidere per ogni strumento di AI, o per ogni connessione, quale può
 vedere. Restano davvero separate: niente passa da una all'altra da solo.
-[Profili e accesso](/access/) spiega come si configura.
+[Set di strumenti e accesso](/access/) spiega come si configura.
 
 ## Una memoria temporanea per un solo compito {#a-temporary-memory-for-one-task}
 

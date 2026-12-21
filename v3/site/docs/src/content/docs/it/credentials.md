@@ -8,7 +8,7 @@ translated_from:
   what-it-cannot-prevent: "30bc521623"
   add-a-credential: "35bd7f79e2"
   use-it-from-an-ai-app: "0a82d257c4"
-  use-it-from-your-scripts: "6b0e72100b"
+  use-it-from-your-scripts: "e93ae0261a"
   walkthrough-higgsfield: "22203fe476"
   when-a-request-is-refused: "6673019bae"
   behind-an-outbound-proxy: "e0572d850d"
@@ -128,7 +128,7 @@ direttamente, senza modifiche. Un programma che aggira palaia invia solo il
 segnaposto, che il servizio rifiuta, quindi non trapela niente.
 
 Fuori dalla rete di casa, questo funziona attraverso il tuo accesso cloud
-(vedi [Profili e accesso](/access/)), una volta attivato.
+(vedi [Set di strumenti e accesso](/access/)), una volta attivato.
 
 ## Esempio passo passo: Higgsfield {#walkthrough-higgsfield}
 
