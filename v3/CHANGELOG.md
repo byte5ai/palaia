@@ -47,6 +47,10 @@ capability a user would notice.
   server is still set up with: before palaia deletes a key, it checks every
   server and add-on, the add-on's own server included, in what runs and in
   the saved configuration (#1174).
+- One container add-on the supervisor keeps refusing (a foreign container
+  of the same name, for example) no longer keeps the others disconnected at
+  the start: each add-on is checked on its own, and only the refused one
+  stays disconnected and is tried again (#1195).
 - The add-on list no longer waits up to 30 seconds while a container add-on
   is being updated: the supervisor reads the add-on's health output without
   waiting for the update, and palaia waits at most 3 seconds for it (#1207).

@@ -29,6 +29,7 @@ from palaia_hub.market.curated import CuratedIndexResult
 from palaia_hub.market.install import InstallRequest
 from palaia_hub.market.installed_store import PendingChange
 from palaia_hub.market.models import MarketEntry
+from palaia_hub.market.supervisor_client import SupervisorRequestError
 from palaia_hub.serve import ProductionApp
 from palaia_hub.startup import PROBLEMS
 from palaia_hub.state import faults
@@ -493,3 +494,65 @@ async def test_container_add_ons_stay_held_when_the_installed_list_cannot_be_rea
             assert restarted.upstream_service.is_up("own-server")
     finally:
         PROBLEMS.clear()
+
+
+# ------------------------------------ one refused add-on holds back no other
+
+
+@dataclass
+class _RefusesOne(FakeSupervisor):
+    """Answers every request about ``refused`` with an error (HTTP 400), as
+    for a foreign container of the same name."""
+
+    refused: str = "acme-tool"
+    asked: int = 0
+
+    async def status(self, key: str) -> AddonStatus:
+        if key == self.refused:
+            self.asked += 1
+            raise SupervisorRequestError(f"a container named palaia-addon-{key} is not palaia's")
+        return await super().status(key)
+
+
+@pytest.mark.parametrize("open_change", [False, True], ids=["check", "open-change"])
+async def test_an_add_on_the_supervisor_keeps_refusing_holds_back_no_other(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch, open_change: bool
+) -> None:
+    """#1195: every pass stopped at the refused add-on, so the healthy ones
+    after it stayed held. Now each add-on is checked on its own, also when
+    the refused one has an interrupted change to settle first."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    listing = _follow(production, _entry("acme.tool", http_upstream))
+    listing["result"] = _listed(
+        _entry("acme.tool", http_upstream), _entry("beta.tool", http_upstream, name="Beta Tool")
+    )
+    async with _running(production) as http:
+        for entry_id in ("acme.tool", "beta.tool"):
+            consent = await _consent(http, entry_id)
+            assert (await _install(http, entry_id, consent["token"])).status_code == 200
+        if open_change:
+            store = _service(production).installed_store
+            record = store.get(KEY)
+            assert record is not None
+            pending = PendingChange(
+                action="update",
+                image=record.image,
+                spec=record.spec,
+                approved=record.approved,
+                installed_ref=record.installed_ref,
+                plain_env=record.plain_env,
+                secret_env=record.secret_env,
+            )
+            store.put(replace(record, pending=pending))
+
+    monkeypatch.setattr(install_module, "RECONCILE_RETRY_SECONDS", 0.01)
+    refusing = _RefusesOne(host=fake.host, running=fake.running, volumes=fake.volumes)
+    restarted = await _restarted(tmp_path, refusing)
+    async with _running(restarted):
+        async with asyncio.timeout(10):
+            while refusing.asked < 3 or restarted.upstream_service.is_held("beta-tool"):
+                await asyncio.sleep(0.01)
+        assert restarted.upstream_service.is_held(KEY)
+        assert not restarted.upstream_service.is_held("beta-tool")
+        assert restarted.upstream_service.is_up("beta-tool")

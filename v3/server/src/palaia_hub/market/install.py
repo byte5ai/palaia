@@ -3571,12 +3571,13 @@ class InstallService:
         ``only``: just these keys (the ones the start still holds), also when
         their record has gone meanwhile, for instance a cut-off install that
         was taken back: their hold ends, so a new install under the same key
-        connects. An add-on whose check fails for a reason other than the
-        supervisor does not keep the others from theirs; they are named in
-        :class:`_ReconcileIncomplete` at the end. A supervisor error is
-        raised at once.
+        connects. An add-on whose check fails does not keep the others from
+        theirs, also when the supervisor refuses its request (#1195: a
+        foreign container of the same name, every time); they are named in
+        :class:`_ReconcileIncomplete` at the end. A supervisor that cannot
+        be reached is raised at once.
         """
-        await self._finish_interrupted()
+        unsettled = await self._finish_interrupted()
         if only is None:
             keys = [r.upstream_key for r in self.installed_store.list() if r.addon_key is not None]
         else:
@@ -3589,11 +3590,18 @@ class InstallService:
         failed: set[str] = set()
         waiting: set[str] = set()
         for key in keys:
+            if key in unsettled:
+                # Its interrupted change is still open: it stays held.
+                failed.add(key)
+                continue
             async with self._lock_for(key):
                 try:
                     moved += await self._reconcile_one(key)
-                except (SupervisorUnavailable, SupervisorRequestError):
+                except SupervisorUnavailable:
                     raise
+                except SupervisorRequestError as exc:
+                    logger.warning("the supervisor refused the check of %s: %s", key, exc)
+                    failed.add(key)
                 except _NotRunning:
                     waiting.add(key)
                 except Exception:  # noqa: BLE001 - the others are checked; this one again later
@@ -3705,7 +3713,7 @@ class InstallService:
         )
         return expected is not None and status.spec == expected.fingerprint()
 
-    async def _finish_interrupted(self) -> None:
+    async def _finish_interrupted(self) -> set[str]:
         """Finish or undo installs, updates and settings changes a process
         end cut off (#994, #844).
 
@@ -3713,11 +3721,14 @@ class InstallService:
         or update of this process that held the lock has finished by then,
         and only a change still open is taken back or completed. A remote
         install needs no supervisor and is settled even while it is down;
-        the first supervisor error is raised once every other record had
-        its turn, so the start-up retries the rest. Secret names a committed
-        change no longer uses are deleted too (#844).
+        a supervisor that cannot be reached is raised once every other
+        record had its turn, so the start-up retries the rest. Returns the
+        keys whose request the supervisor refused (#1195): their change
+        stays open, the others go on. Secret names a committed change no
+        longer uses are deleted too (#844).
         """
-        failed: SupervisorUnavailable | SupervisorRequestError | None = None
+        failed: SupervisorUnavailable | None = None
+        refused: set[str] = set()
         open_keys = [
             r.upstream_key for r in self.installed_store.list() if r.pending or r.unused_secrets
         ]
@@ -3737,10 +3748,16 @@ class InstallService:
                         await self._settle_interrupted_remote(record, pending)
                     else:
                         await self._settle_interrupted_update(record, pending)
-                except (SupervisorUnavailable, SupervisorRequestError) as exc:
+                except SupervisorUnavailable as exc:
                     failed = failed or exc
+                except SupervisorRequestError as exc:
+                    logger.warning(
+                        "the supervisor refused to settle the change of %s: %s", record.name, exc
+                    )
+                    refused.add(key)
         if failed is not None:
             raise failed
+        return refused
 
     async def _undo_interrupted_install(
         self, record: InstalledAddonRecord, pending: PendingChange
