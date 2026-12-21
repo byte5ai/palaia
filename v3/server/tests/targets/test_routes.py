@@ -510,3 +510,117 @@ async def test_an_automation_waits_as_long_as_the_target_asked(tmp_path: Path) -
         "SELECT next_attempt_at FROM deliveries WHERE id = ?", (row2.id,)
     ).fetchone()
     assert 3590 <= next_at - before <= 3610
+
+
+# ------------------------------------------------------ kept sessions (#1154)
+
+MANAGED = {
+    "kind": "claude_managed_agent",
+    "name": "support",
+    "api_key_secret": "anthropic",
+    "agent_id": "agent_011abc",
+    "environment_id": "env_011abc",
+}
+
+
+class _ManagedAgents:
+    """Managed Agents sessions, each created for the agent the request named;
+    a creation can be held until the test lets it finish."""
+
+    def __init__(self) -> None:
+        self.created: dict[str, str] = {}
+        self.messages: list[str] = []
+        self.hold: Any = None
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        import json
+
+        if request.method == "POST" and request.url.path == "/v1/sessions":
+            if self.hold is not None:
+                await self.hold.wait()
+            session = f"sesn_{len(self.created) + 1:03d}"
+            self.created[session] = json.loads(request.content)["agent"]
+            return httpx.Response(200, json={"id": session})
+        session = request.url.path.split("/")[3]
+        self.messages.append(session)
+        return httpx.Response(200, json={"data": [{"id": "sevt_1", "type": "user.message"}]})
+
+
+def _chat(text: str = "hi") -> Any:
+    from palaia_hub.targets.framing import Forward
+
+    return Forward(text=text, source="a test", conversation="telegram:ops:-1", call_id=text)
+
+
+async def test_a_new_label_keeps_the_kept_sessions_and_a_new_agent_drops_them(
+    tmp_path: Path,
+) -> None:
+    """Issue #1154: every edit, even of the label, dropped every kept session."""
+    agents = _ManagedAgents()
+    svc, _ = service(tmp_path, agents, secrets={"anthropic": "sk-ant-api-x"})
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        assert (await client.post("/api/targets", json={"target": MANAGED})).status_code == 200
+        assert (await svc.call("support", _chat("one"), rule="r")).ok
+        relabelled = {**MANAGED, "label": "Support", "max_calls_per_hour": 50}
+        assert (
+            await client.put("/api/targets/support", json={"target": relabelled})
+        ).status_code == 200
+        assert (await svc.call("support", _chat("two"), rule="r")).ok
+        assert list(agents.created) == ["sesn_001"]
+        assert agents.messages == ["sesn_001", "sesn_001"]
+
+        moved = {**relabelled, "agent_id": "agent_022def"}
+        assert (await client.put("/api/targets/support", json={"target": moved})).status_code == 200
+        assert (await svc.call("support", _chat("three"), rule="r")).ok
+        assert agents.created == {"sesn_001": "agent_011abc", "sesn_002": "agent_022def"}
+        assert agents.messages[-1] == "sesn_002"
+
+
+async def test_a_session_created_for_the_old_agent_is_not_kept_after_the_change(
+    tmp_path: Path,
+) -> None:
+    """Issue #1154: a creation that began before the target was pointed at
+    another agent stored its old session again, so the chat kept talking to
+    the old agent."""
+    import asyncio
+
+    agents = _ManagedAgents()
+    svc, _ = service(tmp_path, agents, secrets={"anthropic": "sk-ant-api-x"})
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        assert (await client.post("/api/targets", json={"target": MANAGED})).status_code == 200
+        agents.hold = asyncio.Event()
+        slow = asyncio.ensure_future(svc.call("support", _chat("one"), rule="r"))
+        await asyncio.sleep(0.05)
+        moved = {**MANAGED, "agent_id": "agent_022def"}
+        assert (await client.put("/api/targets/support", json={"target": moved})).status_code == 200
+        agents.hold.set()
+        assert (await slow).ok
+        agents.hold = None
+        assert (await svc.call("support", _chat("two"), rule="r")).ok
+    assert agents.created == {"sesn_001": "agent_011abc", "sesn_002": "agent_022def"}
+    assert agents.messages == ["sesn_001", "sesn_002"]
+
+
+def test_sessions_kept_before_generations_existed_are_adopted(tmp_path: Path) -> None:
+    """A ledger written before issue #1154 keeps its sessions on upgrade."""
+    import sqlite3
+
+    from palaia_hub.targets.ledger import TargetLedger
+
+    path = tmp_path / "targets.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE conversations (target TEXT NOT NULL, conversation TEXT NOT NULL, "
+        "session TEXT NOT NULL, updated_at REAL NOT NULL, PRIMARY KEY (target, conversation));"
+        "INSERT INTO conversations VALUES ('support', 'telegram:ops:-1', 'sesn_old', 0);"
+    )
+    conn.commit()
+    conn.close()
+    ledger = TargetLedger(path)
+    generation = parse_target(MANAGED).session_generation()
+    assert ledger.session_for("support", "telegram:ops:-1", generation) == "sesn_old"
+    ledger.close()

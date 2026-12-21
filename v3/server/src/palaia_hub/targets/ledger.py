@@ -19,6 +19,16 @@ Kept for :data:`OPERATION_WINDOW_SECONDS`: an id, never content.
 conversation) -> session id``, so the next message from the same Telegram
 chat continues the same Managed Agents session. An id only, never content:
 ADR-006's "no message store" holds.
+
+Each kept session belongs to a **generation**: the target's provider
+identity when the session was created (agent, version, environment, API key
+secret; :meth:`~palaia_hub.targets.models.ClaudeManagedAgentTarget.
+session_generation`). Changing a target's label or limit keeps its sessions;
+pointing it at another agent starts a new generation and drops the old
+generation's sessions (:meth:`TargetLedger.set_generation`). A session
+created for an older generation, by a call that began before the change, is
+never written back, and a mapping of another generation is never read
+(issue #1154).
 """
 
 from __future__ import annotations
@@ -58,7 +68,12 @@ CREATE TABLE IF NOT EXISTS conversations (
     conversation TEXT NOT NULL,
     session TEXT NOT NULL,
     updated_at REAL NOT NULL,
+    generation TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (target, conversation)
+);
+CREATE TABLE IF NOT EXISTS generations (
+    target TEXT PRIMARY KEY,
+    generation TEXT NOT NULL
 );
 """
 
@@ -89,6 +104,13 @@ class TargetLedger:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(conversations)")}
+        if "generation" not in columns:
+            # A ledger from before issue #1154: its sessions have no
+            # generation yet ('') and are adopted by the target's first one.
+            self._conn.execute(
+                "ALTER TABLE conversations ADD COLUMN generation TEXT NOT NULL DEFAULT ''"
+            )
         self._conn.commit()
         harden_sqlite_database(self.path)
 
@@ -163,23 +185,63 @@ class TargetLedger:
 
     # -------------------------------------------------------- conversations
 
-    def session_for(self, target: str, conversation: str) -> str | None:
-        with self._lock:
-            row = self._conn.execute(
-                "SELECT session FROM conversations WHERE target = ? AND conversation = ?",
-                (target, conversation),
-            ).fetchone()
+    def _stored_generation(self, target: str) -> str | None:
+        row = self._conn.execute(
+            "SELECT generation FROM generations WHERE target = ?", (target,)
+        ).fetchone()
         return str(row[0]) if row is not None else None
 
-    def remember_session(self, target: str, conversation: str, session: str) -> None:
+    def session_for(self, target: str, conversation: str, generation: str = "") -> str | None:
+        """The session kept for ``conversation`` in ``generation``, or
+        ``None``. A session of another generation is not returned."""
         with self._lock:
+            row = self._conn.execute(
+                "SELECT session, generation FROM conversations "
+                "WHERE target = ? AND conversation = ?",
+                (target, conversation),
+            ).fetchone()
+            if row is None:
+                return None
+            session, kept = str(row[0]), str(row[1])
+            if kept == generation:
+                return session
+            if kept == "" and self._stored_generation(target) in (None, generation):
+                # Kept before sessions had a generation, and the target has
+                # not been pointed elsewhere since: it is this generation's.
+                self._conn.execute(
+                    "UPDATE conversations SET generation = ? WHERE target = ? AND conversation = ?",
+                    (generation, target, conversation),
+                )
+                self._conn.commit()
+                return session
+            return None
+
+    def remember_session(
+        self, target: str, conversation: str, session: str, generation: str = ""
+    ) -> bool:
+        """Keep ``session`` for ``conversation``, unless ``generation`` is
+        no longer the target's: a call that began before the target was
+        pointed elsewhere must not bring its session back. ``True`` when
+        it was kept."""
+        with self._lock:
+            stored = self._stored_generation(target)
+            if stored is None:
+                self._conn.execute(
+                    "INSERT INTO generations(target, generation) VALUES (?, ?)",
+                    (target, generation),
+                )
+            elif stored != generation:
+                self._conn.commit()
+                return False
             self._conn.execute(
-                "INSERT INTO conversations(target, conversation, session, updated_at) "
-                "VALUES (?, ?, ?, ?) ON CONFLICT(target, conversation) DO UPDATE SET "
-                "session = excluded.session, updated_at = excluded.updated_at",
-                (target, conversation, session, self._now()),
+                "INSERT INTO conversations(target, conversation, session, updated_at, generation) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(target, conversation) DO UPDATE SET "
+                "session = excluded.session, updated_at = excluded.updated_at, "
+                "generation = excluded.generation",
+                (target, conversation, session, self._now(), generation),
             )
             self._conn.commit()
+        return True
 
     def forget_session(self, target: str, conversation: str) -> None:
         with self._lock:
@@ -189,12 +251,35 @@ class TargetLedger:
             )
             self._conn.commit()
 
+    def set_generation(self, target: str, generation: str, *, previous: str) -> None:
+        """The target's provider identity is now ``generation`` (it was
+        ``previous``): a target created, or changed. When it changed, the
+        sessions of every other generation are dropped; when only something
+        else changed (a label, a limit), they stay."""
+        with self._lock:
+            # Sessions kept before they had a generation were the previous one's.
+            self._conn.execute(
+                "UPDATE conversations SET generation = ? WHERE target = ? AND generation = ''",
+                (previous, target),
+            )
+            self._conn.execute(
+                "DELETE FROM conversations WHERE target = ? AND generation != ?",
+                (target, generation),
+            )
+            self._conn.execute(
+                "INSERT INTO generations(target, generation) VALUES (?, ?) "
+                "ON CONFLICT(target) DO UPDATE SET generation = excluded.generation",
+                (target, generation),
+            )
+            self._conn.commit()
+
     def forget_target(self, target: str) -> None:
-        """Drop the sessions kept for a deleted or re-pointed target. Its
-        calls stay counted: deleting and re-creating a target does not reset
-        its hourly limit."""
+        """Drop the sessions kept for a deleted target. Its calls stay
+        counted: deleting and re-creating a target does not reset its hourly
+        limit."""
         with self._lock:
             self._conn.execute("DELETE FROM conversations WHERE target = ?", (target,))
+            self._conn.execute("DELETE FROM generations WHERE target = ?", (target,))
             self._conn.commit()
 
 

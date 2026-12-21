@@ -28,6 +28,8 @@ A header that conventionally carries a credential (``Authorization``,
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import json
 import re
 from collections.abc import Iterator
 from contextvars import ContextVar
@@ -653,6 +655,13 @@ class _TargetBase(BaseModel):
         """Every secret this target reads. Overridden per kind."""
         return set()
 
+    def session_generation(self) -> str:
+        """The provider identity the sessions this target keeps belong to
+        (issue #1154): a change of it starts new sessions, a change of
+        anything else (a label, a limit) keeps them. Overridden by kinds
+        that keep sessions."""
+        return ""
+
 
 #: The placeholders an HTTP target's body template knows.
 PLACEHOLDER_RE = re.compile(r"\{\{\s*(text|source|id|event|conversation)\s*\}\}")
@@ -829,6 +838,12 @@ class ClaudeManagedAgentTarget(_TargetBase):
 
     def secret_names(self) -> set[str]:
         return {self.api_key_secret}
+
+    def session_generation(self) -> str:
+        identity = json.dumps(
+            [self.agent_id, self.agent_version, self.environment_id, self.api_key_secret]
+        )
+        return hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
 
 
 class ChatGptWorkspaceAgentTarget(_TargetBase):

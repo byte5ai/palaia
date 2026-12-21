@@ -71,6 +71,12 @@ capability a user would notice.
   (`Retry-After`, at most an hour). On a "too many requests" answer it used
   only its own backoff of seconds and could use up all five attempts before
   the service's wait was over (#1165).
+- A Claude Managed Agents target keeps its chats' sessions when only its
+  label or hourly limit is edited; before, every edit started a new session
+  for every chat. Pointing it at another agent, version, environment or API
+  key still starts new sessions, and a session that was being created for
+  the old agent while the target changed is no longer kept, so the chat
+  cannot go on talking to the old agent (#1154).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

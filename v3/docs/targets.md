@@ -171,7 +171,9 @@ Fields: `api_key_secret` (a Claude Platform API key), `agent_id`
 
 - `per_conversation` (default): one session per Telegram chat or per
   automation, kept and continued. If the kept session is gone, palaia
-  starts a new one once.
+  starts a new one once. Kept sessions belong to the target's agent,
+  `agent_version`, `environment_id` and `api_key_secret`: changing one of
+  these starts new sessions; changing the label or the limit keeps them.
 - `new`: a new session for every call.
 - `fixed`: always `session_id` (`sesn_…`), an existing session you name.
 
