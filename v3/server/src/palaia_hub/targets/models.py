@@ -49,7 +49,13 @@ class TargetConfigError(ValueError):
 
 
 #: A target's name: what automations and Telegram rules refer to it by.
-NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+#: Checked with ``fullmatch``: ``$`` alone would also accept a trailing
+#: newline.
+NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+
+#: Names the REST surface uses below ``/api/targets/`` for itself
+#: (``GET /api/targets/kinds``): a target with one could not be read by name.
+RESERVED_NAMES = frozenset({"kinds"})
 
 #: An HTTP header name (RFC 9110 token characters). Checked with
 #: ``fullmatch``: ``$`` alone would also accept a trailing newline.
@@ -150,6 +156,7 @@ _T = define_messages(
                 "this name cannot be used. Fix: use 1-64 lowercase letters, digits, "
                 "'_' or '-', starting with a letter or digit."
             ),
+            "reserved_name": "the name {name!r} is reserved by palaia. Fix: pick another name.",
             "bad_header_name": (
                 "a header name is not valid. Fix: use letters, digits and '-', without spaces or "
                 "':'."
@@ -213,6 +220,9 @@ _T = define_messages(
             "bad_name": (
                 "Dieser Name geht nicht. Lösung: 1–64 Kleinbuchstaben, Ziffern, '_' oder "
                 "'-', beginnend mit einem Buchstaben oder einer Ziffer."
+            ),
+            "reserved_name": (
+                "Den Namen {name!r} verwendet palaia selbst. Lösung: Wähl einen anderen Namen."
             ),
             "bad_header_name": (
                 "Ein Header-Name ist ungültig. Lösung: Nur Buchstaben, Ziffern und '-', ohne "
@@ -290,6 +300,9 @@ _T = define_messages(
                 "Este nombre no sirve. Solución: usa de 1 a 64 minúsculas, dígitos, '_' "
                 "o '-', empezando por una letra o un dígito."
             ),
+            "reserved_name": (
+                "El nombre {name!r} lo reserva palaia. Solución: elige otro nombre."
+            ),
             "bad_header_name": (
                 "Un nombre de cabecera no es válido. Solución: usa letras, dígitos y '-', sin "
                 "espacios ni ':'."
@@ -360,6 +373,9 @@ _T = define_messages(
             "bad_name": (
                 "Ce nom ne convient pas. Solution : 1 à 64 minuscules, chiffres, '_' "
                 "ou '-', en commençant par une lettre ou un chiffre."
+            ),
+            "reserved_name": (
+                "Le nom {name!r} est réservé par palaia. Solution : choisis un autre nom."
             ),
             "bad_header_name": (
                 "Un nom d'en-tête n'est pas valide. Solution : lettres, chiffres et '-' seulement,"
@@ -445,6 +461,9 @@ _T = define_messages(
                 "Questo nome non va bene. Soluzione: usa da 1 a 64 lettere minuscole, "
                 "cifre, '_' o '-', iniziando con una lettera o una cifra."
             ),
+            "reserved_name": (
+                "Il nome {name!r} è riservato a palaia. Soluzione: scegli un altro nome."
+            ),
             "bad_header_name": (
                 "Un nome di intestazione non è valido. Soluzione: usa lettere, cifre e '-', senza "
                 "spazi né ':'."
@@ -526,8 +545,10 @@ _T = define_messages(
 
 def check_name(name: str) -> str:
     """``name`` if it can name a target; :class:`ValueError` otherwise."""
-    if not NAME_RE.match(name):
+    if not NAME_RE.fullmatch(name):
         raise TargetConfigError(_T("bad_name"))
+    if name in RESERVED_NAMES:
+        raise TargetConfigError(_T("reserved_name", name=name))
     return name
 
 

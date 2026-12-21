@@ -107,7 +107,8 @@ to do with the content.
 
 ## 5. The kinds in detail
 
-Every record has `name` (lowercase letters, digits, `_`, `-`), `kind`,
+Every record has `name` (lowercase letters, digits, `_`, `-`; `kinds` is
+reserved for `GET /api/targets/kinds`), `kind`,
 optional `label`, `enabled` and `max_calls_per_hour`.
 
 ### 5.1 HTTP

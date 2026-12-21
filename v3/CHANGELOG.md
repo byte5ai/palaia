@@ -42,6 +42,9 @@ capability a user would notice.
   password or token (`https://user:pass@host/…`, `?token=…`): it was stored
   in plain `targets.yaml` and shown in the target list. Such an address
   belongs in the secret store as the address secret (#1157).
+- A target can no longer be named `kinds`: `GET /api/targets/kinds`
+  answered with the list of target kinds, so such a target could not be
+  read by name. A name with a trailing line break is refused too (#1163).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

@@ -363,3 +363,26 @@ async def test_an_address_with_a_password_is_refused_without_repeating_it(
     assert "url_secret" in answer.text
     assert "hunter2" not in answer.text
     assert svc.store.get("hook") is None
+
+
+async def test_a_target_cannot_be_named_like_the_kind_list(tmp_path: Path) -> None:
+    """Issue #1163: ``GET /api/targets/kinds`` answered with the kind list,
+    so a target named ``kinds`` could not be read by name."""
+    svc, _ = service(tmp_path, lambda _: httpx.Response(204))
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        answer = await client.post(
+            "/api/targets",
+            json={"target": {"kind": "http", "name": "kinds", "url": "https://example.com/"}},
+        )
+        assert answer.status_code == 422
+        assert "reserved" in answer.text
+        assert svc.store.get("kinds") is None
+        kinds = await client.get("/api/targets/kinds")
+        assert isinstance(kinds.json(), list)
+
+
+def test_a_target_name_with_a_trailing_newline_is_refused() -> None:
+    with pytest.raises(ValueError, match="name cannot be used"):
+        parse_target({"kind": "http", "name": "hook\n", "url": "https://example.com/"})
