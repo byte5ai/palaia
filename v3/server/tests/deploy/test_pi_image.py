@@ -859,6 +859,20 @@ def test_the_pi_updater_config_matches_the_unit_and_the_volume() -> None:
     assert conf["health_url"] == f"http://127.0.0.1:{_container_public_port()}/api/health"
 
 
+def test_the_pi_updater_refreshes_the_helper_where_build_sh_installs_it() -> None:
+    """#1237: the update brings the AI tools helper and its units to the new
+    image's version, so the updater must know the files and the user
+    build.sh's install_tools_helper writes them for."""
+    import json
+
+    tools = json.loads(UPDATER_CONF.read_text(encoding="utf-8"))["tools_helper"]
+    build_sh = (PI_IMAGE_ROOT / "build.sh").read_text(encoding="utf-8")
+    assert f'TOOLS_USER="{tools["user"]}"' in build_sh
+    install = _build_function("install_tools_helper")
+    assert f'"${{rootfs}}{tools["helper_file"]}"' in install
+    assert f'> "${{rootfs}}{tools["unit_dir"]}/${{unit}}"' in install
+
+
 def test_build_sh_installs_and_enables_the_updater() -> None:
     build_sh = (PI_IMAGE_ROOT / "build.sh").read_text(encoding="utf-8")
     assert re.search(r"apt-get install -y --no-install-recommends .*\bpython3\b", build_sh)

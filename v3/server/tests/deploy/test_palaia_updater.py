@@ -146,12 +146,15 @@ def registry() -> Iterator[tuple[Registry, str]]:
 # --- docker and systemctl stand-ins ---------------------------------------------
 
 #: docker: `inspect`, `image inspect`, `pull` and `rm` against state.json;
-#: `fake-run <name> <ref>` (used by the fake installer and systemctl) starts
+#: `create <ref>` and `cp <id>:<dir>/. <folder>` hand out the files an image's
+#: `tools_helper` lists (the AI tools helper in the image's
+#: /usr/share/palaia/tools-helper); `fake-run <name> <ref>` (used by the fake
+#: installer and systemctl) starts
 #: the container on that image, or leaves it stopped for a `crash` image. An
 #: add-on supervisor (`*-addons`) has its own health check: healthy unless
 #: the image is `crash_addons` (stopped) or `unhealthy_addons`.
 FAKE_DOCKER = r"""
-import json, sys
+import json, os, sys
 path = sys.argv[1]
 args = sys.argv[2:]
 with open(path) as f:
@@ -200,6 +203,26 @@ elif args[0] == "pull":
         print("Status: Downloaded newer image for " + args[1])
 elif args[0] == "rm":
     s["containers"].pop(args[-1], None)
+    s.setdefault("created", {}).pop(args[-1], None)
+elif args[0] == "create":
+    image_id = resolve(args[1])
+    if image_id is None:
+        code = 1
+    else:
+        s["serial"] = s.get("serial", 0) + 1
+        cid = "%064x" % s["serial"]
+        s.setdefault("created", {})[cid] = image_id
+        print(cid)
+elif args[0] == "cp":
+    cid, folder = args[1].split(":", 1)
+    image_id = s.get("created", {}).get(cid)
+    files = s["images"].get(image_id, {}).get("tools_helper") if image_id else None
+    if folder != "/usr/share/palaia/tools-helper/." or not files:
+        print("Error: Could not find the file in container", file=sys.stderr); code = 1
+    else:
+        for name, text in files.items():
+            with open(os.path.join(args[2], name), "w") as f:
+                f.write(text)
 elif args[0] == "fake-run":
     image_id = resolve(args[2])
     info = s["images"].get(image_id, {})
@@ -236,6 +259,17 @@ if args[:1] == ["restart"]:
     for unit in args[1:]:
         subprocess.run([docker, "fake-run", CONTAINERS[unit], image], check=True)
 """
+
+
+def tools_helper_files(version: str, user: str | None = None) -> dict[str, str]:
+    """The AI tools helper and its two units of ``version``: as the image
+    carries them (``@HELPER_USER@`` in the service), or rendered for
+    ``user``."""
+    return {
+        "palaia-tools-helper.py": f"# the AI tools helper, {version}\n",
+        "palaia-tools.socket": f"[Socket]\n# {version}\nListenStream=/run/helper.sock\n",
+        "palaia-tools.service": f"[Service]\n# {version}\nUser={user or '@HELPER_USER@'}\n",
+    }
 
 
 class Host:
@@ -301,8 +335,41 @@ class Host:
                 addons_container="palaia-addons",
                 env_file=str(self.env_file),
                 health_url=f"{registry_url}/health",
+                tools_helper={
+                    "user": "palaia-tools",
+                    "helper_file": str(self.helper_file),
+                    "unit_dir": str(self.unit_dir),
+                },
             )
+            # The helper and its units as the image this Pi was flashed with
+            # wrote them; each image carries its own version of them.
+            state = self.state()
+            for image_id, version in ((OLD_ID, "rc13"), (NEW_ID, "rc14")):
+                state["images"][image_id]["tools_helper"] = tools_helper_files(version)
+            self.write_state(state)
+            for name, text in tools_helper_files("rc13", user="palaia-tools").items():
+                path = self.tools_path(name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+                path.chmod(0o644)
         self.config.write_text(json.dumps(cfg), encoding="utf-8")
+
+    @property
+    def helper_file(self) -> Path:
+        return self.tmp / "usr" / "local" / "lib" / "palaia" / "palaia-tools-helper.py"
+
+    @property
+    def unit_dir(self) -> Path:
+        return self.tmp / "etc" / "systemd" / "system"
+
+    def tools_path(self, name: str) -> Path:
+        return self.helper_file if name == "palaia-tools-helper.py" else self.unit_dir / name
+
+    def tools_files(self) -> dict[str, str]:
+        return {
+            name: self.tools_path(name).read_text(encoding="utf-8")
+            for name in ("palaia-tools-helper.py", "palaia-tools.socket", "palaia-tools.service")
+        }
 
     def _tool(self, name: str, source: str, *fixed: str) -> None:
         script = self.tmp / f"{name}.py"
@@ -1042,7 +1109,7 @@ def test_a_pi_version_that_does_not_start_is_rolled_back(pi: Host, had_env_file:
         assert pi.env_file.read_text(encoding="utf-8") == before
     else:
         assert not pi.env_file.exists()
-    assert [c for c in pi.calls() if c.startswith("systemctl")] == [RESTART_BOTH] * 2
+    assert [c for c in pi.calls() if c.startswith("systemctl restart")] == [RESTART_BOTH] * 2
     assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
     assert pi.state()["containers"]["palaia-addons"] == {
         "image": OLD_ID,
@@ -1087,6 +1154,129 @@ def test_a_pi_supervisor_that_never_turns_healthy_is_rolled_back(pi: Host) -> No
     assert status["message"] == "Version 3.0.0-rc14 did not start; palaia went back to 3.0.0-rc13."
     assert pi.env_file.read_text(encoding="utf-8") == before
     assert pi.state()["containers"]["palaia-addons"]["image"] == OLD_ID
+
+
+HELPER_RESTART = [
+    "systemctl daemon-reload",
+    "systemctl stop palaia-tools.service",
+    "systemctl try-restart palaia-tools.socket",
+]
+
+
+def _systemctl(calls: list[str]) -> list[str]:
+    return [call for call in calls if call.startswith("systemctl")]
+
+
+def test_a_pi_update_brings_the_ai_tools_helper_to_the_new_version(pi: Host) -> None:
+    """#1237: the update swapped only the container; the helper and its units
+    stayed those of the flashed image, so their fixes never reached a Pi. They
+    come out of the new image now, the units rendered for the Pi's helper
+    user, and the helper restarts before palaia does."""
+    pi.request()
+    result = pi.run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert pi.status()["state"] == "done", pi.status()
+    assert pi.tools_files() == tools_helper_files("rc14", user="palaia-tools")
+    for name in pi.tools_files():
+        assert stat.S_IMODE(pi.tools_path(name).stat().st_mode) == 0o644
+    assert _systemctl(pi.calls()) == [*HELPER_RESTART, RESTART_BOTH]
+    calls = pi.calls()
+    created = [call for call in calls if call.startswith("create ")]
+    assert created == [f"create {REPO}:3.0.0-rc14"]
+    # The container it copied from is gone again, with its anonymous volume.
+    assert pi.state().get("created") == {}
+    assert any(call.startswith("rm -v ") for call in calls)
+    # Every file was written next to its place and renamed: nothing is left.
+    assert sorted(os.listdir(pi.unit_dir)) == ["palaia-tools.service", "palaia-tools.socket"]
+    assert os.listdir(pi.helper_file.parent) == ["palaia-tools-helper.py"]
+
+
+def test_a_pi_roll_back_takes_the_ai_tools_helper_back_too(pi: Host) -> None:
+    pi.env_file.write_text(f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n", encoding="utf-8")
+    state = pi.state()
+    state["images"][NEW_ID]["crash"] = True
+    pi.write_state(state)
+    for name in ("palaia-tools.socket", "palaia-tools.service"):
+        pi.tools_path(name).chmod(0o640)
+    before = pi.tools_files()
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["message"] == "Version 3.0.0-rc14 did not start; palaia went back to 3.0.0-rc13."
+    assert pi.tools_files() == before
+    for name in ("palaia-tools.socket", "palaia-tools.service"):
+        assert stat.S_IMODE(pi.tools_path(name).stat().st_mode) == 0o640
+    assert stat.S_IMODE(pi.helper_file.stat().st_mode) == 0o644
+    assert _systemctl(pi.calls()) == [*HELPER_RESTART, RESTART_BOTH, *HELPER_RESTART, RESTART_BOTH]
+
+
+def test_a_pi_image_without_the_helper_leaves_the_helper_here(pi: Host) -> None:
+    state = pi.state()
+    del state["images"][NEW_ID]["tools_helper"]
+    pi.write_state(state)
+    before = pi.tools_files()
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["state"] == "done", status
+    assert pi.tools_files() == before
+    assert _systemctl(pi.calls()) == [RESTART_BOTH]
+    assert any("carries no AI tools helper" in line for line in status["log_tail"]), status
+    assert pi.state().get("created") == {}
+
+
+def test_a_link_in_the_helpers_place_is_never_followed(pi: Host) -> None:
+    """The updater runs as root: a link where the helper's unit should be is
+    neither read through nor written through, and nothing changes."""
+    elsewhere = pi.tmp / "elsewhere.service"
+    elsewhere.write_text("not palaia's\n", encoding="utf-8")
+    service = pi.tools_path("palaia-tools.service")
+    service.unlink()
+    service.symlink_to(elsewhere)
+    pi.env_file.write_text(f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n", encoding="utf-8")
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["state"] == "failed", status
+    assert status["message"] == (
+        "Could not bring the AI tools helper to version 3.0.0-rc14; nothing was changed, "
+        "palaia still runs 3.0.0-rc13."
+    )
+    assert service.is_symlink() and elsewhere.read_text(encoding="utf-8") == "not palaia's\n"
+    assert pi.helper_file.read_text(encoding="utf-8") == "# the AI tools helper, rc13\n"
+    assert pi.env_file.read_text(encoding="utf-8") == f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n"
+    assert _systemctl(pi.calls()) == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only folder")
+def test_a_helper_that_cannot_be_written_is_put_back_as_it_was(pi: Host) -> None:
+    before = pi.tools_files()
+    pi.unit_dir.chmod(0o555)
+    try:
+        pi.request()
+        pi.run()
+    finally:
+        pi.unit_dir.chmod(0o755)
+    status = pi.status()
+    assert status["state"] == "failed", status
+    assert "nothing was changed" in status["message"]
+    # The helper itself was written first; it is the old one again.
+    assert pi.tools_files() == before
+    assert RESTART_BOTH not in pi.calls()
+    assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+
+
+def test_the_updater_takes_the_helper_from_where_the_image_and_installer_keep_it() -> None:
+    program = UPDATER.read_text(encoding="utf-8")
+    assert 'TOOLS_IMAGE_DIR = "/usr/share/palaia/tools-helper"' in program
+    assert 'TOOLS_IMAGE_DIR="/usr/share/palaia/tools-helper"' in INSTALLER.read_text()
+    dockerfile = (DEPLOY_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "/usr/share/palaia/tools-helper/palaia-tools-helper.py" in dockerfile
+    assert re.search(
+        r"COPY v3/deploy/tools-helper/palaia-tools\.socket "
+        r"v3/deploy/tools-helper/palaia-tools\.service /usr/share/palaia/tools-helper/",
+        dockerfile,
+    )
 
 
 def test_a_pi_hub_that_never_answers_counts_as_not_started(
