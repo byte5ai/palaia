@@ -94,6 +94,8 @@ from .importers import sources as import_sources
 from .importers.items import extract_zip, path_sort_key
 from .importers.models import DESTINATIONS as IMPORT_DESTINATIONS
 from .index import VaultIndex, embed_progress
+from .netroute.provider import ConfiguredRoutes
+from .netroute.transport import set_route_provider
 from .oauth import (
     AuthorizationServer,
     OAuthError,
@@ -175,6 +177,11 @@ def _build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         "supervisor",
         help="Run the add-on supervisor (its own container, holds the docker socket; ADR-008)",
+    )
+
+    subparsers.add_parser(
+        "route-gateway",
+        help="Run the route gateway (its own container, reads PALAIA_ROUTE_CONFIG; SPEC-709)",
     )
 
     serve_parser = subparsers.add_parser("serve", help="Run the hub daemon")
@@ -858,10 +865,14 @@ async def _curator_context(
     # Running this command is itself the request, so with no model ever chosen
     # the old default command runs, as it always did; a saved "No model" stays
     # no model.
+    # SPEC-709: only the running server can use a proxy or exit-node route;
+    # here a component on one is refused, never sent directly.
+    routes = ConfiguredRoutes(config.network)
+    set_route_provider(routes)
     session_runner = build_curator_model_runner(
         config,
         selection=ModelSelection(config.model),
-        client=HelperClient.from_env(),
+        client=HelperClient.from_env(routes=routes),
         key_provider=secret,
         ledger=SpendingLedger(home),
         tokens=None,
@@ -1465,6 +1476,10 @@ def _dispatch(args: argparse.Namespace) -> None:
         from .supervisor.server import run_supervisor
 
         run_supervisor()
+    elif args.command == "route-gateway":
+        from .netroute.gateway import run_gateway
+
+        run_gateway()
     elif args.command == "token":
         if args.token_command == "create":
             _token_create(args.name, args.profile, args.scopes)
