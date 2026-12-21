@@ -50,6 +50,9 @@ capability a user would notice.
   session a second time; Claude can still answer or acknowledge each of
   them. palaia hands a session at most 500 open ones at a time, and the
   rest follow as Claude handles the earlier ones (#1168).
+- Each tool approval sent to Telegram carries a short code of its own. An
+  answer to an earlier approval can no longer approve a newer one that
+  Claude Code happened to ask under the same code (#1191).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

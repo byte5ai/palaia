@@ -25,6 +25,7 @@ import asyncio
 import json
 import os
 import queue
+import re
 import shutil
 import socket
 import subprocess
@@ -907,14 +908,16 @@ def test_tool_approvals_are_relayed_to_the_named_senders_only(
         [prompt] = fake_api.sent
         assert prompt["chat_id"] == "4242"
         assert "Bash" in prompt["text"] and "make deploy" in prompt["text"]
-        assert 'Reply "yes abcde"' in prompt["text"]
+        # The code to answer with is the plugin's own for this prompt
+        # (issue #1191); the verdict carries Claude Code's request id.
+        code = _answer_code(prompt["text"])
 
         # Eve writes in the open group: her answer is no verdict and no
         # message for Claude either.
         # Ada answers after the prompt reached her chat.
         after = prompt["message_id"] + 1
-        deliver(2, 5555, "yes abcde", sender={"id": 99, "first_name": "Eve"}, message_id=after)
-        deliver(3, 4242, "YES abcde", message_id=after)
+        deliver(2, 5555, f"yes {code}", sender={"id": 99, "first_name": "Eve"}, message_id=after)
+        deliver(3, 4242, f"YES {code}", message_id=after)
         seen: list[dict[str, Any]] = []
         verdict = plugin.next_where(
             lambda m: seen.append(m) or m.get("method") == "notifications/claude/channel/permission"
@@ -925,6 +928,13 @@ def test_tool_approvals_are_relayed_to_the_named_senders_only(
         assert "ignored an answer" in plugin.log()
     finally:
         _stop(plugin.process)
+
+
+def _answer_code(text: str) -> str:
+    """The code a relayed prompt asks to answer with."""
+    match = re.search(r'Reply "yes ([a-km-z]{5})" to allow it or "no \1" to deny it', text)
+    assert match, text
+    return match.group(1)
 
 
 def _relay_plugin(hub: _Hub, home: Path) -> _Plugin:
@@ -1007,21 +1017,80 @@ def test_a_verdict_counts_only_for_an_open_prompt_once_from_where_it_went(
             time.sleep(0.05)
         [prompt] = fake_api.sent
         assert prompt["chat_id"] == "4242"
+        code = _answer_code(prompt["text"])
         # A message written before the prompt reached the chat (a late copy
         # of an old answer with the same code) is no answer to it.
-        _write(relay_hub, 4, "yes abcde", message_id=prompt["message_id"] - 1)
+        _write(relay_hub, 4, f"yes {code}", message_id=prompt["message_id"] - 1)
         _write(relay_hub, 5, "marker two", message_id=prompt["message_id"] + 1)
         assert _verdicts(_until_text(plugin, "marker two")) == []
 
         # The first answer after it counts, once.
-        _write(relay_hub, 6, "no abcde", message_id=prompt["message_id"] + 2)
-        _write(relay_hub, 7, "yes abcde", message_id=prompt["message_id"] + 3)
+        _write(relay_hub, 6, f"no {code}", message_id=prompt["message_id"] + 2)
+        _write(relay_hub, 7, f"yes {code}", message_id=prompt["message_id"] + 3)
         _write(relay_hub, 8, "marker three", message_id=prompt["message_id"] + 4)
         assert _verdicts(_until_text(plugin, "marker three")) == [
             {"request_id": "abcde", "behavior": "deny"}
         ]
     finally:
         _stop(plugin.process)
+
+
+#: A plugin channel with the relay on and a stand-in hub whose
+#: telegram_channel_prompt answers from ``prompted`` (a list of resolvers the
+#: script fills): the prompt reaches chat 4242 as message ``100 * n``.
+_RELAY_SCRIPT_HEAD = (
+    "import(process.argv[1]).then(async (m) => {"
+    "  const emitted = []; const prompts = []; const release = [];"
+    "  const hub = { callTool: async (name, args) => {"
+    "    prompts.push(args.parts.join('\\n'));"
+    "    const n = prompts.length;"
+    "    const answer = { structuredContent: { sent: ["
+    "      { bot: 'personal', chat_id: 4242, message_id: 100 * n }] } };"
+    "    if (!globalThis.HOLD) return answer;"
+    "    return new Promise((resolve) => release.push(() => resolve(answer)));"
+    "  } };"
+    "  const channel = new m.Channel(hub, { name: 'laptop', emit: (x) => emitted.push(x) });"
+    "  channel.handle = 'h'; channel.secret = 's'; channel.relay = true;"
+    '  const code = (text) => /Reply "yes ([a-km-z]{5})"/.exec(text)[1];'
+    "  const say = (text, message_id) => channel._deliver({ bot: 'personal',"
+    "    chat_id: 4242, message_id, text, approver: true });"
+    "  const ask = (id) => channel.relayPermission({ request_id: id, tool_name: 'Bash',"
+    "    description: 'Deploy' });"
+    "  const verdicts = () => emitted.filter((x) => x.method ==="
+    "    'notifications/claude/channel/permission').map((x) => x.params);"
+)
+
+
+def _run_relay_script(body: str) -> Any:
+    assert _NODE is not None
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", _RELAY_SCRIPT_HEAD + body + "});", _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def test_an_answer_to_an_earlier_prompt_never_approves_one_with_the_same_id() -> None:
+    """Issue #1191: Claude Code asked under request id "abcde" before, and
+    asks again under the same id. Ordering alone accepted an answer to the
+    first prompt, written after the second one went out, for the second.
+    Each prompt carries an answer code of its own, so only an answer naming
+    the second prompt's code decides it."""
+    out = _run_relay_script(
+        "  await ask('abcde');"
+        "  await ask('abcde');"
+        "  const [first, second] = prompts.map(code);"
+        "  say(`yes ${first}`, 201);"
+        "  const late = verdicts().length;"
+        "  say(`no ${second}`, 202);"
+        "  console.log(JSON.stringify({ distinct: first !== second, late,"
+        "    verdicts: verdicts() }));"
+    )
+    assert out["distinct"] is True
+    assert out["late"] == 0
+    assert out["verdicts"] == [{"request_id": "abcde", "behavior": "deny"}]
 
 
 def _prompt_outcome(plugin: _Plugin, fake_api: FakeBotApi, sent_before: int) -> None:
