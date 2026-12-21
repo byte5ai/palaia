@@ -119,7 +119,7 @@ optional `label`, `enabled` and `max_calls_per_hour`.
 | `url` / `url_secret` | the address, or the secret that holds it (Zapier, Make and n8n webhook addresses are credentials). A plain `url` with a user name or password (`user:pass@host`) or a token-like query parameter (`token`, `api_key`, `key`, `secret`, `sig`, …) is refused: store such an address as a secret |
 | `headers` | list of `{name, value}` or `{name, secret, prefix}`; a name is a header token, and a value or prefix holds no line break or other control character (a tab is allowed) |
 | `body_template` | default `{"text": "{{text}}", "source": "{{source}}", "id": "{{id}}", "untrusted": true}` |
-| `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
+| `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`; inside a `<![CDATA[…]]>` section as is, with a `]]>` in the value split across two sections), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
 | `private_network` | allow an address on palaia's own network (off by default) |
 | `retry` | retry a failed call (default on) |
 | `timeout_seconds` | 1–120, default 15 |

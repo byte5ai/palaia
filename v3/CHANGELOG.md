@@ -45,6 +45,9 @@ capability a user would notice.
 - A target can no longer be named `kinds`: `GET /api/targets/kinds`
   answered with the list of target kinds, so such a target could not be
   read by name. A name with a trailing line break is refused too (#1163).
+- A placeholder inside an XML body's CDATA section gets the text as it is:
+  the receiver got `Meyer &amp; Partner` instead of `Meyer & Partner`. A
+  `]]>` in the text still cannot end the section early (#1199).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

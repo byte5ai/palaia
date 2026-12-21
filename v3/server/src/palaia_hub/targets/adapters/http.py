@@ -13,7 +13,11 @@ from ..texts import T
 from .base import CallContext, CallFailed, CallOutcome, check_status, host_of, send
 
 
-def _encode(value: str, encoding: BodyEncoding) -> str:
+_CDATA_OPEN = "<![CDATA["
+_CDATA_CLOSE = "]]>"
+
+
+def _encode(value: str, encoding: BodyEncoding, *, cdata: bool = False) -> str:
     if encoding == "json":
         # Inside a JSON string: ``"{{text}}"`` stays one valid string.
         return json.dumps(value, ensure_ascii=False)[1:-1]
@@ -21,17 +25,44 @@ def _encode(value: str, encoding: BodyEncoding) -> str:
         # One form value: ``&`` and ``=`` cannot start another field.
         return quote_plus(value)
     if encoding == "xml":
+        if cdata:
+            # A CDATA section takes text as it is (an entity would arrive
+            # literally); only its end marker cannot appear inside it, so
+            # the section is closed and reopened around it.
+            return value.replace(_CDATA_CLOSE, "]]" + _CDATA_CLOSE + _CDATA_OPEN + ">")
         return xml_escape(value, {'"': "&quot;", "'": "&apos;"})
     return value
+
+
+def _cdata_sections(template: str) -> list[tuple[int, int]]:
+    """Where ``template``'s CDATA sections are: ``(start, end)`` of each
+    section's content. An unclosed section runs to the end."""
+    sections: list[tuple[int, int]] = []
+    position = 0
+    while True:
+        opened = template.find(_CDATA_OPEN, position)
+        if opened < 0:
+            return sections
+        start = opened + len(_CDATA_OPEN)
+        closed = template.find(_CDATA_CLOSE, start)
+        end = closed if closed >= 0 else len(template)
+        sections.append((start, end))
+        if closed < 0:
+            return sections
+        position = closed + len(_CDATA_CLOSE)
 
 
 def render_body(template: str, values: dict[str, str], *, encoding: BodyEncoding) -> str:
     """``template`` with each placeholder replaced by its value, encoded for
     the body's type (:func:`~palaia_hub.targets.models.body_encoding`), so
-    the forwarded content can never add or change the body's structure."""
+    the forwarded content can never add or change the body's structure. In
+    XML the encoding also follows where the placeholder stands: escaped as
+    text or an attribute value, as is inside a CDATA section."""
+    sections = _cdata_sections(template) if encoding == "xml" else []
 
     def _sub(match: re.Match[str]) -> str:
-        return _encode(values.get(match.group(1), ""), encoding)
+        inside = any(start <= match.start() < end for start, end in sections)
+        return _encode(values.get(match.group(1), ""), encoding, cdata=inside)
 
     return PLACEHOLDER_RE.sub(_sub, template)
 

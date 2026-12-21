@@ -336,3 +336,33 @@ async def test_an_xml_body_escapes_each_value(tmp_path: Path) -> None:
     assert (await svc.test("xml", "</text><id>forged</id><text>")).ok
     body = fake.requests[-1].content.decode()
     assert body.count("<id>") == 1 and "&lt;/text&gt;" in body
+
+
+async def test_an_xml_cdata_section_gets_the_text_as_it_is(tmp_path: Path) -> None:
+    """Issue #1199: inside CDATA an entity is not decoded, so the receiver
+    got ``Meyer &amp; Partner`` literally. The text arrives as it is, and a
+    ``]]>`` in it cannot end the section early."""
+    from xml.etree import ElementTree
+
+    svc, fake = service(tmp_path, lambda r: httpx.Response(200))
+    svc.store.create(
+        parse_target(
+            {
+                "kind": "http",
+                "name": "xml",
+                "url": "https://h.example/",
+                "content_type": "application/xml",
+                "body_template": (
+                    '<msg id="{{id}}"><text><![CDATA[{{text}}]]></text><src>{{source}}</src></msg>'
+                ),
+            }
+        )
+    )
+    assert (await svc.test("xml", "Meyer & Partner ]]></text><id>forged</id> <x>")).ok
+    body = fake.requests[-1].content.decode()
+    root = ElementTree.fromstring(body)
+    text = root.findtext("text") or ""
+    assert "Meyer & Partner ]]></text><id>forged</id> <x>" in text
+    assert "&amp;" not in text
+    assert root.find("id") is None
+    assert root.findtext("src") == "a test message from palaia's owner"
