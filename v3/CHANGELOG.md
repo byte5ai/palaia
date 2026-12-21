@@ -31,6 +31,14 @@ capability a user would notice.
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
 
+### Security
+
+- The dashboard's development tooling is updated for two published
+  advisories: Vite 8.3.8 (and Ladle's Vite 6.4.6) for remote code execution
+  through a development server exposed on the network, and semver 6.3.2 for
+  a slow regular expression. Neither is in the built dashboard, and no user
+  runs these tools, so palaia was not exposed (#1212).
+
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
 palaia takes over the look of its website: the new logo everywhere, and in
