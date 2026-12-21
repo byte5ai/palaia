@@ -328,3 +328,150 @@ func (c *Client) Config(ctx context.Context) (*Config, error) {
 
 // ForwardURL is where forwarded requests go.
 func (c *Client) ForwardURL() string { return c.Base + "/gateway/v1/forward" }
+
+// Agent rules (SPEC-710). The hub sends content and hook definitions; the
+// device decides itself which files they go into, and runs a hook command
+// only after a person approved that exact version on this computer.
+
+// AgentsProject is the palaia project a repo belongs to.
+type AgentsProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// AgentsBriefingRequest asks for the session-start briefing of one app in
+// one working folder.
+type AgentsBriefingRequest struct {
+	App     string   `json:"app"`
+	Cwd     string   `json:"cwd,omitempty"`
+	Remotes []string `json:"remotes"`
+}
+
+// AgentsBriefing is the briefing text; empty when no rule applies.
+type AgentsBriefing struct {
+	Text     string         `json:"text"`
+	Chars    int            `json:"chars"`
+	Revision int64          `json:"revision"`
+	Project  *AgentsProject `json:"project"`
+}
+
+// AgentsBriefing fetches the briefing for a session start.
+func (c *Client) AgentsBriefing(ctx context.Context, req *AgentsBriefingRequest) (*AgentsBriefing, error) {
+	if req.Remotes == nil {
+		req.Remotes = []string{}
+	}
+	var b AgentsBriefing
+	if err := c.do(ctx, http.MethodPost, "/gateway/v1/agents/briefing", req, &b); err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+// AgentsApp is how one app gets palaia's rules on this computer.
+type AgentsApp struct {
+	App   string `json:"app"`
+	Mode  string `json:"mode"` // "hook" or "file"
+	Files bool   `json:"files"`
+}
+
+// AgentsSlotRequest names one of the device's own file slots and the apps
+// that read it.
+type AgentsSlotRequest struct {
+	Slot         string   `json:"slot"`
+	Apps         []string `json:"apps"`
+	IncludeRules bool     `json:"include_rules"`
+}
+
+// AgentsRepoRequest is one repo registered on this computer.
+type AgentsRepoRequest struct {
+	Repo    string              `json:"repo"`
+	Path    string              `json:"path"`
+	Remotes []string            `json:"remotes"`
+	Slots   []AgentsSlotRequest `json:"slots"`
+}
+
+// AgentsSyncRequest says what this computer serves.
+type AgentsSyncRequest struct {
+	Revision  *int64              `json:"revision"`
+	Apps      []AgentsApp         `json:"apps"`
+	UserSlots []AgentsSlotRequest `json:"user_slots"`
+	Repos     []AgentsRepoRequest `json:"repos"`
+}
+
+// AgentsSlot is palaia's block content for one slot; nil means palaia has
+// nothing for it.
+type AgentsSlot struct {
+	Slot    string  `json:"slot"`
+	Content *string `json:"content"`
+}
+
+// AgentsRepo is the content for one registered repo.
+type AgentsRepo struct {
+	Repo    string         `json:"repo"`
+	Project *AgentsProject `json:"project"`
+	Slots   []AgentsSlot   `json:"slots"`
+}
+
+// AgentsHook is one of the owner's hooks as the hub has it now.
+type AgentsHook struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Event    string   `json:"event"`
+	Matcher  string   `json:"matcher"`
+	Command  string   `json:"command"`
+	TimeoutS int      `json:"timeout_s"`
+	Apps     []string `json:"apps"`
+	Version  int      `json:"version"`
+	SHA      string   `json:"sha"`
+}
+
+// AgentsSync is the hub's answer to a sync.
+type AgentsSync struct {
+	Revision  int64        `json:"revision"`
+	Stopped   bool         `json:"stopped"`
+	UserSlots []AgentsSlot `json:"user_slots"`
+	Repos     []AgentsRepo `json:"repos"`
+	Hooks     []AgentsHook `json:"hooks"`
+}
+
+// AgentsSync sends what this computer serves and gets the content back.
+func (c *Client) AgentsSync(ctx context.Context, req *AgentsSyncRequest) (*AgentsSync, error) {
+	var s AgentsSync
+	if err := c.do(ctx, http.MethodPost, "/gateway/v1/agents/sync", req, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// AgentsFileReport is the state of one agent file on this computer.
+type AgentsFileReport struct {
+	Slot   string   `json:"slot"`
+	Level  string   `json:"level"` // "user" or "project"
+	Apps   []string `json:"apps"`
+	Repo   string   `json:"repo,omitempty"`
+	Path   string   `json:"path"`
+	State  string   `json:"state"`
+	Detail string   `json:"detail,omitempty"`
+}
+
+// AgentsHookReport is the state of one hook for one app on this computer.
+type AgentsHookReport struct {
+	ID              string `json:"id"`
+	App             string `json:"app"`
+	ApprovedVersion *int   `json:"approved_version"`
+	PendingVersion  *int   `json:"pending_version"`
+	State           string `json:"state"`
+}
+
+// AgentsReport is what a device tells the hub after a sync.
+type AgentsReport struct {
+	Revision int64              `json:"revision"`
+	Apps     []AgentsApp        `json:"apps"`
+	Files    []AgentsFileReport `json:"files"`
+	Hooks    []AgentsHookReport `json:"hooks"`
+}
+
+// AgentsReport sends the state of this computer's agent files and hooks.
+func (c *Client) AgentsReport(ctx context.Context, r *AgentsReport) error {
+	return c.do(ctx, http.MethodPost, "/gateway/v1/agents/report", r, nil)
+}
