@@ -86,6 +86,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import ipaddress
 import json
 import logging
 import secrets as secrets_module
@@ -111,7 +112,7 @@ from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway
 from ..i18n import define_messages
 from ..startup import report_problem
 from ..state import StateError
-from ..supervisor.policy import AddonSpec
+from ..supervisor.policy import AddonSpec, container_name
 from ..supervisor.service import AddonStatus
 from ..upstream.models import (
     UpstreamAuthConfig,
@@ -960,12 +961,26 @@ _T = define_messages(
 
 
 class _ReconcileIncomplete(RuntimeError):
-    """Add-ons whose check at startup failed for a reason other than the
-    supervisor; the others were checked. They stay held and are tried again."""
+    """Add-ons the start could not settle yet; the others were checked.
 
-    def __init__(self, keys: set[str]) -> None:
-        super().__init__(f"could not check {', '.join(sorted(keys))}")
-        self.keys = keys
+    ``failed``: the check failed for a reason other than the supervisor
+    being down. ``waiting``: the container does not run, so where it will
+    listen is not known yet (#1172). Both stay held and are tried again.
+    """
+
+    def __init__(self, failed: set[str], waiting: set[str] | None = None) -> None:
+        waiting = waiting or set()
+        parts = []
+        if failed:
+            parts.append(f"could not check {', '.join(sorted(failed))}")
+        if waiting:
+            parts.append(f"not running yet: {', '.join(sorted(waiting))}")
+        super().__init__("; ".join(parts))
+        self.keys = failed | waiting
+
+
+class _NotRunning(RuntimeError):
+    """The container does not run, so it has no address to connect to (#1172)."""
 
 
 class MarketInstallError(RuntimeError):
@@ -1364,6 +1379,29 @@ async def _start_and_wait(
 
 def _addon_url(status: AddonStatus, approved: ApprovedContainer) -> str:
     return f"http://{status.address}:{approved.port}{approved.path}"
+
+
+def _may_be_container_upstream(config: UpstreamConfig) -> bool:
+    """Whether ``config`` can be a container add-on's server (#1172).
+
+    For when the list of installed add-ons cannot be read: such a server is
+    ``stateful`` plain ``http`` at the add-on's container name (a hub on the
+    bridge network) or at an IP address (on the host network), as
+    :func:`_addon_url` and :func:`_container_upstream` make it.
+    """
+    if config.kind != "http" or not config.stateful or not config.url:
+        return False
+    parts = urlsplit(config.url)
+    host = parts.hostname or ""
+    if parts.scheme != "http" or not host:
+        return False
+    if host == container_name(_addon_key(config.key)):
+        return True
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def _container_upstream(
@@ -3460,8 +3498,9 @@ class InstallService:
         then (#1091): an uninstall, update or settings change that ran while
         the supervisor was asked is never undone by an older copy. An add-on
         is released to the health monitor and the profiles only once its
-        container was checked; one that is not the approved version stays
-        held (see :meth:`start_reconcile`).
+        container was checked and its address is known; one that is not the
+        approved version stays held, and so does one whose container does
+        not run (#1172), until a later try finds it running.
 
         ``only``: just these keys (the ones the start still holds), also when
         their record has gone meanwhile, for instance a cut-off install that
@@ -3482,17 +3521,20 @@ class InstallService:
             await self.runtime.attach_hub()
         moved = 0
         failed: set[str] = set()
+        waiting: set[str] = set()
         for key in keys:
             async with self._lock_for(key):
                 try:
                     moved += await self._reconcile_one(key)
                 except (SupervisorUnavailable, SupervisorRequestError):
                     raise
+                except _NotRunning:
+                    waiting.add(key)
                 except Exception:  # noqa: BLE001 - the others are checked; this one again later
                     logger.exception("could not check the container add-on %s", key)
                     failed.add(key)
-        if failed:
-            raise _ReconcileIncomplete(failed)
+        if failed or waiting:
+            raise _ReconcileIncomplete(failed, waiting)
         return moved
 
     def _is_container(self, key: str) -> bool:
@@ -3524,11 +3566,11 @@ class InstallService:
             record = replace(record, spec=status.spec)
             self.installed_store.put(record)
         if status.address is None:
-            # Checked (#1091): the approved version, or no container at all.
-            # Nothing listens now; the monitor finds it once it does.
-            await self._release_checked(key)
-            await self.dynamic_gateway.refresh_upstreams([key])
-            return 0
+            # No container, or one that does not run: where it will listen
+            # is not known (#1172). Its recorded address may belong to
+            # another container by now, so it stays held, and the start
+            # checks it again until it runs.
+            raise _NotRunning(key)
         try:
             current = self.upstream_service.config(key)
         except UpstreamNotConfiguredError:
@@ -3833,6 +3875,12 @@ class InstallService:
             # message); the rest of the hub starts.
             logger.error("%s", exc)
             report_problem(str(exc))
+            # #1172: without the list no container add-on can be checked,
+            # and its recorded address may belong to another container by
+            # now: every server that can be one stays held.
+            for key, config in self.upstream_service.configs.items():
+                if _may_be_container_upstream(config):
+                    self.upstream_service.hold(key)
             return
         # #1091: no container add-on is probed or mounted before its
         # container was checked; whatever answers at its address until then

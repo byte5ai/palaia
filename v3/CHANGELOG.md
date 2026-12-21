@@ -33,6 +33,12 @@ capability a user would notice.
 
 ### Add-ons
 
+- At the start, palaia no longer connects a container add-on at its recorded
+  address before it knows where the add-on runs now. A container that does
+  not run stays disconnected and is checked again until it runs, and when
+  the list of installed add-ons cannot be read, every server that can be a
+  container add-on stays disconnected: Docker may have given the old address
+  to another container, which would have been asked for tools (#1172).
 - The add-on list no longer waits up to 30 seconds while a container add-on
   is being updated: the supervisor reads the add-on's health output without
   waiting for the update, and palaia waits at most 3 seconds for it (#1207).
