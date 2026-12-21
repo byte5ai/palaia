@@ -1,0 +1,148 @@
+---
+title: Scegliere come palaia raggiunge internet
+description: Fai passare palaia, i suoi componenti aggiuntivi e gli strumenti di AI del tuo server da un proxy o da un nodo di uscita della tua rete Tailscale, per tutti insieme o uno per uno, e verifica che ognuno lo usi davvero.
+translated_from:
+  _frontmatter: "fe8c1c1175"
+  _intro: "8c9810f6a4"
+  choose-a-route: "5d34fe60ce"
+  a-proxy: "8f8602cf45"
+  a-tailscale-exit-node: "1f027a30d5"
+  a-different-route-for-one-part: "796b3acde4"
+  what-always-stays-direct: "70aae6643f"
+  check-that-it-works: "215653c9a0"
+  let-your-ai-change-the-route: "198851e225"
+  what-the-route-does-not-cover: "afcd3cc689"
+  the-browser-add-on: "c9a95005b8"
+---
+
+palaia si collega a internet per molte cose: cercare aggiornamenti, caricare
+il catalogo dei componenti aggiuntivi, la tua messaggistica e i tuoi webhook, i
+componenti aggiuntivi stessi e gli strumenti di AI del tuo server. Di solito
+tutto questo usa la connessione propria di questo server, e alla maggior parte
+dei server non serve altro.
+
+In **Impostazioni › Percorso di rete** puoi far passare questo traffico in un
+altro modo:
+
+- tramite un **proxy**, per una rete aziendale che fa uscire il traffico solo
+  da lì;
+- tramite un **nodo di uscita Tailscale**, un dispositivo della tua rete
+  Tailscale che inoltra il traffico, per esempio un router a casa o in
+  ufficio. Usalo per servizi che rifiutano o limitano le richieste dai data
+  center, o per uscire da un indirizzo fisso e noto.
+
+Scegli un percorso per tutto il server e, dove ti serve, un altro per una
+singola parte di palaia.
+
+<!-- screenshot: Settings › Network route with the proxy route chosen and the route per component -->
+
+## Scegliere un percorso {#choose-a-route}
+
+In **Percorso di tutto il server** scegline uno fra tre:
+
+| Percorso | Cosa succede |
+|---|---|
+| La connessione propria di questo server | palaia si collega come fa il server stesso (l'impostazione predefinita). |
+| Proxy | Tutto passa dal proxy che indichi. |
+| Nodo di uscita Tailscale | palaia entra nella tua rete Tailscale come dispositivo a sé e fa passare il traffico dal nodo di uscita che indichi. |
+
+Poi compila quello che serve al percorso e premi **Salva**. palaia lo applica
+subito: i componenti aggiuntivi che cambiano percorso si riavviano una volta.
+
+### Un proxy {#a-proxy}
+
+- **Indirizzo del proxy** inizia con `http://` o `socks5://`, seguito da host e
+  porta, come `http://proxy.example.com:3128`. Non mettere nome utente né
+  password nell'indirizzo.
+- **Nome utente** e **Password** solo se il proxy li chiede. palaia conserva la
+  password nel suo archivio dei segreti e non la mostra mai più; scrivine una
+  nuova per sostituirla, oppure premi **Rimuovi password**.
+
+### Un nodo di uscita Tailscale {#a-tailscale-exit-node}
+
+- **Nodo di uscita** è il nome del dispositivo o il suo indirizzo IP Tailscale.
+  Prima consentilo come nodo di uscita nella console di amministrazione di
+  Tailscale.
+- **Chiave di autenticazione Tailscale**: creala nella console di
+  amministrazione di Tailscale, in **Settings › Keys**. A palaia serve una
+  volta, per entrare nella tua rete, e la conserva nel suo archivio dei
+  segreti.
+
+Il dispositivo di palaia nella tua rete inoltra solo il traffico di palaia. Il
+server stesso, e Tailscale se gira sul server, mantengono i propri percorsi.
+
+## Un percorso diverso per una parte {#a-different-route-for-one-part}
+
+In **Percorso per componente** ogni parte di palaia ha la sua riga:
+
+- **palaia** stesso: aggiornamenti, il catalogo dei componenti aggiuntivi,
+  messaggistica, webhook, destinazioni agente, server collegati e accessi;
+- ogni **strumento di AI** del tuo server, compresi il suo accesso e la sua
+  installazione;
+- ogni **componente aggiuntivo** installato.
+
+Ogni parte usa il percorso di tutto il server, a meno che tu non scelga per lei
+**Connessione propria**, **Proxy** o **Nodo di uscita**. C'è un proxy e un
+nodo di uscita per server; una riga sceglie solo quale dei due usa. Così puoi,
+per esempio, lasciare palaia sulla sua connessione propria e far passare un
+solo strumento di AI dal nodo di uscita.
+
+## Cosa resta sempre diretto {#what-always-stays-direct}
+
+Gli indirizzi delle tue reti non passano mai dal percorso: il server stesso,
+la tua rete di casa o dell'ufficio e la tua rete Tailscale (indirizzi da
+`10.x`, da `172.16.x` a `172.31.x`, `192.168.x` e da `100.64.x` a
+`100.127.x`, e nomi che finiscono in `.local`, `.lan`, `.internal`,
+`.home.arpa` o `.ts.net`). Un server collegato o un webhook nella tua rete
+continua a funzionare come prima.
+
+## Verificare che funzioni {#check-that-it-works}
+
+**Stato del percorso**, in cima alla pagina, mostra il proxy e il nodo di
+uscita: se palaia riesce a raggiungerli e da quale indirizzo esce palaia.
+**Verifica ora** riprova subito.
+
+Ogni riga in **Percorso per componente** dice come va quella parte:
+
+| Stato | Significato |
+|---|---|
+| Funziona | Il suo traffico passa dal percorso; la riga mostra l'indirizzo da cui esce. |
+| Non funziona | Il percorso è impostato, ma in questo momento non funziona. La riga dice perché. |
+| Ancora nessun traffico sul percorso | Il percorso è impostato, ma da allora la parte non si è collegata a niente. |
+| Ignora il percorso | È stata eseguita da quando il percorso è impostato, ma niente del suo traffico è passato da lì. |
+| Non imposto su questo server | Questo server non può vincolarla al percorso, quindi potrebbe ancora collegarsi direttamente. |
+
+Una parte impostata su un proxy o un nodo di uscita non ripiega mai sulla
+connessione propria di questo server. Se il percorso non funziona, quella
+parte resta offline finché non funziona, e la pagina lo dice.
+
+Uno strumento di AI è vincolato al suo percorso: può collegarsi solo al
+percorso e a palaia stesso. Serve un kernel Linux 6.7 o più recente; su uno più
+vecchio la sua riga dice **Non imposto su questo server**.
+
+## Lasciare che la tua AI cambi il percorso {#let-your-ai-change-the-route}
+
+La tua app di AI può leggere e cambiare il percorso con gli strumenti delle
+impostazioni, come ogni altra impostazione (vedi
+[Fai gestire palaia alla tua AI](/manage-palaia/)): chiedile, per esempio,
+"fai passare gli strumenti di AI del mio server palaia dal proxy". Imposta la
+password del proxy e la chiave di autenticazione Tailscale come segreti, mai
+come impostazione, così non compaiono mai in una risposta.
+
+## Cosa il percorso non copre {#what-the-route-does-not-cover}
+
+- **Scaricare componenti aggiuntivi e aggiornamenti.** Docker li scarica da sé
+  e segue la propria impostazione del proxy, non questa.
+- **Installare palaia.** Il comando di installazione gira prima di palaia.
+- **Il traffico proprio del server.** I programmi sul server che palaia non ha
+  avviato mantengono la connessione del server.
+
+## Il componente aggiuntivo browser {#the-browser-add-on}
+
+Il [browser](/marketplace/#the-browser) prima aveva una sua impostazione del
+percorso. Ora segue questa pagina come ogni altro componente aggiuntivo. Un
+percorso che avevi impostato lì è stato spostato qui una volta: la riga del
+browser in **Percorso per componente** lo mostra, e il suo proxy o nodo di
+uscita ha compilato i campi qui sopra se erano ancora vuoti. Il vecchio
+dispositivo del browser nella tua rete Tailscale non viene più usato; puoi
+rimuoverlo nella console di amministrazione di Tailscale.

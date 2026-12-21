@@ -9,7 +9,7 @@ translated_from:
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "c4d0cdb6f4"
-  the-browser: "cf3281ebb8"
+  the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
   if-nothing-here-fits: "cfcdcdca0e"
@@ -185,6 +185,11 @@ Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
   dati altrove, e questo vale anche per te sulla sua schermata. I siti web che caricano
   immagini o accessi da altri domini hanno bisogno di avere anche quei domini
   nell'elenco ("Sign in with Google" ha bisogno di quello di Google).
+- **Come raggiunge i siti web.** Il browser segue il
+  [percorso di rete](/network-route/) di palaia come ogni altro componente
+  aggiuntivo: la connessione propria di questo server, un proxy o un nodo di
+  uscita della tua rete Tailscale. Lo imposti in **Impostazioni › Percorso di
+  rete**, solo per il browser o per tutto ciò che palaia esegue.
 - **Accedi una volta tu stesso.** Sul componente aggiuntivo installato, **Apri la
   schermata** mostra la schermata del browser nella dashboard. Usalo come un browser
   qualsiasi: accedi ai siti web che le tue app di AI devono usare. Il browser resta aperto

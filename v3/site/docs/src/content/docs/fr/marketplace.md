@@ -9,7 +9,7 @@ translated_from:
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "c4d0cdb6f4"
-  the-browser: "cf3281ebb8"
+  the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
   if-nothing-here-fits: "cfcdcdca0e"
@@ -209,6 +209,11 @@ comme n'importe quel autre module.
   ou des connexions depuis d'autres domaines ont aussi besoin de ces
   domaines dans la liste (« Sign in with Google » a besoin de ceux de
   Google).
+- **Comment il accède aux sites.** Le navigateur suit la
+  [route réseau](/network-route/) de palaia comme tout autre module : la
+  connexion propre à ce serveur, un proxy ou un nœud de sortie de ton réseau
+  Tailscale. Tu la règles sous **Réglages › Route réseau**, pour le
+  navigateur seul ou pour tout ce que palaia fait tourner.
 - **Connecte-toi une fois toi-même.** Sur le module installé,
   **Ouvrir l'écran** affiche l'écran du navigateur dans le tableau de bord.
   Utilise-le comme n'importe quel navigateur : connecte-toi aux sites que
