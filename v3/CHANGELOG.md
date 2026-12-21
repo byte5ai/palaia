@@ -17,6 +17,9 @@ capability a user would notice.
 - The step bar of a running update is one continuous bar: the finished
   steps are filled and the current step's part pulses, instead of three
   separate pieces with a block sweeping through one of them (#1231).
+- The Overview's AI apps card says "Connected" once for apps that sign in
+  with your palaia account, on their row; the card header no longer repeats
+  it (#1233).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
