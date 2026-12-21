@@ -253,8 +253,10 @@ EOF
     # Issue #783: the dashboard's update button. palaia-updater.path watches
     # host/update-request.json in palaia's data volume (Docker's default
     # place for the palaia_home volume on this image) and starts
-    # palaia-updater.service, which pins the image in /etc/palaia/palaia.env
-    # and restarts palaia.service. palaia-updater-setup.service writes
+    # palaia-updater.service, which pins the image in /etc/palaia/palaia.env,
+    # brings the AI tools helper and its units (install_tools_helper, where
+    # updater.conf's tools_helper names them) to the new image's version and
+    # restarts palaia.service. palaia-updater-setup.service writes
     # host/updater.json once palaia runs, which turns the button on.
     install -D -m 755 "${V3_ROOT}/deploy/palaia-updater.py" "${rootfs}/usr/local/lib/palaia/palaia-updater"
     install -D -m 644 "${SCRIPT_DIR}/updater.conf" "${rootfs}/etc/palaia/updater.conf"
@@ -296,7 +298,9 @@ EOF
 # creates its first user only at first boot (Imager settings or the console
 # wizard), so the image has no person's user to run it as: it runs as the
 # system user palaia-tools, home /var/lib/palaia-tools/home, never as root.
-# palaia.service mounts /var/lib/palaia-tools, where its socket is.
+# palaia.service mounts /var/lib/palaia-tools, where its socket is. The
+# dashboard's update replaces helper and units with those of the new image
+# (palaia-updater.py, issue #1237): keep updater.conf's tools_helper in step.
 # ---------------------------------------------------------------------------
 TOOLS_USER="palaia-tools"
 TOOLS_UNITS="${V3_ROOT}/deploy/tools-helper"
