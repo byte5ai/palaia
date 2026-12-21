@@ -50,8 +50,14 @@ class TargetConfigError(ValueError):
 #: A target's name: what automations and Telegram rules refer to it by.
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
-#: An HTTP header name (RFC 9110 token characters).
-_HEADER_NAME_RE = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$")
+#: An HTTP header name (RFC 9110 token characters). Checked with
+#: ``fullmatch``: ``$`` alone would also accept a trailing newline.
+_HEADER_NAME_RE = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}")
+
+#: Control characters a header part must not hold (RFC 9110 field values
+#: allow a tab, nothing else below space, and no DEL): a line break would end
+#: the header and start another.
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 
 #: Headers whose value is a credential by convention: they take their value
 #: from the secret store only, never from ``targets.yaml``.
@@ -108,6 +114,13 @@ _T = define_messages(
                 "a header name is not valid. Fix: use letters, digits and '-', without spaces or "
                 "':'."
             ),
+            "header_control": (
+                "a header's value or prefix holds a line break or another control character. "
+                "Fix: remove it."
+            ),
+            "content_type_control": (
+                "the content type holds a line break or another control character. Fix: remove it."
+            ),
             "header_value_or_secret": (
                 "each header needs either a value or the name of a stored secret, not both."
             ),
@@ -159,6 +172,14 @@ _T = define_messages(
             "bad_header_name": (
                 "Ein Header-Name ist ungültig. Lösung: Nur Buchstaben, Ziffern und '-', ohne "
                 "Leerzeichen und ':'."
+            ),
+            "header_control": (
+                "Der Wert oder das Präfix eines Headers enthält einen Zeilenumbruch oder ein "
+                "anderes Steuerzeichen. Lösung: Entferne es."
+            ),
+            "content_type_control": (
+                "Der Inhaltstyp enthält einen Zeilenumbruch oder ein anderes Steuerzeichen. "
+                "Lösung: Entferne es."
             ),
             "header_value_or_secret": (
                 "Jeder Header braucht entweder einen Wert oder den Namen eines "
@@ -222,6 +243,14 @@ _T = define_messages(
                 "Un nombre de cabecera no es válido. Solución: usa letras, dígitos y '-', sin "
                 "espacios ni ':'."
             ),
+            "header_control": (
+                "El valor o el prefijo de una cabecera contiene un salto de línea u otro carácter "
+                "de control. Solución: quítalo."
+            ),
+            "content_type_control": (
+                "El tipo de contenido contiene un salto de línea u otro carácter de control. "
+                "Solución: quítalo."
+            ),
             "header_value_or_secret": (
                 "Cada cabecera necesita un valor o el nombre de un secreto guardado, no ambos."
             ),
@@ -278,6 +307,14 @@ _T = define_messages(
             "bad_header_name": (
                 "Un nom d'en-tête n'est pas valide. Solution : lettres, chiffres et '-' seulement,"
                 " sans espace ni ':'."
+            ),
+            "header_control": (
+                "La valeur ou le préfixe d'un en-tête contient un saut de ligne ou un autre "
+                "caractère de contrôle. Solution : retire-le."
+            ),
+            "content_type_control": (
+                "Le type de contenu contient un saut de ligne ou un autre caractère de contrôle. "
+                "Solution : retire-le."
             ),
             "header_value_or_secret": (
                 "Chaque en-tête a besoin d'une valeur ou du nom d'un secret enregistré, "
@@ -348,6 +385,14 @@ _T = define_messages(
             "bad_header_name": (
                 "Un nome di intestazione non è valido. Soluzione: usa lettere, cifre e '-', senza "
                 "spazi né ':'."
+            ),
+            "header_control": (
+                "Il valore o il prefisso di un'intestazione contiene un a capo o un altro "
+                "carattere di controllo. Soluzione: toglilo."
+            ),
+            "content_type_control": (
+                "Il tipo di contenuto contiene un a capo o un altro carattere di controllo. "
+                "Soluzione: toglilo."
             ),
             "header_value_or_secret": (
                 "Ogni intestazione ha bisogno di un valore o del nome di un segreto "
@@ -440,8 +485,10 @@ class HeaderSpec(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> HeaderSpec:
-        if not _HEADER_NAME_RE.match(self.name):
+        if not _HEADER_NAME_RE.fullmatch(self.name):
             raise TargetConfigError(_T("bad_header_name"))
+        if _CONTROL_RE.search(self.value or "") or _CONTROL_RE.search(self.prefix):
+            raise TargetConfigError(_T("header_control"))
         lowered = self.name.lower()
         if lowered in RESERVED_HEADERS:
             raise TargetConfigError(_T("header_reserved", name=self.name))
@@ -561,6 +608,8 @@ class HttpTarget(_TargetBase):
             self.url = url
         if self.url_secret is not None:
             self.url_secret = _secret_name(self.url_secret)
+        if _CONTROL_RE.search(self.content_type):
+            raise TargetConfigError(_T("content_type_control"))
         if self.method == "GET" and self.body_template.strip():
             raise TargetConfigError(_T("get_no_body"))
         if PLACEHOLDER_RE.search(self.body_template) and body_encoding(self.content_type) is None:

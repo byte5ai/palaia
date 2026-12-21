@@ -31,6 +31,14 @@ capability a user would notice.
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
 
+### Agent targets
+
+- A web service target's header is checked completely when it is saved: a
+  header name with a trailing line break is refused (it also slipped past
+  the rule that credential headers take their value from a secret), and so
+  is a control character in a header's value or prefix or in the content
+  type, which before was only refused when a call was sent (#1161).
+
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
 palaia takes over the look of its website: the new logo everywhere, and in

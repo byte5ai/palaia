@@ -119,3 +119,54 @@ def test_the_store_keeps_secret_names_only_and_survives_a_restart(tmp_path) -> N
     assert again.require("triage").kind == "claude_routine"
     assert again.secret_names() == {"triage-token"}
     assert (tmp_path / "targets.yaml").stat().st_mode & 0o077 == 0
+
+
+def test_a_header_name_with_a_trailing_newline_is_refused() -> None:
+    """Issue #1161: ``re.match`` with ``$`` accepted ``"Authorization\\n"``,
+    which also slipped past the credential-header check."""
+    for header in (
+        {"name": "Authorization\n", "value": "Bearer abc"},
+        {"name": "X-Trace\n", "value": "1"},
+    ):
+        with pytest.raises(ValidationError, match="header name is not valid"):
+            parse_target(
+                {"kind": "http", "name": "x", "url": "https://example.com/", "headers": [header]}
+            )
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        {"name": "X-Trace", "value": "1\r\nX-Injected: yes"},
+        {"name": "X-Trace", "value": "a\x00b"},
+        {"name": "Authorization", "secret": "tok", "prefix": "Bearer\n"},
+    ],
+)
+def test_control_characters_in_a_header_are_refused_when_saved(header: dict[str, str]) -> None:
+    """Issue #1161: they were only refused when the request was sent."""
+    with pytest.raises(ValidationError, match="control character"):
+        parse_target(
+            {"kind": "http", "name": "x", "url": "https://example.com/", "headers": [header]}
+        )
+
+
+def test_control_characters_in_the_content_type_are_refused_when_saved() -> None:
+    with pytest.raises(ValidationError, match="control character"):
+        parse_target(
+            {
+                "kind": "http",
+                "name": "x",
+                "url": "https://example.com/",
+                "content_type": "application/json\r\nX-Injected: yes",
+            }
+        )
+    # A tab is allowed in a field value.
+    target = parse_target(
+        {
+            "kind": "http",
+            "name": "x",
+            "url": "https://example.com/",
+            "headers": [{"name": "X-Trace", "value": "a\tb"}],
+        }
+    )
+    assert target.headers[0].value == "a\tb"
