@@ -21,6 +21,9 @@ capability a user would notice.
 
 ### Dashboard
 
+- The sign-in hint of an AI tool on the server (Claude Code, Codex,
+  Antigravity, Grok Build) is in the dashboard's language; it came in
+  English in every language (#1238).
 - The step bar of a running update is one continuous bar: the finished
   steps are filled and the current step's part pulses, instead of three
   separate pieces with a block sweeping through one of them (#1231).

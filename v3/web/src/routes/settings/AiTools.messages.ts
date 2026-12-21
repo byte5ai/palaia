@@ -30,6 +30,14 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateCannotConfine: "Can't be used",
     textNotInstalled: "Not on this server yet.",
     textSignedOut: "Installed. Sign in with your own account to use it.",
+    hintClaude:
+      "Open the link, sign in with your Claude account, then paste the code the browser shows.",
+    hintCodex:
+      "Open the link and enter the code. Device-code sign-in must be turned on in your ChatGPT security settings.",
+    hintAgy:
+      "Open the link, sign in with Google, then paste the authorization code. Signing out works only inside agy itself.",
+    hintGrok:
+      "Choose \"Sign in with Grok\" with the arrow keys and Enter, then open the link (it may go through Cursor) and sign in. palaia keeps its own Grok sign-in on this server; a grok sign-in you made yourself is not reused.",
     textSignInUnknown:
       "Installed. palaia couldn't check the sign-in just now, so it may well be signed in. Choose Check again.",
     textSignedIn: "Signed in.",
@@ -94,6 +102,14 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateCannotConfine: "Nicht nutzbar",
     textNotInstalled: "Noch nicht auf diesem Server.",
     textSignedOut: "Installiert. Melde dich mit deinem eigenen Konto an, um es zu nutzen.",
+    hintClaude:
+      "Öffne den Link, melde dich mit deinem Claude-Konto an und füge dann den Code ein, den der Browser zeigt.",
+    hintCodex:
+      "Öffne den Link und gib den Code ein. Die Anmeldung per Gerätecode muss in deinen ChatGPT-Sicherheitseinstellungen eingeschaltet sein.",
+    hintAgy:
+      "Öffne den Link, melde dich mit Google an und füge dann den Autorisierungscode ein. Abmelden geht nur in agy selbst.",
+    hintGrok:
+      "Wähle mit den Pfeiltasten und Enter „Sign in with Grok“, öffne dann den Link (er kann über Cursor führen) und melde dich an. palaia hat auf diesem Server eine eigene Grok-Anmeldung; eine Grok-Anmeldung, die du selbst gemacht hast, wird nicht übernommen.",
     textSignInUnknown:
       "Installiert. palaia konnte die Anmeldung gerade nicht prüfen, vielleicht bist du angemeldet. Wähle „Erneut prüfen“.",
     textSignedIn: "Angemeldet.",
@@ -160,6 +176,14 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateCannotConfine: "No se puede usar",
     textNotInstalled: "Todavía no está en este servidor.",
     textSignedOut: "Instalada. Inicia sesión con tu propia cuenta para usarla.",
+    hintClaude:
+      "Abre el enlace, inicia sesión con tu cuenta de Claude y pega el código que muestra el navegador.",
+    hintCodex:
+      "Abre el enlace e introduce el código. El inicio de sesión con código de dispositivo debe estar activado en los ajustes de seguridad de ChatGPT.",
+    hintAgy:
+      "Abre el enlace, inicia sesión con Google y pega el código de autorización. Solo puedes cerrar sesión dentro de agy.",
+    hintGrok:
+      "Elige \"Sign in with Grok\" con las flechas y Enter, abre el enlace (puede pasar por Cursor) e inicia sesión. palaia tiene su propio inicio de sesión de Grok en este servidor; no se reutiliza uno que hayas hecho tú.",
     textSignInUnknown:
       "Instalada. palaia no pudo comprobar el inicio de sesión ahora mismo, así que puede que esté iniciada. Elige «Comprobar de nuevo».",
     textSignedIn: "Sesión iniciada.",
@@ -224,6 +248,14 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateCannotConfine: "Inutilisable",
     textNotInstalled: "Pas encore sur ce serveur.",
     textSignedOut: "Installé. Connecte-toi avec ton propre compte pour l'utiliser.",
+    hintClaude:
+      "Ouvre le lien, connecte-toi avec ton compte Claude, puis colle le code affiché par le navigateur.",
+    hintCodex:
+      "Ouvre le lien et saisis le code. La connexion par code d'appareil doit être activée dans les paramètres de sécurité de ChatGPT.",
+    hintAgy:
+      "Ouvre le lien, connecte-toi avec Google, puis colle le code d'autorisation. La déconnexion ne fonctionne que dans agy.",
+    hintGrok:
+      "Choisis « Sign in with Grok » avec les flèches et Entrée, puis ouvre le lien (il peut passer par Cursor) et connecte-toi. palaia garde sa propre connexion Grok sur ce serveur ; une connexion Grok que tu as faite toi-même n'est pas reprise.",
     textSignInUnknown:
       "Installé. palaia n'a pas pu vérifier la connexion à l'instant, tu es peut-être connecté. Choisis « Vérifier à nouveau ».",
     textSignedIn: "Connecté.",
@@ -288,6 +320,14 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateCannotConfine: "Non utilizzabile",
     textNotInstalled: "Non ancora su questo server.",
     textSignedOut: "Installato. Accedi con il tuo account per usarlo.",
+    hintClaude:
+      "Apri il link, accedi con il tuo account Claude, poi incolla il codice che mostra il browser.",
+    hintCodex:
+      "Apri il link e inserisci il codice. L'accesso con codice dispositivo deve essere attivato nelle impostazioni di sicurezza di ChatGPT.",
+    hintAgy:
+      "Apri il link, accedi con Google, poi incolla il codice di autorizzazione. La disconnessione funziona solo dentro agy.",
+    hintGrok:
+      "Scegli \"Sign in with Grok\" con le frecce e Invio, poi apri il link (può passare da Cursor) e accedi. palaia ha un proprio accesso a Grok su questo server; un accesso a Grok fatto da te non viene riutilizzato.",
     textSignInUnknown:
       "Installato. palaia non è riuscita a controllare l'accesso proprio ora, quindi potresti averlo già effettuato. Scegli «Controlla di nuovo».",
     textSignedIn: "Accesso effettuato.",

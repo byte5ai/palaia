@@ -245,6 +245,23 @@ function stateLabel(state: AiToolState, t: Texts): string {
   }
 }
 
+// The helper sends its hint in English; the dashboard shows its own,
+// translated one for the tools it knows (issue #1238).
+function signInHint(tool: string, t: Texts): string | null {
+  switch (tool) {
+    case "claude":
+      return t.hintClaude;
+    case "codex":
+      return t.hintCodex;
+    case "agy":
+      return t.hintAgy;
+    case "grok":
+      return t.hintGrok;
+    default:
+      return null;
+  }
+}
+
 function RowText({ row, view }: { row: AiToolRow; view: AiToolsView }) {
   const t = useMessages(aiToolsMessages);
   const locale = useLocale();
@@ -255,7 +272,10 @@ function RowText({ row, view }: { row: AiToolRow; view: AiToolsView }) {
       break;
     case "signed_out":
       lines.push(t.textSignedOut);
-      if (row.sign_in_hint) lines.push(row.sign_in_hint);
+      {
+        const hint = signInHint(row.tool, t) ?? row.sign_in_hint;
+        if (hint) lines.push(hint);
+      }
       break;
     case "sign_in_unknown":
       lines.push(t.textSignInUnknown);
