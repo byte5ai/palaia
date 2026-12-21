@@ -119,6 +119,9 @@ never as a setting, so they never appear in a reply.
 - **Installing palaia.** The install command runs before palaia does.
 - **The server's own traffic.** Programs on the server that palaia did not
   start keep the server's connection.
+- **Programs for connected servers.** A connected server that palaia starts
+  as a program on the server gets the route's proxy settings, but palaia
+  cannot hold it to them: a program that ignores them connects directly.
 
 ## The browser add-on
 

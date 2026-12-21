@@ -11,7 +11,7 @@ translated_from:
   what-always-stays-direct: "70aae6643f"
   check-that-it-works: "215653c9a0"
   let-your-ai-change-the-route: "198851e225"
-  what-the-route-does-not-cover: "afcd3cc689"
+  what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
 ---
 
@@ -137,6 +137,10 @@ Einstellung, damit sie nie in einer Antwort auftauchen.
 - **palaia installieren.** Der Installationsbefehl läuft, bevor palaia läuft.
 - **Der eigene Verkehr des Servers.** Programme auf dem Server, die palaia
   nicht gestartet hat, behalten die Verbindung des Servers.
+- **Programme für verbundene Server.** Startet palaia einen verbundenen
+  Server als Programm auf dem Server, bekommt es die Proxy-Einstellungen der
+  Route, aber palaia kann es nicht daran binden: Ein Programm, das sie
+  übergeht, verbindet sich direkt.
 
 ## Das Browser-Add-on {#the-browser-add-on}
 

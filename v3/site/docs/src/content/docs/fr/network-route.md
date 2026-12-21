@@ -11,7 +11,7 @@ translated_from:
   what-always-stays-direct: "70aae6643f"
   check-that-it-works: "215653c9a0"
   let-your-ai-change-the-route: "198851e225"
-  what-the-route-does-not-cover: "afcd3cc689"
+  what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
 ---
 
@@ -139,6 +139,10 @@ qu'ils n'apparaissent jamais dans une réponse.
   palaia.
 - **Le trafic propre au serveur.** Les programmes du serveur que palaia n'a pas
   lancés gardent la connexion du serveur.
+- **Les programmes des serveurs connectés.** Quand palaia lance un serveur
+  connecté comme programme sur le serveur, celui-ci reçoit les réglages de
+  proxy de la route, mais palaia ne peut pas l'y contraindre : un programme
+  qui les ignore se connecte directement.
 
 ## Le module navigateur {#the-browser-add-on}
 

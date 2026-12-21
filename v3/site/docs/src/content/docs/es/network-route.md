@@ -11,7 +11,7 @@ translated_from:
   what-always-stays-direct: "70aae6643f"
   check-that-it-works: "215653c9a0"
   let-your-ai-change-the-route: "198851e225"
-  what-the-route-does-not-cover: "afcd3cc689"
+  what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
 ---
 
@@ -135,6 +135,10 @@ nunca como ajuste, así que nunca aparecen en una respuesta.
 - **Instalar palaia.** El comando de instalación se ejecuta antes que palaia.
 - **El tráfico propio del servidor.** Los programas del servidor que palaia no
   inició mantienen la conexión del servidor.
+- **Programas de servidores conectados.** Si palaia inicia un servidor
+  conectado como programa en el servidor, este recibe los ajustes de proxy de
+  la ruta, pero palaia no puede obligarlo a usarlos: un programa que los
+  ignora se conecta directamente.
 
 ## El complemento del navegador {#the-browser-add-on}
 
