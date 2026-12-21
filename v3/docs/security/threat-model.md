@@ -504,6 +504,33 @@ and the hub calls it with the owner's credentials.
 | Forwarded text posing as the owner's instructions (A6) | Every call wraps the content between two lines with a marker drawn at random per call, naming its source and saying it was not written by the owner | `server/src/palaia_hub/targets/framing.py`, `server/tests/targets/test_calls.py::test_an_http_call_carries_the_labelled_content_secret_header_and_retry_key` |
 | A loop or a flood running up cost (A6) | Hourly limits per target and per rule, counted on disk; a retry is not counted again; a routine or Managed Agents message that may have arrived is never sent again | `server/src/palaia_hub/targets/ledger.py`, `server/tests/targets/test_calls.py::test_the_target_and_rule_hourly_limits_stop_calls_before_they_are_made`, `server/tests/targets/test_calls.py::test_a_routine_timeout_is_not_retried` |
 
+### 7.3e The network route (SPEC-709, issue #1242)
+
+The owner can send everything palaia runs through a proxy or an exit node of
+their tailnet. A container of palaia's own, the route gateway
+(`palaia-route`), carries that traffic; the owner's proxy password and the
+Tailscale auth key live only in the secret store and in the gateway. The
+settings are read and changed under `/api/network` (admin surface, B2) and
+through the settings tools (SPEC-703); `/api/network/check` goes online, so
+it is not a read-only tool.
+
+| Threat | Mitigation as built | Where |
+|---|---|---|
+| The proxy password or the Tailscale auth key leaking (A3, A4) | Both are secrets (`network-proxy-password`, `network-tailscale-auth-key`), written only through the write-only secret routes and tools; settings responses and tool results carry only `*_set: bool`; a refused proxy address is reported without its value; the gateway's status and errors never name a credential. Components never see them: each gets a credential of its own for the gateway, derived from a key in `<home>/network-route.key` (`0600`) | `server/src/palaia_hub/netroute/`, `server/tests/netroute/test_settings.py`, `server/tests/netroute/test_service.py`, `server/tests/netroute/test_gateway.py::test_status_and_probe_report_routes_and_users_without_secrets`, `server/tests/netroute/test_gateway.py::test_tailscale_errors_never_carry_the_auth_key` |
+| A component on a proxy or exit-node route silently going out directly | The hub's outbound clients use one routed transport that fails closed when the gateway is unavailable; a routed add-on or script step loses the shared egress network, so the gateway is its only way out; the AI tools' processes are confined by Landlock to the gateway's port, palaia's MCP port and port 53, and where the kernel cannot do that the dashboard says the route is not enforced; an upstream that is down gives 502, never a direct connection; a component that ran without traffic at the gateway is shown as ignoring the route | `server/src/palaia_hub/netroute/transport.py`, `server/src/palaia_hub/supervisor/policy.py`, `server/src/palaia_hub/aitools/helper.py`, `server/tests/netroute/test_transport.py::test_unavailable_route_raises_and_never_goes_direct`, `server/tests/supervisor/test_route.py::test_a_routed_add_on_has_no_egress_and_the_gateway_joins_its_network`, `server/tests/supervisor/test_route.py::test_without_a_gateway_a_routed_add_on_has_no_way_out`, `server/tests/aitools/test_helper_route.py::test_landlock_lets_a_child_connect_only_to_its_ports`, `server/tests/aitools/test_helper_route.py::test_a_confinement_failing_in_the_child_starts_nothing`, `server/tests/netroute/test_programs.py::test_an_unusable_route_starts_no_process`, `server/tests/netroute/test_gateway.py::test_an_upstream_that_is_down_gives_502_and_nothing_goes_direct` |
+| A component using the gateway to reach another add-on, the hub or the host (A5, a hostile add-on) | Every request needs its component's credential (407 otherwise), and a component whose route is direct is refused (403). Loopback, multicast and every network the gateway is attached to are refused for everyone, also after name resolution; local and tailnet addresses are connected directly only for add-ons (which have no other way out), and refused for the hub and the AI tools | `server/src/palaia_hub/netroute/gateway.py`, `server/tests/netroute/test_gateway.py::test_proxy_requests_need_the_components_credential`, `server/tests/netroute/test_gateway.py::test_each_component_takes_its_own_route_and_direct_ones_are_refused`, `server/tests/netroute/test_gateway.py::test_loopback_and_the_gateways_own_networks_are_refused`, `server/tests/netroute/test_gateway.py::test_local_destinations_go_direct_for_add_ons_only` |
+| The route changing the whole host's routing | The exit node is used by a Tailscale device inside the gateway container in userspace mode; the host's routes, its own Tailscale and its firewall are never touched | `server/src/palaia_hub/netroute/tailscale_node.py`, `server/tests/netroute/test_gateway.py::test_tailscale_first_sign_in_then_exit_node` |
+| The gateway container reaching more than an add-on may | The supervisor starts it with the add-on posture: all capabilities dropped, `no-new-privileges`, read-only root, memory and process ceilings, no published port, only its own volume | `server/src/palaia_hub/supervisor/policy.py`, `server/tests/supervisor/test_route.py::test_the_gateway_body_has_the_add_on_posture` |
+
+What is left open: below Landlock ABI 10 the AI tools' UDP is not confined
+(name lookups and QUIC could leave directly; the tools palaia runs speak
+HTTPS over TCP); palaia's MCP port is allowed to every address, because
+Landlock matches ports, not addresses (with the default local hub address
+that reaches nothing else); a palaia command outside the running server
+(`palaia curator`, `palaia doctor`) refuses components on a route instead of
+using it; and the gateway's container keeps its configuration in its initial
+environment, readable only inside that container.
+
 ### 7.3b The credential gateway (B9, SPEC-705)
 
 The owner enters an API credential once, in the dashboard; devices and AI
