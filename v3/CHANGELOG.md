@@ -18,6 +18,12 @@ capability a user would notice.
   sets `RestrictSUIDSGID=`, which makes systemd refuse `openat2()`; tar
   builds that open archive members that way failed on every file with
   "Cannot open: Function not implemented" (#1235).
+- On the Raspberry Pi, an update from the dashboard brings the AI tools
+  helper and its systemd units to the new version too, and takes them back
+  with the rest if the update is rolled back. Until now a Pi kept the helper
+  of the image it was flashed with, so fixes to it (such as the one above)
+  never reached it. This works from the first update the new updater
+  carries out, that is on a Pi flashed with this version or later (#1237).
 
 ### Dashboard
 
