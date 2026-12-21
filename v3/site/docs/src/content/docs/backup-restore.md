@@ -334,8 +334,9 @@ docker run --rm -it \
 `--replace` deletes palaia's current data first, and only after the
 password was accepted: a wrong password changes nothing. If the restore is
 stopped while it replaces the data (killed, or a power cut), the next
-restore or the next start of palaia finishes it, so the folder holds either
-the old data or the whole backup, never a mix. Then start palaia
+restore, the next backup or the next start of palaia finishes it, so the
+folder holds either the old data or the whole backup, never a mix. A backup
+started while a restore runs stops with a message instead. Then start palaia
 again the way you installed it: `curl -fsSL https://get.palaia.ai | sh` for
 the installer, the `docker run -d …` command below for the one-line
 install, or `docker compose up -d` for the compose file. With the compose

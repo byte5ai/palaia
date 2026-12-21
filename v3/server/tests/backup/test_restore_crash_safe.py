@@ -17,8 +17,12 @@ the journal is on disk (synced with its folder) before the first move.
 from __future__ import annotations
 
 import errno
+import fcntl
+import json
+import os
 import subprocess
 import sys
+import tarfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -26,7 +30,7 @@ from typing import Any
 import pytest
 
 from palaia_hub import restore
-from palaia_hub.backup import write_archive_file
+from palaia_hub.backup import BackupError, write_archive_file
 from palaia_hub.restore import JOURNAL_NAME, RestoreError, finish_interrupted, restore_archive
 from palaia_hub.state.harness import Scenario, run_matrix
 
@@ -288,3 +292,211 @@ def test_a_lock_file_an_ended_restore_left_never_blocks_the_start(
             lock.rmdir()
         elif lock.exists():
             lock.chmod(0o600)
+
+
+# ------------------- #1171: a backup and a restore of the same home
+
+
+class _Gone(BaseException):
+    """The process ended here (a kill, a power cut)."""
+
+
+def _members(archive: Path) -> set[str]:
+    with tarfile.open(archive) as tar:
+        return set(tar.getnames())
+
+
+def _cut_off_while_moving(archive: Path, into: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A restore into ``into`` whose process ends after its second move."""
+    real = restore._move
+    moves: list[Path] = []
+
+    def gone_after_two(src: Path, dst: Path) -> None:
+        if len(moves) == 2:
+            raise _Gone()
+        moves.append(dst)
+        real(src, dst)
+
+    monkeypatch.setattr(restore, "_move", gone_after_two)
+    with pytest.raises(_Gone):
+        restore_archive(archive, into, password=lambda: "", replace=True)
+    monkeypatch.setattr(restore, "_move", real)
+    assert (into / JOURNAL_NAME).exists()
+
+
+def test_a_backup_finishes_a_cut_off_restore_before_it_reads_the_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The backup archived the open journal and the restore's private
+    folders as ordinary files."""
+    source = tmp_path / "source"
+    _home(source, "backup")
+    archive, _ = write_archive_file(source, tmp_path / "palaia-backup.tar.gz", mode=0o600)
+    into = tmp_path / "home"
+    _home(into, "old")
+    _cut_off_while_moving(archive, into, monkeypatch)
+    (tmp_path / "out").mkdir()
+
+    taken, _ = write_archive_file(into, tmp_path / "out" / "taken.tar.gz", mode=0o600)
+
+    members = _members(taken)
+    assert JOURNAL_NAME not in members
+    assert not [name for name in members if name.startswith(".palaia-restore-")]
+    assert "only-old.txt" not in members
+    assert not (into / JOURNAL_NAME).exists()
+    assert (into / "config.yaml").read_text() == "version: backup\n"
+
+
+def test_a_backup_while_a_restore_runs_stops_and_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    _home(source, "backup")
+    archive, _ = write_archive_file(source, tmp_path / "palaia-backup.tar.gz", mode=0o600)
+    into = tmp_path / "home"
+    _home(into, "old")
+    out = tmp_path / "out"
+    out.mkdir()
+    paused = _Paused(monkeypatch)
+    thread, outcome = _start_restore(archive, into)
+    try:
+        assert paused.unpacked.wait(30)
+        with pytest.raises(BackupError, match="is running right now"):
+            write_archive_file(into, out / "taken.tar.gz", mode=0o600)
+        assert list(out.iterdir()) == []
+    finally:
+        paused.go_on.set()
+        thread.join(30)
+    assert not isinstance(outcome[0], BaseException), outcome
+    assert (into / "config.yaml").read_text() == "version: backup\n"
+
+
+def test_a_restore_while_a_backup_is_written_stops_and_changes_nothing(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    _home(source, "backup")
+    archive, _ = write_archive_file(source, tmp_path / "palaia-backup.tar.gz", mode=0o600)
+    into = tmp_path / "home"
+    _home(into, "old")
+    with restore.backup_lease(into):
+        with pytest.raises(RestoreError, match="writing a backup"):
+            restore_archive(archive, into, password=lambda: "", replace=True)
+        # A start of palaia meanwhile goes ahead: nothing is to be finished.
+        assert finish_interrupted(into) is False
+    assert (into / "config.yaml").read_text() == "version: old\n"
+
+
+def _old_shaped_archive(tmp_path: Path) -> Path:
+    """An archive an earlier build wrote while a restore was cut off: the
+    restore's journal and its private folder are members like any file."""
+    source = tmp_path / "old-shaped"
+    _home(source, "backup")
+    staging = source / ".palaia-restore-aaaaaaaaaaaa"
+    (staging / "vaults" / "more").mkdir(parents=True)
+    (staging / "vaults" / "more" / "note.md").write_text("# more\n", encoding="utf-8")
+    (source / JOURNAL_NAME).write_text(
+        json.dumps(
+            {
+                "staging": staging.name,
+                "old": ".palaia-restore-old-aaaaaaaaaaaa",
+                "state": "moving",
+                "restored": ["config.yaml", "only-backup.txt", "vaults"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    archive = tmp_path / "old-shaped.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for path in sorted(source.rglob("*")):
+            tar.add(path, arcname=path.relative_to(source).as_posix(), recursive=False)
+    return archive
+
+
+def test_a_journal_in_the_archive_never_replaces_the_running_restores(tmp_path: Path) -> None:
+    """Moved in with the other members, the archived journal replaced the
+    journal of the restore that was running: cut off after that, the next
+    start finished the archived restore instead and lost files."""
+    archive = _old_shaped_archive(tmp_path)
+
+    def setup(into: Path) -> None:
+        _home(into, "old")
+
+    def operation(into: Path) -> None:
+        try:
+            restore_archive(archive, into, password=lambda: "", replace=True)
+        except RestoreError as exc:
+            raise OSError(errno.ENOSPC, str(exc)) from exc
+
+    def observe(into: Path) -> dict[str, bytes]:
+        finish_interrupted(into)
+        return _tree(into)
+
+    matrix = run_matrix(
+        tmp_path / "runs",
+        Scenario(setup=setup, operation=operation, observe=observe),
+        modes=("error", "crash"),
+    )
+    assert matrix.after["config.yaml"] == b"version: backup\n"
+    assert JOURNAL_NAME not in matrix.after
+
+
+# ---------------- #1200: a restore an earlier build runs, during an upgrade
+
+
+def _earlier_builds_restore_running(into: Path) -> tuple[int, Path]:
+    """What a restore of an earlier build holds while it unpacks: its lock
+    file, locked exclusively, and its journal with the folder it names."""
+    fd = os.open(into / restore.LOCK_NAME, os.O_RDWR | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    staging = into / ".palaia-restore-bbbbbbbbbbbb"
+    staging.mkdir(mode=0o700)
+    (staging / "config.yaml").write_text("version: backup\n", encoding="utf-8")
+    (into / JOURNAL_NAME).write_text(
+        json.dumps(
+            {
+                "staging": staging.name,
+                "old": ".palaia-restore-old-bbbbbbbbbbbb",
+                "state": "unpacking",
+            }
+        ),
+        encoding="utf-8",
+    )
+    return fd, staging
+
+
+@pytest.mark.parametrize(
+    "readable",
+    [
+        pytest.param(True, id="readable"),
+        pytest.param(
+            False,
+            id="root-owned",
+            marks=pytest.mark.skipif(
+                not Path("/proc/locks").exists(), reason="the kernel's lock list is Linux's"
+            ),
+        ),
+    ],
+)
+def test_a_start_leaves_a_restore_an_earlier_build_runs_alone(
+    tmp_path: Path, readable: bool
+) -> None:
+    """The new start took the folder's lock, which the earlier build does
+    not hold, and removed the folder that restore was unpacking into."""
+    into = tmp_path / "home"
+    _home(into, "old")
+    fd, staging = _earlier_builds_restore_running(into)
+    if not readable:
+        (into / restore.LOCK_NAME).chmod(0)
+    try:
+        with pytest.raises(RestoreError, match="earlier version"):
+            finish_interrupted(into)
+        with pytest.raises(BackupError, match="earlier version"):
+            write_archive_file(into, tmp_path / "taken.tar.gz", mode=0o600)
+        assert (staging / "config.yaml").is_file()
+        assert (into / JOURNAL_NAME).is_file()
+    finally:
+        (into / restore.LOCK_NAME).chmod(0o600)
+        os.close(fd)  # the earlier build's restore ends
+    # Once it has ended, its lock file left behind stops nothing.
+    finish_interrupted(into)
+    assert not (into / JOURNAL_NAME).exists()
+    assert not staging.exists()

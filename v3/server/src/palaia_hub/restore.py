@@ -48,7 +48,10 @@ restore from before it looks for a cut-off run until after its swap. A
 ``palaia serve`` or a second restore started meanwhile would otherwise read
 the running restore's journal as a cut-off one and remove the folder it is
 unpacking into. Whoever finds the lock taken stops with a message instead
-of waiting.
+of waiting. A backup of the folder holds the same lock shared
+(:func:`backup_lease`, issue #1171), and finishes a cut-off restore first,
+so no archive holds a restore's journal or private folders; a journal an
+archive holds anyway (written by an earlier build) is never moved in.
 """
 
 from __future__ import annotations
@@ -60,6 +63,7 @@ import logging
 import os
 import secrets
 import shutil
+import stat
 import tarfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -114,15 +118,18 @@ LOCK_NAME = backup_check.RESTORE_LOCK_NAME
 
 
 @contextlib.contextmanager
-def _target_lock(into: Path) -> Iterator[None]:
-    """Hold the restore lock of the existing folder ``into``.
+def _target_lock(into: Path, *, shared: bool = False) -> Iterator[int]:
+    """Hold the restore lock of the existing folder ``into``; yields the
+    open folder, whose lock :func:`_lock` can convert.
 
     The lock is ``flock`` on the folder itself, not on a file in it: a run
     that ends, however it ends, leaves nothing behind that could keep a
     later one from taking the lock. A lock file left by a restore run as
     ``root`` could not even be opened by the hub's own account, and every
-    start of the hub would stop at it. Raises :class:`RestoreError` at once
-    if another process holds the lock.
+    start of the hub would stop at it. A restore holds it exclusively; a
+    backup of the folder (:func:`backup_lease`) and a start that finds no
+    cut-off restore hold it ``shared``. Raises :class:`RestoreError` at
+    once if another process holds it in a way that excludes this one.
     """
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0)
     try:
@@ -133,21 +140,110 @@ def _target_lock(into: Path) -> Iterator[None]:
             "from running at once."
         ) from exc
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise RestoreError(
-                f"A restore into {into} is running right now (or palaia is finishing "
-                "one there). Wait until it has ended, then try again."
-            ) from None
-        except OSError as exc:
-            raise RestoreError(
-                f"palaia could not lock {into} ({exc.strerror}), which keeps two restores "
-                "of it from running at once."
-            ) from exc
-        yield
+        _lock(fd, into, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
+        _refuse_while_an_earlier_build_restores(into)
+        yield fd
     finally:
         os.close(fd)  # releases the lock
+
+
+def _refuse_while_an_earlier_build_restores(into: Path) -> None:
+    """Stop while a restore an earlier build runs holds its lock file
+    (issue #1200).
+
+    Earlier builds locked :data:`LOCK_NAME` in the folder, not the folder
+    itself. While one of them restores (an upgrade in the middle of it),
+    its journal is a live one, never a cut-off one. The lock is only
+    tested, never kept: no process of this build ever holds it, so a lock
+    the kernel lists on it is such a restore's. A file this process cannot
+    open (left by a run as ``root``) is looked up in ``/proc/locks``.
+    """
+    flags = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(into / LOCK_NAME, flags)
+    except PermissionError:
+        if _locked_by_anyone(into / LOCK_NAME):
+            raise _earlier_restore_running(into) from None
+        return
+    except OSError:
+        return  # none there, or not a file palaia would lock
+    try:
+        if stat.S_ISREG(os.fstat(fd).st_mode):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise _earlier_restore_running(into) from None
+    finally:
+        os.close(fd)  # never kept
+
+
+def _earlier_restore_running(into: Path) -> RestoreError:
+    return RestoreError(
+        f"A restore into {into} by an earlier version of palaia is running right now. "
+        "Wait until it has ended, then try again."
+    )
+
+
+def _locked_by_anyone(path: Path) -> bool:
+    """Whether the kernel lists a lock held on ``path`` (``/proc/locks``);
+    ``False`` where that list cannot be read."""
+    try:
+        info = os.stat(path, follow_symlinks=False)
+        listed = Path("/proc/locks").read_text(encoding="ascii", errors="replace")
+    except OSError:
+        return False
+    wanted = (os.major(info.st_dev), os.minor(info.st_dev), info.st_ino)
+    for line in listed.splitlines():
+        fields = line.split()
+        if "->" in fields:
+            continue  # waiting for the lock, not holding it
+        for field in fields:
+            parts = field.split(":")
+            if len(parts) != 3 or not all(parts):
+                continue
+            try:
+                seen = (int(parts[0], 16), int(parts[1], 16), int(parts[2]))
+            except ValueError:
+                continue
+            if seen == wanted:
+                return True
+    return False
+
+
+def _lock(fd: int, into: Path, operation: int) -> None:
+    """Take (or convert to) ``operation`` on the open folder ``fd``, at once."""
+    try:
+        fcntl.flock(fd, operation | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise RestoreError(
+            f"A restore into {into} is running right now, or palaia is finishing one there "
+            "or writing a backup of it. Wait until it has ended, then try again."
+        ) from None
+    except OSError as exc:
+        raise RestoreError(
+            f"palaia could not lock {into} ({exc.strerror}), which keeps two restores "
+            "of it from running at once."
+        ) from exc
+
+
+@contextlib.contextmanager
+def backup_lease(home: Path) -> Iterator[None]:
+    """Hold off restores into ``home`` while a backup of it is written.
+
+    Issue #1171: a backup taken while a restore was cut off, or running,
+    archived the restore's journal and private folders as ordinary files;
+    restoring that archive later could leave a half-restored hub. A backup
+    therefore holds the restore lock of ``home`` shared for as long as it
+    reads it: no restore starts meanwhile, and a running one stops the
+    backup with :class:`RestoreError`. A restore a process end cut off is
+    finished first, under the exclusive lock.
+    """
+    with _target_lock(home, shared=True) as fd:
+        while os.path.lexists(home / JOURNAL_NAME):
+            _lock(fd, home, fcntl.LOCK_EX)
+            _finish_interrupted(home)
+            _lock(fd, home, fcntl.LOCK_SH)
+        yield
 
 
 def _remove(path: Path) -> None:
@@ -245,7 +341,14 @@ def finish_interrupted(into: Path) -> bool:
     runs (:func:`_target_lock`): its journal is not a cut-off one."""
     if not into.is_dir():
         return False
-    with _target_lock(into):
+    # Shared first (issue #1171): a backup being written (shared too) does
+    # not keep palaia from starting, and no restore runs meanwhile.
+    with _target_lock(into, shared=True) as fd:
+        state_fs.sweep_staged(into / JOURNAL_NAME)
+        if not os.path.lexists(into / JOURNAL_NAME):
+            _keep_foreign(into)
+            return False
+        _lock(fd, into, fcntl.LOCK_EX)
         return _finish_interrupted(into)
 
 
@@ -315,10 +418,14 @@ def _make_room(into: Path, staging: Path) -> None:
     """Before the journal names what the archive holds: a folder an earlier
     restore left that the archive holds under a name ``into`` keeps one of
     its own under gets a new name, so both are kept (issue #1091); a lock
-    file the archive holds is not restored."""
+    file the archive holds is not restored, and neither is a restore
+    journal (issue #1171: it would replace this restore's own)."""
     for child in sorted(staging.iterdir()):
-        if child.name == LOCK_NAME:
-            state_fs.remove(child)
+        if child.name in (LOCK_NAME, JOURNAL_NAME):
+            if state_fs.kind_of(child) == "a folder":
+                state_fs.remove_tree(child)
+            else:
+                state_fs.remove(child)
         elif child.name.startswith(_STAGING_PREFIX) and os.path.lexists(into / child.name):
             while True:
                 renamed = f"{child.name}-{secrets.token_hex(4)}"
@@ -508,6 +615,7 @@ def _restore_locked(
 
 __all__ = [
     "JOURNAL_NAME",
+    "backup_lease",
     "LOCK_NAME",
     "RestoreError",
     "RestoreReport",

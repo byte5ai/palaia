@@ -142,6 +142,17 @@ def test_palaia_home_expands_user(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "~" not in str(palaia_home())
 
 
+def test_palaia_home_makes_a_relative_override_absolute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Issue #1178: every path built from the hub home must be absolute.
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PALAIA_HOME", "./data")
+
+    assert palaia_home() == tmp_path / "data"
+    assert palaia_home().is_absolute()
+
+
 # --- SPEC-108: operating-mode auth policy -----------------------------------
 
 

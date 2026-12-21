@@ -414,6 +414,71 @@ async def test_an_undo_the_disk_refuses_is_finished_at_the_next_start(
     assert not (tmp_path / "vaults" / "more").exists()
 
 
+def _fail_creation_commit(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """The commit of a memory creation cannot write its journal (a full disk)."""
+    write = Transaction._write_journal
+    failed = [False]
+
+    def full_at_commit(self: Transaction, state: str, parts: list[Any]) -> None:
+        if state == "committed" and self.label.startswith("create the memory"):
+            failed[0] = True
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), "journal")
+        write(self, state, parts)
+
+    monkeypatch.setattr(Transaction, "_write_journal", full_at_commit)
+    return failed
+
+
+async def test_a_creation_whose_commit_fails_is_taken_back_and_frees_the_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1170: the commit fails after the memory was mounted: the mount, the
+    registration and the journal go, and the name is free for a retry."""
+    async with _hub(tmp_path, ["default"]) as (built, _server):
+        failed = _fail_creation_commit(monkeypatch)
+        async with _rest(built) as rest:
+            refused = await rest.post("/api/vaults", json={"key": "more", "purpose": "More."})
+            assert failed[0]
+            assert refused.status_code == 507, refused.text
+            monkeypatch.undo()
+            assert "more" not in [v.key for v in built.dynamic_gateway.config.vaults]
+            assert "more" not in built.registry
+            assert not (tmp_path / "vaults" / "more").exists()
+            assert not list((tmp_path / JOURNAL_DIR).glob("*.json"))
+            made = await rest.post("/api/vaults", json={"key": "more", "purpose": "More."})
+            assert made.status_code in (200, 201), made.text
+        assert "more" in VaultRegistry(tmp_path)
+
+
+async def test_a_failed_commit_whose_undo_fails_keeps_the_journal_for_the_next_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1170: the commit fails, then taking back the registration cannot be
+    saved either: the journal stays, and the next start finishes the undo."""
+    async with _hub(tmp_path, ["default"]) as (built, _server):
+        failed = _fail_creation_commit(monkeypatch)
+        replace = os.replace
+
+        def registry_full(src: Any, dst: Any, *args: Any, **kwargs: Any) -> None:
+            if failed[0] and Path(dst).name == "vaults.yaml":
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(dst))
+            replace(src, dst, *args, **kwargs)
+
+        monkeypatch.setattr(os, "replace", registry_full)
+        async with _rest(built) as rest:
+            refused = await rest.post("/api/vaults", json={"key": "more", "purpose": "More."})
+        monkeypatch.undo()
+        assert failed[0]
+        assert refused.status_code == 507, refused.text
+        assert "restart palaia" in refused.text
+        assert "more" not in [v.key for v in built.dynamic_gateway.config.vaults]
+        assert list((tmp_path / JOURNAL_DIR).glob("*.json")), "the journal was removed"
+    # The next start.
+    assert recover_home(tmp_path) == ["create the memory 'more'"]
+    assert "more" not in VaultRegistry(tmp_path)
+    assert not (tmp_path / "vaults" / "more").exists()
+
+
 async def test_a_relative_memory_folder_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
