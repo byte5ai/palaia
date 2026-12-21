@@ -5,11 +5,15 @@ import {
   CLIENTS,
   CODEX_TOKEN_ENV,
   claudeInstallLink,
+  desktopSignInIssuer,
+  mcpAddress,
+  requestSinceSignIn,
   signInAddress,
   TOKEN_PLACEHOLDER,
   guidedClients,
   wizardClients,
 } from "./clients";
+import type { SetupStatus, SignedInApp } from "./api/client";
 import { clientMessages } from "./clients.messages";
 
 describe("client integration catalog", () => {
@@ -404,5 +408,44 @@ describe("wizardClients (issue 565)", () => {
     expect(cloud.map((c) => c.id)).toEqual(["claude-ai", "chatgpt"]);
     expect(local[0]?.id).toBe("claude-desktop");
     expect(local.map((c) => c.id)).toContain("claude-code-cli");
+  });
+});
+
+describe("ChatGPT desktop sign-in (issues 1110, 1111)", () => {
+  const setup = (over: Partial<SetupStatus>) =>
+    ({ sign_in_active: true, owner_configured: true, issuer: "https://hub.example.ts.net", ...over }) as SetupStatus;
+
+  it("offers browser sign-in only on an active HTTPS sign-in with an owner, private or public", () => {
+    expect(desktopSignInIssuer(setup({}))).toBe("https://hub.example.ts.net");
+    expect(desktopSignInIssuer(setup({ issuer: "http://palaia.local:8420" }))).toBeNull();
+    expect(desktopSignInIssuer(setup({ sign_in_active: false }))).toBeNull();
+    expect(desktopSignInIssuer(setup({ owner_configured: false }))).toBeNull();
+    expect(desktopSignInIssuer(setup({ issuer: null }))).toBeNull();
+  });
+
+  it("uses the exact resource address, without the slash Claude Code needs", () => {
+    expect(mcpAddress("https://hub.example.com/", "work")).toBe("https://hub.example.com/mcp/work");
+    expect(signInAddress("https://hub.example.com/", "work")).toBe("https://hub.example.com/mcp/work/");
+  });
+
+  it("counts only a request made after the newest sign-in", () => {
+    const entry = (last: string | null): SignedInApp =>
+      ({
+        client_id: "https://chatgpt.com/oauth/codex/client.json",
+        client_name: "Codex",
+        profile: "default",
+        signed_in_at: "2026-12-21T10:00:00Z",
+        last_used_at: last,
+      }) as SignedInApp;
+    expect(requestSinceSignIn(entry(null))).toBeNull();
+    expect(requestSinceSignIn(entry("2026-12-21T09:59:59Z"))).toBeNull();
+    expect(requestSinceSignIn(entry("2026-12-21T10:00:05Z"))).toBe("2026-12-21T10:00:05Z");
+  });
+
+  it("registers ChatGPT desktop with OpenAI's published Codex client identity", () => {
+    const codex = CLIENTS.find((c) => c.id === "codex");
+    expect(codex?.kind === "guided" && codex.desktopSetup?.clientId).toBe(
+      "https://chatgpt.com/oauth/codex/client.json",
+    );
   });
 });

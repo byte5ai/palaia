@@ -18,6 +18,7 @@ import { StepperPanel } from "../../components/Stepper";
 import type { SetupStatus } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import {
+  desktopSignInIssuer,
   type DownloadClient,
   type GuidedClient,
   type NotYetClient,
@@ -64,6 +65,10 @@ export function ConnectStep({
   const profile = status.profiles.includes("default")
     ? "default"
     : (status.profiles[0] ?? "default");
+
+  const issuer = client.kind === "guided" && client.desktopSetup
+    ? desktopSignInIssuer(status)
+    : status.cloud_ready ? status.issuer : null;
 
   // Without a first request the step is not done, so moving on means
   // "later": saved on the hub, or the wizard would open this step again.
@@ -155,7 +160,7 @@ export function ConnectStep({
           defaultProfile={profile}
           // Issue 703: an app that can sign in does so once cloud access
           // works (an https sign-in address, an owner, a tool set).
-          signInIssuer={status.cloud_ready ? status.issuer : null}
+          signInIssuer={issuer}
         />
       )}
 

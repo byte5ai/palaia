@@ -6,7 +6,7 @@ translated_from:
   _intro: "e4cd60cacd"
   first-let-the-hub-check-itself: "55f7288ae8"
   sign-in-fails-immediately-every-time-for-every-ai-tool: "4a2367e8db"
-  chatgpt-can-look-things-up-but-wont-save-anything: "afb460c248"
+  chatgpt-can-look-things-up-but-wont-save-anything: "2a1bae4c0a"
   palaialocal-doesnt-resolve-on-my-network: "93abebddb3"
   is-my-ai-app-still-using-palaia: "3e76624d64"
   how-do-i-know-a-save-actually-happened: "697dbcd0ed"
@@ -60,21 +60,18 @@ entorno, en vez de desactivar la comprobación en general.
 OpenAI fija los permisos de las conexiones directas en la nube. Su página de
 ayuda
 [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461)
-(consultada el 28/11/2026) da estos límites:
+(consultada el 21/12/2026) indica soporte completo, incluido guardar, para
+Business, Enterprise y Edu. En un espacio de trabajo Business, solo un
+administrador o el propietario puede añadir palaia; en Enterprise y Edu, un
+administrador puede permitir que lo hagan otros miembros. Añade la conexión
+en la nube en [chatgpt.com](/connect/clients/chatgpt/).
 
-- **Business, Enterprise y Edu** tienen soporte completo, incluido guardar. En
-  un espacio de trabajo Business, solo un administrador o el propietario
-  puede añadir palaia; en Enterprise y Edu, un administrador puede permitir
-  que lo hagan otros miembros.
-- **Pro** puede añadir palaia solo con permisos de lectura/consulta: buscar
-  funciona, guardar no.
-- **Plus, Go y Free** no aparecen en esa página.
-
-Añade la conexión en la nube en [chatgpt.com](/connect/clients/chatgpt/). En
-un ordenador que llegue a tu hub por tu red privada, usa la
-[conexión de ChatGPT de escritorio](/connect/clients/codex/). Puede guardar
-notas en Codex local incluso con Free y Go. Local Work puede usar los mismos
-ajustes cuando tu cuenta lo ofrece.
+Con un plan personal, también con Free y Go, usa la
+[conexión de ChatGPT de escritorio](/connect/clients/codex/) desde un
+ordenador que llegue a tu hub y pruébala en un chat local nuevo de Codex. Si
+sigue sin guardar, comprueba que el conjunto de herramientas elegido permite
+guardar. Con una clave de acceso, revisa también sus permisos y que el valor
+de Authorization empiece por `Bearer `.
 
 ## «`palaia.local` no se resuelve en mi red» {#palaialocal-doesnt-resolve-on-my-network}
 

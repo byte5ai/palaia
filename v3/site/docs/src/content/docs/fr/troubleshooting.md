@@ -6,7 +6,7 @@ translated_from:
   _intro: "e4cd60cacd"
   first-let-the-hub-check-itself: "55f7288ae8"
   sign-in-fails-immediately-every-time-for-every-ai-tool: "4a2367e8db"
-  chatgpt-can-look-things-up-but-wont-save-anything: "afb460c248"
+  chatgpt-can-look-things-up-but-wont-save-anything: "2a1bae4c0a"
   palaialocal-doesnt-resolve-on-my-network: "93abebddb3"
   is-my-ai-app-still-using-palaia: "3e76624d64"
   how-do-i-know-a-save-actually-happened: "697dbcd0ed"
@@ -62,21 +62,19 @@ ton environnement, au lieu de désactiver le contrôle en général.
 C'est OpenAI qui fixe les autorisations des connexions cloud directes. Sa
 page d'aide
 [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461)
-(vérifiée le 28 novembre 2026) indique ces limites :
+(vérifiée le 21 décembre 2026) indique une prise en charge complète,
+enregistrement compris, pour Business, Enterprise et Edu. Dans un espace de
+travail Business, seul un administrateur ou le propriétaire peut ajouter
+palaia ; dans Enterprise et Edu, un administrateur peut l'autoriser à
+d'autres membres. Ajoute la connexion cloud sur
+[chatgpt.com](/connect/clients/chatgpt/).
 
-- **Business, Enterprise et Edu** ont une prise en charge complète,
-  enregistrement compris. Dans un espace de travail Business, seul un
-  administrateur ou le propriétaire peut ajouter palaia ; dans Enterprise
-  et Edu, un administrateur peut l'autoriser à d'autres membres.
-- **Pro** peut ajouter palaia uniquement avec des autorisations de lecture
-  (read/fetch) : la consultation fonctionne, l'enregistrement non.
-- **Plus, Go et Free** ne sont pas mentionnés sur cette page.
-
-Ajoute la connexion cloud sur [chatgpt.com](/connect/clients/chatgpt/).
-Sur un ordinateur qui peut atteindre ton hub via ton réseau privé, utilise
-la [connexion de ChatGPT pour ordinateur](/connect/clients/codex/). Elle
-peut enregistrer des notes dans Codex en local, même avec Free et Go. Local
-Work peut utiliser les mêmes réglages si ton compte le propose.
+Avec un forfait personnel, Free et Go compris, utilise la
+[connexion de ChatGPT pour ordinateur](/connect/clients/codex/) depuis un
+ordinateur qui peut atteindre ton hub, et teste-la dans une nouvelle
+conversation Codex locale. Si rien n'est toujours enregistré, vérifie que le
+jeu d'outils choisi autorise l'enregistrement. Avec une clé d'accès, vérifie
+aussi ses droits et que la valeur Authorization commence par `Bearer `.
 
 ## « `palaia.local` ne se résout pas sur mon réseau » {#palaialocal-doesnt-resolve-on-my-network}
 
