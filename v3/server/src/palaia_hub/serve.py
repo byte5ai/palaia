@@ -35,6 +35,7 @@ from typing import Any
 from fastapi import FastAPI
 
 from .admin import AdminToolkit
+from .agent_rules.service import STORE_RELATIVE_PATH, AgentRulesService
 from .agents import AgentJournal, AgentService, AgentStore
 from .agents.messenger import AgentHandles
 from .agents.model import build_runner_factory
@@ -674,6 +675,8 @@ async def build_production_app(
         dashboard_base=dashboard_link_base(config),
         test_seam=credential_test_seam,
     )
+    # SPEC-710: agent rules, their briefing and the agent files on computers.
+    agent_rules_service = AgentRulesService(stash_home / STORE_RELATIVE_PATH)
     dynamic_gateway = DynamicGateway(
         gateway_config,
         vault_services,
@@ -689,6 +692,7 @@ async def build_production_app(
         client_usage=client_usage,
         admin_server=admin_toolkit.server,
         credential_service=credential_service,
+        agent_rules_service=agent_rules_service,
         profile_generations=ProfileGenerations(stash_home),
         # SPEC-707: where a profile change keeps its journal.
         state_root=stash_home,
@@ -867,6 +871,7 @@ async def build_production_app(
         admin_toolkit=admin_toolkit,
         update_service=update_service,
         credential_service=credential_service,
+        agent_rules_service=agent_rules_service,
         agent_service=agent_service,
         target_service=target_service,
         network_route=network_route,

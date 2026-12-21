@@ -92,6 +92,7 @@ from fastmcp.server.middleware import Middleware
 from starlette.routing import Router
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from ..agent_rules.service import AgentRulesService
 from ..auth.policy import AuthPolicyError, check_gateway_auth_policy
 from ..auth.usage import ClientUsageStore
 from ..credentials.service import CredentialService
@@ -538,6 +539,7 @@ class DynamicGateway:
         client_usage: ClientUsageStore | None = None,
         admin_server: FastMCP | None = None,
         credential_service: CredentialService | None = None,
+        agent_rules_service: AgentRulesService | None = None,
         profile_generations: ProfileGenerations | None = None,
         oauth_profiles: OAuthProfiles | None = None,
         state_root: Path | None = None,
@@ -581,6 +583,7 @@ class DynamicGateway:
             messenger_service=messenger_service,
             telegram_service=telegram_service,
             credential_service=credential_service,
+            agent_rules_service=agent_rules_service,
         )
         #: Issue #524: memory lookups/saves per client, counted on every
         #: profile this gateway builds (and rebuilds).

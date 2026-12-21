@@ -126,7 +126,7 @@ and is said so on the dashboard.
 ## Data model (`<home>/agent_rules.json`, one `StateFile`)
 ```jsonc
 {
-  "schema": 1,
+  "schema_version": 1,
   "revision": 12,                 // +1 on every change of anything below
   "settings": {"briefing_max_chars": 6000, "instructions_digest": true},
   "rules": [{
@@ -211,7 +211,7 @@ of <App> in <project>. Where two disagree, the later, more specific one wins.
   `always` rules exist, `profile_instructions` gets a rules block after the
   memory habits: one line ("palaia rules apply to this session: …") and as
   many whole level-1 rules as fit in 1,200 characters, then a pointer to
-  `palaia_rules_briefing`. The 4,096 limit (`INSTRUCTIONS_LIMIT`) stays the
+  `rules_briefing`. The 4,096 limit (`INSTRUCTIONS_LIMIT`) stays the
   total; purposes keep shrinking first. Profiles are rebuilt when rules
   change. A CI test fails when palaia's fixed text plus the largest rules
   block can exceed 4,096.
@@ -323,15 +323,22 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
 
 ## Device endpoints (`X-Palaia-Device`, `Cache-Control: no-store`)
 - `POST /gateway/v1/agents/briefing` `{app, cwd?, remotes: []}` →
-  `{text, chars, revision, project: {id, name} | null}`.
-- `POST /gateway/v1/agents/sync` `{revision?, apps: [{app, mode: "hook"|"file", files: bool}], repos: [{key, remotes: [], path}]}` →
-  `{revision, stopped, unchanged, user_files: [{key, apps, content}], project_files: [{repo, key, apps, content, project}], hooks: [{id, name, event, matcher, command, timeout_s, apps, version, sha}]}`.
-  `key` names the device's own file slot (`claude-code-cli`, `codex`,
-  `gemini`, `antigravity-agents`, `claude-local`, `agents`, `gemini-project`);
-  the device sends which slots it serves and with which apps, the hub
-  answers with content for those slots.
-- `POST /gateway/v1/agents/report` `{revision, files: [{app, slot, level, repo?, path, state}], hooks: [{id, version, state}]}` → `204`.
-  `path` is shown home-relative (`~/.codex/AGENTS.md`, `palaia/AGENTS.md`).
+  `{text, chars, revision, project: {id, name} | null}`; a stopped
+  computer gets an empty text.
+- `POST /gateway/v1/agents/sync` `{revision?, apps: [{app, mode: "hook"|"file", files}], user_slots: [{slot, apps, include_rules}], repos: [{repo, path, remotes, slots: [{slot, apps, include_rules}]}]}` →
+  `{revision, stopped, user_slots: [{slot, content}], repos: [{repo, project, slots: [{slot, content}]}], hooks: [{id, name, event, matcher, command, timeout_s, apps, version, sha}]}`.
+  A slot is the device's own name for a file: user level `claude`, `codex`,
+  `gemini`, `antigravity`; project level `claude-local`, `agents`, `gemini`.
+  The device says which slots it serves, which apps read each, and whether
+  rules go in (some reading app is in file mode); the hub answers with the
+  block's content, or `null` when palaia has nothing for that slot (the
+  device then takes an unchanged block out). `repo` is the first 12 hex
+  digits of the sha256 of the repo's path.
+- `POST /gateway/v1/agents/report` `{revision, apps, files: [{slot, level, apps, repo?, path, state, detail?}], hooks: [{id, app, approved_version, pending_version, state}]}` → `204`.
+  `path` is shown home-relative (`~/.codex/AGENTS.md`); file states
+  `in_sync`, `changed`, `removed`, `paused`, `damaged`, `declined`,
+  `error`; hook states `approved`, `waiting`, `not_supported`, `changed`,
+  `damaged`.
 A device that signs out loses its entry in `devices`.
 
 ## Dashboard (`/api/agent-rules`, owner-only writes)
@@ -374,25 +381,27 @@ security-sensitive administration; reading them is one tool's text.
 
 ## MCP
 - Agent-facing, on every tool set except the curator's and consolidation's:
-  `palaia_rules_briefing {project?, cwd?, git_remote?, app?}` (read-only),
+  `rules_briefing {project?, cwd?, git_remote?, app?}` (read-only),
   returning the briefing; `app` defaults from the connection's `clientInfo`
   name where known, else `generic`. The MCP prompt `palaia-rules` returns
-  the general briefing. Tool set flag `rules` (default on) removes both.
+  the general briefing. A tool set's hidden tools can hide the tool; no
+  extra flag.
 - Admin family (SPEC-703), one tool per route:
   `palaia_agent_rules_list`, `palaia_agent_rule_create`,
   `palaia_agent_rule_update`, `palaia_agent_rule_remove`,
   `palaia_agent_rule_history`, `palaia_agent_rule_restore`,
   `palaia_agent_rules_import`, `palaia_agent_rules_preview`,
   `palaia_agent_project_create`, `palaia_agent_project_update`,
-  `palaia_agent_project_delete`, `palaia_agent_text_set`,
-  `palaia_agent_text_history`, `palaia_agent_text_restore`,
+  `palaia_agent_project_delete`, `palaia_agent_text_set` (global),
+  `palaia_agent_project_text_set`, `palaia_agent_text_history`,
+  `palaia_agent_text_restore`,
   `palaia_agent_hook_create`, `palaia_agent_hook_update`,
   `palaia_agent_hook_delete`, `palaia_agent_rules_settings_set`,
   `palaia_agent_sync_status`, `palaia_agent_sync_stop`,
   `palaia_agent_sync_resume`. Every write has `confirm="always"` with a
   preview that quotes the text as it will be delivered.
 - The `palaia-memory` skill gets one line: when no "palaia rules" block
-  reached the session, call `palaia_rules_briefing` before the first task.
+  reached the session, call `rules_briefing` before the first task.
 
 ## Events and audit
 - `agent_rules.changed` `{what: rule|project|text|hook|settings, id, change, by, revision}`.

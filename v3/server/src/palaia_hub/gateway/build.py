@@ -45,6 +45,7 @@ from fastmcp.server.middleware import Middleware
 from fastmcp.utilities.lifespan import combine_lifespans
 from starlette.types import ASGIApp
 
+from ..agent_rules.service import AgentRulesService
 from ..auth.usage import ClientUsageStore, UsageMiddleware, memory_tool_actions
 from ..credentials.service import CredentialService
 from ..credentials.tools import build_credentials_server
@@ -76,6 +77,7 @@ from .memory_tools import (
 )
 from .messenger_tools import build_messenger_server
 from .naming import resolve_tool_names
+from .rules_tools import build_rules_server
 from .semantic_routing import (
     ROUTER_INSTRUCTIONS,
     ROUTER_NAMED_TOOLS,
@@ -179,6 +181,7 @@ def profile_instructions(
     *,
     agent_facing: bool,
     lead: str | None = None,
+    rules_block: str | None = None,
 ) -> str | None:
     """What a client connecting to a profile is told at ``initialize``.
 
@@ -274,8 +277,11 @@ class ToolServers:
         messenger_service: MessengerService | None = None,
         telegram_service: TelegramService | None = None,
         credential_service: CredentialService | None = None,
+        agent_rules_service: AgentRulesService | None = None,
     ) -> None:
         self._stash_service = stash_service
+        self._agent_rules_service = agent_rules_service
+        self._rules: FastMCP | None = None
         self._credential_service = credential_service
         self._credentials: dict[str, FastMCP] = {}
         self._directory_service = directory_service
@@ -290,6 +296,19 @@ class ToolServers:
         #: inbox read, so a wait in flight stops reading mail once the owner
         #: switched the messenger off (issue #1193).
         self._messenger_on: dict[str, bool] = {}
+
+    def rules(self) -> FastMCP | None:
+        """SPEC-710: the agent-facing ``rules_briefing`` tool and prompt."""
+        if self._rules is None and self._agent_rules_service is not None:
+            self._rules = build_rules_server(self._agent_rules_service)
+        return self._rules
+
+    def rules_digest(self) -> str | None:
+        """SPEC-710: the general rules for the server instructions, as of now
+        (a change of them rebuilds every profile, see ``palaia_hub.app``)."""
+        if self._agent_rules_service is None:
+            return None
+        return self._agent_rules_service.digest()
 
     def stash(self) -> FastMCP | None:
         if self._stash is None and self._stash_service is not None:
@@ -448,7 +467,10 @@ def _build_profile_server(
     # would otherwise learn the names and purposes of all memories mounted.
     # The run's own prompt says which memory it consolidates.
     named_vaults = vault_configs if profile.path != CONSOLIDATION_PROFILE_PATH else []
-    instructions = profile_instructions(named_vaults, upstream_configs, agent_facing=agent_facing)
+    rules_block = tools.rules_digest() if agent_facing else None
+    instructions = profile_instructions(
+        named_vaults, upstream_configs, agent_facing=agent_facing, rules_block=rules_block
+    )
     # `auth` (SPEC-108): a TokenVerifier here makes FastMCP wrap this
     # profile's HTTP endpoint in its own RequireAuthMiddleware/
     # BearerAuthBackend — every request needs a bearer token this verifier
@@ -508,6 +530,11 @@ def _build_profile_server(
     # to build just because the flag is set ahead of the service existing.
     if profile.stash and (stash_server := tools.stash()) is not None:
         server.mount(stash_server)
+    # SPEC-710: the rules briefing, on every profile an agent talks to — the
+    # pull fallback for an app no briefing was pushed to. Never on a model
+    # session's path: the curator and consolidation answer no person.
+    if agent_facing and (rules_server := tools.rules()) is not None:
+        server.mount(rules_server)
     # `profile.directory` (SPEC-402): same opt-in shape as stash above — no
     # hub-wide directory configured at all silently mounts nothing, so a
     # profile with `directory: true` ahead of the service existing never
@@ -594,6 +621,7 @@ def _build_profile_server(
                 named_vaults,
                 upstream_configs,
                 agent_facing=agent_facing,
+                rules_block=rules_block,
                 lead=(
                     f"{ROUTER_INSTRUCTIONS} {ROUTER_NAMED_TOOLS}"
                     if vault_configs or upstream_configs
