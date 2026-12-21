@@ -17,7 +17,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from palaia_hub.market.curated import CuratedIndexClient, _FetchFailure
+from palaia_hub.market.curated import CuratedIndexClient, FetchFailure
 from palaia_hub.security.bounded_fetch import ResponseTooLargeError, get_bounded
 from palaia_hub.update import _CheckFailed, _get_registry_json
 
@@ -113,7 +113,7 @@ async def test_the_curated_index_stops_reading_an_oversized_document(tmp_path: P
             last_good_path=tmp_path / "last_good.json",
             max_bytes=4096,
         )
-        with pytest.raises(_FetchFailure, match="too large"):
+        with pytest.raises(FetchFailure, match="too large"):
             await client._download()
     assert stream.served <= 5 * 1024
 

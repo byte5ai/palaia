@@ -9,6 +9,7 @@ translated_from:
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "1676023533"
+  new-add-on-versions-without-a-palaia-update: "6624e66984"
   the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -192,6 +193,31 @@ interrompue à mi-chemin par un redémarrage ou une coupure de courant est
 terminée ou annulée au redémarrage de palaia. Un module dont la version en
 cours n'a pas été approuvée par toi n'est pas connecté, et palaia indique
 quoi faire.
+
+## De nouvelles versions des modules sans mise à jour de palaia {#new-add-on-versions-without-a-palaia-update}
+
+Les modules propres à palaia (Browser, Finance et X) viennent avec un
+catalogue : quelle version de chaque module palaia propose et quels réglages
+il demande. Ton serveur charge le catalogue actuel de palaia en ligne,
+environ une fois par heure pendant que tu utilises la page Modules : une
+nouvelle version de l'un de ces modules apparaît donc comme mise à jour sans
+attendre la prochaine version de palaia.
+
+- palaia vérifie la signature du catalogue avant de l'utiliser. Un catalogue
+  que palaia n'a pas signé, plus ancien que celui que ton serveur a déjà, ou
+  qui pointe vers un module que palaia ne publie pas n'est pas utilisé.
+- Si le catalogue ne peut pas être chargé, par exemple sans internet,
+  **Parcourir** le dit et affiche le catalogue que ton serveur a chargé en
+  dernier, ou celui livré avec ta version de palaia, avec la raison pour
+  l'administrateur du serveur et un bouton **Vérifier à nouveau**. Rien
+  n'est installé depuis un catalogue que palaia n'a pas pu vérifier.
+- Une app d'IA que tu as autorisée à [gérer palaia](/manage-palaia/) peut
+  aussi recharger le catalogue et te dit d'où vient la liste.
+- Le catalogue est chargé par la [route réseau](/network-route/) de palaia,
+  comme tout ce que palaia va chercher sur internet.
+- Une nouvelle version de module qui demande un palaia plus récent n'est
+  proposée qu'une fois palaia mis à jour. D'ici là, palaia propose la
+  version livrée avec lui.
 
 ## Le navigateur {#the-browser}
 

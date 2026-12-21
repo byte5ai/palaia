@@ -18,67 +18,124 @@ annotation, for a look by hand. Standard library only; its version
 ordering is the hub's own (`palaia_hub.update`), which
 `server/tests/test_release_workflow.py` checks.
 
-## `sign_market_index.py` — curated index signing (SPEC-303)
+## `official_catalog.py` — palaia's official add-on catalog (issue #409)
 
-The curated add-on index (MASTERPLAN §5.3, `palaia_hub.market.curated`) is
-a signed JSON document. The hub only ever holds the **public** half of
-the keypair (`market.public_key` in an owner's `config.yaml`, set together
-with `market.index_url`) and refuses any fetched document that doesn't
-verify against it.
+The catalog of palaia's own add-ons (Browser, Finance, X) is
+`server/src/palaia_hub/market/data/starter-index.json`. It ships inside
+every release, and every hub also loads **the same file from `main`**, so a
+new add-on version reaches hubs as soon as its catalog change is merged,
+without a palaia release (`palaia_hub.market.official`, SPEC-303 "The
+official catalog online"). The bundled copy is the fallback.
 
-**The private key is intentionally never in this repository.** A trust
-anchor that anyone with repo access could re-sign against is not a trust
-anchor — it would let a compromised contributor account (or a careless
-PR) silently redirect every hub's curated index. The key lives wherever
-whoever publishes the real index keeps secrets (a
-password manager, a KMS, a hardware key) — this script is only the tool
-that uses it locally to produce a signed document, then the private key
-goes back into storage.
+**Addresses.** Hubs ask, in this order, `https://get.palaia.ai/addons` (the
+palaia website serves the file from `main` once it knows the name; until
+then it answers 404) and
+`https://raw.githubusercontent.com/byte5ai/palaia/main/v3/server/src/palaia_hub/market/data/starter-index.json`.
+The path is public: never move or rename the file. The add-on repositories'
+own catalog checks read it there too.
 
-### Current state — read this first (issues #321, #409)
+**Trust.** The address is not the trust anchor; the signature is. The file
+carries an Ed25519 `signature` over its canonical JSON (the same encoding as
+an operator's index below). A hub accepts a downloaded catalog only if it
+verifies against `OFFICIAL_CATALOG_PUBLIC_KEY` (pinned in code), every entry
+installs an image under `ghcr.io/byte5ai/`, and its `generated_at` is not
+older than the catalog the hub already has (the bundled one and the last one
+it verified), so an old signed catalog cannot be replayed to roll add-ons
+back. Otherwise it keeps the newest catalog it trusts, says so in the
+dashboard and in the admin MCP tools, and installs nothing from the refused
+one.
 
-**palaia publishes no curated index for 3.0.0, and no hub looks for one by
-default.** `DEFAULT_INDEX_URL` is `None`: a hub with no `market.index_url`
-serves `server/src/palaia_hub/market/data/starter-index.json` — the
-add-ons bundled with the release, currently the managed Browser
-(`ghcr.io/byte5ai/palaia-browser`, issues #803 and #818) and Finance
-(`ghcr.io/byte5ai/palaia-finance`, issue #902), plus X
-(`ghcr.io/byte5ai/palaia-x`, issue #1005) — next to the
-entries added by hand. The starter index carries no signature: it ships inside the package,
-so it is trusted the way the code is, and the key its old signature used
-had no private half anywhere (it was discarded after signing), which made
-that signature a formality rather than a check. Only a *fetched* index is
-signature-verified.
+**The key.** The private key exists only as the GitHub Actions secret
+`OFFICIAL_CATALOG_SIGNING_KEY` of byte5ai/palaia: never in this repository,
+on a laptop or in a log. Workflows triggered from forks get no secrets.
+Anyone who can push a branch here can run a workflow with the secret, the
+same people who can already merge code; the image rule above keeps even a
+stolen key from pointing a hub at someone else's image (threat model,
+"Official add-on catalog").
 
-The starter index holds only add-ons whose image is published. Its first
-two container entries ("Fetch" and "Filesystem") pointed at
-`ghcr.io/palaia/addon-fetch:1.0.0` and
-`ghcr.io/palaia/addon-filesystem:1.0.0`, which were never published, so
-installing them from the marketplace could only fail; they were removed
-(issue #409); building real add-ons is issue #512. Add an entry only once
-its image is published —
-`server/tests/market/test_starter_index.py` checks every container image in
-the starter index against its registry.
+**The CI lane** `official-catalog` (`.github/workflows/v3-ci.yml`, part of
+the required `v3-ci-required`) runs `official_catalog.py check --main
+<main's copy>` whenever the catalog, its pinned key or this script change.
+It fails unless the committed catalog verifies, follows the rules above and,
+when its content differs from `main`'s, is newer than `main`'s. On a branch
+of this repository it then signs the catalog with the secret
+(`official_catalog.py sign --key-env OFFICIAL_CATALOG_SIGNING_KEY`: stamps
+`generated_at`, signs, checks the result against the pinned key, keeps the
+file's key order) and uploads it as the artifact `official-catalog`.
+Nothing pushes by itself: the author commits the signed file, so `main`
+stays protected and every commit on it went through a pull request.
 
-Publishing a real index is an **owner action**, done once, in this order.
-Where the index lives is also the owner's call — the natural place is next
-to the docs (`https://palaia.byte5.ai/market-index.json`, served by the
-palaia-homepage repo); the steps below say `<index-url>` for it.
+### How an add-on release lands in the catalog
 
-1. **Mint the real keypair** — on the publisher's own machine, never in CI
-   and never inside this repository:
+Nothing writes across repositories on its own. After an add-on repository
+published a release image (for example `ghcr.io/byte5ai/palaia-finance:0.3.0`
+with its `catalog-entry.json` on the release tag):
+
+1. In a worktree of palaia branched from `origin/main`, change that add-on's
+   entry in `starter-index.json`: the image tag and whatever the release's
+   `catalog-entry.json` says (settings, ports). If the new version needs a
+   palaia feature that older hubs lack, add `"min_hub_version": "<first palaia
+   version that has it>"` to the entry: older hubs keep their bundled entry
+   for that add-on.
+2. Open the pull request. The `official-catalog` lane fails, signs and
+   uploads the signed catalog; its run summary shows the commands:
+
+   ```bash
+   D=$(mktemp -d)
+   gh run download <run id> --repo byte5ai/palaia -n official-catalog -D "$D"
+   cp "$D/starter-index.json" v3/server/src/palaia_hub/market/data/starter-index.json
+   git commit -m 'chore(market): sign the official add-on catalog' v3/server/src/palaia_hub/market/data/starter-index.json
+   ```
+
+3. Push. The lane passes, and once the pull request is merged every hub
+   offers the new version within about an hour (its cache), as an update
+   for those who installed the add-on.
+
+When `main` changed the catalog in the meantime (another add-on's release),
+merge `origin/main` into the branch, keep both entries, and let the lane
+sign again: a catalog whose content changed must be newer than `main`'s.
+
+To check a catalog by hand, from `v3/`:
+
+```bash
+git show origin/main:v3/server/src/palaia_hub/market/data/starter-index.json > /tmp/main-catalog.json
+uv run python tools/official_catalog.py check --main /tmp/main-catalog.json
+```
+
+**Rotating the key** is a palaia release: generate a new pair with
+`sign_market_index.py gen-key` into a private temporary directory, store the
+private half with `gh secret set OFFICIAL_CATALOG_SIGNING_KEY --repo
+byte5ai/palaia < <file>`, delete the file, pin the new public key in
+`palaia_hub/market/official.py` and let the lane sign the catalog in the
+same pull request. Hubs of earlier releases keep refusing catalogs signed
+with the new key and stay on their last verified copy until they update.
+
+## `sign_market_index.py` — an operator's own curated index (SPEC-303)
+
+Next to palaia's official add-ons, a hub can follow a signed add-on index of
+its operator's own (MASTERPLAN §5.3, `palaia_hub.market.curated`). The hub
+only ever holds the **public** half of that keypair (`market.public_key` in
+the owner's `config.yaml`, set together with `market.index_url`) and refuses
+any fetched document that doesn't verify against it. palaia itself
+publishes no such index (no community index, issue #903); a hub without
+those settings lists palaia's official add-ons and the entries added by
+hand. The hub lists the index's entries after palaia's official add-ons
+(issue #931); an entry whose id is one of the official add-ons' is left out.
+
+The private key belongs wherever the operator keeps secrets (a password
+manager, a KMS, a hardware key), never in a repository: this script is only
+the tool that uses it locally.
+
+1. **Mint the keypair**, on the publisher's own machine:
 
    ```bash
    python3 v3/tools/sign_market_index.py gen-key --out ~/secure/market-index.key
    ```
 
-   Back `market-index.key` up where the project's other secrets live (a
-   password manager, a KMS, a hardware key). Keep the printed **public**
-   key; it is not secret.
+   Keep the printed **public** key; it is not secret.
 
-2. **Sign the index** you want to publish (an unsigned document with
-   `schema_version`, `generated_at`, `entries` — the starter index minus
-   its `signature` is a valid template):
+2. **Sign the index** (an unsigned document with `schema_version`,
+   `generated_at`, `entries`):
 
    ```bash
    python3 v3/tools/sign_market_index.py sign \
@@ -93,47 +150,17 @@ palaia-homepage repo); the steps below say `<index-url>` for it.
    `generated_at` must be **later** than the previous published document's
    — a hub refuses an older one as a rollback.
 
-3. **Publish `market-index.json`** at `<index-url>`, over HTTPS, as plain
-   static content. Every hub
-   re-fetches it at most once an hour
-   (`DEFAULT_TTL_SECONDS`), and only after a hub has verified one document
-   does it start enforcing the rollback check against it.
+3. **Publish `market-index.json`** over HTTPS as plain static content. A hub
+   re-fetches it at most once an hour (`DEFAULT_TTL_SECONDS`).
 
-4. **Tell hubs the new public key**, either way:
+4. **Tell the hub the URL and the public key** in its `config.yaml`:
 
-   - **Per hub, now** — in that hub's `config.yaml`:
+   ```yaml
+   market:
+     index_url: <index-url>
+     public_key: <the printed public key>
+   ```
 
-     ```yaml
-     market:
-       index_url: <index-url>
-       public_key: <the printed public key>
-     ```
-
-     The key is validated at load (base64, 32 raw bytes) and is deliberately
-     settable *only* in this owner-only file — no REST route or dashboard
-     control can move a hub's trust anchor.
-
-     The hub lists the index's entries next to the add-ons bundled with the
-     release, not instead of them (issue #931). An entry whose id is one of
-     the bundled add-ons' is left out: the bundled entry stays.
-
-   - **For every hub, permanently** — make the URL and key the package
-     defaults (`DEFAULT_INDEX_URL` in
-     `server/src/palaia_hub/market/curated.py`, plus a default public key
-     next to it) in a follow-up PR: a new default = a new hub release,
-     deliberately. Hubs that set `market.*` themselves keep their values.
-
-Every later publish repeats steps 2–3 only. Rotating the key repeats all
-four (and, until the release with the new default is out, hubs that have
-not set `market.public_key` see the old signature as "signed with the wrong
-key" and stay on their last verified copy).
-
-### The starter index
-
-The starter index shipped at
-`server/src/palaia_hub/market/data/starter-index.json` was produced with
-this script against a keypair generated solely for that purpose, whose
-private key was discarded after signing — it exists to give a fresh hub
-something real to browse and to exercise the verification path in tests,
-not as the production palaia index. It is empty now (see "Current state"
-above).
+   The key is validated at load (base64, 32 raw bytes) and is deliberately
+   settable *only* in this owner-only file — no REST route or dashboard
+   control can move a hub's trust anchor.

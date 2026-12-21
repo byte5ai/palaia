@@ -9,6 +9,7 @@ translated_from:
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "1676023533"
+  new-add-on-versions-without-a-palaia-update: "6624e66984"
   the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -188,6 +189,32 @@ Stromausfall auf halbem Weg angehalten hat, wird abgeschlossen oder
 rückgängig gemacht, wenn palaia wieder startet. Ein Add-on, dessen laufende
 Version du nicht genehmigt hast, wird nicht verbunden, und palaia sagt, was
 zu tun ist.
+
+## Neue Add-on-Versionen ohne palaia-Update {#new-add-on-versions-without-a-palaia-update}
+
+palaias eigene Add-ons (Browser, Finance und X) kommen mit einem Katalog:
+welche Version jedes Add-ons palaia anbietet und nach welchen Einstellungen
+es fragt. Dein Server lädt den aktuellen Katalog online von palaia, etwa
+einmal pro Stunde, während du die Seite Add-ons nutzt. So erscheint eine neue
+Version eines dieser Add-ons als Update, ohne auf die nächste palaia-Version
+zu warten.
+
+- palaia prüft die Signatur des Katalogs, bevor es ihn nutzt. Ein Katalog,
+  den palaia nicht signiert hat, der älter ist als der, den dein Server schon
+  hat, oder der auf ein Add-on zeigt, das palaia nicht veröffentlicht, wird
+  nicht genutzt.
+- Lässt sich der Katalog nicht laden, etwa ohne Internet, sagt **Entdecken**
+  das und zeigt den Katalog, den dein Server zuletzt geladen hat, oder den,
+  der mit deiner palaia-Version kam, mit dem Grund für die Server-Admins und
+  einem Knopf **Erneut prüfen**. Aus einem Katalog, den palaia nicht prüfen
+  konnte, wird nichts installiert.
+- Eine KI-App, der du erlaubt hast, [palaia zu verwalten](/manage-palaia/),
+  kann den Katalog auch neu laden und sagt dir, woher die Liste kommt.
+- Der Katalog wird über palaias [Netzwerkroute](/network-route/) geladen,
+  wie alles, was palaia aus dem Internet holt.
+- Eine neue Add-on-Version, die ein neueres palaia braucht, wird erst
+  angeboten, wenn du palaia aktualisiert hast. Bis dahin bietet palaia die
+  Version an, die mit ihm kam.
 
 ## Der Browser {#the-browser}
 

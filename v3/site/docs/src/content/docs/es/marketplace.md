@@ -9,6 +9,7 @@ translated_from:
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "3465cb0923"
   keeping-tools-current: "1676023533"
+  new-add-on-versions-without-a-palaia-update: "6624e66984"
   the-browser: "ae63e20294"
   finance: "25ec79faed"
   x: "ff2af41569"
@@ -182,6 +183,32 @@ borran las claves que escribiste para él. Una instalación o actualización que
 un reinicio o un corte de luz dejó a medias se termina o se deshace cuando
 palaia vuelve a arrancar. Un complemento cuya versión en marcha no aprobaste
 no se conecta, y palaia te dice qué hacer.
+
+## Versiones nuevas de complementos sin actualizar palaia {#new-add-on-versions-without-a-palaia-update}
+
+Los complementos propios de palaia (Browser, Finance y X) vienen con un
+catálogo: qué versión de cada complemento ofrece palaia y qué ajustes pide.
+Tu servidor carga el catálogo actual de palaia en línea, más o menos una vez
+por hora mientras usas la página Complementos, así que una versión nueva de
+uno de estos complementos aparece como actualización sin esperar a la
+próxima versión de palaia.
+
+- palaia comprueba la firma del catálogo antes de usarlo. No se usa un
+  catálogo que palaia no haya firmado, que sea más antiguo que el que ya
+  tiene tu servidor o que apunte a un complemento que palaia no publica.
+- Si el catálogo no se puede cargar, por ejemplo sin internet, **Explorar**
+  lo dice y muestra el catálogo que tu servidor cargó por última vez, o el
+  que vino con tu versión de palaia, con el motivo para quien administra el
+  servidor y un botón **Comprobar de nuevo**. No se instala nada de un
+  catálogo que palaia no pudo comprobar.
+- Una app de IA a la que hayas permitido [administrar palaia](/manage-palaia/)
+  también puede volver a cargar el catálogo y te dice de dónde viene la
+  lista.
+- El catálogo se carga por la [ruta de red](/network-route/) de palaia, como
+  todo lo que palaia trae de internet.
+- Una versión nueva de un complemento que necesita un palaia más nuevo no se
+  ofrece hasta que actualices palaia. Hasta entonces palaia ofrece la versión
+  que vino con él.
 
 ## El navegador {#the-browser}
 
