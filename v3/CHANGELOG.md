@@ -38,6 +38,12 @@ capability a user would notice.
   sets `RestrictSUIDSGID=`, which makes systemd refuse `openat2()`; tar
   builds that open archive members that way failed on every file with
   "Cannot open: Function not implemented" (#1235).
+- On the Raspberry Pi, an update from the dashboard brings the AI tools
+  helper and its systemd units to the new version too, and takes them back
+  with the rest if the update is rolled back. Until now a Pi kept the helper
+  of the image it was flashed with, so fixes to it (such as the one above)
+  never reached it. This works from the first update the new updater
+  carries out, that is on a Pi flashed with this version or later (#1237).
 
 ### Dashboard
 
@@ -59,6 +65,59 @@ capability a user would notice.
 - The Overview's AI apps card says "Connected" once for apps that sign in
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
+
+### Install and update
+
+- The install skill keeps the setup code to you: with your own SSH key it
+  could be the first to create `~/.palaia-setup`, and under the usual umask
+  the folder and the log with the setup page's address and code were
+  readable by other users of your computer. Folder and log are now yours
+  alone (#1177).
+- `palaia update` without `--file` names `docker-compose.yml` in every
+  compose call of the line it prints. Before, that line followed a
+  `COMPOSE_FILE` set in the shell and could download and restart another
+  compose project than the file the command had read and changed (#1180).
+- The setup extension for the Claude app sends your SSH password only to a
+  prompt that asks for the password. A server whose first question at login
+  was a hidden one-time code got the password typed into that field; now
+  the extension stops and says so (#1181).
+- The setup extension no longer hangs when the lock of its list of server
+  keys cannot be used (a link in its place, or a left-over lock it may not
+  remove); it stops and names the file to remove (#1182).
+
+### Telegram and Claude Code sessions
+
+- A Telegram message waiting for a Claude Code session no longer gains the
+  right to answer its tool prompts when the owner changes the chat's rule
+  before the session takes it: it keeps at most the right it had when it
+  arrived, and only while the chat's rule still points at that session's
+  channel (#1166).
+- A message from another agent no longer gets lost when a second Claude
+  Code session takes the channel over right after the first session's
+  answer from palaia went missing on the way: the first session gets the
+  message again before it hears that it was taken over (#1167).
+- Switching a tool set's messenger off now also stops a Claude Code
+  session's wait that is already running from reading that session's
+  messenger mail (#1193).
+- With more than 500 messages from other agents open, the Claude Code
+  channel no longer forgets the oldest ones and pushes them into the
+  session a second time; Claude can still answer or acknowledge each of
+  them. palaia hands a session at most 500 open ones at a time, and the
+  rest follow as Claude handles the earlier ones (#1168).
+- Each tool approval sent to Telegram carries a short code of its own. An
+  answer to an earlier approval can no longer approve a newer one that
+  Claude Code happened to ask under the same code (#1191).
+- An answer to a tool approval from the first chat now counts even when it
+  arrives while palaia is still sending the approval to further chats; it
+  was dropped, and the approval stayed open after a "no" (#1197).
+- A long tool approval sent to Telegram in several parts stops going out
+  as soon as the right to send it is gone: when the owner changes the rule,
+  another session takes the channel over, or a group named by its public
+  @name gives that name up. palaia checks this before every part (#1192).
+- Removing or adding a rule for one chat of a bot now needs the signed-in
+  owner when a rule for every chat (or for a public @name) of that bot lets
+  named people approve tool use: the change decides whether that chat falls
+  under the approval rule (#1190).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

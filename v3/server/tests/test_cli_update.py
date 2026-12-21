@@ -27,8 +27,8 @@ def test_update_with_no_channel_just_prints_the_two_commands(
     main(["update"])
 
     out = capsys.readouterr().out
-    assert "docker compose pull" in out
-    assert "docker compose up -d" in out
+    assert "docker compose -f docker-compose.yml pull" in out
+    assert "docker compose -f docker-compose.yml up -d" in out
     # No channel requested — the file is untouched.
     assert compose.read_text(encoding="utf-8") == "image: ghcr.io/byte5ai/palaia:stable\n"
 
@@ -44,8 +44,8 @@ def test_update_with_a_channel_rewrites_the_file_and_prints_the_commands(
 
     out = capsys.readouterr().out
     assert "beta" in out
-    assert "docker compose pull" in out
-    assert "docker compose up -d" in out
+    assert "docker compose -f docker-compose.yml pull" in out
+    assert "docker compose -f docker-compose.yml up -d" in out
     assert compose.read_text(encoding="utf-8") == "image: ghcr.io/byte5ai/palaia:beta\n"
 
 
@@ -59,9 +59,12 @@ def test_update_against_the_shipped_compose_file_prints_correct_commands(
 
     out = capsys.readouterr().out
     lines = [line.strip() for line in out.splitlines() if line.strip()]
-    # The same one line the dashboard shows a compose install (#822), and
-    # plain words around it.
-    assert "docker compose pull && docker compose up -d" in lines
+    # The one line of the dashboard for a compose install (#822), naming the
+    # file it read (#1180), and plain words around it.
+    assert (
+        "docker compose -f docker-compose.yml pull && docker compose -f docker-compose.yml up -d"
+        in lines
+    )
     assert "recreate" not in out.lower()
     assert "pull the" not in out.lower()
     assert "container" not in out.lower()
@@ -149,8 +152,8 @@ def test_update_with_a_channel_prints_the_line_that_checks_the_image_first(
     main(["update", "--channel", "beta"])
 
     out = capsys.readouterr().out
-    assert "docker compose config --images" in out
-    assert out.index("config --images") < out.index("docker compose pull")
+    assert "docker compose -f docker-compose.yml config --images" in out
+    assert out.index("config --images") < out.index("docker-compose.yml pull")
 
 
 @pytest.mark.parametrize("channel", [None, "beta"])
@@ -208,6 +211,55 @@ def test_update_with_a_file_runs_every_compose_call_on_that_file(
 
 
 @pytest.mark.parametrize("channel", [None, "beta"])
+def test_update_without_a_file_runs_every_compose_call_on_the_file_it_read(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    channel: str | None,
+) -> None:
+    """#1180: without ``--file`` the command reads and edits
+    ``./docker-compose.yml``, but printed compose calls without ``-f``. Those
+    follow ``COMPOSE_FILE`` from the environment (or a ``compose.yaml`` next
+    to the file), so the line pulled and restarted another project."""
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    main(["update", *(["--channel", channel] if channel else [])])
+
+    line = _printed_line(capsys.readouterr().out)
+    calls, code = run_sh(f"COMPOSE_FILE=other/compose.yml; export COMPOSE_FILE; {line}", tmp_path)
+    assert code == 0
+    expected = ["config --images"] if channel else []
+    assert calls == [
+        f"compose -f docker-compose.yml {rest}" for rest in [*expected, "pull", "up -d"]
+    ]
+
+
+@pytest.mark.parametrize("channel", [None, "beta"])
+def test_update_without_a_file_on_windows_names_the_file_it_read(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    channel: str | None,
+) -> None:
+    """#1180, the PowerShell line: every compose call names the file."""
+    monkeypatch.setattr(cli_update, "on_windows", lambda: True)
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text("image: ghcr.io/byte5ai/palaia:stable\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+
+    main(["update", *(["--channel", channel] if channel else [])])
+
+    out = capsys.readouterr().out
+    file = "docker-compose.yml"
+    expected = (
+        compose_update_powershell(channel, file) if channel else compose_pull_powershell(file)
+    )
+    assert f"  {expected}\n" in out
+
+
+@pytest.mark.parametrize("channel", [None, "beta"])
 def test_update_with_a_file_on_windows_runs_every_compose_call_on_that_file(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -245,7 +297,7 @@ def test_the_fix_for_a_mirror_image_on_windows_is_a_line_powershell_runs(
 
     err = capsys.readouterr().err
     assert "&&" not in err
-    assert compose_pull_powershell() in err
+    assert compose_pull_powershell("docker-compose.yml") in err
 
 
 #: Run in a child Python that looks like Windows to palaia: the Unix-only
@@ -285,5 +337,5 @@ def test_update_starts_on_windows(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     assert compose.read_text(encoding="utf-8") == "image: ghcr.io/byte5ai/palaia:beta\n"
-    assert f"  {compose_update_powershell('beta')}\n" in result.stdout
+    assert f"  {compose_update_powershell('beta', 'docker-compose.yml')}\n" in result.stdout
     assert "loaded the full CLI: False" in result.stdout

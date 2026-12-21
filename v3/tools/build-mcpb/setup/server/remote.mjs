@@ -53,17 +53,64 @@ export function findAgent(config, { platform = process.platform, run = execFileS
 }
 
 /**
- * The keyboard-interactive answer: the password, for one single hidden
- * prompt, once. A server that asks anything else (several prompts at once,
- * a visible prompt, or a second round after the password, such as a
- * one-time code) gets no answer: `onStop` is called and the login stops
- * there, so the password never goes into a field meant for something else.
+ * What a keyboard-interactive prompt must say to get the password: "password"
+ * in one of the languages SSH servers and PAM ask in. Matched as whole words,
+ * on the text in lower case and, for Latin letters, without accents.
  */
-export function passwordPrompter(password, onStop) {
+const PASSWORD_WORDS =
+  /(?<![\p{L}\p{N}])(?:password|passwd|passwort|kennwort|mot de passe|contrasena|senha|palavra-passe|wachtwoord|losenord|adgangskode|passord|salasana|hasło|haslo|heslo|parola|jelszo|sifre|пароль)(?![\p{L}\p{N}])|パスワード|密码|密碼|비밀번호/u;
+
+/**
+ * Words that make a prompt something other than the password the settings
+ * hold, even when it says "password": a one-time code or token (a "one-time
+ * password" too), a second factor, or a new password to set or repeat.
+ */
+const NOT_THE_PASSWORD =
+  /(?<![\p{L}\p{N}])(?:one[- ]?time|otp|totp|hotp|oath|codes?|codigo|codice|kod|token|passcode|pin|tan|verif\p{L}*|2fa|mfa|two[- ]?factor|second factor|authenticator|duo|yubikey|einmal\p{L}*|new|neu\p{L}*|nouve\p{L}*|nuev\p{L}*|nuov\p{L}*|again|retype|re-?enter|repeat|confirm\p{L}*)(?![\p{L}\p{N}])/u;
+
+/**
+ * The text in lower case, and the same without accents (é -> e). The login's
+ * own user and server names and any `user@host` are left out first: they are
+ * no words of the prompt (a server named `code.example.com` still asks for
+ * the password with "tester@code.example.com's password:").
+ */
+function forms(text, names = []) {
+  let lower = String(text || "").toLowerCase().replace(/\S*@\S*/g, " ");
+  for (const word of names) {
+    if (word) lower = lower.split(String(word).toLowerCase()).join(" ");
+  }
+  return [lower, lower.normalize("NFKD").replace(/\p{M}/gu, "")];
+}
+
+/**
+ * Whether one keyboard-interactive round is a plain ask for the password:
+ * one hidden prompt that names the password, and nothing in the round (its
+ * name, instructions or prompt) that names a one-time code, a second factor
+ * or a new password (issue #1181). `names`: the login's user and server
+ * names, which are no words of the prompt.
+ */
+export function isPasswordRound(name, instructions, prompts, names = []) {
+  const list = Array.isArray(prompts) ? prompts : [];
+  if (list.length !== 1 || !list[0] || list[0].echo !== false) return false;
+  const prompt = forms(list[0].prompt, names);
+  if (!prompt.some((text) => PASSWORD_WORDS.test(text))) return false;
+  const round = [...forms(name, names), ...forms(instructions, names), ...prompt];
+  return !round.some((text) => NOT_THE_PASSWORD.test(text));
+}
+
+/**
+ * The keyboard-interactive answer: the password, once, for a round that is
+ * plainly an ask for it (`isPasswordRound`). A server that asks anything
+ * else (several prompts at once, a visible prompt, a prompt that does not
+ * name the password or names a one-time code, or a second round after the
+ * password) gets no answer: `onStop` is called and the login stops there, so
+ * the password never goes into a field meant for something else. `names`:
+ * the login's user and server names (see `isPasswordRound`).
+ */
+export function passwordPrompter(password, onStop, names = []) {
   let answered = false;
-  return (_name, _instructions, _lang, prompts, finish) => {
-    const list = Array.isArray(prompts) ? prompts : [];
-    if (!answered && list.length === 1 && list[0] && list[0].echo === false) {
+  return (name, instructions, _lang, prompts, finish) => {
+    if (!answered && isPasswordRound(name, instructions, prompts, names)) {
       answered = true;
       return finish([password]);
     }
@@ -117,7 +164,7 @@ export function loginMethods(config, { agent = "", onChallenge = () => {} } = {}
       auth: {
         type: "keyboard-interactive",
         username: user,
-        prompt: passwordPrompter(config.password, onChallenge),
+        prompt: passwordPrompter(config.password, onChallenge, [user, config.host]),
       },
     });
   }

@@ -192,6 +192,59 @@ async def test_a_sender_dropped_from_the_rule_is_not_handed_over(
 
 
 @pytest.mark.anyio
+async def test_a_queued_message_gains_no_approval_right_from_the_chats_new_rule(
+    service: TelegramService,
+) -> None:
+    """Issue #1166: a message queued for the session keeps at hand-over at
+    most the approval right it had when it was queued, and only while the
+    rule routing its chat still points at this channel. A sender named only
+    on a rule that now delivers elsewhere approves nothing here."""
+    opened = await _listen(service)
+    # Eve writes in the open group (no approver), then Ada in her own chat.
+    assert (
+        await service.handle_update(
+            "personal", message_update(1, chat_id=5555, text="yes abcde", sender=EVE)
+        )
+    ).delivered
+    assert (
+        await service.handle_update("personal", message_update(2, chat_id=4242, text="yes abcde"))
+    ).delivered
+    # Before the session takes them, the owner points both chats at another
+    # session (Eve now named there) — Ada's rule keeps her name.
+    elsewhere = {"kind": "session", "session": "desk", "profile": "default"}
+    service.apply_settings(
+        TelegramSettings.model_validate(
+            {
+                **SETTINGS,
+                "routes": [
+                    SETTINGS["routes"][0] | {"destination": elsewhere},
+                    SETTINGS["routes"][1] | {"destination": elsewhere, "senders": [EVE["id"]]},
+                    SETTINGS["routes"][2],
+                ],
+            }
+        )
+    )
+    taken = await _take(service, opened)
+    assert [(m.chat_id, m.approver) for m in taken] == [(5555, False), (4242, False)]
+
+    # The same while the rule still points here: naming Eve after her
+    # message was queued gives that message no approval right.
+    service.apply_settings(TelegramSettings.model_validate(SETTINGS))
+    assert (
+        await service.handle_update(
+            "personal", message_update(4, chat_id=5555, text="yes abcde", sender=EVE)
+        )
+    ).delivered
+    named = SETTINGS["routes"][1] | {"senders": [EVE["id"]]}
+    service.apply_settings(
+        TelegramSettings.model_validate(
+            {**SETTINGS, "routes": [SETTINGS["routes"][0], named, SETTINGS["routes"][2]]}
+        )
+    )
+    assert [(m.chat_id, m.approver) for m in await _take(service, opened)] == [(5555, False)]
+
+
+@pytest.mark.anyio
 async def test_channel_info_says_when_a_rule_names_its_senders(
     service: TelegramService,
 ) -> None:
@@ -269,6 +322,111 @@ async def test_a_tool_prompt_goes_only_where_an_approver_may_still_answer(
     )
     assert (await _prompt(service, opened)).sent == []
     assert _sent_to(api) == ["4242", "4242"]
+
+
+def _after_first_part(api: FakeBotApi, then: Any) -> None:
+    """Run ``then`` once the first part of a prompt went out."""
+    send = api.send_message
+
+    async def sending(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        sent = await send(*args, **kwargs)
+        if len(api.sent) == 1:
+            await then()
+        return sent
+
+    api.send_message = sending  # type: ignore[method-assign]
+
+
+@pytest.mark.anyio
+async def test_the_rest_of_a_prompt_does_not_go_out_once_the_right_is_gone(
+    service: TelegramService, api: FakeBotApi
+) -> None:
+    """Issue #1192: the owner takes the approver off the rule, or another
+    session takes the channel over, while a long tool prompt goes out part
+    by part. The remaining parts do not go out with the old rights, and the
+    chat does not count as reached."""
+    opened = await _listen(service)
+    assert (await service.handle_update("personal", message_update(1, chat_id=4242))).delivered
+    await _take(service, opened)
+
+    async def narrow() -> None:
+        narrowed = SETTINGS["routes"][0] | {"senders": [12345]}
+        service.apply_settings(
+            TelegramSettings.model_validate(
+                {**SETTINGS, "routes": [narrowed, *SETTINGS["routes"][1:]]}
+            )
+        )
+
+    _after_first_part(api, narrow)
+    revoked = await _prompt(service, opened)
+    assert (revoked.sent, revoked.skipped) == ([], 1)
+    assert _sent_to(api) == ["4242"]
+
+
+@pytest.mark.anyio
+async def test_the_rest_of_a_prompt_does_not_go_out_after_a_takeover(
+    service: TelegramService, api: FakeBotApi
+) -> None:
+    channels = service.channels
+    assert channels is not None
+    opened = await _listen(service)
+    assert (await service.handle_update("personal", message_update(1, chat_id=4242))).delivered
+    await _take(service, opened)
+
+    async def take_over() -> None:
+        await channels.open(profile="default", name="laptop", takeover=True)
+
+    _after_first_part(api, take_over)
+    taken = await _prompt(service, opened)
+    assert (taken.sent, taken.skipped) == ([], 1)
+    assert _sent_to(api) == ["4242"]
+
+
+@pytest.mark.anyio
+async def test_a_prompt_by_public_name_goes_only_where_the_name_still_is(
+    service: TelegramService, api: FakeBotApi
+) -> None:
+    """Issue #1192: a rule that names a group by its public @name covers the
+    group only while it has that name. The name the approver wrote under is
+    checked with Telegram before every part, not taken from memory."""
+    by_name = {
+        "bot": "personal",
+        "chat": "@opsroom",
+        "destination": {"kind": "session", "session": "laptop", "profile": "default"},
+        "senders": [ADA],
+    }
+    service.apply_settings(
+        TelegramSettings.model_validate(
+            {
+                **SETTINGS,
+                "routes": [*SETTINGS["routes"], by_name],
+                "grants": [
+                    {"profile": "default", "bots": ["personal"], "chats": ["4242", "5555", "-77"]}
+                ],
+            }
+        )
+    )
+    opened = await _listen(service)
+    api.chat_usernames["-77"] = "opsroom"
+    assert (
+        await service.handle_update(
+            "personal", message_update(1, chat_id=-77, chat_username="opsroom")
+        )
+    ).delivered
+    await _take(service, opened)
+    reached = await _prompt(service, opened)
+    assert [d.chat_id for d in reached.sent] == [-77]
+    assert _sent_to(api) == ["-77", "-77"]
+
+    # The group gives the name up between two parts: the rest stays back.
+    async def rename() -> None:
+        api.chat_usernames["-77"] = "elsewhere"
+
+    api.sent.clear()
+    _after_first_part(api, rename)
+    moved = await _prompt(service, opened)
+    assert (moved.sent, moved.skipped) == ([], 1)
+    assert _sent_to(api) == ["-77"]
 
 
 @pytest.mark.anyio

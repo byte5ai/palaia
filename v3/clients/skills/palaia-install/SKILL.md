@@ -234,7 +234,7 @@ your check line without its final word true; `<line>`: the installer line), allo
 minutes: within five they show the page's `Open` address and `Code`; tell them at once.
 
 ```
-mkdir -p ~/.palaia-setup; <login> '<line>' >~/.palaia-setup/install.log 2>&1 </dev/null &
+umask 077; mkdir -p ~/.palaia-setup && chmod 700 ~/.palaia-setup; <login> '<line>' >~/.palaia-setup/install.log 2>&1 </dev/null &
 i=0; until grep -qE '^ +Code |palaia: done|ERROR:' ~/.palaia-setup/install.log || [ $i -ge 60 ]; do sleep 5; i=$((i+1)); done; date +%H:%M; cat ~/.palaia-setup/install.log
 ```
 

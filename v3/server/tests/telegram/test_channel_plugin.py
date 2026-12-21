@@ -25,6 +25,7 @@ import asyncio
 import json
 import os
 import queue
+import re
 import shutil
 import socket
 import subprocess
@@ -714,6 +715,57 @@ def test_a_pushed_envelope_is_acknowledged_only_when_claude_acts_on_it() -> None
     assert out["left"] == []
 
 
+def test_an_unacknowledged_envelope_is_never_forgotten_nor_pushed_twice() -> None:
+    """Issue #1168: with more envelopes open than the plugin remembers, it
+    forgot the oldest one although Claude had not acknowledged it; the hub
+    then handed it over again and the plugin pushed it a second time, and
+    answer_message no longer knew whom to answer. Only acknowledged ones
+    make room, and a wait never names more than the hub accepts."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const n = m.REMEMBERED_ENVELOPES + 1;"
+        "  const item = (i) => ({ envelope: { id: `e${i}`, from: 'peer', type: 'inform',"
+        "    subject: `s${i}`, body: 'b', created_at: i }, thread: `e${i}` });"
+        "  const calls = [];"
+        "  const hub = { callTool: async (name, args) => {"
+        "    calls.push([name, args]);"
+        "    return { structuredContent: { envelopes: [{ id: 'r1' }] } }; } };"
+        "  let pushed = 0;"
+        "  const channel = new m.Channel(hub, { name: 'laptop', emit: () => { pushed++; } });"
+        "  channel.handle = 'h'; channel.secret = 's';"
+        "  for (let i = 0; i < n; i++) channel._deliverEnvelope(item(i));"
+        "  channel._deliverEnvelope(item(0));"
+        "  const named = channel.pushedIds();"
+        "  const remembered = channel.envelopes.size;"
+        "  const answered = await m.callTool(hub, 'answer_message',"
+        "    { envelope_id: 'e0', text: 'ok' }, channel);"
+        "  for (let i = 1; i <= 3; i++) await channel.acknowledge(`e${i}`);"
+        "  console.log(JSON.stringify({ pushed, remembered,"
+        "    named: named.length, first: named[0], answered: !answered.isError,"
+        "    after: channel.envelopes.size, keeps: channel.envelopes.has('e4'),"
+        "    limit: m.REMEMBERED_ENVELOPES }));"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    out = json.loads(result.stdout)
+    limit = out["limit"]
+    # Every open one kept; the oldest, handed over again, not pushed again.
+    assert out["pushed"] == limit + 1
+    assert out["remembered"] == limit + 1
+    # A wait names no more than the hub accepts.
+    assert (out["named"], out["first"]) == (limit, "e0")
+    assert out["answered"] is True
+    # Acknowledged ones make room; open ones stay.
+    assert out["after"] == limit
+    assert out["keeps"] is True
+
+
 def test_an_answer_goes_out_from_the_session_the_envelope_reached() -> None:
     """Issue #1084: only an envelope's recipient may answer it, so after the
     plugin reopened its channel under a new handle, answer_message still
@@ -856,14 +908,16 @@ def test_tool_approvals_are_relayed_to_the_named_senders_only(
         [prompt] = fake_api.sent
         assert prompt["chat_id"] == "4242"
         assert "Bash" in prompt["text"] and "make deploy" in prompt["text"]
-        assert 'Reply "yes abcde"' in prompt["text"]
+        # The code to answer with is the plugin's own for this prompt
+        # (issue #1191); the verdict carries Claude Code's request id.
+        code = _answer_code(prompt["text"])
 
         # Eve writes in the open group: her answer is no verdict and no
         # message for Claude either.
         # Ada answers after the prompt reached her chat.
         after = prompt["message_id"] + 1
-        deliver(2, 5555, "yes abcde", sender={"id": 99, "first_name": "Eve"}, message_id=after)
-        deliver(3, 4242, "YES abcde", message_id=after)
+        deliver(2, 5555, f"yes {code}", sender={"id": 99, "first_name": "Eve"}, message_id=after)
+        deliver(3, 4242, f"YES {code}", message_id=after)
         seen: list[dict[str, Any]] = []
         verdict = plugin.next_where(
             lambda m: seen.append(m) or m.get("method") == "notifications/claude/channel/permission"
@@ -874,6 +928,13 @@ def test_tool_approvals_are_relayed_to_the_named_senders_only(
         assert "ignored an answer" in plugin.log()
     finally:
         _stop(plugin.process)
+
+
+def _answer_code(text: str) -> str:
+    """The code a relayed prompt asks to answer with."""
+    match = re.search(r'Reply "yes ([a-km-z]{5})" to allow it or "no \1" to deny it', text)
+    assert match, text
+    return match.group(1)
 
 
 def _relay_plugin(hub: _Hub, home: Path) -> _Plugin:
@@ -956,21 +1017,107 @@ def test_a_verdict_counts_only_for_an_open_prompt_once_from_where_it_went(
             time.sleep(0.05)
         [prompt] = fake_api.sent
         assert prompt["chat_id"] == "4242"
+        code = _answer_code(prompt["text"])
         # A message written before the prompt reached the chat (a late copy
         # of an old answer with the same code) is no answer to it.
-        _write(relay_hub, 4, "yes abcde", message_id=prompt["message_id"] - 1)
+        _write(relay_hub, 4, f"yes {code}", message_id=prompt["message_id"] - 1)
         _write(relay_hub, 5, "marker two", message_id=prompt["message_id"] + 1)
         assert _verdicts(_until_text(plugin, "marker two")) == []
 
         # The first answer after it counts, once.
-        _write(relay_hub, 6, "no abcde", message_id=prompt["message_id"] + 2)
-        _write(relay_hub, 7, "yes abcde", message_id=prompt["message_id"] + 3)
+        _write(relay_hub, 6, f"no {code}", message_id=prompt["message_id"] + 2)
+        _write(relay_hub, 7, f"yes {code}", message_id=prompt["message_id"] + 3)
         _write(relay_hub, 8, "marker three", message_id=prompt["message_id"] + 4)
         assert _verdicts(_until_text(plugin, "marker three")) == [
             {"request_id": "abcde", "behavior": "deny"}
         ]
     finally:
         _stop(plugin.process)
+
+
+#: A plugin channel with the relay on and a stand-in hub whose
+#: telegram_channel_prompt answers from ``prompted`` (a list of resolvers the
+#: script fills): the prompt reaches chat 4242 as message ``100 * n``.
+_RELAY_SCRIPT_HEAD = (
+    "import(process.argv[1]).then(async (m) => {"
+    "  const emitted = []; const prompts = []; const release = [];"
+    "  const hub = { callTool: async (name, args) => {"
+    "    prompts.push(args.parts.join('\\n'));"
+    "    const n = prompts.length;"
+    "    const answer = { structuredContent: { sent: ["
+    "      { bot: 'personal', chat_id: 4242, message_id: 100 * n }] } };"
+    "    if (!globalThis.HOLD) return answer;"
+    "    return new Promise((resolve) => release.push(() => resolve(answer)));"
+    "  } };"
+    "  const channel = new m.Channel(hub, { name: 'laptop', emit: (x) => emitted.push(x) });"
+    "  channel.handle = 'h'; channel.secret = 's'; channel.relay = true;"
+    '  const code = (text) => /Reply "yes ([a-km-z]{5})"/.exec(text)[1];'
+    "  const say = (text, message_id) => channel._deliver({ bot: 'personal',"
+    "    chat_id: 4242, message_id, text, approver: true });"
+    "  const ask = (id) => channel.relayPermission({ request_id: id, tool_name: 'Bash',"
+    "    description: 'Deploy' });"
+    "  const verdicts = () => emitted.filter((x) => x.method ==="
+    "    'notifications/claude/channel/permission').map((x) => x.params);"
+)
+
+
+def _run_relay_script(body: str) -> Any:
+    assert _NODE is not None
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", _RELAY_SCRIPT_HEAD + body + "});", _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def test_an_answer_to_an_earlier_prompt_never_approves_one_with_the_same_id() -> None:
+    """Issue #1191: Claude Code asked under request id "abcde" before, and
+    asks again under the same id. Ordering alone accepted an answer to the
+    first prompt, written after the second one went out, for the second.
+    Each prompt carries an answer code of its own, so only an answer naming
+    the second prompt's code decides it."""
+    out = _run_relay_script(
+        "  await ask('abcde');"
+        "  await ask('abcde');"
+        "  const [first, second] = prompts.map(code);"
+        "  say(`yes ${first}`, 201);"
+        "  const late = verdicts().length;"
+        "  say(`no ${second}`, 202);"
+        "  console.log(JSON.stringify({ distinct: first !== second, late,"
+        "    verdicts: verdicts() }));"
+    )
+    assert out["distinct"] is True
+    assert out["late"] == 0
+    assert out["verdicts"] == [{"request_id": "abcde", "behavior": "deny"}]
+
+
+def test_an_answer_that_comes_back_while_the_prompt_still_goes_out_counts() -> None:
+    """Issue #1197: the hub sends a prompt to one chat after the other, and
+    the person in the first chat may answer before the hub has said where
+    the prompt went. That answer is held until it has, then checked against
+    the prompt's message in that chat — not dropped, which left the request
+    open after a denial."""
+    out = _run_relay_script(
+        "  globalThis.HOLD = true;"
+        "  const asking = ask('abcde');"
+        "  while (!release.length) await new Promise((r) => setTimeout(r, 5));"
+        "  const c = code(prompts[0]);"
+        "  say(`yes ${c}`, 99);"
+        "  say(`no ${c}`, 101);"
+        "  const before = verdicts().length;"
+        "  release[0]();"
+        "  await asking;"
+        "  say(`yes ${c}`, 102);"
+        "  console.log(JSON.stringify({ before, verdicts: verdicts(),"
+        "    open: channel.pending.size }));"
+    )
+    assert out["before"] == 0
+    # Written before the prompt there: no answer to it. The denial counts,
+    # once; the prompt is closed.
+    assert out["verdicts"] == [{"request_id": "abcde", "behavior": "deny"}]
+    assert out["open"] == 0
 
 
 def _prompt_outcome(plugin: _Plugin, fake_api: FakeBotApi, sent_before: int) -> None:
