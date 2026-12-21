@@ -96,6 +96,23 @@ async def test_only_the_signed_in_owner_changes_anything(tmp_path: Path) -> None
         assert [v["change"] for v in history.json()] == ["created"]
 
 
+async def test_the_computers_are_listed_only_to_the_signed_in_owner(tmp_path: Path) -> None:
+    """Names, systems, ids and sync reports (with file paths) went to anyone
+    the ``locked`` dashboard lets in, while ``/api/devices`` needs the owner."""
+    svc = make_service(tmp_path)
+    svc.record_report("dev-1", {"files": [{"path": "/home/someone/.codex/AGENTS.md"}]})
+    app = _app(svc)
+    async with _client(app, owner=False) as anon:
+        response = await anon.get("/api/agent-rules/devices")
+        assert response.status_code == 403, response.text
+        assert "signed-in owner" in response.json()["detail"]
+        assert "laptop" not in response.text and "dev-1" not in response.text
+    async with _client(app) as owner:
+        listed = await owner.get("/api/agent-rules/devices")
+        assert listed.status_code == 200, listed.text
+        assert [d["id"] for d in listed.json()] == ["dev-1", "dev-2"]
+
+
 async def test_a_refusal_comes_in_the_callers_language(tmp_path: Path) -> None:
     svc = make_service(tmp_path)
     async with _client(_app(svc), lang="de") as owner:

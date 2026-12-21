@@ -341,7 +341,7 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
   `damaged`.
 A device that signs out loses its entry in `devices`.
 
-## Dashboard (`/api/agent-rules`, owner-only writes)
+## Dashboard (`/api/agent-rules`, owner-only writes and computers)
 | Route | Use |
 |---|---|
 | `GET /api/agent-rules` | everything above but history, plus `apps` catalog and per rule `review_due` |
@@ -354,7 +354,7 @@ A device that signs out loses its entry in `devices`.
 | `POST …/hooks`, `PUT …/hooks/{id}`, `DELETE …/hooks/{id}` | your hooks |
 | `PUT /api/agent-rules/settings` | budget, digest |
 | `POST /api/agent-rules/preview {app, project?}` | briefing + file block + lengths |
-| `GET /api/agent-rules/devices`, `POST …/devices/{id}/stop`, `POST …/devices/{id}/resume` | computers |
+| `GET /api/agent-rules/devices`, `POST …/devices/{id}/stop`, `POST …/devices/{id}/resume` | computers; the list, too, only for the signed-in owner, like `/api/devices` |
 
 Page **Agent rules** (sidebar, next to AI apps), tabs:
 - **Rules**: grouped by the four levels, filter by app and project, add and
