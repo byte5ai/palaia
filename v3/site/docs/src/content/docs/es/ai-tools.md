@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5ffea00879"
   _intro: "c3093c8288"
   which-tools: "88c6d05752"
-  install-and-sign-in-from-the-dashboard: "3646ad52b3"
+  install-and-sign-in-from-the-dashboard: "2d908e634f"
   what-palaia-never-touches: "a7cff2003f"
   what-runs-cost: "cb1d89c4c4"
   if-something-doesnt-work: "11aedf0fbc"
@@ -60,8 +60,12 @@ Abre **Ajustes › Herramientas de IA**. Cada herramienta tiene una fila:
   que esa comprobación funcione, no puedes elegir la herramienta como modelo
   de palaia.
 - **Comprobando**: palaia se asegura de que la herramienta se puede limitar
-  antes de ofrecerla (consulta más abajo). Tarda un minuto tras el primer
-  inicio de sesión y tras cada actualización de la herramienta.
+  antes de ofrecerla (consulta más abajo). Se hace tras el primer inicio de
+  sesión y tras cada actualización de la herramienta, y tarda hasta 5 minutos.
+- **Comprobación sin terminar**: la comprobación se detuvo sin resultado, al
+  agotar sus 5 minutos o al llegar al límite de uso de la herramienta. palaia
+  lo intenta de nuevo a los 10 minutos; *Comprobar de nuevo* en la fila la
+  inicia al momento.
 - **No se puede usar**: en la comprobación, la herramienta hizo algo que se
   le había dicho que no hiciera. palaia no la ofrece.
 

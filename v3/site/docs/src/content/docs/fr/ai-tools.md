@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5ffea00879"
   _intro: "c3093c8288"
   which-tools: "88c6d05752"
-  install-and-sign-in-from-the-dashboard: "3646ad52b3"
+  install-and-sign-in-from-the-dashboard: "2d908e634f"
   what-palaia-never-touches: "a7cff2003f"
   what-runs-cost: "cb1d89c4c4"
   if-something-doesnt-work: "11aedf0fbc"
@@ -61,8 +61,12 @@ Ouvre **Réglages › Outils d'IA**. Chaque outil a une ligne :
   fois ; tant que cette vérification n'a pas réussi, tu ne peux pas choisir
   l'outil comme modèle de palaia.
 - **Vérification** : palaia s'assure que l'outil peut être limité avant de
-  le proposer (voir plus bas). Cela prend une minute après la première
-  connexion et après chaque mise à jour de l'outil.
+  le proposer (voir plus bas). Elle a lieu après la première connexion et
+  après chaque mise à jour de l'outil, et prend jusqu'à 5 minutes.
+- **Vérification inachevée** : la vérification s'est arrêtée sans résultat,
+  au bout de ses 5 minutes ou à la limite d'utilisation de l'outil. palaia
+  réessaie au bout de 10 minutes ; *Vérifier à nouveau* sur la ligne la
+  relance tout de suite.
 - **Inutilisable** : pendant la vérification, l'outil a fait quelque chose
   qu'on lui avait dit de ne pas faire. palaia ne le propose pas.
 

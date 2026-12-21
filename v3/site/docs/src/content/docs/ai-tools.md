@@ -49,8 +49,11 @@ Open **Settings › AI tools**. Each tool has one row:
   *Check again* asks once more; until that check works, you can't choose
   the tool as palaia's model.
 - **Checking**: palaia makes sure the tool can be limited before it is
-  offered (see below). This takes a minute after the first sign-in and
-  after each tool update.
+  offered (see below). This runs after the first sign-in and after each
+  tool update, and takes up to 5 minutes.
+- **Check didn't finish**: the check stopped without a result, after its
+  5 minutes or at the tool's usage limit. palaia tries again after 10
+  minutes; *Check again* on the row starts it at once.
 - **Can't be used**: the tool did something it was told not to do in the
   check. palaia does not offer it.
 
