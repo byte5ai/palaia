@@ -6,10 +6,13 @@ hub's HTTP transport depend only on this protocol, so their tests use
 :class:`DirectRoutes` or a fake.
 
 Fail closed: when a component's route is ``proxy`` or ``tailscale`` but the
-route gateway cannot be reached, nothing may fall back to direct. The
-methods then still return a route (pointing at the gateway's alias or last
-known address) or :class:`HubRoute` with ``error`` set; they never return
-"direct" for a component that is not on ``direct``.
+route gateway cannot be reached, nothing may fall back to direct.
+:meth:`RouteProvider.helper_route` then raises :class:`RouteUnavailable`
+(the caller refuses to start the tool and shows the reason),
+:meth:`RouteProvider.hub_route` returns a :class:`HubRoute` with ``error``
+set, and the add-on and script-step environments point at the gateway's
+alias, which nothing else answers. None of them ever returns "direct" for a
+component that is not on ``direct``.
 """
 
 from __future__ import annotations
@@ -21,6 +24,13 @@ from .common import RouteKind
 
 #: How an add-on takes the route (catalog ``network_route``).
 AddonRouteMode = Literal["env", "settings", "ignored"]
+
+
+class RouteUnavailable(RuntimeError):
+    """A component's route is not ``direct`` but cannot be used right now.
+
+    The message is plain words for the owner and holds no secret.
+    """
 
 
 @dataclass(frozen=True)
@@ -66,6 +76,7 @@ class RouteProvider(Protocol):
 
         ``tag`` (1-16 lowercase letters or digits) marks one run, so the
         gateway's count shows whether that run's traffic went through it.
+        Raises :class:`RouteUnavailable` when the route cannot be used now.
         """
         ...
 
@@ -111,4 +122,11 @@ class DirectRoutes:
         return None
 
 
-__all__ = ["AddonRouteMode", "DirectRoutes", "HubRoute", "ProcessRoute", "RouteProvider"]
+__all__ = [
+    "AddonRouteMode",
+    "DirectRoutes",
+    "HubRoute",
+    "ProcessRoute",
+    "RouteProvider",
+    "RouteUnavailable",
+]
