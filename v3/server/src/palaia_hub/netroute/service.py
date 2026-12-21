@@ -860,6 +860,9 @@ async def migrate_addon_routes(
     the password and auth key); each one becomes its add-on's override, its
     credentials move to the route's secrets when those are still empty, and
     ``drop(addon_key, copied)`` removes the old fields from the add-on.
+    ``copied`` is true only when every credential reads back unchanged from
+    the route's secret; only then may the add-on's own ones be deleted, so a
+    process end at any step leaves the old or the new ones in the store.
     Returns how many add-ons were adopted.
     """
     found = await take()
@@ -898,7 +901,9 @@ async def migrate_addon_routes(
                 continue
             if secrets_get(target) is None:
                 secrets_put(target, value)
-            elif secrets_get(target) != value:
+            # The add-on's own secret is deleted only once its copy reads
+            # back from the store (#1242); one that differs stays.
+            if secrets_get(target) != value:
                 copied = False
         await service.update(new)
         await drop(item.addon_key, copied)
