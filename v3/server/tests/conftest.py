@@ -57,6 +57,17 @@ def pytest_unconfigure(config: pytest.Config) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _official_catalog_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hub a test builds serves the bundled official add-on catalog and
+    never loads it online (issue #409): no test depends on palaia's live
+    ``main`` branch or on the network. ``tests/market/test_official.py``
+    gives its clients their own addresses."""
+    import palaia_hub.market.official as official
+
+    monkeypatch.setattr(official, "OFFICIAL_CATALOG_URLS", ())
+
+
+@pytest.fixture(autouse=True)
 def _release_framework_caches() -> Iterator[None]:
     """Let the app a test built be freed once the test is over (issue #850).
 
