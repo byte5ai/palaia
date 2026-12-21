@@ -59,7 +59,7 @@ const CHECK_OUTPUT =
 /**
  * `check`: what palaia's check answers ({ text, code }). `kbd`: the
  * keyboard-interactive rounds the server asks instead of taking a plain
- * password (a list of prompt lists). `silentExec`: the server takes exec
+ * password (each a list of prompts, or { name, instructions, prompts }). `silentExec`: the server takes exec
  * requests but never confirms them.
  */
 async function startServer({
@@ -90,7 +90,9 @@ async function startServer({
         const rounds = [...kbd];
         const ask = () => {
           if (!rounds.length) return ctx.accept();
-          return ctx.prompt(rounds.shift(), (answers) => {
+          const round = rounds.shift();
+          const { name = "", instructions = "", prompts } = Array.isArray(round) ? { prompts: round } : round;
+          return ctx.prompt(prompts, name, instructions, (answers) => {
             seen.answers.push(answers);
             return answers.length === 1 && answers[0] === PASSWORD ? ask() : ctx.reject();
           });
@@ -569,6 +571,48 @@ test("keyboard-interactive: the password goes to one hidden prompt, once, and no
       assert.ok(sent.length <= 1, `password sent ${sent.length} times`);
       assert.equal(srv.seen.answers.length, rounds[0].length === 1 && rounds[0][0].echo === false ? 1 : 0);
       assert.deepEqual(srv.seen.commands, []);
+    } finally {
+      ext.stop();
+      await srv.close();
+    }
+  }
+});
+
+test("keyboard-interactive: a hidden prompt that is not the password gets no answer (#1181)", async () => {
+  const hidden = (prompt) => ({ prompt, echo: false });
+  // A first round that asks only for a one-time code, a new password or
+  // something unknown: nothing is sent, not even into that one hidden field.
+  for (const round of [
+    [hidden("Verification code: ")],
+    [hidden("One-time password (OATH) for `tester': ")],
+    [hidden("Enter PASSCODE: ")],
+    [hidden("New password: ")],
+    [hidden("Answer: ")],
+    { name: "Duo two-factor login for tester", prompts: [hidden("Password: ")] },
+  ]) {
+    const srv = await startServer({ kbd: [round] });
+    const ext = startExtension(settings(srv));
+    try {
+      const res = await ext.call("check_server");
+      assert.equal(res.isError, true, res.text);
+      assert.match(res.text, /asks for more than the password/);
+      assert.equal(res.text.includes(PASSWORD), false);
+      assert.deepEqual(srv.seen.answers, [], JSON.stringify(round));
+      assert.deepEqual(srv.seen.commands, []);
+    } finally {
+      ext.stop();
+      await srv.close();
+    }
+  }
+  // The password prompt as servers word it, in English and other languages,
+  // also when it names the login's user and server.
+  for (const prompt of ["tester@127.0.0.1's password: ", "Password for tester: ", "Passwort: ", "Mot de passe : "]) {
+    const srv = await startServer({ kbd: [[hidden(prompt)]] });
+    const ext = startExtension(settings(srv));
+    try {
+      const ok = await ext.call("check_server");
+      assert.equal(ok.isError, false, ok.text);
+      assert.deepEqual(srv.seen.answers, [[PASSWORD]], prompt);
     } finally {
       ext.stop();
       await srv.close();

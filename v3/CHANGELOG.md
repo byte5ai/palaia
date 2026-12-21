@@ -42,6 +42,10 @@ capability a user would notice.
   compose call of the line it prints. Before, that line followed a
   `COMPOSE_FILE` set in the shell and could download and restart another
   compose project than the file the command had read and changed (#1180).
+- The setup extension for the Claude app sends your SSH password only to a
+  prompt that asks for the password. A server whose first question at login
+  was a hidden one-time code got the password typed into that field; now
+  the extension stops and says so (#1181).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
