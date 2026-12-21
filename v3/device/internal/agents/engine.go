@@ -611,7 +611,11 @@ func (e *engine) updateApprovals(hooks []hub.AgentsHook) {
 			}
 		}
 		if !relevant {
+			// The new version is for none of the apps here: nothing to
+			// approve, and the old one must not keep running in an app
+			// the owner took it away from.
 			delete(e.l.Pending, h.ID)
+			delete(e.l.Approved, h.ID)
 			continue
 		}
 		e.l.Pending[h.ID] = hv

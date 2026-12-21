@@ -592,6 +592,9 @@ func (x *cmd) printSummary(l *Local, p places) {
 	}
 	for _, path := range paths {
 		f := l.Files[path]
+		if f.State == "" {
+			continue // palaia has not written there yet
+		}
 		line := fmt.Sprintf("  %-40s %s", e.display(path), orWord(stateWords[f.State], f.State))
 		x.out("%s", line)
 		if f.Detail != "" && f.State != stInSync {

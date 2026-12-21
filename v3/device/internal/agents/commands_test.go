@@ -324,6 +324,18 @@ func TestApprovalGatesHookCommands(t *testing.T) {
 	if code, _ := run(); code != 0 || read(t, marker) != "v2\n" {
 		t.Errorf("approved v2: exit %d, marker %q", code, read(t, marker))
 	}
+	// Moved to an app not set up here: nothing to approve, and the old
+	// version stops running in Codex.
+	hook(3, "echo v3 > "+marker)
+	w.h.SetAgents(func(a *fakehub.Agents) { a.Hooks[0].Apps = []string{appClaude} })
+	w.must("", "sync", "--quiet")
+	if l := w.local(); l.Approved["h-1"] != nil || l.Pending["h-1"] != nil {
+		t.Errorf("a hook for other apps is kept: %+v %+v", l.Approved, l.Pending)
+	}
+	gone(t, filepath.Join(w.codex, "hooks.json"))
+	hook(2, "echo v2 > "+marker)
+	w.must("", "sync", "--quiet")
+	w.must("", "approve", "--yes")
 	// Gone from the hub: gone here, entry and approval.
 	w.h.SetAgents(func(a *fakehub.Agents) { a.Hooks = nil })
 	w.must("", "sync", "--quiet")
