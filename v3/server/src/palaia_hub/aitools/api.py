@@ -115,7 +115,13 @@ _DEFAULT_ROWS = 30
 _SIGN_OUT_TIMEOUT = 120.0
 
 ToolState = Literal[
-    "not_installed", "signed_out", "sign_in_unknown", "signed_in", "cannot_confine", "checking"
+    "not_installed",
+    "signed_out",
+    "sign_in_unknown",
+    "signed_in",
+    "cannot_confine",
+    "checking",
+    "check_incomplete",
 ]
 
 #: The note the installer leaves next to the helper's socket when securing
@@ -301,6 +307,11 @@ def tool_state(row: ToolStatus) -> ToolState:
         return "cannot_confine"
     if row.confinement == "passed":
         return "signed_in"
+    if row.confinement_reason:
+        # The helper's restriction check ended without a verdict (it timed
+        # out, hit the usage limit or failed); the helper tries again later
+        # or on "Check again". Not "checking": nothing runs now (issue #1240).
+        return "check_incomplete"
     return "checking"
 
 

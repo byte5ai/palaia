@@ -28,8 +28,11 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateSignedIn: "Signed in",
     stateChecking: "Checking",
     stateCannotConfine: "Can't be used",
-    textNotInstalled: "Not on this server yet.",
-    textSignedOut: "Installed. Sign in with your own account to use it.",
+    stateCheckIncomplete: "Check didn't finish",
+    checkingTakes: "Takes up to 5 minutes.",
+    checkTimedOut: "Stopped after 5 minutes without a result.",
+    checkLimit: "Stopped: the usage limit was reached.",
+    checkFailed: "Stopped without a result.",
     hintClaude:
       "Open the link, sign in with your Claude account, then paste the code the browser shows.",
     hintCodex:
@@ -38,11 +41,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Open the link, sign in with Google, then paste the authorization code. Signing out works only inside agy itself.",
     hintGrok:
       "Choose \"Sign in with Grok\" with the arrow keys and Enter, then open the link (it may go through Cursor) and sign in. palaia keeps its own Grok sign-in on this server; a grok sign-in you made yourself is not reused.",
-    textSignInUnknown:
-      "Installed. palaia couldn't check the sign-in just now, so it may well be signed in. Choose Check again.",
-    textSignedIn: "Signed in.",
-    plan: (plan: string) => `Signed in · plan: ${plan}`,
-    textChecking: "Making sure it can be kept to palaia's own tools. This takes a moment.",
+    plan: (plan: string) => `Plan: ${plan}`,
     cannotConfine: (reason: string) =>
       `Found, but palaia can't keep it from running other programs or changing files: ${reason}`,
     cannotConfineNoReason:
@@ -51,8 +50,6 @@ export const aiToolsMessages = defineMessages("aiTools", {
     install: "Install",
     signIn: "Sign in",
     signOut: "Sign out",
-    signOutInside: (label: string) =>
-      `${label} signs out only from inside itself: open it on the server and use its /logout command.`,
     ramWarning: (label: string, gb: string) =>
       `${label} asks for at least 4 GB of memory; this server has ${gb} GB. It may run slowly or not start.`,
     ramWarningUnknown: (label: string) =>
@@ -100,8 +97,11 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateSignedIn: "Angemeldet",
     stateChecking: "Wird geprüft",
     stateCannotConfine: "Nicht nutzbar",
-    textNotInstalled: "Noch nicht auf diesem Server.",
-    textSignedOut: "Installiert. Melde dich mit deinem eigenen Konto an, um es zu nutzen.",
+    stateCheckIncomplete: "Prüfung nicht fertig",
+    checkingTakes: "Dauert bis zu 5 Minuten.",
+    checkTimedOut: "Nach 5 Minuten ohne Ergebnis abgebrochen.",
+    checkLimit: "Abgebrochen: Nutzungsgrenze erreicht.",
+    checkFailed: "Ohne Ergebnis abgebrochen.",
     hintClaude:
       "Öffne den Link, melde dich mit deinem Claude-Konto an und füge dann den Code ein, den der Browser zeigt.",
     hintCodex:
@@ -110,12 +110,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Öffne den Link, melde dich mit Google an und füge dann den Autorisierungscode ein. Abmelden geht nur in agy selbst.",
     hintGrok:
       "Wähle mit den Pfeiltasten und Enter „Sign in with Grok“, öffne dann den Link (er kann über Cursor führen) und melde dich an. palaia hat auf diesem Server eine eigene Grok-Anmeldung; eine Grok-Anmeldung, die du selbst gemacht hast, wird nicht übernommen.",
-    textSignInUnknown:
-      "Installiert. palaia konnte die Anmeldung gerade nicht prüfen, vielleicht bist du angemeldet. Wähle „Erneut prüfen“.",
-    textSignedIn: "Angemeldet.",
-    plan: (plan: string) => `Angemeldet · Tarif: ${plan}`,
-    textChecking:
-      "Prüft, ob es sich auf palaias eigene Tools beschränken lässt. Das dauert einen Moment.",
+    plan: (plan: string) => `Tarif: ${plan}`,
     cannotConfine: (reason: string) =>
       `Gefunden, aber palaia kann es nicht davon abhalten, andere Programme zu starten oder Dateien zu ändern: ${reason}`,
     cannotConfineNoReason:
@@ -124,8 +119,6 @@ export const aiToolsMessages = defineMessages("aiTools", {
     install: "Installieren",
     signIn: "Anmelden",
     signOut: "Abmelden",
-    signOutInside: (label: string) =>
-      `${label} meldet sich nur von innen ab: Öffne es auf dem Server und nutze dort seinen Befehl /logout.`,
     ramWarning: (label: string, gb: string) =>
       `${label} verlangt mindestens 4 GB Arbeitsspeicher; dieser Server hat ${gb} GB. Es läuft dann vielleicht langsam oder startet nicht.`,
     ramWarningUnknown: (label: string) =>
@@ -174,8 +167,11 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateSignedIn: "Sesión iniciada",
     stateChecking: "Comprobando",
     stateCannotConfine: "No se puede usar",
-    textNotInstalled: "Todavía no está en este servidor.",
-    textSignedOut: "Instalada. Inicia sesión con tu propia cuenta para usarla.",
+    stateCheckIncomplete: "Comprobación sin terminar",
+    checkingTakes: "Tarda hasta 5 minutos.",
+    checkTimedOut: "Se detuvo tras 5 minutos sin resultado.",
+    checkLimit: "Se detuvo: se alcanzó el límite de uso.",
+    checkFailed: "Se detuvo sin resultado.",
     hintClaude:
       "Abre el enlace, inicia sesión con tu cuenta de Claude y pega el código que muestra el navegador.",
     hintCodex:
@@ -184,11 +180,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Abre el enlace, inicia sesión con Google y pega el código de autorización. Solo puedes cerrar sesión dentro de agy.",
     hintGrok:
       "Elige \"Sign in with Grok\" con las flechas y Enter, abre el enlace (puede pasar por Cursor) e inicia sesión. palaia tiene su propio inicio de sesión de Grok en este servidor; no se reutiliza uno que hayas hecho tú.",
-    textSignInUnknown:
-      "Instalada. palaia no pudo comprobar el inicio de sesión ahora mismo, así que puede que esté iniciada. Elige «Comprobar de nuevo».",
-    textSignedIn: "Sesión iniciada.",
-    plan: (plan: string) => `Sesión iniciada · plan: ${plan}`,
-    textChecking: "Comprobando que se pueda limitar a las herramientas propias de palaia. Tarda un momento.",
+    plan: (plan: string) => `Plan: ${plan}`,
     cannotConfine: (reason: string) =>
       `Encontrada, pero palaia no puede impedir que ejecute otros programas o cambie archivos: ${reason}`,
     cannotConfineNoReason:
@@ -197,8 +189,6 @@ export const aiToolsMessages = defineMessages("aiTools", {
     install: "Instalar",
     signIn: "Iniciar sesión",
     signOut: "Cerrar sesión",
-    signOutInside: (label: string) =>
-      `${label} solo cierra sesión desde dentro: ábrela en el servidor y usa su comando /logout.`,
     ramWarning: (label: string, gb: string) =>
       `${label} pide al menos 4 GB de memoria; este servidor tiene ${gb} GB. Puede ir lenta o no arrancar.`,
     ramWarningUnknown: (label: string) =>
@@ -246,8 +236,11 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateSignedIn: "Connecté",
     stateChecking: "Vérification",
     stateCannotConfine: "Inutilisable",
-    textNotInstalled: "Pas encore sur ce serveur.",
-    textSignedOut: "Installé. Connecte-toi avec ton propre compte pour l'utiliser.",
+    stateCheckIncomplete: "Vérification inachevée",
+    checkingTakes: "Prend jusqu'à 5 minutes.",
+    checkTimedOut: "Arrêtée après 5 minutes sans résultat.",
+    checkLimit: "Arrêtée : limite d'utilisation atteinte.",
+    checkFailed: "Arrêtée sans résultat.",
     hintClaude:
       "Ouvre le lien, connecte-toi avec ton compte Claude, puis colle le code affiché par le navigateur.",
     hintCodex:
@@ -256,11 +249,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Ouvre le lien, connecte-toi avec Google, puis colle le code d'autorisation. La déconnexion ne fonctionne que dans agy.",
     hintGrok:
       "Choisis « Sign in with Grok » avec les flèches et Entrée, puis ouvre le lien (il peut passer par Cursor) et connecte-toi. palaia garde sa propre connexion Grok sur ce serveur ; une connexion Grok que tu as faite toi-même n'est pas reprise.",
-    textSignInUnknown:
-      "Installé. palaia n'a pas pu vérifier la connexion à l'instant, tu es peut-être connecté. Choisis « Vérifier à nouveau ».",
-    textSignedIn: "Connecté.",
-    plan: (plan: string) => `Connecté · forfait : ${plan}`,
-    textChecking: "Vérification qu'il peut être limité aux outils propres à palaia. Cela prend un instant.",
+    plan: (plan: string) => `Forfait : ${plan}`,
     cannotConfine: (reason: string) =>
       `Trouvé, mais palaia ne peut pas l'empêcher de lancer d'autres programmes ou de modifier des fichiers : ${reason}`,
     cannotConfineNoReason:
@@ -269,8 +258,6 @@ export const aiToolsMessages = defineMessages("aiTools", {
     install: "Installer",
     signIn: "Se connecter",
     signOut: "Se déconnecter",
-    signOutInside: (label: string) =>
-      `${label} ne se déconnecte que depuis l'intérieur : ouvre-le sur le serveur et utilise sa commande /logout.`,
     ramWarning: (label: string, gb: string) =>
       `${label} demande au moins 4 Go de mémoire ; ce serveur en a ${gb} Go. Il peut tourner lentement ou ne pas démarrer.`,
     ramWarningUnknown: (label: string) =>
@@ -318,8 +305,11 @@ export const aiToolsMessages = defineMessages("aiTools", {
     stateSignedIn: "Accesso effettuato",
     stateChecking: "Controllo in corso",
     stateCannotConfine: "Non utilizzabile",
-    textNotInstalled: "Non ancora su questo server.",
-    textSignedOut: "Installato. Accedi con il tuo account per usarlo.",
+    stateCheckIncomplete: "Controllo non concluso",
+    checkingTakes: "Richiede fino a 5 minuti.",
+    checkTimedOut: "Interrotto dopo 5 minuti senza risultato.",
+    checkLimit: "Interrotto: limite di utilizzo raggiunto.",
+    checkFailed: "Interrotto senza risultato.",
     hintClaude:
       "Apri il link, accedi con il tuo account Claude, poi incolla il codice che mostra il browser.",
     hintCodex:
@@ -328,11 +318,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
       "Apri il link, accedi con Google, poi incolla il codice di autorizzazione. La disconnessione funziona solo dentro agy.",
     hintGrok:
       "Scegli \"Sign in with Grok\" con le frecce e Invio, poi apri il link (può passare da Cursor) e accedi. palaia ha un proprio accesso a Grok su questo server; un accesso a Grok fatto da te non viene riutilizzato.",
-    textSignInUnknown:
-      "Installato. palaia non è riuscita a controllare l'accesso proprio ora, quindi potresti averlo già effettuato. Scegli «Controlla di nuovo».",
-    textSignedIn: "Accesso effettuato.",
-    plan: (plan: string) => `Accesso effettuato · piano: ${plan}`,
-    textChecking: "Controllo che si possa limitare agli strumenti di palaia. Ci vuole un momento.",
+    plan: (plan: string) => `Piano: ${plan}`,
     cannotConfine: (reason: string) =>
       `Trovato, ma palaia non può impedirgli di eseguire altri programmi o modificare file: ${reason}`,
     cannotConfineNoReason:
@@ -341,8 +327,6 @@ export const aiToolsMessages = defineMessages("aiTools", {
     install: "Installa",
     signIn: "Accedi",
     signOut: "Esci",
-    signOutInside: (label: string) =>
-      `${label} esce solo dall'interno: aprilo sul server e usa il suo comando /logout.`,
     ramWarning: (label: string, gb: string) =>
       `${label} richiede almeno 4 GB di memoria; questo server ne ha ${gb} GB. Potrebbe andare lento o non avviarsi.`,
     ramWarningUnknown: (label: string) =>

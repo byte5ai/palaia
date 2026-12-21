@@ -4,6 +4,7 @@
 .aitools-row + .aitools-row { border-top: 1px solid var(--border); }
 /* Found, but cannot be confined: shown, never offered. */
 .aitools-row--off .listrow__main { opacity: 0.55; }
+.aitools-note { display: block; }
 .aitools-warn { display: block; margin-top: var(--space-1); color: var(--warn); }
 
 /* Install output and the sign-in terminal, under their row. */
