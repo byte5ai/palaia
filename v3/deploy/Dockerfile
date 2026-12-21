@@ -117,6 +117,31 @@ COPY v3/tools/build-mcpb/proxy/ ./proxy/
 # nothing executes under emulation.
 FROM node:26-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1 AS mcpb-node
 
+# Tailscale for the route gateway (SPEC-709): `palaia route-gateway` runs from
+# this image in its own container and, for the route through an exit node of
+# the owner's tailnet, starts tailscaled there in userspace networking mode.
+# Only the two static binaries reach the runtime image. Pinned by version and
+# by the SHA-256 Tailscale publishes next to each tarball
+# (https://pkgs.tailscale.com/stable/<file>.sha256), the same release
+# palaia-browser pins. To move to a newer release, change the version and both
+# sums together. Downloaded on the build machine for the target architecture,
+# so nothing here runs under emulation; same pinned base as the runtime.
+FROM --platform=$BUILDPLATFORM python:3.12.14-slim@sha256:f77ac9e44ae96ef2c90b8053ea08c31f8be030f824196b0ae4db6d462c84e51f AS tailscale
+ARG TARGETARCH
+ARG TAILSCALE_VERSION=1.106.6
+RUN set -eu; \
+    case "${TARGETARCH:-}" in \
+      amd64) sum=c5913f5e0ffe507759df6bdc318c6668b808dd798dd48ccdb085403c3b702eb7 ;; \
+      arm64) sum=76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28 ;; \
+      *) echo "no Tailscale build pinned for architecture '${TARGETARCH:-}' (build with BuildKit)" >&2; exit 1 ;; \
+    esac; \
+    name="tailscale_${TAILSCALE_VERSION}_${TARGETARCH}"; \
+    python3 -c 'import sys, urllib.request; urllib.request.urlretrieve(sys.argv[1], sys.argv[2])' \
+      "https://pkgs.tailscale.com/stable/${name}.tgz" /tmp/tailscale.tgz; \
+    echo "${sum}  /tmp/tailscale.tgz" | sha256sum -c -; \
+    mkdir /out; \
+    tar -xzf /tmp/tailscale.tgz -C /out --strip-components=1 "${name}/tailscale" "${name}/tailscaled"
+
 # ---------------------------------------------------------------------------
 # Stage 4: runtime
 # ---------------------------------------------------------------------------
@@ -158,6 +183,11 @@ COPY --from=web-build /web/dist /opt/palaia/dashboard
 # where palaia_hub/mcpb/template.py looks in an image with no checkout.
 COPY --from=mcpb-node /usr/local/bin/node /usr/local/bin/node
 COPY --from=mcpb-build /mcpb /opt/palaia/mcpb
+
+# tailscale and tailscaled from the tailscale stage, for the route gateway's
+# exit-node route (palaia_hub/netroute/tailscale_node.py). The hub never runs
+# them.
+COPY --from=tailscale /out/tailscale /out/tailscaled /usr/local/bin/
 
 COPY v3/deploy/nginx.conf.template /opt/palaia/nginx.conf.template
 COPY v3/deploy/entrypoint.sh /opt/palaia/entrypoint.sh
