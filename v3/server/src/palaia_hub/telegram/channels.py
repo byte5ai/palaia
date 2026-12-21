@@ -143,6 +143,12 @@ MAX_RELAY_CHATS = 5
 #: characters): the plugin splits a long one.
 MAX_PROMPT_PARTS = 8
 
+#: How many messenger envelopes a channel session holds handed over but not
+#: acknowledged at most (issue #1168): a wait hands over new ones only while
+#: the ones the plugin names as pushed leave room, so the plugin never needs
+#: to name more than this many — the most one wait call accepts.
+MAX_OPEN_ENVELOPES = 500
+
 
 class ChannelError(TelegramError):
     """A channel call the hub cannot serve. Every message names the fix and
@@ -422,6 +428,10 @@ class _Listener:
     #: ``(bot, chat_id)`` → the chat an approver wrote from, newest last
     #: (issue #1083). This session's own: a takeover starts empty.
     relay_chats: dict[tuple[str, int], RelayChat] = field(default_factory=dict)
+    #: Ids of the envelopes a wait handed to this session that are not acked
+    #: yet (issue #1168): only these count as redelivered. One the messenger
+    #: marked delivered but a wait held back for lack of room is still news.
+    handed: set[str] = field(default_factory=set)
 
     def remember_approver(self, message: ChannelMessage) -> None:
         if message.sender_id is None:
@@ -654,13 +664,17 @@ class SessionChannels:
             listener.arrived.set()
 
     async def _mail(
-        self, handle: str, secret: str, pushed: Collection[str]
+        self, listener: _Listener, secret: str, pushed: Collection[str]
     ) -> list[ChannelEnvelope]:
         """The session's envelopes not acked yet, as ``messenger_check``
-        hands them over — new ones marked delivered, the rest flagged
-        redelivered — except the ones the plugin already pushed."""
+        hands them over — new ones marked delivered, the ones handed over
+        before flagged redelivered — except the ones the plugin already
+        pushed, and no more than leaves the session at most
+        :data:`MAX_OPEN_ENVELOPES` open ones (issue #1168): the rest wait,
+        oldest first, until Claude acknowledged some."""
         if self._inbox is None:
             return []
+        handle = listener.handle
         try:
             result = await self._inbox.check(handle, secret)
         except MessengerError as exc:
@@ -668,11 +682,15 @@ class SessionChannels:
                 "channel session %s: could not read its messenger inbox: %s", handle, exc
             )
             return []
-        repeated = set(result.redelivered)
+        unacked = {envelope.id for envelope in result.envelopes}
+        listener.handed &= unacked
+        room = MAX_OPEN_ENVELOPES - len(unacked & set(pushed))
         mail: list[ChannelEnvelope] = []
         for envelope in result.envelopes:
             if envelope.id in pushed:
                 continue
+            if len(mail) >= room:
+                break
             thread = envelope.id
             if envelope.reply_to:
                 try:
@@ -681,9 +699,10 @@ class SessionChannels:
                     thread = envelope.reply_to
             mail.append(
                 ChannelEnvelope(
-                    envelope=envelope, thread=thread, redelivered=envelope.id in repeated
+                    envelope=envelope, thread=thread, redelivered=envelope.id in listener.handed
                 )
             )
+        listener.handed.update(item.envelope.id for item in mail)
         return mail
 
     async def wait(
@@ -718,7 +737,7 @@ class SessionChannels:
 
         async def collect() -> list[ChannelEnvelope]:
             allowed = envelopes() if callable(envelopes) else envelopes
-            return await self._mail(handle, session_secret, held) if allowed else []
+            return await self._mail(listener, session_secret, held) if allowed else []
 
         def news(mail: list[ChannelEnvelope]) -> bool:
             return any(not item.redelivered for item in mail)
@@ -894,6 +913,7 @@ __all__ = [
     "DEFAULT_WAIT_SECONDS",
     "LISTENER_EXPIRY_SECONDS",
     "LISTEN_GRACE_SECONDS",
+    "MAX_OPEN_ENVELOPES",
     "MAX_PROMPT_PARTS",
     "MAX_RELAY_CHATS",
     "MAX_WAIT_SECONDS",

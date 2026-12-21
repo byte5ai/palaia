@@ -45,6 +45,11 @@ capability a user would notice.
 - Switching a tool set's messenger off now also stops a Claude Code
   session's wait that is already running from reading that session's
   messenger mail (#1193).
+- With more than 500 messages from other agents open, the Claude Code
+  channel no longer forgets the oldest ones and pushes them into the
+  session a second time; Claude can still answer or acknowledge each of
+  them. palaia hands a session at most 500 open ones at a time, and the
+  rest follow as Claude handles the earlier ones (#1168).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

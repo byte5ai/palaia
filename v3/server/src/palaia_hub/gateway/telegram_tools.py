@@ -56,6 +56,7 @@ from starlette.types import ASGIApp
 from ..auth.enforcement import missing_messenger_scope_error, missing_telegram_scope_error
 from ..telegram.channels import (
     DEFAULT_WAIT_SECONDS,
+    MAX_OPEN_ENVELOPES,
     MAX_PROMPT_PARTS,
     MAX_WAIT_SECONDS,
     ChannelBusyError,
@@ -78,9 +79,9 @@ TELEGRAM_TOOL_ACTIONS: tuple[str, ...] = (
     "telegram_channel_prompt",
 )
 
-#: How many envelope ids one wait call names as already pushed — as many as
-#: the plugin remembers having pushed.
-MAX_PUSHED = 500
+#: How many envelope ids one wait call names as already pushed: the most
+#: unacknowledged envelopes a channel session holds (issue #1168).
+MAX_PUSHED = MAX_OPEN_ENVELOPES
 
 PushedParam = Annotated[
     list[str] | None,

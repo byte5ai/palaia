@@ -714,6 +714,57 @@ def test_a_pushed_envelope_is_acknowledged_only_when_claude_acts_on_it() -> None
     assert out["left"] == []
 
 
+def test_an_unacknowledged_envelope_is_never_forgotten_nor_pushed_twice() -> None:
+    """Issue #1168: with more envelopes open than the plugin remembers, it
+    forgot the oldest one although Claude had not acknowledged it; the hub
+    then handed it over again and the plugin pushed it a second time, and
+    answer_message no longer knew whom to answer. Only acknowledged ones
+    make room, and a wait never names more than the hub accepts."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const n = m.REMEMBERED_ENVELOPES + 1;"
+        "  const item = (i) => ({ envelope: { id: `e${i}`, from: 'peer', type: 'inform',"
+        "    subject: `s${i}`, body: 'b', created_at: i }, thread: `e${i}` });"
+        "  const calls = [];"
+        "  const hub = { callTool: async (name, args) => {"
+        "    calls.push([name, args]);"
+        "    return { structuredContent: { envelopes: [{ id: 'r1' }] } }; } };"
+        "  let pushed = 0;"
+        "  const channel = new m.Channel(hub, { name: 'laptop', emit: () => { pushed++; } });"
+        "  channel.handle = 'h'; channel.secret = 's';"
+        "  for (let i = 0; i < n; i++) channel._deliverEnvelope(item(i));"
+        "  channel._deliverEnvelope(item(0));"
+        "  const named = channel.pushedIds();"
+        "  const remembered = channel.envelopes.size;"
+        "  const answered = await m.callTool(hub, 'answer_message',"
+        "    { envelope_id: 'e0', text: 'ok' }, channel);"
+        "  for (let i = 1; i <= 3; i++) await channel.acknowledge(`e${i}`);"
+        "  console.log(JSON.stringify({ pushed, remembered,"
+        "    named: named.length, first: named[0], answered: !answered.isError,"
+        "    after: channel.envelopes.size, keeps: channel.envelopes.has('e4'),"
+        "    limit: m.REMEMBERED_ENVELOPES }));"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    out = json.loads(result.stdout)
+    limit = out["limit"]
+    # Every open one kept; the oldest, handed over again, not pushed again.
+    assert out["pushed"] == limit + 1
+    assert out["remembered"] == limit + 1
+    # A wait names no more than the hub accepts.
+    assert (out["named"], out["first"]) == (limit, "e0")
+    assert out["answered"] is True
+    # Acknowledged ones make room; open ones stay.
+    assert out["after"] == limit
+    assert out["keeps"] is True
+
+
 def test_an_answer_goes_out_from_the_session_the_envelope_reached() -> None:
     """Issue #1084: only an envelope's recipient may answer it, so after the
     plugin reopened its channel under a new handle, answer_message still

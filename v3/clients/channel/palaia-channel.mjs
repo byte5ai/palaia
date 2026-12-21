@@ -140,7 +140,9 @@ export const MAX_SUBJECT_CHARS = 200;
 
 /** How many envelope ids the plugin remembers having pushed, so one the hub
  * hands over again is not pushed twice; also the most one wait call names
- * as already pushed (the hub's limit). */
+ * as already pushed (the hub's limit). One Claude has not acknowledged yet
+ * is never forgotten: the hub hands a session at most this many open ones
+ * (issue #1168), and only acknowledged ones make room for newer ones. */
 export const REMEMBERED_ENVELOPES = 500;
 
 const LOG_LEVEL = (process.env.PALAIA_LOG_LEVEL || "info").toLowerCase();
@@ -646,16 +648,27 @@ export class Channel {
       secret: this.secret,
       acked: false,
     });
-    while (this.envelopes.size > REMEMBERED_ENVELOPES) {
-      this.envelopes.delete(this.envelopes.keys().next().value);
+    this._forgetAcknowledged();
+  }
+
+  /** Forgets the oldest acknowledged envelopes beyond REMEMBERED_ENVELOPES.
+   * An open one stays (issue #1168): Claude may still answer or acknowledge
+   * it, and the hub must keep hearing that it was pushed. */
+  _forgetAcknowledged() {
+    if (this.envelopes.size <= REMEMBERED_ENVELOPES) return;
+    for (const [id, envelope] of this.envelopes) {
+      if (this.envelopes.size <= REMEMBERED_ENVELOPES) break;
+      if (envelope.acked) this.envelopes.delete(id);
     }
   }
 
   /** The envelopes of the current session pushed but not acknowledged: the
-   * hub leaves them out of the next wait's batch (issue #1125). */
+   * hub leaves them out of the next wait's batch (issue #1125). At most the
+   * hub's limit; it hands over no more open ones than that (issue #1168). */
   pushedIds() {
     const ids = [];
     for (const [id, envelope] of this.envelopes) {
+      if (ids.length >= REMEMBERED_ENVELOPES) break;
       if (envelope.handle === this.handle && !envelope.acked) ids.push(id);
     }
     return ids;
@@ -675,6 +688,7 @@ export class Channel {
     });
     if (result.isError) throw new Error(resultText(result));
     envelope.acked = true;
+    this._forgetAcknowledged();
   }
 
   /** Asks the hub whether a rule pointing at this channel names its

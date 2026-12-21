@@ -205,6 +205,35 @@ async def test_only_news_ends_a_wait_early(
     ]
 
 
+async def test_a_wait_hands_over_no_more_envelopes_than_the_plugin_may_name(
+    service: TelegramService,
+    messenger: MessengerService,
+    directory: DirectoryService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue #1168: the plugin names every envelope it pushed and Claude has
+    not acknowledged, and a wait accepts only so many names. So a wait hands
+    over new envelopes only while the open ones leave room; the rest follow,
+    oldest first and still as news, once Claude acknowledged some."""
+    monkeypatch.setattr("palaia_hub.telegram.channels.MAX_OPEN_ENVELOPES", 3)
+    opened = await _open(service)
+    sender = await _agent(directory)
+    sent = [await _send(messenger, sender, opened.handle, f"n{i}") for i in range(5)]
+    first = await _wait(service, opened)
+    assert [e.envelope.id for e in first.envelopes] == [e.id for e in sent[:3]]
+    held = [e.id for e in sent[:3]]
+    # Full: nothing new, and the wait does not end early for what is held back.
+    waiting = asyncio.create_task(_wait(service, opened, wait_seconds=30, pushed=held))
+    await asyncio.sleep(0.2)
+    assert not waiting.done()
+    waiting.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await waiting
+    await messenger.ack(opened.handle, opened.session_secret, held[0])
+    nxt = await asyncio.wait_for(_wait(service, opened, wait_seconds=30, pushed=held), 5)
+    assert [(e.envelope.id, e.redelivered) for e in nxt.envelopes] == [(sent[3].id, False)]
+
+
 async def test_a_wait_in_progress_returns_when_an_envelope_lands(
     service: TelegramService, messenger: MessengerService, directory: DirectoryService
 ) -> None:
