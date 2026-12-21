@@ -4,17 +4,108 @@ The agent service runs against the real directory and messenger (their
 SQLite stores in a temporary folder); only the model is scripted. Each test
 names what it holds:
 
-* a long subject without a body reaches the model whole (#1148).
+* a long subject without a body reaches the model whole (#1148);
+* a message is acknowledged only for a journaled run, and one that cannot be
+  acknowledged never takes the others with it (#1145).
 """
 
 from __future__ import annotations
 
-from palaia_hub.agents.messenger import Taken
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from palaia_hub.agents.messenger import AgentHandles, Taken
 from palaia_hub.agents.models import AgentDefinition
 from palaia_hub.agents.prompt import RunTrigger, build_prompt
-from palaia_hub.agents.service import _messenger_input
+from palaia_hub.agents.service import AgentService, _messenger_input
+from palaia_hub.agents.store import AgentJournal, AgentStore
+from palaia_hub.aitools.model_settings import ModelSettings
+from palaia_hub.auth.store import TokenStore
+from palaia_hub.directory.service import DirectoryService
+from palaia_hub.directory.store import DirectoryStore
+from palaia_hub.messenger.service import MessengerService
+from palaia_hub.messenger.store import MessengerStore
 
-from .conftest import spec
+from .conftest import Clock, FakeJobs, FakeProfileHost, ScriptedRunner, spec, until
+
+pytestmark = pytest.mark.anyio
+
+HANDLE = "agent-watcher"
+
+
+@dataclass
+class Hub:
+    service: AgentService
+    runner: ScriptedRunner
+    clock: Clock
+    messenger: MessengerService
+    directory: DirectoryService
+    handles: AgentHandles
+    #: A person's session: (handle, secret).
+    person: tuple[str, str]
+
+    async def send(self, subject: str, body: str = "") -> str:
+        result = await self.messenger.send(
+            sender=self.person[0],
+            session_secret=self.person[1],
+            message_type="question",
+            to=HANDLE,
+            subject=subject,
+            body=body,
+        )
+        return str(result.envelopes[0].id)
+
+    def runs(self) -> list[Any]:
+        return [r for r in self.service.journal.runs("watcher") if r.outcome != "running"]
+
+
+@pytest.fixture
+async def hub(tmp_path: Path) -> AsyncIterator[Hub]:
+    directory_store = DirectoryStore(tmp_path / "directory.db")
+    messenger_store = MessengerStore(tmp_path / "messenger.db")
+    directory = DirectoryService(directory_store)
+    messenger = MessengerService(messenger_store, directory)
+    handles = AgentHandles(directory, messenger)
+    runner = ScriptedRunner()
+    clock = Clock()
+    journal = AgentJournal(tmp_path / "agents" / "journal.sqlite3")
+    service = AgentService(
+        AgentStore(tmp_path / "agents"),
+        journal,
+        profiles=FakeProfileHost(),
+        runner_factory=runner.factory,
+        tokens=TokenStore(home=tmp_path),
+        local_base_url="http://127.0.0.1:8765",
+        agents_home=tmp_path / "agents",
+        jobs=FakeJobs(),
+        hub_model=lambda: ModelSettings.model_validate({"choice": "tool", "tool": "claude"}),
+        handles=handles,
+        clock=clock,
+    )
+    person = await directory.register(scope="a person's app")
+    try:
+        yield Hub(
+            service,
+            runner,
+            clock,
+            messenger,
+            directory,
+            handles,
+            (person.session.handle, person.session_secret),
+        )
+    finally:
+        await service.aclose()
+        journal.close()
+        directory_store.close()
+        messenger_store.close()
+
+
+def _messenger_spec(**overrides: Any) -> Any:
+    return spec(tools={"memory": "watch", "messenger": True}, **overrides)
 
 
 def test_a_long_subject_without_a_body_reaches_the_model_whole() -> None:
@@ -43,3 +134,66 @@ def _definition() -> AgentDefinition:
             "updated_at": "2026-12-01T00:00:00Z",
         }
     )
+
+
+async def test_a_message_that_cannot_be_acknowledged_never_takes_the_others_with_it(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await hub.service.create("watcher", _messenger_spec())
+    first = await hub.send("first", "body-one")
+    second = await hub.send("second", "body-two")
+    real_ack = hub.messenger.ack
+
+    async def ack(handle: str, session_secret: str, envelope_id: str) -> Any:
+        if envelope_id == second:
+            raise RuntimeError("database is locked")
+        return await real_ack(handle, session_secret, envelope_id)
+
+    monkeypatch.setattr(hub.messenger, "ack", ack)
+    await hub.service._answer_waiting("watcher")  # noqa: SLF001
+    await until(lambda: len(hub.runs()) == 1)
+    [run] = hub.runs()
+    assert run.outcome == "ok", run.detail
+    [request] = hub.runner.requests
+    # The acknowledged message is the run's; the other one waits.
+    assert "body-one" in request.prompt and "body-two" not in request.prompt
+    assert [t.id for t in await hub.handles.peek("watcher")] == [second]
+
+    # The next run takes it; the first is not answered twice.
+    monkeypatch.setattr(hub.messenger, "ack", real_ack)
+    await hub.service._answer_waiting("watcher")  # noqa: SLF001
+    await until(lambda: len(hub.runs()) == 2)
+    assert "body-two" in hub.runner.requests[1].prompt
+    assert first not in hub.runner.requests[1].prompt
+    assert await hub.handles.peek("watcher") == []
+
+
+async def test_a_message_is_acknowledged_only_once_its_run_is_journaled(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stop between reading the inbox and journaling the run would leave
+    the message in the inbox for the next run: nothing is acknowledged
+    before the run is in the journal."""
+    await hub.service.create("watcher", _messenger_spec())
+    sent = await hub.send("a question", "body-one")
+    acked: list[str] = []
+    acked_when_journaled: list[list[str]] = []
+    real_ack = hub.messenger.ack
+    journal = hub.service.journal
+    real_start = journal.start_run
+
+    async def ack(handle: str, session_secret: str, envelope_id: str) -> Any:
+        acked.append(envelope_id)
+        return await real_ack(handle, session_secret, envelope_id)
+
+    def start_run(*args: Any, **kwargs: Any) -> int:
+        acked_when_journaled.append(list(acked))
+        return real_start(*args, **kwargs)
+
+    monkeypatch.setattr(hub.messenger, "ack", ack)
+    monkeypatch.setattr(journal, "start_run", start_run)
+    await hub.service._answer_waiting("watcher")  # noqa: SLF001
+    await until(lambda: len(hub.runs()) == 1)
+    assert acked_when_journaled == [[]]
+    assert acked == [sent]
+    assert await hub.handles.peek("watcher") == []

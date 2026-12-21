@@ -22,6 +22,11 @@ capability a user would notice.
   each step container carries its run, and a run's stop reaches only that
   run's containers. Before, a stop that arrived after its timeout stopped
   whatever step of the agent was running then (#1149).
+- A message to an agent's messenger handle is no longer lost when palaia
+  cannot acknowledge another message of the same batch: messages are
+  acknowledged one by one once the run is in the journal, the run keeps
+  every message it took, and one that could not be acknowledged waits in
+  the inbox for the next run (#1145).
 
 ### AI tools on the server
 

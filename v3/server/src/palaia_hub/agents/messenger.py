@@ -10,8 +10,10 @@ chat writes to it with ``@name``:
   else ever sees it. After a restart the handle is registered again with a
   new secret; mail already in its inbox stays;
 - a message to the handle starts a run. The run's input is what is in the
-  inbox when it starts (:meth:`AgentHandles.take`), each message marked as
-  untrusted input; what it took is acknowledged;
+  inbox when it starts (:meth:`AgentHandles.peek`), each message marked as
+  untrusted input; what it took is acknowledged once the run is journaled
+  (:meth:`AgentHandles.acknowledge`), so a stop in between leaves the
+  messages in the inbox for the next run;
 - during the run the agent's guard (:class:`~.runtime.RunGuardMiddleware`)
   fills in the handle and secret on the agent's messenger calls, and lets
   ``messenger_send`` only answer a message this run took, and only to
@@ -164,8 +166,8 @@ class AgentHandles:
         result = await self._inbox.check(identity.handle, identity.secret)
         return any(envelope.type != "broadcast" for envelope in result.envelopes)
 
-    async def take(self, name: str) -> list[Taken]:
-        """What is in ``name``'s inbox now, oldest first, acknowledged.
+    async def peek(self, name: str) -> list[Taken]:
+        """What is in ``name``'s inbox now, oldest first, not acknowledged.
 
         A broadcast is not taken: an agent answers what was written to it,
         and a broadcast's copy simply expires."""
@@ -173,22 +175,47 @@ class AgentHandles:
         if identity is None:
             return []
         result = await self._inbox.check(identity.handle, identity.secret)
-        taken: list[Taken] = []
-        for envelope in sorted(result.envelopes, key=lambda e: e.created_at):
-            if envelope.type == "broadcast":
-                continue
-            await self._inbox.ack(identity.handle, identity.secret, envelope.id)
-            taken.append(
-                Taken(
-                    id=envelope.id,
-                    sender=envelope.from_,
-                    type=envelope.type,
-                    subject=envelope.subject,
-                    body=envelope.body,
-                    refs=tuple(envelope.refs),
-                )
+        return [
+            Taken(
+                id=envelope.id,
+                sender=envelope.from_,
+                type=envelope.type,
+                subject=envelope.subject,
+                body=envelope.body,
+                refs=tuple(envelope.refs),
             )
-        return taken
+            for envelope in sorted(result.envelopes, key=lambda e: e.created_at)
+            if envelope.type != "broadcast"
+        ]
+
+    async def acknowledge(self, name: str, ids: list[str]) -> set[str]:
+        """Acknowledge the envelopes ``ids`` in ``name``'s inbox; the ids
+        that are acknowledged now.
+
+        Each envelope on its own: one that cannot be acknowledged stays in
+        the inbox and comes back with the next look, and the others are
+        still taken (#1145)."""
+        identity = self._identities.get(name)
+        if identity is None:
+            return set()
+        done: set[str] = set()
+        for envelope_id in ids:
+            try:
+                await self._inbox.ack(identity.handle, identity.secret, envelope_id)
+            except Exception:  # noqa: BLE001 - it waits for the next run
+                logger.exception(
+                    "agents: could not acknowledge message %s of %r; it waits", envelope_id, name
+                )
+                continue
+            done.add(envelope_id)
+        return done
+
+    async def take(self, name: str) -> list[Taken]:
+        """What is in ``name``'s inbox now, oldest first, acknowledged (what
+        could not be acknowledged is left out and stays in the inbox)."""
+        waiting = await self.peek(name)
+        done = await self.acknowledge(name, [item.id for item in waiting])
+        return [item for item in waiting if item.id in done]
 
 
 __all__ = [

@@ -913,13 +913,31 @@ class AgentService:
             return TestOutcome(run=record, messages=[])
         # An agent that cannot run leaves its messenger mail where it is.
         runnable = self._profile_problem(agent) is None
-        if runnable and pending.messenger and not await self._take_messages(name, pending):
-            # Another run took them already (they arrived during it).
-            logger.info("agents: %r has no messenger message left; no run", name)
-            return None
+        waiting: list[Taken] = []
+        if runnable and pending.messenger:
+            waiting = await self._waiting_messages(name)
+            if not waiting:
+                # Another run took them already (they arrived during it).
+                logger.info("agents: %r has no messenger message left; no run", name)
+                return None
         run_id = self.journal.start_run(
             name, pending.kind, pending.detail, day=day, test=pending.test
         )
+        # Acknowledged only now that the run is journaled (#1145): a stop
+        # before this leaves them in the inbox, and the run keeps every
+        # message it could acknowledge.
+        if waiting and not await self._take_messages(name, pending, waiting):
+            self.journal.finish_run(
+                run_id,
+                outcome="failed",
+                detail="palaia could not take the messenger messages from the inbox; they "
+                "wait there for the next run",
+                duration=0.0,
+            )
+            record = self.journal.run(run_id)
+            assert record is not None
+            self._after_run(agent, record)
+            return TestOutcome(run=record, messages=[])
         profile = agent_profile_path(name)
         context = RunContext(
             agent=agent,
@@ -978,15 +996,22 @@ class AgentService:
         self._after_run(agent, record)
         return TestOutcome(run=record, messages=list(context.kept_messages))
 
-    async def _take_messages(self, name: str, pending: _Pending) -> bool:
-        """Hand ``pending`` what is in the agent's messenger inbox now."""
+    async def _waiting_messages(self, name: str) -> list[Taken]:
+        """What waits in the agent's messenger inbox now (not taken yet)."""
         if self._handles is None:
-            return False
+            return []
         try:
-            taken = await self._handles.take(name)
+            return await self._handles.peek(name)
         except Exception:  # noqa: BLE001 - the messages stay in the inbox for the next run
             logger.exception("agents: could not read the messenger inbox of %r", name)
-            return False
+            return []
+
+    async def _take_messages(self, name: str, pending: _Pending, waiting: list[Taken]) -> bool:
+        """Acknowledge ``waiting`` and hand ``pending`` the messages that are
+        acknowledged now; whether there is any."""
+        assert self._handles is not None
+        done = await self._handles.acknowledge(name, [item.id for item in waiting])
+        taken = [item for item in waiting if item.id in done]
         if not taken:
             return False
         inputs = [_messenger_input(item) for item in taken]
