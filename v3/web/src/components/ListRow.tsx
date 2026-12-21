@@ -99,7 +99,11 @@ export function ListRow({
       </button>
     );
   }
-  return <div className={className}>{body}</div>;
+  return (
+    <div className={className} aria-current={selected ? "true" : undefined}>
+      {body}
+    </div>
+  );
 }
 
 export function ListRowTitle({ children }: { children: ReactNode }) {

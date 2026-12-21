@@ -34,13 +34,13 @@ TEXTS = define_messages(
             "refused_unset": (
                 "consolidation is not set for the memory '{vault}', so nothing runs. Fix: "
                 "choose 'suggest' or 'auto' in the memory's consolidation settings "
-                "(dashboard: Memories › Consolidation; CLI: palaia consolidate <memory> "
+                "(dashboard: Memories › Tidying up; CLI: palaia consolidate <memory> "
                 "--mode suggest|auto)."
             ),
             "refused_off": (
                 "consolidation is off for the memory '{vault}', so nothing runs. Fix: "
                 "choose 'suggest' or 'auto' in the memory's consolidation settings "
-                "(dashboard: Memories › Consolidation; CLI: palaia consolidate <memory> "
+                "(dashboard: Memories › Tidying up; CLI: palaia consolidate <memory> "
                 "--mode suggest|auto)."
             ),
             "already_running": (
@@ -177,13 +177,13 @@ TEXTS = define_messages(
             "refused_unset": (
                 "la consolidación no está definida para la memoria '{vault}', así que no se "
                 "ejecuta nada. Solución: elige 'suggest' o 'auto' en los ajustes de "
-                "consolidación de la memoria (panel: Memorias › Consolidación; CLI: palaia "
+                "consolidación de la memoria (panel: Memorias › Ordenar; CLI: palaia "
                 "consolidate <memory> --mode suggest|auto)."
             ),
             "refused_off": (
                 "la consolidación está desactivada para la memoria '{vault}', así que no se "
                 "ejecuta nada. Solución: elige 'suggest' o 'auto' en los ajustes de "
-                "consolidación de la memoria (panel: Memorias › Consolidación; CLI: palaia "
+                "consolidación de la memoria (panel: Memorias › Ordenar; CLI: palaia "
                 "consolidate <memory> --mode suggest|auto)."
             ),
             "already_running": (
@@ -248,13 +248,13 @@ TEXTS = define_messages(
             "refused_unset": (
                 "la consolidation n'est pas définie pour la mémoire '{vault}', donc rien ne "
                 "s'exécute. Solution : choisis 'suggest' ou 'auto' dans les réglages de "
-                "consolidation de la mémoire (tableau de bord : Mémoires › Consolidation ; "
+                "consolidation de la mémoire (tableau de bord : Mémoires › Rangement ; "
                 "CLI : palaia consolidate <memory> --mode suggest|auto)."
             ),
             "refused_off": (
                 "la consolidation est désactivée pour la mémoire '{vault}', donc rien ne "
                 "s'exécute. Solution : choisis 'suggest' ou 'auto' dans les réglages de "
-                "consolidation de la mémoire (tableau de bord : Mémoires › Consolidation ; "
+                "consolidation de la mémoire (tableau de bord : Mémoires › Rangement ; "
                 "CLI : palaia consolidate <memory> --mode suggest|auto)."
             ),
             "already_running": (
@@ -322,13 +322,13 @@ TEXTS = define_messages(
             "refused_unset": (
                 "il consolidamento non è impostato per la memoria '{vault}', quindi non parte "
                 "nulla. Soluzione: scegli 'suggest' o 'auto' nelle impostazioni di "
-                "consolidamento della memoria (dashboard: Memorie › Consolidamento; CLI: "
+                "consolidamento della memoria (dashboard: Memorie › Riordino; CLI: "
                 "palaia consolidate <memory> --mode suggest|auto)."
             ),
             "refused_off": (
                 "il consolidamento è disattivato per la memoria '{vault}', quindi non parte "
                 "nulla. Soluzione: scegli 'suggest' o 'auto' nelle impostazioni di "
-                "consolidamento della memoria (dashboard: Memorie › Consolidamento; CLI: "
+                "consolidamento della memoria (dashboard: Memorie › Riordino; CLI: "
                 "palaia consolidate <memory> --mode suggest|auto)."
             ),
             "already_running": (

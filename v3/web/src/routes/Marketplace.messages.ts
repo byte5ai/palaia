@@ -77,7 +77,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
       `A new version of ${name} is ready. ${name} restarts briefly; everything it has saved stays.`,
     updateKeepsAll: "Your settings stay as they are.",
     updateNewSettings:
-      "This version brings new settings. You find them afterwards under Settings; until you change them, the defaults apply.",
+      "This version brings new settings. You find them afterwards under Settings; until you change them, each new setting has its default value, or stays empty if it has none.",
     updateNeedsSettings: (names: string) => `Afterwards, set these under Settings: ${names}.`,
     updateDrops: (names: string) => `No longer needed, so palaia deletes: ${names}.`,
     updateChanged: (names: string) =>
@@ -199,7 +199,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
       `Eine neue Version von ${name} ist da. ${name} startet dafür kurz neu; alles, was es gespeichert hat, bleibt erhalten.`,
     updateKeepsAll: "Deine Einstellungen bleiben, wie sie sind.",
     updateNewSettings:
-      "Diese Version bringt neue Einstellungen mit. Du findest sie danach unter „Einstellungen“; bis du etwas änderst, gelten die Voreinstellungen.",
+      "Diese Version bringt neue Einstellungen mit. Du findest sie danach unter „Einstellungen“; bis du etwas änderst, gilt für jede neue Einstellung ihre Voreinstellung, oder sie bleibt leer, wenn sie keine hat.",
     updateNeedsSettings: (names: string) => `Lege danach unter „Einstellungen“ noch fest: ${names}.`,
     updateDrops: (names: string) => `Nicht mehr gebraucht, darum löscht palaia: ${names}.`,
     updateChanged: (names: string) =>
@@ -324,7 +324,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
       `Hay una versión nueva de ${name}. ${name} se reinicia un momento; todo lo que ha guardado se conserva.`,
     updateKeepsAll: "Tus ajustes se quedan como están.",
     updateNewSettings:
-      "Esta versión trae ajustes nuevos. Los encontrarás después en Ajustes; hasta que los cambies, se usan los valores predeterminados.",
+      "Esta versión trae ajustes nuevos. Los encontrarás después en Ajustes; hasta que los cambies, cada ajuste nuevo usa su valor predeterminado, o queda vacío si no tiene ninguno.",
     updateNeedsSettings: (names: string) => `Después, define en Ajustes: ${names}.`,
     updateDrops: (names: string) => `Ya no hace falta, así que palaia borra: ${names}.`,
     updateChanged: (names: string) =>
@@ -447,7 +447,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
       `Une nouvelle version de ${name} est disponible. ${name} redémarre un instant ; tout ce qu'il a enregistré est conservé.`,
     updateKeepsAll: "Tes réglages restent tels quels.",
     updateNewSettings:
-      "Cette version apporte de nouveaux réglages. Tu les trouveras ensuite dans Réglages ; tant que tu ne les changes pas, les valeurs par défaut s'appliquent.",
+      "Cette version apporte de nouveaux réglages. Tu les trouveras ensuite dans Réglages ; tant que tu ne les changes pas, chaque nouveau réglage prend sa valeur par défaut, ou reste vide s'il n'en a pas.",
     updateNeedsSettings: (names: string) => `Ensuite, définis dans Réglages : ${names}.`,
     updateDrops: (names: string) => `Plus nécessaire, donc palaia supprime : ${names}.`,
     updateChanged: (names: string) =>
@@ -570,7 +570,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
       `È disponibile una nuova versione di ${name}. ${name} si riavvia per un momento; tutto ciò che ha salvato resta.`,
     updateKeepsAll: "Le tue impostazioni restano come sono.",
     updateNewSettings:
-      "Questa versione porta nuove impostazioni. Le trovi poi in Impostazioni; finché non le cambi valgono i valori predefiniti.",
+      "Questa versione porta nuove impostazioni. Le trovi poi in Impostazioni; finché non le cambi, ogni nuova impostazione usa il suo valore predefinito, o resta vuota se non ne ha.",
     updateNeedsSettings: (names: string) => `Poi imposta in Impostazioni: ${names}.`,
     updateDrops: (names: string) => `Non serve più, quindi palaia elimina: ${names}.`,
     updateChanged: (names: string) =>

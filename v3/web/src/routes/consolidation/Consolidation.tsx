@@ -1,5 +1,5 @@
 /**
- * Memories › Consolidation (SPEC-702 "Settings", "The journal and undo",
+ * Memories › Tidying up (SPEC-702 "Settings", "The journal and undo",
  * deliverable 5): whether and when a memory is tidied up, "Run now", and the
  * journal of the runs with undo per change and per run.
  *

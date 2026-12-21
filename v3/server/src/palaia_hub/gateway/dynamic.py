@@ -230,27 +230,27 @@ _T = define_messages(
                 "differently, or give that server another namespace."
             ),
             "profile_needs_vaults": (
-                "cannot mount profile {path!r}: vault key(s) {missing} are not mounted at "
+                "cannot mount tool set {path!r}: vault key(s) {missing} are not mounted at "
                 "this gateway. Fix: create the vault first."
             ),
             "profile_exists": (
-                "a profile at path {path!r} already exists. Fix: PATCH it instead, or choose "
+                "a tool set at path {path!r} already exists. Fix: PATCH it instead, or choose "
                 "a different path."
             ),
             "profile_of_agent": (
                 "the path {path!r} belongs to a palaia agent. Fix: choose a different path."
             ),
             "profile_not_agents": (
-                "a profile of your own is already called {path!r}; a palaia agent's profile never "
-                "replaces it. Fix: give the agent another name."
+                "a tool set of your own is already called {path!r}; a palaia agent's tool set "
+                "never replaces it. Fix: give the agent another name."
             ),
             "profile_needs_servers": (
-                "cannot mount profile {path!r}: no external server is configured under "
+                "cannot mount tool set {path!r}: no external server is configured under "
                 "{missing}. Fix: connect the server first."
             ),
             "no_profile": (
-                "no profile at path {path!r}. Fix: create the profile first, then connect the "
-                "external server to it."
+                "there is no tool set at path {path!r}. Fix: create the tool set first, then "
+                "connect the external server to it."
             ),
             "identity_vault_unknown": (
                 "cannot update vault identity: {key!r} is not mounted at this gateway."

@@ -18,9 +18,9 @@ _EN = {
     "dry_run_timeout": "the dry run did not finish in time; its outcome is in the agent's runs.",
     "exists": "an agent named {name!r} already exists. Fix: update it instead.",
     "own_profile": (
-        "a profile of your own is already called {path!r}, which is the profile an agent "
+        "a tool set of your own is already called {path!r}, which is the tool set an agent "
         "named {name!r} would use. Fix: choose another name for the agent, or rename that "
-        "profile."
+        "tool set."
     ),
     "no_memory": (
         "there is no memory {memory!r}. Fix: create it first (palaia_memory_create, or "
@@ -32,7 +32,7 @@ _EN = {
     ),
     "mount_failed": "could not set up the agent's tools: {error}",
     "profile_gone": (
-        "its profile {path!r} is not set up as the agent's. Fix: save the agent again, "
+        "its tool set {path!r} is not set up as the agent's. Fix: save the agent again, "
         "or restart palaia."
     ),
     "no_messenger": "this palaia has no messenger, so an agent cannot get a handle there.",

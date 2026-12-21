@@ -5,7 +5,7 @@ title: "Antigravity / Gemini CLI"
 description: "Verbinde Antigravity / Gemini CLI mit deinem gemeinsamen Gedächtnis."
 ---
 
-Dauer: etwa ein Befehl · 1 Min..
+Dauer: etwa ein Befehl · 1 Min.
 
 ## Eine Zeile kopieren {#copy-one-line}
 
