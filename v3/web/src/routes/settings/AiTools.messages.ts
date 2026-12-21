@@ -17,6 +17,9 @@ export const aiToolsMessages = defineMessages("aiTools", {
     unavailableText:
       "That needs a small extra service on the server, which the palaia installer sets up when you agree to it. " +
       "Installs with Docker Compose or from an app store don't have it. You can use an API key instead.",
+    unavailableTextPi:
+      "That needs a small extra service on the server. On the Raspberry Pi it comes with palaia, but it isn't answering right now: restart the Raspberry Pi. " +
+      "If it still doesn't answer, the next update in Settings › Updates installs it again. You can use an API key instead.",
     toModel: "Choose a model",
     movedTitle: "Sign in to your AI tools again",
     movedText: (fromUser: string, user: string, tools: string) =>
@@ -87,6 +90,9 @@ export const aiToolsMessages = defineMessages("aiTools", {
     unavailableText:
       "Dafür braucht es einen kleinen Zusatzdienst auf dem Server, den der palaia-Installer einrichtet, wenn du zustimmst. " +
       "Installationen mit Docker Compose oder aus einem App-Store haben ihn nicht. Du kannst stattdessen einen API-Schlüssel nutzen.",
+    unavailableTextPi:
+      "Dafür braucht es einen kleinen Zusatzdienst auf dem Server. Auf dem Raspberry Pi gehört er zu palaia, antwortet aber gerade nicht: Starte den Raspberry Pi neu. " +
+      "Antwortet er dann noch nicht, installiert ihn das nächste Update unter Einstellungen › Updates wieder. Du kannst stattdessen einen API-Schlüssel nutzen.",
     toModel: "Modell wählen",
     movedTitle: "Melde dich erneut bei deinen KI-Werkzeugen an",
     movedText: (fromUser: string, user: string, tools: string) =>
@@ -158,6 +164,9 @@ export const aiToolsMessages = defineMessages("aiTools", {
     unavailableText:
       "Para eso hace falta un pequeño servicio adicional en el servidor, que el instalador de palaia configura si estás de acuerdo. " +
       "Las instalaciones con Docker Compose o desde una tienda de apps no lo tienen. Puedes usar una clave de API en su lugar.",
+    unavailableTextPi:
+      "Para eso hace falta un pequeño servicio adicional en el servidor. En la Raspberry Pi viene con palaia, pero ahora no responde: reinicia la Raspberry Pi. " +
+      "Si sigue sin responder, la próxima actualización en Ajustes › Actualizaciones lo vuelve a instalar. Puedes usar una clave de API en su lugar.",
     toModel: "Elegir un modelo",
     movedTitle: "Vuelve a iniciar sesión en tus herramientas de IA",
     movedText: (fromUser: string, user: string, tools: string) =>
@@ -228,6 +237,9 @@ export const aiToolsMessages = defineMessages("aiTools", {
     unavailableText:
       "Cela demande un petit service supplémentaire sur le serveur, que l'installateur de palaia met en place si tu es d'accord. " +
       "Les installations avec Docker Compose ou depuis une boutique d'apps ne l'ont pas. Tu peux utiliser une clé d'API à la place.",
+    unavailableTextPi:
+      "Cela demande un petit service supplémentaire sur le serveur. Sur le Raspberry Pi, il est fourni avec palaia, mais il ne répond pas pour le moment : redémarre le Raspberry Pi. " +
+      "S'il ne répond toujours pas, la prochaine mise à jour dans Réglages › Mises à jour le réinstalle. Tu peux utiliser une clé d'API à la place.",
     toModel: "Choisir un modèle",
     movedTitle: "Reconnecte-toi à tes outils d'IA",
     movedText: (fromUser: string, user: string, tools: string) =>
@@ -298,6 +310,9 @@ export const aiToolsMessages = defineMessages("aiTools", {
     unavailableText:
       "Serve un piccolo servizio aggiuntivo sul server, che l'installer di palaia configura se sei d'accordo. " +
       "Le installazioni con Docker Compose o da un app store non ce l'hanno. Puoi usare una chiave API al suo posto.",
+    unavailableTextPi:
+      "Serve un piccolo servizio aggiuntivo sul server. Sul Raspberry Pi è incluso in palaia, ma ora non risponde: riavvia il Raspberry Pi. " +
+      "Se ancora non risponde, il prossimo aggiornamento in Impostazioni › Aggiornamenti lo reinstalla. Puoi usare una chiave API al suo posto.",
     toModel: "Scegli un modello",
     movedTitle: "Accedi di nuovo ai tuoi strumenti di AI",
     movedText: (fromUser: string, user: string, tools: string) =>
