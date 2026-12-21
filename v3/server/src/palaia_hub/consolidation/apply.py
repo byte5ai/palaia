@@ -173,9 +173,12 @@ class PlanApplier:
                     raise
                 raise ApplyFailed(f"{operation.op} failed: {exc}") from exc
             applied.append(change)
+        # Issue #1176: the whole group is closed in one SQLite transaction;
+        # a stop before it leaves every operation pending, so the next
+        # start rolls back the group whole.
         for change in applied:
             change.pending = False
-            self._store.update_change(self.vault, change)
+        self._store.update_changes(self.vault, applied)
         return applied
 
     async def _apply_one(
@@ -397,7 +400,9 @@ class PlanApplier:
             fixed.append(
                 item.model_copy(update={"path_after": current[0], "checksum_after": current[1]})
             )
-        repaired = change.model_copy(update={"touched": fixed, "pending": False})
+        # Still pending until the undo is closed (issue #1176): a second
+        # stop during it is finished at the start after that.
+        repaired = change.model_copy(update={"touched": fixed, "pending": True})
         self._store.update_change(self.vault, repaired)
         if fixed:
             await self.undo([repaired])
@@ -455,6 +460,12 @@ class PlanApplier:
         a merge is never left half undone (its source active again while
         the target still carries it).
 
+        The changes are marked pending in the journal before the first
+        write and closed together after the last one (issue #1176): a stop
+        in between is finished at the next start (:meth:`recover`), and a
+        note an earlier, interrupted undo already restored to its pre-image
+        counts as restored, so a retry does not fail on it.
+
         Raises:
             UndoRefused: a touched note changed after the change it would
                 restore; nothing was changed.
@@ -466,6 +477,7 @@ class PlanApplier:
         ]
         undo_set = {(change.run_id, change.index) for change in pending}
         expected: dict[str, tuple[str, str]] = {}
+        restored: set[tuple[str, int, str]] = set()
         for change in pending:
             for touched in change.touched:
                 if touched.permalink in expected:
@@ -481,18 +493,27 @@ class PlanApplier:
                             )
                         )
                     path, checksum = current
-                if (path, checksum) != (touched.path_after, touched.checksum_after):
+                before = (touched.path_before, checksum_of(touched.text_before))
+                if (path, checksum) == before and (path, checksum) != (
+                    touched.path_after,
+                    touched.checksum_after,
+                ):
+                    restored.add((change.run_id, change.index, touched.permalink))
+                elif (path, checksum) != (touched.path_after, touched.checksum_after):
                     raise UndoRefused(self._blocker(change, touched.permalink, undo_set))
-                expected[touched.permalink] = (
-                    touched.path_before,
-                    checksum_of(touched.text_before),
-                )
+                expected[touched.permalink] = before
+        if not pending:
+            return
+        self._store.set_pending({key: True for key in undo_set})
         when = self._clock()
         written: dict[str, str] = {}
         done: list[_Restored] = []
         try:
             for change in pending:
                 for touched in change.touched:
+                    if (change.run_id, change.index, touched.permalink) in restored:
+                        written[touched.permalink] = checksum_of(touched.text_before)
+                        continue
                     written[touched.permalink] = await self._restore(
                         touched,
                         change,
@@ -500,10 +521,12 @@ class PlanApplier:
                         done,
                     )
         except (UndoRefused, VaultError):
-            await self._put_back(done)
+            if await self._put_back(done):
+                # Every note is as before this undo: the changes stand as
+                # they did (a group still being applied stays pending).
+                self._store.set_pending({(c.run_id, c.index): c.pending for c in pending})
             raise
-        for change in pending:
-            self._store.mark_undone(change.run_id, change.index, when)
+        self._store.mark_all_undone(sorted(undo_set), when)
 
     # ``_restore`` writes with the checksum the journal recorded for the
     # note, never with one read just now: a note edited between the check
@@ -576,8 +599,10 @@ class PlanApplier:
             undone.checksum = (await self._engine.read_note(touched.permalink)).checksum
         return undone.checksum
 
-    async def _put_back(self, done: Sequence[_Restored]) -> None:
-        """Return notes this undo restored to what they were before it."""
+    async def _put_back(self, done: Sequence[_Restored]) -> bool:
+        """Return notes this undo restored to what they were before it;
+        ``False`` if one could not be (the undo stays pending, issue #1176)."""
+        whole = True
         for item in reversed(done):
             try:
                 current = await self._engine.read_note(item.permalink)
@@ -585,6 +610,7 @@ class PlanApplier:
                     logger.warning(
                         "consolidation undo: %s changed again; not put back", item.permalink
                     )
+                    whole = False
                     continue
                 checksum = item.checksum
                 if current.text != item.text_before_undo:
@@ -607,6 +633,8 @@ class PlanApplier:
                     )
             except VaultError:
                 logger.exception("consolidation undo: could not put %s back", item.permalink)
+                whole = False
+        return whole
 
 
 @dataclass(slots=True)

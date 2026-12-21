@@ -45,6 +45,11 @@ capability a user would notice.
   archives it keeps that edit: the move is refused for a note that changed
   since it was checked, instead of moving the edited text and letting a
   later undo write the older text back (#1175).
+- Consolidation applies and undoes a group of changes as a whole, also
+  across a restart: the group is closed in one step, an undo is recorded
+  before its first write and finished at the next start if palaia stops in
+  between, and an undo that stopped half way can simply be run again
+  (#1176).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

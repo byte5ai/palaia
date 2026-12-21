@@ -7,6 +7,7 @@ model and fails on the code before its fix."""
 from __future__ import annotations
 
 import contextlib
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -116,3 +117,172 @@ async def test_an_edit_made_just_before_the_move_is_never_lost(
         await harness.service.undo_run(run.id)
 
     assert EDIT in (await engine.read_note("imported/alpha-copy")).body
+
+
+# ------------------------- #1176: a group's apply and undo as a whole
+
+
+class _Stop(BaseException):
+    """A stop in the middle of a run (the hub killed, the power gone)."""
+
+
+def _texts(engine: VaultEngine) -> dict[str, str]:
+    return {
+        path: (engine.root / path).read_text()
+        for path in sorted(engine.catalog)
+        if not path.startswith(("meta/", "review/"))
+    }
+
+
+def _append_and_retitle(request: SessionRequest) -> dict[str, Any]:
+    return _plan(
+        {
+            "op": "append",
+            "target": permalink_of(request, "Alpha"),
+            "text": "- [fact] team blue",
+            "reason": "from the copy",
+        },
+        {
+            "op": "retitle",
+            "target": permalink_of(request, "Alpha"),
+            "title": "Alpha service",
+            "reason": "clearer",
+        },
+    )
+
+
+async def test_a_stop_while_the_group_is_closed_rolls_back_the_whole_group(
+    engine: VaultEngine,
+    store: ConsolidationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Each operation was closed with its own commit: a stop between two
+    left the first closed, and the next start rolled back only the second."""
+    await _seed_pair(engine)
+    before = _texts(engine)
+    real_insert = ConsolidationStore._insert_touched
+    closing: list[int] = []
+
+    def stop_at_the_second_close(self: ConsolidationStore, vault: str, change: Any) -> None:
+        if not change.pending:
+            closing.append(change.index)
+            if len(closing) == 2:
+                raise _Stop()
+        real_insert(self, vault, change)
+
+    monkeypatch.setattr(ConsolidationStore, "_insert_touched", stop_at_the_second_close)
+    harness = _make(engine, store, _append_and_retitle)
+    harness.service.update_settings(
+        "work", ConsolidationSettings(mode="auto", include_human_notes=True)
+    )
+    with pytest.raises(_Stop):
+        await harness.service.run("work", "manual")
+    monkeypatch.undo()
+    store.close()  # the process is gone: what it did not commit is lost
+
+    restarted = ConsolidationStore(store.path)
+    try:
+        problems = await _make(engine, restarted, _append_and_retitle).service.recover_interrupted()
+    finally:
+        restarted.close()
+
+    assert problems == []
+    assert _texts(engine) == before
+
+
+async def test_a_second_stop_during_the_start_recovery_is_finished_at_the_next_start(
+    engine: VaultEngine, store: ConsolidationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The start recovery cleared ``pending`` before its first write: a stop
+    during it ended every automatic attempt."""
+    await _seed_pair(engine)
+    before = _texts(engine)
+    real_edit = engine.edit_note
+    writes: list[bool] = []
+
+    async def stop_at_the_second_step(*args: Any, **kwargs: Any) -> Any:
+        if _is_consolidation(kwargs):
+            writes.append(True)
+            if len(writes) == 2:
+                raise _Stop()
+        return await real_edit(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "edit_note", stop_at_the_second_step)
+    harness = _make(engine, store, _append_and_retitle)
+    harness.service.update_settings(
+        "work", ConsolidationSettings(mode="auto", include_human_notes=True)
+    )
+    with pytest.raises(_Stop):
+        await harness.service.run("work", "manual")
+    monkeypatch.setattr(engine, "edit_note", real_edit)
+    assert _texts(engine) != before
+
+    real_restore = engine.restore_text
+
+    async def stop_before_the_restore(*args: Any, **kwargs: Any) -> Any:
+        raise _Stop()
+
+    monkeypatch.setattr(engine, "restore_text", stop_before_the_restore)
+    with pytest.raises(_Stop):
+        await harness.service.recover_interrupted()
+    monkeypatch.setattr(engine, "restore_text", real_restore)
+
+    problems = await harness.service.recover_interrupted()
+
+    assert problems == []
+    assert _texts(engine) == before
+
+
+async def _merge_then_stop_its_undo_half_way(
+    engine: VaultEngine, store: ConsolidationStore, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Any, Any, dict[str, str]]:
+    await _seed_pair(engine)
+    before = _texts(engine)
+    harness = _make(engine, store, _merge)
+    harness.service.update_settings("work", ConsolidationSettings(mode="auto"))
+    run = await harness.service.run("work", "manual")
+    assert run.counts.merged == 1, run
+
+    real_restore = engine.restore_text
+    restores: list[bool] = []
+
+    async def stop_at_the_second_note(*args: Any, **kwargs: Any) -> Any:
+        restores.append(True)
+        if len(restores) == 2:
+            raise _Stop()
+        return await real_restore(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "restore_text", stop_at_the_second_note)
+    with pytest.raises(_Stop):
+        await harness.service.undo_run(run.id)
+    monkeypatch.setattr(engine, "restore_text", real_restore)
+    assert _texts(engine) != before
+    return harness, run, before
+
+
+async def test_an_undo_stopped_half_way_can_be_run_again(
+    engine: VaultEngine, store: ConsolidationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One of the merge's two notes was restored already; the retry failed
+    on its expected checksum."""
+    harness, run, before = await _merge_then_stop_its_undo_half_way(engine, store, monkeypatch)
+
+    await harness.service.undo_run(run.id)
+
+    assert _texts(engine) == before
+    assert all(change.undone for change in store.changes(run.id))
+
+
+async def test_an_undo_stopped_half_way_is_finished_at_the_next_start(
+    engine: VaultEngine, store: ConsolidationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The undo was not marked before its first write: the next start did
+    not know a merge was left half undone."""
+    harness, run, before = await _merge_then_stop_its_undo_half_way(engine, store, monkeypatch)
+
+    problems = await harness.service.recover_interrupted()
+
+    assert problems == []
+    assert _texts(engine) == before
+    assert all(change.undone for change in store.changes(run.id))
