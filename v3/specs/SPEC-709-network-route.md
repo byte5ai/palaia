@@ -80,11 +80,14 @@ Every component on `direct` behaves as before. For `proxy` and
   `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `fc00::/7`,
   `fe80::/10`, `fd7a:115c:a1e0::/48`, `.local`, `.internal`, `.lan`,
   `.home.arpa`, `.ts.net`. The hub's transport also sends a name that
-  resolves only to such addresses, and a single-label name, directly. The
-  gateway connects such destinations directly too (never through the proxy
-  or exit node) when a client sends them anyway, but refuses loopback and
-  every network the gateway itself is attached to, so a component cannot use
-  it to reach another add-on.
+  resolves only to such addresses, and a single-label name, directly. When
+  an add-on sends such a destination to the gateway anyway, the gateway
+  connects it directly (never through the proxy or exit node): an add-on has
+  no other way out. The hub and the AI tools reach local destinations on
+  their own, so the gateway refuses those destinations for them (403).
+  Loopback, multicast and every network the gateway itself is attached to
+  are refused for everyone, so a component cannot use it to reach another
+  add-on.
 - Docker image downloads (add-ons, updates) are made by Docker itself and
   follow Docker's own proxy setting, not this one. The server installer and
   Tailscale on the host are not routed either.
@@ -102,19 +105,22 @@ Every component on `direct` behaves as before. For `proxy` and
   add-on and script step, with the alias `palaia-route`.
 - Configuration: one environment variable `PALAIA_ROUTE_CONFIG`, JSON:
   ```json
-  {"version": 1, "key": "<64 hex>",
+  {"version": 1, "key": "<64 hex>", "default": "direct",
    "proxy": {"url": "socks5://proxy.example.net:1080", "username": "u", "password": "p"},
    "tailscale": {"exit_node": "home-router", "auth_key": "tskey-…", "hostname": "palaia-route"},
    "routes": {"hub": "proxy", "aitool-agy": "tailscale", "addon-browser": "tailscale"}}
   ```
-  `proxy`/`tailscale` are `null` when unused. A change recreates the
+  `default` is the server-wide route, for a component that has no entry in
+  `routes`. `proxy`/`tailscale` are `null` when unused. A change recreates the
   container; the Tailscale state on the volume keeps the device signed in.
 - Listens on TCP 3128. Proxy requests (`CONNECT host:port`, and absolute-form
   plain-HTTP requests) need `Proxy-Authorization: Basic`. User name:
   `<component>[.<tag>]`, component `hub`, `addon-<key>` or `aitool-<tool>`,
   tag `[a-z0-9]{1,16}` (e.g. one run). Password:
   `hex(HMAC-SHA256(key, "palaia-route:" + username))[:40]`. The component
-  decides the route (`routes`); an unknown one gets 407.
+  decides the route (`routes`, else `default`); a bad credential gets 407,
+  and a component whose route is `direct` gets 403: it must not use the
+  gateway at all.
 - Upstreams: HTTP proxy (CONNECT, `Proxy-Authorization` when a user name is
   set), SOCKS5 (user/password auth RFC 1929 when set; names resolved by the
   proxy), Tailscale: `tailscaled --tun=userspace-networking
