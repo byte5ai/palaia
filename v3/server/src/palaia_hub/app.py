@@ -18,7 +18,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
 from fastmcp import FastMCP
 from fastmcp.server.auth import AuthProvider
 
@@ -32,6 +32,8 @@ from .admin_session import (
     sign_in_required,
     sign_in_url_for,
 )
+from .agent_rules.routes import build_agent_rules_device_router, build_agent_rules_router
+from .agent_rules.service import AgentRulesService
 from .agents import AgentService, build_agents_router
 from .auth import TokenRecord, TokenStore, build_auth_router, check_gateway_auth_policy
 from .auth.attribution import client_attribution
@@ -53,7 +55,9 @@ from .config import HubConfig, config_file_path, load_config, palaia_home
 from .consolidation.api import build_consolidation_router
 from .consolidation.service import ConsolidationService
 from .credentials.api import build_credentials_router
-from .credentials.http import build_gateway_router
+from .credentials.devices import DeviceDirectory, DeviceRef, HubDevices
+from .credentials.engine import Refusal
+from .credentials.http import DEVICE_HEADER, build_gateway_router, refusal_response
 from .credentials.service import CredentialService
 from .curator import CuratorScheduler
 from .curator.wiring import CuratorWiring
@@ -226,6 +230,7 @@ def create_app(
     admin_toolkit: AdminToolkit | None = None,
     update_service: UpdateService | None = None,
     credential_service: CredentialService | None = None,
+    agent_rules_service: AgentRulesService | None = None,
     consolidation: ConsolidationService | None = None,
     agent_service: AgentService | None = None,
     target_service: TargetService | None = None,
@@ -1404,9 +1409,23 @@ def create_app(
         hub_home,
         event_bus=event_bus,
         mark_failures=config.mode in ("cloud", "open"),
-        on_revoked=credential_service.forget_device if credential_service is not None else None,
+        on_revoked=_forget_device(credential_service, agent_rules_service),
     ):
         app.include_router(router)
+
+    # SPEC-710: agent rules — the dashboard's routes, and the routes the
+    # `palaia` program on a signed-in computer reads and reports through.
+    if agent_rules_service is not None:
+        _mount_agent_rules(
+            app,
+            agent_rules_service,
+            devices=credential_service.devices
+            if credential_service is not None
+            else HubDevices(hub_home),
+            event_bus=event_bus,
+            dynamic_gateway=dynamic_gateway,
+            mark_failures=config.mode in ("cloud", "open"),
+        )
 
     # Routers the caller assembled itself (SPEC-701's AI tools and model
     # surface, built in `palaia_hub.serve` next to the curator it steers).
@@ -1531,3 +1550,92 @@ def _maybe_add_test_slow_route(app: FastAPI) -> None:
             Path(started_file).write_text("started", encoding="utf-8")
         await asyncio.sleep(seconds)
         return {"status": "done"}
+
+
+def _forget_device(
+    credential_service: CredentialService | None,
+    agent_rules_service: AgentRulesService | None,
+) -> Callable[[str], None] | None:
+    """What a signed-out device takes with it (SPEC-705, SPEC-710): its
+    credential grants and its entry among the agent-rule computers."""
+    if credential_service is None and agent_rules_service is None:
+        return None
+
+    def forget(device_id: str) -> None:
+        if credential_service is not None:
+            credential_service.forget_device(device_id)
+        if agent_rules_service is not None:
+            agent_rules_service.forget_device(device_id)
+
+    return forget
+
+
+def _mount_agent_rules(
+    app: FastAPI,
+    service: AgentRulesService,
+    *,
+    devices: DeviceDirectory,
+    event_bus: EventBus,
+    dynamic_gateway: DynamicGateway | None,
+    mark_failures: bool,
+) -> None:
+    """SPEC-710's routes, its events, and the profile rebuild that puts a
+    changed rules digest into every connection's server instructions."""
+
+    def changed(what: str, item_id: str, change: str, by: str, revision: int) -> None:
+        publish_event(
+            event_bus,
+            "agent_rules.changed",
+            origin="agent_rules",
+            data={"what": what, "id": item_id, "change": change, "by": by, "revision": revision},
+        )
+
+    def conflict(device_id: str, file: dict[str, Any]) -> None:
+        publish_event(
+            event_bus,
+            "agent_rules.device_conflict",
+            origin="agent_rules",
+            data={
+                "device": device_id,
+                "slot": str(file.get("slot", "")),
+                "path": str(file.get("path", "")),
+                "state": str(file.get("state", "")),
+            },
+        )
+
+    service.on_change = changed
+    if dynamic_gateway is not None:
+        rebuilds: set[asyncio.Task[None]] = set()
+
+        def rebuild() -> None:
+            paths = [profile.path for profile in dynamic_gateway.config.profiles]
+            task = asyncio.get_running_loop().create_task(dynamic_gateway.rebuild_profiles(paths))
+            rebuilds.add(task)
+            task.add_done_callback(rebuilds.discard)
+
+        service.on_digest_change = rebuild
+
+    async def authenticate(request: Request) -> DeviceRef | None:
+        presented = request.headers.get(DEVICE_HEADER, "").strip()
+        return await devices.verify(presented) if presented else None
+
+    def unauthenticated() -> Response:
+        return refusal_response(
+            Refusal(
+                "unauthenticated",
+                "This device is not signed in to palaia, or its key was revoked. Sign in "
+                "again with: palaia signin",
+            ),
+            failed_attempt=mark_failures,
+        )
+
+    app.include_router(build_agent_rules_router(service, list_devices=devices.list_devices))
+    app.include_router(
+        build_agent_rules_device_router(
+            service,
+            authenticate=authenticate,
+            unauthenticated=unauthenticated,
+            touch=devices.touch,
+            on_conflict=conflict,
+        )
+    )

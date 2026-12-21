@@ -135,6 +135,7 @@ export default defineConfig({
         { ...label("Tool sets & access"), slug: "access" },
         { ...label("Let your AI manage palaia"), slug: "manage-palaia" },
         { ...label("Agents & messages"), slug: "agents-messages" },
+        { ...label("Agent rules"), slug: "agent-rules" },
         { ...label("Telegram"), slug: "telegram" },
         { ...label("Credentials"), slug: "credentials" },
         { ...label("Automations"), slug: "automations" },

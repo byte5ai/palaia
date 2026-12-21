@@ -111,6 +111,12 @@ EventName = Literal[
     # (failed) — never the content the call carried, and never a secret.
     "target.called",
     "target.failed",
+    # SPEC-710 (agent rules): one per change of a rule, project, agent text,
+    # hook, setting or computer stop (`{what, id, change, by, revision}`),
+    # and one when a computer newly reports a file changed, removed or
+    # damaged there (`{device, slot, path, state}`) — never a rule's text.
+    "agent_rules.changed",
+    "agent_rules.device_conflict",
     # SPEC-402 (session directory): one per lifecycle transition a session
     # goes through — registered on `directory_register`, updated/idle on a
     # `directory_update` call (idle specifically when the self-reported

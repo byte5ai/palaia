@@ -90,6 +90,12 @@ ships in `3.0.0-rc22` unless it says it is planned; the full list is in
   connection tells the app in a few short lines to check its memory first, save as it
   goes and update a note instead of writing a second one, and lets it look up
   palaia's own docs for the version you run.
+- **Rules for your agents, at the start of every session.** The Agent rules page
+  keeps the rules your agents must follow, per app and per project, with versions;
+  each app gets them once when a session starts, through its hook, its instruction
+  file or the server's instructions. AGENTS.md, CLAUDE.md and GEMINI.md, and the
+  apps' hooks, are written once in palaia and kept in sync on your computers by the
+  `palaia` program ([Agent rules](../site/docs/src/content/docs/agent-rules.md)).
 - **A status check on every connection** (`memory_status`): an agent can see which
   memories it may read and write, and how search works, instead of guessing that
   its memory is unavailable.

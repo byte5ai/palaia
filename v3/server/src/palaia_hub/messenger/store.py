@@ -510,6 +510,31 @@ class MessengerStore:
                 self._conn.commit()
         return root_id, thread_expired, swept
 
+    def expire_inbox(
+        self, recipient: str, *, now: float | None = None
+    ) -> tuple[list[EnvelopeMetadata], list[EnvelopeMetadata]]:
+        """Expire every envelope in ``recipient``'s inbox that is not acked
+        yet (its owner is gone, issue #1146). Returns ``(inbox_expired,
+        swept_expired)``, as :meth:`expire_thread` does. Acked copies stay
+        until their own expiry: they are the record of what already arrived.
+        """
+        current = self._now(now)
+        with self._lock:
+            swept = self._sweep_locked(current)
+            rows = self._conn.execute(
+                "SELECT rowid AS seq, * FROM messenger_envelopes "
+                "WHERE recipient = ? AND state IN ('pending', 'delivered') "
+                "ORDER BY created_at ASC, seq ASC",
+                (recipient,),
+            ).fetchall()
+            expired = [EnvelopeMetadata.of(_row_to_item(row)) for row in rows]
+            if rows:
+                self._conn.executemany(
+                    "DELETE FROM messenger_envelopes WHERE id = ?", [(row["id"],) for row in rows]
+                )
+                self._conn.commit()
+        return expired, swept
+
     def outbox(
         self, sender: str, *, now: float | None = None
     ) -> tuple[list[InboxItem], list[EnvelopeMetadata]]:
