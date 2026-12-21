@@ -83,6 +83,12 @@ capability a user would notice.
 - The German "Connect your AI" pages end their time line with one period
   instead of two ("… · 1 Min."); the page generator no longer adds its own
   period after a value that already ends with one (#1151).
+- The docs page "Profiles & access" is now "Tool sets & access" in every
+  language (same address), and the pages that link to it, the developer
+  guide and the Claude Desktop bundle's settings say "tool set" too. The
+  CLI's help and output, and the hub's log and config messages, call it a
+  tool set and name the `profile` / `gateway.profiles` key only as where
+  it lives in config.yaml (#1152).
 
 ### Agent targets
 

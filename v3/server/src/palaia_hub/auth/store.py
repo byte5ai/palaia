@@ -412,7 +412,9 @@ class TokenStore:
         if not name:
             raise TokenError("token name must not be empty. Fix: pass a descriptive --name.")
         if not profile:
-            raise TokenError("token profile must not be empty. Fix: pass --profile <path>.")
+            raise TokenError(
+                "the token's tool set must not be empty. Fix: pass --profile <tool set path>."
+            )
         validated_scopes = _validate_scopes(scopes)
         self._refresh()
 
@@ -430,7 +432,7 @@ class TokenStore:
         )
         self._records[token_id] = record
         self._save()
-        logger.info("created token %r (id=%s, profile=%s)", name, token_id, profile)
+        logger.info("created token %r (id=%s, tool set=%s)", name, token_id, profile)
         return CreatedToken(
             info=TokenInfo.from_record(record), token=f"{TOKEN_PREFIX}_{token_id}.{secret}"
         )
@@ -519,7 +521,7 @@ class TokenStore:
         if not name:
             raise TokenError("token name must not be empty.")
         if not profile:
-            raise TokenError("token profile must not be empty.")
+            raise TokenError("the token's tool set must not be empty.")
         if ttl_seconds <= 0:
             raise TokenError("a short-lived token needs a positive lifetime.")
         validated_scopes = _validate_scopes(scopes)

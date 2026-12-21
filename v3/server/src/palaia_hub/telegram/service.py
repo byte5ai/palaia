@@ -1197,15 +1197,15 @@ class TelegramService:
         grant = self.settings.grant(profile)
         if grant is None:
             raise NotPermittedError(
-                f"MCP profile {profile!r} may not send Telegram messages: no "
+                f"tool set {profile!r} may not send Telegram messages: no "
                 "telegram.grants entry names it. Fix: add one naming the bots "
-                "and chats this profile may address — there is no implicit "
-                "permission for an unlisted profile."
+                "and chats this tool set may address — there is no implicit "
+                "permission for an unlisted tool set."
             )
         allowed = self._grant_allows(grant, bot, chat)
         if not allowed:
             raise NotPermittedError(
-                f"MCP profile {profile!r} may not send to {chat} through bot "
+                f"tool set {profile!r} may not send to {chat} through bot "
                 f"{bot!r}. Its grant covers bots {grant.bots} and chats "
                 f"{grant.chats}."
             )
@@ -1285,7 +1285,7 @@ class TelegramService:
             },
         )
         logger.info(
-            "telegram: profile %r sent message %d to chat %s via bot %r",
+            "telegram: tool set %r sent message %d to chat %s via bot %r",
             profile,
             sent.message_id,
             sent.chat_id,
@@ -1323,8 +1323,8 @@ class TelegramService:
             )
         if sender != profile:
             raise NotPermittedError(
-                f"message {message_id} in chat {chat_id} was sent by MCP profile "
-                f"{sender!r}, not {profile!r}. A profile edits and deletes its "
+                f"message {message_id} in chat {chat_id} was sent by tool set "
+                f"{sender!r}, not {profile!r}. A tool set edits and deletes its "
                 "own messages only."
             )
 

@@ -267,7 +267,7 @@ class ProfileGenerations:
             if self._home is not None and self._file is not None and self._marker is not None:
                 changed = current != self._current or ended != self._ended
                 try:
-                    with Transaction(self._home, "adopt the profiles of config.yaml") as tx:
+                    with Transaction(self._home, "adopt the tool sets of config.yaml") as tx:
                         if changed or not self._file.exists():
                             tx.write(
                                 self._file, _dump(current, ended), what=_WHAT, check=_parse_bytes
@@ -276,7 +276,7 @@ class ProfileGenerations:
                             tx.write(
                                 self._marker,
                                 json.dumps({"migrated": now}).encode("utf-8"),
-                                what="the profile generation mark",
+                                what="the tool set generation mark",
                             )
                 except (OSError, StateError) as exc:
                     # Nothing may verify against generations that are not on
@@ -356,7 +356,7 @@ class ProfileGenerations:
             return sorted(self._ended)
 
 
-_WHAT = "the profile generation record"
+_WHAT = "the tool set generation record"
 
 
 def _dump(current: dict[str, Generation], ended: set[str]) -> bytes:
@@ -399,7 +399,7 @@ def _parse(raw: object) -> tuple[dict[str, Generation], set[str]]:
     if not isinstance(ended_raw, list) or not all(isinstance(p, str) for p in ended_raw):
         raise ValueError("the ended paths are not a list of strings")
     if not isinstance(profiles_raw, dict):
-        raise ValueError("the profiles are not an object")
+        raise ValueError("the tool sets are not an object")
     current: dict[str, Generation] = {}
     for path, entry in profiles_raw.items():
         if not (
@@ -426,10 +426,10 @@ def _parse(raw: object) -> tuple[dict[str, Generation], set[str]]:
     both = sorted(ended & set(current))
     if both:
         # #990: a path whose generation is current cannot have ended.
-        raise ValueError(f"the profile {both[0]!r} is both current and ended")
+        raise ValueError(f"the tool set {both[0]!r} is both current and ended")
     ids = [g.id for g in current.values()]
     if len(ids) != len(set(ids)):
-        raise ValueError("two profiles share one generation")
+        raise ValueError("two tool sets share one generation")
     return current, ended
 
 

@@ -11,7 +11,7 @@ translated_from:
   when-a-note-has-a-known-problem: "429209c557"
   finding-things-again: "a9272756ae"
   is-your-ai-tool-actually-using-it: "95e8788bd6"
-  more-than-one-memory: "54f38d633d"
+  more-than-one-memory: "4f074dedfa"
   a-temporary-memory-for-one-task: "9fff55769a"
   starting-from-something-instead-of-nothing: "a450daa089"
 ---
@@ -190,7 +190,7 @@ estado que enumera las memorias que puede leer y escribir.
 Puedes tener memorias separadas (trabajo y personal es la división más
 común) y decidir para cada herramienta de IA, o para cada conexión, cuál
 puede ver. Siguen separadas de verdad: nada pasa de una a otra por sí solo.
-[Perfiles y acceso](/access/) explica cómo se configura.
+[Conjuntos de herramientas y acceso](/access/) explica cómo se configura.
 
 ## Una memoria temporal para una tarea {#a-temporary-memory-for-one-task}
 

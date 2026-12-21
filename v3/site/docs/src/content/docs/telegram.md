@@ -49,7 +49,7 @@ them the way you routed them.
      works behind a firewall and in Private mode, and is the simple choice.
    - **Telegram sends them** — Telegram delivers each message to palaia's
      public address, so this needs Cloud or Public mode (see
-     [Profiles & access](/access/)). Enter a **Delivery secret**, a random
+     [Tool sets & access](/access/)). Enter a **Delivery secret**, a random
      value of your choosing. Then point the bot at palaia yourself with
      Telegram's `setWebhook` call: the address is your palaia's public
      address followed by `/telegram/webhook/` and the bot's name, and

@@ -183,7 +183,7 @@ def build_semantic_routing_server(
     router.tool(
         name="find_tool",
         description=(
-            "Search this profile's real tools by plain-language description of what "
+            "Search this tool set's real tools by plain-language description of what "
             "you want to do. Returns the closest matches — each with its exact name "
             "and input schema, ready to pass to invoke_tool."
         ),
@@ -191,7 +191,7 @@ def build_semantic_routing_server(
     router.tool(
         name="invoke_tool",
         description=(
-            "Call one of this profile's real tools, by the exact name find_tool "
+            "Call one of this tool set's real tools, by the exact name find_tool "
             "returned, with that tool's arguments. An unknown name or invalid "
             "arguments come back as an error result."
         ),
@@ -215,7 +215,7 @@ async def find_tool(
         for t in matches
     ]
     if not payload:
-        text = f"No tool matched {query!r}. This profile exposes {len(tools)} tool(s) in total."
+        text = f"No tool matched {query!r}. This tool set exposes {len(tools)} tool(s) in total."
     else:
         text = "\n".join(f"- {m['name']}: {m['description']}" for m in payload)
     return ToolResult(content=text, structured_content={"matches": payload})
