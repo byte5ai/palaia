@@ -97,6 +97,21 @@ describe("Agent targets tab (issue 1103)", () => {
     expect(screen.getByRole("switch", { name: "zap" })).not.toBeChecked();
   });
 
+  it("says what is wrong with a target loaded from a file it is not valid in (issue 1196)", async () => {
+    vi.spyOn(api, "listAutomations").mockResolvedValue([]);
+    vi.spyOn(api, "listTargets").mockResolvedValue([
+      { ...ok(HTTP), problem: "palaia can fill the body's placeholders only for JSON." },
+      ok(ROUTINE),
+    ]);
+
+    mount();
+
+    const warning = (await screen.findByText("This target is not valid as it is saved")).closest(".callout")!;
+    expect(warning).toHaveTextContent("only for JSON");
+    expect(warning).toHaveTextContent("save it again");
+    expect(screen.getAllByText("This target is not valid as it is saved")).toHaveLength(1);
+  });
+
   it("turns a target on and off", async () => {
     vi.spyOn(api, "listAutomations").mockResolvedValue([]);
     vi.spyOn(api, "listTargets").mockResolvedValue([ok(HTTP)]);

@@ -12,7 +12,6 @@ from ..models import PLACEHOLDER_RE, BodyEncoding, HttpTarget, KindInfo, body_en
 from ..texts import T
 from .base import CallContext, CallFailed, CallOutcome, check_status, host_of, send
 
-
 _CDATA_OPEN = "<![CDATA["
 _CDATA_CLOSE = "]]>"
 

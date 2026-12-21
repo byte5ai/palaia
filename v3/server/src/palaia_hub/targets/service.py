@@ -20,6 +20,7 @@ in memory, a few times within minutes, and is lost on a restart.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -37,7 +38,7 @@ from ..credentials.addresses import (
 from .adapters import ADAPTERS, CallContext, CallFailed
 from .framing import Forward
 from .ledger import TargetLedger
-from .models import KindInfo, TargetConfig, TargetInfo
+from .models import KindInfo, TargetConfig, TargetInfo, collecting_problems
 from .store import TargetStore
 from .texts import T
 
@@ -165,9 +166,16 @@ class TargetService:
         missing = sorted(
             name for name in target.secret_names() if not (self._secrets.get(name) or "").strip()
         )
-        return TargetInfo(
-            target=target, capabilities=self.kind_info(target.kind), missing_secrets=missing
-        )
+        problem = self.store.problem(target.name)
+        # A target loaded from a file it is not valid in (issue #1196) is
+        # shown as it is, with what is wrong, so its owner can fix it.
+        with collecting_problems() if problem is not None else contextlib.nullcontext():
+            return TargetInfo(
+                target=target,
+                capabilities=self.kind_info(target.kind),
+                missing_secrets=missing,
+                problem=problem,
+            )
 
     def exists(self, name: str) -> bool:
         return self.store.get(name) is not None
@@ -226,6 +234,11 @@ class TargetService:
                 kind="",
             )
         info = self.kind_info(target.kind)
+        problem = self.store.problem(name)
+        if problem is not None:
+            # Loaded from a file it is not valid in (issue #1196): never
+            # called, not even by a test, until it is saved valid again.
+            return self._failed(target, rule, T("invalid", target=name, problem=problem), test=test)
         if not target.enabled and not even_if_disabled:
             return self._failed(target, rule, T("disabled", target=name), test=test)
         if first_attempt:

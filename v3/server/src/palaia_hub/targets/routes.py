@@ -228,6 +228,8 @@ def build_targets_router(service: TargetService, *, users_of: UsersOf | None = N
             return service.info(store.set_enabled(name, body.enabled))
         except TargetNotFoundError as exc:
             raise not_found(exc) from exc
+        except TargetError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.delete("/{name}", status_code=204)
     async def delete_target(name: str) -> None:

@@ -990,6 +990,11 @@ function TargetRow({
           <Switch checked={config.enabled} onChange={(on) => void toggle(on)} labelledBy={labelId} />
         </div>
       </div>
+      {info.problem ? (
+        <Callout tone="warn" title={t.invalidTitle}>
+          {t.invalidBody(info.problem)}
+        </Callout>
+      ) : null}
       {info.missing_secrets.length > 0 ? (
         <Callout tone="warn" title={t.missingTitle}>
           {t.missingBody(info.missing_secrets.join(", "))}

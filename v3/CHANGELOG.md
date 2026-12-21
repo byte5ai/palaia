@@ -51,6 +51,12 @@ capability a user would notice.
 - A target change whose write to `targets.yaml` fails no longer applies in
   the running hub: the new address, the switch or the deletion took effect
   until the next restart although the API reported the error (#1162).
+- One invalid target in `targets.yaml` (valid on an earlier build, or edited
+  by hand) no longer stops the whole hub from starting. It loads switched
+  off, the dashboard says what is wrong with it, it is never called (not
+  even by a test) and cannot be switched on until it is edited and saved
+  again. A record that palaia cannot read at all is kept in the file as it
+  is and named in the log (#1196).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

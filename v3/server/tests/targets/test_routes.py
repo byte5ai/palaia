@@ -386,3 +386,72 @@ async def test_a_target_cannot_be_named_like_the_kind_list(tmp_path: Path) -> No
 def test_a_target_name_with_a_trailing_newline_is_refused() -> None:
     with pytest.raises(ValueError, match="name cannot be used"):
         parse_target({"kind": "http", "name": "hook\n", "url": "https://example.com/"})
+
+
+async def test_an_invalid_record_in_targets_yaml_loads_switched_off_and_editable(
+    tmp_path: Path,
+) -> None:
+    """Issue #1196: one invalid record (valid on an earlier build, or hand
+    edited) stopped the whole hub start. It now loads switched off, says
+    what is wrong, is never called, and can be fixed by saving it again; a
+    record wrong in shape is kept in the file as it is."""
+    import yaml
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "targets.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "targets": [
+                    {
+                        "kind": "http",
+                        "name": "page",
+                        "url": "https://h.example/in",
+                        "content_type": "text/html",
+                        "body_template": "<p>{{text}}</p>",
+                    },
+                    {"kind": "http", "name": "fine", "url": "https://h.example/ok"},
+                    {"kind": "carrier-pigeon", "name": "odd"},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    svc, fake = service(tmp_path, lambda _: httpx.Response(204))
+    assert {r.name for r in svc.store.records()} == {"page", "fine"}
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        listed = (await client.get("/api/targets")).json()
+        by_name = {item["target"]["name"]: item for item in listed}
+        assert by_name["page"]["target"]["enabled"] is False
+        assert "JSON, form" in by_name["page"]["problem"]
+        assert by_name["fine"]["problem"] is None
+        one = await client.get("/api/targets/page")
+        assert one.status_code == 200 and one.json()["problem"]
+
+        tested = (await client.post("/api/targets/page/test", json={})).json()
+        assert tested["ok"] is False and "not valid" in tested["detail"]
+        enabled = await client.patch("/api/targets/page", json={"enabled": True})
+        assert enabled.status_code == 400
+        assert fake.requests == []
+
+        fixed = await client.put(
+            "/api/targets/page",
+            json={
+                "target": {
+                    "kind": "http",
+                    "name": "page",
+                    "url": "https://h.example/in",
+                    "content_type": "text/plain",
+                    "body_template": "{{text}}",
+                }
+            },
+        )
+        assert fixed.status_code == 200, fixed.text
+        assert fixed.json()["problem"] is None
+        assert (await client.patch("/api/targets/page", json={"enabled": True})).status_code == 200
+        assert (await client.post("/api/targets/page/test", json={})).json()["ok"] is True
+
+    saved = yaml.safe_load((home / "targets.yaml").read_text(encoding="utf-8"))["targets"]
+    assert {"kind": "carrier-pigeon", "name": "odd"} in saved

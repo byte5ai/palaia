@@ -27,7 +27,10 @@ A header that conventionally carries a credential (``Authorization``,
 
 from __future__ import annotations
 
+import contextlib
 import re
+from collections.abc import Iterator
+from contextvars import ContextVar
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlsplit
 
@@ -300,9 +303,7 @@ _T = define_messages(
                 "Este nombre no sirve. Solución: usa de 1 a 64 minúsculas, dígitos, '_' "
                 "o '-', empezando por una letra o un dígito."
             ),
-            "reserved_name": (
-                "El nombre {name!r} lo reserva palaia. Solución: elige otro nombre."
-            ),
+            "reserved_name": ("El nombre {name!r} lo reserva palaia. Solución: elige otro nombre."),
             "bad_header_name": (
                 "Un nombre de cabecera no es válido. Solución: usa letras, dígitos y '-', sin "
                 "espacios ni ':'."
@@ -543,19 +544,53 @@ _T = define_messages(
 )
 
 
+#: While :func:`collecting_problems` runs: the refusals collected instead of
+#: raised. ``None`` otherwise, and every refusal raises.
+_PROBLEMS: ContextVar[list[str] | None] = ContextVar("target_problems", default=None)
+
+
+def _refuse(key: str, **fields: object) -> None:
+    """Refuse a target with the sentence ``key``: raise
+    :class:`TargetConfigError`, or, while :func:`collecting_problems` runs,
+    note the sentence and let validation go on."""
+    message = _T(key, **fields)
+    problems = _PROBLEMS.get()
+    if problems is None:
+        raise TargetConfigError(message)
+    if message not in problems:
+        problems.append(message)
+
+
+@contextlib.contextmanager
+def collecting_problems() -> Iterator[list[str]]:
+    """Validate leniently inside the block: a record whose fields have the
+    right shape but break a rule (a body type palaia cannot fill, a header
+    an earlier build accepted) is built anyway, and the sentences saying
+    what is wrong are collected in the list this yields (issue #1196).
+    Only :class:`palaia_hub.targets.store.TargetStore` uses this, to load
+    such a record switched off instead of refusing to start; a record that
+    is wrong in shape still fails."""
+    problems: list[str] = []
+    token = _PROBLEMS.set(problems)
+    try:
+        yield problems
+    finally:
+        _PROBLEMS.reset(token)
+
+
 def check_name(name: str) -> str:
     """``name`` if it can name a target; :class:`ValueError` otherwise."""
     if not NAME_RE.fullmatch(name):
-        raise TargetConfigError(_T("bad_name"))
+        _refuse("bad_name")
     if name in RESERVED_NAMES:
-        raise TargetConfigError(_T("reserved_name", name=name))
+        _refuse("reserved_name", name=name)
     return name
 
 
 def _secret_name(value: str) -> str:
     text = value.strip()
     if not text:
-        raise TargetConfigError(_T("secret_name_empty"))
+        _refuse("secret_name_empty")
     return text
 
 
@@ -576,20 +611,20 @@ class HeaderSpec(BaseModel):
     @model_validator(mode="after")
     def _check(self) -> HeaderSpec:
         if not _HEADER_NAME_RE.fullmatch(self.name):
-            raise TargetConfigError(_T("bad_header_name"))
+            _refuse("bad_header_name")
         if _CONTROL_RE.search(self.value or "") or _CONTROL_RE.search(self.prefix):
-            raise TargetConfigError(_T("header_control"))
+            _refuse("header_control")
         lowered = self.name.lower()
         if lowered in RESERVED_HEADERS:
-            raise TargetConfigError(_T("header_reserved", name=self.name))
+            _refuse("header_reserved", name=self.name)
         if (self.value is None) == (self.secret is None):
-            raise TargetConfigError(_T("header_value_or_secret"))
+            _refuse("header_value_or_secret")
         if self.secret is not None:
             self.secret = _secret_name(self.secret)
         elif lowered in CREDENTIAL_HEADERS:
-            raise TargetConfigError(_T("header_needs_secret", name=self.name))
+            _refuse("header_needs_secret", name=self.name)
         if self.prefix and self.secret is None:
-            raise TargetConfigError(_T("prefix_needs_secret"))
+            _refuse("prefix_needs_secret")
         return self
 
 
@@ -690,22 +725,22 @@ class HttpTarget(_TargetBase):
     @model_validator(mode="after")
     def _check_http(self) -> HttpTarget:
         if (self.url is None) == (self.url_secret is None):
-            raise TargetConfigError(_T("url_or_secret"))
+            _refuse("url_or_secret")
         if self.url is not None:
             url = self.url.strip()
             if not re.match(r"^https?://[^\s/?#]+", url):
-                raise TargetConfigError(_T("bad_url"))
+                _refuse("bad_url")
             if url_holds_credential(url):
-                raise TargetConfigError(_T("url_credential"))
+                _refuse("url_credential")
             self.url = url
         if self.url_secret is not None:
             self.url_secret = _secret_name(self.url_secret)
         if _CONTROL_RE.search(self.content_type):
-            raise TargetConfigError(_T("content_type_control"))
+            _refuse("content_type_control")
         if self.method == "GET" and self.body_template.strip():
-            raise TargetConfigError(_T("get_no_body"))
+            _refuse("get_no_body")
         if PLACEHOLDER_RE.search(self.body_template) and body_encoding(self.content_type) is None:
-            raise TargetConfigError(_T("body_needs_encoding"))
+            _refuse("body_needs_encoding")
         return self
 
     def secret_names(self) -> set[str]:
@@ -736,7 +771,7 @@ class ClaudeRoutineTarget(_TargetBase):
         if found:
             return found.group(1)
         if not _ROUTINE_ID_RE.match(text):
-            raise TargetConfigError(_T("bad_routine"))
+            _refuse("bad_routine")
         return text
 
     @field_validator("token_secret")
@@ -778,17 +813,18 @@ class ClaudeManagedAgentTarget(_TargetBase):
         self.agent_id = self.agent_id.strip()
         self.environment_id = self.environment_id.strip()
         if not _AGENT_ID_RE.match(self.agent_id):
-            raise TargetConfigError(_T("bad_agent_id"))
+            _refuse("bad_agent_id")
         if not _ENV_ID_RE.match(self.environment_id):
-            raise TargetConfigError(_T("bad_env_id"))
+            _refuse("bad_env_id")
         if self.session == "fixed":
             if not self.session_id:
-                raise TargetConfigError(_T("fixed_needs_session"))
-            self.session_id = self.session_id.strip()
-            if not _SESSION_ID_RE.match(self.session_id):
-                raise TargetConfigError(_T("bad_session_id"))
+                _refuse("fixed_needs_session")
+            else:
+                self.session_id = self.session_id.strip()
+                if not _SESSION_ID_RE.match(self.session_id):
+                    _refuse("bad_session_id")
         elif self.session_id is not None:
-            raise TargetConfigError(_T("session_only_fixed"))
+            _refuse("session_only_fixed")
         return self
 
     def secret_names(self) -> set[str]:
@@ -821,7 +857,7 @@ class ChatGptWorkspaceAgentTarget(_TargetBase):
         if found:
             return found.group(1)
         if not _WORKSPACE_TRIGGER_RE.match(text):
-            raise TargetConfigError(_T("bad_workspace_trigger"))
+            _refuse("bad_workspace_trigger")
         return text
 
     @model_validator(mode="after")
@@ -830,12 +866,12 @@ class ChatGptWorkspaceAgentTarget(_TargetBase):
         if self.conversation == "fixed":
             key = (self.conversation_key or "").strip()
             if not key:
-                raise TargetConfigError(_T("fixed_needs_key"))
+                _refuse("fixed_needs_key")
             if not _CONVERSATION_KEY_RE.match(key):
-                raise TargetConfigError(_T("bad_conversation_key"))
+                _refuse("bad_conversation_key")
             self.conversation_key = key
         elif self.conversation_key is not None:
-            raise TargetConfigError(_T("key_only_fixed"))
+            _refuse("key_only_fixed")
         return self
 
     def secret_names(self) -> set[str]:
@@ -886,6 +922,10 @@ class TargetInfo(BaseModel):
     capabilities: KindInfo
     #: Secrets this target names that the secret store does not hold.
     missing_secrets: list[str] = Field(default_factory=list)
+    #: What is wrong with a target loaded from a ``targets.yaml`` it is not
+    #: valid in (issue #1196): it is switched off and never called until it is
+    #: saved valid again. ``None`` for a valid target.
+    problem: str | None = None
 
 
 __all__ = [
@@ -910,5 +950,6 @@ __all__ = [
     "TargetConfigError",
     "body_encoding",
     "check_name",
+    "collecting_problems",
     "url_holds_credential",
 ]

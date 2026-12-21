@@ -692,6 +692,10 @@ export interface TargetInfo {
   capabilities: TargetCapabilities;
   /** Secrets the target names that are not stored (yet). */
   missing_secrets: string[];
+  /** What is wrong with a target loaded from a file it is not valid in
+   * (issue 1196): it is switched off and never called until it is saved
+   * valid again. `null` for a valid target. */
+  problem?: string | null;
 }
 
 export interface TargetTestResult {

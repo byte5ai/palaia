@@ -232,6 +232,12 @@ are not documented. Runs use the workspace's shared credits.
   target's hourly limit. It also works for a switched-off target.
 - A target in use by an automation or a Telegram rule cannot be deleted;
   the refusal names who uses it.
+- A record in `targets.yaml` that breaks a rule (valid on an earlier
+  build, or edited by hand) loads switched off, with `problem` in its REST
+  view saying what is wrong. It is never called, not even by a test, and
+  cannot be switched on until it is saved valid again (`PUT`). A record
+  palaia cannot read at all (an unknown `kind`, a missing field) is kept in
+  the file unchanged and named in the hub log; the other targets work.
 
 Example: a routine that triages new inbox captures.
 
