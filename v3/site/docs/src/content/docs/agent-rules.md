@@ -161,8 +161,10 @@ date when a session starts. Otherwise, and whenever you like, run
 added on that computer.
 
 To stop palaia on a computer without going to it, use **Stop on this
-computer** on the **Computers** tab: it gets no rules, files or hooks from
-then on, until you resume it.
+computer** on the **Computers** tab: at its next sync palaia takes its
+blocks and hooks out there, and the computer gets no rules, files or hooks
+until you choose **Resume**. Then run `palaia agents sync` on it once, to
+set everything up again.
 
 ## Let your AI manage the rules
 
