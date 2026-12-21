@@ -283,12 +283,34 @@ async def test_a_superseded_session_hands_over_its_mail_before_it_stops(
     sent = await _send(messenger, sender, old.handle, "for the old session")
     batch = await _wait(service, old)
     assert [e.envelope.id for e in batch.envelopes] == [sent.id]
-    # Issue #1125: what it was handed and Claude has not acted on does not
-    # keep it going — with or without the plugin naming it as pushed — and
-    # stays delivered, not acked.
-    for pushed in ([sent.id], []):
-        with pytest.raises(ChannelSupersededError):
-            await _wait(service, old, pushed=pushed)
+    # Issue #1125: what the plugin pushed and Claude has not acted on does
+    # not keep it going, and stays delivered, not acked.
+    with pytest.raises(ChannelSupersededError):
+        await _wait(service, old, pushed=[sent.id])
+    assert _state(store, sent.id) == "delivered"
+
+
+async def test_a_superseded_session_gets_mail_whose_answer_was_lost(
+    service: TelegramService,
+    messenger: MessengerService,
+    directory: DirectoryService,
+    store: MessengerStore,
+) -> None:
+    """Issue #1167: the wait that handed an envelope over never reached the
+    plugin, so it does not name it as pushed; then another session takes
+    the channel over. The old session's next wait hands it over again
+    instead of ending as superseded — only once the plugin names it as
+    pushed does the session hear it was superseded."""
+    old = await _open(service)
+    sender = await _agent(directory)
+    sent = await _send(messenger, sender, old.handle, "for the old session")
+    lost = await _wait(service, old)
+    assert [e.envelope.id for e in lost.envelopes] == [sent.id]
+    await _open(service, takeover=True)
+    again = await _wait(service, old)
+    assert [(e.envelope.id, e.redelivered) for e in again.envelopes] == [(sent.id, True)]
+    with pytest.raises(ChannelSupersededError):
+        await _wait(service, old, pushed=[sent.id])
     assert _state(store, sent.id) == "delivered"
 
 

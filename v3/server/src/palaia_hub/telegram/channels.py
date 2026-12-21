@@ -705,9 +705,11 @@ class SessionChannels:
         the ones named in ``pushed``: the plugin already pushed them into
         Claude Code and acknowledges them once Claude acts on them
         (issue #1125). Only news — a Telegram message, or an envelope no
-        earlier call handed over — ends the wait early or keeps a superseded
-        session going; an envelope handed over before but not named in
-        ``pushed`` (its answer was lost) comes along with the batch.
+        earlier call handed over — ends the wait early; an envelope handed
+        over before but not named in ``pushed`` (its answer was lost) comes
+        along with the batch. A superseded session is told so only once no
+        envelope is left that the plugin did not name in ``pushed``
+        (issue #1167).
         """
         listener = await self._verified(profile, handle, session_secret)
         held = frozenset(pushed)
@@ -721,8 +723,11 @@ class SessionChannels:
         if listener.superseded and not listener.queue:
             # Envelopes addressed to this session's handle are still its own:
             # handed over first, then the session hears it was superseded.
+            # Every one the plugin did not name as pushed counts, handed
+            # over before or not: an earlier answer may have been lost on
+            # the way, and nothing else would ever bring it (issue #1167).
             mail = await collect()
-            if not news(mail):
+            if not mail:
                 raise self._superseded(listener)
             return ChannelBatch(name=listener.name, handle=handle, envelopes=mail)
         timeout = min(max(float(wait_seconds), 0.0), MAX_WAIT_SECONDS)
@@ -743,7 +748,7 @@ class SessionChannels:
                 mail = await collect()
         else:
             listener.last_seen_at = self._now()
-        if listener.superseded and not listener.queue and not news(mail):
+        if listener.superseded and not listener.queue and not mail:
             raise self._superseded(listener)
         queued = list(listener.queue)
         listener.queue.clear()

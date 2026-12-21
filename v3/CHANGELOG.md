@@ -38,6 +38,10 @@ capability a user would notice.
   before the session takes it: it keeps at most the right it had when it
   arrived, and only while the chat's rule still points at that session's
   channel (#1166).
+- A message from another agent no longer gets lost when a second Claude
+  Code session takes the channel over right after the first session's
+  answer from palaia went missing on the way: the first session gets the
+  message again before it hears that it was taken over (#1167).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
