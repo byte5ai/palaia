@@ -50,6 +50,9 @@ capability a user would notice.
   before its first write and finished at the next start if palaia stops in
   between, and an undo that stopped half way can simply be run again
   (#1176).
+- Undoing a consolidation run recorded by rc18 never changes a newer memory
+  of the same name: such a run is undone only in the memory whose history
+  holds its commits (#1179).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

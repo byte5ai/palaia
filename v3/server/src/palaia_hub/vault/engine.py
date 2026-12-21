@@ -906,6 +906,13 @@ class VaultEngine:
             self._identity = await asyncio.to_thread(self.git.root_commit)
         return self._identity
 
+    async def session_in_history(self, session: str) -> bool:
+        """True when this vault's history holds a commit of ``session``
+        (its ``Palaia-Session`` trailer): the session wrote in this vault,
+        not in an earlier one of the same name."""
+        self._require_open()
+        return await asyncio.to_thread(self.git.session_in_history, session)
+
     async def file_matches_commit(self, reference: str, sha: str) -> bool:
         """True when the note's file is exactly what commit ``sha`` wrote
         for it — not edited since, also not by an edit not committed yet."""

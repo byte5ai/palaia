@@ -7,6 +7,8 @@ model and fails on the code before its fix."""
 from __future__ import annotations
 
 import contextlib
+import shutil
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -286,3 +288,82 @@ async def test_an_undo_stopped_half_way_is_finished_at_the_next_start(
     assert problems == []
     assert _texts(engine) == before
     assert all(change.undone for change in store.changes(run.id))
+
+
+# -------------------- #1179: an rc18 journal and a memory of the same name
+
+
+async def _reborn(old: VaultEngine, root: Path) -> VaultEngine:
+    """``old``'s notes, copied into a new memory of the same name."""
+    shutil.copytree(old.root, root, ignore=shutil.ignore_patterns(".git", ".palaia"))
+    engine = VaultEngine(root, name=old.name)
+    await engine.open(create=True)
+    await engine.commit_external_changes()
+    await engine.refresh()
+    return engine
+
+
+def _swappable(engine: VaultEngine, store: ConsolidationStore, decide: Any) -> Any:
+    harness = _make(engine, store, decide)
+    current = {"work": engine}
+
+    async def engine_for(name: str) -> VaultEngine:
+        if name not in current:
+            raise LookupError(name)
+        return current[name]
+
+    harness.service._engine_for = engine_for
+    return harness, current
+
+
+def _as_rc18(store: ConsolidationStore, run_id: str) -> None:
+    """The run as the migration left it: no memory identity recorded."""
+    with sqlite3.connect(store.path) as conn:
+        conn.execute("UPDATE runs SET memory_id = NULL WHERE id = ?", (run_id,))
+
+
+def _append(request: SessionRequest) -> dict[str, Any]:
+    return _plan(
+        {
+            "op": "append",
+            "target": permalink_of(request, "Alpha"),
+            "text": "- [fact] team blue",
+            "reason": "from the copy",
+        }
+    )
+
+
+async def test_an_rc18_undo_never_touches_a_new_memory_of_the_same_name(
+    engine: VaultEngine, store: ConsolidationStore, tmp_path: Path
+) -> None:
+    await _seed_pair(engine)
+    harness, current = _swappable(engine, store, _append)
+    harness.service.update_settings("work", ConsolidationSettings(mode="auto"))
+    run = await harness.service.run("work", "manual")
+    assert run.counts.appended == 1, run
+    _as_rc18(store, run.id)
+    reborn = await _reborn(engine, tmp_path / "reborn")
+    before = _texts(reborn)
+    try:
+        current["work"] = reborn
+        with pytest.raises(UndoRefused):
+            await harness.service.undo_run(run.id)
+        assert _texts(reborn) == before
+    finally:
+        await reborn.close()
+
+
+async def test_an_rc18_undo_of_the_same_memory_still_works(
+    engine: VaultEngine, store: ConsolidationStore
+) -> None:
+    await _seed_pair(engine)
+    before = _texts(engine)
+    harness = _make(engine, store, _append)
+    harness.service.update_settings("work", ConsolidationSettings(mode="auto"))
+    run = await harness.service.run("work", "manual")
+    assert run.counts.appended == 1, run
+    _as_rc18(store, run.id)
+
+    await harness.service.undo_run(run.id)
+
+    assert _texts(engine) == before

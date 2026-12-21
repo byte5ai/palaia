@@ -45,6 +45,9 @@ logger = logging.getLogger("palaia_hub.vault.git")
 _UNIT = "\x1f"
 _RECORD = "\x1e"
 
+#: A session id the history can be searched for literally (no pattern
+#: characters of git's basic regular expressions).
+_SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")
 _LOG_FORMAT = _UNIT.join(["%H", "%an", "%ae", "%aI", "%s", "%b"]) + _RECORD
 
 _COMMITTER_NAME = "palaia"
@@ -363,6 +366,25 @@ class GitRepo:
         if result.returncode != 0:
             return set()  # unborn HEAD: no history yet
         return {path.strip("\n") for path in result.stdout.split("\0") if path.strip("\n")}
+
+    def session_in_history(self, session: str) -> bool:
+        """True when a commit reachable from HEAD carries the trailer
+        ``Palaia-Session: <session>`` — a commit made in this history, which
+        a vault created anew under the same name never has (issue #1179)."""
+        if not _SESSION_ID.fullmatch(session):
+            return False
+        result = self._run(
+            [
+                "log",
+                "--max-count=1",
+                "--format=%H",
+                f"--grep=^{TRAILER_PREFIX}Session: {session}$",
+                "HEAD",
+            ],
+            check=False,
+            read_only=True,
+        )
+        return result.returncode == 0 and bool(result.stdout.strip())
 
     def root_commit(self) -> str | None:
         """The repository's first commit — the vault's durable identity: a
