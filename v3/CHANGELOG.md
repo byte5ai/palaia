@@ -35,6 +35,12 @@ capability a user would notice.
   messages written to its predecessor: deleting an agent expires the
   messages still waiting in its messenger inbox, and a new agent starts with
   an empty one (#1146).
+- Switching Settings › Model from one API provider to another keeps the
+  first provider's stored key bound to the endpoint it was set up for (kept
+  as `model.key_endpoints` in `config.yaml`). Before, that binding fell back
+  to the provider's default address, so an agent on the key's own endpoint
+  stopped running, and one on the default address could use the key there
+  (#1194).
 
 ### AI tools on the server
 

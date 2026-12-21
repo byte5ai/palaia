@@ -90,7 +90,7 @@ from .model_settings import (
     ToolName,
     api_key_secret_name,
 )
-from .providers import PROVIDERS, resolve_model
+from .providers import PROVIDERS, resolve_base_url, resolve_model
 from .runner import ModelSelection
 from .spending import SpendingLedger, SpendingLedgerError
 
@@ -369,6 +369,8 @@ def render_model_section(settings: ModelSettings) -> str:
     """The ``model:`` section's body as ``config.yaml`` expects it (header
     excluded; :func:`~palaia_hub.modes.patch.replace_config_section` adds it)."""
     payload = settings.model_dump(mode="json", exclude_none=True)
+    if not payload.get("key_endpoints"):
+        payload.pop("key_endpoints", None)
     dumped = yaml.safe_dump({"model": payload}, default_flow_style=False, sort_keys=False)
     _, _, body = dumped.partition("\n")
     if body and not body.endswith("\n"):
@@ -933,6 +935,7 @@ def build_ai_tools_router(
                     if "api" in fields and body.api is not None
                     else (None if "api" in fields else _dump(current.api))
                 ),
+                "key_endpoints": _key_endpoints(current, body.api if "api" in fields else None),
             }
             try:
                 settings = ModelSettings.model_validate(merged)
@@ -958,6 +961,18 @@ def build_ai_tools_router(
 
 def _dump(settings: ApiModelSettings | None) -> dict[str, Any] | None:
     return settings.model_dump() if settings is not None else None
+
+
+def _key_endpoints(current: ModelSettings, new: ApiModelSettings | None) -> dict[ProviderName, str]:
+    """The endpoint each provider's stored key belongs to, after a save:
+    what was recorded, the current provider's (it may be replaced now) and
+    the new one's. A key keeps the endpoint it was set up for when another
+    provider is chosen (#1194)."""
+    endpoints: dict[ProviderName, str] = dict(current.key_endpoints)
+    for api in (current.api, new):
+        if api is not None:
+            endpoints[api.provider] = resolve_base_url(api)
+    return endpoints
 
 
 # ------------------------------------------------------------- terminal
