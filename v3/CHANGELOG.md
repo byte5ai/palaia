@@ -10,6 +10,14 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Dashboard
+
+- The step bar of a running update is one continuous bar: the finished
+  steps are filled and the current step's part pulses, instead of three
+  separate pieces with a block sweeping through one of them (#1231).
+
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
 palaia takes over the look of its website: the new logo everywhere, and in

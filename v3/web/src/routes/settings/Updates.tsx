@@ -289,8 +289,9 @@ function ProgressCard({
   );
 }
 
-/** The steps of a running update as a bar of three segments: finished steps
- * are filled, the current one moves, and the step names sit underneath. */
+/** The steps of a running update as one continuous bar: the finished steps
+ * are filled, the current step's third pulses, and the step names sit
+ * underneath. */
 function PhaseBar({ phase, t }: { phase: ProgressPhase; t: Messages }) {
   const steps = [t.phaseRequested, t.phaseInstalling, t.phaseRestarting];
   return (
@@ -304,13 +305,8 @@ function PhaseBar({ phase, t }: { phase: ProgressPhase; t: Messages }) {
         aria-valuenow={phase + 1}
         aria-valuetext={t.phaseOf(phase + 1, steps.length, steps[phase])}
       >
-        {steps.map((step, i) => (
-          <span
-            key={step}
-            className="update-progress__segment"
-            data-state={i < phase ? "done" : i === phase ? "current" : "next"}
-          />
-        ))}
+        <span className="update-progress__done" data-phase={phase} />
+        <span className="update-progress__current" data-phase={phase} />
       </div>
       <ol className="update-progress__steps">
         {steps.map((step, i) => (
