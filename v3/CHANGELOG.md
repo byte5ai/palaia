@@ -56,6 +56,10 @@ capability a user would notice.
 - An answer to a tool approval from the first chat now counts even when it
   arrives while palaia is still sending the approval to further chats; it
   was dropped, and the approval stayed open after a "no" (#1197).
+- A long tool approval sent to Telegram in several parts stops going out
+  as soon as the right to send it is gone: when the owner changes the rule,
+  another session takes the channel over, or a group named by its public
+  @name gives that name up. palaia checks this before every part (#1192).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

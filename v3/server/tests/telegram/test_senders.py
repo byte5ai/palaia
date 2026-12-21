@@ -324,6 +324,111 @@ async def test_a_tool_prompt_goes_only_where_an_approver_may_still_answer(
     assert _sent_to(api) == ["4242", "4242"]
 
 
+def _after_first_part(api: FakeBotApi, then: Any) -> None:
+    """Run ``then`` once the first part of a prompt went out."""
+    send = api.send_message
+
+    async def sending(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        sent = await send(*args, **kwargs)
+        if len(api.sent) == 1:
+            await then()
+        return sent
+
+    api.send_message = sending  # type: ignore[method-assign]
+
+
+@pytest.mark.anyio
+async def test_the_rest_of_a_prompt_does_not_go_out_once_the_right_is_gone(
+    service: TelegramService, api: FakeBotApi
+) -> None:
+    """Issue #1192: the owner takes the approver off the rule, or another
+    session takes the channel over, while a long tool prompt goes out part
+    by part. The remaining parts do not go out with the old rights, and the
+    chat does not count as reached."""
+    opened = await _listen(service)
+    assert (await service.handle_update("personal", message_update(1, chat_id=4242))).delivered
+    await _take(service, opened)
+
+    async def narrow() -> None:
+        narrowed = SETTINGS["routes"][0] | {"senders": [12345]}
+        service.apply_settings(
+            TelegramSettings.model_validate(
+                {**SETTINGS, "routes": [narrowed, *SETTINGS["routes"][1:]]}
+            )
+        )
+
+    _after_first_part(api, narrow)
+    revoked = await _prompt(service, opened)
+    assert (revoked.sent, revoked.skipped) == ([], 1)
+    assert _sent_to(api) == ["4242"]
+
+
+@pytest.mark.anyio
+async def test_the_rest_of_a_prompt_does_not_go_out_after_a_takeover(
+    service: TelegramService, api: FakeBotApi
+) -> None:
+    channels = service.channels
+    assert channels is not None
+    opened = await _listen(service)
+    assert (await service.handle_update("personal", message_update(1, chat_id=4242))).delivered
+    await _take(service, opened)
+
+    async def take_over() -> None:
+        await channels.open(profile="default", name="laptop", takeover=True)
+
+    _after_first_part(api, take_over)
+    taken = await _prompt(service, opened)
+    assert (taken.sent, taken.skipped) == ([], 1)
+    assert _sent_to(api) == ["4242"]
+
+
+@pytest.mark.anyio
+async def test_a_prompt_by_public_name_goes_only_where_the_name_still_is(
+    service: TelegramService, api: FakeBotApi
+) -> None:
+    """Issue #1192: a rule that names a group by its public @name covers the
+    group only while it has that name. The name the approver wrote under is
+    checked with Telegram before every part, not taken from memory."""
+    by_name = {
+        "bot": "personal",
+        "chat": "@opsroom",
+        "destination": {"kind": "session", "session": "laptop", "profile": "default"},
+        "senders": [ADA],
+    }
+    service.apply_settings(
+        TelegramSettings.model_validate(
+            {
+                **SETTINGS,
+                "routes": [*SETTINGS["routes"], by_name],
+                "grants": [
+                    {"profile": "default", "bots": ["personal"], "chats": ["4242", "5555", "-77"]}
+                ],
+            }
+        )
+    )
+    opened = await _listen(service)
+    api.chat_usernames["-77"] = "opsroom"
+    assert (
+        await service.handle_update(
+            "personal", message_update(1, chat_id=-77, chat_username="opsroom")
+        )
+    ).delivered
+    await _take(service, opened)
+    reached = await _prompt(service, opened)
+    assert [d.chat_id for d in reached.sent] == [-77]
+    assert _sent_to(api) == ["-77", "-77"]
+
+    # The group gives the name up between two parts: the rest stays back.
+    async def rename() -> None:
+        api.chat_usernames["-77"] = "elsewhere"
+
+    api.sent.clear()
+    _after_first_part(api, rename)
+    moved = await _prompt(service, opened)
+    assert (moved.sent, moved.skipped) == ([], 1)
+    assert _sent_to(api) == ["-77"]
+
+
 @pytest.mark.anyio
 async def test_a_session_taken_over_sends_no_tool_prompt(
     service: TelegramService, api: FakeBotApi

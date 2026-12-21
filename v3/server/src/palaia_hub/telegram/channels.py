@@ -823,6 +823,13 @@ class SessionChannels:
             chats=tuple(listener.relay_chats.values()),
         )
 
+    def holds(self, *, profile: str, handle: str) -> bool:
+        """Whether session ``handle`` of ``profile`` still holds its channel
+        name right now — asked again before every part of a tool prompt
+        (issue #1192), after :meth:`relay_recipients` authenticated it."""
+        listener = self._listeners.get(handle)
+        return listener is not None and listener.profile == profile and not listener.superseded
+
     async def close(self, *, profile: str, handle: str, session_secret: str) -> bool:
         """Close the channel and deregister the session — only a session
         opened as a channel, and only through the profile that opened it.
