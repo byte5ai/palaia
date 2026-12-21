@@ -62,8 +62,9 @@ network:
   are dropped when the add-on is removed.
 
 ## How the route is applied
-Every component on `direct` behaves as before. For `proxy` and
-`tailscale`:
+Every component on `direct` behaves as before (the hub's clients keep
+following a proxy named in the hub's own environment, issue #1045). For
+`proxy` and `tailscale` that environment is ignored, and:
 
 | Component | Mechanism | Enforcement (no silent direct egress) |
 |---|---|---|
@@ -88,6 +89,10 @@ Every component on `direct` behaves as before. For `proxy` and
   Loopback, multicast and every network the gateway itself is attached to
   are refused for everyone, so a component cannot use it to reach another
   add-on.
+- An external server the hub starts as a process (a `stdio` upstream) gets
+  the proxy variables of the hub's route; a route that cannot be used starts
+  no process, and a new route (or a new gateway address) restarts them. The
+  hub cannot hold such a process to the route.
 - Docker image downloads (add-ons, updates) are made by Docker itself and
   follow Docker's own proxy setting, not this one. The server installer and
   Tailscale on the host are not routed either.
