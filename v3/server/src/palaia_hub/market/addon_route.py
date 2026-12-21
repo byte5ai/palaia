@@ -107,4 +107,21 @@ def parse_route(output: str | None) -> AddonRouteOut | None:
     )
 
 
-__all__ = ["AddonRouteOut", "AddonRouteStateOut", "parse_route"]
+def on_network_route(
+    reported: AddonRouteOut | None, kind: RouteKind, target: str | None
+) -> AddonRouteOut | None:
+    """What the owner sees for an add-on on palaia's network route (SPEC-709).
+
+    Such an add-on's own proxy is palaia's route gateway, so it reports that
+    connection ("proxy http://palaia-route:3128"). Shown instead: the route
+    it is on (``kind``) and where that leaves (``target``, e.g. ``proxy
+    socks5://proxy.example.net:1080`` or ``exit node home-router``), with
+    the add-on's own state and reason. An add-on that still reports the
+    direct route (not yet restarted onto the new one) is shown as it is.
+    """
+    if kind == "direct" or reported is None or reported.route == "direct":
+        return reported
+    return reported.model_copy(update={"route": kind, "target": target})
+
+
+__all__ = ["AddonRouteOut", "AddonRouteStateOut", "on_network_route", "parse_route"]

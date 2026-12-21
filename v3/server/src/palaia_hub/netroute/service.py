@@ -430,6 +430,15 @@ class NetworkRouteService:
             return HubRoute(kind=kind, error=self._unavailable_reason())
         return HubRoute(kind=kind, proxy_url=proxy_url_for(self._key, "hub", address))
 
+    def route_target(self, kind: str) -> str | None:
+        """Where route ``kind`` leaves, in the gateway's words and without a
+        credential: ``proxy socks5://host:1080``, ``exit node home-router``."""
+        if kind == "proxy" and self._settings.proxy_url:
+            return f"proxy {self._settings.proxy_url}"
+        if kind == "tailscale" and self._settings.tailscale_exit_node:
+            return f"exit node {self._settings.tailscale_exit_node}"
+        return None
+
     def _unavailable_reason(self) -> str:
         detail = self._gateway.detail or "The route gateway is not running yet."
         return f"The network route cannot be used right now: {detail}"

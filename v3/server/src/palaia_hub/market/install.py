@@ -133,7 +133,7 @@ from ..upstream.models import (
 from ..upstream.oauth_api import SignInStateOut, refuse_unless_owner_for_sign_in, state_out
 from ..upstream.secrets import SecretStore, SecretStoreError, validate_secret_name
 from ..upstream.service import UpstreamNotConfiguredError, UpstreamService
-from .addon_route import AddonRouteOut, AddonRouteStateOut, parse_route
+from .addon_route import AddonRouteOut, AddonRouteStateOut, on_network_route, parse_route
 from .curated import CuratedIndexResult
 from .installed_store import (
     ApprovedContainer,
@@ -2764,7 +2764,13 @@ class InstallService:
             output = await self.runtime.health_output(addon_key)
         except (SupervisorUnavailable, SupervisorRequestError):
             return None
-        return parse_route(output)
+        reported = parse_route(output)
+        # SPEC-709: on palaia's network route, the route it is on.
+        component = f"addon:{addon_key}"
+        kind = self.route_provider.kind_for(component)
+        describe = getattr(self.route_provider, "route_target", None)
+        target = describe(kind) if callable(describe) and kind != "direct" else None
+        return on_network_route(reported, kind, target)
 
     async def route_state(self, upstream_key: str) -> AddonRouteStateOut:
         """``GET /api/market/installed/{key}/route``: the route alone, for the
