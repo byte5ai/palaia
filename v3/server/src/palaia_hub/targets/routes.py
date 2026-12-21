@@ -190,9 +190,12 @@ def build_targets_router(service: TargetService, *, users_of: UsersOf | None = N
 
     async def create_target(body: TargetRequest) -> TargetInfo:
         try:
-            return service.info(store.create(body.target))
+            record = store.create(body.target)
         except TargetError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        generation = record.session_generation()
+        service.ledger.set_generation(record.name, generation, previous=generation)
+        return service.info(record)
 
     router.add_api_route(
         "",
@@ -203,15 +206,17 @@ def build_targets_router(service: TargetService, *, users_of: UsersOf | None = N
     )
 
     async def replace_target(name: str, body: TargetRequest) -> TargetInfo:
+        old = store.get(name)
         try:
             record = store.replace(name, body.target)
         except TargetNotFoundError as exc:
             raise not_found(exc) from exc
         except TargetError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        # A target pointed somewhere else must not continue the sessions it
-        # kept for the old agent.
-        service.ledger.forget_target(name)
+        # A target pointed at another agent must not continue the sessions it
+        # kept for the old one; a new label or limit keeps them (issue #1154).
+        previous = old.session_generation() if old is not None else ""
+        service.ledger.set_generation(name, record.session_generation(), previous=previous)
         return service.info(record)
 
     router.add_api_route(
@@ -228,6 +233,8 @@ def build_targets_router(service: TargetService, *, users_of: UsersOf | None = N
             return service.info(store.set_enabled(name, body.enabled))
         except TargetNotFoundError as exc:
             raise not_found(exc) from exc
+        except TargetError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @router.delete("/{name}", status_code=204)
     async def delete_target(name: str) -> None:

@@ -192,18 +192,24 @@ class ClaudeManagedAgentAdapter:
         headers = self._headers(context, target)
         base = _base(context, "claude_managed_agent")
         kept = target.session == "per_conversation"
+        # The provider identity this call was made with (issue #1154): a
+        # session kept for another one is not continued, and one created
+        # here is not kept if the target is pointed elsewhere meanwhile.
+        generation = target.session_generation()
         async with _CONVERSATIONS.hold((target.name, forward.conversation)):
             session: str | None
             if target.session == "fixed":
                 session = target.session_id
             elif kept:
-                session = context.ledger.session_for(target.name, forward.conversation)
+                session = context.ledger.session_for(target.name, forward.conversation, generation)
             else:
                 session = None
             if session is None:
                 session = await self._create(client, base, headers, forward, target)
                 if kept:
-                    context.ledger.remember_session(target.name, forward.conversation, session)
+                    context.ledger.remember_session(
+                        target.name, forward.conversation, session, generation
+                    )
             try:
                 return await self._turn(context, target, base, session, forward)
             except CallFailed as exc:
@@ -213,7 +219,9 @@ class ClaudeManagedAgentAdapter:
                     raise
                 context.ledger.forget_session(target.name, forward.conversation)
                 session = await self._create(client, base, headers, forward, target)
-                context.ledger.remember_session(target.name, forward.conversation, session)
+                context.ledger.remember_session(
+                    target.name, forward.conversation, session, generation
+                )
                 return await self._turn(context, target, base, session, forward)
 
     async def _turn(

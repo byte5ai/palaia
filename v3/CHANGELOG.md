@@ -96,6 +96,79 @@ capability a user would notice.
   instead of two ("… · 1 Min."); the page generator no longer adds its own
   period after a value that already ends with one (#1151).
 
+### Agent targets
+
+- A web service target's header is checked completely when it is saved: a
+  header name with a trailing line break is refused (it also slipped past
+  the rule that credential headers take their value from a secret), and so
+  is a control character in a header's value or prefix or in the content
+  type, which before was only refused when a call was sent (#1161).
+- A web service target's plain address can no longer carry a user name,
+  password or token (`https://user:pass@host/…`, `?token=…`): it was stored
+  in plain `targets.yaml` and shown in the target list. Such an address
+  belongs in the secret store as the address secret (#1157).
+- A target can no longer be named `kinds`: `GET /api/targets/kinds`
+  answered with the list of target kinds, so such a target could not be
+  read by name. A name with a trailing line break is refused too (#1163).
+- A placeholder inside an XML body's CDATA section gets the text as it is:
+  the receiver got `Meyer &amp; Partner` instead of `Meyer & Partner`. A
+  `]]>` in the text still cannot end the section early (#1199).
+- A target change whose write to `targets.yaml` fails no longer applies in
+  the running hub: the new address, the switch or the deletion took effect
+  until the next restart although the API reported the error (#1162).
+- One invalid target in `targets.yaml` (valid on an earlier build, or edited
+  by hand) no longer stops the whole hub from starting. It loads switched
+  off, the dashboard says what is wrong with it, it is never called (not
+  even by a test) and cannot be switched on until it is edited and saved
+  again. A record that palaia cannot read at all is kept in the file as it
+  is and named in the log (#1196).
+- A target's answer is no longer read into memory whole: palaia reads at
+  most 256 KiB of it (none for a web service, whose status is enough), and
+  a whole call takes at most twice its timeout, so a target that keeps
+  sending slowly cannot hold the automations' delivery worker (#1159).
+- A retry of a target call sends the same body under the same
+  `Idempotency-Key`. The marker in the label around the forwarded content
+  was drawn anew for every attempt, so a receiver that checks a repeated key
+  against its body refused the retry; it is now drawn once per call and
+  kept for its retries, in the automation's outbox and for a Telegram
+  rule's retries (#1164).
+- An automation's retry of a target call waits as long as the service asked
+  (`Retry-After`, at most an hour). On a "too many requests" answer it used
+  only its own backoff of seconds and could use up all five attempts before
+  the service's wait was over (#1165).
+- A Claude Managed Agents target keeps its chats' sessions when only its
+  label or hourly limit is edited; before, every edit started a new session
+  for every chat. Pointing it at another agent, version, environment or API
+  key still starts new sessions, and a session that was being created for
+  the old agent while the target changed is no longer kept, so the chat
+  cannot go on talking to the old agent (#1154).
+- A Telegram rule that hands messages to an agent target reports a message
+  as not delivered, with the reason, when the target is switched off or its
+  hourly limit (or the rule's) is used up. These are checked before the
+  rule answers; before, the webhook answer, the dashboard's recent list and
+  `telegram.message.handled` said "delivered" and only the background call
+  found out (#1155).
+- A Telegram message whose call to an agent target certainly did not get
+  through (no connection) and whose retries a hub restart cut off is
+  delivered when Telegram hands the update over again; it was dropped as a
+  duplicate. The redelivery uses the same retry key and hourly slot, and an
+  update whose call may have arrived is still handed over only once (#1198).
+- When the admin tools refuse to create or change an agent target, the
+  admin journal and the `admin.action` event keep only the target's name and
+  kind. A token pasted by mistake into a field that is not a secret (a
+  routine id, say) was refused but still written there (#1188).
+- Editing a web service target with a plain header no longer asks for a
+  secret for it when saving, and a new secret header gets a secret name no
+  other header of the target uses: after removing a header and adding one,
+  two headers could share one secret (#1160).
+- Changing a target's key in the dashboard no longer overwrites the key
+  the target uses before the hub has accepted the change. The new key is
+  stored as a new version and the target switches to it together with the
+  rest of the change; before, a refused change left the old address active
+  with the new key, a call running meanwhile could send the new key to the
+  old address, and creating a target under a taken name overwrote that
+  target's key (#1158).
+
 ### Add-ons
 
 - At the start, palaia no longer connects a container add-on at its recorded

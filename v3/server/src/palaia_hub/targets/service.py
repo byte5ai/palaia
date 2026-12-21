@@ -20,6 +20,7 @@ in memory, a few times within minutes, and is lost on a restart.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -37,8 +38,8 @@ from ..credentials.addresses import (
 from ..netroute.transport import wrap
 from .adapters import ADAPTERS, CallContext, CallFailed
 from .framing import Forward
-from .ledger import TargetLedger
-from .models import KindInfo, TargetConfig, TargetInfo
+from .ledger import DONE, PENDING, UNDELIVERED, TargetLedger
+from .models import KindInfo, TargetConfig, TargetInfo, collecting_problems
 from .store import TargetStore
 from .texts import T
 
@@ -79,6 +80,9 @@ class CallResult:
     limited: bool = False
     #: Refused because the same operation was handed over before.
     duplicate: bool = False
+    #: The call certainly did not reach the target (no connection, refused
+    #: before it was made): handing it over again cannot act twice.
+    not_arrived: bool = False
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -91,6 +95,19 @@ class CallResult:
             "retryable": self.retryable,
             "limited": self.limited,
         }
+
+
+@dataclass(frozen=True)
+class HandOver:
+    """Whether a Telegram rule's message was taken for a target (issue
+    #1155), decided before the call is made in the background: the switch,
+    the hourly limits and a redelivery are checked first, so a message is
+    never reported handed over when the target would refuse it."""
+
+    accepted: bool
+    detail: str
+    #: Handed over before (a redelivered update); nothing new is sent.
+    duplicate: bool = False
 
 
 def _no_cookies() -> CookieJar:
@@ -157,6 +174,9 @@ class TargetService:
         self._base_urls = dict(base_urls or {})
         self._sleep = sleep or asyncio.sleep
         self._tasks: set[asyncio.Task[None]] = set()
+        #: Operations with an attempt running in this process: a redelivery
+        #: of one of them is a duplicate, whatever its state (issue #1198).
+        self._running: set[str] = set()
 
     # -------------------------------------------------------------- queries
 
@@ -172,9 +192,16 @@ class TargetService:
         missing = sorted(
             name for name in target.secret_names() if not (self._secrets.get(name) or "").strip()
         )
-        return TargetInfo(
-            target=target, capabilities=self.kind_info(target.kind), missing_secrets=missing
-        )
+        problem = self.store.problem(target.name)
+        # A target loaded from a file it is not valid in (issue #1196) is
+        # shown as it is, with what is wrong, so its owner can fix it.
+        with collecting_problems() if problem is not None else contextlib.nullcontext():
+            return TargetInfo(
+                target=target,
+                capabilities=self.kind_info(target.kind),
+                missing_secrets=missing,
+                problem=problem,
+            )
 
     def exists(self, name: str) -> bool:
         return self.store.get(name) is not None
@@ -233,35 +260,11 @@ class TargetService:
                 kind="",
             )
         info = self.kind_info(target.kind)
-        if not target.enabled and not even_if_disabled:
-            return self._failed(target, rule, T("disabled", target=name), test=test)
-        if first_attempt:
-            admission = self.ledger.admit(
-                target=name,
-                rule=rule,
-                target_limit=target.max_calls_per_hour,
-                rule_limit=rule_limit,
-                operation=operation,
-            )
-            if admission.duplicate:
-                logger.info("target %r for %s: already handed over; not again", name, rule)
-                return CallResult(
-                    ok=False,
-                    detail=T("duplicate", target=name),
-                    target=name,
-                    kind=target.kind,
-                    duplicate=True,
-                )
-            if not admission.allowed:
-                key = "limit_target" if admission.limit == "target" else "limit_rule"
-                result = self._failed(
-                    target,
-                    rule,
-                    T(key, target=name, maximum=admission.maximum),
-                    test=test,
-                )
-                result.limited = True
-                return result
+        refused = self._refusal(target, rule, test=test, even_if_disabled=even_if_disabled)
+        if refused is None and first_attempt:
+            refused = self._admit(target, rule, rule_limit, operation=operation, test=test)
+        if refused is not None:
+            return refused
         context = CallContext(
             target=target,
             client=self._clients,
@@ -282,6 +285,7 @@ class TargetService:
             result = self._failed(target, rule, str(exc), test=test)
             result.retryable = retryable
             result.retry_after = exc.retry_after
+            result.not_arrived = exc.arrived is False
             return result
         except Exception as exc:  # noqa: BLE001 - one target must not break its caller
             # The exception's type only: its text may quote an address that
@@ -307,6 +311,70 @@ class TargetService:
             reply=outcome.reply,
         )
 
+    def _refusal(
+        self, target: TargetConfig, rule: str, *, test: bool, even_if_disabled: bool
+    ) -> CallResult | None:
+        """Why ``target`` takes no call now, or ``None``: invalid as saved,
+        or switched off."""
+        problem = self.store.problem(target.name)
+        if problem is not None:
+            # Loaded from a file it is not valid in (issue #1196): never
+            # called, not even by a test, until it is saved valid again.
+            result = self._failed(
+                target, rule, T("invalid", target=target.name, problem=problem), test=test
+            )
+            result.not_arrived = True
+            return result
+        if not target.enabled and not even_if_disabled:
+            result = self._failed(target, rule, T("disabled", target=target.name), test=test)
+            result.not_arrived = True
+            return result
+        return None
+
+    def _admit(
+        self,
+        target: TargetConfig,
+        rule: str,
+        rule_limit: int | None,
+        *,
+        operation: str | None,
+        test: bool,
+        resume: bool = False,
+    ) -> CallResult | None:
+        """Count a first attempt against the hourly limits (and remember its
+        operation), or say why it may not be made."""
+        name = target.name
+        admission = self.ledger.admit(
+            target=name,
+            rule=rule,
+            target_limit=target.max_calls_per_hour,
+            rule_limit=rule_limit,
+            operation=operation,
+            resume=resume,
+        )
+        if admission.resumed:
+            logger.info(
+                "target %r for %s: handed over again; no attempt before reached it", name, rule
+            )
+        if admission.duplicate:
+            logger.info("target %r for %s: already handed over; not again", name, rule)
+            return CallResult(
+                ok=False,
+                detail=T("duplicate", target=name),
+                target=name,
+                kind=target.kind,
+                duplicate=True,
+            )
+        if not admission.allowed:
+            key = "limit_target" if admission.limit == "target" else "limit_rule"
+            result = self._failed(
+                target, rule, T(key, target=name, maximum=admission.maximum), test=test
+            )
+            result.limited = True
+            result.not_arrived = True
+            return result
+        return None
+
     def _failed(self, target: TargetConfig, rule: str, detail: str, *, test: bool) -> CallResult:
         logger.info("target %r (%s) for %s: %s", target.name, target.kind, rule, detail)
         self._emit(
@@ -330,21 +398,29 @@ class TargetService:
         rule_limit: int | None = None,
         wait_for_reply: bool = False,
         operation: str | None = None,
+        first_attempt: bool = True,
     ) -> CallResult:
-        """:meth:`call`, retried in memory while the kind's rule allows it."""
+        """:meth:`call`, retried in memory while the kind's rule allows it.
+        ``first_attempt=False``: the call was admitted already
+        (:meth:`hand_over`)."""
         result = await self.call(
             name,
             forward,
             rule=rule,
             rule_limit=rule_limit,
+            first_attempt=first_attempt,
             wait_for_reply=wait_for_reply,
             operation=operation,
         )
+        self._note(operation, result)
         for delay in _BACKGROUND_BACKOFF[: BACKGROUND_ATTEMPTS - 1]:
             if result.ok or not result.retryable:
                 return result
             wait = min(max(delay, result.retry_after or 0.0), _MAX_RETRY_AFTER)
             await self._sleep(wait)
+            if operation is not None:
+                # From here the attempt may reach the target, until it says.
+                self.ledger.mark_operation(operation, PENDING)
             result = await self.call(
                 name,
                 forward,
@@ -353,7 +429,19 @@ class TargetService:
                 first_attempt=False,
                 wait_for_reply=wait_for_reply,
             )
+            self._note(operation, result)
         return result
+
+    def _note(self, operation: str | None, result: CallResult) -> None:
+        """Keep what an attempt of ``operation`` did, so a redelivery after
+        a restart resumes it only if it certainly never arrived (issue
+        #1198). A duplicate refusal changes nothing."""
+        if operation is None or result.duplicate:
+            return
+        if result.ok:
+            self.ledger.mark_operation(operation, DONE)
+        elif result.not_arrived:
+            self.ledger.mark_operation(operation, UNDELIVERED)
 
     def call_in_background(
         self,
@@ -365,19 +453,28 @@ class TargetService:
         wait_for_reply: bool = False,
         done: Callable[[CallResult], Awaitable[None]] | None = None,
         operation: str | None = None,
+        first_attempt: bool = True,
     ) -> None:
         """Start :meth:`call_with_retries` without waiting for it; ``done``
         gets the result (and relays an answer, for a Telegram rule)."""
 
+        if operation is not None:
+            self._running.add(operation)
+
         async def run() -> None:
-            result = await self.call_with_retries(
-                name,
-                forward,
-                rule=rule,
-                rule_limit=rule_limit,
-                wait_for_reply=wait_for_reply,
-                operation=operation,
-            )
+            try:
+                result = await self.call_with_retries(
+                    name,
+                    forward,
+                    rule=rule,
+                    rule_limit=rule_limit,
+                    wait_for_reply=wait_for_reply,
+                    operation=operation,
+                    first_attempt=first_attempt,
+                )
+            finally:
+                if operation is not None:
+                    self._running.discard(operation)
             if done is not None:
                 try:
                     await done(result)
@@ -400,13 +497,35 @@ class TargetService:
         rule: str,
         rule_limit: int | None,
         on_reply: Callable[[str], Awaitable[None]] | None = None,
-    ) -> None:
+    ) -> HandOver:
         """A Telegram rule's call (issue #1103): made in the background and
         retried in memory; where the target can answer, its answer goes to
         ``on_reply``. ``call_id`` names the update it hands over, so a
         redelivered update is handed over once (also across a restart).
+
+        Whether the target takes it is decided here, before anything runs
+        in the background (issue #1155): a target that is missing, invalid
+        or switched off, or whose hourly limit (or the rule's) is used up,
+        refuses it now, and the rule reports the message as not delivered.
         Primitive arguments only, so the Telegram connector needs no import
         of this package."""
+        target = self.store.get(name)
+        if target is None:
+            return HandOver(False, T("missing_target", target=name))
+        refused = self._refusal(target, rule, test=False, even_if_disabled=False)
+        if refused is None:
+            refused = self._admit(
+                target,
+                rule,
+                rule_limit,
+                operation=call_id,
+                test=False,
+                # One whose attempts certainly never arrived resumes, unless
+                # its retries still run here (issue #1198).
+                resume=call_id not in self._running,
+            )
+        if refused is not None:
+            return HandOver(refused.duplicate, refused.detail, duplicate=refused.duplicate)
         forward = Forward(
             text=text,
             source=source,
@@ -427,7 +546,9 @@ class TargetService:
             wait_for_reply=self.can_reply(name),
             done=done,
             operation=call_id,
+            first_attempt=False,
         )
+        return HandOver(True, "")
 
     async def test(self, name: str, text: str | None = None) -> CallResult:
         """One real call with a test text, also to a switched-off target.
@@ -453,6 +574,7 @@ __all__ = [
     "BACKGROUND_ATTEMPTS",
     "TEST_TEXT",
     "CallResult",
+    "HandOver",
     "TargetService",
     "default_client_factory",
 ]

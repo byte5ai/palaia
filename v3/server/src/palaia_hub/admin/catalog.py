@@ -20,8 +20,8 @@ import asyncio
 import base64
 import binascii
 import dataclasses
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, get_args
 
 from ..agents.api import CreateAgentRequest, TestAgentRequest, UpdateAgentRequest
 from ..agents.api import SetEnabledRequest as AgentEnabledRequest
@@ -55,6 +55,8 @@ from ..messenger_api import SendAsOwnerRequest
 from ..modes.api import SelfTestRequest, TunnelRequest
 from ..oauth.sign_ins_api import SignInAdminRequest, SignOutRequest
 from ..stash_api import SetBody
+from ..targets.models import NAME_RE as TARGET_NAME_RE
+from ..targets.models import TargetKind
 from ..targets.routes import SetEnabledRequest as TargetEnabledRequest
 from ..targets.routes import TargetRequest
 from ..targets.routes import TestRequest as TargetTestRequest
@@ -2114,6 +2116,30 @@ def automations_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 _TARGET_SECRET_ARGS = ("value", "url")
 
 
+def _target_refused_args(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """What a refused target create or update journals (issue #1188): the
+    target's name and kind, and only where they have the shape of one.
+    Whatever made the hub refuse it may be a token pasted into a field that
+    is not a secret (a routine id, a label), which neither the secret store
+    nor :data:`_TARGET_SECRET_ARGS` knows."""
+
+    def a_name(value: object) -> bool:
+        return isinstance(value, str) and TARGET_NAME_RE.fullmatch(value) is not None
+
+    safe: dict[str, Any] = {}
+    if a_name(arguments.get("name")):
+        safe["name"] = arguments["name"]
+    target = arguments.get("target")
+    if isinstance(target, Mapping):
+        kept: dict[str, Any] = {}
+        if target.get("kind") in get_args(TargetKind):
+            kept["kind"] = target["kind"]
+        if a_name(target.get("name")):
+            kept["name"] = target["name"]
+        safe["target"] = kept
+    return safe
+
+
 def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     """Issue #1103: the outside agents and services automations and Telegram
     rules hand work to. Secrets are named here, never passed: store a token
@@ -2139,6 +2165,7 @@ def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "/api/targets",
             body=TargetRequest,
             secret_args=_TARGET_SECRET_ARGS,
+            refused_args=_target_refused_args,
         ),
         route_tool(
             "palaia_target_update",
@@ -2149,6 +2176,7 @@ def targets_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             body=TargetRequest,
             params=target,
             secret_args=_TARGET_SECRET_ARGS,
+            refused_args=_target_refused_args,
         ),
         route_tool(
             "palaia_target_enable",
