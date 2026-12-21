@@ -385,10 +385,25 @@ function UpdateSummary({
   t,
 }: {
   addon: InstalledAddon;
-  update: { image: string; permissions: string[]; settings: SettingsChange; schema: MarketConfigSchema | null };
+  update: {
+    image: string;
+    permissions: string[];
+    settings: SettingsChange;
+    schema: MarketConfigSchema | null;
+    reviewed: boolean;
+  };
   t: Messages;
 }) {
   const version = imageVersion(update.image);
+  // Issue 1223: the owner agrees to the image (ADR-008). Where it comes from
+  // is said outright when that changed, and the exact image is shown open
+  // when the version alone does not show the change or palaia has not
+  // reviewed the entry.
+  const before = imageRepository(addon.installed_ref);
+  const now = imageRepository(update.image);
+  const moved = before !== null && now !== null && before !== now;
+  const showImage =
+    moved || !update.reviewed || version === null || version === imageVersion(addon.installed_ref);
   const { kept, dropped, added, changed } = update.settings;
   const mustSet = requiredNew(added, update.schema);
   return (
@@ -410,12 +425,17 @@ function UpdateSummary({
           <p role="alert">{t.updateChanged(settingTitles(changed, update.schema, addon.config_schema))}</p>
         ) : null}
       </div>
+      {moved ? (
+        <p role="alert" data-testid="update-source">
+          {t.updateNewSource(now, before)}
+        </p>
+      ) : null}
       <p data-testid="update-permissions">
         {update.permissions.length === 0
           ? t.needsNothing
           : t.needsAccess(permissionWords(update.permissions, t))}
       </p>
-      <Disclosure summary={t.technicalDetails}>
+      <Disclosure summary={t.technicalDetails} defaultOpen={showImage}>
         <p>
           {t.exactVersion} <code>{update.image}</code>
         </p>
@@ -444,6 +464,15 @@ function imageVersion(image: string): string | null {
   if (colon <= name.lastIndexOf("/")) return null;
   const tag = name.slice(colon + 1);
   return tag && tag !== "latest" ? tag : null;
+}
+
+/** The repository of an image reference, without tag and digest
+ * (`ghcr.io/acme/tool:1.0@sha256:…` → `ghcr.io/acme/tool`); `null` when empty. */
+function imageRepository(image: string): string | null {
+  const name = image.split("@")[0] ?? "";
+  const colon = name.lastIndexOf(":");
+  const repository = colon > name.lastIndexOf("/") ? name.slice(0, colon) : name;
+  return repository || null;
 }
 
 /** Settings by the title their form shows, not by their environment name
@@ -614,7 +643,11 @@ function useAddonRoute(addon: InstalledAddon): AddonRoute | null {
     route: AddonRoute | null;
   } | null>(null);
   const route = polled !== null && polled.of === listed ? polled.route : (listed ?? null);
-  const follow = route !== null && route.route !== "direct";
+  // Followed while the listed route is not direct, until a poll says it
+  // is (#1208): a poll without a route (the add-on just restarted, or its
+  // health check failed once) does not end it, so the line comes back.
+  const follow =
+    listed != null && listed.route !== "direct" && (route === null || route.route !== "direct");
   useEffect(() => {
     if (!follow) return;
     let cancelled = false;
@@ -689,18 +722,24 @@ function InstalledRow({
     permissions: string[];
     settings: SettingsChange;
     schema: MarketConfigSchema | null;
+    reviewed: boolean;
   } | null>(null);
 
   async function reviewUpdate() {
     setBusy("update");
     try {
-      const consent = await api.issueMarketConsent(addon.entry_id);
+      const [consent, entry] = await Promise.all([
+        api.issueMarketConsent(addon.entry_id),
+        // Whether palaia reviewed it (issue 1223); unknown counts as not.
+        api.getMarketEntry(addon.entry_id).catch(() => null),
+      ]);
       setPendingUpdate({
         token: consent.token,
         image: consent.preview.image ?? "",
         permissions: consent.preview.permissions,
         settings: compareSettings(addon.settings, consent.preview.config_schema),
         schema: consent.preview.config_schema,
+        reviewed: entry?.verified === true,
       });
     } catch (err) {
       toast.show(describeApiError(err));
