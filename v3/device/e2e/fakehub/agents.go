@@ -2,7 +2,9 @@ package fakehub
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"strconv"
 )
 
 // The agent-rules endpoints (SPEC-710, device contract), with simple
@@ -169,8 +171,20 @@ func (h *Hub) agentsGate(w http.ResponseWriter, r *http.Request, in any) bool {
 		writeJSON(w, 503, map[string]string{"error": "unavailable", "message": "The hub is down."})
 		return false
 	}
-	if err := json.NewDecoder(r.Body).Decode(in); err != nil {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err == nil {
+		err = json.Unmarshal(raw, in)
+	}
+	if err != nil {
 		writeJSON(w, 400, map[string]string{"error": "bad_request", "message": err.Error()})
+		return false
+	}
+	// The hub's request models take a list, never null, for these fields
+	// (a Go nil slice is sent as null): refuse it as the hub does.
+	var tree any
+	_ = json.Unmarshal(raw, &tree)
+	if path := nullList(tree, ""); path != "" {
+		writeJSON(w, 422, map[string]string{"error": "validation_error", "message": path + " must be a list, not null"})
 		return false
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -242,4 +256,29 @@ func (h *Hub) agentsReport(w http.ResponseWriter, r *http.Request) {
 	a.reports = append(a.reports, in)
 	h.mu.Unlock()
 	w.WriteHeader(204)
+}
+
+// listFields are the fields of the agent requests that are lists.
+var listFields = map[string]bool{"apps": true, "user_slots": true, "repos": true, "remotes": true, "slots": true, "files": true, "hooks": true}
+
+// nullList returns the path of the first list field that is null, or "".
+func nullList(v any, at string) string {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, val := range x {
+			if val == nil && listFields[k] {
+				return at + "." + k
+			}
+			if p := nullList(val, at+"."+k); p != "" {
+				return p
+			}
+		}
+	case []any:
+		for i, val := range x {
+			if p := nullList(val, at+"["+strconv.Itoa(i)+"]"); p != "" {
+				return p
+			}
+		}
+	}
+	return ""
 }

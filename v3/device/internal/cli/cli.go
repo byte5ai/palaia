@@ -434,11 +434,7 @@ func agentsEnv(stdout, stderr io.Writer) *agents.Env {
 // isTerminal reports whether r is a terminal a person types into.
 func isTerminal(r io.Reader) bool {
 	f, ok := r.(*os.File)
-	if !ok {
-		return false
-	}
-	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	return ok && isTerminalFile(f)
 }
 
 // programPath is the path hook commands name: the one on PATH when it is
