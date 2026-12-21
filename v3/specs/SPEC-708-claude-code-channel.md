@@ -112,22 +112,31 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   `claude/channel/permission` only when it was started as a channel and
   `telegram_channel_info` reports that a `session` route pointing at its
   name (for its profile) names senders. The hub marks each handed-over
-  message `approver` when its route names senders and the sender is one
-  (checked again at hand-over), and the session remembers the chats
+  message `approver` when its route is a `session` rule pointing at that
+  session's profile and channel, names senders and the sender is one
+  (checked again at hand-over, where a queued message keeps at most the
+  flag it had at delivery, issue #1166), and the session remembers the chats
   approvers wrote from (at most five; a takeover starts empty). The plugin
   sends a `permission_request` prompt through `telegram_channel_prompt`
   (`telegram:send`): the hub sends it, under the profile's grant, only from
   the session that holds the channel and only to those chats whose rule
-  still points at the channel and still names the approver, and returns
-  each chat reached with the prompt's message id. The plugin keeps the
-  request open (at most an hour, at most 20) and turns an approver's
-  `yes|no <id>` into `notifications/claude/channel/permission` only for an
-  open request, from a chat the prompt reached, written after it there,
-  and only once; it ignores the same words from anyone else and drops any
-  other answer. Changing who may approve — a `session` rule with senders
-  added, changed, moved or removed, or its bot's token, transport or
-  webhook secret — needs the signed-in owner on the dashboard (rc19
-  review). Field names as documented in
+  still points at the channel and still names the approver — checked
+  before every part, with the chat's public name confirmed with Telegram
+  wherever the rule does not name the chat by its id (issue #1192) — and
+  returns each chat reached with the last part's message id. Each prompt
+  carries an answer code of the plugin's own, never shown twice in a
+  session, in place of Claude Code's request id (issue #1191). The plugin
+  keeps the request open (at most an hour, at most 20) and turns an
+  approver's `yes|no <code>` into `notifications/claude/channel/permission`
+  with Claude Code's request id only for an open request, from a chat the
+  prompt reached, written after it there, and only once; an answer that
+  arrives before the hub said where the prompt went is held and checked
+  once it has (issue #1197). It ignores the same words from anyone else
+  and drops any other answer. Changing who may approve — a `session` rule
+  with senders added, changed, moved or removed, its bot's token, transport
+  or webhook secret, or a more specific rule of that bot added or removed
+  where the rule is the bot's wildcard or a public `@name` (issue #1190) —
+  needs the signed-in owner on the dashboard (rc19 review). Field names as documented in
   code.claude.com/docs/en/channels-reference ("Relay permission prompts"),
   checked 2026-12-17.
 - **Messenger envelopes ride the same wait (issue #1084).** A channel
@@ -144,8 +153,10 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   pushes an envelope once, as `notifications/claude/channel` with meta
   `kind=messenger`, `envelope_id`, `from`, `message_type` and `thread`,
   and answers through `answer_message` (`messenger_send` from the
-  session's handle, with `reply_to`). A superseded session is handed its
-  new envelopes before it is told it was superseded.
+  session's handle, with `reply_to`). A superseded session is handed every
+  envelope the plugin does not name as pushed before it is told it was
+  superseded (issue #1167). A wait in flight asks whether the profile
+  still has the messenger on before every inbox read (issue #1193).
 - **An envelope is acknowledged only when Claude acts on it (issue
   #1125).** Claude Code does not acknowledge a channel notification and
   drops it silently where it did not register the plugin as a channel
@@ -157,11 +168,12 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   Until then the envelope stays `delivered`, the messenger's state for
   "handed over, not confirmed", and the sender sees exactly that. The
   wait's `pushed` names the envelopes the plugin pushed and Claude has not
-  acted on (at most 500); the hub leaves them out of the batch, and only
-  news — a Telegram message or an envelope not handed over before — ends a
-  wait early or keeps a superseded session going, so an unacknowledged
-  envelope neither returns on every wait nor makes the plugin poll in a
-  loop.
+  acted on (at most 500); the hub leaves them out of the batch and hands
+  over new ones only while the open ones leave room for 500 (issue #1168),
+  and the plugin forgets only acknowledged ones. Only news — a Telegram
+  message or an envelope not handed over before — ends a wait early, so an
+  unacknowledged envelope neither returns on every wait nor makes the
+  plugin poll in a loop.
 
 ## Deliverables
 1. `palaia_hub.telegram.models`: `kind: session` with a validated
