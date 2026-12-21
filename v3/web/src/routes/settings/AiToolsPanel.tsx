@@ -281,6 +281,10 @@ function SignInHint({ row }: { row: AiToolRow }) {
 function checkIncompleteText(reason: string | null, t: Texts): string {
   if (reason && /timed out/i.test(reason)) return t.checkTimedOut;
   if (reason && /usage limit/i.test(reason)) return t.checkLimit;
+  // The tool's own message, e.g. a provider refusing the server's region:
+  // that is what the person can act on.
+  const detail = reason ? /did not finish \((.+)\)/.exec(reason)?.[1] : undefined;
+  if (detail && !/^exit code \d+$/.test(detail)) return t.checkFailedWith(detail.slice(0, 300));
   return t.checkFailed;
 }
 

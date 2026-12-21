@@ -427,6 +427,26 @@ describe("Settings › AI tools", () => {
     expect(hub.count("POST", "/api/ai-tools/refresh")).toBe(1);
   });
 
+  it("passes on the tool's own message when its check stopped, e.g. a region the provider refuses", async () => {
+    fakeHub(
+      view([
+        row("agy", "Antigravity", {
+          ...INSTALLED,
+          signed_in: true,
+          state: "check_incomplete",
+          confinement_reason:
+            "the restriction check did not finish (FAILED_PRECONDITION (code 400): User location is not supported for the API use.); it is tried again later",
+        }),
+      ]),
+    );
+    renderPage();
+    expect(
+      await (await findRow("agy")).findByText(
+        "The tool answered: FAILED_PRECONDITION (code 400): User location is not supported for the API use.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("checks again on request, past the helper's cache", async () => {
     const hub = fakeHub(view([row("codex", "Codex")]));
     renderPage();

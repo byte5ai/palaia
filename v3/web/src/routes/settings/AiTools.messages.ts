@@ -33,6 +33,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     checkTimedOut: "Stopped after 5 minutes without a result.",
     checkLimit: "Stopped: the usage limit was reached.",
     checkFailed: "Stopped without a result.",
+    checkFailedWith: (detail: string) => `The tool answered: ${detail}`,
     hintClaude:
       "Open the link, sign in with your Claude account, then paste the code the browser shows.",
     hintCodex:
@@ -102,6 +103,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     checkTimedOut: "Nach 5 Minuten ohne Ergebnis abgebrochen.",
     checkLimit: "Abgebrochen: Nutzungsgrenze erreicht.",
     checkFailed: "Ohne Ergebnis abgebrochen.",
+    checkFailedWith: (detail: string) => `Das Werkzeug meldet: ${detail}`,
     hintClaude:
       "Öffne den Link, melde dich mit deinem Claude-Konto an und füge dann den Code ein, den der Browser zeigt.",
     hintCodex:
@@ -172,6 +174,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     checkTimedOut: "Se detuvo tras 5 minutos sin resultado.",
     checkLimit: "Se detuvo: se alcanzó el límite de uso.",
     checkFailed: "Se detuvo sin resultado.",
+    checkFailedWith: (detail: string) => `La herramienta respondió: ${detail}`,
     hintClaude:
       "Abre el enlace, inicia sesión con tu cuenta de Claude y pega el código que muestra el navegador.",
     hintCodex:
@@ -241,6 +244,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     checkTimedOut: "Arrêtée après 5 minutes sans résultat.",
     checkLimit: "Arrêtée : limite d'utilisation atteinte.",
     checkFailed: "Arrêtée sans résultat.",
+    checkFailedWith: (detail: string) => `L'outil a répondu : ${detail}`,
     hintClaude:
       "Ouvre le lien, connecte-toi avec ton compte Claude, puis colle le code affiché par le navigateur.",
     hintCodex:
@@ -310,6 +314,7 @@ export const aiToolsMessages = defineMessages("aiTools", {
     checkTimedOut: "Interrotto dopo 5 minuti senza risultato.",
     checkLimit: "Interrotto: limite di utilizzo raggiunto.",
     checkFailed: "Interrotto senza risultato.",
+    checkFailedWith: (detail: string) => `Lo strumento ha risposto: ${detail}`,
     hintClaude:
       "Apri il link, accedi con il tuo account Claude, poi incolla il codice che mostra il browser.",
     hintCodex:
