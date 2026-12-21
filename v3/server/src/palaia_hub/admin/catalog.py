@@ -1242,6 +1242,31 @@ async def _consent_matching(context: CallContext, entry_id: str, plan_hash: Any)
     return str(consent["token"])
 
 
+def _without_route(value: Any) -> Any:
+    """An installed add-on's REST shape (or a list of them) without its route.
+
+    #1209: the route's target and detail are text the add-on writes inside
+    its own container. The AI reads an admin tool's result as palaia's own
+    words, not labelled as untrusted content the way an add-on's tool
+    results are (:mod:`palaia_hub.upstream.untrusted`), so it is left out.
+    """
+    if isinstance(value, list):
+        return [_without_route(item) for item in value]
+    if isinstance(value, dict) and "upstream_key" in value and "route" in value:
+        return {key: item for key, item in value.items() if key != "route"}
+    return value
+
+
+def _routes_left_out(spec: AdminToolSpec) -> AdminToolSpec:
+    """``spec`` with :func:`_without_route` applied to its result (#1209)."""
+    inner = spec.handler
+
+    async def handler(context: CallContext, arguments: dict[str, Any]) -> Any:
+        return _without_route(await inner(context, arguments))
+
+    return dataclasses.replace(spec, handler=handler)
+
+
 def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     install_fields, _install_required, install_defs = body_schema(InstallRequest)
     install_fields.pop("consent_token", None)
@@ -1303,7 +1328,7 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 
     async def list_addons(context: CallContext, arguments: dict[str, Any]) -> Any:
         return {
-            "installed": await context.route("GET", "/api/market/installed"),
+            "installed": _without_route(await context.route("GET", "/api/market/installed")),
             "container_support": await context.maybe("GET", "/api/market/supervisor"),
         }
 
@@ -1314,7 +1339,8 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             query={"q": arguments.get("query", ""), "source": arguments.get("source")},
         )
 
-    return [
+    # #1209: no result of these carries an add-on's route.
+    specs = [
         AdminToolSpec(
             name="palaia_addons_list",
             family="add-ons",
@@ -1450,6 +1476,7 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             body=ManualEntryCreate,
         ),
     ]
+    return [_routes_left_out(spec) for spec in specs]
 
 
 # --------------------------------------------------------------------- gateway

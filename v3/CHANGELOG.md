@@ -40,6 +40,10 @@ capability a user would notice.
   health check or a restart: palaia reads the route from the last check that
   passed, and the Add-ons page keeps following it until it shows up again
   (#1208).
+- palaia's own add-on tools for your AI (`palaia_addons_list`, install,
+  update, settings) no longer pass on the route text an add-on writes in its
+  container: your AI reads those results as palaia's own words, so an
+  add-on could have used that text to slip in instructions (#1209).
 
 ### Security
 
