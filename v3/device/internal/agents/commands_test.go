@@ -116,7 +116,7 @@ func TestSetupSyncAndRemoveLeaveNoTrace(t *testing.T) {
 	}
 	settings := read(t, filepath.Join(w.claude, "settings.json"))
 	if !strings.HasPrefix(settings, "{\n  \"model\": \"opus\",\n  \"permissions\": {\"allow\": [\"Bash(ls)\"]},\n  \"hooks\": {") ||
-		!strings.Contains(settings, `"command": "\"`+w.program+`\" agents hook briefing --app claude-code-cli"`) {
+		!strings.Contains(settings, `"command": `+jsonString(t, `"`+w.program+`" agents hook briefing --app claude-code-cli`)) {
 		t.Errorf("settings.json:\n%s", settings)
 	}
 	if hooks := read(t, filepath.Join(w.codex, "hooks.json")); !strings.Contains(hooks, `agents hook briefing --app codex`) {
@@ -575,4 +575,15 @@ func TestRemoveOneAppKeepsTheOthers(t *testing.T) {
 	if l.Apps[appCodex] != nil || l.Apps[appClaude] == nil {
 		t.Errorf("apps %+v", l.Apps)
 	}
+}
+
+// jsonString is s as a JSON string literal, the way palaia writes it into a
+// hook config (a Windows path's backslashes come out doubled).
+func jsonString(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

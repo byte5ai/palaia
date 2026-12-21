@@ -139,6 +139,9 @@ func (f fakeHub) stop(*testing.T, string) { f.SetAgents(func(a *fakehub.Agents) 
 func (d *device) agents(t *testing.T, stdin string, args ...string) result {
 	t.Helper()
 	c := d.cmd(append([]string{"agents"}, args...)...)
+	// The apps' folders are under the device's own home on every OS: on
+	// Windows that is USERPROFILE, not HOME (os.UserHomeDir).
+	c.Env = append(c.Env, "USERPROFILE="+d.home)
 	c.Stdin = strings.NewReader(stdin)
 	var o, e bytes.Buffer
 	c.Stdout, c.Stderr = &o, &e
