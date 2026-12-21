@@ -1,5 +1,5 @@
 /**
- * Memories › Consolidation (SPEC-702 "Settings", "The journal and undo"),
+ * Memories › Tidying up (SPEC-702 "Settings", "The journal and undo"),
  * in every language — see `lib/i18n.ts`. The summaries, reasons and
  * errors the hub sends stay as it wrote them (English).
  */

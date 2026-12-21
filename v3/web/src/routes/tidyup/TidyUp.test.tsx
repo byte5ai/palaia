@@ -116,8 +116,8 @@ interface Call {
   body: unknown;
 }
 
-function fakeHub(status: SetupStatus, model: ModelView) {
-  const state = { status, model, settings: { ...UNSET } };
+function fakeHub(status: SetupStatus, model: ModelView, options: { statusFailsAfterModel?: boolean } = {}) {
+  const state = { status, model, settings: { ...UNSET }, statusFails: false };
   const calls: Call[] = [];
   const json = (body: unknown, code = 200) =>
     Promise.resolve(
@@ -133,7 +133,7 @@ function fakeHub(status: SetupStatus, model: ModelView) {
       const active = state.model.choice !== "none";
       switch (`${method} ${url.pathname}`) {
         case "GET /api/setup":
-          return json(state.status);
+          return state.statusFails ? json({ detail: "palaia is restarting" }, 503) : json(state.status);
         case "PUT /api/setup":
           state.status = { ...state.status, ...body };
           return json(state.status);
@@ -141,6 +141,7 @@ function fakeHub(status: SetupStatus, model: ModelView) {
           return json(state.model);
         case "PUT /api/model":
           state.model = { ...state.model, choice: body.choice, tool: body.tool ?? null };
+          state.statusFails = Boolean(options.statusFailsAfterModel);
           return json(state.model);
         case "GET /api/ai-tools":
         case "POST /api/ai-tools/refresh":
@@ -249,6 +250,57 @@ describe("Set up tidying (issue 1221)", () => {
     renderPage("/tidy-up?step=model");
 
     expect(await screen.findByRole("heading", { name: "Tidy up your memories?" })).toBeInTheDocument();
+  });
+
+  it("moves on once the model is saved, even when the setup status does not come (issue 1225)", async () => {
+    fakeHub(setUp(), NO_MODEL, { statusFailsAfterModel: true });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("radio", { name: /^Codex/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    // The status known before still lists "work" as open: it is asked next.
+    expect(await screen.findByRole("heading", { name: "Should palaia tidy up “work”?" })).toBeInTheDocument();
+    expect(screen.queryByText(/palaia is restarting/)).toBeNull();
+  });
+
+  it("does not say palaia tidies up while the saved API key is at its monthly limit (issue 1225)", async () => {
+    const atLimit: ModelView = {
+      ...NO_MODEL,
+      choice: "api",
+      api: {
+        provider: "anthropic",
+        model: "claude-haiku-4-5",
+        base_url: null,
+        monthly_limit_usd: 5,
+        price_input_per_mtok: null,
+        price_output_per_mtok: null,
+        has_key: true,
+      } as ModelView["api"],
+      providers: [
+        {
+          id: "anthropic",
+          label: "Anthropic",
+          default_model: "claude-haiku-4-5",
+          needs_base_url: false,
+          key_secret: "model-api-key-anthropic",
+          default_price_input_per_mtok: 1,
+          default_price_output_per_mtok: 5,
+        },
+      ],
+      usage: { month: "2026-12", cost_usd: 5, input_tokens: 1, output_tokens: 1, runs: 3, limit_reached: true },
+      curator_active: true,
+    };
+    fakeHub(setUp({ consolidation_unanswered: [] }), atLimit);
+    renderPage("/tidy-up?step=model");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByRole("heading", { name: "palaia can't tidy up yet" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "palaia tidies up now" })).toBeNull();
+    expect(await screen.findByTestId("tidy-up-summary")).toHaveTextContent(
+      "The API key is at its monthly limit",
+    );
   });
 
   it("can be left for later, back to the Overview", async () => {

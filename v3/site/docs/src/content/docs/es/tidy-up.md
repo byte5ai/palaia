@@ -4,10 +4,10 @@ description: Cómo une palaia los duplicados, coloca las notas importadas y marc
 translated_from:
   _frontmatter: "654c47ad92"
   _intro: "62b9e08533"
-  you-decide-per-memory: "ed5a9aeb1e"
+  you-decide-per-memory: "5621e17972"
   what-a-run-does: "658e0600c8"
-  what-it-never-does: "605ea271cb"
-  the-journal-and-undo: "91a6d93a82"
+  what-it-never-does: "ea743503fe"
+  the-journal-and-undo: "ff8260d8c6"
   which-model-and-what-it-costs: "5677f581f7"
 ---
 
@@ -22,12 +22,14 @@ cómo, para cada memoria.
 palaia lo pregunta en cuatro sitios, y no cambia nada hasta que respondas:
 
 - al configurar palaia (el paso **Cuándo ordenar**),
-- en el Resumen, mientras una memoria no tenga respuesta: su botón abre
-  **Configurar el orden**, que primero pide el modelo si no hay ninguno
-  elegido,
+- en el Resumen: sin modelo dice que palaia aún no ordena, con
+  **Configurar** (que abre **Configurar el orden**) y **No ordenar**;
+  después de esa respuesta no dice nada más. Con un modelo, nombra cada
+  memoria sin respuesta sobre cuándo ordenar y lleva a ese paso. Las
+  memorias que palaia solo puede leer nunca cuentan,
 - antes de cada importación (la pantalla de importación del panel, tu IA en
   el chat o `palaia import` en la línea de comandos),
-- en cualquier momento en **Memorias › Consolidación**.
+- en cualquier momento en **Memorias › Ordenar**.
 
 Hay tres respuestas:
 
@@ -83,7 +85,7 @@ como está no se le vuelve a preguntar hasta que cambie una de esas notas.
   Los enlaces a la nota antigua siguen funcionando.
 - **No toca las notas que escribiste tú.** Una nota que editó una persona por
   última vez se queda como está, salvo que lo permitas en **Memorias ›
-  Consolidación**. Eso incluye los cambios que confirmas tú mismo con git:
+  Ordenar**. Eso incluye los cambios que confirmas tú mismo con git:
   solo cuenta como de palaia una nota que cambió palaia por última vez. Una
   nota con la línea `consolidation: locked` en su cabecera nunca se cambia.
 - **No toca las entradas rápidas que esperan a ser ordenadas.** Las entradas
@@ -100,7 +102,7 @@ como está no se le vuelve a preguntar hasta que cambie una de esas notas.
 
 ## El registro y deshacer {#the-journal-and-undo}
 
-Cada ejecución aparece en el registro de **Memorias › Consolidación**, la más
+Cada ejecución aparece en el registro de **Memorias › Ordenar**, la más
 reciente primero, y como nota en `meta/consolidation/`. Abre una ejecución
 para ver cada cambio con el motivo del modelo. **Deshacer** revierte un
 cambio o toda la ejecución.

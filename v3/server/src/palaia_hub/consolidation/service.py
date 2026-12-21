@@ -828,7 +828,7 @@ class ConsolidationService:
             lines.append(f"{change.index + 1}. {change.summary}{reason}")
         lines.append("")
         lines.append(
-            "Undo a change or the whole run in the dashboard (Memories › Consolidation) or "
+            "Undo a change or the whole run in the dashboard (Memories › Tidying up) or "
             f"with `palaia consolidate {run.vault} --undo {run.id}`."
         )
         try:

@@ -45,6 +45,36 @@ capability a user would notice.
 - The Overview's AI apps card says "Connected" once for apps that sign in
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
+- One word per concept: the hub's English messages say "tool set" where they
+  said "profile" (the config key `profile` stays), and the Memories tab is
+  "Tidying up" like its page, in every language (it was "Consolidation"
+  and the like in English, Spanish, French and Italian) (#1152).
+- Dismissing two Overview notices quickly no longer brings the second back
+  for a moment, and a dismissal of the AI tools move this browser kept from
+  before is carried over even when the hub holds one of an earlier move
+  (#1210).
+- An add-on that stops right after starting, such as the browser with the
+  proxy route but no proxy, says why: the error quotes its last lines
+  instead of only the exit code (#1210).
+- Add-ons: the update dialog says "Your settings stay as they are" only
+  when no setting is deleted or stored differently, and says that a new
+  setting without a default stays empty. On Browse, an add-on you just
+  installed keeps its place in the list; **Manage**, and an "Install and
+  connect" link for an add-on installed already, open that add-on under
+  Installed (#1224).
+- Set up tidying: a saved model moves on to the next step even when the
+  setup status does not answer right after; an API key saved at its monthly
+  limit says so instead of "palaia tidies up now"; times are named as the
+  palaia server's. The Overview decides its tidying note only once the
+  chosen AI tool's check has a verdict, and asks again while it runs.
+  Choosing a model forgets an earlier "Don't tidy up", so a later return to
+  no model asks again (#1225).
+
+### Documentation
+
+- The German "Connect your AI" pages end their time line with one period
+  instead of two ("… · 1 Min."); the page generator no longer adds its own
+  period after a value that already ends with one (#1151).
 
 ### Memories
 

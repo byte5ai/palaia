@@ -46,6 +46,7 @@ class AddonRuntime(Protocol):
     async def remove(self, key: str, *, keep_data: bool = False) -> None: ...
     async def volume_exists(self, key: str) -> bool | None: ...
     async def health_output(self, key: str) -> str | None: ...
+    async def logs(self, key: str, *, tail: int) -> str: ...
     async def attach_hub(self) -> None: ...
 
 
@@ -159,6 +160,12 @@ class SupervisorClient:
             return None
         output = response.json().get("output")
         return output if isinstance(output, str) else None
+
+    async def logs(self, key: str, *, tail: int) -> str:
+        """The add-on's last ``tail`` lines of output (issue #1210)."""
+        response = await self._call("GET", f"/v1/addons/{key}/logs", params={"tail": str(tail)})
+        logs = response.json().get("logs")
+        return logs if isinstance(logs, str) else ""
 
     async def attach_hub(self) -> None:
         await self._call("POST", "/v1/hub/attach")

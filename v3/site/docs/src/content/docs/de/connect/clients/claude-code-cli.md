@@ -5,7 +5,7 @@ title: "Claude Code CLI"
 description: "Verbinde Claude Code CLI mit deinem gemeinsamen Gedächtnis."
 ---
 
-Dauer: etwa einmal einfügen · 1 Min..
+Dauer: etwa einmal einfügen · 1 Min.
 
 ## Mit deinem palaia-Konto anmelden {#sign-in-with-your-palaia-account}
 
