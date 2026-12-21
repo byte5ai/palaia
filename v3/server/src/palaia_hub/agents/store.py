@@ -15,6 +15,7 @@ import logging
 import sqlite3
 import threading
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -194,7 +195,25 @@ CREATE TABLE IF NOT EXISTS schedule_state (
 CREATE TABLE IF NOT EXISTS step_data (
     agent TEXT PRIMARY KEY
 );
+CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent TEXT NOT NULL,
+    automation TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
+
+
+@dataclass(frozen=True)
+class Order:
+    """An automation's order an agent took and has not started a run for
+    yet (#1189): kept on disk, so a restart in between does not lose it."""
+
+    id: int
+    agent: str
+    automation: str
+    text: str
 
 
 class AgentJournal:
@@ -351,9 +370,33 @@ class AgentJournal:
 
     def forget(self, agent: str) -> None:
         with self._lock:
-            for table in ("runs", "proactive", "schedule_state", "step_data"):
+            for table in ("runs", "proactive", "schedule_state", "step_data", "orders"):
                 self._conn.execute(f"DELETE FROM {table} WHERE agent = ?", (agent,))  # noqa: S608
             self._conn.commit()
+
+    # ------------------------------------------------------------- orders
+
+    def add_order(self, agent: str, automation: str, text: str) -> int:
+        with self._lock:
+            cursor = self._conn.execute(
+                "INSERT INTO orders (agent, automation, text, created_at) VALUES (?, ?, ?, ?)",
+                (agent, automation, text, now_iso()),
+            )
+            self._conn.commit()
+            return int(cursor.lastrowid or 0)
+
+    def remove_order(self, order_id: int) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+            self._conn.commit()
+
+    def orders(self) -> list[Order]:
+        """The orders taken and not started yet, oldest first."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, agent, automation, text FROM orders ORDER BY id"
+            ).fetchall()
+        return [Order(row["id"], row["agent"], row["automation"], row["text"]) for row in rows]
 
     # ---------------------------------------------------------- step data
 
@@ -435,5 +478,6 @@ __all__ = [
     "AgentJournal",
     "AgentNotFound",
     "AgentStore",
+    "Order",
     "now_iso",
 ]
