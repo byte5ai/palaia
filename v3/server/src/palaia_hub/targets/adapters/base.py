@@ -18,6 +18,7 @@ retries a ``None`` only for kinds whose retries cannot act twice
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -33,8 +34,16 @@ from ..ledger import TargetLedger
 from ..models import KindInfo, TargetConfig
 from ..texts import T
 
-#: The most of a response body palaia reads.
+#: The most of a response body palaia reads (decoded). The rest is never
+#: read: a target answering with a huge body cannot fill the hub's memory.
 MAX_RESPONSE_BYTES = 256 * 1024
+
+
+#: Headers about the body's bytes on the wire, not about what was read.
+_WIRE_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
+
+#: The whole call may take this many times its per-step timeout.
+TOTAL_TIMEOUT_FACTOR = 2.0
 
 
 class CallFailed(Exception):
@@ -130,9 +139,19 @@ async def send(
     *,
     host: str,
     timeout: float,
+    max_bytes: int = MAX_RESPONSE_BYTES,
     **kwargs: Any,
 ) -> httpx.Response:
     """One request, its failures translated into :class:`CallFailed`.
+
+    ``timeout`` bounds each step (connecting, sending, every read), and
+    twice ``timeout`` bounds the whole call, from connecting to the last
+    byte read: a target that keeps sending slowly cannot hold the caller
+    (the automation outbox has one worker). The whole-call limit is longer
+    than one step, so a connection that cannot be made still fails as one
+    (certainly not arrived) and not as a timeout. Of the answer's body at
+    most ``max_bytes`` decoded bytes are read (none for ``0``); the returned
+    response holds only those.
 
     ``host`` is what the messages name: never the full address, which may
     hold a credential (a Zapier hook address, say), and the HTTP library's
@@ -143,7 +162,27 @@ async def send(
         # The HTTP library would log the full address, which may hold a
         # credential; the answer is read inside the same block.
         with quiet_http_log():
-            response = await client.request(method, url, timeout=timeout, **kwargs)
+            async with asyncio.timeout(TOTAL_TIMEOUT_FACTOR * timeout):
+                async with client.stream(method, url, timeout=timeout, **kwargs) as streamed:
+                    body = bytearray()
+                    if max_bytes > 0:
+                        async for chunk in streamed.aiter_bytes():
+                            body += chunk
+                            if len(body) >= max_bytes:
+                                break
+                    # The body is decoded and cut already: the headers that
+                    # describe the bytes on the wire no longer apply to it.
+                    headers = [
+                        (key, value)
+                        for key, value in streamed.headers.multi_items()
+                        if key.lower() not in _WIRE_HEADERS
+                    ]
+                    response = httpx.Response(
+                        streamed.status_code,
+                        headers=headers,
+                        content=bytes(body[:max_bytes]),
+                        request=streamed.request,
+                    )
     except PrivateAddress:
         raise CallFailed(T("private", host=host), arrived=False, permanent=True) from None
     except UnresolvedHost:
@@ -152,7 +191,7 @@ async def send(
         raise CallFailed(
             T("unreachable", host=host, error=type(exc).__name__), arrived=False
         ) from None
-    except httpx.TimeoutException:
+    except (httpx.TimeoutException, TimeoutError):
         raise CallFailed(T("timeout", host=host), arrived=None) from None
     except httpx.HTTPError:
         raise CallFailed(T("broken", host=host), arrived=None) from None
@@ -199,6 +238,7 @@ def json_body(response: httpx.Response) -> dict[str, Any]:
 
 
 __all__ = [
+    "MAX_RESPONSE_BYTES",
     "Adapter",
     "CallContext",
     "CallFailed",

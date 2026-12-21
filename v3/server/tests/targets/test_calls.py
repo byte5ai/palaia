@@ -320,7 +320,8 @@ async def test_a_kept_managed_agents_session_that_is_gone_is_replaced_once(
     fake.gone.add("sesn_001")
     result = await svc.call("support", _forward(call_id="call-2"), rule="r")
     assert result.ok
-    assert svc.ledger.session_for("support", "telegram:support:-100123") == "sesn_002"
+    generation = svc.store.require("support").session_generation()
+    assert svc.ledger.session_for("support", "telegram:support:-100123", generation) == "sesn_002"
 
 
 async def test_a_new_session_per_call_and_no_wait_when_no_one_asks(tmp_path: Path) -> None:
