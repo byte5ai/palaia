@@ -394,3 +394,54 @@ async def test_a_switched_off_target_or_a_used_up_limit_is_reported_not_delivere
     handled = [data["delivered"] for name, data in events if name == "telegram.message.handled"]
     assert handled == [True, False, False]
     await targets.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_redelivery_after_a_failed_connect_and_a_restart_is_delivered(
+    tmp_path: Path,
+) -> None:
+    """Issue #1198: a connection attempt that surely failed, then a restart
+    during the retry pause: Telegram's redelivery of the same update was
+    dropped as a duplicate, so the message never arrived."""
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused", request=request)
+
+    targets, hook = target_service(tmp_path, unreachable)
+    pause = asyncio.Event()
+
+    async def stuck(_: float) -> None:
+        await pause.wait()  # the hub stops during the retry pause
+
+    targets._sleep = stuck
+    _add_http(targets)
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, targets)
+    outcome = await telegram.handle_update("ops", _update(80, "deploy", 12))
+    assert outcome.delivered
+    for _ in range(50):
+        if hook.requests:
+            break
+        await asyncio.sleep(0.01)
+    assert len(hook.requests) == 1
+    # Redelivered while its retries still run here: not a second call.
+    again = await telegram.handle_update("ops", _update(80, "deploy", 12))
+    assert "not sent again" in again.detail
+    await targets.aclose()
+    targets.ledger.close()
+
+    restarted, hook_after = target_service(tmp_path, lambda _: httpx.Response(204))
+    telegram, _, _ = _telegram({"kind": "target", "target": "n8n"}, restarted)
+    redelivered = await telegram.handle_update("ops", _update(80, "deploy", 12))
+    await _settle(restarted)
+    assert redelivered.delivered
+    assert len(hook_after.requests) == 1
+    assert (
+        hook_after.requests[0].headers["idempotency-key"]
+        == hook.requests[0].headers["idempotency-key"]
+    )
+    # Under its first slot, and handed over once from now on.
+    assert restarted.ledger.calls_last_hour("n8n") == 1
+    await telegram.handle_update("ops", _update(80, "deploy", 12))
+    await _settle(restarted)
+    assert len(hook_after.requests) == 1
+    await restarted.aclose()

@@ -83,6 +83,11 @@ capability a user would notice.
   rule answers; before, the webhook answer, the dashboard's recent list and
   `telegram.message.handled` said "delivered" and only the background call
   found out (#1155).
+- A Telegram message whose call to an agent target certainly did not get
+  through (no connection) and whose retries a hub restart cut off is
+  delivered when Telegram hands the update over again; it was dropped as a
+  duplicate. The redelivery uses the same retry key and hourly slot, and an
+  update whose call may have arrived is still handed over only once (#1198).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

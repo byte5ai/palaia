@@ -12,8 +12,12 @@ disk, so a restart does not reset the count, and pruned to the last hour.
 handed the same thing twice (Telegram redelivers an update it saw no answer
 to, also across a hub restart) names it with a key, and the key is kept
 together with the call it took, in the same transaction. A second
-admission under the same key is refused as a duplicate and takes no slot.
-Kept for :data:`OPERATION_WINDOW_SECONDS`: an id, never content.
+admission under the same key is refused as a duplicate and takes no slot,
+unless every attempt so far certainly did not reach the target and none is
+running (:data:`UNDELIVERED`): then it resumes under the same key and slot,
+so a message whose in-memory retries a restart cut off is still delivered
+once Telegram hands it over again (issue #1198). Kept for
+:data:`OPERATION_WINDOW_SECONDS`: an id and its state, never content.
 
 **Conversations**, for targets that continue a session: ``(target,
 conversation) -> session id``, so the next message from the same Telegram
@@ -50,6 +54,15 @@ WINDOW_SECONDS = 3600.0
 #: at most a day before it gives up on it; two days leave a margin.
 OPERATION_WINDOW_SECONDS = 2 * 24 * 3600.0
 
+#: An operation's state: admitted, with an attempt running or one that may
+#: have reached the target (a duplicate is refused)...
+PENDING = "pending"
+#: ...every attempt so far certainly did not reach it, and none runs now
+#: (a redelivery resumes it)...
+UNDELIVERED = "undelivered"
+#: ...or the target took it.
+DONE = "done"
+
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS calls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,7 +74,8 @@ CREATE INDEX IF NOT EXISTS idx_target_calls_target ON calls(target, at);
 CREATE INDEX IF NOT EXISTS idx_target_calls_rule ON calls(rule, at);
 CREATE TABLE IF NOT EXISTS operations (
     key TEXT PRIMARY KEY,
-    at REAL NOT NULL
+    at REAL NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending'
 );
 CREATE TABLE IF NOT EXISTS conversations (
     target TEXT NOT NULL,
@@ -89,6 +103,9 @@ class Admission:
     maximum: int = 0
     #: Refused because this operation was admitted before.
     duplicate: bool = False
+    #: Allowed as the resumption of an operation whose earlier attempts
+    #: certainly did not arrive; it took no new slot.
+    resumed: bool = False
 
 
 class TargetLedger:
@@ -104,6 +121,13 @@ class TargetLedger:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
+        operation_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(operations)")}
+        if "state" not in operation_columns:
+            # A ledger from before issue #1198: its operations count as
+            # pending, which refuses a redelivery as before.
+            self._conn.execute(
+                "ALTER TABLE operations ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'"
+            )
         columns = {row[1] for row in self._conn.execute("PRAGMA table_info(conversations)")}
         if "generation" not in columns:
             # A ledger from before issue #1154: its sessions have no
@@ -129,10 +153,13 @@ class TargetLedger:
         target_limit: int,
         rule_limit: int | None,
         operation: str | None = None,
+        resume: bool = False,
     ) -> Admission:
         """Count one call of ``rule`` to ``target`` if both limits allow it,
         and, when ``operation`` names it, only if that operation was never
-        admitted before.
+        admitted before. With ``resume`` (the caller runs no attempt of it
+        now), an operation whose attempts so far certainly did not arrive is
+        allowed again, under its first slot.
 
         The checks, the count and the operation's key are one transaction,
         so two calls racing for the last slot cannot both get it, and a
@@ -147,9 +174,15 @@ class TargetLedger:
                     "DELETE FROM operations WHERE at < ?", (now - OPERATION_WINDOW_SECONDS,)
                 )
                 seen = self._conn.execute(
-                    "SELECT 1 FROM operations WHERE key = ?", (operation,)
+                    "SELECT state FROM operations WHERE key = ?", (operation,)
                 ).fetchone()
                 if seen is not None:
+                    if resume and seen[0] == UNDELIVERED:
+                        self._conn.execute(
+                            "UPDATE operations SET state = ? WHERE key = ?", (PENDING, operation)
+                        )
+                        self._conn.commit()
+                        return Admission(True, resumed=True)
                     self._conn.commit()
                     return Admission(False, duplicate=True)
             (target_count,) = self._conn.execute(
@@ -170,10 +203,18 @@ class TargetLedger:
             )
             if operation is not None:
                 self._conn.execute(
-                    "INSERT INTO operations(key, at) VALUES (?, ?)", (operation, now)
+                    "INSERT INTO operations(key, at, state) VALUES (?, ?, ?)",
+                    (operation, now, PENDING),
                 )
             self._conn.commit()
         return Admission(True)
+
+    def mark_operation(self, operation: str, state: str) -> None:
+        """Record what the attempts of ``operation`` did so far
+        (:data:`PENDING`, :data:`UNDELIVERED` or :data:`DONE`)."""
+        with self._lock:
+            self._conn.execute("UPDATE operations SET state = ? WHERE key = ?", (state, operation))
+            self._conn.commit()
 
     def calls_last_hour(self, target: str) -> int:
         since = self._now() - WINDOW_SECONDS
@@ -284,8 +325,11 @@ class TargetLedger:
 
 
 __all__ = [
+    "DONE",
     "LEDGER_RELATIVE_PATH",
     "OPERATION_WINDOW_SECONDS",
+    "PENDING",
+    "UNDELIVERED",
     "WINDOW_SECONDS",
     "Admission",
     "TargetLedger",

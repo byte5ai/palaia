@@ -37,7 +37,7 @@ from ..credentials.addresses import (
 )
 from .adapters import ADAPTERS, CallContext, CallFailed
 from .framing import Forward
-from .ledger import TargetLedger
+from .ledger import DONE, PENDING, UNDELIVERED, TargetLedger
 from .models import KindInfo, TargetConfig, TargetInfo, collecting_problems
 from .store import TargetStore
 from .texts import T
@@ -167,6 +167,9 @@ class TargetService:
         self._base_urls = dict(base_urls or {})
         self._sleep = sleep or asyncio.sleep
         self._tasks: set[asyncio.Task[None]] = set()
+        #: Operations with an attempt running in this process: a redelivery
+        #: of one of them is a duplicate, whatever its state (issue #1198).
+        self._running: set[str] = set()
 
     # -------------------------------------------------------------- queries
 
@@ -329,6 +332,7 @@ class TargetService:
         *,
         operation: str | None,
         test: bool,
+        resume: bool = False,
     ) -> CallResult | None:
         """Count a first attempt against the hourly limits (and remember its
         operation), or say why it may not be made."""
@@ -339,7 +343,12 @@ class TargetService:
             target_limit=target.max_calls_per_hour,
             rule_limit=rule_limit,
             operation=operation,
+            resume=resume,
         )
+        if admission.resumed:
+            logger.info(
+                "target %r for %s: handed over again; no attempt before reached it", name, rule
+            )
         if admission.duplicate:
             logger.info("target %r for %s: already handed over; not again", name, rule)
             return CallResult(
@@ -396,11 +405,15 @@ class TargetService:
             wait_for_reply=wait_for_reply,
             operation=operation,
         )
+        self._note(operation, result)
         for delay in _BACKGROUND_BACKOFF[: BACKGROUND_ATTEMPTS - 1]:
             if result.ok or not result.retryable:
                 return result
             wait = min(max(delay, result.retry_after or 0.0), _MAX_RETRY_AFTER)
             await self._sleep(wait)
+            if operation is not None:
+                # From here the attempt may reach the target, until it says.
+                self.ledger.mark_operation(operation, PENDING)
             result = await self.call(
                 name,
                 forward,
@@ -409,7 +422,19 @@ class TargetService:
                 first_attempt=False,
                 wait_for_reply=wait_for_reply,
             )
+            self._note(operation, result)
         return result
+
+    def _note(self, operation: str | None, result: CallResult) -> None:
+        """Keep what an attempt of ``operation`` did, so a redelivery after
+        a restart resumes it only if it certainly never arrived (issue
+        #1198). A duplicate refusal changes nothing."""
+        if operation is None or result.duplicate:
+            return
+        if result.ok:
+            self.ledger.mark_operation(operation, DONE)
+        elif result.not_arrived:
+            self.ledger.mark_operation(operation, UNDELIVERED)
 
     def call_in_background(
         self,
@@ -426,16 +451,23 @@ class TargetService:
         """Start :meth:`call_with_retries` without waiting for it; ``done``
         gets the result (and relays an answer, for a Telegram rule)."""
 
+        if operation is not None:
+            self._running.add(operation)
+
         async def run() -> None:
-            result = await self.call_with_retries(
-                name,
-                forward,
-                rule=rule,
-                rule_limit=rule_limit,
-                wait_for_reply=wait_for_reply,
-                operation=operation,
-                first_attempt=first_attempt,
-            )
+            try:
+                result = await self.call_with_retries(
+                    name,
+                    forward,
+                    rule=rule,
+                    rule_limit=rule_limit,
+                    wait_for_reply=wait_for_reply,
+                    operation=operation,
+                    first_attempt=first_attempt,
+                )
+            finally:
+                if operation is not None:
+                    self._running.discard(operation)
             if done is not None:
                 try:
                     await done(result)
@@ -475,7 +507,16 @@ class TargetService:
             return HandOver(False, T("missing_target", target=name))
         refused = self._refusal(target, rule, test=False, even_if_disabled=False)
         if refused is None:
-            refused = self._admit(target, rule, rule_limit, operation=call_id, test=False)
+            refused = self._admit(
+                target,
+                rule,
+                rule_limit,
+                operation=call_id,
+                test=False,
+                # One whose attempts certainly never arrived resumes, unless
+                # its retries still run here (issue #1198).
+                resume=call_id not in self._running,
+            )
         if refused is not None:
             return HandOver(refused.duplicate, refused.detail, duplicate=refused.duplicate)
         forward = Forward(
