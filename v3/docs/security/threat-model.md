@@ -531,6 +531,21 @@ that reaches nothing else); a palaia command outside the running server
 using it; and the gateway's container keeps its configuration in its initial
 environment, readable only inside that container.
 
+### 7.3f Agent rules (SPEC-710, issues #521, #522)
+
+Agent rules are instructions palaia hands to every AI agent at the start of
+a session, and agent texts and hooks that the `palaia` program writes into
+the instruction files and hook settings of apps on the owner's computers.
+Whoever can change them steers every agent, and a hook is a command that
+runs on a computer.
+
+| Threat | Mitigation as built | Where |
+|---|---|---|
+| Someone other than the owner changing a rule, an agent text or a hook (A2, A6 through an agent) | Every change under `/api/agent-rules` needs the signed-in owner in every mode, refused before the body is read; an admin tool needs `hub:admin` and shows a preview that quotes the text as it will be delivered before it changes anything; the agent-facing `rules_briefing` tool only reads; a computer's routes read and report, never change a rule | `server/src/palaia_hub/agent_rules/routes.py`, `server/src/palaia_hub/admin/catalog.py`, `server/src/palaia_hub/gateway/rules_tools.py`, `server/tests/agent_rules/test_routes.py::test_only_the_signed_in_owner_changes_anything`, `server/tests/admin/test_tools.py` |
+| Text breaking out of palaia's block in a file, or posing as something else (A6) | Rule and agent texts refuse the marker strings and control characters on writing; the renderer defuses a marker again on the way out; every change is a version with author and time | `server/src/palaia_hub/agent_rules/service.py`, `server/src/palaia_hub/agent_rules/render.py`, `server/tests/agent_rules/test_service.py::test_text_that_could_break_out_of_its_place_is_refused`, `server/tests/agent_rules/test_render.py::test_a_marker_in_stored_text_can_never_close_palaias_block` |
+| A briefing so long that an app cuts it, silently dropping rules | Every change is checked against the owner's budget for every app and project and refused, naming them, when it would go over; the briefing keeps whole rules and names what it left out; the digest in the server instructions has its own limit and the memories' purposes give way first | `server/src/palaia_hub/agent_rules/service.py`, `server/tests/agent_rules/test_service.py::test_a_change_over_the_budget_is_refused_and_says_where`, `server/tests/agent_rules/test_render.py::test_the_budget_cuts_whole_rules_and_names_how_many_were_left_out`, `server/tests/agent_rules/test_gateway.py::test_a_full_digest_and_long_purposes_still_fit_and_keep_the_rules` |
+| A computer that is not signed in reading rules and texts (A1) | The computer's routes need its device key (`X-Palaia-Device`); answers are `no-store`; a computer the owner stopped gets no rules, files or hooks; a computer that signs out loses its entry | `server/src/palaia_hub/app.py`, `server/tests/agent_rules/test_hub.py::test_a_rule_change_reaches_events_devices_and_new_connections`, `server/tests/agent_rules/test_routes.py::test_a_computer_gets_its_briefing_and_nothing_without_its_credential` |
+
 ### 7.3b The credential gateway (B9, SPEC-705)
 
 The owner enters an API credential once, in the dashboard; devices and AI

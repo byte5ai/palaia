@@ -209,7 +209,7 @@ of <App> in <project>. Where two disagree, the later, more specific one wins.
 - `generic` gets the levels for all apps only.
 - **Server instructions**: when `instructions_digest` is on and level-1
   `always` rules exist, `profile_instructions` gets a rules block after the
-  memory habits: one line ("palaia rules apply to this session: …") and as
+  memory habits: one line ("RULES: these palaia rules, set by its owner, apply to every session:") and as
   many whole level-1 rules as fit in 1,200 characters, then a pointer to
   `rules_briefing`. The 4,096 limit (`INSTRUCTIONS_LIMIT`) stays the
   total; purposes keep shrinking first. Profiles are rebuilt when rules
@@ -404,8 +404,8 @@ security-sensitive administration; reading them is one tool's text.
   reached the session, call `rules_briefing` before the first task.
 
 ## Events and audit
-- `agent_rules.changed` `{what: rule|project|text|hook|settings, id, change, by, revision}`.
-- `agent_rules.device_conflict` `{device, app, path, state}` when a report
+- `agent_rules.changed` `{what: rule|project|text|hook|settings|device, id, change, by, revision}`.
+- `agent_rules.device_conflict` `{device, slot, path, state}` when a report
   newly shows `changed`, `removed` or `damaged`.
 - Admin tool calls are in Settings › Activity; every item's history names
   author and time; device reports are kept per device (latest).
