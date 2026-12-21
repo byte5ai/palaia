@@ -756,6 +756,9 @@ def test_the_service_runs_the_installed_helper_as_its_user_never_root() -> None:
     assert "User=@HELPER_USER@" in service
     assert f"Environment=PALAIA_TOOLS_HUB_UID={_hub_uid()}" in service
     assert "NoNewPrivileges=yes" in service
+    # It makes openat2() fail with ENOSYS, and tar builds that rely on it
+    # then cannot unpack an installer's archive (issue #1235).
+    assert not any(line.startswith("RestrictSUIDSGID=") for line in service)
     assert "Restart=on-failure" in service
     assert "Requires=palaia-tools.socket" in service
     # The tools live in the user's home: hiding it would hide them.
