@@ -24,7 +24,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia takes out its blocks and hooks there at the next sync and sends nothing more until you resume.",
     resumeNote:
-      "Resuming takes effect at the next palaia agents sync on that computer, which also runs when an AI app starts a session there.",
+      "After resuming, run palaia agents sync on that computer once: its hooks were taken out while it was stopped.",
     appsTitle: "Apps",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"
@@ -81,7 +81,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia nimmt dort beim nächsten Abgleich seine Blöcke und Hooks heraus und schickt nichts mehr, bis du fortsetzt.",
     resumeNote:
-      "Das Fortsetzen wirkt beim nächsten palaia agents sync auf diesem Computer, der auch läuft, wenn dort eine KI-App eine Sitzung startet.",
+      "Führe nach dem Fortsetzen einmal palaia agents sync auf diesem Computer aus: Seine Hooks wurden entfernt, solange er gestoppt war.",
     appsTitle: "Apps",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"
@@ -138,7 +138,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia quita allí sus bloques y hooks en la próxima sincronización y no envía nada más hasta que lo reanudes.",
     resumeNote:
-      "Reanudar surte efecto en el próximo palaia agents sync de ese ordenador, que también se ejecuta cuando una app de IA empieza allí una sesión.",
+      "Después de reanudar, ejecuta palaia agents sync una vez en ese ordenador: sus hooks se quitaron mientras estaba detenido.",
     appsTitle: "Apps",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"
@@ -195,7 +195,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia y retire ses blocs et ses hooks à la prochaine synchronisation et n'envoie plus rien jusqu'à ce que tu reprennes.",
     resumeNote:
-      "La reprise prend effet au prochain palaia agents sync sur cet ordinateur, qui se lance aussi quand une app d'IA y démarre une session.",
+      "Après la reprise, lance une fois palaia agents sync sur cet ordinateur : ses hooks ont été retirés pendant l'arrêt.",
     appsTitle: "Apps",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"
@@ -252,7 +252,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia toglie lì i suoi blocchi e i suoi hook alla prossima sincronizzazione e non invia altro finché non riprendi.",
     resumeNote:
-      "La ripresa ha effetto al prossimo palaia agents sync su quel computer, che parte anche quando un'app di AI vi avvia una sessione.",
+      "Dopo la ripresa, esegui una volta palaia agents sync su quel computer: i suoi hook sono stati tolti mentre era interrotto.",
     appsTitle: "App",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"

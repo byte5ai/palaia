@@ -52,7 +52,7 @@ A rule can also **replace** a less specific one: "Answer in German" for one
 project can replace "Answer in English" there, while every other project
 keeps the general rule.
 
-Already have rules in a file? Paste it under **Import**: palaia makes one
+Already have rules in a file? Paste it under **Import from text**: palaia makes one
 rule per bullet point or paragraph, shows you the list, and adds them only
 when you confirm.
 

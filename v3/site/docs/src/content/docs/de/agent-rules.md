@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "d1e61164f6"
   _intro: "23e0e9d05f"
   what-palaia-promises: "d40d1e8eef"
-  write-your-rules: "a9e7f672d9"
+  write-your-rules: "ff254554a4"
   how-each-app-gets-them: "93fe229222"
   keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
   hooks-for-every-app: "583e53b909"
@@ -69,7 +69,7 @@ Agent liest sie zuletzt. Eine Regel kann auch eine weniger spezielle
 Englisch“ ersetzen, während jedes andere Projekt die allgemeine Regel
 behält.
 
-Hast du schon Regeln in einer Datei? Füg sie unter **Importieren** ein:
+Hast du schon Regeln in einer Datei? Füg sie unter **Aus Text importieren** ein:
 palaia macht aus jedem Aufzählungspunkt oder Absatz eine Regel, zeigt dir
 die Liste und fügt sie erst hinzu, wenn du bestätigst.
 

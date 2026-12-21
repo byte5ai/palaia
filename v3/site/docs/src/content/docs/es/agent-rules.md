@@ -1,11 +1,11 @@
 ---
-title: Reglas para agentes
+title: Reglas de agentes
 description: Escribe una sola vez en palaia las reglas que deben seguir tus agentes de IA. Cada app las recibe al empezar cada sesión, y tus archivos AGENTS.md y CLAUDE.md se mantienen sincronizados en cada ordenador.
 translated_from:
   _frontmatter: "d1e61164f6"
   _intro: "23e0e9d05f"
   what-palaia-promises: "d40d1e8eef"
-  write-your-rules: "a9e7f672d9"
+  write-your-rules: "ff254554a4"
   how-each-app-gets-them: "93fe229222"
   keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
   hooks-for-every-app: "583e53b909"
@@ -15,7 +15,7 @@ translated_from:
 
 Les repites a tus agentes de IA lo mismo una y otra vez: mensajes de commit
 en inglés, nunca hacer push a main, ejecutar las pruebas antes de decir que
-han terminado. Con **Reglas para agentes** las escribes una sola vez, en el
+han terminado. Con **Reglas de agentes** las escribes una sola vez, en el
 panel de palaia. Cada app de IA que conectes las recibe al empezar cada
 sesión, sin que se las pidas. Los archivos de instrucciones que leen tus
 apps, como `AGENTS.md`, `CLAUDE.md` y `GEMINI.md`, también se escriben en
@@ -45,7 +45,7 @@ palaia y se mantienen iguales en cada ordenador.
 
 ## Escribe tus reglas {#write-your-rules}
 
-Abre **Reglas para agentes** en el panel. Una regla es una instrucción de
+Abre **Reglas de agentes** en el panel. Una regla es una instrucción de
 hasta 1000 caracteres. Para cada una eliges:
 
 - **Para qué apps**: todas las apps, o solo algunas (por ejemplo, solo
@@ -69,7 +69,7 @@ específica: «Responde en alemán» para un proyecto puede sustituir allí a
 «Responde en inglés», mientras que todos los demás proyectos conservan la
 regla general.
 
-¿Ya tienes reglas en un archivo? Pégalo en **Importar**: palaia crea una
+¿Ya tienes reglas en un archivo? Pégalo en **Importar desde texto**: palaia crea una
 regla por cada viñeta o párrafo, te muestra la lista y las añade solo
 cuando lo confirmas.
 

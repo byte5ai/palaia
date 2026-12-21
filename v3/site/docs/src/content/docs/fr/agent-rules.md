@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "d1e61164f6"
   _intro: "23e0e9d05f"
   what-palaia-promises: "d40d1e8eef"
-  write-your-rules: "a9e7f672d9"
+  write-your-rules: "ff254554a4"
   how-each-app-gets-them: "93fe229222"
   keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
   hooks-for-every-app: "583e53b909"
@@ -71,7 +71,7 @@ moins spécifique : « Réponds en allemand » pour un projet peut y remplacer
 « Réponds en anglais », tandis que tous les autres projets gardent la règle
 générale.
 
-Tu as déjà des règles dans un fichier ? Colle-le sous **Importer** : palaia
+Tu as déjà des règles dans un fichier ? Colle-le sous **Importer depuis un texte** : palaia
 fait une règle par puce ou par paragraphe, te montre la liste et ne les
 ajoute que lorsque tu confirmes.
 
@@ -101,7 +101,7 @@ Si un agent démarre quand même sans ses règles, dis-le-lui une fois :
 
 ## Garde AGENTS.md et CLAUDE.md synchronisés {#keep-agentsmd-and-claudemd-in-sync}
 
-Dans l'onglet **Fichiers d'agent**, tu écris un **texte d'agent global**,
+Dans l'onglet **Fichiers des agents**, tu écris un **texte d'agent global**,
 pour toutes les sessions, et dans l'onglet **Projets** un texte par projet.
 Sur chaque ordinateur que tu configures, palaia les écrit dans les fichiers
 que lit chaque app :

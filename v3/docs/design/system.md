@@ -258,7 +258,8 @@ AI tool's check); all of them stop under `prefers-reduced-motion`.
 ### 1.4 Layout and the shell
 
 - **Desktop**: the sidebar (`sidebar-width`) — the wordmark and the
-  notification bell, the search field with its shortcut, five places, a divider, Settings, and palaia's state in
+  notification bell, the search field with its shortcut, seven places (Overview, Memories, AI apps, Agent rules,
+  Add-ons, Automations, Agents), a divider, Settings, and palaia's state in
   the footer ("● Running · Private", the version, who is signed in). The
   selected item has an `info-bg` ground and `action` text.
 - **Tablet**: an icon rail (`rail-width`) with the same items, labels as

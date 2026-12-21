@@ -568,7 +568,7 @@ describe("Agent rules › Computers", () => {
     await waitFor(() => expect(stop).toHaveBeenCalledWith("dev_1"));
   });
 
-  it("offers Resume on a stopped computer and says when it takes effect", async () => {
+  it("offers Resume on a stopped computer and says to sync it once", async () => {
     vi.spyOn(api, "agentRuleDevices").mockResolvedValue([{ ...LAPTOP, stopped: true }]);
     const resume = vi
       .spyOn(api, "resumeAgentRulesOnDevice")
@@ -577,7 +577,7 @@ describe("Agent rules › Computers", () => {
 
     const card = await screen.findByTestId("computer-dev_1");
     expect(within(card).getByText("Stopped")).toBeInTheDocument();
-    expect(within(card).getByText(/next palaia agents sync/)).toBeInTheDocument();
+    expect(within(card).getByText(/run palaia agents sync on that computer once/)).toBeInTheDocument();
     fireEvent.click(within(card).getByRole("button", { name: "Resume" }));
     await waitFor(() => expect(resume).toHaveBeenCalledWith("dev_1"));
   });

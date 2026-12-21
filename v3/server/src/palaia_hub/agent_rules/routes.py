@@ -60,10 +60,10 @@ _T = define_messages(
         },
         "de": {
             "owner_only": (
-                "Nur ein angemeldeter Besitzer kann Agent-Regeln ändern, und in diesem "
-                "Dashboard ist niemand angemeldet: Regeln sind Anweisungen an jeden KI-Agenten, "
-                "und Hooks laufen auf deinen Computern. So geht's: Schalte die Anmeldung unter "
-                "Einstellungen › Zugang & Anmeldung ein und melde dich an."
+                "Agent-Regeln ändern geht nur mit dem angemeldeten Inhaber-Konto, und in "
+                "diesem Dashboard ist niemand angemeldet: Regeln sind Anweisungen an jeden "
+                "KI-Agenten, und Hooks laufen auf deinen Computern. So geht's: Schalte die "
+                "Anmeldung unter Einstellungen › Zugang & Anmeldung ein und melde dich an."
             ),
             "no_device": (
                 "Es gibt keinen angemeldeten Computer {id}. So geht's: Lade die Seite neu; ein "
