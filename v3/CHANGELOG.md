@@ -18,6 +18,12 @@ capability a user would notice.
   sets `RestrictSUIDSGID=`, which makes systemd refuse `openat2()`; tar
   builds that open archive members that way failed on every file with
   "Cannot open: Function not implemented" (#1235).
+- On the Raspberry Pi, an update from the dashboard brings the AI tools
+  helper and its systemd units to the new version too, and takes them back
+  with the rest if the update is rolled back. Until now a Pi kept the helper
+  of the image it was flashed with, so fixes to it (such as the one above)
+  never reached it. This works from the first update the new updater
+  carries out, that is on a Pi flashed with this version or later (#1237).
 
 ### Dashboard
 
@@ -39,6 +45,25 @@ capability a user would notice.
 - The Overview's AI apps card says "Connected" once for apps that sign in
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
+
+### Install and update
+
+- The install skill keeps the setup code to you: with your own SSH key it
+  could be the first to create `~/.palaia-setup`, and under the usual umask
+  the folder and the log with the setup page's address and code were
+  readable by other users of your computer. Folder and log are now yours
+  alone (#1177).
+- `palaia update` without `--file` names `docker-compose.yml` in every
+  compose call of the line it prints. Before, that line followed a
+  `COMPOSE_FILE` set in the shell and could download and restart another
+  compose project than the file the command had read and changed (#1180).
+- The setup extension for the Claude app sends your SSH password only to a
+  prompt that asks for the password. A server whose first question at login
+  was a hidden one-time code got the password typed into that field; now
+  the extension stops and says so (#1181).
+- The setup extension no longer hangs when the lock of its list of server
+  keys cannot be used (a link in its place, or a left-over lock it may not
+  remove); it stops and names the file to remove (#1182).
 
 ### Telegram and Claude Code sessions
 
