@@ -159,16 +159,21 @@ class TargetStore:
                 ) from exc
             self._records[record.name] = record
 
-    def _save(self) -> None:
+    def _commit(self, records: dict[str, TargetConfig]) -> None:
+        """Write ``records`` atomically, then make them the current state.
+
+        In that order: a write that fails leaves the running hub on the state
+        ``targets.yaml`` still holds, so the API's error and what applies
+        agree, before and after a restart.
+        """
         self.home.mkdir(parents=True, exist_ok=True)
         payload = {
-            "targets": [
-                r.model_dump(mode="json", exclude_none=True) for r in self._records.values()
-            ]
+            "targets": [r.model_dump(mode="json", exclude_none=True) for r in records.values()]
         }
         text = _HEADER + yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
         atomic_write_text(self.store_path, text)
         harden_file(self.store_path)
+        self._records = records
 
     # ------------------------------------------------------------- queries
 
@@ -198,8 +203,7 @@ class TargetStore:
             raise TargetError(_T("exists", name=target.name))
         now = _now()
         record = target.model_copy(update={"created_at": now, "updated_at": now})
-        self._records[record.name] = record
-        self._save()
+        self._commit({**self._records, record.name: record})
         logger.info("created target %r (%s)", record.name, record.kind)
         return record
 
@@ -210,22 +214,19 @@ class TargetStore:
         if target.kind != old.kind:
             raise TargetError(_T("kind_change", old=old.kind, new=target.kind))
         record = target.model_copy(update={"created_at": old.created_at, "updated_at": _now()})
-        self._records[name] = record
-        self._save()
+        self._commit({**self._records, name: record})
         logger.info("changed target %r", name)
         return record
 
     def set_enabled(self, name: str, enabled: bool) -> TargetConfig:
         old = self.require(name)
         record = old.model_copy(update={"enabled": enabled, "updated_at": _now()})
-        self._records[name] = record
-        self._save()
+        self._commit({**self._records, name: record})
         return record
 
     def delete(self, name: str) -> None:
         self.require(name)
-        del self._records[name]
-        self._save()
+        self._commit({key: record for key, record in self._records.items() if key != name})
         logger.info("deleted target %r", name)
 
 

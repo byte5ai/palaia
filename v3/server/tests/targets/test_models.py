@@ -194,3 +194,33 @@ def test_a_plain_address_without_a_credential_is_kept() -> None:
         {"kind": "http", "name": "x", "url": "https://hooks.example.com/hook?team=ops&id=7"}
     )
     assert target.url == "https://hooks.example.com/hook?team=ops&id=7"
+
+
+def test_a_change_whose_file_write_fails_does_not_apply(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Issue #1162: the in-memory records changed before ``targets.yaml``
+    was written, so a failed write still applied in the running hub."""
+    import palaia_hub.targets.store as store_module
+
+    store = TargetStore(tmp_path)
+    store.create(parse_target({"kind": "http", "name": "hook", "url": "https://old.example/"}))
+
+    def broken(*_args, **_kwargs):  # type: ignore[no-untyped-def]
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store_module, "atomic_write_text", broken)
+    with pytest.raises(OSError):
+        store.replace(
+            "hook", parse_target({"kind": "http", "name": "hook", "url": "https://new.example/"})
+        )
+    with pytest.raises(OSError):
+        store.set_enabled("hook", False)
+    with pytest.raises(OSError):
+        store.delete("hook")
+    with pytest.raises(OSError):
+        store.create(parse_target({"kind": "http", "name": "two", "url": "https://two.example/"}))
+
+    current = store.require("hook")
+    assert current.url == "https://old.example/"  # type: ignore[union-attr]
+    assert current.enabled
+    assert store.get("two") is None
+    assert [r.name for r in TargetStore(tmp_path).records()] == ["hook"]

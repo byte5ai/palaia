@@ -48,6 +48,9 @@ capability a user would notice.
 - A placeholder inside an XML body's CDATA section gets the text as it is:
   the receiver got `Meyer &amp; Partner` instead of `Meyer & Partner`. A
   `]]>` in the text still cannot end the section early (#1199).
+- A target change whose write to `targets.yaml` fails no longer applies in
+  the running hub: the new address, the switch or the deletion took effect
+  until the next restart although the API reported the error (#1162).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
