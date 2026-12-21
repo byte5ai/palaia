@@ -97,8 +97,13 @@ def test_detect_maps_every_row_to_its_state(hub: Hub) -> None:
         "grok": "checking",
     }
     # A check that ended without a verdict is not one that still runs.
-    hub.fake.set_tool("grok", found=True, signed_in=True, confinement="pending",
-                      confinement_reason="the restriction check timed out; it is tried again later")  # fmt: skip
+    hub.fake.set_tool(
+        "grok",
+        found=True,
+        signed_in=True,
+        confinement="pending",
+        confinement_reason="the restriction check timed out; it is tried again later",
+    )
     states = {row["tool"]: row["state"] for row in hub.client.get("/api/ai-tools").json()["tools"]}
     assert states["grok"] == "check_incomplete"
     hub.fake.ready_tool("grok")
