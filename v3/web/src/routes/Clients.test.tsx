@@ -49,7 +49,7 @@ function stub({
   tokens = [],
   profiles = [DEFAULT_PROFILE],
   signIns = null,
-  signInActive = false,
+  signInActive = issuer !== null,
 }: {
   mode?: "locked" | "cloud" | "open";
   issuer?: string | null;
@@ -64,6 +64,8 @@ function stub({
   else
     vi.spyOn(api, "setupStatus").mockResolvedValue({
       sign_in_active: signInActive,
+      owner_configured: signInActive,
+      issuer,
     } as SetupStatus);
   if (signIns === null) {
     vi.spyOn(api, "listSignIns").mockRejectedValue(new ApiError("/api/auth/sign-ins", 404, {}));
@@ -179,8 +181,127 @@ describe("AI apps › Apps (report §3.5)", () => {
     mount("/apps?app=codex");
     fireEvent.click(await screen.findByRole("button", { name: "Create access key" }));
     expect(await screen.findByRole("tab", { name: "Desktop settings", selected: true })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open ChatGPT settings" })).toHaveAttribute("href", "codex://settings");
+    expect(screen.getByText(`${window.location.origin}/mcp/default`)).toBeInTheDocument();
+    expect(screen.getByText(/Headers.*Add header.*Authorization/)).toBeInTheDocument();
+    expect(screen.getByText("Bearer plt_desk")).toBeInTheDocument();
+    expect(screen.getByText(/^Save a test note/)).not.toHaveTextContent("plt_desk");
+    expect(screen.queryByText(/http_headers/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Settings file" }));
     expect(screen.getByText(/http_headers = \{ Authorization = "Bearer plt_desk" \}/)).toBeInTheDocument();
     expect(screen.getByText("Waiting for Codex …")).toBeInTheDocument();
+  });
+
+  it("keeps a private desktop key and its status on the correct tool set", async () => {
+    stub({
+      profiles: [DEFAULT_PROFILE, CODEX_ONLY_PROFILE],
+      tokens: [key("Codex", { last_used_at: new Date().toISOString() })],
+    });
+    mount("/apps?app=codex");
+    const panel = await screen.findByRole("dialog");
+    expect(await within(panel).findByText("Connected")).toBeInTheDocument();
+    fireEvent.change(within(panel).getByLabelText("Tool set"), { target: { value: "codex-only" } });
+    expect(await within(panel).findByRole("button", { name: "Create access key" })).toBeInTheDocument();
+    expect(within(panel).queryByText("Connected")).not.toBeInTheDocument();
+  });
+
+  it("waits for a Codex request on the chosen tool set, even after consent", async () => {
+    const signIn = {
+      client_id: "https://chatgpt.com/oauth/codex/client.json",
+      client_name: "Codex",
+      signed_in_at: new Date().toISOString(),
+      profile: "default",
+    };
+    stub({
+      mode: "cloud",
+      issuer: "https://palaia.example.com",
+      profiles: [DEFAULT_PROFILE, CODEX_ONLY_PROFILE],
+      signIns: [
+        { ...signIn, last_used_at: new Date(Date.now() - 60000).toISOString() },
+        { ...signIn, profile: "codex-only", last_used_at: signIn.signed_in_at },
+        { ...signIn, client_id: "https://chatgpt.com/oauth/client.json", last_used_at: signIn.signed_in_at },
+      ],
+    });
+    mount("/apps?app=codex");
+    const panel = await screen.findByRole("dialog");
+    expect(await within(panel).findByText("https://palaia.example.com/mcp/default")).toBeInTheDocument();
+    expect(await within(panel).findByRole("button", { name: "Sign out" })).toBeInTheDocument();
+    expect(within(panel).queryByText("Connected")).not.toBeInTheDocument();
+    expect(within(panel).getByText(/choose Authenticate and allow access/)).toBeInTheDocument();
+    fireEvent.change(within(panel).getByLabelText("Tool set"), { target: { value: "codex-only" } });
+    expect(await within(panel).findByText("Connected")).toBeInTheDocument();
+    expect(within(panel).queryByText(/choose Authenticate and allow access/)).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Connect again" }));
+    expect(await within(panel).findByText("https://palaia.example.com/mcp/codex-only")).toBeInTheDocument();
+    expect(within(panel).queryByText("Connected")).not.toBeInTheDocument();
+  });
+
+  it("offers a private key if browser sign-in fails", async () => {
+    stub({ mode: "cloud", issuer: "https://palaia.example.com", signIns: [] });
+    mount("/apps?app=codex");
+    fireEvent.click(await screen.findByText("More options", { selector: "summary" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Use an access key instead" }));
+    expect(screen.getByRole("button", { name: "Create access key" })).toBeInTheDocument();
+  });
+
+  it("signs ChatGPT desktop out of the chosen tool set, with no key shown on the sign-in way", async () => {
+    const signIn = {
+      client_id: "https://chatgpt.com/oauth/codex/client.json",
+      client_name: "Codex",
+      signed_in_at: new Date(Date.now() - 60_000).toISOString(),
+      last_used_at: new Date().toISOString(),
+      profile: "default",
+    } as SignedInApp;
+    stub({ mode: "cloud", issuer: "https://palaia.example.com", signIns: [signIn] });
+    const revoke = vi.spyOn(api, "revokeSignIn").mockResolvedValue(undefined as never);
+    mount("/apps?app=codex");
+    const panel = await screen.findByRole("dialog");
+    expect(await within(panel).findByText("Connected")).toBeInTheDocument();
+    expect(within(panel).queryByText(/Bearer/)).not.toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: "Create access key" })).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText(/choose Authenticate next to palaia in ChatGPT/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Sign out" }).at(-1)!);
+    await waitFor(() =>
+      expect(revoke).toHaveBeenCalledWith("https://chatgpt.com/oauth/codex/client.json", "default"),
+    );
+  });
+
+  it("lists a ChatGPT desktop sign-in without a request as waiting, not connected", async () => {
+    stub({
+      mode: "cloud",
+      issuer: "https://palaia.example.com",
+      signIns: [
+        {
+          client_id: "https://chatgpt.com/oauth/codex/client.json",
+          client_name: "Codex",
+          signed_in_at: new Date().toISOString(),
+          last_used_at: null,
+          profile: "default",
+        } as SignedInApp,
+      ],
+    });
+    mount();
+    expect(await screen.findByText(`0 of ${CLIENTS.length} connected`)).toBeInTheDocument();
+    await waitFor(() => expect(row(CHATGPT_DESKTOP_LABEL)).toHaveTextContent("Waiting for first use"));
+    expect(row(CHATGPT_DESKTOP_LABEL)).not.toHaveTextContent("Connected");
+  });
+
+  it("asks to replace a desktop key palaia can no longer show, then shows the new Authorization value", async () => {
+    stub({ tokens: [key("Codex")] });
+    vi.spyOn(api, "createToken").mockResolvedValue({
+      token: "plt_new",
+      info: key("Codex", { id: "t-new" }),
+    });
+    vi.spyOn(api, "revokeToken").mockResolvedValue(undefined as never);
+    mount("/apps?app=codex");
+    const panel = await screen.findByRole("dialog");
+    expect(await within(panel).findByText(/paste the new Authorization value into ChatGPT/)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Replace access key" }));
+    expect(await screen.findByText(/replace the Authorization value in ChatGPT/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Replace access key" }).at(-1)!);
+    expect(await within(panel).findByText("Bearer plt_new")).toBeInTheDocument();
+    expect(within(panel).getByRole("tab", { name: "Desktop settings", selected: true })).toBeInTheDocument();
   });
 
   // Issue 703: Claude Code signs in with the palaia account where this

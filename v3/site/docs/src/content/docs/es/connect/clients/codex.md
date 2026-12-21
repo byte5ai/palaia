@@ -7,11 +7,22 @@ description: "Conecta Codex a tu memoria compartida."
 
 ## Conéctate desde la app de escritorio {#connect-from-the-desktop-app}
 
-En el ordenador donde usas ChatGPT, abre el panel de palaia y elige **ChatGPT de escritorio / Codex**. Crea una clave de acceso y copia los ajustes de tu propio hub.
+En el ordenador donde usas ChatGPT, abre el panel de palaia y elige **ChatGPT de escritorio / Codex**. Copia la URL del conjunto de herramientas que quieras usar.
+
+1. En ChatGPT, abre **Settings › MCP servers** y elige **Add server**. Si palaia ya aparece, edita su entrada.
+2. Llama al servidor **palaia**, elige **Streamable HTTP** y pega la URL.
+3. Si el panel ofrece iniciar sesión en el navegador, elige **Save** y después **Restart**. Junto a palaia, elige **Authenticate** y permite el acceso en el navegador. Si cancelas, vuelve a elegir **Authenticate**.
+4. Si el panel te pide crear una clave de acceso, créala primero. En **Headers**, elige **Add header**, escribe `Authorization` como nombre y pega el valor completo, con `Bearer ` incluido. Deja vacío **Bearer token env var**. Elige **Save** y después **Restart**.
+
+Abre un chat local nuevo de Codex y haz la [prueba de conexión](#check-it-worked). Con acceso de solo lectura, pide a Codex que busque en palaia. Si no aparece **MCP servers**, actualiza ChatGPT y revisa tus permisos en el espacio de trabajo.
+
+## Configura la conexión con el archivo de ajustes {#set-up-the-connection-with-the-settings-file}
+
+Para configurarla a mano, elige la clave de acceso en palaia y abre **Archivo de ajustes**.
 
 1. En la app de escritorio, cambia a Codex. En Settings › Configuration, elige User config y abre `config.toml`.
 2. Pega estos ajustes en ese archivo y guárdalo. Si palaia ya aparece ahí, sustituye solo su entrada de servidor.
-3. Reinicia la app de escritorio de ChatGPT y empieza un chat que pueda usar este ordenador. Usa local Work si está disponible o elige Codex (también con Free y Go).
+3. Reinicia ChatGPT y empieza un chat local de Codex (también con Free y Go).
 
 ```toml
 [mcp_servers.palaia]

@@ -12,7 +12,7 @@ Im selben privaten Netzwerk wie dein Hub nimm [ChatGPT Desktop / Codex](/connect
 ## Was vorher stimmen muss {#what-has-to-be-true-first}
 
 - **Wenn dein palaia im Modus Privat läuft:** ChatGPT verbindet sich aus dem Internet, braucht also Cloud-Zugang. Schalte ihn in der Einrichtung oder unter Einstellungen › Zugang & Anmeldung ein; dein Dashboard bleibt in deinem privaten Netzwerk.
-- **Wenn dein palaia im Modus Cloud oder Öffentlich läuft:** ChatGPT meldet sich mit deinem Konto bei palaia an, also muss die Anmeldung von palaia an sein. Falls sie noch nicht an ist, schalte den Cloud-Zugang unter Einstellungen › Zugang & Anmeldung fertig ein. Damit ChatGPT im Browser Notizen speichern kann, brauchst du einen Business-, Enterprise- oder Edu-Workspace; dort muss vielleicht ein Admin palaia hinzufügen oder es dir erlauben. Mit Pro kann ChatGPT nur nachschlagen; Plus, Go und Free nennt OpenAI nicht (OpenAI-Hilfe, Stand 2026-11-28).
+- **Wenn dein palaia im Modus Cloud oder Öffentlich läuft:** ChatGPT meldet sich mit deinem Konto bei palaia an, also muss die Anmeldung von palaia an sein. Falls sie noch nicht an ist, schalte den Cloud-Zugang unter Einstellungen › Zugang & Anmeldung fertig ein. Damit ChatGPT im Browser Notizen speichern kann, brauchst du einen Business-, Enterprise- oder Edu-Workspace; dort muss vielleicht ein Admin palaia hinzufügen oder es dir erlauben. Mit einem persönlichen Tarif nimm Codex in der Desktop-App (OpenAI-Hilfe, Stand 2026-12-21).
 
 ## Sobald die Anmeldung an ist {#once-sign-in-is-on}
 
@@ -36,4 +36,4 @@ Skills und Connectors liegen in einem Plugin-Verzeichnis, das ChatGPT und Codex 
 
 ## Prüfen, ob es geklappt hat {#check-it-worked}
 
-Mit Schreibzugriff bittest du ChatGPT, eine Testnotiz zu speichern und wieder vorzulesen. Mit Pro bittest du es, in palaia zu suchen und das Ergebnis zu nennen, auch wenn die Suche nichts findet.
+Mit Schreibzugriff bittest du ChatGPT, eine Testnotiz zu speichern und wieder vorzulesen. Mit reinem Lesezugriff bittest du es, in palaia zu suchen und das Ergebnis zu nennen, auch wenn die Suche nichts findet.

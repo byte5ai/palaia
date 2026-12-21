@@ -12,7 +12,7 @@ Sulla stessa rete privata del tuo hub, usa [ChatGPT desktop / Codex](/connect/cl
 ## Cosa serve prima {#what-has-to-be-true-first}
 
 - **Se il tuo palaia è Privato:** ChatGPT si collega da internet, quindi serve l'accesso cloud. Attivalo nella configurazione o in Impostazioni › Accesso e login; la tua dashboard resta nella tua rete privata.
-- **Se il tuo palaia è Cloud o Pubblico:** ChatGPT accede a palaia con il tuo account, quindi l'accesso di palaia deve essere attivo. Se non lo è ancora, finisci di attivare l'accesso cloud in Impostazioni › Accesso e login. Per salvare note con la connessione web serve uno spazio di lavoro ChatGPT Business, Enterprise o Edu, dove forse un admin deve aggiungere palaia o consentirtelo. Con Pro ChatGPT può solo consultare; OpenAI non cita Plus, Go né Free (centro assistenza OpenAI, verificato il 2026-11-28).
+- **Se il tuo palaia è Cloud o Pubblico:** ChatGPT accede a palaia con il tuo account, quindi l'accesso di palaia deve essere attivo. Se non lo è ancora, finisci di attivare l'accesso cloud in Impostazioni › Accesso e login. Per salvare note con la connessione web serve uno spazio di lavoro ChatGPT Business, Enterprise o Edu, dove forse un admin deve aggiungere palaia o consentirtelo. Con un piano personale, usa Codex nell'app desktop (centro assistenza OpenAI, verificato il 2026-12-21).
 
 ## Quando l'accesso è attivo {#once-sign-in-is-on}
 
@@ -36,4 +36,4 @@ Skill e connettori stanno in un'unica cartella dei plugin, condivisa con Codex.
 
 ## Controlla che funzioni {#check-it-worked}
 
-Con l'accesso in scrittura, chiedi a ChatGPT di salvare una nota di prova e di rileggerla. Con Pro, chiedigli di cercare in palaia e di riferirti il risultato, anche quando la ricerca non trova nulla.
+Con l'accesso in scrittura, chiedi a ChatGPT di salvare una nota di prova e di rileggerla. Con l'accesso in sola lettura, chiedigli di cercare in palaia e di riferirti il risultato, anche quando la ricerca non trova nulla.

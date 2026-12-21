@@ -41,6 +41,26 @@ capability a user would notice.
   before you ran `palaia agents setup` on it, and you can stop the sync per
   computer from the dashboard.
 
+### ChatGPT desktop
+
+- **Connect ChatGPT desktop without editing a file** (#1110, #1111). Under
+  **AI apps › ChatGPT desktop / Codex** (and in the first-run setup) a
+  button opens ChatGPT's settings, and the panel walks through ChatGPT's
+  own **MCP servers › Add server** form with the address of the tool set
+  you pick. Where palaia's sign-in runs on an HTTPS address, private or
+  public, ChatGPT signs in with your palaia account in the browser: one
+  pasted address, no key. Otherwise you create an access key and paste
+  its complete Authorization value into the form; it is shown only there,
+  never in the test message. The panel says *Connected* only after
+  ChatGPT made a request to that tool set since signing in, not when the
+  browser sign-in finished, and a key or sign-in of another tool set never
+  counts. Sign out, Connect again, Replace access key and Revoke access
+  work per tool set, and the test message has a read-only variant. The
+  settings file and the Codex command line stay available as tabs. The
+  ChatGPT pages and troubleshooting in all five languages describe the
+  same steps; ChatGPT on the web still needs a Business, Enterprise or Edu
+  workspace to save notes (OpenAI help center, checked 2026-12-21).
+
 ### Network route
 
 - **Choose how palaia and everything it runs reach the internet** (#1242).
