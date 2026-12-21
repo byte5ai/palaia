@@ -1,7 +1,7 @@
 /**
  * The texts shared by every place that asks whether and when a memory is
  * tidied up (SPEC-702 "The user decides"): the setup step, the import
- * screen and Memories › Consolidation. In every language — see `lib/i18n.ts`.
+ * screen and Memories › Tidying up. In every language — see `lib/i18n.ts`.
  */
 import { defineMessages } from "../../lib/i18n";
 

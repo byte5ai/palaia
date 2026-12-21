@@ -42,9 +42,16 @@ export function connectTexts(locale) {
   return textsCache.get(locale);
 }
 
-/** `template` with every `{key}` of `params` filled in. */
-function fill(template, params = {}) {
-  return template.replace(/\{(\w+)\}/g, (whole, key) => (key in params ? String(params[key]) : whole));
+/** `template` with every `{key}` of `params` filled in. A value that already
+ * ends with a period (an abbreviation such as German "Min.") absorbs the
+ * template's own period right after the placeholder, so a sentence never
+ * ends in ".." (issue #1151). */
+export function fill(template, params = {}) {
+  return template.replace(/\{(\w+)\}(\.?)/g, (whole, key, period) => {
+    if (!(key in params)) return whole;
+    const value = String(params[key]);
+    return period && value.endsWith(".") ? value : value + period;
+  });
 }
 
 /** What one page is rendered with: its language's words, the catalog's texts

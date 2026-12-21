@@ -72,10 +72,10 @@ _T = define_messages(
                 "Fix: enable OAuth (Settings › Access & sign-in) or token auth."
             ),
             "bad_profile": (
-                "profile {profile!r} is not a profile path (lowercase letters, "
+                "{profile!r} is not a tool set path (lowercase letters, "
                 "digits, '-' and '_'). Fix: pick one from the connect page."
             ),
-            "no_profile": "no profile at path {profile!r}",
+            "no_profile": "there is no tool set at path {profile!r}",
         },
         "de": {
             "no_auth": (

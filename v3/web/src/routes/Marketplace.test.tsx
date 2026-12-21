@@ -487,6 +487,79 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Manage" }));
     expect(screen.getByRole("tab", { name: /Installed/ })).toHaveAttribute("aria-selected", "true");
+    // Issue 1224: "Manage" shows that add-on, not just the tab.
+    expect(document.getElementById("addon-palaia-fetch")?.closest(".listrow")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("keeps a card where it was once it is installed from Browse (issue 1224)", async () => {
+    const finance: MarketEntry = { ...FETCH_ENTRY, id: "palaia.finance", name: "Finance" };
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [FETCH_ENTRY, finance],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    const installedList = vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    vi.spyOn(api, "getMarketPlan").mockResolvedValue({
+      kind: "container",
+      url: null,
+      image: "img@sha256:" + "d".repeat(64),
+      permissions: ["network"],
+      config_schema: FETCH_ENTRY.config_schema,
+      plan_hash: "h",
+    });
+    vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "tok",
+      expires_at: 9999999999,
+      preview: {
+        kind: "container",
+        url: null,
+        image: "img@sha256:" + "d".repeat(64),
+        permissions: ["network"],
+        config_schema: FETCH_ENTRY.config_schema,
+        plan_hash: "h",
+      },
+    });
+    vi.spyOn(api, "installMarketEntry").mockImplementation(async () => {
+      installedList.mockResolvedValue([INSTALLED_FETCH]);
+      return INSTALLED_FETCH;
+    });
+
+    mount(BROWSE);
+    const fetchName = await screen.findByText("Fetch");
+    expect(
+      fetchName.compareDocumentPosition(screen.getByText("Finance")) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]!);
+    fireEvent.click(await screen.findByRole("button", { name: /install add-on/i }));
+    expect(await screen.findByRole("button", { name: "Manage" })).toBeInTheDocument();
+    // Fetch is installed now, and still first.
+    expect(
+      screen.getByText("Fetch").compareDocumentPosition(screen.getByText("Finance")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("opens an add-on installed already from ?install= under Installed (issue 1224)", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "getMarketEntry").mockResolvedValue(FETCH_ENTRY);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([INSTALLED_FETCH]);
+
+    mount("/add-ons?install=palaia.fetch");
+
+    await waitFor(() =>
+      expect(screen.getByRole("tab", { name: /Installed/ })).toHaveAttribute("aria-selected", "true"),
+    );
+    await waitFor(() =>
+      expect(document.getElementById("addon-palaia-fetch")?.closest(".listrow")).toHaveAttribute(
+        "aria-current",
+        "true",
+      ),
+    );
   });
 
   it("opens the deep-linked entry's install panel from ?install=, on Browse", async () => {
@@ -651,13 +724,29 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
     let dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
     const settings = within(dialog).getByTestId("update-settings");
-    expect(settings).toHaveTextContent("Your settings stay as they are.");
+    // Issue #1224: not while one is deleted or cannot be carried over.
+    expect(settings).not.toHaveTextContent("Your settings stay as they are.");
     // A dropped setting by the title its form showed, never its environment name.
     expect(settings).toHaveTextContent("No longer needed, so palaia deletes: API key.");
     expect(settings).not.toHaveTextContent("API_KEY");
     // An optional new setting needs nothing now.
     expect(settings).toHaveTextContent("This version brings new settings.");
     expect(within(dialog).getByRole("button", { name: "Update add-on" })).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    // Every setting carried over as it is: then, and only then, it says so.
+    consentSpy.mockResolvedValue(
+      consent({
+        user_agent: { type: "string" },
+        token: { type: "secret" },
+        api_key: { type: "secret", title: "API key" },
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
+    dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
+    expect(within(dialog).getByTestId("update-settings")).toHaveTextContent(
+      "Your settings stay as they are.",
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     // A new setting the owner must fill in is named, by its title.

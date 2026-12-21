@@ -41,7 +41,7 @@ async def test_a_profile_that_is_not_a_path_is_refused_before_a_token_is_minted(
     client, token_store = await _app(tmp_path)
     response = client.get("/api/connect/mcpb", params={"profile": "../etc"})
     assert response.status_code == 400
-    assert "profile" in response.json()["detail"]
+    assert "is not a tool set path" in response.json()["detail"]
     assert token_store.list_tokens() == []
 
 

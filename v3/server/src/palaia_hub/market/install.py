@@ -180,6 +180,10 @@ CONSENT_TTL_SECONDS = 600.0
 #: How long an installed container add-on may take to become ready.
 READY_TIMEOUT_SECONDS = 120.0
 READY_POLL_SECONDS = 1.0
+#: How much of an add-on's own output an error quotes when it stopped right
+#: after starting (issue #1210): its last lines, so the owner reads its reason.
+LAST_WORDS_LINES = 3
+LAST_WORDS_CHARS = 400
 #: Reconnecting container add-ons at startup while the supervisor is not up
 #: yet: the first tries this far apart, then twice as far each time up to the
 #: longest wait. It never gives up: a held add-on comes back as soon as the
@@ -236,6 +240,10 @@ _T = define_messages(
             "cannot_be_started": "{name!r} cannot be started: {reason}",
             "could_not_start": "{name!r} could not be started: {reason}",
             "stopped_early": "{name!r} stopped right after starting (exit code {exit_code}).",
+            "stopped_early_said": (
+                "{name!r} stopped right after starting (exit code {exit_code}). "
+                "It said last: {output}"
+            ),
             "not_ready": (
                 "{name!r} did not become ready within {seconds} seconds "
                 "(state: {state}, health: {health})."
@@ -272,11 +280,11 @@ _T = define_messages(
                 "{other!r}. Uninstall that one first."
             ),
             "curator_profile": (
-                "the curator profile never mounts an external server: it "
+                "the curator's tool set never mounts an external server: it "
                 "runs a model over your own notes, and an outside tool in "
                 "that session could exfiltrate them."
             ),
-            "no_profile": "no profile at path {path!r}",
+            "no_profile": "there is no tool set at path {path!r}",
             "not_installed": "no add-on installed under {key!r}",
             "only_container": (
                 "only a container add-on can be updated one-click — reconnect a "
@@ -385,6 +393,10 @@ _T = define_messages(
             "could_not_start": "{name!r} konnte nicht gestartet werden: {reason}",
             "stopped_early": (
                 "{name!r} hat direkt nach dem Start angehalten (Exit-Code {exit_code})."
+            ),
+            "stopped_early_said": (
+                "{name!r} hat direkt nach dem Start angehalten (Exit-Code {exit_code}). "
+                "Zuletzt hat es gemeldet: {output}"
             ),
             "not_ready": (
                 "{name!r} ist innerhalb von {seconds} Sekunden nicht bereit geworden "
@@ -549,6 +561,10 @@ _T = define_messages(
             "stopped_early": (
                 "{name!r} se detuvo justo después de iniciarse (código de salida {exit_code})."
             ),
+            "stopped_early_said": (
+                "{name!r} se detuvo justo después de iniciarse (código de salida {exit_code}). "
+                "Lo último que dijo: {output}"
+            ),
             "not_ready": (
                 "{name!r} no estuvo listo en {seconds} segundos (estado: {state}, salud: {health})."
             ),
@@ -703,6 +719,10 @@ _T = define_messages(
             "could_not_start": "{name!r} n'a pas pu être démarré : {reason}",
             "stopped_early": (
                 "{name!r} s'est arrêté juste après son démarrage (code de sortie {exit_code})."
+            ),
+            "stopped_early_said": (
+                "{name!r} s'est arrêté juste après son démarrage (code de sortie {exit_code}). "
+                "Son dernier message : {output}"
             ),
             "not_ready": (
                 "{name!r} n'est pas devenu prêt en {seconds} secondes "
@@ -864,6 +884,10 @@ _T = define_messages(
             "could_not_start": "{name!r} non è stato possibile avviarlo: {reason}",
             "stopped_early": (
                 "{name!r} si è fermato subito dopo l'avvio (codice di uscita {exit_code})."
+            ),
+            "stopped_early_said": (
+                "{name!r} si è fermato subito dopo l'avvio (codice di uscita {exit_code}). "
+                "Il suo ultimo messaggio: {output}"
             ),
             "not_ready": (
                 "{name!r} non è diventato pronto entro {seconds} secondi "
@@ -1370,6 +1394,22 @@ def _addon_spec(
         raise MarketInstallError(_T("cannot_be_started", name=name, reason=_problems(exc))) from exc
 
 
+async def _last_words(runtime: AddonRuntime, addon_key: str) -> str | None:
+    """The last lines an add-on printed before it stopped (issue #1210): an
+    add-on that refuses its settings says why there, such as the browser's
+    proxy route without a proxy. ``None`` when it printed nothing or the
+    supervisor cannot say."""
+    try:
+        output = await runtime.logs(addon_key, tail=LAST_WORDS_LINES)
+    except (SupervisorUnavailable, SupervisorRequestError):
+        return None
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if not lines:
+        return None
+    said = " ".join(lines[-LAST_WORDS_LINES:])
+    return said if len(said) <= LAST_WORDS_CHARS else "…" + said[-LAST_WORDS_CHARS:]
+
+
 async def _start_and_wait(
     runtime: AddonRuntime, addon_key: str, spec: AddonSpec, *, name: str
 ) -> AddonStatus:
@@ -1381,7 +1421,12 @@ async def _start_and_wait(
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while True:
         if status.state in {"exited", "dead"}:
-            raise MarketInstallError(_T("stopped_early", name=name, exit_code=status.exit_code))
+            said = await _last_words(runtime, addon_key)
+            if said is None:
+                raise MarketInstallError(_T("stopped_early", name=name, exit_code=status.exit_code))
+            raise MarketInstallError(
+                _T("stopped_early_said", name=name, exit_code=status.exit_code, output=said)
+            )
         ready = (
             status.state == "running"
             and status.address is not None
