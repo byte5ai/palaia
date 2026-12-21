@@ -67,6 +67,10 @@ capability a user would notice.
   against its body refused the retry; it is now drawn once per call and
   kept for its retries, in the automation's outbox and for a Telegram
   rule's retries (#1164).
+- An automation's retry of a target call waits as long as the service asked
+  (`Retry-After`, at most an hour). On a "too many requests" answer it used
+  only its own backoff of seconds and could use up all five attempts before
+  the service's wait was over (#1165).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

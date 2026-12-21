@@ -105,7 +105,11 @@ to do with the content.
     retried (at worst an empty, idle session is left over, never a second
     run).
 - Automations retry through their durable outbox (five attempts with
-  backoff). A retry is not counted against the limits again.
+  backoff). When the service says how long to wait (`Retry-After`, on a
+  "too many requests" or server error answer), the next attempt waits at
+  least that long, at most an hour; a Telegram rule's in-memory retries
+  wait for it up to five minutes. A retry is not counted against the limits
+  again.
 
 ## 5. The kinds in detail
 

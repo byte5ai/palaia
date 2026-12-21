@@ -458,3 +458,55 @@ async def test_an_invalid_record_in_targets_yaml_loads_switched_off_and_editable
 
     saved = yaml.safe_load((home / "targets.yaml").read_text(encoding="utf-8"))["targets"]
     assert {"kind": "carrier-pigeon", "name": "odd"} in saved
+
+
+async def test_an_automation_waits_as_long_as_the_target_asked(tmp_path: Path) -> None:
+    """Issue #1165: on ``429`` with ``Retry-After: 300`` the outbox used only
+    its own backoff (seconds) and could use up every attempt before the
+    service's wait was over."""
+    import time
+
+    svc, fake = service(tmp_path, lambda r: httpx.Response(429, headers={"Retry-After": "300"}))
+    svc.store.create(
+        parse_target({"kind": "http", "name": "hook", "url": "https://h.example.com/"})
+    )
+    store, outbox, dispatcher = _dispatcher(tmp_path, svc)
+    automation = store.create(
+        name="to n8n",
+        trigger_event="inbox.captured",
+        action=TargetAction(target="hook", text_template="captured {{data.title}}"),
+    )
+    dispatcher.on_event(_event())
+    before = time.time()
+    await dispatcher.deliver_due()
+    [row] = outbox.list_for_automation(automation.id, limit=5)
+    assert row.status == "pending" and row.attempts == 1
+    (next_at,) = outbox._conn.execute(
+        "SELECT next_attempt_at FROM deliveries WHERE id = ?", (row.id,)
+    ).fetchone()
+    assert next_at - before >= 299
+    # Not due again until then.
+    assert await dispatcher.deliver_due() == 0
+    assert len(fake.requests) == 1
+
+    # A wait beyond the bound is cut to an hour.
+    svc2, _ = service(
+        tmp_path / "b", lambda r: httpx.Response(429, headers={"Retry-After": "86400"})
+    )
+    svc2.store.create(
+        parse_target({"kind": "http", "name": "hook", "url": "https://h.example.com/"})
+    )
+    store2, outbox2, dispatcher2 = _dispatcher(tmp_path / "b", svc2)
+    automation2 = store2.create(
+        name="to n8n",
+        trigger_event="inbox.captured",
+        action=TargetAction(target="hook", text_template="x"),
+    )
+    dispatcher2.on_event(_event())
+    before = time.time()
+    await dispatcher2.deliver_due()
+    [row2] = outbox2.list_for_automation(automation2.id, limit=5)
+    (next_at,) = outbox2._conn.execute(
+        "SELECT next_attempt_at FROM deliveries WHERE id = ?", (row2.id,)
+    ).fetchone()
+    assert 3590 <= next_at - before <= 3610
