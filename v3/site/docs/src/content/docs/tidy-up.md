@@ -13,11 +13,14 @@ you. It only does so after you said whether and how, for each memory.
 palaia asks in four places, and changes nothing until you answered:
 
 - when you set palaia up (the **When to tidy up** step),
-- on the Overview, while a memory has no answer: its button opens **Set up
-  tidying**, which asks for the model first if none is chosen,
+- on the Overview: without a model it says palaia doesn't tidy up yet,
+  with **Set up** (which opens **Set up tidying**) and **Don't tidy up**;
+  after that answer it says nothing more. With a model, it names each
+  memory without an answer to when to tidy up and leads to that step.
+  Memories palaia can only read never count,
 - before every import (the dashboard's import screen, your AI in the chat,
   or `palaia import` on the command line),
-- any time under **Memories › Consolidation**.
+- any time under **Memories › Tidying up**.
 
 There are three answers:
 
@@ -71,7 +74,7 @@ notes changes.
   replaces it. Links to the old note keep working.
 - **It doesn't touch notes you wrote yourself.** A note a person edited
   last stays as it is, unless you allow it under **Memories ›
-  Consolidation**. That includes edits you commit yourself with git: only
+  Tidying up**. That includes edits you commit yourself with git: only
   a note palaia itself changed last counts as palaia's. A note with the line `consolidation: locked` in its
   header is never changed.
 - **It doesn't touch quick entries that wait to be filed.** Entries under
@@ -87,7 +90,7 @@ notes changes.
 
 ## The journal and undo
 
-Every run appears in the journal under **Memories › Consolidation**, newest
+Every run appears in the journal under **Memories › Tidying up**, newest
 first, and as a note in `meta/consolidation/`. Open a run to see each change
 with the model's reason. **Undo** reverts one change or the whole run.
 

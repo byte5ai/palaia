@@ -635,6 +635,7 @@ def build_ai_tools_router(
     sign_ins: AgentSignIns | None = None,
     runner_override: bool = False,
     curator_active: Callable[[], bool] | None = None,
+    model_chosen: Callable[[], None] | None = None,
 ) -> APIRouter:
     """The SPEC-701 routes (module docstring).
 
@@ -650,6 +651,8 @@ def build_ai_tools_router(
             by default).
         runner_override: ``curator.runner_command`` is the expert override.
         curator_active: whether the curator runs right now.
+        model_chosen: called once ``PUT /api/model`` saved an AI tool or an
+            API key, so setup forgets an earlier "Don't tidy up" (#1225).
     """
     router = APIRouter(tags=["ai-tools"])
     agent_sign_ins = sign_ins or AgentSignIns(client)
@@ -965,6 +968,8 @@ def build_ai_tools_router(
             )
             selection.update(settings)
             logger.info("model choice set to %s", settings.choice)
+            if settings.choice != "none" and model_chosen is not None:
+                await asyncio.to_thread(model_chosen)
         return _model_view()
 
     return router

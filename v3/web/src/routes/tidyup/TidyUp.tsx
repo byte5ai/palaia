@@ -76,15 +76,20 @@ export function TidyUp() {
     };
   }, [attempt, asked, locale]);
 
+  // Issue 1225: the step's answer is stored once its own request succeeded;
+  // a setup status that does not come after it keeps the one known and
+  // moves on, rather than report an error for a choice that was saved.
   async function afterModel(saved: ModelView) {
     setModel(saved);
-    const status = await api.setupStatus();
-    setSetup(status);
-    setStep(runs(saved) && unansweredWritable(status, writable).length > 0 ? "when" : "done");
+    const status = (await api.setupStatus().catch(() => null)) ?? setup;
+    if (status) setSetup(status);
+    const asksWhen = status !== null && runs(saved) && unansweredWritable(status, writable).length > 0;
+    setStep(asksWhen ? "when" : "done");
   }
 
   async function afterWhen() {
-    setSetup(await api.setupStatus());
+    const status = await api.setupStatus().catch(() => null);
+    if (status) setSetup(status);
     setStep("done");
   }
 
@@ -182,10 +187,12 @@ function DonePanel({ model, writable, t }: { model: ModelView; writable: string[
   }, [active, writable]);
 
   const suggests = (memories ?? []).some((m) => m.settings.mode === "suggest");
+  // Issue 1225: an API key saved at its monthly limit does not tidy up yet.
+  const atLimit = active && model.choice === "api" && Boolean(model.usage?.limit_reached);
 
   return (
     <StepperPanel
-      title={active ? t.doneTitle : t.doneOffTitle}
+      title={atLimit ? t.doneLimitTitle : active ? t.doneTitle : t.doneOffTitle}
       primary={
         <LinkButton variant="primary" to="/">
           {t.toOverview}
@@ -194,6 +201,11 @@ function DonePanel({ model, writable, t }: { model: ModelView; writable: string[
     >
       {active ? (
         <div className="stack stack--3" data-testid="tidy-up-summary">
+          {atLimit ? (
+            <Callout tone="warn" title={t.limitTitle}>
+              {t.limitText}
+            </Callout>
+          ) : null}
           <p>{name ? t.filesWith(name) : t.filesWithCommand}</p>
           {memories === null ? null : (
             <ul className="stack stack--2">

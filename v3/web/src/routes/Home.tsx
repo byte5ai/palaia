@@ -7,7 +7,7 @@
  * detail — and the live activity feed. The health words are the sidebar's
  * (`lib/health.ts`), so the two never disagree.
  */
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 
 import {
@@ -59,6 +59,7 @@ import {
   WarningIcon,
 } from "../shell/icons";
 import { homeMessages } from "./Home.messages";
+import { CHECKING_POLL_MS } from "./settings/useAiTools";
 
 /** Issue 1058: the start-up problems used to show only on the setup page,
  * which nothing links to once setup is done. Each one names the page that
@@ -133,17 +134,22 @@ function removeValue(key: string): void {
 }
 
 /** Issue #1201: a dismissal this browser stored itself before the hub kept
- * them goes to the hub once, unless the hub already has one for that notice. */
-async function carryOverLegacy(dismissed: Dismissed): Promise<Dismissed> {
+ * them goes to the hub once, unless the hub already has one for that notice.
+ * Issue #1210: a browser's dismissal of the AI tools move shown right now
+ * (`moved`) also replaces an older one the hub holds, which would otherwise
+ * bring the notice back. */
+async function carryOverLegacy(dismissed: Dismissed, moved: AiToolsMoved | null): Promise<Dismissed> {
   let current = dismissed;
   const celebration = readValue(LEGACY_CELEBRATION_KEY) === "1" ? "1" : null;
-  const legacy: [NoticeKey, string, string | null][] = [
-    ["first-memory", LEGACY_CELEBRATION_KEY, celebration],
-    ["ai-tools-moved", LEGACY_TOOLS_MOVED_KEY, readValue(LEGACY_TOOLS_MOVED_KEY)],
+  const shownMove = moved === null ? null : movedSignature(moved);
+  const legacy: [NoticeKey, string, string | null, string | null][] = [
+    ["first-memory", LEGACY_CELEBRATION_KEY, celebration, "1"],
+    ["ai-tools-moved", LEGACY_TOOLS_MOVED_KEY, readValue(LEGACY_TOOLS_MOVED_KEY), shownMove],
   ];
-  for (const [notice, storageKey, value] of legacy) {
+  for (const [notice, storageKey, value, shown] of legacy) {
     if (value === null) continue;
-    if (current[notice] === undefined) {
+    const held = current[notice];
+    if (held === undefined || (held !== value && value === shown)) {
       try {
         current = (await api.dismissNotice(notice, value)).dismissed;
       } catch {
@@ -207,7 +213,8 @@ export function Home() {
   const [model, setModel] = useState<ModelView | null>(null);
   const [declining, setDeclining] = useState(false);
   // Only read while an AI tool is the chosen model: whether it still works.
-  const [tools, setTools] = useState<AiToolsView | null>(null);
+  // `undefined` until the list answered, `null` when it could not be read.
+  const [tools, setTools] = useState<AiToolsView | null | undefined>(undefined);
   const [backups, setBackups] = useState<BackupState>(undefined);
   const [funnel, setFunnel] = useState<FunnelStatus | null>(null);
   const [loadedChanges, setLoadedChanges] = useState<RecentChange[]>([]);
@@ -217,6 +224,8 @@ export function Home() {
   // Issue #1201: kept on the hub; null until it answered, and the one-time
   // notices wait for it rather than flash up and vanish.
   const [dismissed, setDismissed] = useState<Dismissed | null>(null);
+  // Dismissals sent to the hub that have not answered yet (issue #1210).
+  const pendingDismissals = useRef<Dismissed>({});
   const toast = useToast();
   const feed = buildFeed(stream.recentChanges, loadedChanges, undefined, locale);
   const health = hubHealth(stream, locale);
@@ -249,14 +258,10 @@ export function Home() {
       .catch(() => {
         if (!cancelled) setTokens([]);
       });
-    api
-      .aiToolsMoved()
-      .then((value) => {
-        if (!cancelled) setToolsMoved(value);
-      })
-      .catch(() => {
-        // older hubs: nothing to say about the AI tools here
-      });
+    const moved = api.aiToolsMoved().catch(() => null); // older hubs: nothing moved
+    moved.then((value) => {
+      if (!cancelled) setToolsMoved(value);
+    });
     api
       .model()
       .then(async (value) => {
@@ -277,9 +282,8 @@ export function Home() {
       .catch(() => {
         // no add-on list: nothing to say about their updates this time
       });
-    api
-      .notices()
-      .then((value) => carryOverLegacy(value.dismissed))
+    Promise.all([api.notices(), moved])
+      .then(([value, movedNow]) => carryOverLegacy(value.dismissed, movedNow))
       .then((value) => {
         if (!cancelled) setDismissed(value);
       })
@@ -479,6 +483,29 @@ export function Home() {
       .catch(() => toast.show(t.dismissFailed))
       .finally(() => setDeclining(false));
   };
+  // Issue 1225: while the chosen AI tool is still being checked, read the
+  // list again until the check has a verdict, so a warning still comes.
+  const chosenChecking =
+    model?.choice === "tool" &&
+    (tools?.tools.some((row) => row.tool === model.tool && row.state === "checking") ?? false);
+  useEffect(() => {
+    if (!chosenChecking) return;
+    let cancelled = false;
+    const id = window.setInterval(() => {
+      api
+        .aiTools()
+        .then((state) => {
+          if (!cancelled) setTools(state);
+        })
+        .catch(() => {
+          // the next round asks again
+        });
+    }, CHECKING_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [chosenChecking]);
   const updatesValue = updatesSignature(addonUpdates);
   const showAddonUpdates =
     addonUpdates.length > 0 &&
@@ -486,11 +513,24 @@ export function Home() {
     dismissed["addon-updates"] !== updatesValue;
   const dismissNotice = (notice: NoticeKey, value: string) => {
     const before = dismissed?.[notice];
+    pendingDismissals.current = { ...pendingDismissals.current, [notice]: value };
+    const settle = () => {
+      if (pendingDismissals.current[notice] !== value) return;
+      const rest = { ...pendingDismissals.current };
+      delete rest[notice];
+      pendingDismissals.current = rest;
+    };
     setDismissed((current) => ({ ...current, [notice]: value }));
     api
       .dismissNotice(notice, value)
-      .then((answer) => setDismissed(answer.dismissed))
+      .then((answer) => {
+        settle();
+        // Issue #1210: a dismissal still on its way stays hidden until its
+        // own answer comes, rather than this answer bringing it back.
+        setDismissed({ ...answer.dismissed, ...pendingDismissals.current });
+      })
       .catch(() => {
+        settle();
         setDismissed((current) => {
           if (current?.[notice] !== value) return current;
           const rest = { ...current };

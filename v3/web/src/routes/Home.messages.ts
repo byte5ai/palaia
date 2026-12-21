@@ -174,7 +174,7 @@ export const homeMessages = defineMessages("home", {
     brokenSignedOut: (tool: string) => `${tool} ist auf dem palaia-Server abgemeldet, darum bleiben neue Notizen im Eingang liegen.`,
     brokenMissing: (tool: string) => `${tool} ist auf dem palaia-Server nicht mehr installiert, darum bleiben neue Notizen im Eingang liegen.`,
     brokenUnusable: (tool: string) => `palaia kann ${tool} auf diesem Server nicht sicher ausführen, darum bleiben neue Notizen im Eingang liegen.`,
-    brokenLimit: "Der API-Schlüssel hat sein Monatslimit erreicht, darum bleiben neue Notizen bis nächsten Monat im Eingang liegen, oder bis du das Limit erhöhst.",
+    brokenLimit: "Der API-Schlüssel hat sein Monatslimit erreicht, darum bleiben neue Notizen im Eingang liegen, bis der nächste Monat beginnt oder du das Limit erhöhst.",
     brokenFix: "Beheben",
     movedTitle: "Melde dich erneut bei deinen KI-Werkzeugen an",
     movedOpen: "KI-Werkzeuge öffnen",

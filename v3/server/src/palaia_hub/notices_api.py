@@ -88,12 +88,15 @@ def dismiss(home: Path, key: str, value: str) -> dict[str, str]:
 def build_notices_router(home: Path) -> APIRouter:
     router = APIRouter(tags=["notices"])
 
+    # Plain functions, not coroutines (issue #1210): they read and write a
+    # file under a threading lock, so FastAPI runs them in its thread pool
+    # and the event loop never waits for the disk or the lock.
     @router.get("/api/notices", response_model=NoticesOut)
-    async def get_notices() -> NoticesOut:
+    def get_notices() -> NoticesOut:
         return NoticesOut.model_validate({"dismissed": read_dismissed(home)})
 
     @router.put("/api/notices/{key}", response_model=NoticesOut)
-    async def dismiss_notice(key: NoticeKey, body: DismissIn) -> NoticesOut:
+    def dismiss_notice(key: NoticeKey, body: DismissIn) -> NoticesOut:
         return NoticesOut.model_validate({"dismissed": dismiss(home, key, body.value)})
 
     return router

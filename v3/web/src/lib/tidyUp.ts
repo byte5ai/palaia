@@ -36,7 +36,10 @@ export function unansweredWritable(setup: SetupStatus, writable: string[] | null
 }
 
 /** `null` when nothing is open, or not known yet. `tools` is only needed
- * (and only read) while an AI tool is the chosen model. */
+ * (and only read) while an AI tool is the chosen model: `undefined` while its
+ * list has not answered, `null` when it could not be read. Until the list
+ * answered, and while the chosen tool is still being checked, nothing is
+ * known yet (issue 1225): a note shown then could switch under the owner. */
 export function tidyUpNeed(
   model: ModelView | null,
   setup: SetupStatus | null,
@@ -48,8 +51,10 @@ export function tidyUpNeed(
   const runs = model.choice !== "none" || model.curator_active;
   if (!runs) return setup.skipped.includes("model") ? null : { kind: "model" };
 
+  if (model.choice === "tool" && model.tool && tools === undefined) return null;
   if (model.choice === "tool" && model.tool && tools?.available) {
     const row = tools.tools.find((candidate) => candidate.tool === model.tool);
+    if (row?.state === "checking") return null;
     const tool = row?.label ?? TOOL_LABELS[model.tool] ?? model.tool;
     if (!row || row.state === "not_installed") return { kind: "broken", reason: "missing", tool };
     if (row.state === "signed_out") return { kind: "broken", reason: "signed-out", tool };
