@@ -260,6 +260,13 @@ class DockerEngine:
     async def inspect_network(self, name: str) -> dict[str, Any] | None:
         return await self._maybe("GET", f"/networks/{name}")
 
+    async def list_networks(self, *, label: str) -> list[dict[str, Any]]:
+        response = await self._raw(
+            "GET", "/networks", params={"filters": json.dumps({"label": [label]})}
+        )
+        result: list[dict[str, Any]] = response.json()
+        return result
+
     async def create_network(self, body: dict[str, Any]) -> str:
         response = await self._raw("POST", "/networks/create", body=body)
         return str(response.json()["Id"])
@@ -271,8 +278,15 @@ class DockerEngine:
             if exc.status != 404:
                 raise
 
-    async def connect_network(self, network: str, container: str) -> None:
-        await self._raw("POST", f"/networks/{network}/connect", body={"Container": container})
+    async def connect_network(
+        self, network: str, container: str, *, aliases: list[str] | None = None
+    ) -> None:
+        """Join ``container`` to ``network``; ``aliases`` are extra names it
+        answers to on that network (``EndpointConfig.Aliases``)."""
+        body: dict[str, Any] = {"Container": container}
+        if aliases:
+            body["EndpointConfig"] = {"Aliases": list(aliases)}
+        await self._raw("POST", f"/networks/{network}/connect", body=body)
 
     async def disconnect_network(self, network: str, container: str) -> None:
         try:

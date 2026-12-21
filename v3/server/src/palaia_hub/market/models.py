@@ -33,6 +33,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 EntryKind = Literal["remote", "container", "mcpb", "skill", "plugin"]
+#: How a container add-on takes palaia's network route (SPEC-709): ``env``
+#: the proxy variables, ``settings`` its own route settings (``ROUTE``,
+#: ``PROXY_URL``, ``PROXY_USERNAME``, ``PROXY_PASSWORD``), ``ignored``
+#: known not to honour the variables (it gets them all the same, and still
+#: has no other way out).
+NetworkRouteMode = Literal["env", "settings", "ignored"]
 Provenance = Literal["curated", "manual"]
 SourceLocatorType = Literal["image", "url"]
 #: The source locator rc15 and earlier accepted for a registry listing. A
@@ -89,6 +95,8 @@ class MarketEntry(BaseModel):
     permissions: list[str] = Field(default_factory=list)
     #: Where a ``container`` entry serves MCP; required to install one.
     container: ContainerRuntime | None = None
+    #: How a ``container`` add-on takes the network route (SPEC-709).
+    network_route: NetworkRouteMode = "env"
     maintainer: str
     verified: bool
     #: Which data source produced this listing. Always
@@ -118,6 +126,7 @@ __all__ = [
     "EntryKind",
     "ManualEntryCreate",
     "MarketEntry",
+    "NetworkRouteMode",
     "Provenance",
     "SourceLocator",
     "SourceLocatorType",

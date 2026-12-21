@@ -79,6 +79,15 @@ server gets the new headers and key. The change is crash-safe like an
 update: the record names it as pending before anything changes, a failure
 puts the previous settings, container and server back, and a change a
 process end cut off is completed or undone at the next start.
+
+**Network route** (SPEC-709). A container add-on with the ``network``
+permission is started on its route: the route provider's environment goes
+into the spec as its ``route``, which the supervisor keeps outside the
+spec's fingerprint, so the approved identity of an add-on does not change
+with its route. :meth:`InstallService.apply_routes` puts running add-ons on
+a changed route; :meth:`InstallService.take_route_settings` and
+:meth:`InstallService.drop_route_settings` move an add-on's own route
+settings (the browser's, before SPEC-709) to palaia's route.
 """
 
 from __future__ import annotations
@@ -109,6 +118,7 @@ from ..gateway.config import MODEL_SESSION_PROFILE_PATHS
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
 from ..i18n import define_messages
+from ..netroute.provider import AddonRouteMode, DirectRoutes, RouteProvider
 from ..startup import report_problem
 from ..state import StateError
 from ..supervisor.policy import AddonSpec
@@ -130,7 +140,7 @@ from .installed_store import (
     InstalledAddonStore,
     PendingChange,
 )
-from .models import ContainerRuntime, EntryKind, MarketEntry
+from .models import ContainerRuntime, EntryKind, MarketEntry, NetworkRouteMode
 from .screen import (
     CLOSE_NO_SCREEN,
     CLOSE_UNREACHABLE,
@@ -966,6 +976,71 @@ class _ReconcileIncomplete(RuntimeError):
     def __init__(self, keys: set[str]) -> None:
         super().__init__(f"could not check {', '.join(sorted(keys))}")
         self.keys = keys
+
+
+#: The catalog entry whose add-on had route settings of its own before
+#: SPEC-709 (palaia-browser 0.2).
+ROUTE_SETTINGS_ENTRY = "palaia.browser"
+#: Those settings, by field name (``ROUTE`` … as environment variables).
+ROUTE_FIELDS: tuple[str, ...] = (
+    "route",
+    "proxy_url",
+    "proxy_username",
+    "proxy_password",
+    "tailscale_auth_key",
+    "tailscale_exit_node",
+)
+_ROUTE_ENVS = frozenset(name.upper() for name in ROUTE_FIELDS)
+_ROUTE_MODES: frozenset[str] = frozenset({"env", "settings", "ignored"})
+
+
+@dataclass(frozen=True, slots=True)
+class AddonRouteInfo:
+    """An installed container add-on, as the network route lists it (SPEC-709)."""
+
+    #: The supervisor's key; the route's component is ``addon:<addon_key>``.
+    addon_key: str
+    upstream_key: str
+    #: The name the owner knows it by.
+    name: str
+    #: How it takes the route (its listing's ``network_route``).
+    mode: AddonRouteMode
+
+
+@dataclass(frozen=True, slots=True)
+class MigratedRoute:
+    """An add-on's own route settings, found for palaia's route to adopt
+    (SPEC-709 "Migration"). Secrets by their names in the secret store,
+    never by value."""
+
+    addon_key: str
+    upstream_key: str
+    route: Literal["proxy", "tailscale"]
+    proxy_url: str | None
+    proxy_username: str | None
+    tailscale_exit_node: str | None
+    #: Where its proxy password is stored, if it has one.
+    proxy_password_secret: str | None
+    #: Where its Tailscale auth key is stored, if it has one.
+    tailscale_auth_key_secret: str | None
+
+
+def _has_route_fields(record: InstalledAddonRecord) -> bool:
+    return any(env in _ROUTE_ENVS for env in [*record.plain_env, *record.secret_env])
+
+
+def _schema_without_route_fields(schema: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A settings form without the route fields (they are palaia's now)."""
+    if schema is None:
+        return None
+    result = dict(schema)
+    properties = schema.get("properties")
+    if isinstance(properties, dict):
+        result["properties"] = {k: v for k, v in properties.items() if k not in ROUTE_FIELDS}
+    required = schema.get("required")
+    if isinstance(required, list):
+        result["required"] = [k for k in required if k not in ROUTE_FIELDS]
+    return result
 
 
 class MarketInstallError(RuntimeError):
@@ -1950,6 +2025,9 @@ class InstallService:
         sign_in_check: whether a remote address asks for an OAuth sign-in
             (SPEC-706), asked when its consent screen is built. ``None``
             asks nothing: every remote installs without a sign-in.
+        route_provider: the network route (SPEC-709) container add-ons are
+            started on; :class:`~palaia_hub.netroute.provider.DirectRoutes`
+            (every add-on direct) when ``None``.
     """
 
     def __init__(
@@ -1966,8 +2044,11 @@ class InstallService:
         addon_runtime: AddonRuntime | None = None,
         sign_in_check: Callable[[str], Awaitable[bool]] | None = None,
         secret_references: Callable[[], Iterable[str]] | None = None,
+        route_provider: RouteProvider | None = None,
     ) -> None:
         self.market_service = market_service
+        #: The network route (SPEC-709): what puts an add-on on its route.
+        self.route_provider: RouteProvider = route_provider or DirectRoutes()
         #: Secret names other parts of the hub are configured with (a
         #: Telegram bot's token): never chosen, written or deleted here (#997).
         self._secret_references = secret_references or (lambda: ())
@@ -2119,6 +2200,7 @@ class InstallService:
                 spec=fingerprint,
                 config_schema=entry.config_schema or {},
                 auth_env=_auth_env_of(plan.secret_env, plan.upstream),
+                network_route=entry.network_route if plan.addon_key is not None else None,
             )
             # #994: what is about to be started is on disk first, so a
             # process end anywhere below is undone at the next start instead
@@ -2146,8 +2228,8 @@ class InstallService:
                 # Set before the request: a cancelled apply may still have
                 # created the container on the supervisor's side.
                 done.applied = True
-                status = await _start_and_wait(
-                    self.runtime, plan.addon_key, plan.spec, name=entry.name
+                status = await self._start(
+                    plan.addon_key, plan.spec, name=entry.name, mode=entry.network_route
                 )
                 upstream = _container_upstream(
                     entry, key=key, display_name=display_name, url=_addon_url(status, plan.approved)
@@ -2688,6 +2770,7 @@ class InstallService:
             secret_env=carried.secret_env,
             approved=new_approved,
             config_schema=entry.config_schema or {},
+            network_route=entry.network_route,
             # #1092: names an earlier change could not delete stay listed;
             # #1091: so do those of a change this update replaces.
             unused_secrets=_still_unused(base, carried.dropped_secrets),
@@ -2712,7 +2795,9 @@ class InstallService:
                 )
             )
             # The old container is replaced by the first request (#807).
-            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=entry.name)
+            status = await self._start(
+                record.addon_key, spec, name=entry.name, mode=entry.network_route
+            )
             # The new version's rights decide how its results are marked: one
             # that now reads the internet hands back untrusted content (#493).
             await self._point_upstream_at(
@@ -2789,8 +2874,8 @@ class InstallService:
         url = current.url
         restored = False
         try:
-            status = await _start_and_wait(
-                self.runtime, record.addon_key, previous, name=record.name
+            status = await self._start(
+                record.addon_key, previous, name=record.name, mode=await self._mode_of(record)
             )
             url = _addon_url(status, approved)
             restored = True
@@ -3078,7 +3163,9 @@ class InstallService:
             written = previous
             self._write_secrets(change.written)
             # The container is replaced; its volume, and so its /data, stays.
-            status = await _start_and_wait(self.runtime, record.addon_key, spec, name=record.name)
+            status = await self._start(
+                record.addon_key, spec, name=record.name, mode=await self._mode_of(record)
+            )
             await self._point_upstream_at(current, _addon_url(status, approved))
             # The commit: the record names the new settings.
             self.installed_store.put(new_record)
@@ -3683,7 +3770,9 @@ class InstallService:
             and status.spec == pending.spec
         ):
             try:
-                await _start_and_wait(self.runtime, record.addon_key, new_spec, name=record.name)
+                await self._start(
+                    record.addon_key, new_spec, name=record.name, mode=await self._mode_of(record)
+                )
             except MarketInstallError:
                 logger.exception(
                     "the %s of %s was cut off, and its new version does not run",
@@ -3712,7 +3801,9 @@ class InstallService:
             )
             return
         try:
-            await _start_and_wait(self.runtime, record.addon_key, old_spec, name=record.name)
+            await self._start(
+                record.addon_key, old_spec, name=record.name, mode=await self._mode_of(record)
+            )
         except MarketInstallError:
             logger.exception(
                 "the %s of %s was cut off, and the version before it does not run",
@@ -3812,6 +3903,292 @@ class InstallService:
         report_problem(message)
         self.upstream_service.hold(record.upstream_key)
         await self.dynamic_gateway.refresh_upstreams([record.upstream_key])
+
+    # ---------------------------------------------------- network route
+
+    async def _mode_of(
+        self, record: InstalledAddonRecord, *, curated: CuratedIndexResult | None = None
+    ) -> AddonRouteMode:
+        """How ``record``'s add-on takes the route: as recorded, or for a
+        record from before SPEC-709 as its listing says (``env`` when it is
+        no longer listed)."""
+        if record.network_route in _ROUTE_MODES:
+            return record.network_route  # type: ignore[return-value]
+        try:
+            entry = await self.market_service.get_entry(record.entry_id, curated=curated)
+        except Exception:  # noqa: BLE001 - the default still keeps it on its route
+            logger.exception("could not look up how %s takes the network route", record.name)
+            return "env"
+        return entry.network_route if entry is not None else "env"
+
+    async def _with_route(
+        self, spec: AddonSpec, addon_key: str, mode: NetworkRouteMode, *, name: str
+    ) -> AddonSpec:
+        """``spec`` on the add-on's current route (SPEC-709).
+
+        Only an add-on with the ``network`` permission has a way out to put
+        on a route; one without stays without. The route is outside the
+        spec's fingerprint, so the approved identity stays the same.
+        """
+        if not spec.network:
+            return spec
+        try:
+            env = await self.route_provider.addon_route_env(addon_key, mode)
+        except Exception as exc:  # noqa: BLE001 - the provider's own plain words
+            raise MarketInstallError(_T("could_not_start", name=name, reason=exc)) from exc
+        base = spec.model_dump(exclude={"route"})
+        try:
+            return AddonSpec.model_validate(
+                {**base, "route": None if env is None else {"env": env}}
+            )
+        except ValidationError as exc:
+            raise MarketInstallError(
+                _T("cannot_be_started", name=name, reason=_problems(exc))
+            ) from exc
+
+    async def _start(
+        self, addon_key: str, spec: AddonSpec, *, name: str, mode: NetworkRouteMode
+    ) -> AddonStatus:
+        """Apply ``spec`` on the add-on's route and wait until it is ready."""
+        routed = await self._with_route(spec, addon_key, mode, name=name)
+        return await _start_and_wait(self.runtime, addon_key, routed, name=name)
+
+    def route_components(self) -> list[AddonRouteInfo]:
+        """Every installed container add-on, for the network route's list of
+        components (SPEC-709). From the install records alone, no lookup."""
+        return [
+            AddonRouteInfo(
+                addon_key=record.addon_key,
+                upstream_key=record.upstream_key,
+                name=record.name,
+                mode=(
+                    record.network_route  # type: ignore[arg-type]
+                    if record.network_route in _ROUTE_MODES
+                    else "env"
+                ),
+            )
+            for record in self.installed_store.list()
+            if record.addon_key is not None and record.kind == "container"
+        ]
+
+    async def apply_routes(self) -> None:
+        """Put every running container add-on on its current route (SPEC-709).
+
+        Called after the route changed. Each approved add-on with the
+        ``network`` permission is applied again under its key's lock, from
+        its record, with the route as it is now, unless its container
+        already runs on that route. One that does not run, runs
+        a version palaia did not approve, or has a change open is left as
+        it is (the next start or change puts it on its route).
+
+        Raises:
+            MarketInstallError: naming the add-ons that could not be put on
+                their route; every other one was.
+        """
+        curated = await self.market_service.curated_client.fetch()
+        failed: list[str] = []
+        for record in self.installed_store.list():
+            if record.addon_key is None:
+                continue
+            async with self._lock_for(record.upstream_key):
+                try:
+                    await self._apply_route_one(record.upstream_key, curated)
+                except Exception as exc:  # noqa: BLE001 - the others still get theirs
+                    logger.exception("could not put %s on its network route", record.name)
+                    failed.append(f"{record.name} ({exc})")
+        if failed:
+            raise MarketInstallError(
+                "palaia could not put these add-ons on the network route: " + "; ".join(failed)
+            )
+
+    async def _apply_route_one(self, key: str, curated: CuratedIndexResult) -> None:
+        record = self.installed_store.get(key)
+        if record is None or record.addon_key is None or record.pending is not None:
+            return
+        if record.image is None or record.approved is None or not record.approved.network:
+            # No way out to route, or (a record from before rc16) no approved
+            # runtime to start it again with.
+            return
+        status = await self.runtime.status(record.addon_key)
+        if status.state == "missing" or not self._runs_approved(record, status):
+            return
+        spec = self._approved_spec(
+            record.name, record.image, record.approved, record.plain_env, record.secret_env
+        )
+        if spec is None or (record.spec is not None and spec.fingerprint() != record.spec):
+            logger.error(
+                "palaia cannot tell how %s was started, so it does not put it on the route",
+                record.name,
+            )
+            return
+        routed = await self._with_route(
+            spec,
+            record.addon_key,
+            await self._mode_of(record, curated=curated),
+            name=record.name,
+        )
+        if status.state == "running" and status.route == routed.route_fingerprint():
+            # Already on this route: nothing to apply, nothing to reconnect.
+            return
+        status = await _start_and_wait(self.runtime, record.addon_key, routed, name=record.name)
+        try:
+            current = self.upstream_service.config(key)
+        except UpstreamNotConfiguredError:
+            return
+        await self._point_upstream_at(
+            current, _addon_url(status, record.approved), untrusted_content=record.approved.network
+        )
+
+    async def take_route_settings(self) -> list[MigratedRoute]:
+        """The route settings add-ons kept themselves, for palaia's route to
+        adopt (SPEC-709 "Migration"; called once at start, before the
+        add-ons are reconciled).
+
+        An add-on of the browser's entry, or of any entry that takes the
+        route through its settings, whose own ``ROUTE`` is ``proxy`` or
+        ``tailscale``, is returned with its values and the names of its
+        stored secrets; nothing of it changes here. The caller copies what
+        it adopts, then calls :meth:`drop_route_settings`. Such an add-on
+        whose own route is direct has nothing to adopt: its route settings
+        are dropped here. Records from before SPEC-709 get the way their
+        listing takes the route written to them. Idempotent: an add-on
+        without route settings is not returned again.
+        """
+        curated = await self.market_service.curated_client.fetch()
+        found: list[MigratedRoute] = []
+        direct: list[str] = []
+        for listed in self.installed_store.list():
+            if listed.addon_key is None:
+                continue
+            async with self._lock_for(listed.upstream_key):
+                record = self.installed_store.get(listed.upstream_key)
+                if record is None or record.addon_key is None:
+                    continue
+                addon_key = record.addon_key
+                mode = await self._mode_of(record, curated=curated)
+                if record.network_route is None:
+                    record = replace(record, network_route=mode)
+                    self.installed_store.put(record)
+                if record.pending is not None or not _has_route_fields(record):
+                    continue
+                if record.entry_id != ROUTE_SETTINGS_ENTRY and mode != "settings":
+                    continue
+                route = record.plain_env.get("ROUTE")
+                if route not in ("proxy", "tailscale"):
+                    direct.append(addon_key)
+                    continue
+                found.append(
+                    MigratedRoute(
+                        addon_key=addon_key,
+                        upstream_key=record.upstream_key,
+                        route=route,  # type: ignore[arg-type]
+                        proxy_url=record.plain_env.get("PROXY_URL") or None,
+                        proxy_username=record.plain_env.get("PROXY_USERNAME") or None,
+                        tailscale_exit_node=record.plain_env.get("TAILSCALE_EXIT_NODE") or None,
+                        proxy_password_secret=record.secret_env.get("PROXY_PASSWORD"),
+                        tailscale_auth_key_secret=record.secret_env.get("TAILSCALE_AUTH_KEY"),
+                    )
+                )
+        for addon_key in direct:
+            try:
+                await self.drop_route_settings(addon_key, delete_secrets=True)
+            except Exception:  # noqa: BLE001 - tried again at the next start
+                logger.exception("could not drop the route settings of the add-on %s", addon_key)
+        return found
+
+    async def drop_route_settings(self, addon_key: str, *, delete_secrets: bool = False) -> None:
+        """Remove an add-on's own route settings (SPEC-709 "Migration").
+
+        The six route fields leave its settings and its settings form; its
+        stored proxy password and auth key are deleted from the secret store
+        only with ``delete_secrets`` (the caller copied them). The approved
+        fingerprint is recorded for the settings without them, and the
+        add-on is started again with them, crash-safe like a settings
+        change (#844). An add-on that does not run only has its record
+        changed. Idempotent: an add-on without route settings is left as it
+        is.
+
+        Raises:
+            MarketInstallError: the add-on has a change open, runs a version
+                palaia did not approve, or cannot be started again with its
+                stored settings; nothing was changed then.
+        """
+        listed = next((r for r in self.installed_store.list() if r.addon_key == addon_key), None)
+        if listed is None:
+            return
+        key = listed.upstream_key
+        async with self._lock_for(key):
+            record = self.installed_store.get(key)
+            if record is None or record.addon_key != addon_key or not _has_route_fields(record):
+                return
+            if record.pending is not None:
+                raise MarketInstallError(
+                    f"a change of {record.name!r} was cut off and is not settled yet; "
+                    "palaia moves its route settings at the next start."
+                )
+            if record.image is None or record.approved is None:
+                raise MarketInstallError(_T("older_palaia", name=record.name))
+            plain = {k: v for k, v in record.plain_env.items() if k not in _ROUTE_ENVS}
+            secret_env = {k: v for k, v in record.secret_env.items() if k not in _ROUTE_ENVS}
+            dropped = sorted({v for k, v in record.secret_env.items() if k in _ROUTE_ENVS})
+            schema = _schema_without_route_fields(record.config_schema)
+            old_spec = self._approved_spec(
+                record.name, record.image, record.approved, record.plain_env, record.secret_env
+            )
+            new_spec = self._approved_spec(
+                record.name, record.image, record.approved, plain, secret_env
+            )
+            if old_spec is None or new_spec is None:
+                raise MarketInstallError(
+                    f"palaia cannot read the stored settings of {record.name!r}, so it does "
+                    "not move its route settings."
+                )
+            new_record = replace(
+                record,
+                plain_env=plain,
+                secret_env=secret_env,
+                config_schema=schema,
+                spec=new_spec.fingerprint(),
+                unused_secrets=(
+                    _still_unused(record, dropped) if delete_secrets else record.unused_secrets
+                ),
+            )
+            status = await self.runtime.status(addon_key)
+            if status.state == "missing":
+                self.installed_store.put(new_record)
+                self._drop_unused_secrets(new_record)
+                return
+            if not self._runs_approved(record, status):
+                raise MarketInstallError(_T("held_back", name=record.name))
+            try:
+                current = self.upstream_service.config(key)
+            except UpstreamNotConfiguredError as exc:
+                raise MarketInstallError(str(exc)) from exc
+            base = replace(record, spec=old_spec.fingerprint())
+            self.installed_store.put(
+                replace(
+                    base,
+                    pending=PendingChange(
+                        action="settings",
+                        image=record.image,
+                        spec=new_spec.fingerprint(),
+                        approved=record.approved,
+                        installed_ref=record.installed_ref,
+                        plain_env=plain,
+                        secret_env=secret_env,
+                        config_schema=schema,
+                    ),
+                )
+            )
+            mode = await self._mode_of(record)
+            try:
+                status = await self._start(addon_key, new_spec, name=record.name, mode=mode)
+                await self._point_upstream_at(current, _addon_url(status, record.approved))
+                self.installed_store.put(new_record)
+            except BaseException:
+                await _finish(self._undo_update(base, old_spec, record.approved, current))
+                raise
+        self._drop_unused_secrets(new_record)
 
     def start_reconcile(self) -> None:
         """Run :meth:`reconcile_containers` in the background at startup.
@@ -4023,6 +4400,9 @@ def wire_market_index_updates(event_bus: EventBus, service: InstallService) -> C
 
 __all__ = [
     "CONSENT_TTL_SECONDS",
+    "ROUTE_FIELDS",
+    "AddonRouteInfo",
+    "MigratedRoute",
     "ConsentStore",
     "ConsentTokenOut",
     "InstallPlan",

@@ -12,6 +12,11 @@ status")::
 
 With the direct route it is ``{"mcp":"ok","route":{"route":"direct"}}``.
 
+Since palaia's network route (SPEC-709) the browser takes its route through
+palaia: on a route its own proxy is palaia's route gateway, so what it
+reports here is its connection to the gateway. The route palaia's
+components use, and whether it works, is shown on the network page.
+
 The text comes from inside the container, so it is read as untrusted: only
 the known keys, only values of the expected type and form, each cut short
 and stripped of control characters. Anything else, including an image that
