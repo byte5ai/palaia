@@ -251,7 +251,9 @@ description; a table that lists a resource uses `table-row-height`.
 <!-- generated:motion:end -->
 
 Only short state changes move. Nothing moves on its own except a spinner, a
-skeleton and the live dot; all three stop under `prefers-reduced-motion`.
+skeleton, the live dot and the pulse of something running now (the current
+step of the update bar, the dot of a pill whose state is running, such as an
+AI tool's check); all of them stop under `prefers-reduced-motion`.
 
 ### 1.4 Layout and the shell
 

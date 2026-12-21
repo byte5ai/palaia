@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5ffea00879"
   _intro: "c3093c8288"
   which-tools: "88c6d05752"
-  install-and-sign-in-from-the-dashboard: "3646ad52b3"
+  install-and-sign-in-from-the-dashboard: "2d908e634f"
   what-palaia-never-touches: "a7cff2003f"
   what-runs-cost: "cb1d89c4c4"
   if-something-doesnt-work: "11aedf0fbc"
@@ -56,8 +56,11 @@ Apri **Impostazioni › Strumenti di AI**. Ogni strumento ha una riga:
   l'accesso sia fatto. *Controlla di nuovo* chiede ancora una volta; finché quel
   controllo non va a buon fine, non puoi scegliere lo strumento come modello di palaia.
 - **Controllo in corso**: palaia si assicura che lo strumento si possa limitare prima
-  di proporlo (vedi sotto). Ci vuole un minuto dopo il primo accesso e dopo ogni
-  aggiornamento dello strumento.
+  di proporlo (vedi sotto). Avviene dopo il primo accesso e dopo ogni
+  aggiornamento dello strumento, e richiede fino a 5 minuti.
+- **Controllo non concluso**: il controllo si è fermato senza risultato, allo
+  scadere dei suoi 5 minuti o al limite di utilizzo dello strumento. palaia
+  riprova dopo 10 minuti; *Controlla di nuovo* sulla riga lo avvia subito.
 - **Non utilizzabile**: durante il controllo lo strumento ha fatto qualcosa che gli era
   stato detto di non fare. palaia non lo propone.
 

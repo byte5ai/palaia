@@ -4,7 +4,7 @@
  * Install, Sign in, Sign out. Used by Settings › AI tools and by the model
  * step of the first-run setup.
  */
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button, LinkButton } from "../../components/Button";
 import { Callout } from "../../components/Callout";
@@ -34,6 +34,7 @@ const TONE: Record<AiToolState, StatusTone> = {
   sign_in_unknown: "warn",
   signed_in: "ok",
   checking: "info",
+  check_incomplete: "warn",
   cannot_confine: "error",
 };
 
@@ -180,17 +181,20 @@ export function AiToolsPanel({
           >
             <ListRow
               title={row.label}
-              description={<RowText row={row} view={view} />}
-              meta={row.version && row.state !== "not_installed" ? t.version(row.version) : undefined}
+              description={rowText(row, view, t, locale)}
               trailing={
                 <>
-                  <StatusPill tone={TONE[row.state]}>{stateLabel(row.state, t)}</StatusPill>
+                  <StatusPill tone={TONE[row.state]} busy={row.state === "checking"}>
+                    {stateLabel(row.state, t)}
+                  </StatusPill>
                   <RowAction
                     row={row}
                     disabled={busy}
+                    checking={tools.checking}
                     onInstall={() => void install(row)}
                     onSignIn={() => setActive({ kind: "sign-in", tool: row.tool })}
                     onSignOut={() => setAskSignOut(row)}
+                    onCheckAgain={() => void tools.checkAgain()}
                   />
                 </>
               }
@@ -199,7 +203,8 @@ export function AiToolsPanel({
               <InstallOutput row={row} active={active} onClose={() => setActive(null)} />
             ) : null}
             {active?.tool === row.tool && active.kind === "sign-in" ? (
-              <div className="aitools-panel">
+              <div className="aitools-panel stack stack--3">
+                <SignInHint row={row} />
                 <Suspense fallback={<p className="t-muted">{t.loading}</p>}>
                   <SignInTerminal
                     tool={row.tool}
@@ -240,6 +245,8 @@ function stateLabel(state: AiToolState, t: Texts): string {
       return t.stateSignedIn;
     case "checking":
       return t.stateChecking;
+    case "check_incomplete":
+      return t.stateCheckIncomplete;
     case "cannot_confine":
       return t.stateCannotConfine;
   }
@@ -262,34 +269,39 @@ function signInHint(tool: string, t: Texts): string | null {
   }
 }
 
-function RowText({ row, view }: { row: AiToolRow; view: AiToolsView }) {
+/** What to do in the sign-in terminal, shown above it. */
+function SignInHint({ row }: { row: AiToolRow }) {
   const t = useMessages(aiToolsMessages);
-  const locale = useLocale();
-  const lines: string[] = [];
-  switch (row.state) {
-    case "not_installed":
-      lines.push(t.textNotInstalled);
-      break;
-    case "signed_out":
-      lines.push(t.textSignedOut);
-      {
-        const hint = signInHint(row.tool, t) ?? row.sign_in_hint;
-        if (hint) lines.push(hint);
-      }
-      break;
-    case "sign_in_unknown":
-      lines.push(t.textSignInUnknown);
-      break;
-    case "signed_in":
-      lines.push(row.plan ? t.plan(row.plan) : t.textSignedIn);
-      if (!row.can_sign_out) lines.push(t.signOutInside(row.label));
-      break;
-    case "checking":
-      lines.push(t.textChecking);
-      break;
-    case "cannot_confine":
-      lines.push(row.confinement_reason ? t.cannotConfine(row.confinement_reason) : t.cannotConfineNoReason);
-      break;
+  const hint = signInHint(row.tool, t) ?? row.sign_in_hint;
+  return hint ? <p className="t-sm">{hint}</p> : null;
+}
+
+// Why a restriction check ended without a verdict. The helper says it in
+// English; its known reasons get the dashboard's words.
+function checkIncompleteText(reason: string | null, t: Texts): string {
+  if (reason && /timed out/i.test(reason)) return t.checkTimedOut;
+  if (reason && /usage limit/i.test(reason)) return t.checkLimit;
+  // The tool's own message, e.g. a provider refusing the server's region:
+  // that is what the person can act on.
+  const detail = reason ? /did not finish \((.+)\)/.exec(reason)?.[1] : undefined;
+  if (detail && !/^exit code \d+$/.test(detail)) return t.checkFailedWith(detail.slice(0, 300));
+  return t.checkFailed;
+}
+
+/**
+ * The row's text under the name: facts only (version, plan) and what needs
+ * saying beyond the state pill (issue #1240). `undefined` when there is
+ * nothing to add.
+ */
+function rowText(row: AiToolRow, view: AiToolsView, t: Texts, locale: string): ReactNode {
+  const facts: string[] = [];
+  if (row.version && row.state !== "not_installed") facts.push(t.version(row.version));
+  if (row.state === "signed_in" && row.plan) facts.push(t.plan(row.plan));
+  let note: string | null = null;
+  if (row.state === "checking") note = t.checkingTakes;
+  else if (row.state === "check_incomplete") note = checkIncompleteText(row.confinement_reason, t);
+  else if (row.state === "cannot_confine") {
+    note = row.confinement_reason ? t.cannotConfine(row.confinement_reason) : t.cannotConfineNoReason;
   }
   let ram: string | null = null;
   if (row.ram_warning) {
@@ -301,9 +313,11 @@ function RowText({ row, view }: { row: AiToolRow; view: AiToolsView }) {
         )
       : t.ramWarningUnknown(row.label);
   }
+  if (facts.length === 0 && note === null && ram === null) return undefined;
   return (
     <>
-      {lines.join(" ")}
+      {facts.length > 0 ? <span className="aitools-note">{facts.join(" · ")}</span> : null}
+      {note ? <span className="aitools-note">{note}</span> : null}
       {ram ? <span className="aitools-warn">{ram}</span> : null}
     </>
   );
@@ -312,15 +326,19 @@ function RowText({ row, view }: { row: AiToolRow; view: AiToolsView }) {
 function RowAction({
   row,
   disabled,
+  checking,
   onInstall,
   onSignIn,
   onSignOut,
+  onCheckAgain,
 }: {
   row: AiToolRow;
   disabled: boolean;
+  checking: boolean;
   onInstall: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
+  onCheckAgain: () => void;
 }) {
   const t = useMessages(aiToolsMessages);
   switch (row.state) {
@@ -334,6 +352,12 @@ function RowAction({
       return (
         <Button size="sm" variant="primary" onClick={onSignIn} disabled={disabled}>
           {t.signIn}
+        </Button>
+      );
+    case "check_incomplete":
+      return (
+        <Button size="sm" onClick={onCheckAgain} loading={checking} disabled={disabled}>
+          {t.checkAgain}
         </Button>
       );
     case "signed_in":

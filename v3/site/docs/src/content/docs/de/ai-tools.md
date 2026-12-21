@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5ffea00879"
   _intro: "c3093c8288"
   which-tools: "88c6d05752"
-  install-and-sign-in-from-the-dashboard: "3646ad52b3"
+  install-and-sign-in-from-the-dashboard: "2d908e634f"
   what-palaia-never-touches: "a7cff2003f"
   what-runs-cost: "cb1d89c4c4"
   if-something-doesnt-work: "11aedf0fbc"
@@ -59,8 +59,11 @@ Alle vier laufen auf Linux-Servern mit Intel/AMD- (x86-64) oder ARM-
   dass es angemeldet ist. *Erneut prüfen* fragt noch einmal; bis diese
   Prüfung klappt, kannst du das Tool nicht als Modell für palaia wählen.
 - **Wird geprüft**: palaia stellt sicher, dass sich das Tool beschränken
-  lässt, bevor es angeboten wird (siehe unten). Das dauert nach der ersten
-  Anmeldung und nach jedem Update des Tools eine Minute.
+  lässt, bevor es angeboten wird (siehe unten). Das läuft nach der ersten
+  Anmeldung und nach jedem Update des Tools und dauert bis zu 5 Minuten.
+- **Prüfung nicht fertig**: Die Prüfung ist ohne Ergebnis abgebrochen, nach
+  ihren 5 Minuten oder an der Nutzungsgrenze des Tools. palaia versucht es
+  nach 10 Minuten erneut; *Erneut prüfen* in der Zeile startet sie sofort.
 - **Nicht nutzbar**: Das Tool hat bei der Prüfung etwas getan, was es nicht
   tun sollte. palaia bietet es nicht an.
 

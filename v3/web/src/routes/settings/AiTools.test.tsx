@@ -237,7 +237,7 @@ describe("Settings › AI tools", () => {
     vi.restoreAllMocks();
   });
 
-  it("shows the sign-in hint in the browser's language, not the helper's English", async () => {
+  it("shows the sign-in hint above the sign-in terminal, in the browser's language", async () => {
     Object.defineProperty(navigator, "languages", { value: ["de-DE", "en"], configurable: true });
     try {
       const english = "Open the link, sign in with your Claude account, then paste the code the browser shows.";
@@ -253,9 +253,11 @@ describe("Settings › AI tools", () => {
       );
       renderPage();
       const claude = await findRow("claude");
-      expect(
-        claude.getByText(/Öffne den Link, melde dich mit deinem Claude-Konto an/),
-      ).toBeInTheDocument();
+      const german = /Öffne den Link, melde dich mit deinem Claude-Konto an/;
+      // Not in the row itself: only once the sign-in starts (issue #1240).
+      expect(claude.queryByText(german)).toBeNull();
+      fireEvent.click(claude.getByRole("button", { name: "Anmelden" }));
+      expect(await claude.findByText(german)).toBeInTheDocument();
       expect(claude.queryByText(new RegExp(english.slice(0, 30)))).toBeNull();
     } finally {
       Object.defineProperty(navigator, "languages", { value: ["en-US", "en"], configurable: true });
@@ -290,6 +292,8 @@ describe("Settings › AI tools", () => {
     expect(screen.getByText(/palaia never sees or stores your sign-ins/i)).toBeInTheDocument();
 
     expect(rowOf("claude").getByText("Not installed", { selector: ".pill" })).toBeInTheDocument();
+    // The pill carries the state; the row text does not repeat it (issue #1240).
+    expect(rowOf("claude").queryByText(/Not on this server/)).not.toBeInTheDocument();
     expect(rowOf("claude").getByRole("button", { name: "Install" })).toBeEnabled();
     expect(
       rowOf("claude").getByText(/asks for at least 4 GB of memory; this server has 2 GB/),
@@ -298,12 +302,12 @@ describe("Settings › AI tools", () => {
     expect(rowOf("codex").getByText("Not signed in", { selector: ".pill" })).toBeInTheDocument();
     expect(rowOf("codex").getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(rowOf("codex").getByText("Version 1.2.3")).toBeInTheDocument();
+    expect(rowOf("codex").queryByText(/Sign in with your own account/)).not.toBeInTheDocument();
     expect(rowOf("codex").queryByText(/4 GB/)).not.toBeInTheDocument();
 
     expect(rowOf("agy").getByText("Signed in", { selector: ".pill" })).toBeInTheDocument();
-    expect(rowOf("agy").getByText(/plan: Google AI Pro/)).toBeInTheDocument();
+    expect(rowOf("agy").getByText("Version 1.2.3 · Plan: Google AI Pro")).toBeInTheDocument();
     expect(rowOf("agy").queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
-    expect(rowOf("agy").getByText(/signs out only from inside itself/)).toBeInTheDocument();
 
     expect(screen.getByTestId("ai-tool-grok")).toHaveClass("aitools-row--off");
     expect(rowOf("grok").getByText("Can't be used", { selector: ".pill" })).toBeInTheDocument();
@@ -368,7 +372,6 @@ describe("Settings › AI tools", () => {
 
     await screen.findByTestId("ai-tool-codex");
     expect(rowOf("codex").getByText("Sign-in not checked", { selector: ".pill" })).toBeInTheDocument();
-    expect(rowOf("codex").getByText(/couldn't check the sign-in just now/)).toBeInTheDocument();
     expect(rowOf("codex").queryByText("Not signed in")).not.toBeInTheDocument();
     expect(rowOf("codex").queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Check again" })).toBeInTheDocument();
@@ -385,8 +388,11 @@ describe("Settings › AI tools", () => {
     const hub = fakeHub(view([checking]));
     renderPage();
 
-    expect(await (await findRow("codex")).findByText("Checking", { selector: ".pill" })).toBeInTheDocument();
-    expect(rowOf("codex").getByText(/Making sure it can be kept/)).toBeInTheDocument();
+    const pill = await (await findRow("codex")).findByText("Checking", { selector: ".pill" });
+    // It visibly runs and says how long it may take, so it never looks frozen.
+    expect(pill.querySelector(".pill__dot--busy")).not.toBeNull();
+    expect(rowOf("codex").getByText("Version 1.2.3")).toBeInTheDocument();
+    expect(rowOf("codex").getByText("Takes up to 5 minutes.")).toBeInTheDocument();
     hub.state.view = view([{ ...checking, state: "signed_in", confinement: "passed" }]);
     await act(() => vi.advanceTimersByTimeAsync(4_500));
     expect(await (await findRow("codex")).findByText("Signed in", { selector: ".pill" })).toBeInTheDocument();
@@ -394,6 +400,51 @@ describe("Settings › AI tools", () => {
     expect(reads).toBe(2);
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(hub.count("GET", "/api/ai-tools")).toBe(reads);
+  });
+
+  it("says when a check ended without a result, with Check again on the row, and stops reading", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const stopped = row("agy", "Antigravity", {
+      ...INSTALLED,
+      signed_in: true,
+      state: "check_incomplete",
+      confinement_reason: "the restriction check timed out; it is tried again later",
+    });
+    const hub = fakeHub(view([stopped]));
+    renderPage();
+
+    const agy = await findRow("agy");
+    const pill = agy.getByText("Check didn't finish", { selector: ".pill" });
+    expect(pill.querySelector(".pill__dot--busy")).toBeNull();
+    expect(agy.getByText("Stopped after 5 minutes without a result.")).toBeInTheDocument();
+    expect(agy.queryByText(/timed out/)).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(hub.count("GET", "/api/ai-tools")).toBe(1);
+
+    hub.state.view = view([{ ...stopped, state: "checking", confinement_reason: null }]);
+    fireEvent.click(agy.getByRole("button", { name: "Check again" }));
+    expect(await (await findRow("agy")).findByText("Checking", { selector: ".pill" })).toBeInTheDocument();
+    expect(hub.count("POST", "/api/ai-tools/refresh")).toBe(1);
+  });
+
+  it("passes on the tool's own message when its check stopped, e.g. a region the provider refuses", async () => {
+    fakeHub(
+      view([
+        row("agy", "Antigravity", {
+          ...INSTALLED,
+          signed_in: true,
+          state: "check_incomplete",
+          confinement_reason:
+            "the restriction check did not finish (FAILED_PRECONDITION (code 400): User location is not supported for the API use.); it is tried again later",
+        }),
+      ]),
+    );
+    renderPage();
+    expect(
+      await (await findRow("agy")).findByText(
+        "The tool answered: FAILED_PRECONDITION (code 400): User location is not supported for the API use.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("checks again on request, past the helper's cache", async () => {
