@@ -23,6 +23,7 @@ from ..i18n import define_messages
 from .curated import CuratedIndexClient, CuratedIndexResult
 from .manual import ManualEntryStore
 from .models import ManualEntryCreate, MarketEntry, Provenance
+from .official import OfficialCatalogStatus
 
 logger = logging.getLogger("palaia_hub.market.service")
 
@@ -105,6 +106,9 @@ class MarketSearchResult:
     #: Per-source honest notes (empty string when that source had none),
     #: e.g. {"curated": "serving last verified copy"}.
     notes: dict[str, str]
+    #: Where palaia's official add-ons come from (issue #409); ``None`` when
+    #: the search did not include the curated source.
+    catalog: OfficialCatalogStatus | None = None
 
 
 class MarketService:
@@ -131,9 +135,11 @@ class MarketService:
         entries: list[MarketEntry] = []
         stale = False
         notes: dict[str, str] = {}
+        catalog: OfficialCatalogStatus | None = None
 
         if source in (None, "curated"):
             curated = await self.curated_client.fetch()
+            catalog = curated.catalog
             entries.extend(curated.entries)
             if curated.warning and not curated.stale:
                 # Issue #409: "no index configured" is a note, not staleness.
@@ -151,7 +157,7 @@ class MarketService:
                 e for e in entries if needle in e.name.lower() or needle in e.one_liner.lower()
             ]
 
-        return MarketSearchResult(entries=tuple(entries), stale=stale, notes=notes)
+        return MarketSearchResult(entries=tuple(entries), stale=stale, notes=notes, catalog=catalog)
 
     async def get_entry(
         self, entry_id: str, *, curated: CuratedIndexResult | None = None
@@ -176,10 +182,12 @@ class MarketService:
                 return entry
         return None
 
-    async def refresh_curated_index(self) -> None:
-        """Force a curated-index fetch and emit ``market.index.updated``
-        (SPEC-303 deliverable #5) with the outcome, whether fresh or a
-        refused/offline fallback — the event names both cases honestly."""
+    async def refresh_curated_index(self) -> CuratedIndexResult:
+        """Force a fetch of palaia's official catalog and the curated index
+        and emit ``market.index.updated`` (SPEC-303 deliverable #5) with the
+        outcome, whether fresh or a refused/offline fallback — the event
+        names both cases honestly. Returns the result, whose ``catalog``
+        says where the official add-ons come from now."""
         result = await self.curated_client.fetch(force=True)
         self.publish(
             "market.index.updated",
@@ -188,8 +196,10 @@ class MarketService:
                 "entry_count": len(result.entries),
                 "stale": result.stale,
                 "warning": result.warning,
+                "catalog_source": result.catalog.source if result.catalog else None,
             },
         )
+        return result
 
     def add_manual_entry(self, payload: ManualEntryCreate) -> MarketEntry:
         return self.manual_store.add(payload)

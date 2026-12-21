@@ -160,6 +160,29 @@ An install or update that a restart or a power cut stopped halfway is
 finished or undone when palaia starts again. An add-on whose running version
 you did not approve is not connected, and palaia says what to do.
 
+## New add-on versions without a palaia update
+
+palaia's own add-ons (Browser, Finance and X) come with a catalog: which
+version of each add-on palaia offers and which settings it asks for. Your
+server loads the current catalog from palaia online, about once an hour
+while you use the Add-ons page, so a new version of one of these add-ons
+shows up as an update without waiting for the next palaia version.
+
+- palaia checks the catalog's signature before it uses it. A catalog that
+  palaia did not sign, that is older than the one your server already has,
+  or that points at an add-on palaia does not publish is not used.
+- If the catalog cannot be loaded, for example without internet, **Browse**
+  says so and shows the catalog your server loaded last, or the one that
+  came with your palaia version, with the reason for the server admin and a
+  **Check again** button. Nothing is installed from a catalog palaia could
+  not check.
+- An AI app you allowed to [manage palaia](/manage-palaia/) can load the
+  catalog again too and tells you where the list comes from.
+- Loading the catalog takes palaia's [network route](/network-route/), like
+  everything else palaia fetches from the internet.
+- A new add-on version that needs a newer palaia is not offered until you
+  update palaia. Until then palaia offers the version that came with it.
+
 ## The browser
 
 **Browser** is palaia's first own add-on (the others are [Finance](#finance)

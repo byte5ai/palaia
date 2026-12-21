@@ -1427,7 +1427,8 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                 "Search palaia's marketplace for add-ons: palaia's official add-ons, the "
                 "reviewed list this server follows if it has one, and servers added by hand. "
                 "It does not list servers from the public MCP registry; add one of those by "
-                "hand with palaia_marketplace_add_entry."
+                "hand with palaia_marketplace_add_entry. catalog in the answer says whether "
+                "the official add-ons' catalog is current (catalog.summary)."
             ),
             parameters=object_schema(
                 {
@@ -1528,7 +1529,10 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_marketplace_refresh",
             "add-ons",
-            "Fetch palaia's curated add-on list again now.",
+            "Load the catalog of palaia's official add-ons (and the reviewed list this server "
+            "follows, if any) again now. catalog in the answer says where the official add-ons "
+            "come from: loaded online with a checked signature, or, when that failed, the last "
+            "copy loaded online or the one that came with this palaia version, and why.",
             "POST",
             "/api/market/curated/refresh",
         ),

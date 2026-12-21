@@ -10,9 +10,8 @@ key configured next to it. Both live only in the owner-only ``config.yaml``
 #409) — never fetched, never settable over REST, because a trust anchor
 that a remote caller could move would defeat the point. **No index is
 configured by default**: palaia publishes no curated index for 3.0.0, so a
-hub without those two settings serves the add-ons bundled with the
-release (:func:`load_starter_index`) and says so, instead of asking a
-non-existent host once an hour. ``signature`` is a
+hub without those two settings serves palaia's official add-ons alone and
+says so, instead of asking a non-existent host once an hour. ``signature`` is a
 base64-encoded Ed25519 signature over the canonical JSON encoding
 (``json.dumps(..., sort_keys=True, separators=(",", ":"))``) of the
 document *without* the ``signature`` key itself.
@@ -23,6 +22,10 @@ downgrade attack) — is refused loudly (a WARNING naming the exact reason)
 and this module falls back to the last verified copy on disk. When there
 is no such copy, refusal means an empty curated index, never a
 half-trusted document silently accepted.
+
+palaia's own add-ons come from a separate signed catalog whose key is
+pinned in code (:mod:`palaia_hub.market.official`, issue #409): they are
+listed first, an operator's index after them.
 
 **Fetched at most once per TTL, not once per request** (issue #321). The
 outcome of every fetch — a verified document *or* the reason it failed —
@@ -44,7 +47,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 from cryptography.exceptions import InvalidSignature
@@ -57,6 +60,9 @@ from ..security.bounded_fetch import ResponseTooLargeError, get_bounded
 from ..security.files import harden_file
 from .cache import DiskCache
 from .models import MarketEntry, SourceLocator, is_abolished_entry
+
+if TYPE_CHECKING:
+    from .official import OfficialCatalogClient, OfficialCatalogResult, OfficialCatalogStatus
 
 logger = logging.getLogger("palaia_hub.market.curated")
 
@@ -111,6 +117,9 @@ class CuratedIndexResult:
     #: Empty on a clean fresh fetch; otherwise the reason the fallback was
     #: used (network error, or the exact verification failure).
     warning: str = ""
+    #: Where palaia's official add-ons in ``entries`` come from (issue #409):
+    #: the online catalog, its last verified copy or the bundled one.
+    catalog: OfficialCatalogStatus | None = None
 
 
 #: What :func:`_log_once` has said in this process.
@@ -143,11 +152,12 @@ def load_starter_index() -> dict[str, Any]:
     ``server/tests/market/test_starter_index.py`` checks each container
     image against its registry.
 
-    It is trusted the way the rest of the package is trusted (issue #409):
-    it ships inside the wheel/image, so tampering with it is tampering with
-    the code, and it carries no signature — the key its earlier signature
-    used had no private half anywhere, which made that signature a
-    formality. :func:`check_index_shape` still validates its structure."""
+    The same file on palaia's ``main`` branch is the official catalog every
+    hub loads online (issue #409, :mod:`palaia_hub.market.official`), so it
+    carries the catalog's signature. The copy bundled here is trusted the way
+    the rest of the package is, whether or not its signature verifies: it
+    ships inside the wheel/image, so tampering with it is tampering with the
+    code. :func:`check_index_shape` still validates its structure."""
     data = importlib.resources.files("palaia_hub.market") / "data" / "starter-index.json"
     document = json.loads(data.read_text(encoding="utf-8"))
     check_index_shape(document)
@@ -276,13 +286,39 @@ def verify_index_document(
         )
 
 
-class _FetchFailure(Exception):
+class FetchFailure(Exception):
     """The index could not be downloaded as a JSON object. ``reason`` is
     the plain-language line that becomes the result's ``warning``."""
 
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+async def download_document(
+    client: httpx.AsyncClient, url: str, *, timeout: float, max_bytes: int
+) -> dict[str, Any]:
+    """GET ``url`` as one bounded JSON object, or :class:`FetchFailure`
+    saying why not. Shared by the curated index and the official catalog
+    (:mod:`palaia_hub.market.official`)."""
+    try:
+        response = await get_bounded(client, url, timeout=timeout, max_bytes=max_bytes)
+    except ResponseTooLargeError as exc:
+        raise FetchFailure(f"index document too large ({exc})") from exc
+    except httpx.TimeoutException as exc:
+        raise FetchFailure(f"timed out after {timeout:.0f}s") from exc
+    except httpx.RequestError as exc:
+        raise FetchFailure(f"network error: {exc}") from exc
+
+    if response.status_code >= 400:
+        raise FetchFailure(f"index host answered HTTP {response.status_code}")
+    try:
+        document = response.json()
+    except ValueError as exc:
+        raise FetchFailure("index document is not valid JSON") from exc
+    if not isinstance(document, dict):
+        raise FetchFailure("index document is not a JSON object")
+    return document
 
 
 class CuratedIndexClient:
@@ -308,6 +344,10 @@ class CuratedIndexClient:
             before the URL is retried.
         clock: seconds-since-epoch time source; injectable so tests can
             expire the cache without sleeping.
+        official: palaia's official add-on catalog, loaded online and signed
+            (:class:`~palaia_hub.market.official.OfficialCatalogClient`,
+            issue #409). ``None`` serves the catalog bundled with the
+            release and never touches the network (tests, scripts).
     """
 
     def __init__(
@@ -323,6 +363,7 @@ class CuratedIndexClient:
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         max_bytes: int = DEFAULT_MAX_BYTES,
         clock: Callable[[], float] = time.time,
+        official: OfficialCatalogClient | None = None,
     ) -> None:
         if index_url and not public_key_b64:
             raise ValueError(
@@ -340,10 +381,13 @@ class CuratedIndexClient:
         self.timeout_seconds = timeout_seconds
         self.max_bytes = max_bytes
         self._clock = clock
+        self.official = official
 
     async def aclose(self) -> None:
         if self._owns_client:
             await self._client.aclose()
+        if self.official is not None:
+            await self.official.aclose()
 
     # ---------------------------------------------------------------- disk
 
@@ -381,7 +425,7 @@ class CuratedIndexClient:
     def _remember(self, payload: dict[str, Any]) -> None:
         self._cache.set(self._cache_key, payload, fetched_at=self._clock())
 
-    def _from_cache(self) -> CuratedIndexResult | None:
+    def _from_cache(self, official: OfficialCatalogResult) -> CuratedIndexResult | None:
         """The answer the TTL cache allows without a network round-trip,
         or ``None`` when the URL has to be asked (again)."""
         cached = self._cache.get(self._cache_key)
@@ -394,97 +438,85 @@ class CuratedIndexClient:
             if last_good is None:
                 return None  # the copy the cache vouches for is gone — refetch
             try:
-                return self._fresh_result(last_good)
+                return self._fresh_result(last_good, official)
             except IndexVerificationError:
                 return None  # the copy on disk is unreadable — refetch
         if outcome == "failed" and age < self.failure_ttl_seconds:
             warning = str(cached.payload.get("warning", "index unavailable"))
-            return self._fallback_result(warning, log_level=logging.DEBUG)
+            return self._fallback_result(warning, official, log_level=logging.DEBUG)
         return None
 
     # ------------------------------------------------------------- results
 
     @staticmethod
-    def _bundled_result() -> CuratedIndexResult:
-        """No index configured (issue #409): the bundled entries, fresh — this
-        is the intended state, not a fallback, so ``stale`` is False and the
-        note explains it."""
-        try:
-            starter = load_starter_index()
-            entries = index_entries(starter)
-        except (FileNotFoundError, ModuleNotFoundError, IndexVerificationError) as exc:
-            logger.warning("bundled starter index unusable: %s", exc)
-            return CuratedIndexResult(
-                entries=(), generated_at="", stale=False, warning=NO_INDEX_NOTE
-            )
+    def _bundled_result(official: OfficialCatalogResult) -> CuratedIndexResult:
+        """No index configured (issue #409): palaia's official add-ons alone
+        — this is the intended state, not a fallback, so ``stale`` is False
+        and the note explains it. Whether the official catalog itself is
+        current is its own status (``catalog``)."""
         return CuratedIndexResult(
-            entries=entries,
-            generated_at=str(starter["generated_at"]),
+            entries=official.entries,
+            generated_at=official.status.generated_at,
             stale=False,
             warning=NO_INDEX_NOTE,
+            catalog=official.status,
         )
 
     @staticmethod
-    def _with_official(entries: tuple[MarketEntry, ...]) -> tuple[MarketEntry, ...]:
-        """Issue #931: palaia's own add-ons (the bundled start index) next
-        to the entries of an index the owner configured, which used to
-        replace them. An id the configured index shares with an official
-        add-on keeps the official entry: the release vouches for it."""
-        try:
-            official = index_entries(load_starter_index())
-        except (FileNotFoundError, ModuleNotFoundError, IndexVerificationError) as exc:
-            logger.warning("bundled starter index unusable: %s", exc)
-            return entries
-        ids = {entry.id for entry in official}
+    def _with_official(
+        entries: tuple[MarketEntry, ...], official: OfficialCatalogResult
+    ) -> tuple[MarketEntry, ...]:
+        """Issue #931: palaia's own add-ons (the official catalog) next to
+        the entries of an index the owner configured, which used to replace
+        them. An id the configured index shares with an official add-on
+        keeps the official entry: palaia vouches for it."""
+        ids = {entry.id for entry in official.entries}
         for entry in entries:
             if entry.id in ids:
                 _log_once(
                     f"shadow:{entry.id}",
                     "the configured curated index lists %r, the id of one of palaia's own "
-                    "add-ons; the bundled entry is kept",
+                    "add-ons; the official entry is kept",
                     entry.id,
                 )
-        return official + tuple(entry for entry in entries if entry.id not in ids)
+        return official.entries + tuple(entry for entry in entries if entry.id not in ids)
 
     @classmethod
     def _fresh_result(
-        cls, document: dict[str, Any], entries: tuple[MarketEntry, ...] | None = None
+        cls,
+        document: dict[str, Any],
+        official: OfficialCatalogResult,
+        entries: tuple[MarketEntry, ...] | None = None,
     ) -> CuratedIndexResult:
         if entries is None:
             entries = index_entries(document)
         return CuratedIndexResult(
-            entries=cls._with_official(entries),
+            entries=cls._with_official(entries, official),
             generated_at=str(document["generated_at"]),
             stale=False,
             warning="",
+            catalog=official.status,
         )
 
     def _fallback_result(
-        self, warning: str, *, log_level: int = logging.WARNING
+        self,
+        warning: str,
+        official: OfficialCatalogResult,
+        *,
+        log_level: int = logging.WARNING,
     ) -> CuratedIndexResult:
         last_good = self._read_last_good()
-        entries: tuple[MarketEntry, ...] = ()
+        entries: tuple[MarketEntry, ...] = official.entries
         if last_good is not None:
             try:
-                entries = self._with_official(index_entries(last_good))
+                entries = self._with_official(index_entries(last_good), official)
             except IndexVerificationError as exc:
                 logger.warning("the last verified curated index copy is unreadable: %s", exc)
                 last_good = None
         if last_good is None:
-            try:
-                last_good = load_starter_index()
-                entries = index_entries(last_good)
-            except (FileNotFoundError, ModuleNotFoundError, IndexVerificationError):
-                logger.log(
-                    log_level,
-                    "curated index unavailable, no last-verified copy and no usable "
-                    "starter index: %s",
-                    warning,
-                )
-                return CuratedIndexResult(entries=(), generated_at="", stale=True, warning=warning)
             logger.log(
                 log_level,
-                "curated index unavailable, serving the bundled starter index: %s",
+                "curated index unavailable, serving palaia's official add-ons only: %s",
                 warning,
             )
         else:
@@ -496,35 +528,30 @@ class CuratedIndexClient:
             )
         return CuratedIndexResult(
             entries=entries,
-            generated_at=str(last_good["generated_at"]),
+            generated_at=(
+                str(last_good["generated_at"]) if last_good else official.status.generated_at
+            ),
             stale=True,
             warning=warning,
+            catalog=official.status,
         )
 
     # --------------------------------------------------------------- fetch
 
+    async def _official(self, *, force: bool) -> OfficialCatalogResult:
+        """palaia's official add-ons: the online catalog when this client
+        was given one (``serve.py`` always does), else the bundled one."""
+        if self.official is None:
+            from .official import bundled_catalog_result
+
+            return bundled_catalog_result()
+        return await self.official.get(force=force)
+
     async def _download(self) -> dict[str, Any]:
         assert self.index_url is not None  # fetch() returns early otherwise
-        try:
-            response = await get_bounded(
-                self._client, self.index_url, timeout=self.timeout_seconds, max_bytes=self.max_bytes
-            )
-        except ResponseTooLargeError as exc:
-            raise _FetchFailure(f"index document too large ({exc})") from exc
-        except httpx.TimeoutException as exc:
-            raise _FetchFailure(f"timed out after {self.timeout_seconds:.0f}s") from exc
-        except httpx.RequestError as exc:
-            raise _FetchFailure(f"network error: {exc}") from exc
-
-        if response.status_code >= 400:
-            raise _FetchFailure(f"index host answered HTTP {response.status_code}")
-        try:
-            document = response.json()
-        except ValueError as exc:
-            raise _FetchFailure("index document is not valid JSON") from exc
-        if not isinstance(document, dict):
-            raise _FetchFailure("index document is not a JSON object")
-        return document
+        return await download_document(
+            self._client, self.index_url, timeout=self.timeout_seconds, max_bytes=self.max_bytes
+        )
 
     async def fetch(self, *, force: bool = False) -> CuratedIndexResult:
         """The curated index — from the TTL cache when it is fresh enough,
@@ -535,10 +562,11 @@ class CuratedIndexClient:
                 refresh path, :meth:`MarketService.refresh_curated_index`).
                 The result still lands in the cache.
         """
+        official = await self._official(force=force)
         if self.index_url is None or self.public_key_b64 is None:
-            return self._bundled_result()
+            return self._bundled_result(official)
         if not force:
-            cached = self._from_cache()
+            cached = self._from_cache(official)
             if cached is not None:
                 return cached
 
@@ -552,7 +580,7 @@ class CuratedIndexClient:
             # The last verified copy is replaced only by a document whose
             # entries this hub can read (rc16 review).
             entries = index_entries(document)
-        except _FetchFailure as exc:
+        except FetchFailure as exc:
             reason = exc.reason
         except IndexVerificationError as exc:
             logger.warning("refusing curated index from %s: %s", self.index_url, exc.reason)
@@ -560,14 +588,19 @@ class CuratedIndexClient:
         else:
             self._write_last_good(document)
             self._remember({"outcome": "verified", "generated_at": str(document["generated_at"])})
-            return self._fresh_result(document, entries)
+            return self._fresh_result(document, official, entries)
 
         self._remember({"outcome": "failed", "warning": reason})
-        return self._fallback_result(reason)
+        return self._fallback_result(reason, official)
 
 
 __all__ = [
     "CACHE_RELATIVE_PATH",
+    "DEFAULT_MAX_BYTES",
+    "DEFAULT_TIMEOUT_SECONDS",
+    "FetchFailure",
+    "download_document",
+    "load_starter_index",
     "DEFAULT_FAILURE_TTL_SECONDS",
     "DEFAULT_INDEX_URL",
     "DEFAULT_TTL_SECONDS",

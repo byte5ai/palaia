@@ -41,6 +41,25 @@ capability a user would notice.
   before you ran `palaia agents setup` on it, and you can stop the sync per
   computer from the dashboard.
 
+### Add-ons
+
+- **New versions of palaia's own add-ons without a palaia update** (#409).
+  Every palaia server now loads the catalog of the official add-ons
+  (Browser, Finance, X) online, about once an hour while you use
+  **Add-ons**, so a new add-on version shows up as an update as soon as it
+  is published. palaia uses the catalog only if its signature checks out
+  against the key built into palaia, every add-on in it is published by
+  palaia, and it is not older than the catalog the server already has.
+  Otherwise, or without internet, **Browse** says so and shows the last
+  catalog loaded online or the one that came with your palaia version, with
+  the reason and a **Check again** button; nothing is installed from a
+  catalog palaia could not check. An AI app that manages palaia sees the
+  same status (`palaia_addon_search`, `palaia_marketplace_refresh`). An
+  add-on version that needs a newer palaia waits until you update palaia.
+  The catalog is loaded through palaia's network route. For maintainers:
+  CI signs the catalog with a key that exists only as a GitHub Actions
+  secret (`v3/tools/README.md`, "official_catalog.py").
+
 ### ChatGPT desktop
 
 - **Connect ChatGPT desktop without editing a file** (#1110, #1111). Under

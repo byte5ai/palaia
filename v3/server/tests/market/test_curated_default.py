@@ -49,9 +49,10 @@ def test_a_url_without_its_key_is_refused_at_construction() -> None:
         CuratedIndexClient(index_url="https://index.example.test/market-index.json")
 
 
-def test_the_bundled_starter_index_is_unsigned_and_well_formed() -> None:
+def test_the_bundled_starter_index_is_well_formed() -> None:
+    # Issue #409: it is also the official catalog every hub loads online, so
+    # it is signed; test_official.py checks the signature.
     document = load_starter_index()
-    assert "signature" not in document
     check_index_shape(document)
     assert all(entry["kind"] == "container" for entry in document["entries"])
 

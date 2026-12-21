@@ -45,6 +45,57 @@ against that proved bypassable.
 - Later (parked, #903): palaia's own marketplace with official add-ons plus
   a curated community index whose entries an agent has tested.
 
+## Amendment 2026-12-21: the official catalog online (issue #409, 3.0.0-rc23)
+Owner decision: the catalog of palaia's official add-ons (today Browser,
+Finance and X) is loaded online and signed, so a new add-on version reaches
+hubs without a palaia release; the catalog bundled with the release stays
+as the fallback. The signing key is a CI secret, the address fixed. There is
+no community index (#903 stays parked): only official add-ons are listed.
+
+- **One file.** The catalog is `palaia_hub/market/data/starter-index.json`:
+  bundled in every release, and loaded by every hub from palaia's `main`
+  branch. Format as in deliverable #2, plus a `signature` and, per entry,
+  an optional `min_hub_version`.
+- **Addresses.** `palaia_hub.market.official.OFFICIAL_CATALOG_URLS`, asked
+  in order: `https://get.palaia.ai/addons` (the palaia website serves the
+  file from `main`; until it does it answers 404), then the file on `main`
+  at `raw.githubusercontent.com`. The first catalog that passes wins.
+  Neither is the trust anchor; the signature is.
+- **Acceptance.** A downloaded catalog is used only if it verifies against
+  `OFFICIAL_CATALOG_PUBLIC_KEY` (pinned in code, not in `config.yaml`, not
+  settable over REST), every entry installs an image under
+  `ghcr.io/byte5ai/`, every entry can be read by the hub, and its
+  `generated_at` (UTC to the second) is not older than the bundled catalog's
+  nor the last verified online copy's. A replayed older catalog never rolls
+  add-ons back.
+- **In use.** The newest trusted catalog: the last verified online copy or
+  the bundled one, whichever is newer. An entry whose `min_hub_version` is
+  above the hub's version is replaced by the bundled entry for that add-on
+  (left out when the release has none) and named in the status.
+- **Cache.** A check is kept for an hour after success and five minutes
+  after a failure; `POST /api/market/curated/refresh` (admin tool
+  `palaia_marketplace_refresh`) checks now. The last verified copy is
+  `market_official_catalog.json` in the hub home.
+- **Status.** `catalog` in `/api/market/search` and in the refresh answer:
+  `source` (`online`, `saved`, `bundled`), `generated_at`, `ok`,
+  `checked_at`, `problem` (per address), `address`, `held_back` and a
+  `summary` in the request's language. The dashboard's Browse shows it in
+  five languages, with a check-again button when the last check failed.
+  Nothing is installed from a refused catalog: every install resolves its
+  entry through the market service, which only knows trusted catalogs.
+- **Route.** The download takes the hub's network route
+  (`routed_client`, SPEC-709, #1242).
+- **Signing.** The private key is the Actions secret
+  `OFFICIAL_CATALOG_SIGNING_KEY`. The `official-catalog` lane of
+  `v3-ci.yml` (required through `v3-ci-required`) fails unless the
+  committed catalog verifies and, when its content changed, is newer than
+  `main`'s; on a branch of this repository it then signs the catalog and
+  uploads it as an artifact for the author to commit. No workflow pushes,
+  `main` stays protected. `v3/tools/README.md` describes how an add-on
+  release lands in the catalog (an agent PR updating the entry).
+- An operator's own signed index (deliverable #2, `market.index_url` +
+  `market.public_key`) keeps working; its entries follow the official ones.
+
 ## Deliverables
 1. *(Withdrawn 2026-12-12, see above.)* `palaia_hub.registry`: a client for the official registry
    (`registry.modelcontextprotocol.io`, **API v0.1 — frozen**; endpoints and
@@ -91,6 +142,12 @@ against that proved bypassable.
 - [ ] offline: search returns cached results marked stale; no request hangs
       past its timeout
 - [ ] merged search returns every source in one shape (contract test)
+- [x] official catalog (amendment 2026-12-21): a catalog with a bad
+      signature, another key, a foreign image or an older `generated_at`
+      than the hub has is refused; the addresses are asked in order; the
+      newest trusted catalog stays in use and its status says why; the
+      download takes the network route; CI keeps `main`'s copy signed
+      (`tests/market/test_official.py`, `test_official_catalog_tool.py`)
 
 ## Non-goals
 Install/lifecycle (SPEC-304); any UI; submission flow for third parties

@@ -91,7 +91,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Search palaia's marketplace for add-ons: palaia's official add-ons, the reviewed list this server follows if it has one, and servers added by hand. It does not list servers from the public MCP registry; add one of those by hand with palaia_marketplace_add_entry.",
+    "description": "Search palaia's marketplace for add-ons: palaia's official add-ons, the reviewed list this server follows if it has one, and servers added by hand. It does not list servers from the public MCP registry; add one of those by hand with palaia_marketplace_add_entry. catalog in the answer says whether the official add-ons' catalog is current (catalog.summary).",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -395,6 +395,22 @@
                   ],
                   "title": "Choice",
                   "type": "string"
+                },
+                "key_endpoints": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "propertyNames": {
+                    "enum": [
+                      "anthropic",
+                      "openai",
+                      "gemini",
+                      "xai",
+                      "openai_compatible"
+                    ]
+                  },
+                  "title": "Key Endpoints",
+                  "type": "object"
                 },
                 "tool": {
                   "anyOf": [
@@ -2058,6 +2074,22 @@
                   "title": "Choice",
                   "type": "string"
                 },
+                "key_endpoints": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "propertyNames": {
+                    "enum": [
+                      "anthropic",
+                      "openai",
+                      "gemini",
+                      "xai",
+                      "openai_compatible"
+                    ]
+                  },
+                  "title": "Key Endpoints",
+                  "type": "object"
+                },
                 "tool": {
                   "anyOf": [
                     {
@@ -3658,7 +3690,7 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Fetch palaia's curated add-on list again now.",
+    "description": "Load the catalog of palaia's official add-ons (and the reviewed list this server follows, if any) again now. catalog in the answer says where the official add-ons come from: loaded online with a checked signature, or, when that failed, the last copy loaded online or the one that came with this palaia version, and why.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {},

@@ -59,6 +59,7 @@ jobs:
       sdk: ${{ steps.filter.outputs.sdk }}
       device: ${{ steps.filter.outputs.device }}
       device_install: ${{ steps.filter.outputs.device_install }}
+      catalog: ${{ steps.filter.outputs.catalog }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -99,6 +100,14 @@ jobs:
             device_install:
               - 'v3/server/src/palaia_hub/devices/scripts/**'
               - 'v3/server/tests/devices/install_ps1_check.ps1'
+              - '.github/workflows/v3-*.yml'
+            # Issue #409: palaia's official add-on catalog, its pinned key and
+            # the tool that checks and signs it.
+            catalog:
+              - 'v3/server/src/palaia_hub/market/data/starter-index.json'
+              - 'v3/server/src/palaia_hub/market/official.py'
+              - 'v3/server/src/palaia_hub/market/curated.py'
+              - 'v3/tools/official_catalog.py'
               - '.github/workflows/v3-*.yml'
 
   python:
@@ -456,6 +465,104 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File v3/server/tests/devices/install_ps1_check.ps1
 
+  # Issue #409: palaia's official add-on catalog. Every hub loads
+  # server/src/palaia_hub/market/data/starter-index.json from main and
+  # accepts it only with a valid signature from the key pinned in
+  # palaia_hub.market.official, so main must only ever hold a signed copy
+  # that is newer than the one before it. This lane fails until the
+  # committed catalog verifies. On a branch of this repository (never a
+  # fork: forks get no secrets) it then signs the catalog with the
+  # OFFICIAL_CATALOG_SIGNING_KEY secret and uploads it as the artifact
+  # `official-catalog`; the author commits that file and the lane passes.
+  # Nothing pushes on its own (v3/tools/README.md, "The official add-on
+  # catalog").
+  official-catalog:
+    needs: changes
+    if: ${{ needs.changes.outputs.catalog == 'true' }}
+    runs-on: ubuntu-24.04
+    # Hang protection only: the lane takes about a minute.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      CATALOG: server/src/palaia_hub/market/data/starter-index.json
+      CAN_SIGN: ${{ secrets.OFFICIAL_CATALOG_SIGNING_KEY != '' }}
+    defaults:
+      run:
+        working-directory: v3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: main's copy of the catalog
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          git show "FETCH_HEAD:v3/$CATALOG" > "$RUNNER_TEMP/main-catalog.json"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.x"
+          enable-cache: true
+          cache-dependency-glob: "v3/uv.lock"
+
+      - name: Set up Python
+        run: uv python install "$(cat "$GITHUB_WORKSPACE/v3/.python-version")"
+
+      - name: uv sync
+        run: uv sync --all-packages
+
+      - name: the catalog is signed and newer than main's
+        id: check
+        run: uv run python tools/official_catalog.py check --main "$RUNNER_TEMP/main-catalog.json"
+
+      - name: sign the catalog for this branch
+        id: sign
+        if: ${{ failure() && steps.check.outcome == 'failure' && env.CAN_SIGN == 'true' }}
+        env:
+          OFFICIAL_CATALOG_SIGNING_KEY: ${{ secrets.OFFICIAL_CATALOG_SIGNING_KEY }}
+        run: |
+          uv run python tools/official_catalog.py sign --key-env OFFICIAL_CATALOG_SIGNING_KEY
+          uv run python tools/official_catalog.py check --main "$RUNNER_TEMP/main-catalog.json"
+          mkdir -p "$RUNNER_TEMP/official-catalog"
+          cp "$CATALOG" "$RUNNER_TEMP/official-catalog/starter-index.json"
+
+      - name: upload the signed catalog
+        if: ${{ failure() && steps.sign.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: official-catalog
+          path: ${{ runner.temp }}/official-catalog/starter-index.json
+          retention-days: 7
+
+      - name: what to do now
+        if: ${{ failure() && steps.check.outcome == 'failure' }}
+        env:
+          SIGNED: ${{ steps.sign.outcome }}
+          RUN_ID: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$SIGNED" = "success" ]; then
+            {
+              echo "### The official add-on catalog needs its new signature"
+              echo
+              echo "Commit the signed catalog from this run to the branch:"
+              echo
+              echo '```bash'
+              echo "D=\$(mktemp -d)"
+              echo "gh run download $RUN_ID --repo $REPO -n official-catalog -D \"\$D\""
+              echo "cp \"\$D/starter-index.json\" v3/$CATALOG"
+              echo "git commit -m 'chore(market): sign the official add-on catalog' v3/$CATALOG"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::the official add-on catalog is not signed; commit the signed copy from the artifact official-catalog of this run (see the run summary)"
+          else
+            echo "::error::the official add-on catalog is not signed, and this run cannot sign it (a fork, or the check failed for another reason above); push the branch to byte5ai/palaia to get it signed"
+          fi
+
   # Issue #487: the required check on `main`. It always reports, whatever
   # the paths: it fails if any lane failed or was cancelled, and passes when
   # every lane passed or was skipped because its area was untouched.
@@ -467,7 +574,7 @@ jobs:
   # test_release_workflow.py checks that.
   required:
     name: v3-ci-required
-    needs: [changes, python, sdk, mcpb, web, docs-site, device-install-windows, device, device-e2e]
+    needs: [changes, python, sdk, mcpb, web, docs-site, device-install-windows, device, device-e2e, official-catalog]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

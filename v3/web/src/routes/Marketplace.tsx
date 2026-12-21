@@ -57,10 +57,12 @@ import type {
   MarketEntry,
   MarketEntryKind,
   PlanPreview,
+  OfficialCatalogStatus,
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
+import { shortDate } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import { MarketplaceIcon, SearchIcon } from "../shell/icons";
@@ -995,6 +997,78 @@ function InstalledView({
   );
 }
 
+/** Issue 409: where palaia's official add-ons come from — loaded online
+ * and signature-checked, or, when that failed, the last copy loaded online
+ * or the one that came with this palaia version — and why. */
+function CatalogStatus({
+  catalog,
+  onChecked,
+}: {
+  catalog: OfficialCatalogStatus;
+  onChecked: () => void;
+}) {
+  const t = useMessages(marketplaceMessages);
+  const locale = useLocale();
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const date = shortDate(catalog.generated_at, locale);
+
+  async function checkAgain() {
+    setChecking(true);
+    setError(null);
+    try {
+      await api.refreshMarketCatalog();
+      onChecked();
+    } catch (err: unknown) {
+      setError(describeApiError(err));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const heldBack =
+    catalog.held_back.length > 0 ? <p>{t.catalogHeldBack(catalog.held_back.join(", "))}</p> : null;
+
+  if (catalog.ok) {
+    return (
+      <>
+        <p className="t-muted" data-testid="catalog-status">
+          {catalog.source === "online" ? t.catalogOnline(date) : t.catalogBundledCurrent(date)}
+        </p>
+        {heldBack ? (
+          <Callout tone="info" title={t.catalogHeldBackTitle}>
+            {heldBack}
+          </Callout>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <Callout
+      tone="warn"
+      title={t.catalogFailedTitle}
+      actions={
+        <Button size="sm" onClick={() => void checkAgain()} loading={checking}>
+          {t.catalogCheckAgain}
+        </Button>
+      }
+    >
+      <p>{catalog.source === "saved" ? t.catalogSaved(date) : t.catalogBundled(date)}</p>
+      {heldBack}
+      {error ? (
+        <p className="field__error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {catalog.problem ? (
+        <Disclosure summary={t.forAdmin}>
+          <p>{catalog.problem}</p>
+        </Disclosure>
+      ) : null}
+    </Callout>
+  );
+}
+
 function BrowseView({
   initialOpenId,
   profiles,
@@ -1025,6 +1099,7 @@ function BrowseView({
   const [attempt, setAttempt] = useState(0);
   const [stale, setStale] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [catalog, setCatalog] = useState<OfficialCatalogStatus | null>(null);
 
   // Issue 384: one request per pause in typing, not per keystroke — and the
   // previous one is cancelled, so a slow answer for a shorter query can
@@ -1040,6 +1115,7 @@ function BrowseView({
         setError(null);
         setStale(result.stale);
         setNotes(result.notes ?? {});
+        setCatalog(result.catalog ?? null);
       })
       .catch((err: unknown) => {
         if (!controller.signal.aborted) setError(describeApiError(err));
@@ -1073,6 +1149,10 @@ function BrowseView({
           />
         </label>
       </div>
+
+      {catalog ? (
+        <CatalogStatus catalog={catalog} onChecked={() => setAttempt((n) => n + 1)} />
+      ) : null}
 
       {stale ? (
         <Callout tone="warn" title={t.staleTitle}>

@@ -106,7 +106,7 @@ of them ignores them.
 
 | Event | Origin | `data` fields | Fires when |
 |---|---|---|---|
-| `market.index.updated` | `market` | `generated_at`, `entry_count`, `stale`, `warning` | The curated add-on index (`palaia_hub.market.curated.CuratedIndexClient`) is (re)fetched — on a fresh, verified document `stale` is `false` and `warning` empty; on a refused/tampered document or an offline network, `stale` is `true` and `warning` names the exact reason (the same reason logged as a WARNING), and `generated_at`/`entry_count` describe whichever copy (last-verified, or none) was served instead. |
+| `market.index.updated` | `market` | `generated_at`, `entry_count`, `stale`, `warning`, `catalog_source` | The catalog of palaia's official add-ons and the curated add-on index (`palaia_hub.market.curated.CuratedIndexClient`) are (re)fetched; `catalog_source` says where the official add-ons come from now (`online`, `saved` or `bundled`, issue #409) — on a fresh, verified document `stale` is `false` and `warning` empty; on a refused/tampered document or an offline network, `stale` is `true` and `warning` names the exact reason (the same reason logged as a WARNING), and `generated_at`/`entry_count` describe whichever copy (last-verified, or none) was served instead. |
 
 ### 3.3 Gateway profile events (SPEC-301, additive)
 
