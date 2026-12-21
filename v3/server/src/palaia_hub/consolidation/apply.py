@@ -343,17 +343,26 @@ class PlanApplier:
         known: Mapping[str, str],
         step: Callable[[str, Awaitable[WriteResult]], Awaitable[Written]],
     ) -> None:
-        # A move states no checksum to the engine: the note must still be
-        # exactly what the step before it wrote.
+        # The note must still be exactly what the step before it wrote; the
+        # engine checks that again under the lock of the move (issue #1175),
+        # so an edit made in between is not moved and journaled as ours.
         current = await self._engine.read_note(permalink)
         if current.checksum != known[permalink]:
             raise GroupChanged(f"{permalink!r} changed while the group was applied")
-        await step(
-            permalink,
-            self._engine.move_note(
-                permalink, new_path, attribution=who, summary=f"consolidation: move {permalink}"
-            ),
-        )
+        try:
+            await step(
+                permalink,
+                self._engine.move_note(
+                    permalink,
+                    new_path,
+                    expected_checksum=known[permalink],
+                    expected_path=current.path,
+                    attribution=who,
+                    summary=f"consolidation: move {permalink}",
+                ),
+            )
+        except ChecksumConflictError as exc:
+            raise GroupChanged(f"{permalink!r} changed while the group was applied") from exc
 
     async def recover(self, change: ChangeRecord) -> None:
         """Roll back an operation a stop interrupted (``change.pending``).
@@ -540,7 +549,12 @@ class PlanApplier:
         try:
             if current.path != touched.path_before:
                 await self._engine.move_note(
-                    touched.permalink, touched.path_before, attribution=ENGINE, summary=summary
+                    touched.permalink,
+                    touched.path_before,
+                    expected_checksum=expected,
+                    expected_path=current.path,
+                    attribution=ENGINE,
+                    summary=summary,
                 )
                 moved = await self._engine.read_note(touched.permalink)
                 if moved.checksum != expected:
@@ -572,18 +586,22 @@ class PlanApplier:
                         "consolidation undo: %s changed again; not put back", item.permalink
                     )
                     continue
+                checksum = item.checksum
                 if current.text != item.text_before_undo:
-                    await self._engine.restore_text(
+                    result = await self._engine.restore_text(
                         item.permalink,
                         item.text_before_undo,
                         expected_checksum=item.checksum,
                         attribution=ENGINE,
                         summary=f"consolidation undo stopped: {item.permalink} put back",
                     )
+                    if result.note is not None:
+                        checksum = result.note.checksum
                 if current.path != item.path_before_undo:
                     await self._engine.move_note(
                         item.permalink,
                         item.path_before_undo,
+                        expected_checksum=checksum,
                         attribution=ENGINE,
                         summary=f"consolidation undo stopped: {item.permalink} put back",
                     )

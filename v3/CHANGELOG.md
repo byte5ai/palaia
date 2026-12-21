@@ -41,6 +41,10 @@ capability a user would notice.
   full disk) is taken back completely: it is no longer left mounted, its
   name is free for another try right away, and if a part cannot be taken
   back the next start of palaia finishes it (#1170).
+- A note someone edits while consolidation (or the curator) moves or
+  archives it keeps that edit: the move is refused for a note that changed
+  since it was checked, instead of moving the edited text and letting a
+  later undo write the older text back (#1175).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
