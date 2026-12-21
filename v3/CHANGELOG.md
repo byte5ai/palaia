@@ -77,6 +77,12 @@ capability a user would notice.
   key still starts new sessions, and a session that was being created for
   the old agent while the target changed is no longer kept, so the chat
   cannot go on talking to the old agent (#1154).
+- A Telegram rule that hands messages to an agent target reports a message
+  as not delivered, with the reason, when the target is switched off or its
+  hourly limit (or the rule's) is used up. These are checked before the
+  rule answers; before, the webhook answer, the dashboard's recent list and
+  `telegram.message.handled` said "delivered" and only the background call
+  found out (#1155).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

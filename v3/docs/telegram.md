@@ -244,7 +244,11 @@ and message id with the message, so an agent connected to palaia can answer
 with `telegram_reply`. Nothing is kept on disk: a call that is still
 retrying when the hub stops is lost (ADR-006). The route's
 `max_calls_per_hour` and the target's own limit both apply; a message over
-either limit is not handed on, and a `target.failed` event says so.
+either limit is not handed on, and a `target.failed` event says so. Whether
+the target takes the message (it exists, is switched on and has calls left)
+is decided before the route returns, so the webhook answer, the dashboard's
+recent list and `telegram.message.handled` report a refused message as not
+delivered, with the reason.
 
 There is no `kind: automation`. Automations fire off hub events, so
 `kind: event` *is* how a Telegram message triggers one.

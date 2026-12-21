@@ -360,3 +360,37 @@ async def test_an_in_memory_retry_sends_the_same_body_under_the_same_key(tmp_pat
     assert first.headers["idempotency-key"] == second.headers["idempotency-key"]
     assert first.content == second.content
     await targets.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_switched_off_target_or_a_used_up_limit_is_reported_not_delivered(
+    tmp_path: Path,
+) -> None:
+    """Issue #1155: the webhook answer, the recent list and
+    ``telegram.handled`` said ``delivered`` as soon as the target existed;
+    only the background call found it switched off or over its limit."""
+    targets, hook = target_service(tmp_path, lambda _: httpx.Response(204))
+    _add_http(targets)
+    telegram, _, events = _telegram(
+        {"kind": "target", "target": "n8n", "max_calls_per_hour": 1}, targets
+    )
+
+    first = await telegram.handle_update("ops", _update(70, "one", 1))
+    assert first.delivered
+    await _settle(targets)
+    over = await telegram.handle_update("ops", _update(71, "two", 2))
+    assert not over.delivered
+    assert "limit" in over.detail
+
+    targets.store.set_enabled("n8n", False)
+    off = await telegram.handle_update("ops", _update(72, "three", 3))
+    assert not off.delivered
+    assert "switched off" in off.detail
+    await _settle(targets)
+
+    assert len(hook.requests) == 1
+    recent = telegram.recent_messages()
+    assert [m.delivered for m in recent] == [False, False, True]
+    handled = [data["delivered"] for name, data in events if name == "telegram.message.handled"]
+    assert handled == [True, False, False]
+    await targets.aclose()
