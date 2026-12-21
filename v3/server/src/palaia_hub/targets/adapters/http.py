@@ -119,6 +119,9 @@ class HttpAdapter:
             url,
             host=host,
             timeout=target.timeout_seconds,
+            # The status says whether the call was taken; the body is never
+            # used, so none of it is read.
+            max_bytes=0,
             headers=headers,
             content=content,
         )

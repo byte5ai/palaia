@@ -57,6 +57,10 @@ capability a user would notice.
   even by a test) and cannot be switched on until it is edited and saved
   again. A record that palaia cannot read at all is kept in the file as it
   is and named in the log (#1196).
+- A target's answer is no longer read into memory whole: palaia reads at
+  most 256 KiB of it (none for a web service, whose status is enough), and
+  a whole call takes at most twice its timeout, so a target that keeps
+  sending slowly cannot hold the automations' delivery worker (#1159).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

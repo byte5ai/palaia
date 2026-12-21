@@ -122,7 +122,7 @@ optional `label`, `enabled` and `max_calls_per_hour`.
 | `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`; inside a `<![CDATA[…]]>` section as is, with a `]]>` in the value split across two sections), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
 | `private_network` | allow an address on palaia's own network (off by default) |
 | `retry` | retry a failed call (default on) |
-| `timeout_seconds` | 1–120, default 15 |
+| `timeout_seconds` | 1–120, default 15: the limit for each step (connecting, sending, each read); a whole call takes at most twice as long. The answer's body is not read, its status says whether the call was taken |
 
 Placeholders: `{{text}}` (the labelled content), `{{source}}`, `{{id}}`
 (the call's stable id, also the `Idempotency-Key`), `{{event}}`,
