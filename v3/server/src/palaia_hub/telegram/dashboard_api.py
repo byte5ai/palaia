@@ -36,8 +36,9 @@ that names its senders lets those people approve or deny the Claude Code
 session's tool use from Telegram (issue #1083) — the power to run commands
 on the computer that session runs on. In the ``locked`` posture everyone on
 the private network may use this panel, so an edit that changes that right
-(:func:`relay_approvals`: adds, widens, moves or removes such a rule, or
-changes the bot it rides on) needs the signed-in owner, as approving a
+(:func:`relay_approvals`: adds, widens, moves or removes such a rule,
+changes the bot it rides on, or adds or removes a more specific rule of the
+same bot that takes some chats from it) needs the signed-in owner, as approving a
 device does (:func:`palaia_hub.admin_session.refuse_without_owner`); the
 admin tools carry that admission too. Every other edit stays open.
 
@@ -123,7 +124,15 @@ def relay_approvals(settings: TelegramSettings) -> frozenset[tuple[Any, ...]]:
     delivers to, the senders, and the bot's transport and secrets, since
     another token or webhook secret on the same bot key could carry messages
     in a named sender's name. Two settings with the same value grant the
-    same approval rights."""
+    same approval rights.
+
+    For a rule that is not the chat's own — a public ``@name`` or the bot's
+    wildcard — the entry also holds the more specific rules of the same bot
+    that win over it for some chats (issue #1190): removing an ordinary rule
+    for one chat hands that chat to a wildcard relay rule, and adding one
+    takes it away, so either changes where the named senders may approve
+    from. Which chat id has which public name is not known here, so for an
+    ``@name`` rule every rule naming a chat by its id counts."""
     bots = {bot.key: bot for bot in settings.bots}
     rights: set[tuple[Any, ...]] = set()
     for route in settings.routes:
@@ -139,9 +148,29 @@ def relay_approvals(settings: TelegramSettings) -> frozenset[tuple[Any, ...]]:
                 destination.session,
                 frozenset(route.senders),
                 None if bot is None else (bot.transport, bot.token_secret, bot.webhook_secret),
+                _shadowing(settings, route),
             )
         )
     return frozenset(rights)
+
+
+def _shadowing(settings: TelegramSettings, route: TelegramRoute) -> frozenset[str]:
+    """The chats of the rules of ``route``'s bot that win over ``route`` for
+    some chat (:mod:`~palaia_hub.telegram.routing`: a chat id before a public
+    ``@name`` before the wildcard)."""
+    if route.chat == CHAT_WILDCARD:
+        return frozenset(
+            other.chat for other in settings.routes if other.bot == route.bot and other is not route
+        )
+    if route.chat.startswith("@"):
+        return frozenset(
+            other.chat
+            for other in settings.routes
+            if other.bot == route.bot
+            and not other.chat.startswith("@")
+            and other.chat != CHAT_WILDCARD
+        )
+    return frozenset()
 
 
 def relay_secret_names(settings: TelegramSettings) -> frozenset[str]:
