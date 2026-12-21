@@ -12,6 +12,13 @@ capability a user would notice.
 
 ## Unreleased
 
+### palaia agents
+
+- A messenger message without a body reaches the agent whole: its subject
+  now travels with the message text instead of in the input's label, which
+  was cut at 120 characters, so a question at the end of a long subject got
+  lost (#1148).
+
 ### AI tools on the server
 
 - Codex installs again from the dashboard. The helper's service no longer

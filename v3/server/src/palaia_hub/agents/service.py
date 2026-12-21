@@ -1143,12 +1143,13 @@ class AgentService:
 
 
 def _messenger_input(item: Taken) -> UntrustedInput:
-    text = item.body or "(no text)"
+    """One taken message as untrusted input: the source names only the
+    envelope and its writer (it is cut short); the subject travels with the
+    body, whole (#1148: a message without a body is all subject)."""
+    text = f"subject: {item.subject}\n\n{item.body or '(no text)'}"
     if item.refs:
         text += "\nrefs: " + ", ".join(item.refs)
-    return UntrustedInput(
-        f"messenger message {item.id} from {item.sender} ({item.type}): {item.subject}", text
-    )
+    return UntrustedInput(f"messenger message {item.id} from {item.sender} ({item.type})", text)
 
 
 def _trim_waiting(inputs: list[UntrustedInput]) -> int:
