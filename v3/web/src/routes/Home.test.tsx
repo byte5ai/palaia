@@ -361,6 +361,60 @@ describe("Overview — a dismissal this browser kept before (issue #1201)", () =
     expect(window.localStorage.getItem("palaia.overview.first-note-seen")).toBeNull();
   });
 
+  it("carries the dismissal of the move shown now over an older one the hub holds (issue #1210)", async () => {
+    window.localStorage.setItem("palaia.overview.ai-tools-moved-seen", "ubuntu:claude,grok");
+    const hub = { dismissed: { "ai-tools-moved": "ubuntu:claude" } };
+    mockApi({ moved: { from_user: "ubuntu", tools: ["claude", "grok"] }, hub });
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    await waitFor(() =>
+      expect(hub.dismissed).toEqual({ "ai-tools-moved": "ubuntu:claude,grok" }),
+    );
+    expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
+    expect(window.localStorage.getItem("palaia.overview.ai-tools-moved-seen")).toBeNull();
+  });
+
+  it("keeps the hub's dismissal when this browser's is of an earlier move", async () => {
+    window.localStorage.setItem("palaia.overview.ai-tools-moved-seen", "ubuntu:claude");
+    const hub = { dismissed: { "ai-tools-moved": "ubuntu:claude,grok" } };
+    mockApi({ moved: { from_user: "ubuntu", tools: ["claude", "grok"] }, hub });
+    mount();
+    await screen.findByRole("heading", { name: "palaia is running" });
+    await waitFor(() =>
+      expect(window.localStorage.getItem("palaia.overview.ai-tools-moved-seen")).toBeNull(),
+    );
+    expect(hub.dismissed).toEqual({ "ai-tools-moved": "ubuntu:claude,grok" });
+    expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
+  });
+
+  it("keeps a second notice hidden while its own dismissal is on its way (issue #1210)", async () => {
+    const hub = { dismissed: {} as Notices["dismissed"] };
+    mockApi({ funnel: CELEBRATING, moved: { from_user: "ubuntu", tools: ["claude"] }, hub });
+    // The first PUT answers at once; the second only when the test lets it.
+    let releaseSecond: () => void = () => {};
+    vi.spyOn(api, "dismissNotice").mockImplementation(async (key, value) => {
+      if (key === "first-memory") {
+        await new Promise<void>((resolve) => {
+          releaseSecond = resolve;
+        });
+      }
+      hub.dismissed = { ...hub.dismissed, [key]: value };
+      return { dismissed: { ...hub.dismissed } };
+    });
+    mount();
+    const moved = await screen.findByTestId("ai-tools-moved");
+    const banner = await screen.findByTestId("first-memory-celebration");
+    fireEvent.click(within(banner).getByRole("button", { name: "Dismiss" }));
+    fireEvent.click(within(moved).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(hub.dismissed["ai-tools-moved"]).toBe("ubuntu:claude"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByTestId("first-memory-celebration")).toBeNull();
+    expect(screen.queryByTestId("ai-tools-moved")).toBeNull();
+    releaseSecond();
+    await waitFor(() => expect(hub.dismissed["first-memory"]).toBe("1"));
+    expect(screen.queryByTestId("first-memory-celebration")).toBeNull();
+  });
+
   it("brings the notice back and says so when the hub could not store it", async () => {
     mockApi({ funnel: CELEBRATING, hub: { dismissed: {}, failPut: true } });
     mount();

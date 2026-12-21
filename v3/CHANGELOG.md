@@ -34,6 +34,13 @@ capability a user would notice.
   said "profile" (the config key `profile` stays), and the Memories tab is
   "Tidying up" like its page, in every language (it was "Consolidation"
   and the like in English, Spanish, French and Italian) (#1152).
+- Dismissing two Overview notices quickly no longer brings the second back
+  for a moment, and a dismissal of the AI tools move this browser kept from
+  before is carried over even when the hub holds one of an earlier move
+  (#1210).
+- An add-on that stops right after starting, such as the browser with the
+  proxy route but no proxy, says why: the error quotes its last lines
+  instead of only the exit code (#1210).
 
 ### Documentation
 
