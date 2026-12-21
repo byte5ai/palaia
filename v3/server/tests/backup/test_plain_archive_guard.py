@@ -377,3 +377,31 @@ def test_a_secret_file_that_appears_in_a_kept_restore_folder_meanwhile_is_refuse
     monkeypatch.setattr(backup, "_add_member", appears_meanwhile)
     with pytest.raises(BackupError, match="from before an earlier restore"):
         b"".join(plan.iter_bytes())
+
+
+def test_a_lock_file_left_by_a_root_run_stops_neither_backups_nor_the_first_password(
+    tmp_path: Path,
+) -> None:
+    """Issue #1183: ``palaia backup`` as ``root`` left ``backup-key.lock``
+    owned by ``root`` (``0600``); the hub's own account could not open it,
+    and every plain backup and the first password stopped at it."""
+    home = _home(tmp_path)
+    left = home / backup_crypto.LOCK_FILE_NAME
+    left.write_bytes(b"")
+    left.chmod(0)  # what the hub's account sees of a root-owned 0600 file
+    try:
+        members = _members(b"".join(ArchivePlan(home).iter_bytes()))
+        assert "config.yaml" in members
+        backup_crypto.set_password(home, PASSWORD)
+        assert backup_crypto.password_is_set(home)
+    finally:
+        left.chmod(0o600)
+
+
+def test_a_plain_backup_and_the_first_password_leave_no_lock_file(tmp_path: Path) -> None:
+    """Issue #1183: the lock is on the hub folder and ends with its holder."""
+    home = _home(tmp_path)
+    b"".join(ArchivePlan(home).iter_bytes())
+    backup_crypto.set_password(home, PASSWORD)
+
+    assert not (home / backup_crypto.LOCK_FILE_NAME).exists()

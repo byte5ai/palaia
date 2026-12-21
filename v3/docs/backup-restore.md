@@ -425,8 +425,10 @@ password_is_set(home)` is true as soon as the file exists; SPEC-705's
 credential store refuses the first credential while it is false.
 
 Setting the first password and writing a plain archive exclude each other
-through `backup-key.lock` beside the key file (`flock`, so also between the
-hub and a `palaia backup` or `palaia backup-password` in another process):
+through a lock on the hub folder itself (`flock`, so also between the hub
+and a `palaia backup` or `palaia backup-password` in another process; it
+ends with its holder and leaves no file behind, so a `palaia backup` run as
+`root` never locks the hub's own account out):
 a plain archive holds a shared lock from the moment it starts reading the
 home until its last file is read, and checks under it that no password is
 set and no credential stored; setting the first password takes the lock

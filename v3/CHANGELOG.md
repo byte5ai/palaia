@@ -54,6 +54,13 @@ capability a user would notice.
   of the same name: such a run is undone only in the memory whose history
   holds its commits (#1179).
 
+### Backups
+
+- A `palaia backup` run as `root` no longer stops the hub's own backups
+  without a password, or setting the first backup password: it left a lock
+  file the hub's account could not open. The lock is now on the hub folder
+  itself and leaves no file behind (#1183).
+
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
 palaia takes over the look of its website: the new logo everywhere, and in
