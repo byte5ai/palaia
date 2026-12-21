@@ -38,6 +38,10 @@ capability a user would notice.
   the folder and the log with the setup page's address and code were
   readable by other users of your computer. Folder and log are now yours
   alone (#1177).
+- `palaia update` without `--file` names `docker-compose.yml` in every
+  compose call of the line it prints. Before, that line followed a
+  `COMPOSE_FILE` set in the shell and could download and restart another
+  compose project than the file the command had read and changed (#1180).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

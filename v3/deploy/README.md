@@ -700,8 +700,10 @@ pretend otherwise. What it does ship:
   palaia update --channel stable --file docker-compose.yml
   docker compose -f docker-compose.yml pull && docker compose -f docker-compose.yml up -d
   ```
-  With `--file`, every compose call in the printed line names that file
-  with `-f`. With `--channel`, the printed line first checks that compose
+  Every compose call in the printed line names the file the command read
+  with `-f`: the one given with `--file`, else `docker-compose.yml`, so a
+  `COMPOSE_FILE` in the environment or a `compose.yaml` next to it cannot
+  send the download and restart to another project. With `--channel`, the printed line first checks that compose
   resolves every palaia image to that channel; a file whose palaia image
   is a variable, carries a digest or has no tag is refused and left
   unchanged. It never runs that line itself.
