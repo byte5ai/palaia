@@ -12,6 +12,35 @@ capability a user would notice.
 
 ## Unreleased
 
+### Agent rules
+
+- **Rules for your AI agents, kept in palaia and pushed to every session**
+  (#521). On the new **Agent rules** page you write the rules your agents
+  must follow: for every app or only some, for every project or one, always
+  or only in a situation ("before a release: look up the checklist").
+  Every change is a version you can go back to, and only you, signed in to
+  the dashboard or through the admin tools with a preview, can change a
+  rule. A more specific rule can replace a general one for its project or
+  app. palaia checks on every change that the rules still fit what each app
+  takes at the start of a session, and tells you which app and project
+  would go over.
+- **Each app gets its rules once, at the start of a session.** Claude Code,
+  Codex, Gemini CLI and Antigravity get them through their session-start
+  hook, or through their instruction file if you prefer; Claude, ChatGPT,
+  Grok, LM Studio and every other connection get the general rules in the
+  server's instructions, and every agent can fetch its full set with the
+  `rules_briefing` tool. The page previews what each app gets.
+- **AGENTS.md, CLAUDE.md and GEMINI.md, written once in palaia and kept in
+  sync on your computers** (#522). The global agent text and one text per
+  project go into the instruction files each app reads, inside a marked
+  block that is palaia's; what you wrote yourself around it stays
+  untouched. A hand edit inside the block is reported, never overwritten,
+  and you decide which side wins. The same goes for hooks: palaia sets them
+  up for every app that supports them, and a computer runs a new or changed
+  hook only after you approved it there. Nothing changes on a computer
+  before you ran `palaia agents setup` on it, and you can stop the sync per
+  computer from the dashboard.
+
 ### Network route
 
 - **Choose how palaia and everything it runs reach the internet** (#1242).
