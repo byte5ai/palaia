@@ -22,7 +22,9 @@ CODE = b"FAKE-1234"
 
 def _login(helper: HelperClient, tool: str, action: str = "sign_in") -> Conn:
     conn = helper.connect()
-    conn.send({"op": "login", "tool": tool, "action": action, "cols": 90, "rows": 25})
+    conn.send(
+        {"op": "login", "tool": tool, "action": action, "cols": 90, "rows": 25, "route": None}
+    )
     return conn
 
 

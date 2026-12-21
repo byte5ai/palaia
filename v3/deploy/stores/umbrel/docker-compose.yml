@@ -81,6 +81,9 @@ services:
       # The hub shares the daemon's network namespace and reaches add-ons by
       # address; there is no hub container on that daemon to join.
       PALAIA_HUB_NETWORK: host
+      # The daemon above does not know this container, so the route gateway
+      # (SPEC-709) is started from this image, pulled there by name.
+      PALAIA_SUPERVISOR_IMAGE: ghcr.io/byte5ai/palaia:stable
     volumes:
       - ${APP_DATA_DIR}/docker-run:/run/palaia-docker
       - ${APP_DATA_DIR}/addons-control:/run/palaia-addons

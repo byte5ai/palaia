@@ -9,6 +9,9 @@ names is enforced here and nowhere else:
 - :func:`container_create_body` is the only function that builds a Docker
   ``containers/create`` body. Its posture is fixed; the spec chooses only
   the image, the environment, the declared ports and the two permissions.
+- :func:`route_gateway_create_body` is the only body of the route gateway
+  (SPEC-709), the one container the supervisor runs that is no add-on: the
+  supervisor's own image under the same fixed posture.
 - :func:`is_managed` decides whether an existing container, network or
   volume belongs to the supervisor. Nothing it did not label is ever
   stopped, changed or removed.
@@ -21,7 +24,14 @@ import json
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from ..netroute.common import (
+    GATEWAY_CONFIG_ENV,
+    GATEWAY_NETWORK,
+    GATEWAY_PORT,
+    GATEWAY_VOLUME,
+)
 
 #: Label every object the supervisor creates carries, with this value.
 MANAGED_LABEL = "ai.palaia.managed-by"
@@ -30,6 +40,10 @@ MANAGED_VALUE = "palaia-addons"
 ADDON_LABEL = "ai.palaia.addon"
 #: Label carrying the hash of the spec the container was created from.
 SPEC_LABEL = "ai.palaia.spec"
+#: Label carrying the hash of the network route a container was created
+#: with (SPEC-709); absent without one. It is not part of the spec label:
+#: the spec's fingerprint is the hub's approval identity, the route is not.
+ROUTE_LABEL = "ai.palaia.route"
 #: Labels carrying the declared MCP and web-view ports.
 PORT_LABEL = "ai.palaia.port"
 WEB_PORT_LABEL = "ai.palaia.web-port"
@@ -91,6 +105,42 @@ def volume_name(key: str) -> str:
     return f"palaia-addon-{check_key(key)}-data"
 
 
+def _check_env(value: dict[str, str]) -> dict[str, str]:
+    if len(value) > MAX_ENV_VARS:
+        raise ValueError(f"at most {MAX_ENV_VARS} environment variables")
+    for name, item in value.items():
+        if not ENV_NAME_PATTERN.match(name):
+            raise ValueError(f"{name!r} is not a valid environment variable name")
+        if len(item) > MAX_ENV_VALUE or "\x00" in item:
+            raise ValueError(f"the value of {name} is too long or contains a NUL byte")
+    return value
+
+
+def _hash(value: Any) -> str:
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+
+
+class AddonRoute(BaseModel):
+    """The network route of an add-on (SPEC-709): the environment that sends
+    its traffic to the route gateway. The supervisor does not read it; with
+    a route the add-on loses the egress network, and the gateway, joined to
+    its own network, is its only way out."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    env: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("env")
+    @classmethod
+    def _env(cls, value: dict[str, str]) -> dict[str, str]:
+        return _check_env(value)
+
+    def fingerprint(self) -> str:
+        """The hash the container carries as :data:`ROUTE_LABEL`."""
+        return _hash(self.model_dump())
+
+
 class AddonSpec(BaseModel):
     """Everything a caller can ask of an add-on container."""
 
@@ -107,6 +157,9 @@ class AddonSpec(BaseModel):
     network: bool = False
     #: The ``filesystem`` permission: a writable root filesystem.
     writable_root: bool = False
+    #: The network route (SPEC-709); ``None``: the add-on's egress, if it
+    #: has the ``network`` permission, is the shared egress network.
+    route: AddonRoute | None = None
 
     @field_validator("image")
     @classmethod
@@ -118,19 +171,32 @@ class AddonSpec(BaseModel):
     @field_validator("env")
     @classmethod
     def _env(cls, value: dict[str, str]) -> dict[str, str]:
-        if len(value) > MAX_ENV_VARS:
-            raise ValueError(f"at most {MAX_ENV_VARS} environment variables")
-        for name, item in value.items():
-            if not ENV_NAME_PATTERN.match(name):
-                raise ValueError(f"{name!r} is not a valid environment variable name")
-            if len(item) > MAX_ENV_VALUE or "\x00" in item:
-                raise ValueError(f"the value of {name} is too long or contains a NUL byte")
-        return value
+        return _check_env(value)
+
+    @model_validator(mode="after")
+    def _route_needs_network(self) -> AddonSpec:
+        # A route is a way out; an add-on without the permission has none.
+        if self.route is not None and not self.network:
+            raise ValueError("a route needs the network permission")
+        return self
 
     def fingerprint(self) -> str:
-        """A stable hash of the spec, stored on the container as a label."""
-        canonical = json.dumps(self.model_dump(), sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+        """A stable hash of the spec, stored on the container as a label.
+
+        The route is left out: the fingerprint is what the hub approved and
+        records, and a route change must not make an approved add-on look
+        unapproved. The route has its own label (:data:`ROUTE_LABEL`).
+        """
+        return _hash(self.model_dump(exclude={"route"}))
+
+    def route_fingerprint(self) -> str | None:
+        return None if self.route is None else self.route.fingerprint()
+
+    def container_env(self) -> dict[str, str]:
+        """The container's environment: its own, and the route's on top."""
+        if self.route is None:
+            return dict(self.env)
+        return {**self.env, **self.route.env}
 
 
 def labels(key: str, *, spec: AddonSpec | None = None) -> dict[str, str]:
@@ -140,6 +206,9 @@ def labels(key: str, *, spec: AddonSpec | None = None) -> dict[str, str]:
         result[PORT_LABEL] = str(spec.port)
         if spec.web_port is not None:
             result[WEB_PORT_LABEL] = str(spec.web_port)
+        route = spec.route_fingerprint()
+        if route is not None:
+            result[ROUTE_LABEL] = route
     return result
 
 
@@ -159,7 +228,7 @@ def container_create_body(key: str, spec: AddonSpec) -> dict[str, Any]:
         exposed[f"{spec.web_port}/tcp"] = {}
     return {
         "Image": spec.image,
-        "Env": [f"{name}={value}" for name, value in sorted(spec.env.items())],
+        "Env": [f"{name}={value}" for name, value in sorted(spec.container_env().items())],
         "Labels": labels(key, spec=spec),
         "ExposedPorts": exposed,
         "HostConfig": {
@@ -229,6 +298,9 @@ JOB_LABEL = "ai.palaia.job"
 #: Label carrying the run a script-step container belongs to (``JobSpec.run``),
 #: so a stop for one run never reaches the next run's step (#1149).
 JOB_RUN_LABEL = "ai.palaia.job.run"
+#: Label on the network of one routed script step (SPEC-709): the step's
+#: own internal network, whose only way out is the route gateway.
+JOB_NETWORK_LABEL = "ai.palaia.job-network"
 #: The bootstrap a job container runs: the script arrives in an environment
 #: variable, never as a file on the host, and runs isolated (``-I``).
 JOB_COMMAND: tuple[str, ...] = (
@@ -246,13 +318,25 @@ JOB_MAX_SECONDS = 600
 JOB_MAX_OUTPUT = 64 * 1024
 
 
+class JobRoute(AddonRoute):
+    """The network route of a script step (SPEC-709): its environment."""
+
+    @field_validator("env")
+    @classmethod
+    def _no_script(cls, value: dict[str, str]) -> dict[str, str]:
+        if "PALAIA_SCRIPT" in value:
+            raise ValueError("PALAIA_SCRIPT is the step's script, not a route variable")
+        return value
+
+
 class JobSpec(BaseModel):
     """One script step: everything a caller can ask of a one-shot container.
 
     Like :class:`AddonSpec`, it has no field for privileges, host paths,
     devices, namespaces, ports or capabilities. A job never reaches the hub:
-    its container has no network (``none``) or only the shared egress
-    network, never an add-on network the hub joins.
+    its container has no network (``none``), only the shared egress
+    network, or with a route (SPEC-709) only an internal network of its own
+    that the route gateway joins; never an add-on network the hub joins.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -264,6 +348,8 @@ class JobSpec(BaseModel):
     #: The caller's run this step belongs to: a stop for that run also
     #: cancels the step while its image is still being fetched.
     run: str = Field(default="", max_length=80, pattern=r"^[A-Za-z0-9._-]*$")
+    #: The network route of a step with internet access (SPEC-709).
+    route: JobRoute | None = None
 
     @field_validator("image")
     @classmethod
@@ -271,6 +357,12 @@ class JobSpec(BaseModel):
         if not PINNED_IMAGE_PATTERN.match(value):
             raise ValueError("the image must be pinned to a digest: name[:tag]@sha256:<digest>")
         return value
+
+    @model_validator(mode="after")
+    def _route_needs_network(self) -> JobSpec:
+        if self.route is not None and not self.network:
+            raise ValueError("a route needs network access")
+        return self
 
     @field_validator("script")
     @classmethod
@@ -307,23 +399,51 @@ def job_labels(key: str, run: str = "") -> dict[str, str]:
     return labels
 
 
+def job_network_name(key: str, token: str) -> str:
+    """The network of one routed script step; ``token`` is the one its
+    container name carries."""
+    return f"palaia-job-{check_key(key)}-{token}"
+
+
+def job_network_create_body(key: str, token: str) -> dict[str, Any]:
+    """A routed step's own network: internal, so the gateway is its only way out."""
+    return {
+        "Name": job_network_name(key, token),
+        "Driver": "bridge",
+        "Internal": True,
+        "CheckDuplicate": True,
+        "Labels": {**job_labels(key), JOB_NETWORK_LABEL: "1"},
+    }
+
+
 def job_volume_create_body(key: str) -> dict[str, Any]:
     return {"Name": job_volume_name(key), "Driver": "local", "Labels": job_labels(key)}
 
 
-def job_container_create_body(key: str, spec: JobSpec) -> dict[str, Any]:
+def job_container_create_body(
+    key: str, spec: JobSpec, *, network: str | None = None
+) -> dict[str, Any]:
     """The Docker ``containers/create`` body for one script step, posture fixed.
 
     ADR-008's rules, as for an add-on: nothing privileged, all capabilities
     dropped, ``no-new-privileges``, a read-only root, memory and process
     ceilings, no host path (only the owner's named volume), no published
     port, no restart. Its network is ``none``, or the shared egress network
-    when the step asked for internet access.
+    when the step asked for internet access, or, for a step with a route,
+    ``network``: its own internal network (:func:`job_network_name`).
     """
+    if spec.route is not None and network is None:
+        raise PolicyError("a script step with a route runs on its own network")
+    if spec.route is None:
+        network = EGRESS_NETWORK if spec.network else "none"
+    assert network is not None
+    env = [f"PALAIA_SCRIPT={spec.script}"]
+    if spec.route is not None:
+        env += [f"{name}={value}" for name, value in sorted(spec.route.env.items())]
     return {
         "Image": spec.image,
         "Cmd": list(JOB_COMMAND),
-        "Env": [f"PALAIA_SCRIPT={spec.script}"],
+        "Env": env,
         "Labels": job_labels(key, spec.run),
         "WorkingDir": DATA_PATH,
         "NetworkDisabled": not spec.network,
@@ -338,7 +458,7 @@ def job_container_create_body(key: str, spec: JobSpec) -> dict[str, Any]:
             "MemorySwap": JOB_MEMORY_BYTES,
             "PidsLimit": JOB_PIDS_LIMIT,
             "Init": True,
-            "NetworkMode": EGRESS_NETWORK if spec.network else "none",
+            "NetworkMode": network,
             "IpcMode": "private",
             "PortBindings": {},
             "PublishAllPorts": False,
@@ -358,8 +478,148 @@ def job_container_create_body(key: str, spec: JobSpec) -> dict[str, Any]:
     }
 
 
+# --------------------------------------------------- route gateway (SPEC-709)
+
+#: Label marking the route gateway container (and nothing else).
+GATEWAY_LABEL = "ai.palaia.route-gateway"
+#: Label carrying the hash of the configuration the gateway was created with.
+GATEWAY_CONFIG_LABEL = "ai.palaia.route-config"
+#: What the gateway runs: the supervisor's own image, another command.
+GATEWAY_COMMAND: tuple[str, ...] = ("palaia", "route-gateway")
+#: The image's own non-root user (v3/deploy/Dockerfile).
+GATEWAY_USER = "1000:1000"
+#: Ceilings of the gateway: a proxy and, for an exit node, tailscaled.
+GATEWAY_MEMORY_BYTES = 256 * 1024 * 1024
+GATEWAY_PIDS_LIMIT = 128
+GATEWAY_TMPFS_OPTIONS = "rw,nosuid,nodev,size=64m"
+#: The largest configuration accepted, serialized (it travels in one
+#: environment variable).
+GATEWAY_MAX_CONFIG = 64 * 1024
+
+
+def gateway_config_json(config: dict[str, Any]) -> str:
+    """The configuration as the gateway gets it; refused above the size cap.
+
+    The supervisor does not read it: it carries the route's credentials to
+    the gateway and nowhere else (no label, no log).
+    """
+    if not isinstance(config, dict):
+        raise PolicyError("the route gateway's configuration must be a JSON object.")
+    text = json.dumps(config, sort_keys=True, separators=(",", ":"))
+    if len(text) > GATEWAY_MAX_CONFIG or "\x00" in text:
+        raise PolicyError(
+            f"the route gateway's configuration is larger than {GATEWAY_MAX_CONFIG} bytes."
+        )
+    return text
+
+
+def gateway_config_hash(config_json: str) -> str:
+    return hashlib.sha256(config_json.encode("utf-8")).hexdigest()[:32]
+
+
+def gateway_labels(config_hash: str | None = None) -> dict[str, str]:
+    result = {MANAGED_LABEL: MANAGED_VALUE, GATEWAY_LABEL: "1"}
+    if config_hash is not None:
+        result[GATEWAY_CONFIG_LABEL] = config_hash
+    return result
+
+
+def is_gateway(obj_labels: dict[str, str] | None) -> bool:
+    """Whether an object is the supervisor's route gateway (or its network
+    or volume)."""
+    found = obj_labels or {}
+    return is_managed(found) and found.get(GATEWAY_LABEL) == "1"
+
+
+def route_gateway_create_body(image: str, config_json: str) -> dict[str, Any]:
+    """The Docker ``containers/create`` body of the route gateway, posture fixed.
+
+    As for an add-on (ADR-008): nothing privileged, every capability
+    dropped, ``no-new-privileges``, a read-only root, a tmpfs ``/tmp``,
+    memory and process ceilings, no host path (only its own volume at
+    ``/data``, which keeps the Tailscale device's state), no published
+    port. It runs as the image's non-root user and restarts unless stopped.
+    Its one network is :data:`GATEWAY_NETWORK`, which has egress; the
+    networks of routed add-ons and script steps are joined later, with the
+    alias ``palaia-route``.
+    """
+    config_hash = gateway_config_hash(config_json)
+    return {
+        "Image": image,
+        "Entrypoint": list(GATEWAY_COMMAND),
+        "Cmd": [],
+        "User": GATEWAY_USER,
+        "WorkingDir": DATA_PATH,
+        "Env": [f"{GATEWAY_CONFIG_ENV}={config_json}"],
+        "Labels": gateway_labels(config_hash),
+        "ExposedPorts": {f"{GATEWAY_PORT}/tcp": {}},
+        "HostConfig": {
+            "Privileged": False,
+            "CapDrop": ["ALL"],
+            "CapAdd": [],
+            "SecurityOpt": ["no-new-privileges:true"],
+            "ReadonlyRootfs": True,
+            "Tmpfs": {"/tmp": GATEWAY_TMPFS_OPTIONS},
+            "Memory": GATEWAY_MEMORY_BYTES,
+            "MemorySwap": GATEWAY_MEMORY_BYTES,
+            "PidsLimit": GATEWAY_PIDS_LIMIT,
+            "Init": True,
+            "NetworkMode": GATEWAY_NETWORK,
+            "IpcMode": "private",
+            "PortBindings": {},
+            "PublishAllPorts": False,
+            "Devices": [],
+            "Binds": [],
+            "Mounts": [
+                {
+                    "Type": "volume",
+                    "Source": GATEWAY_VOLUME,
+                    "Target": DATA_PATH,
+                    "ReadOnly": False,
+                }
+            ],
+            "RestartPolicy": {"Name": "unless-stopped"},
+            "LogConfig": LOG_CONFIG,
+        },
+        "NetworkingConfig": {"EndpointsConfig": {GATEWAY_NETWORK: {}}},
+    }
+
+
+def gateway_network_create_body() -> dict[str, Any]:
+    """The gateway's own network: a bridge with egress, like the egress network."""
+    return {
+        "Name": GATEWAY_NETWORK,
+        "Driver": "bridge",
+        "Internal": False,
+        "CheckDuplicate": True,
+        "Labels": gateway_labels(),
+    }
+
+
+def gateway_volume_create_body() -> dict[str, Any]:
+    return {"Name": GATEWAY_VOLUME, "Driver": "local", "Labels": gateway_labels()}
+
+
 __all__ = [
     "ADDON_LABEL",
+    "GATEWAY_COMMAND",
+    "GATEWAY_CONFIG_LABEL",
+    "GATEWAY_LABEL",
+    "GATEWAY_MAX_CONFIG",
+    "GATEWAY_USER",
+    "JOB_NETWORK_LABEL",
+    "ROUTE_LABEL",
+    "AddonRoute",
+    "JobRoute",
+    "gateway_config_hash",
+    "gateway_config_json",
+    "gateway_labels",
+    "gateway_network_create_body",
+    "gateway_volume_create_body",
+    "is_gateway",
+    "job_network_create_body",
+    "job_network_name",
+    "route_gateway_create_body",
     "JOB_LABEL",
     "JOB_RUN_LABEL",
     "JobResult",

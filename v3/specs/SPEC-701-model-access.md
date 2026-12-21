@@ -202,6 +202,22 @@ note not yet installed or signed in, and the Overview links there until the
 person dismisses it. A later run that gives the helper a person's account
 again removes the note.
 
+## Amendment 2026-12-21: the network route (issue #1242)
+
+The AI tools, their status, sign-in and installer follow the owner's network
+route (SPEC-709). Helper protocol 1.1.0: `detect`, `run`, `install` and
+`login` take a required `route` key; the helper sets the proxy variables
+(and `NODE_USE_ENV_PROXY=1`) in the tool's environment and confines each
+process it starts with Landlock to TCP connections to the route's port,
+palaia's own MCP port and port 53. The new op `route_check` tells whether the
+route works under that confinement and whether a direct connection is
+blocked; `detect` reports whether the confinement is available. The unit
+keeps `NoNewPrivileges=yes` and gets no network deny of its own: the
+confinement is per process, so the helper's own traffic is unchanged. A
+hub talking to a 1.0 helper sends no route only while the request's tools
+are on `direct`; a routed request is refused with "update palaia" and starts
+nothing.
+
 ## Deliverables
 1. Host helper (small, no network, systemd unit), installer and Pi image
    integration with the user's consent, socket mount in `run_hub`.

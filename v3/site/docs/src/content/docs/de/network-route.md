@@ -1,0 +1,153 @@
+---
+title: Wählen, wie palaia ins Internet kommt
+description: Schick palaia, seine Add-ons und die KI-Werkzeuge auf deinem Server über einen Proxy oder einen Exit-Node deines Tailscale-Netzes, für alle zusammen oder einzeln, und prüfe, dass jedes ihn wirklich nutzt.
+translated_from:
+  _frontmatter: "fe8c1c1175"
+  _intro: "8c9810f6a4"
+  choose-a-route: "5d34fe60ce"
+  a-proxy: "8f8602cf45"
+  a-tailscale-exit-node: "1f027a30d5"
+  a-different-route-for-one-part: "796b3acde4"
+  what-always-stays-direct: "70aae6643f"
+  check-that-it-works: "215653c9a0"
+  let-your-ai-change-the-route: "198851e225"
+  what-the-route-does-not-cover: "4dadde427b"
+  the-browser-add-on: "c9a95005b8"
+---
+
+palaia verbindet sich für vieles mit dem Internet: um nach Updates zu suchen,
+den Add-on-Katalog zu laden, für deine Messenger und Webhooks, für die Add-ons
+selbst und für die KI-Werkzeuge auf deinem Server. Normalerweise nutzt all das
+die eigene Verbindung dieses Servers, und die meisten Server brauchen nichts
+anderes.
+
+Unter **Einstellungen › Netzwerkroute** kannst du diesen Verkehr einen anderen
+Weg nehmen lassen:
+
+- über einen **Proxy**, für ein Firmennetz, das Verkehr nur über einen Proxy
+  nach draußen lässt;
+- über einen **Tailscale-Exit-Node**, ein Gerät in deinem Tailscale-Netz, das
+  den Verkehr weiterleitet, etwa einen Router zu Hause oder im Büro. Nimm ihn
+  für Dienste, die Anfragen aus Rechenzentren ablehnen oder drosseln, oder um
+  von einer festen, bekannten Adresse aus ins Internet zu gehen.
+
+Du wählst eine Route für den ganzen Server und, wo du sie brauchst, eine
+andere für einen einzelnen Teil von palaia.
+
+<!-- screenshot: Settings › Network route with the proxy route chosen and the route per component -->
+
+## Eine Route wählen {#choose-a-route}
+
+Unter **Route für den ganzen Server** wählst du eine von dreien:
+
+| Route | Was passiert |
+|---|---|
+| Die eigene Verbindung dieses Servers | palaia verbindet sich so wie der Server selbst (die Voreinstellung). |
+| Proxy | Alles geht über den Proxy, den du angibst. |
+| Tailscale-Exit-Node | palaia tritt deinem Tailscale-Netz als eigenes Gerät bei und schickt den Verkehr über den Exit-Node, den du angibst. |
+
+Fülle dann aus, was die Route braucht, und drück **Speichern**. palaia
+übernimmt sie sofort: Add-ons, deren Route sich ändert, starten einmal neu.
+
+### Ein Proxy {#a-proxy}
+
+- **Proxy-Adresse** beginnt mit `http://` oder `socks5://`, danach Host und
+  Port, etwa `http://proxy.example.com:3128`. Schreib keinen Benutzernamen und
+  kein Passwort in die Adresse.
+- **Benutzername** und **Passwort** nur, wenn der Proxy sie verlangt. palaia
+  bewahrt das Passwort in seinem Geheimnisspeicher auf und zeigt es nie wieder
+  an; gib ein neues ein, um es zu ersetzen, oder klick auf **Passwort
+  entfernen**.
+
+### Ein Tailscale-Exit-Node {#a-tailscale-exit-node}
+
+- **Exit-Node** ist der Name des Geräts oder seine Tailscale-IP-Adresse. Gib
+  das Gerät vorher in der Tailscale-Admin-Konsole als Exit-Node frei.
+- **Tailscale-Auth-Key**: Erstelle einen in der Tailscale-Admin-Konsole unter
+  **Settings › Keys**. palaia braucht ihn einmal, um deinem Netz beizutreten,
+  und bewahrt ihn in seinem Geheimnisspeicher auf.
+
+palaias eigenes Gerät in deinem Netz leitet nur palaias Verkehr weiter. Der
+Server selbst und Tailscale, falls es auf dem Server läuft, behalten ihre
+eigenen Routen.
+
+## Eine andere Route für einen Teil {#a-different-route-for-one-part}
+
+Unter **Route je Komponente** hat jeder Teil von palaia seine eigene Zeile:
+
+- **palaia** selbst: Updates, der Add-on-Katalog, Messenger, Webhooks,
+  Agenten-Ziele, verbundene Server und Anmeldungen;
+- jedes **KI-Werkzeug** auf deinem Server, einschließlich seiner Anmeldung und
+  seiner Installation;
+- jedes installierte **Add-on**.
+
+Jeder Teil nutzt die Route für den ganzen Server, außer du wählst für ihn
+**Eigene Verbindung**, **Proxy** oder **Exit-Node**. Es gibt einen Proxy und
+einen Exit-Node pro Server; eine Zeile wählt nur, welchen davon sie nutzt. So
+kannst du zum Beispiel palaia bei seiner eigenen Verbindung lassen und nur ein
+KI-Werkzeug über den Exit-Node schicken.
+
+## Was immer direkt bleibt {#what-always-stays-direct}
+
+Adressen in deinen eigenen Netzen gehen nie über die Route: der Server selbst,
+dein Netz zu Hause oder im Büro und dein Tailscale-Netz (Adressen von `10.x`,
+`172.16.x` bis `172.31.x`, `192.168.x` und `100.64.x` bis `100.127.x` sowie
+Namen, die auf `.local`, `.lan`, `.internal`, `.home.arpa` oder `.ts.net`
+enden). Ein verbundener Server oder Webhook in deinem eigenen Netz
+funktioniert weiter wie bisher.
+
+## Prüfen, ob es funktioniert {#check-that-it-works}
+
+**Zustand der Route** oben auf der Seite zeigt den Proxy und den Exit-Node: ob
+palaia sie erreichen kann und über welche Adresse palaia ins Internet geht.
+**Jetzt prüfen** versucht es sofort noch einmal.
+
+Jede Zeile unter **Route je Komponente** zeigt, wie es um diesen Teil steht:
+
+| Zustand | Bedeutung |
+|---|---|
+| Funktioniert | Sein Verkehr geht über die Route; die Zeile zeigt die Adresse, über die er ins Internet geht. |
+| Fehlgeschlagen | Die Route ist gesetzt, funktioniert aber gerade nicht. Die Zeile sagt, warum. |
+| Noch kein Verkehr über die Route | Die Route ist gesetzt, aber der Teil hat sich seitdem mit nichts verbunden. |
+| Ignoriert die Route | Er lief, seit die Route gesetzt ist, aber nichts von seinem Verkehr ging über sie. |
+| Auf diesem Server nicht erzwungen | Dieser Server kann ihn nicht an die Route binden; er könnte sich also weiterhin direkt verbinden. |
+
+Ein Teil, der auf einen Proxy oder einen Exit-Node gesetzt ist, weicht nie auf
+die eigene Verbindung dieses Servers aus. Funktioniert die Route nicht, bleibt
+dieser Teil offline, bis sie wieder funktioniert, und die Seite sagt das.
+
+Ein KI-Werkzeug ist an seine Route gebunden: Es kann sich nur mit der Route
+und mit palaia selbst verbinden. Das braucht einen Linux-Kernel 6.7 oder
+neuer; auf einem älteren steht in seiner Zeile **Auf diesem Server nicht
+erzwungen**.
+
+## Deine KI die Route ändern lassen {#let-your-ai-change-the-route}
+
+Deine KI-App kann die Route mit den Einstellungs-Tools lesen und ändern, so
+wie jede andere Einstellung (siehe
+[Lass deine KI palaia verwalten](/manage-palaia/)). Bitte sie zum Beispiel:
+„Schick die KI-Werkzeuge auf meinem palaia-Server über den Proxy.“ Sie setzt
+das Proxy-Passwort und den Tailscale-Auth-Key als Geheimnisse, nie als
+Einstellung, damit sie nie in einer Antwort auftauchen.
+
+## Was die Route nicht abdeckt {#what-the-route-does-not-cover}
+
+- **Add-ons und Updates herunterladen.** Docker lädt sie selbst herunter und
+  folgt Dockers eigener Proxy-Einstellung, nicht dieser.
+- **palaia installieren.** Der Installationsbefehl läuft, bevor palaia läuft.
+- **Der eigene Verkehr des Servers.** Programme auf dem Server, die palaia
+  nicht gestartet hat, behalten die Verbindung des Servers.
+- **Programme für verbundene Server.** Startet palaia einen verbundenen
+  Server als Programm auf dem Server, bekommt es die Proxy-Einstellungen der
+  Route, aber palaia kann es nicht daran binden: Ein Programm, das sie
+  übergeht, verbindet sich direkt.
+
+## Das Browser-Add-on {#the-browser-add-on}
+
+Der [Browser](/marketplace/#the-browser) hatte früher eine eigene
+Routen-Einstellung. Jetzt folgt er dieser Seite wie jedes andere Add-on. Eine
+Route, die du dort eingestellt hattest, ist einmalig hierher umgezogen: Die
+Zeile des Browsers unter **Route je Komponente** zeigt sie, und sein Proxy oder
+Exit-Node hat die Felder oben ausgefüllt, falls sie noch leer waren. Das
+frühere Gerät des Browsers in deinem Tailscale-Netz wird nicht mehr genutzt;
+du kannst es in der Tailscale-Admin-Konsole entfernen.

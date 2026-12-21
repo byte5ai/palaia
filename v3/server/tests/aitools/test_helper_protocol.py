@@ -13,6 +13,7 @@ import stat
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _helper_harness import NO_ROUTES
 
 from palaia_hub.aitools import helper as h
 
@@ -28,6 +29,7 @@ GOOD_RUN: dict[str, Any] = {
     "token": TOKEN,
     "timeout": 300,
     "max_turns": 20,
+    "route": None,
 }
 GOOD_LOGIN: dict[str, Any] = {
     "op": "login",
@@ -35,6 +37,7 @@ GOOD_LOGIN: dict[str, Any] = {
     "action": "sign_in",
     "cols": 80,
     "rows": 24,
+    "route": None,
 }
 
 
@@ -54,12 +57,20 @@ _DROP = object()
 @pytest.mark.parametrize(
     "request_",
     [
-        {"op": "detect", "refresh": False},
-        {"op": "detect", "refresh": True},
+        {
+            "op": "detect",
+            "refresh": False,
+            "route": NO_ROUTES,
+        },
+        {
+            "op": "detect",
+            "refresh": True,
+            "route": NO_ROUTES,
+        },
         GOOD_RUN,
         _with(GOOD_RUN, tool="grok", timeout=30, max_turns=1),
         _with(GOOD_RUN, timeout=3600, max_turns=200, mcp_url="https://hub.example:8443/mcp"),
-        {"op": "install", "tool": "agy"},
+        {"op": "install", "tool": "agy", "route": None},
         GOOD_LOGIN,
         _with(GOOD_LOGIN, action="sign_out", cols=500, rows=200),
         _with(GOOD_LOGIN, cols=20, rows=5),
@@ -245,7 +256,13 @@ def test_foreign_peer_uid_is_closed_without_reply(start_helper: Any, henv: Helpe
     conn = client.connect()
     # The helper may close the connection before the request is written.
     with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-        conn.send({"op": "detect", "refresh": False})
+        conn.send(
+            {
+                "op": "detect",
+                "refresh": False,
+                "route": NO_ROUTES,
+            }
+        )
     assert conn.frame(timeout=10) is None
     assert conn.raw == b""
     # Nothing was run for the stranger.

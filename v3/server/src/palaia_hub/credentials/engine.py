@@ -58,6 +58,7 @@ from typing import Any
 import httpx
 from httpx import _decoders as _httpx_decoders
 
+from ..netroute.transport import wrap
 from ..security.quiet_http_log import MUTED as HTTP_LOG_MUTED
 from .addresses import (
     CheckedBackend,
@@ -577,9 +578,17 @@ class GatewayEngine:
             }
         else:
             mounts = None
+        # The hub's network route (SPEC-709): on a route other than direct,
+        # the gateway's tunnel goes to the checked address too.
         return httpx.AsyncClient(
-            transport=CheckedTransport(verify=verify, backend=backend()),
-            mounts=mounts,
+            transport=wrap(
+                CheckedTransport(verify=verify, backend=backend()),
+                direct_mounts=mounts,
+                proxied=lambda url: CheckedTransport(
+                    verify=verify, backend=backend(httpx.Proxy(url))
+                ),
+                resolve=resolve,
+            ),
             # One client serves every caller and credential: a provider's
             # Set-Cookie kept here would ride along on the next caller's
             # request. Cookies stay between a caller and the provider.

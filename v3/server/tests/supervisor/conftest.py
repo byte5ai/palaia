@@ -120,9 +120,12 @@ class FakeDocker:
             self.containers[name] = {
                 "Id": cid,
                 "Name": f"/{name}",
+                # Like Docker: the image the container runs, by id.
+                "Image": body["Image"],
                 "Config": {
                     "Labels": dict(body["Labels"]),
                     "Image": body["Image"],
+                    "Env": list(body.get("Env", [])),
                     "ExposedPorts": body.get("ExposedPorts", {}),
                 },
                 "HostConfig": body["HostConfig"],
@@ -167,6 +170,13 @@ class FakeDocker:
                 del self.containers[name]
                 return httpx.Response(204)
 
+        if path == "/networks" and method == "GET":
+            label = json.loads(params["filters"])["label"][0]
+            k, _, v = label.partition("=")
+            return httpx.Response(
+                200,
+                json=[n for n in self.networks.values() if n["Labels"].get(k) == v],
+            )
         if path == "/networks/create":
             assert body is not None
             self.networks[body["Name"]] = {
@@ -203,7 +213,11 @@ class FakeDocker:
             item = self._find_container(body["Container"])
             assert item is not None
             if action == "connect":
-                item["NetworkSettings"]["Networks"][name] = {"IPAddress": "172.31.0.9"}
+                aliases = (body.get("EndpointConfig") or {}).get("Aliases") or []
+                item["NetworkSettings"]["Networks"][name] = {
+                    "IPAddress": "172.31.0.9",
+                    "Aliases": aliases,
+                }
                 return httpx.Response(200)
             if action == "disconnect":
                 # Docker 29 refuses to disconnect what is not connected (seen

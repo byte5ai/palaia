@@ -1,0 +1,18 @@
+/* =============================================================
+   Settings › Network route (SPEC-709). Page-specific layout only; every
+   value is a token (tokens.css) or a component constant.
+   ============================================================= */
+
+/* The route column: the select and, under it, the route in effect. */
+.netroute-route { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.netroute-select { min-width: 160px; }
+
+/* The status column: the pill, then what was seen, one line each. */
+.netroute-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; }
+
+/* Addresses, names and the hub's own details may be long single words. */
+.netroute-break { overflow-wrap: anywhere; }
+
+@media (max-width: 767px) {
+  .netroute-select { min-width: 0; }
+}

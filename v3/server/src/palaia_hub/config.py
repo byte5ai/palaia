@@ -34,6 +34,7 @@ from pydantic import (
 # package imports only the stdlib — nothing from MCP, the gateway or the
 # vault — so it is as safe to import this early as the modules below.
 from .aitools.model_settings import ModelSettings
+from .netroute.settings import NetworkSettings
 from .nudges.models import DEFAULT_SIMILAR_NOTE_THRESHOLD
 
 # SPEC-502: the hub's one on-disk posture rule, applied to `config.yaml`
@@ -1197,6 +1198,11 @@ class HubConfig(BaseModel):
     #: its token, exactly as an upstream does. See
     #: :class:`palaia_hub.telegram.models.TelegramSettings`.
     telegram: TelegramSettings | None = None
+    #: How everything palaia runs reaches the internet (SPEC-709): direct,
+    #: a proxy or a Tailscale exit node, server-wide with per-component
+    #: overrides. Written by ``PUT /api/network``; its two credentials are
+    #: secrets, never here. See :class:`palaia_hub.netroute.settings.NetworkSettings`.
+    network: NetworkSettings = Field(default_factory=NetworkSettings)
 
     @model_validator(mode="before")
     @classmethod

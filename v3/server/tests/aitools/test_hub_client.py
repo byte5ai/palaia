@@ -59,7 +59,8 @@ async def test_detect_validates_and_drops_unknown_fields(fake: FakeHelper) -> No
     fake.ready_tool("codex")
     result = await HelperClient(fake.path).detect(refresh=True)
 
-    assert fake.requests == [{"op": "detect", "refresh": True}]
+    no_routes = {"claude": None, "codex": None, "agy": None, "grok": None}
+    assert fake.requests == [{"op": "detect", "refresh": True, "route": no_routes}]
     assert result.helper.mem_mb == 8192
     assert "unknown_future_field" not in result.helper.model_dump()
     codex = result.tool("codex")
@@ -104,6 +105,7 @@ async def test_run_sends_exactly_the_contract_fields(fake: FakeHelper) -> None:
             "token": "plt_abcdefgh.0123456789abcdef",
             "timeout": 120,
             "max_turns": 7,
+            "route": None,
         }
     ]
     assert result.exit_code == 0 and result.text == "nothing to do"
@@ -143,6 +145,7 @@ async def test_login_is_a_duplex_stream(fake: FakeHelper) -> None:
         "action": "sign_in",
         "cols": 300,
         "rows": 40,
+        "route": None,
     }
     assert bytes(fake.login_input) == b"FAKE-1234\r"
     assert fake.resizes == [(120, 33)]

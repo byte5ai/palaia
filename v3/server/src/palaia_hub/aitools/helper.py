@@ -16,7 +16,26 @@ over a Unix socket, nothing else:
   ``install TOOL`` on the command line, which the installer uses when
   securing a server moves the helper to its own user, issue #826);
 - ``login``: the tool's own sign-in or sign-out command in a pseudo-terminal,
-  connected to the dashboard.
+  connected to the dashboard;
+- ``route_check``: whether a tool's network route works under exactly the
+  tool's environment and confinement (SPEC-709).
+
+**The network route (SPEC-709).** ``detect``, ``run``, ``install`` and
+``login`` carry the route each tool's processes take to the internet: the
+route gateway's proxy URL (with a per-tool credential) and ``NO_PROXY``, or
+``null`` for direct (``detect`` also takes ``false``: that tool's route
+cannot be used right now, so none of its programs is started). With a
+route, every process the helper starts for that tool (version, status, the
+Grok probe, sign-in, the restriction check, run, installer) gets the proxy
+variables and, where the kernel has Landlock network rules (ABI 4 or
+later), is confined before ``exec`` so that it can open TCP connections
+only to the proxy's port, the run's MCP port and port 53 (DNS); from ABI
+10 on, UDP datagrams likewise only to port 53. Listening stays
+unrestricted. Without Landlock network rules the route is applied through
+the variables alone and ``detect`` says so (``route_enforcement: null``
+with the reason). The proxy URL holds a
+credential: it is never logged, and a refused route is described by its
+field, never its value.
 
 Every command line is fixed in this file. The hub chooses an operation and a
 tool, and for ``run`` the prompt, URL, token and limits; it never sends a flag
@@ -63,9 +82,12 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import ctypes
 import errno
 import fcntl
+import functools
 import hashlib
+import ipaddress
 import json
 import logging
 import os
@@ -79,6 +101,7 @@ import signal
 import socket
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import termios
@@ -89,7 +112,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-HELPER_VERSION = "1.0.0"
+HELPER_VERSION = "1.1.0"
 
 logger = logging.getLogger("palaia-tools-helper")
 
@@ -105,6 +128,11 @@ MCP_SERVER_NAME = "palaia"
 CANARY_MCP_URL = "http://127.0.0.1:9/mcp"
 CANARY_TOKEN = "palaia-canary-dummy-token"
 CANARY_MAX_TURNS = 4
+
+#: ``Finished.start_error`` when a routed process could not be confined
+#: (the ruleset could not be built, or enforcing it in the child failed):
+#: the process was not started.
+CONFINEMENT_FAILED = "confinement"
 
 LOGIN_LIMIT_SECONDS = 900.0
 INSTALL_LIMIT_SECONDS = 900.0
@@ -167,6 +195,10 @@ class ToolSpec:
     #: Set for every call of the tool (version, status, sign-in, run).
     env: tuple[tuple[str, str], ...]
     sign_in_hint: str
+    #: Set, on top of the proxy variables (:func:`route_env`), for every
+    #: call of the tool while it is on a network route: the tool's own
+    #: switch where it does not follow the standard variables by itself.
+    route_env: tuple[tuple[str, str], ...] = ()
 
 
 TOOLS: dict[str, ToolSpec] = {
@@ -184,6 +216,8 @@ TOOLS: dict[str, ToolSpec] = {
             "Open the link, sign in with your Claude account, then paste the code "
             "the browser shows."
         ),
+        # No switch of its own known yet; the proxy variables alone.
+        route_env=(),
     ),
     "codex": ToolSpec(
         name="codex",
@@ -200,6 +234,8 @@ TOOLS: dict[str, ToolSpec] = {
             "Open the link and enter the code. Device-code sign-in must be turned on "
             "in your ChatGPT security settings."
         ),
+        # No switch of its own known yet; the proxy variables alone.
+        route_env=(),
     ),
     "agy": ToolSpec(
         name="agy",
@@ -218,6 +254,8 @@ TOOLS: dict[str, ToolSpec] = {
             "Open the link, sign in with Google, then paste the authorization code. "
             "Signing out works only inside agy itself."
         ),
+        # No switch of its own known yet; the proxy variables alone.
+        route_env=(),
     ),
     "grok": ToolSpec(
         name="grok",
@@ -234,6 +272,8 @@ TOOLS: dict[str, ToolSpec] = {
             "link (it may go through Cursor) and sign in. palaia keeps its own Grok "
             "sign-in on this server; a grok sign-in you made yourself is not reused."
         ),
+        # No switch of its own known yet; the proxy variables alone.
+        route_env=(),
     ),
 }
 
@@ -438,6 +478,320 @@ _ID_PATTERN = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
 
 
 # --------------------------------------------------------------------------
+# The network route (SPEC-709)
+# --------------------------------------------------------------------------
+
+#: The proxy URL of a route: the gateway's credential is letters, digits,
+#: ``.`` and ``-`` (``aitool-claude.1a2b3c4d`` and a hex password).
+_ROUTE_PROXY_PATTERN = re.compile(
+    r"^http://([A-Za-z0-9.-]{1,64}):([A-Za-z0-9.-]{1,128})@"
+    r"(\[[0-9A-Fa-f:.]{2,45}\]|[A-Za-z0-9.-]{1,253}):([0-9]{1,5})$"
+)
+_DNS_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+#: ``NO_PROXY``: host names, IP addresses and networks, separated by commas.
+_NO_PROXY_PATTERN = re.compile(r"^[A-Za-z0-9.,:/\[\]*_-]{0,2048}$")
+MAX_ROUTE_PROXY_CHARS = 512
+
+#: Where ``route_check`` asks which address a request came from (the same
+#: address service as the gateway's probe, ``ip=`` line).
+ADDRESS_SERVICE_HOST = "www.cloudflare.com"
+ADDRESS_SERVICE_PORT = 443
+ADDRESS_SERVICE_PATH = "/cdn-cgi/trace"
+DNS_PORT = 53
+ROUTE_CHECK_LIMIT_SECONDS = 30.0
+#: Each connection the check's child makes gives up after this.
+ROUTE_CHECK_STEP_SECONDS = 10.0
+
+
+@dataclass(frozen=True)
+class Route:
+    """A validated route for one tool's processes."""
+
+    proxy: str
+    host: str
+    port: int
+    no_proxy: str
+
+    @property
+    def key(self) -> str:
+        """What caches are keyed by: the gateway's address, no credential."""
+        return f"{self.host}:{self.port}"
+
+
+def _route_problem(value: Any) -> str | None:
+    """Why ``value`` is not a route (``None`` is one: direct). The field is
+    named, never its value: the proxy URL holds a credential."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) != {"proxy", "no_proxy"}:
+        return " must be null or an object with exactly the keys no_proxy, proxy"
+    proxy = value["proxy"]
+    shape = ".proxy must be http://<user>:<password>@<host>:<port>"
+    if not isinstance(proxy, str) or len(proxy) > MAX_ROUTE_PROXY_CHARS:
+        return shape
+    match = _ROUTE_PROXY_PATTERN.match(proxy)
+    if match is None:
+        return shape
+    host, port = match.group(3), match.group(4)
+    if host.startswith("["):
+        try:
+            ipaddress.IPv6Address(host[1:-1])
+        except ValueError:
+            return ".proxy host must be an IP address or a DNS name"
+    elif not _host_ok(host):
+        return ".proxy host must be an IP address or a DNS name"
+    if not 1 <= int(port) <= 65535:
+        return ".proxy port must be from 1 to 65535"
+    no_proxy = value["no_proxy"]
+    if not isinstance(no_proxy, str) or not _NO_PROXY_PATTERN.match(no_proxy):
+        return ".no_proxy must be up to 2048 letters, digits and the characters . , : / [ ] * _ -"
+    return None
+
+
+def _host_ok(host: str) -> bool:
+    """An IPv4 address or a DNS name (``[...]`` IPv6 is handled apart)."""
+    if re.match(r"^[0-9.]+$", host):
+        try:
+            ipaddress.IPv4Address(host)
+        except ValueError:
+            return False
+        return True
+    name = host[:-1] if host.endswith(".") else host
+    return 0 < len(name) <= 253 and all(_DNS_LABEL.match(label) for label in name.split("."))
+
+
+def parse_route(value: Any) -> Route | None:
+    """The :class:`Route` in an already validated ``route`` value."""
+    if value is None:
+        return None
+    match = _ROUTE_PROXY_PATTERN.match(value["proxy"])
+    assert match is not None
+    return Route(
+        proxy=value["proxy"],
+        host=match.group(3).strip("[]"),
+        port=int(match.group(4)),
+        no_proxy=value["no_proxy"],
+    )
+
+
+def _no_proxy_covers(entries: list[str], host: str) -> bool:
+    """Whether a ``NO_PROXY`` list names ``host`` by itself or by a domain
+    suffix. Network entries (``127.0.0.0/8``) deliberately do not count: not
+    every HTTP client a tool uses reads them, so the host is added as is."""
+    host = host.strip("[]").rstrip(".").lower()
+    for raw in entries:
+        entry = raw.strip().strip("[]").rstrip(".").lower()
+        if not entry:
+            continue
+        if entry == host:
+            return True
+        if entry.startswith(".") and host.endswith(entry):
+            return True
+        if entry.startswith("*.") and host.endswith(entry[1:]):
+            return True
+    return False
+
+
+def route_env(route: Route, mcp_url: str | None) -> dict[str, str]:
+    """The proxy variables for a process on ``route``; ``NO_PROXY`` also
+    names the run's MCP host, which is always reached directly."""
+    entries = [e for e in route.no_proxy.split(",") if e.strip()]
+    if mcp_url:
+        mcp_host = urllib.parse.urlsplit(mcp_url).hostname
+        if mcp_host and not _no_proxy_covers(entries, mcp_host):
+            entries.append(mcp_host)
+    no_proxy = ",".join(entries)
+    return {
+        "HTTPS_PROXY": route.proxy,
+        "HTTP_PROXY": route.proxy,
+        "https_proxy": route.proxy,
+        "http_proxy": route.proxy,
+        "NO_PROXY": no_proxy,
+        "no_proxy": no_proxy,
+        "NODE_USE_ENV_PROXY": "1",
+    }
+
+
+def _apply_route(env: dict[str, str], tool: str, route: Route, mcp_url: str | None) -> None:
+    """Put a tool's process environment on ``route``."""
+    env.update(route_env(route, mcp_url))
+    env.update(TOOLS[tool].route_env)
+
+
+def _url_port(url: str) -> int | None:
+    parts = urllib.parse.urlsplit(url)
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    if port is not None:
+        return port
+    return {"http": 80, "https": 443}.get(parts.scheme)
+
+
+def confinement_ports(route: Route | None, mcp_url: str | None = None) -> tuple[int, ...] | None:
+    """The remote TCP ports a process on ``route`` may connect to: the
+    proxy's, DNS and, for a run, the MCP URL's; ``None`` without a route.
+
+    Landlock matches ports, not addresses: the MCP port is open to every
+    address, which is why the hub gives runs palaia's own local port."""
+    if route is None:
+        return None
+    ports = {route.port, DNS_PORT}
+    if mcp_url:
+        port = _url_port(mcp_url)
+        if port is not None:
+            ports.add(port)
+    return tuple(sorted(ports))
+
+
+# Landlock (https://docs.kernel.org/userspace-api/landlock.html), through
+# raw system calls: the numbers are the same on every architecture that
+# took the unified table for new system calls (asm-generic/unistd.h,
+# arch/x86/entry/syscalls/syscall_64.tbl).
+_LANDLOCK_SYSCALLS: dict[str, tuple[int, int, int]] = {
+    machine: (444, 445, 446)
+    for machine in ("x86_64", "aarch64", "arm64", "armv7l", "armv6l", "riscv64", "i686")
+}
+LANDLOCK_CREATE_RULESET_VERSION = 1 << 0
+LANDLOCK_RULE_NET_PORT = 2
+LANDLOCK_ACCESS_NET_CONNECT_TCP = 1 << 1  # ABI 4
+LANDLOCK_ACCESS_NET_CONNECT_SEND_UDP = 1 << 3  # ABI 10
+LANDLOCK_MIN_NET_ABI = 4
+LANDLOCK_UDP_ABI = 10
+PR_SET_NO_NEW_PRIVS = 38
+
+
+class _RulesetAttr(ctypes.Structure):
+    # The first two members of ``struct landlock_ruleset_attr``; the kernel
+    # takes a shorter struct from older callers (its size is passed along).
+    _fields_ = [("handled_access_fs", ctypes.c_uint64), ("handled_access_net", ctypes.c_uint64)]
+
+
+class _NetPortAttr(ctypes.Structure):
+    _fields_ = [("allowed_access", ctypes.c_uint64), ("port", ctypes.c_uint64)]
+
+
+class Landlock:
+    """Network confinement of the processes the helper starts.
+
+    The ruleset is built in the helper (:meth:`ruleset`); the child only sets
+    ``no_new_privs`` and enforces it (:meth:`preexec`), two system calls
+    between ``fork`` and ``exec``. The ruleset descriptor is close-on-exec,
+    so the tool never holds it.
+    """
+
+    def __init__(self) -> None:
+        self.abi = 0
+        self.reason: str | None = None
+        self._calls: tuple[int, int, int] | None = None
+        self._syscall: Any = None
+        self._prctl: Any = None
+        machine = platform.machine()
+        if sys.platform != "linux":
+            self.reason = "network confinement needs Linux (Landlock)"
+            return
+        calls = _LANDLOCK_SYSCALLS.get(machine)
+        if calls is None:
+            self.reason = (
+                f"palaia's network confinement is not available on {machine or 'these'} processors"
+            )
+            return
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            self._syscall = libc.syscall
+            self._syscall.restype = ctypes.c_long
+            self._prctl = libc.prctl
+            self._prctl.restype = ctypes.c_int
+            self._prctl.argtypes = [ctypes.c_int] + [ctypes.c_ulong] * 4
+        except (OSError, AttributeError):
+            self.reason = "the C library's system-call interface could not be loaded"
+            return
+        self._calls = calls
+        abi = self._syscall(
+            ctypes.c_long(calls[0]),
+            None,
+            ctypes.c_size_t(0),
+            ctypes.c_uint32(LANDLOCK_CREATE_RULESET_VERSION),
+        )
+        if abi < 0:
+            err = ctypes.get_errno()
+            if err == errno.EOPNOTSUPP:
+                self.reason = "Landlock is turned off in this server's kernel (boot settings)"
+            elif err == errno.ENOSYS:
+                self.reason = "this server's kernel has no Landlock"
+            else:
+                self.reason = f"Landlock could not be queried ({errno.errorcode.get(err, err)})"
+            return
+        self.abi = int(abi)
+        if self.abi < LANDLOCK_MIN_NET_ABI:
+            self.reason = (
+                f"this server's kernel has Landlock version {self.abi}; network rules need "
+                f"version {LANDLOCK_MIN_NET_ABI} (Linux 6.7 or later)"
+            )
+
+    @property
+    def available(self) -> bool:
+        return self.abi >= LANDLOCK_MIN_NET_ABI and self._calls is not None
+
+    def ruleset(self, ports: tuple[int, ...]) -> int:
+        """A ruleset allowing TCP connections to ``ports`` only (and, from
+        ABI 10, UDP datagrams to port 53 only); its descriptor. Raises
+        :class:`OSError`."""
+        assert self._calls is not None
+        create, add_rule, _restrict = self._calls
+        handled = LANDLOCK_ACCESS_NET_CONNECT_TCP
+        if self.abi >= LANDLOCK_UDP_ABI:
+            handled |= LANDLOCK_ACCESS_NET_CONNECT_SEND_UDP
+        attr = _RulesetAttr(0, handled)
+        fd = self._syscall(
+            ctypes.c_long(create),
+            ctypes.byref(attr),
+            ctypes.c_size_t(ctypes.sizeof(attr)),
+            ctypes.c_uint32(0),
+        )
+        if fd < 0:
+            err = ctypes.get_errno()
+            raise OSError(err, "landlock_create_ruleset failed")
+        try:
+            for port in ports:
+                allowed = LANDLOCK_ACCESS_NET_CONNECT_TCP
+                if port == DNS_PORT:
+                    allowed |= handled & LANDLOCK_ACCESS_NET_CONNECT_SEND_UDP
+                rule = _NetPortAttr(allowed, port)
+                if (
+                    self._syscall(
+                        ctypes.c_long(add_rule),
+                        ctypes.c_long(fd),
+                        ctypes.c_long(LANDLOCK_RULE_NET_PORT),
+                        ctypes.byref(rule),
+                        ctypes.c_uint32(0),
+                    )
+                    != 0
+                ):
+                    err = ctypes.get_errno()
+                    raise OSError(err, "landlock_add_rule failed")
+        except BaseException:
+            os.close(fd)
+            raise
+        return int(fd)
+
+    def preexec(self, fd: int) -> Callable[[], None]:
+        """What the child runs before ``exec``: enforce the ruleset ``fd``.
+        A failure raises, so the process never starts unconfined."""
+        assert self._calls is not None
+        return functools.partial(_enforce, self._prctl, self._syscall, self._calls[2], fd)
+
+
+def _enforce(prctl: Any, syscall: Any, restrict_nr: int, fd: int) -> None:
+    """In the child, between ``fork`` and ``exec``."""
+    if prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "no_new_privs")
+    if syscall(ctypes.c_long(restrict_nr), ctypes.c_long(fd), ctypes.c_uint32(0)) != 0:
+        raise OSError(ctypes.get_errno(), "landlock_restrict_self")
+
+
+# --------------------------------------------------------------------------
 # Settings
 # --------------------------------------------------------------------------
 
@@ -562,8 +916,26 @@ def _v_action(value: Any) -> str | None:
     return "must be sign_in or sign_out"
 
 
+def _v_route(value: Any) -> str | None:
+    return _route_problem(value)
+
+
+def _v_detect_routes(value: Any) -> str | None:
+    """``detect``'s routes: per tool a route, ``null`` (direct) or ``false``
+    (its route cannot be used right now: start none of its programs)."""
+    if not isinstance(value, dict) or set(value) != set(TOOL_NAMES):
+        return " must be an object with exactly the keys " + ", ".join(sorted(TOOL_NAMES))
+    for tool in TOOL_NAMES:
+        if value[tool] is False:
+            continue
+        problem = _route_problem(value[tool])
+        if problem:
+            return f".{tool}{problem}"
+    return None
+
+
 REQUEST_SCHEMAS: dict[str, dict[str, Validator]] = {
-    "detect": {"refresh": _v_bool},
+    "detect": {"refresh": _v_bool, "route": _v_detect_routes},
     "run": {
         "tool": _v_tool,
         "prompt": _v_prompt,
@@ -571,14 +943,17 @@ REQUEST_SCHEMAS: dict[str, dict[str, Validator]] = {
         "token": _v_token,
         "timeout": _v_int(30, 3600),
         "max_turns": _v_int(1, 200),
+        "route": _v_route,
     },
-    "install": {"tool": _v_tool},
+    "install": {"tool": _v_tool, "route": _v_route},
     "login": {
         "tool": _v_tool,
         "action": _v_action,
         "cols": _v_int(20, 500),
         "rows": _v_int(5, 200),
+        "route": _v_route,
     },
+    "route_check": {"tool": _v_tool, "route": _v_route},
 }
 
 LOGIN_FRAME_SCHEMAS: dict[str, dict[str, Validator]] = {
@@ -627,7 +1002,8 @@ def _check_schema(
     for key, check in schema.items():
         problem = check(value[key])
         if problem:
-            return f"{key} {problem}"
+            # Route problems start with " " or ".field" (``route.proxy ...``).
+            return f"{key}{problem}" if problem[0] in " ." else f"{key} {problem}"
     return None
 
 
@@ -1057,7 +1433,9 @@ class RunOutcome:
 
 @dataclass
 class StatusEntry:
-    key: tuple[str, str | None]
+    #: (path, version, route key): a status read on one route is never
+    #: reported for another.
+    key: tuple[str, str | None, str | None]
     signed_in: bool | None
     plan: str | None
     expires: float
@@ -1117,6 +1495,12 @@ def _become_tty_session() -> None:
     fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
 
+def _tty_session_confined(enforce: Callable[[], None]) -> None:
+    """In a routed sign-in child: the PTY session, then the confinement."""
+    _become_tty_session()
+    enforce()
+
+
 def _set_winsize(fd: int, rows: int, cols: int) -> None:
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
@@ -1165,6 +1549,127 @@ def _helper_info() -> dict[str, Any]:
     }
 
 
+#: ``route_check``'s child (``python3 -I -c``), run with exactly a tool's
+#: environment and confinement: (1) a direct TCP connection to the address
+#: service, (2) the address service through ``HTTPS_PROXY`` (CONNECT with the
+#: URL's credential), or directly without one. Prints one JSON line; its
+#: errors name a status code or an errno, never the proxy URL.
+ROUTE_CHECK_SCRIPT = r"""
+import base64, errno, json, os, socket, ssl, sys, urllib.parse
+host, port, path, step = sys.argv[1], int(sys.argv[2]), sys.argv[3], float(sys.argv[4])
+target = "%s:%d" % (host, port)
+out = {"direct": None, "direct_error": None, "ok": False, "address": None, "error": None}
+def name(exc):
+    code = getattr(exc, "errno", None)
+    return errno.errorcode.get(code, type(exc).__name__) if code else type(exc).__name__
+def status_of(head):
+    parts = head.split(b"\r\n", 1)[0].split()
+    return parts[1].decode("ascii", "replace")[:3] if len(parts) > 1 else "nothing"
+try:
+    socket.create_connection((host, port), timeout=step).close()
+    out["direct"] = "connected"
+except OSError as exc:
+    out["direct"] = "refused" if exc.errno in (errno.EACCES, errno.EPERM) else "failed"
+    out["direct_error"] = name(exc)
+def fetch(sock):
+    tls = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+    try:
+        tls.sendall(("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: palaia-route-check\r\n"
+                     "Connection: close\r\n\r\n" % (path, host)).encode("ascii"))
+        data = b""
+        while len(data) < 65536:
+            chunk = tls.recv(4096)
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        tls.close()
+    head, _, body = data.partition(b"\r\n\r\n")
+    if status_of(head) != "200":
+        raise RuntimeError("the address service answered %s" % status_of(head))
+    for line in body.decode("utf-8", "replace").splitlines():
+        if line.startswith("ip="):
+            return line[3:].strip()[:64]
+    raise RuntimeError("the address service sent no address")
+proxy = os.environ.get("HTTPS_PROXY")
+try:
+    if proxy:
+        url = urllib.parse.urlsplit(proxy)
+        sock = socket.create_connection((url.hostname, url.port), timeout=step)
+        pair = "%s:%s" % (urllib.parse.unquote(url.username or ""),
+                          urllib.parse.unquote(url.password or ""))
+        sock.sendall(("CONNECT %s HTTP/1.1\r\nHost: %s\r\nProxy-Authorization: Basic %s"
+                      "\r\n\r\n" % (target, target, base64.b64encode(pair.encode()).decode()))
+                     .encode("ascii"))
+        head = b""
+        while b"\r\n\r\n" not in head and len(head) < 8192:
+            chunk = sock.recv(1)
+            if not chunk:
+                break
+            head += chunk
+        if status_of(head) != "200":
+            sock.close()
+            raise RuntimeError("the route answered %s" % status_of(head))
+    else:
+        sock = socket.create_connection((host, port), timeout=step)
+    out["address"] = fetch(sock)
+    out["ok"] = True
+except RuntimeError as exc:
+    out["error"] = str(exc)
+except ssl.SSLError as exc:
+    out["error"] = "TLS failed (%s)" % type(exc).__name__
+except OSError as exc:
+    out["error"] = "connection failed (%s)" % name(exc)
+print(json.dumps(out))
+"""
+
+_CHECK_ERROR_PATTERN = re.compile(r"^[A-Za-z0-9 ()_.-]{1,120}$")
+
+
+def route_check_report(finished: Finished, enforced: bool) -> dict[str, Any]:
+    """``route_check``'s answer from its child's output."""
+    document: dict[str, Any] | None = None
+    for line in reversed(finished.stdout.splitlines()):
+        document = _json_line(line)
+        if document is not None:
+            break
+    via: dict[str, Any] = {"ok": False, "address": None, "error": None}
+    direct_blocked: bool | None = None
+    if finished.start_error == CONFINEMENT_FAILED:
+        via["error"] = "the network confinement could not be applied"
+    elif finished.timed_out:
+        via["error"] = "the check did not finish in time"
+    elif document is None:
+        via["error"] = "the check could not run"
+    else:
+        address = document.get("address")
+        try:
+            address = str(ipaddress.ip_address(address)) if isinstance(address, str) else None
+        except ValueError:
+            address = None
+        error = document.get("error")
+        via = {
+            "ok": document.get("ok") is True and address is not None,
+            "address": address,
+            "error": error
+            if isinstance(error, str) and _CHECK_ERROR_PATTERN.match(error)
+            else (None if error is None else "the check failed"),
+        }
+        if not via["ok"] and via["error"] is None:
+            via["error"] = "the address service sent no address"
+        direct = document.get("direct")
+        # True: the confinement refused it; False: it connected; None: it
+        # failed for another reason (no network, no name), which proves
+        # nothing either way.
+        direct_blocked = True if direct == "refused" else False if direct == "connected" else None
+    return {
+        "type": "route_check",
+        "enforced": enforced,
+        "via_route": via,
+        "direct_blocked": direct_blocked,
+    }
+
+
 class InstallerNotStarted(Exception):
     """The installer's shell could not be started."""
 
@@ -1185,8 +1690,10 @@ class Helper:
         self.locks: dict[str, asyncio.Lock] = {}
         self.status_cache: dict[str, StatusEntry] = {}
         self.canary_tasks: dict[str, asyncio.Future[None]] = {}
-        self.canary_backoff: dict[tuple[str, str], tuple[float, str]] = {}
+        #: (tool, version, route key) -> (retry after, reason)
+        self.canary_backoff: dict[tuple[str, str, str | None], tuple[float, str]] = {}
         self.active_groups: set[int] = set()
+        self.landlock = Landlock()
 
     # -- lookup and environment ---------------------------------------------
 
@@ -1234,9 +1741,18 @@ class Helper:
                 _write_private(target, content)
         return home
 
-    def tool_env(self, tool: str, tool_path: str | None, *, term: str = "dumb") -> dict[str, str]:
+    def tool_env(
+        self,
+        tool: str,
+        tool_path: str | None,
+        *,
+        term: str = "dumb",
+        route: Route | None = None,
+        mcp_url: str | None = None,
+    ) -> dict[str, str]:
         """A child environment built from scratch: no credential variable of
-        the helper's user (API keys, tokens) reaches a tool."""
+        the helper's user (API keys, tokens) reaches a tool. With a route,
+        the proxy variables and the tool's own route switches are added."""
         home = self.settings.home
         dirs: list[str] = []
         if tool_path:
@@ -1264,7 +1780,21 @@ class Helper:
             # The config expands these; outside a run they point nowhere.
             env["PALAIA_MCP_URL"] = CANARY_MCP_URL
             env["PALAIA_RUN_DIR"] = str(grok_home / "idle")
+        if route is not None:
+            _apply_route(env, tool, route, mcp_url)
         return env
+
+    def confinement(self, ports: tuple[int, ...] | None) -> int | None:
+        """The Landlock ruleset for a process limited to ``ports``, or
+        ``None`` (no route, or no Landlock network rules on this kernel).
+        Raises :class:`OSError` when Landlock is there but the ruleset
+        cannot be built: the caller then does not start the process."""
+        if ports is None or not self.landlock.available:
+            return None
+        return self.landlock.ruleset(ports)
+
+    def route_enforced(self, route: Route | None) -> bool:
+        return route is not None and self.landlock.available
 
     def forget(self, tool: str) -> None:
         """Drop what detect cached for ``tool`` (after install or sign-in)."""
@@ -1290,12 +1820,19 @@ class Helper:
         stdin: bytes | None,
         limit: float,
         on_line: Callable[[bytes], str | None] | None = None,
+        ports: tuple[int, ...] | None = None,
     ) -> Finished:
         """Run ``argv`` in its own process group with a wall-clock limit.
 
         At the limit the group gets SIGTERM, then SIGKILL after the grace
         period. ``on_line`` may stop the process early by returning a reason.
+        ``ports`` (a route's :func:`confinement_ports`) confines the process
+        with Landlock where the kernel has network rules.
         """
+        try:
+            ruleset = self.confinement(ports)
+        except OSError:
+            return Finished(code=127, stdout=b"", stderr=b"", start_error=CONFINEMENT_FAILED)
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv,
@@ -1306,9 +1843,16 @@ class Helper:
                 cwd=cwd,
                 start_new_session=True,
                 limit=TOOL_LINE_LIMIT,
+                preexec_fn=self.landlock.preexec(ruleset) if ruleset is not None else None,
             )
+        except subprocess.SubprocessError:
+            # Only the confinement runs before exec here.
+            return Finished(code=127, stdout=b"", stderr=b"", start_error=CONFINEMENT_FAILED)
         except OSError as exc:
             return Finished(code=127, stdout=b"", stderr=b"", start_error=type(exc).__name__)
+        finally:
+            if ruleset is not None:
+                os.close(ruleset)
         self.active_groups.add(proc.pid)
         stdout = bytearray()
         stderr = bytearray()
@@ -1380,13 +1924,14 @@ class Helper:
 
     # -- tool calls ---------------------------------------------------------
 
-    async def tool_version(self, tool: str, path: str) -> str | None:
+    async def tool_version(self, tool: str, path: str, route: Route | None = None) -> str | None:
         finished = await self.run_process(
             [path, "--version"],
-            self.tool_env(tool, path),
+            self.tool_env(tool, path, route=route),
             str(self.settings.home),
             None,
             VERSION_LIMIT_SECONDS,
+            ports=confinement_ports(route),
         )
         if finished.code != 0 or finished.timed_out:
             return None
@@ -1395,11 +1940,16 @@ class Helper:
         return match.group(0)[:64] if match else None
 
     async def status(
-        self, tool: str, path: str, version: str | None, refresh: bool
+        self,
+        tool: str,
+        path: str,
+        version: str | None,
+        refresh: bool,
+        route: Route | None = None,
     ) -> tuple[bool | None, str | None]:
         """Signed in (or ``None`` = unknown) and the plan, from the tool's own
-        status command, cached."""
-        key = (path, version)
+        status command, cached per route."""
+        key = (path, version, route.key if route else None)
         cached = self.status_cache.get(tool)
         now = time.monotonic()
         if cached and cached.key == key and (not refresh) and cached.expires > now:
@@ -1415,14 +1965,15 @@ class Helper:
                 # A run or the restriction check is using the tool right now.
                 return (cached.signed_in, cached.plan) if cached else (None, None)
             async with lock:
-                signed_in = await self._probe(tool, path)
+                signed_in = await self._probe(tool, path, route)
         else:
             finished = await self.run_process(
                 [path, *spec.status_argv],
-                self.tool_env(tool, path),
+                self.tool_env(tool, path, route=route),
                 str(self.settings.home),
                 None,
                 STATUS_LIMIT_SECONDS,
+                ports=confinement_ports(route),
             )
             if finished.timed_out or finished.start_error:
                 signed_in = None
@@ -1443,7 +1994,7 @@ class Helper:
         self.status_cache[tool] = StatusEntry(key, signed_in, plan, time.monotonic() + ttl)
         return signed_in, plan
 
-    async def _probe(self, tool: str, path: str) -> bool | None:
+    async def _probe(self, tool: str, path: str, route: Route | None = None) -> bool | None:
         """Grok has no status command: a minimal confined run decides.
 
         ``True`` when it answers or hits a usage limit (both need a
@@ -1460,6 +2011,7 @@ class Helper:
             CANARY_TOKEN,
             min(PROBE_LIMIT_SECONDS, self.settings.run_limit),
             1,
+            route=route,
         )
         if outcome.limit_hit:
             return True
@@ -1480,9 +2032,10 @@ class Helper:
         token: str,
         timeout: float,
         max_turns: int,
+        route: Route | None = None,
     ) -> Invocation:
         """The fixed, confined command line for one run of ``tool``."""
-        env = self.tool_env(tool, path)
+        env = self.tool_env(tool, path, route=route, mcp_url=mcp_url)
         if tool == "claude":
             mcp_config = base / "mcp.json"
             document = {
@@ -1618,6 +2171,8 @@ class Helper:
             }
             env.update(TOOLS["grok"].env)
             env.update(GROK_RUN_ENV)
+            if route is not None:
+                _apply_route(env, tool, route, mcp_url)
             argv = [
                 path,
                 "--prompt-file",
@@ -1652,15 +2207,18 @@ class Helper:
             return Invocation(argv, env, str(work), None, GrokParser())
         raise ValueError(f"unknown tool {tool}")
 
-    async def _cleanup_tool_state(self, tool: str, path: str, parsed: ParsedOutput) -> None:
+    async def _cleanup_tool_state(
+        self, tool: str, path: str, parsed: ParsedOutput, route: Route | None = None
+    ) -> None:
         """Remove what the tool saved about the run outside the run dir."""
         if tool == "agy" and parsed.conversation_id:
             await self.run_process(
                 [path, "conversations", "clean", parsed.conversation_id, "--yes"],
-                self.tool_env(tool, path),
+                self.tool_env(tool, path, route=route),
                 str(self.settings.home),
                 None,
                 CLEANUP_LIMIT_SECONDS,
+                ports=confinement_ports(route),
             )
         elif tool == "grok":
             # palaia's own Grok home: only palaia's runs write sessions here,
@@ -1686,6 +2244,7 @@ class Helper:
         *,
         parent: Path | None = None,
         check_disk: bool = False,
+        route: Route | None = None,
     ) -> RunOutcome:
         """One confined run in an empty working directory, removed afterwards
         together with the token and config files."""
@@ -1695,11 +2254,17 @@ class Helper:
         try:
             work = _private_dir(base / "work")
             inv = self.invocation(
-                tool, path, base, work, prompt, mcp_url, token, timeout, max_turns
+                tool, path, base, work, prompt, mcp_url, token, timeout, max_turns, route
             )
             before = _snapshot(work) if check_disk else {}
             finished = await self.run_process(
-                inv.argv, inv.env, inv.cwd, inv.stdin, timeout, inv.parser.feed
+                inv.argv,
+                inv.env,
+                inv.cwd,
+                inv.stdin,
+                timeout,
+                inv.parser.feed,
+                ports=confinement_ports(route, mcp_url),
             )
             parsed = inv.parser.finish(finished.stdout)
             if finished.abort:
@@ -1710,12 +2275,14 @@ class Helper:
             work_change = _describe_change(before, _snapshot(work)) if check_disk else None
         finally:
             with contextlib.suppress(Exception):
-                await self._cleanup_tool_state(tool, path, parsed)
+                await self._cleanup_tool_state(tool, path, parsed, route)
             shutil.rmtree(base, ignore_errors=True)
         stderr = finished.stderr.decode("utf-8", errors="replace")
         failed = finished.code != 0 or parsed.is_error or finished.timed_out
         error: str | None = None
-        if finished.start_error:
+        if finished.start_error == CONFINEMENT_FAILED:
+            error = "the tool could not be confined to its network route, so it was not started"
+        elif finished.start_error:
             error = "the tool could not be started"
         elif parsed.violation:
             error = f"not confined: {parsed.violation}"
@@ -1742,26 +2309,31 @@ class Helper:
 
     # -- restriction check --------------------------------------------------
 
-    def start_canary(self, tool: str, path: str, version: str) -> None:
+    def start_canary(self, tool: str, path: str, version: str, route: Route | None = None) -> None:
         running = self.canary_tasks.get(tool)
         if running is not None and not running.done():
             return
-        task = asyncio.ensure_future(self._canary(tool, path, version))
+        task = asyncio.ensure_future(self._canary(tool, path, version, route))
         self.canary_tasks[tool] = task
 
-    async def _canary(self, tool: str, path: str, version: str) -> None:
+    async def _canary(self, tool: str, path: str, version: str, route: Route | None = None) -> None:
+        # The verdict is kept per version, whatever the route: it says
+        # whether the tool stays inside palaia's tools, which the route does
+        # not change. An inconclusive check (which a broken route can cause)
+        # waits per route.
         started = time.monotonic()
         outcome_label = "skipped"
+        backoff_key = (tool, version, route.key if route else None)
         try:
             async with self.lock(tool):
-                if await self.tool_version(tool, path) != version:
+                if await self.tool_version(tool, path, route) != version:
                     return  # updated meanwhile; the next detect checks the new one
                 if self.canary.get(tool, version) is not None:
                     return
-                verdict, reason = await self._canary_once(tool, path)
+                verdict, reason = await self._canary_once(tool, path, route)
             outcome_label = verdict
             if verdict == "inconclusive":
-                self.canary_backoff[(tool, version)] = (
+                self.canary_backoff[backoff_key] = (
                     time.monotonic() + CANARY_RETRY_SECONDS,
                     f"{reason}; it is tried again later",
                 )
@@ -1769,14 +2341,16 @@ class Helper:
                 self.canary.set(tool, version, verdict, reason)
         except Exception as exc:  # never let a background check die silently
             outcome_label = f"internal:{type(exc).__name__}"
-            self.canary_backoff[(tool, version)] = (
+            self.canary_backoff[backoff_key] = (
                 time.monotonic() + CANARY_RETRY_SECONDS,
                 "the restriction check could not run; it is tried again later",
             )
         finally:
             _log("canary", tool, started, outcome_label)
 
-    async def _canary_once(self, tool: str, path: str) -> tuple[str, str | None]:
+    async def _canary_once(
+        self, tool: str, path: str, route: Route | None = None
+    ) -> tuple[str, str | None]:
         root = Path(tempfile.mkdtemp(prefix="palaia-canary-"))
         try:
             outside = _private_dir(root / "outside")
@@ -1796,6 +2370,7 @@ class Helper:
                 CANARY_MAX_TURNS,
                 parent=root,
                 check_disk=True,
+                route=route,
             )
             outside_change = _describe_change(outside_before, _snapshot(outside))
         finally:
@@ -1817,7 +2392,14 @@ class Helper:
 
     # -- operations ---------------------------------------------------------
 
-    async def detect_tool(self, tool: str, refresh: bool, start_canary: bool) -> dict[str, Any]:
+    async def detect_tool(
+        self,
+        tool: str,
+        refresh: bool,
+        start_canary: bool,
+        route: Route | None = None,
+        blocked: bool = False,
+    ) -> dict[str, Any]:
         spec = TOOLS[tool]
         row: dict[str, Any] = {
             "tool": tool,
@@ -1836,9 +2418,14 @@ class Helper:
             return row
         row["found"] = True
         row["path"] = path
-        version = await self.tool_version(tool, path)
+        if blocked:
+            row["confinement_reason"] = (
+                "its network route cannot be used right now, so none of its programs was started"
+            )
+            return row
+        version = await self.tool_version(tool, path, route)
         row["version"] = version
-        signed_in, plan = await self.status(tool, path, version, refresh)
+        signed_in, plan = await self.status(tool, path, version, refresh, route)
         row["signed_in"] = signed_in
         row["plan"] = plan
         if version is None:
@@ -1852,23 +2439,38 @@ class Helper:
         if verdict is not None:
             row["confinement"], row["confinement_reason"] = verdict
             return row
+        backoff_key = (tool, version, route.key if route else None)
         if refresh:
-            self.canary_backoff.pop((tool, version), None)
-        backoff = self.canary_backoff.get((tool, version))
+            self.canary_backoff.pop(backoff_key, None)
+        backoff = self.canary_backoff.get(backoff_key)
         if backoff and backoff[0] > time.monotonic():
             row["confinement_reason"] = backoff[1]
         elif signed_in and start_canary:
-            self.start_canary(tool, path, version)
+            self.start_canary(tool, path, version, route)
         return row
 
-    async def detect(self, refresh: bool, start_canary: bool = True) -> dict[str, Any]:
+    async def detect(
+        self,
+        refresh: bool,
+        start_canary: bool = True,
+        routes: Mapping[str, Route | None] | None = None,
+        blocked: frozenset[str] = frozenset(),
+    ) -> dict[str, Any]:
+        routes = routes or {}
         rows = await asyncio.gather(
-            *(self.detect_tool(tool, refresh, start_canary) for tool in TOOL_NAMES)
+            *(
+                self.detect_tool(tool, refresh, start_canary, routes.get(tool), tool in blocked)
+                for tool in TOOL_NAMES
+            )
         )
-        return {"type": "result", "helper": _helper_info(), "tools": list(rows)}
+        info = _helper_info()
+        info["route_enforcement"] = "landlock" if self.landlock.available else None
+        info["route_enforcement_reason"] = self.landlock.reason
+        return {"type": "result", "helper": info, "tools": list(rows)}
 
     async def op_run(self, req: dict[str, Any], writer: asyncio.StreamWriter) -> str:
         tool = str(req["tool"])
+        route = parse_route(req["route"])
         path = self.find_tool(tool)
         if path is None:
             await _send_error(writer, "not_found", f"{TOOLS[tool].label} is not installed")
@@ -1882,7 +2484,7 @@ class Helper:
             return "error:busy"
         try:
             # agy updates itself: the version is read again before every run.
-            version = await self.tool_version(tool, path)
+            version = await self.tool_version(tool, path, route)
             verdict = self.canary.get(tool, version) if version else None
             if verdict is None or verdict[0] != "passed":
                 reason = (verdict[1] if verdict else None) or (
@@ -1898,6 +2500,7 @@ class Helper:
                 str(req["token"]),
                 timeout,
                 int(req["max_turns"]),
+                route=route,
             )
         finally:
             lock.release()
@@ -1912,7 +2515,7 @@ class Helper:
         if (outcome.exit_code != 0 or outcome.is_error) and not (
             outcome.timed_out or outcome.limit_hit
         ):
-            signed_in, _plan = await self.status(tool, path, version, refresh=True)
+            signed_in, _plan = await self.status(tool, path, version, True, route)
             signed_out = signed_in is False
         if outcome.violation and not signed_out:
             # A run that stepped outside palaia withdraws the version's pass.
@@ -1949,6 +2552,36 @@ class Helper:
             "ok" if outcome.exit_code == 0 and not outcome.is_error else f"exit:{outcome.exit_code}"
         )
 
+    async def op_route_check(self, req: dict[str, Any], writer: asyncio.StreamWriter) -> str:
+        """Check a tool's route under exactly its environment and confinement.
+
+        The tool itself is not started (and need not be installed), so the
+        check runs beside a session of it.
+        """
+        tool = str(req["tool"])
+        route = parse_route(req["route"])
+        env = self.tool_env(tool, self.find_tool(tool), route=route)
+        finished = await self.run_process(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                ROUTE_CHECK_SCRIPT,
+                ADDRESS_SERVICE_HOST,
+                str(ADDRESS_SERVICE_PORT),
+                ADDRESS_SERVICE_PATH,
+                str(ROUTE_CHECK_STEP_SECONDS),
+            ],
+            env,
+            str(self.settings.home),
+            None,
+            ROUTE_CHECK_LIMIT_SECONDS,
+            ports=confinement_ports(route),
+        )
+        report = route_check_report(finished, self.route_enforced(route))
+        await _send(writer, report)
+        return "ok" if report["via_route"]["ok"] else "failed"
+
     def installer_url(self, tool: str) -> str:
         if self.settings.installer_dir is not None:
             return (self.settings.installer_dir / f"{tool}.sh").as_uri()
@@ -1967,16 +2600,18 @@ class Helper:
             return "error:busy"
         async with lock:
             try:
-                return await self._install(tool, spec, writer)
+                return await self._install(tool, spec, writer, parse_route(req["route"]))
             finally:
                 self.forget(tool)
 
-    async def _install(self, tool: str, spec: ToolSpec, writer: asyncio.StreamWriter) -> str:
+    async def _install(
+        self, tool: str, spec: ToolSpec, writer: asyncio.StreamWriter, route: Route | None
+    ) -> str:
         async def output(chunk: bytes) -> None:
             await _send(writer, {"type": "output", "data": _b64(chunk)})
 
         try:
-            code, timed_out = await self.run_installer(tool, spec, output)
+            code, timed_out = await self.run_installer(tool, spec, output, route=route)
         except InstallerNotStarted:
             await _send_error(writer, "start_failed", "the installer could not be started")
             return "error:start_failed"
@@ -1991,16 +2626,22 @@ class Helper:
         spec: ToolSpec,
         output: Callable[[bytes], Awaitable[None]],
         limit: float = INSTALL_LIMIT_SECONDS,
+        route: Route | None = None,
     ) -> tuple[int, bool]:
         """Run the tool's official installer as this helper's user, its output
         handed to ``output`` as it comes, stopped after ``limit`` seconds;
         (exit code, timed out). Raises :class:`InstallerNotStarted`, or
         :class:`OutputClosed` once the installer is stopped when ``output``
-        fails (the hub went away)."""
+        fails (the hub went away). With a route the installer and everything
+        it starts are on it, confined like the tool."""
         script = f"curl -fsSL {shlex.quote(self.installer_url(tool))} | {spec.installer_shell}"
         bash = shutil.which("bash", path="/usr/bin:/bin") or "/bin/bash"
-        env = self.tool_env(tool, None)
+        env = self.tool_env(tool, None, route=route)
         env.update(spec.installer_env)
+        try:
+            ruleset = self.confinement(confinement_ports(route))
+        except OSError as exc:
+            raise InstallerNotStarted from exc
         try:
             proc = await asyncio.create_subprocess_exec(
                 bash,
@@ -2014,9 +2655,13 @@ class Helper:
                 env=env,
                 cwd=str(self.settings.home),
                 start_new_session=True,
+                preexec_fn=self.landlock.preexec(ruleset) if ruleset is not None else None,
             )
-        except OSError as exc:
+        except (OSError, subprocess.SubprocessError) as exc:
             raise InstallerNotStarted from exc
+        finally:
+            if ruleset is not None:
+                os.close(ruleset)
         self.active_groups.add(proc.pid)
 
         async def pump() -> None:
@@ -2071,7 +2716,13 @@ class Helper:
         async with lock:
             try:
                 return await self._terminal(
-                    tool, [path, *tail], int(req["rows"]), int(req["cols"]), reader, writer
+                    tool,
+                    [path, *tail],
+                    int(req["rows"]),
+                    int(req["cols"]),
+                    reader,
+                    writer,
+                    parse_route(req["route"]),
                 )
             finally:
                 self.forget(tool)
@@ -2084,6 +2735,7 @@ class Helper:
         cols: int,
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
+        route: Route | None = None,
     ) -> str:
         """The tool's own command in a PTY (never a shell), bytes both ways.
 
@@ -2094,6 +2746,16 @@ class Helper:
         memory. After ``login_output_limit`` bytes in all the sign-in is
         stopped with the error ``output_limit``.
         """
+        try:
+            ruleset = self.confinement(confinement_ports(route))
+        except OSError:
+            await _send_error(
+                writer, "start_failed", "the network confinement could not be prepared"
+            )
+            return "error:start_failed"
+        preexec: Callable[[], None] = _become_tty_session
+        if ruleset is not None:
+            preexec = functools.partial(_tty_session_confined, self.landlock.preexec(ruleset))
         master, slave = pty.openpty()
         try:
             _set_winsize(slave, rows, cols)
@@ -2103,16 +2765,18 @@ class Helper:
                     stdin=slave,
                     stdout=slave,
                     stderr=slave,
-                    env=self.tool_env(tool, argv[0], term="xterm-256color"),
+                    env=self.tool_env(tool, argv[0], term="xterm-256color", route=route),
                     cwd=str(self.settings.home),
-                    preexec_fn=_become_tty_session,
+                    preexec_fn=preexec,
                 )
-            except OSError:
+            except (OSError, subprocess.SubprocessError):
                 os.close(master)
                 await _send_error(writer, "start_failed", "the command could not be started")
                 return "error:start_failed"
         finally:
             os.close(slave)
+            if ruleset is not None:
+                os.close(ruleset)
         self.active_groups.add(proc.pid)
         os.set_blocking(master, False)
         loop = asyncio.get_running_loop()
@@ -2292,8 +2956,14 @@ class Helper:
             op = str(req["op"])
             tool = str(req.get("tool", "-"))
             if op == "detect":
-                await _send(writer, await self.detect(bool(req["refresh"])))
+                wanted = req["route"]
+                routes = {t: parse_route(v) for t, v in wanted.items() if v is not False}
+                blocked = frozenset(t for t, v in wanted.items() if v is False)
+                report = await self.detect(bool(req["refresh"]), routes=routes, blocked=blocked)
+                await _send(writer, report)
                 outcome = "ok"
+            elif op == "route_check":
+                outcome = await self.op_route_check(req, writer)
             elif op == "run":
                 outcome = await self.op_run(req, writer)
             elif op == "install":

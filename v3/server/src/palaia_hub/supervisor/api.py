@@ -5,20 +5,29 @@ share, and only to a caller presenting the token from that volume. The
 API knows add-ons, not containers: its bodies are
 :class:`~palaia_hub.supervisor.policy.AddonSpec` and nothing else, so it
 cannot express privileged mode, host paths, devices, host namespaces or
-published ports.
+published ports. The one other container it runs, the route gateway
+(SPEC-709), takes only a configuration it passes on unread.
 """
 
 from __future__ import annotations
 
 import hmac
+from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from .docker_api import DockerAPIError
-from .policy import IMAGE_PATTERN, AddonSpec, JobResult, JobSpec, PolicyError
-from .service import AddonStatus, AddonSupervisor, SupervisorInfo
+from .policy import (
+    IMAGE_PATTERN,
+    AddonSpec,
+    JobResult,
+    JobSpec,
+    PolicyError,
+    gateway_config_json,
+)
+from .service import AddonStatus, AddonSupervisor, RouteGatewayStatus, SupervisorInfo
 
 
 class ResolveRequest(BaseModel):
@@ -50,6 +59,26 @@ class HealthOutputOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     output: str | None
+
+
+class RouteRequest(BaseModel):
+    """``PUT /v1/route``: the route gateway's configuration (SPEC-709), or
+    ``null`` to remove it. The supervisor checks only that it is a JSON
+    object below the size cap; it hands it to the gateway unread."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    config: dict[str, Any] | None
+
+    @field_validator("config")
+    @classmethod
+    def _bounded(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is not None:
+            try:
+                gateway_config_json(value)
+            except PolicyError as exc:
+                raise ValueError(str(exc)) from None
+        return value
 
 
 class VolumeOut(BaseModel):
@@ -138,6 +167,16 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     async def remove_job_data(key: str) -> None:
         """SPEC-704: an agent was deleted; its script steps' volume goes too."""
         await supervisor.remove_job_data(key)
+
+    @app.get("/v1/route", dependencies=guard)
+    async def route_status() -> RouteGatewayStatus:
+        """SPEC-709: the route gateway's state and address."""
+        return await supervisor.route_status()
+
+    @app.put("/v1/route", dependencies=guard)
+    async def put_route(body: RouteRequest) -> RouteGatewayStatus:
+        """SPEC-709: run the route gateway with this configuration, or remove it."""
+        return await supervisor.put_route(body.config)
 
     @app.post("/v1/hub/attach", dependencies=guard, status_code=204)
     async def attach_hub() -> None:

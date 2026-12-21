@@ -36,6 +36,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from ..netroute.transport import routed_client
 from .models import ALLOWED_UPDATES, TelegramError
 
 logger = logging.getLogger("palaia_hub.telegram.api")
@@ -171,7 +172,7 @@ class HttpBotApi:
     ) -> None:
         self._base = base_url.rstrip("/")
         self._timeout = timeout
-        self._client = client or httpx.AsyncClient(timeout=timeout)
+        self._client = client or routed_client(timeout=timeout)
         self._owns_client = client is None
 
     async def aclose(self) -> None:

@@ -255,6 +255,10 @@ class InstalledAddonRecord:
     #: the ENV name in ``secret_env`` its auth comes from. A settings change
     #: puts only this setting there, never another of its secrets.
     auth_env: str | None = None
+    #: How a container add-on takes the network route (SPEC-709), from its
+    #: listing at install or update: ``env``, ``settings`` or ``ignored``.
+    #: ``None`` in a record written before; filled in at the next start.
+    network_route: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -276,6 +280,7 @@ class InstalledAddonRecord:
             "config_schema": self.config_schema,
             "unused_secrets": list(self.unused_secrets),
             "auth_env": self.auth_env,
+            "network_route": self.network_route,
         }
 
     @classmethod
@@ -309,7 +314,18 @@ class InstalledAddonRecord:
             config_schema=_schema(data),
             unused_secrets=_list_of_names(data, "unused_secrets"),
             auth_env=_text(data, "auth_env", optional=True),
+            network_route=_route_mode(data),
         )
+
+
+_ROUTE_MODES = frozenset({"env", "settings", "ignored"})
+
+
+def _route_mode(data: dict[str, Any]) -> str | None:
+    mode: str | None = _text(data, "network_route", optional=True)
+    if mode is not None and mode not in _ROUTE_MODES:
+        raise ValueError("a record names an unknown network route mode")
+    return mode
 
 
 def _parse(raw: bytes) -> dict[str, InstalledAddonRecord]:

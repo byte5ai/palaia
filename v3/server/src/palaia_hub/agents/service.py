@@ -46,6 +46,7 @@ from ..automations.conditions import ConditionError, evaluate, validate_conditio
 from ..curator.session import SessionRequest
 from ..events.schema import Envelope
 from ..gateway.config import ProfileConfig
+from ..netroute.provider import DirectRoutes, RouteProvider
 from ..telegram.models import InboundMessage
 from .cron import CronSchedule, parse_timezone
 from .messenger import AgentHandles, Taken, agent_handle, agent_of_handle
@@ -185,6 +186,7 @@ class AgentService:
         local_base_url: str,
         agents_home: Path,
         jobs: JobRuntime | None = None,
+        route_provider: RouteProvider | None = None,
         publish: Publish | None = None,
         notify: Notify | None = None,
         hub_model: Callable[[], Any] | None = None,
@@ -209,6 +211,8 @@ class AgentService:
         self._base = local_base_url.rstrip("/")
         self._agents_home = agents_home
         self._jobs = jobs
+        #: The network route script steps with internet access follow (SPEC-709).
+        self._routes: RouteProvider = route_provider or DirectRoutes()
         self._publish = publish
         self._notify = notify
         self._hub_model = hub_model
@@ -1133,7 +1137,11 @@ class AgentService:
         if agent.steps:
             self.journal.mark_step_data(agent.name)
         outputs = await run_steps(
-            agent, self._jobs, deadline=deadline, run=f"{agent.name}-{context.run_id}"
+            agent,
+            self._jobs,
+            deadline=deadline,
+            run=f"{agent.name}-{context.run_id}",
+            routes=self._routes,
         )
         if agent.mode == "script_only":
             # No model: the steps are the work; the last one's words are

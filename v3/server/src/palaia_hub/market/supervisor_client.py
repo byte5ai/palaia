@@ -15,7 +15,7 @@ from typing import Any, Protocol
 import httpx
 
 from ..supervisor.policy import AddonSpec, JobResult, JobSpec
-from ..supervisor.service import AddonStatus, SupervisorInfo
+from ..supervisor.service import AddonStatus, RouteGatewayStatus, SupervisorInfo
 
 DEFAULT_CONTROL_DIR = "/run/palaia-addons"
 SOCKET_NAME = "supervisor.sock"
@@ -37,6 +37,17 @@ class SupervisorUnavailable(RuntimeError):
 class SupervisorRequestError(RuntimeError):
     """The supervisor answered, and refused. The message is its own, plain."""
 
+    def __init__(self, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        #: The HTTP status it answered with, when it answered.
+        self.status = status
+
+
+TOO_OLD_FOR_ROUTES = (
+    "the add-on supervisor on this server is too old for network routes. "
+    "Update palaia with its current installer."
+)
+
 
 class AddonRuntime(Protocol):
     """What the install path needs from a supervisor (a fake in tests)."""
@@ -50,6 +61,23 @@ class AddonRuntime(Protocol):
     async def health_output(self, key: str) -> str | None: ...
     async def logs(self, key: str, *, tail: int) -> str: ...
     async def attach_hub(self) -> None: ...
+
+
+class RouteGatewayRuntime(Protocol):
+    """What the network route (SPEC-709) needs from a supervisor."""
+
+    async def put_route(self, config: dict[str, Any] | None) -> RouteGatewayStatus: ...
+    async def route_status(self) -> RouteGatewayStatus | None: ...
+
+
+def _body(spec: AddonSpec | JobSpec) -> dict[str, Any]:
+    """A spec as the supervisor takes it. ``route`` is left out when unset,
+    so a supervisor from before SPEC-709 (which knows no such field) still
+    takes every spec without a route."""
+    body = spec.model_dump()
+    if body.get("route") is None:
+        body.pop("route", None)
+    return body
 
 
 def control_dir_from_env(environ: dict[str, str] | None = None) -> Path:
@@ -114,7 +142,8 @@ class SupervisorClient:
             if isinstance(detail, list):
                 detail = "; ".join(str(item.get("msg", item)) for item in detail)
             raise SupervisorRequestError(
-                str(detail or f"supervisor answered {response.status_code}")
+                str(detail or f"supervisor answered {response.status_code}"),
+                status=response.status_code,
             )
         return response
 
@@ -126,9 +155,7 @@ class SupervisorClient:
         return str(response.json()["image"])
 
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
-        response = await self._call(
-            "PUT", f"/v1/addons/{key}", body=spec.model_dump(), timeout=900.0
-        )
+        response = await self._call("PUT", f"/v1/addons/{key}", body=_body(spec), timeout=900.0)
         return AddonStatus.model_validate(response.json())
 
     async def status(self, key: str) -> AddonStatus:
@@ -178,6 +205,29 @@ class SupervisorClient:
     async def attach_hub(self) -> None:
         await self._call("POST", "/v1/hub/attach")
 
+    async def put_route(self, config: dict[str, Any] | None) -> RouteGatewayStatus:
+        """Run the route gateway with ``config``, or remove it with ``None``
+        (SPEC-709). ``config`` carries the route's credentials: it goes to
+        the supervisor and the gateway only."""
+        try:
+            response = await self._call("PUT", "/v1/route", body={"config": config}, timeout=900.0)
+        except SupervisorRequestError as exc:
+            if exc.status in (404, 405):
+                raise SupervisorRequestError(TOO_OLD_FOR_ROUTES, status=exc.status) from exc
+            raise
+        return RouteGatewayStatus.model_validate(response.json())
+
+    async def route_status(self) -> RouteGatewayStatus | None:
+        """The route gateway's state and address; ``None`` from a supervisor
+        too old to run one."""
+        try:
+            response = await self._call("GET", "/v1/route")
+        except SupervisorRequestError as exc:
+            if exc.status in (404, 405):
+                return None
+            raise
+        return RouteGatewayStatus.model_validate(response.json())
+
     async def remove_job_data(self, key: str) -> None:
         """Remove an agent's script-step volume (SPEC-704: the agent was deleted)."""
         await self._call("DELETE", f"/v1/jobs/{key}", timeout=120.0)
@@ -194,14 +244,16 @@ class SupervisorClient:
         response = await self._call(
             "POST",
             f"/v1/jobs/{key}",
-            body=spec.model_dump(),
+            body=_body(spec),
             timeout=spec.timeout_seconds + 300.0,
         )
         return JobResult.model_validate(response.json())
 
 
 __all__ = [
+    "TOO_OLD_FOR_ROUTES",
     "AddonRuntime",
+    "RouteGatewayRuntime",
     "SupervisorClient",
     "SupervisorRequestError",
     "SupervisorUnavailable",

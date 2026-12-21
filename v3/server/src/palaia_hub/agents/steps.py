@@ -6,7 +6,9 @@ supervisor runs it in a one-shot container under ADR-008's posture
 path, no privilege, memory and process ceilings, the agent's own volume,
 and no network unless the step asked for internet access. Such a container
 cannot reach palaia at all; its standard output is handed to the model
-step as untrusted input.
+step as untrusted input. A step with internet access follows the hub's
+network route (SPEC-709): on a route, it gets the proxy variables and an
+internal network of its own whose only way out is the route gateway.
 
 The image is pinned to a digest when the agent is saved (ADR-008 Decision
 7), so a step runs exactly the image the owner saw in the agent's summary.
@@ -20,7 +22,8 @@ import math
 import time
 from typing import Protocol
 
-from ..supervisor.policy import PINNED_IMAGE_PATTERN, JobResult, JobSpec
+from ..netroute.provider import DirectRoutes, RouteProvider
+from ..supervisor.policy import PINNED_IMAGE_PATTERN, JobResult, JobRoute, JobSpec
 from .models import AgentDefinition, ScriptStep
 from .texts import T
 
@@ -76,6 +79,7 @@ async def run_steps(
     *,
     deadline: float | None = None,
     run: str = "",
+    routes: RouteProvider | None = None,
 ) -> list[tuple[str, str]]:
     """Run ``agent``'s steps in order; ``[(step name, its output)]``.
 
@@ -85,7 +89,9 @@ async def run_steps(
     hub stops, the agent is deleted) stops that step's container before it
     ends, so nothing of the run keeps working after it was journaled.
     ``run`` names the run to the supervisor: a stop for it also cancels a
-    step whose image is still being fetched.
+    step whose image is still being fetched. ``routes`` puts a step with
+    internet access on the hub's network route (SPEC-709); without it,
+    every step is direct.
 
     Raises:
         StepError: a step could not start, timed out or exited non-zero.
@@ -98,6 +104,7 @@ async def run_steps(
         )
     outputs: list[tuple[str, str]] = []
     key = job_key(agent.name)
+    routes = routes or DirectRoutes()
     for step in agent.steps:
         seconds = step.timeout_seconds
         if deadline is not None:
@@ -108,13 +115,18 @@ async def run_steps(
                     f"({agent.limits.max_run_seconds}s) was used up."
                 )
             seconds = min(seconds, left)
-        spec = JobSpec(
-            image=step.image or "",
-            script=step.script,
-            network=step.network,
-            timeout_seconds=seconds,
-            run=run,
-        )
+        try:
+            route_env = await routes.job_route_env() if step.network else None
+            spec = JobSpec(
+                image=step.image or "",
+                script=step.script,
+                network=step.network,
+                timeout_seconds=seconds,
+                run=run,
+                route=None if route_env is None else JobRoute(env=route_env),
+            )
+        except Exception as exc:  # noqa: BLE001 - the route's own plain words
+            raise StepError(f"script step {step.name!r} could not run: {exc}") from exc
         try:
             result = await runtime.run_job(key, spec)
         except asyncio.CancelledError:

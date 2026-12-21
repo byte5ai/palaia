@@ -1,0 +1,974 @@
+"""The network route at run time (SPEC-709): settings, gateway, verification.
+
+:class:`NetworkRouteService` is the hub's one :class:`RouteProvider`. It
+keeps the owner's ``network:`` settings, turns them into the route
+gateway's configuration (handed to the add-on supervisor, which runs the
+gateway container), mints the per-component gateway credentials, and
+answers "does the route work, and which address does each component leave
+through?".
+
+Secrets: the proxy password and the Tailscale auth key are read from the
+secret store only to build the gateway's configuration; they appear in no
+return value, status and log line of this module.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import re
+import secrets
+import time
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Protocol
+
+import httpx
+
+from ..state import fs as state_fs
+from .common import (
+    ADDRESS_SERVICE_URL,
+    AI_TOOLS,
+    GATEWAY_ALIAS,
+    GATEWAY_PORT,
+    NO_PROXY,
+    PROXY_PASSWORD_SECRET,
+    ROUTE_SECRETS,
+    TAILSCALE_AUTH_KEY_SECRET,
+    RouteKind,
+    gateway_password,
+    gateway_user,
+    proxy_env,
+    proxy_url_for,
+    status_token,
+)
+from .provider import AddonRouteMode, HubRoute, ProcessRoute, RouteUnavailable
+from .settings import NetworkSettings, render_network_section
+from .transport import set_route_provider
+
+logger = logging.getLogger(__name__)
+
+#: Where the gateway credential key lives in the hub's home (0600).
+KEY_FILENAME = "network-route.key"
+#: The Tailscale device name of the gateway in the owner's tailnet.
+GATEWAY_HOSTNAME = "palaia-route"
+#: ``NO_PROXY`` of a routed add-on or script step: they have no other way
+#: out, so local and tailnet destinations go to the gateway, which connects
+#: them directly (never through the proxy or exit node).
+CONTAINER_NO_PROXY = "localhost,127.0.0.1,::1"
+STATUS_TIMEOUT_SECONDS = 5.0
+PROBE_TIMEOUT_SECONDS = 45.0
+CHECK_TIMEOUT_SECONDS = 30.0
+_MAX_TEXT = 300
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
+_IP_LINE = re.compile(r"^ip=([0-9A-Fa-f:.]{2,45})$", re.M)
+
+TOOL_LABELS = {
+    "claude": "Claude Code",
+    "codex": "Codex",
+    "agy": "Antigravity",
+    "grok": "Grok Build",
+}
+
+
+class GatewayRuntime(Protocol):
+    """The add-on supervisor's route-gateway calls (``market.supervisor_client``)."""
+
+    async def put_route(self, config: dict[str, Any] | None) -> Any: ...
+
+    async def route_status(self) -> Any | None: ...
+
+
+class AddonRoutes(Protocol):
+    """What the network service needs of the add-on install service."""
+
+    def route_components(self) -> list[Any]: ...
+
+    async def apply_routes(self) -> None: ...
+
+
+def _now_iso(at: float | None = None) -> str:
+    return datetime.fromtimestamp(time.time() if at is None else at, UTC).isoformat(
+        timespec="seconds"
+    )
+
+
+def clean_text(value: Any, limit: int = _MAX_TEXT) -> str | None:
+    """Untrusted text (from the gateway or the helper) made safe to show."""
+    if not isinstance(value, str):
+        return None
+    text = _CONTROL.sub(" ", value).strip()
+    return text[:limit] or None
+
+
+def parse_address(body: str) -> str | None:
+    """The ``ip=`` line of the address service's answer."""
+    match = _IP_LINE.search(body)
+    return match.group(1) if match else None
+
+
+@dataclass
+class ComponentState:
+    """The last verification of one component."""
+
+    state: str = "unverified"
+    address: str | None = None
+    detail: str | None = None
+    checked_at: str | None = None
+    last_used_at: str | None = None
+    enforced: bool | None = None
+
+
+@dataclass
+class _Gateway:
+    state: str = "off"
+    detail: str | None = None
+    address: str | None = None
+
+
+@dataclass
+class _ToolEvidence:
+    #: A tagged operation with network use left no connection at the gateway.
+    ignores: bool = False
+    detail: str | None = None
+    last_used_at: str | None = None
+
+
+@dataclass
+class AddonComponent:
+    addon_key: str
+    name: str
+    mode: AddonRouteMode = "env"
+
+
+@dataclass
+class _Checks:
+    by_component: dict[str, ComponentState] = field(default_factory=dict)
+    direct_address: str | None = None
+    direct_checked_at: str | None = None
+
+
+class NetworkRouteService:
+    """The hub's network route: settings, gateway, provider and verification."""
+
+    def __init__(
+        self,
+        *,
+        settings: NetworkSettings,
+        config_path: Path | None,
+        home: Path,
+        secrets_get: Callable[[str], str | None],
+        runtime: GatewayRuntime | None = None,
+        helper: Any | None = None,
+        http_factory: Callable[[], httpx.AsyncClient] | None = None,
+        routed_http_factory: Callable[[], httpx.AsyncClient] | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._settings = settings
+        self._config_path = config_path
+        self._home = home
+        self._secret = secrets_get
+        self._runtime = runtime
+        self._helper = helper
+        self._http_factory = http_factory or (lambda: httpx.AsyncClient(trust_env=False))
+        self._routed_http_factory = routed_http_factory
+        self._clock = clock
+        self._key = self._load_key()
+        # Programs the hub starts itself (an external server's process) get
+        # the hub's route in their environment once; they are restarted
+        # whenever that route changes.
+        self._hub_listeners: list[Callable[[], Awaitable[None]]] = []
+        self._gateway = _Gateway()
+        self._addons: AddonRoutes | None = None
+        self._lock = asyncio.Lock()
+        self._tools: dict[str, _ToolEvidence] = {}
+        self._checks = _Checks()
+        self._applied_at = clock()
+        self._last_hub_route = self.hub_route()
+
+    # ------------------------------------------------------------ settings
+
+    @property
+    def settings(self) -> NetworkSettings:
+        return self._settings
+
+    @property
+    def key(self) -> str:
+        return self._key
+
+    def set_addon_routes(self, addons: AddonRoutes | None) -> None:
+        self._addons = addons
+
+    def on_hub_route_change(self, listener: Callable[[], Awaitable[None]]) -> None:
+        """Call ``listener`` whenever the hub's route (or the gateway's
+        address in it) changes."""
+        self._hub_listeners.append(listener)
+
+    async def _notify_hub_route(self) -> None:
+        current = self.hub_route()
+        previous, self._last_hub_route = self._last_hub_route, current
+        if (previous.kind, previous.proxy_url) == (current.kind, current.proxy_url):
+            return
+        for listener in self._hub_listeners:
+            try:
+                await listener()
+            except Exception:  # noqa: BLE001 - one listener must not stop the others
+                logger.exception("could not follow the hub's new network route")
+
+    def set_helper(self, helper: Any | None) -> None:
+        self._helper = helper
+
+    def _load_key(self) -> str:
+        path = self._home / KEY_FILENAME
+        try:
+            text = path.read_text(encoding="ascii").strip()
+            if re.fullmatch(r"[0-9a-f]{64}", text):
+                return text
+            logger.warning("%s is not a route key; a new one is made", path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.exception("cannot read %s; a new route key is made", path)
+        key = secrets.token_hex(32)
+        try:
+            state_fs.write_file(path, (key + "\n").encode("ascii"), what="the route key")
+        except OSError:
+            logger.exception("cannot store the route key; it lasts until palaia restarts")
+        return key
+
+    async def update(self, new: NetworkSettings) -> None:
+        """Store ``new`` in ``config.yaml`` and apply it."""
+        new = self._pruned(new)
+        if self._config_path is not None:
+            from ..modes.patch import replace_config_section
+
+            await asyncio.to_thread(
+                replace_config_section, self._config_path, "network", render_network_section(new)
+            )
+        self._settings = new
+        await self.apply()
+
+    def _pruned(self, settings: NetworkSettings) -> NetworkSettings:
+        """``settings`` without overrides of add-ons that are not installed."""
+        if self._addons is None:
+            return settings
+        installed = {f"addon:{a.addon_key}" for a in self.addon_components()}
+        kept = {
+            c: k
+            for c, k in settings.overrides.items()
+            if not c.startswith("addon:") or c in installed
+        }
+        if kept == settings.overrides:
+            return settings
+        return settings.model_copy(update={"overrides": kept})
+
+    async def secret_changed(self, name: str) -> None:
+        """The secret-store hook: a route credential changed, so re-apply."""
+        if name in ROUTE_SECRETS:
+            await self.apply()
+
+    # ---------------------------------------------------------- components
+
+    def addon_components(self) -> list[AddonComponent]:
+        if self._addons is None:
+            return []
+        out: list[AddonComponent] = []
+        try:
+            for info in self._addons.route_components():
+                out.append(
+                    AddonComponent(
+                        addon_key=str(info.addon_key),
+                        name=str(getattr(info, "name", info.addon_key)),
+                        mode=getattr(info, "mode", "env"),
+                    )
+                )
+        except Exception:  # noqa: BLE001 - a broken store must not break the route
+            logger.exception("cannot list the add-ons for the network route")
+        return out
+
+    def component_ids(self) -> list[str]:
+        return [
+            "hub",
+            *(f"aitool:{tool}" for tool in AI_TOOLS),
+            *(f"addon:{a.addon_key}" for a in self.addon_components()),
+        ]
+
+    def kind_for(self, component: str) -> RouteKind:
+        return self._settings.kind_for(component)
+
+    def _kinds_in_use(self, components: Iterable[str]) -> set[RouteKind]:
+        return {self.kind_for(c) for c in components}
+
+    # ------------------------------------------------------------- gateway
+
+    def gateway_config(self) -> dict[str, Any] | None:
+        """The gateway's ``PALAIA_ROUTE_CONFIG``, or ``None`` when every
+        component is on ``direct`` (then no gateway runs)."""
+        components = self.component_ids()
+        used = self._kinds_in_use(components)
+        if used <= {"direct"}:
+            return None
+        settings = self._settings
+        default = settings.route
+        routes = {
+            gateway_user(c): kind for c in components if (kind := self.kind_for(c)) != default
+        }
+        proxy = None
+        if "proxy" in used and settings.proxy_url:
+            proxy = {
+                "url": settings.proxy_url,
+                "username": settings.proxy_username,
+                "password": self._secret(PROXY_PASSWORD_SECRET),
+            }
+        tailscale = None
+        if "tailscale" in used and settings.tailscale_exit_node:
+            tailscale = {
+                "exit_node": settings.tailscale_exit_node,
+                "auth_key": self._secret(TAILSCALE_AUTH_KEY_SECRET),
+                "hostname": GATEWAY_HOSTNAME,
+            }
+        return {
+            "version": 1,
+            "key": self._key,
+            "default": default,
+            "routes": dict(sorted(routes.items())),
+            "proxy": proxy,
+            "tailscale": tailscale,
+        }
+
+    async def start(self) -> None:
+        """At hub start: apply the stored settings (the gateway's address is
+        learnt from the supervisor)."""
+        await self.apply()
+
+    async def apply(self) -> None:
+        """Bring the gateway and the add-ons in line with the settings."""
+        async with self._lock:
+            config = self.gateway_config()
+            self._applied_at = self._clock()
+            self._tools.clear()
+            self._checks = _Checks()
+            if self._runtime is None:
+                self._gateway = _Gateway(
+                    state="off" if config is None else "unavailable",
+                    detail=None
+                    if config is None
+                    else "palaia's add-on supervisor is not available, so the route cannot run.",
+                )
+            else:
+                try:
+                    status = await self._runtime.put_route(config)
+                except Exception as exc:  # noqa: BLE001 - shown, never raised to the caller
+                    logger.warning("could not apply the network route: %s", type(exc).__name__)
+                    self._gateway = _Gateway(
+                        state="off" if config is None else "unavailable",
+                        detail=None
+                        if config is None
+                        else "palaia's add-on supervisor did not start the route gateway; "
+                        "check Settings › Add-ons.",
+                        address=self._gateway.address if config is not None else None,
+                    )
+                else:
+                    self._note_gateway(status, wanted=config is not None)
+        await self._notify_hub_route()
+        if self._addons is not None:
+            try:
+                await self._addons.apply_routes()
+            except Exception:  # noqa: BLE001 - the others still apply
+                logger.exception("could not put every add-on on its network route")
+
+    def _note_gateway(self, status: Any, *, wanted: bool) -> None:
+        if not wanted:
+            self._gateway = _Gateway(state="off")
+            return
+        if status is None:
+            self._gateway = _Gateway(
+                state="unavailable",
+                detail="palaia's add-on supervisor is too old to run the route gateway; "
+                "update palaia.",
+            )
+            return
+        state = str(getattr(status, "state", "missing"))
+        address = getattr(status, "address", None)
+        if state == "running" and address:
+            self._gateway = _Gateway(state="running", address=str(address))
+        else:
+            self._gateway = _Gateway(
+                state="starting" if state == "running" else "unavailable",
+                detail="The route gateway is not running." if state != "running" else None,
+                address=str(address) if address else None,
+            )
+
+    async def refresh_gateway(self) -> None:
+        """Ask the supervisor where the gateway is (it gets a new address
+        when Docker restarts it)."""
+        wanted = self.gateway_config() is not None
+        if not wanted:
+            self._gateway = _Gateway(state="off")
+            return
+        if self._runtime is None:
+            return
+        try:
+            status = await self._runtime.route_status()
+        except Exception:  # noqa: BLE001
+            logger.warning("could not read the route gateway's state")
+            return
+        self._note_gateway(status, wanted=True)
+        await self._notify_hub_route()
+
+    # ------------------------------------------------------------ provider
+
+    def hub_route(self) -> HubRoute:
+        kind = self.kind_for("hub")
+        if kind == "direct":
+            return HubRoute(kind="direct")
+        address = self._gateway.address
+        if address is None:
+            return HubRoute(kind=kind, error=self._unavailable_reason())
+        return HubRoute(kind=kind, proxy_url=proxy_url_for(self._key, "hub", address))
+
+    def route_target(self, kind: str) -> str | None:
+        """Where route ``kind`` leaves, in the gateway's words and without a
+        credential: ``proxy socks5://host:1080``, ``exit node home-router``."""
+        if kind == "proxy" and self._settings.proxy_url:
+            return f"proxy {self._settings.proxy_url}"
+        if kind == "tailscale" and self._settings.tailscale_exit_node:
+            return f"exit node {self._settings.tailscale_exit_node}"
+        return None
+
+    def _unavailable_reason(self) -> str:
+        detail = self._gateway.detail or "The route gateway is not running yet."
+        return f"The network route cannot be used right now: {detail}"
+
+    async def helper_route(self, tool: str, *, tag: str | None = None) -> ProcessRoute | None:
+        component = f"aitool:{tool}"
+        if self.kind_for(component) == "direct":
+            return None
+        if self._gateway.address is None:
+            await self.refresh_gateway()
+        address = self._gateway.address
+        if address is None:
+            raise RouteUnavailable(self._unavailable_reason())
+        return ProcessRoute(
+            proxy=proxy_url_for(self._key, component, address, tag=tag), no_proxy=NO_PROXY
+        )
+
+    async def addon_route_env(self, addon_key: str, mode: AddonRouteMode) -> dict[str, str] | None:
+        component = f"addon:{addon_key}"
+        if self.kind_for(component) == "direct":
+            return None
+        user = gateway_user(component)
+        if mode == "settings":
+            return {
+                "ROUTE": "proxy",
+                "PROXY_URL": f"http://{GATEWAY_ALIAS}:{GATEWAY_PORT}",
+                "PROXY_USERNAME": user,
+                "PROXY_PASSWORD": gateway_password(self._key, user),
+            }
+        env = proxy_env(proxy_url_for(self._key, component, GATEWAY_ALIAS))
+        env["NO_PROXY"] = env["no_proxy"] = CONTAINER_NO_PROXY
+        return env
+
+    async def job_route_env(self) -> dict[str, str] | None:
+        if self.kind_for("hub") == "direct":
+            return None
+        env = proxy_env(proxy_url_for(self._key, "hub", GATEWAY_ALIAS, tag="job"))
+        env["NO_PROXY"] = env["no_proxy"] = CONTAINER_NO_PROXY
+        return env
+
+    async def tool_used(self, tool: str, tag: str | None, *, network_expected: bool) -> None:
+        component = f"aitool:{tool}"
+        if self.kind_for(component) == "direct" or tag is None:
+            return
+        status = await self.gateway_status()
+        if status is None:
+            return
+        user = gateway_user(component, tag)
+        seen = (status.get("users") or {}).get(user) or {}
+        connections = seen.get("connections") if isinstance(seen, dict) else None
+        evidence = self._tools.setdefault(tool, _ToolEvidence())
+        if isinstance(connections, int) and connections > 0:
+            evidence.ignores = False
+            evidence.detail = None
+            evidence.last_used_at = clean_text(seen.get("last_at"), 40) or _now_iso()
+        elif network_expected:
+            evidence.ignores = True
+            evidence.detail = (
+                f"{TOOL_LABELS.get(tool, tool)} worked without sending anything through the "
+                "route, so it does not use the proxy settings palaia gives it."
+            )
+            logger.warning("%s did not use the network route in its last operation", tool)
+
+    # ------------------------------------------------------------- status
+
+    async def gateway_status(self, *, probe: bool = False) -> dict[str, Any] | None:
+        """The gateway's own ``/status`` (or ``/probe``), or ``None``."""
+        if self._gateway.address is None:
+            await self.refresh_gateway()
+        address = self._gateway.address
+        if address is None:
+            return None
+        host = f"[{address}]" if ":" in address else address
+        url = f"http://{host}:{GATEWAY_PORT}/{'probe' if probe else 'status'}"
+        headers = {"Authorization": f"Bearer {status_token(self._key)}"}
+        timeout = PROBE_TIMEOUT_SECONDS if probe else STATUS_TIMEOUT_SECONDS
+        try:
+            async with self._http_factory() as client:
+                if probe:
+                    response = await client.post(url, headers=headers, timeout=timeout)
+                else:
+                    response = await client.get(url, headers=headers, timeout=timeout)
+            if response.status_code != 200:
+                return None
+            payload = response.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        return payload if isinstance(payload, dict) else None
+
+    def _route_states(self, gateway: dict[str, Any] | None) -> dict[str, dict[str, Any] | None]:
+        routes = (gateway or {}).get("routes") or {}
+        out: dict[str, dict[str, Any] | None] = {"proxy": None, "tailscale": None}
+        used = self._kinds_in_use(self.component_ids())
+        for kind in ("proxy", "tailscale"):
+            if kind not in used:
+                continue
+            raw = routes.get(kind) if isinstance(routes, dict) else None
+            if not isinstance(raw, dict):
+                out[kind] = {
+                    "state": "starting",
+                    "target": self._target(kind),
+                    "detail": self._gateway.detail,
+                    "address": None,
+                    "checked_at": None,
+                    "last_ok_at": None,
+                    "last_error_at": None,
+                }
+                continue
+            state = raw.get("state")
+            out[kind] = {
+                "state": state if state in ("starting", "reachable", "unreachable") else "starting",
+                "target": self._target(kind),
+                "detail": clean_text(raw.get("detail")),
+                "address": clean_text(raw.get("address"), 45),
+                "checked_at": clean_text(raw.get("checked_at"), 40),
+                "last_ok_at": clean_text(raw.get("last_ok_at"), 40),
+                "last_error_at": clean_text(raw.get("last_error_at"), 40),
+            }
+        return out
+
+    def _target(self, kind: str) -> str:
+        """The route's name as shown: never a credential."""
+        if kind == "proxy":
+            return f"proxy {self._settings.proxy_url or ''}".strip()
+        return f"exit node {self._settings.tailscale_exit_node or ''}".strip()
+
+    def _users(self, gateway: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+        users = (gateway or {}).get("users") or {}
+        return users if isinstance(users, dict) else {}
+
+    @staticmethod
+    def _last_use(users: dict[str, dict[str, Any]], base: str) -> tuple[int, str | None]:
+        """Connections and the latest use of ``base`` and its tagged names."""
+        count = 0
+        latest: str | None = None
+        for name, entry in users.items():
+            if not isinstance(entry, dict) or not (name == base or name.startswith(base + ".")):
+                continue
+            n = entry.get("connections")
+            if isinstance(n, int) and n > 0:
+                count += n
+                at = clean_text(entry.get("last_at"), 40)
+                if at and (latest is None or at > latest):
+                    latest = at
+        return count, latest
+
+    async def status(self, *, check: bool = False) -> dict[str, Any]:
+        """``GET /api/network/status`` (``check``: ``POST /api/network/check``)."""
+        await self.refresh_gateway()
+        gateway = await self.gateway_status(probe=check)
+        if check:
+            await self._run_checks()
+        routes = self._route_states(gateway)
+        users = self._users(gateway)
+        components = [self._component_status(c, routes, users) for c in self._visible_components()]
+        return {
+            "gateway": {"state": self._gateway.state, "detail": self._gateway.detail},
+            "routes": {
+                **routes,
+                "direct": {
+                    "address": self._checks.direct_address,
+                    "checked_at": self._checks.direct_checked_at,
+                },
+            },
+            "components": components,
+        }
+
+    def installed_tools(self) -> list[str] | None:
+        """The AI tools installed on the server, ``None`` when unknown."""
+        detect = getattr(self._helper, "last_detect", None) if self._helper else None
+        if detect is None:
+            return None
+        names = []
+        for row in getattr(detect, "tools", []) or []:
+            if getattr(row, "found", False):
+                names.append(str(row.tool))
+        return names
+
+    def _visible_components(self) -> list[str]:
+        installed = self.installed_tools()
+        tools = [t for t in AI_TOOLS if installed is None or t in installed]
+        return [
+            "hub",
+            *(f"aitool:{t}" for t in tools),
+            *(f"addon:{a.addon_key}" for a in self.addon_components()),
+        ]
+
+    def _helper_enforcement(self) -> tuple[bool | None, str | None, bool]:
+        """(enforced, reason, helper supports routes) from the last detect."""
+        detect = getattr(self._helper, "last_detect", None) if self._helper else None
+        info = getattr(detect, "helper", None)
+        if info is None:
+            return None, None, True
+        version = str(getattr(info, "version", "0"))
+        supports = _version_at_least(version, (1, 1, 0))
+        enforcement = getattr(info, "route_enforcement", None)
+        reason = getattr(info, "route_enforcement_reason", None)
+        return (enforcement == "landlock"), clean_text(reason), supports
+
+    def _component_status(
+        self,
+        component: str,
+        routes: dict[str, dict[str, Any] | None],
+        users: dict[str, dict[str, Any]],
+    ) -> dict[str, Any]:
+        kind = self.kind_for(component)
+        last = self._checks.by_component.get(component, ComponentState())
+        out = {
+            "id": component,
+            "effective": kind,
+            "state": last.state,
+            "address": last.address,
+            "detail": last.detail,
+            "checked_at": last.checked_at,
+            "last_used_at": last.last_used_at,
+            "enforced": last.enforced,
+        }
+        route = routes.get(kind) if kind != "direct" else None
+        if kind != "direct" and route is not None and route.get("state") == "unreachable":
+            out.update(state="failing", detail=route.get("detail") or out["detail"])
+        if component.startswith("aitool:"):
+            self._tool_status(component.split(":", 1)[1], kind, route, users, out)
+        elif component.startswith("addon:"):
+            self._addon_status(component.split(":", 1)[1], kind, route, users, out)
+        elif kind != "direct" and out["address"] is None and route:
+            out["address"] = route.get("address")
+        return out
+
+    def _tool_status(
+        self,
+        tool: str,
+        kind: RouteKind,
+        route: dict[str, Any] | None,
+        users: dict[str, dict[str, Any]],
+        out: dict[str, Any],
+    ) -> None:
+        if kind == "direct":
+            return
+        enforced, reason, supports = self._helper_enforcement()
+        count, latest = self._last_use(users, gateway_user(f"aitool:{tool}"))
+        if latest:
+            out["last_used_at"] = latest
+        evidence = self._tools.get(tool)
+        if evidence is not None and evidence.last_used_at:
+            out["last_used_at"] = evidence.last_used_at
+        if out["address"] is None and route:
+            out["address"] = route.get("address")
+        if not supports:
+            out.update(
+                state="ignores",
+                detail="The helper for the AI tools on this server is too old to use the "
+                "network route, so palaia does not start the tools; update palaia.",
+            )
+            return
+        if evidence is not None and evidence.ignores:
+            out.update(state="ignores", detail=evidence.detail)
+            return
+        if out["state"] == "failing":
+            return
+        if enforced is False:
+            out.update(
+                state="not_enforced",
+                enforced=False,
+                detail=reason
+                or "This server's kernel cannot hold the AI tools to the route; a tool that "
+                "ignores the proxy settings could go out directly.",
+            )
+            return
+        if out["state"] == "unverified" and count > 0:
+            out["state"] = "ok"
+
+    def _addon_status(
+        self,
+        addon_key: str,
+        kind: RouteKind,
+        route: dict[str, Any] | None,
+        users: dict[str, dict[str, Any]],
+        out: dict[str, Any],
+    ) -> None:
+        if kind == "direct":
+            out.update(
+                state="ok",
+                address=self._checks.direct_address,
+                detail=None,
+                checked_at=self._checks.direct_checked_at,
+            )
+            return
+        mode = next((a.mode for a in self.addon_components() if a.addon_key == addon_key), "env")
+        out["enforced"] = True
+        if route:
+            out["address"] = route.get("address")
+            out["checked_at"] = route.get("checked_at")
+        count, latest = self._last_use(users, gateway_user(f"addon:{addon_key}"))
+        out["last_used_at"] = latest
+        if mode == "ignored":
+            out.update(
+                state="ignores",
+                detail="This add-on does not use proxy settings, so on a route it cannot reach "
+                "the internet at all.",
+            )
+            return
+        if out["state"] == "failing":
+            return
+        out["state"] = "ok" if count > 0 else "no_traffic"
+
+    async def _run_checks(self) -> None:
+        """Measure the hub's and every AI tool's egress now."""
+        now = _now_iso()
+        self._checks.direct_address, error = await self._fetch_address(self._http_factory)
+        self._checks.direct_checked_at = now
+        if error:
+            logger.info("the direct address check failed: %s", error)
+        hub = ComponentState(checked_at=now)
+        if self.kind_for("hub") == "direct":
+            hub.address = self._checks.direct_address
+            hub.state = "ok" if hub.address else "failing"
+            hub.detail = None if hub.address else error
+        elif self._routed_http_factory is None:
+            hub.state = "unverified"
+        else:
+            hub.address, hub_error = await self._fetch_address(self._routed_http_factory)
+            hub.state = "ok" if hub.address else "failing"
+            hub.detail = hub_error
+            hub.last_used_at = now if hub.address else None
+        self._checks.by_component["hub"] = hub
+        installed = self.installed_tools() or []
+        for tool in installed:
+            self._checks.by_component[f"aitool:{tool}"] = await self._check_tool(tool, now)
+
+    async def _fetch_address(
+        self, factory: Callable[[], httpx.AsyncClient]
+    ) -> tuple[str | None, str | None]:
+        try:
+            async with factory() as client:
+                response = await client.get(ADDRESS_SERVICE_URL, timeout=CHECK_TIMEOUT_SECONDS)
+            if response.status_code != 200:
+                return None, f"the address service answered {response.status_code}"
+            address = parse_address(response.text[:4096])
+            if address is None:
+                return None, "the address service gave no address"
+            return address, None
+        except httpx.HTTPError as exc:
+            return None, clean_text(str(exc)) or type(exc).__name__
+
+    async def _check_tool(self, tool: str, now: str) -> ComponentState:
+        state = ComponentState(checked_at=now)
+        helper = self._helper
+        if helper is None or not hasattr(helper, "route_check"):
+            state.detail = "The helper for the AI tools is not available."
+            return state
+        try:
+            route = await self.helper_route(tool)
+        except RouteUnavailable as exc:
+            state.state, state.detail = "failing", str(exc)
+            return state
+        try:
+            result = await helper.route_check(tool, route)
+        except Exception as exc:  # noqa: BLE001 - shown, not raised
+            state.state = "failing"
+            state.detail = clean_text(str(exc)) or "The check could not run."
+            return state
+        via = getattr(result, "via_route", None)
+        ok = bool(getattr(via, "ok", False))
+        state.address = clean_text(getattr(via, "address", None), 45)
+        state.enforced = getattr(result, "enforced", None)
+        direct_blocked = getattr(result, "direct_blocked", None)
+        if not ok:
+            state.state = "failing"
+            state.detail = clean_text(getattr(via, "error", None)) or "The route did not answer."
+        elif route is not None and direct_blocked is False and state.enforced:
+            state.state = "failing"
+            state.detail = "A direct connection was still possible; the route is not enforced."
+        else:
+            state.state = "ok"
+        return state
+
+
+def _version_at_least(version: str, wanted: tuple[int, ...]) -> bool:
+    parts: list[int] = []
+    for piece in version.split(".")[: len(wanted)]:
+        digits = re.match(r"\d+", piece)
+        parts.append(int(digits.group(0)) if digits else 0)
+    while len(parts) < len(wanted):
+        parts.append(0)
+    return tuple(parts) >= wanted
+
+
+def adopt_settings(
+    current: NetworkSettings,
+    *,
+    addon_key: str,
+    route: RouteKind,
+    proxy_url: str | None,
+    proxy_username: str | None,
+    tailscale_exit_node: str | None,
+) -> NetworkSettings:
+    """``current`` with an add-on's former own route adopted as its override
+    (SPEC-709 "Migration"): empty server fields are filled from it."""
+    update: dict[str, Any] = {}
+    if route == "proxy" and not current.proxy_url and proxy_url:
+        update["proxy_url"] = proxy_url
+        update["proxy_username"] = proxy_username
+    if route == "tailscale" and not current.tailscale_exit_node and tailscale_exit_node:
+        update["tailscale_exit_node"] = tailscale_exit_node
+    update["overrides"] = {**current.overrides, f"addon:{addon_key}": route}
+    return NetworkSettings.model_validate({**current.model_dump(), **update})
+
+
+async def migrate_addon_routes(
+    service: NetworkRouteService,
+    take: Callable[[], Awaitable[list[Any]]],
+    drop: Callable[[str, bool], Awaitable[None]],
+    secrets_get: Callable[[str], str | None],
+    secrets_put: Callable[[str, str], Any],
+) -> int:
+    """Adopt add-ons' own route settings into the network route, once.
+
+    ``take`` lists them (add-on key, route, fields and the secret names of
+    the password and auth key); each one becomes its add-on's override, its
+    credentials move to the route's secrets when those are still empty, and
+    ``drop(addon_key, copied)`` removes the old fields from the add-on.
+    Returns how many add-ons were adopted.
+    """
+    found = await take()
+    adopted = 0
+    for item in found:
+        route = getattr(item, "route", None)
+        if route not in ("proxy", "tailscale"):
+            continue
+        try:
+            new = adopt_settings(
+                service.settings,
+                addon_key=item.addon_key,
+                route=route,
+                proxy_url=getattr(item, "proxy_url", None),
+                proxy_username=getattr(item, "proxy_username", None),
+                tailscale_exit_node=getattr(item, "tailscale_exit_node", None),
+            )
+        except ValueError:
+            logger.warning(
+                "the add-on %s had a %s route palaia could not adopt; it stays direct",
+                item.addon_key,
+                route,
+            )
+            await drop(item.addon_key, False)
+            continue
+        copied = True
+        for source_attr, target in (
+            ("proxy_password_secret", PROXY_PASSWORD_SECRET),
+            ("tailscale_auth_key_secret", TAILSCALE_AUTH_KEY_SECRET),
+        ):
+            source = getattr(item, source_attr, None)
+            if not source:
+                continue
+            value = secrets_get(source)
+            if value is None:
+                continue
+            if secrets_get(target) is None:
+                secrets_put(target, value)
+            elif secrets_get(target) != value:
+                copied = False
+        await service.update(new)
+        await drop(item.addon_key, copied)
+        adopted += 1
+        logger.info("the add-on %s now uses the network route (%s)", item.addon_key, route)
+    return adopted
+
+
+__all__ = [
+    "CONTAINER_NO_PROXY",
+    "KEY_FILENAME",
+    "ComponentState",
+    "NetworkRouteRuntime",
+    "NetworkRouteService",
+    "adopt_settings",
+    "clean_text",
+    "migrate_addon_routes",
+    "parse_address",
+]
+
+
+class NetworkRouteRuntime:
+    """The network route's background work in the hub's lifespan.
+
+    At start: adopt add-ons' own former route settings (once), apply the
+    settings, then ask the supervisor for the gateway's address every
+    :data:`REFRESH_SECONDS` (Docker gives a restarted gateway a new one).
+    """
+
+    REFRESH_SECONDS = 60.0
+
+    def __init__(
+        self,
+        service: NetworkRouteService,
+        *,
+        migrate: Callable[[], Awaitable[int]] | None = None,
+    ) -> None:
+        self.service = service
+        self._migrate = migrate
+        self._task: asyncio.Task[None] | None = None
+
+    async def start(self) -> None:
+        if self._task is None:
+            self._task = asyncio.create_task(self._run(), name="palaia-network-route")
+
+    async def _run(self) -> None:
+        if self._migrate is not None:
+            try:
+                await self._migrate()
+            except Exception:  # noqa: BLE001 - the route still applies
+                logger.exception("could not adopt the add-ons' own route settings")
+        try:
+            await self.service.start()
+        except Exception:  # noqa: BLE001
+            logger.exception("could not apply the network route at start")
+        while True:
+            await asyncio.sleep(self.REFRESH_SECONDS)
+            try:
+                await self.service.refresh_gateway()
+            except Exception:  # noqa: BLE001
+                logger.exception("could not refresh the route gateway's state")
+
+    async def secret_changed(self, name: str) -> None:
+        await self.service.secret_changed(name)
+
+    async def aclose(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._task
+            self._task = None
+        # The hub is shutting down: nothing asks this service any more.
+        set_route_provider(None)

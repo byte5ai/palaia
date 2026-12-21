@@ -67,7 +67,16 @@ from ..update_api import UpdateInstallIn
 from ..upstream.api import ConnectUpstreamRequest, SecretPutRequest, UpdateUpstreamRequest
 from ..vault_remote_api import LegacySecretIn, VaultRemoteIn
 from .guard import AdminCaller
-from .settings import Setting, mode_settings, settings_by_key, update_settings
+from .settings import (
+    NETWORK_ADDON_PREFIX,
+    Setting,
+    mode_settings,
+    network_addon_setting,
+    network_addon_settings,
+    network_settings,
+    settings_by_key,
+    update_settings,
+)
 from .tools import (
     CONFIRM_ARG,
     CONFIRM_SCHEMA,
@@ -340,17 +349,36 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
 def settings_family(toolkit: AdminToolkit, settings: Sequence[Setting]) -> list[AdminToolSpec]:
     by_key = settings_by_key(settings)
     keys = sorted(by_key)
-    key_param = {"type": "string", "enum": keys, "description": "The setting's key."}
+    key_param = {
+        "anyOf": [
+            {"type": "string", "enum": keys},
+            {"type": "string", "pattern": rf"^{NETWORK_ADDON_PREFIX}[a-z0-9][a-z0-9-]{{0,47}}$"},
+        ],
+        "description": (
+            "The setting's key. Besides the listed keys, each installed add-on has "
+            f"{NETWORK_ADDON_PREFIX}<add-on key> (see palaia_settings_list)."
+        ),
+    }
+
+    def lookup(key: Any) -> Setting | None:
+        if not isinstance(key, str):
+            return None
+        return by_key.get(key) or network_addon_setting(key)
 
     def setting_for(arguments: dict[str, Any]) -> Setting:
         key = arguments.get("key")
-        if key not in by_key:
+        setting = lookup(key)
+        if setting is None:
             raise AdminToolError(f"There is no setting {key!r}. Settings: {', '.join(keys)}.")
-        return by_key[key]
+        return setting
 
     async def list_settings(context: CallContext, arguments: dict[str, Any]) -> Any:
+        try:
+            dynamic = await network_addon_settings(context)
+        except AdminToolError:
+            dynamic = []
         out = []
-        for setting in by_key.values():
+        for setting in [*by_key.values(), *dynamic]:
             try:
                 current = await setting.read(context)
             except AdminToolError:
@@ -384,7 +412,7 @@ def settings_family(toolkit: AdminToolkit, settings: Sequence[Setting]) -> list[
         )
 
     def lockout(caller: AdminCaller, arguments: dict[str, Any]) -> str | None:
-        setting = by_key.get(arguments.get("key", ""))
+        setting = lookup(arguments.get("key", ""))
         if setting is None or setting.lockout is None:
             return None
         return setting.lockout(caller, arguments.get("value"))
@@ -432,7 +460,7 @@ def settings_family(toolkit: AdminToolkit, settings: Sequence[Setting]) -> list[
             routes=tuple(dict.fromkeys(s.route for s in settings)),
             confirm="when",
             needs_confirm=lambda arguments: bool(
-                by_key.get(arguments.get("key", "")) and by_key[arguments["key"]].risky
+                (found := lookup(arguments.get("key", ""))) is not None and found.risky
             ),
             preview=preview_set,
             lockout=lockout,
@@ -1713,6 +1741,37 @@ def exposure_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
     ]
 
 
+# -------------------------------------------------------------- network route
+
+
+def network_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
+    """SPEC-709: whether the network route works, per component. The route
+    itself is changed with palaia_settings_set (network_route and friends)."""
+    return [
+        AdminToolSpec(
+            name="palaia_network_status",
+            family="network",
+            description=(
+                "The network route per component (palaia itself, each AI tool on this server, "
+                "each add-on): the route in effect, whether it works, the address it leaves "
+                "through, and whether a component ignores the route. Shows the last check; "
+                "palaia_network_check runs a new one."
+            ),
+            parameters=object_schema({}),
+            handler=_get("/api/network/status"),
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_network_check",
+            "network",
+            "Check the network route now, as the dashboard's Check now button does: asks each "
+            "route and each component which address it leaves through. Changes nothing.",
+            "POST",
+            "/api/network/check",
+        ),
+    ]
+
+
 # ------------------------------------------------------------------- messaging
 
 
@@ -2529,7 +2588,7 @@ def build_catalog(
     toolkit: AdminToolkit, extra_settings: Sequence[Setting] = ()
 ) -> list[AdminToolSpec]:
     """Every admin tool of this hub."""
-    settings = [*mode_settings(), *update_settings(), *extra_settings]
+    settings = [*mode_settings(), *update_settings(), *network_settings(), *extra_settings]
     return [
         *status_family(toolkit),
         *settings_family(toolkit, settings),
@@ -2541,6 +2600,7 @@ def build_catalog(
         *addons_family(toolkit),
         *gateway_family(toolkit),
         *exposure_family(toolkit),
+        *network_family(toolkit),
         *messaging_family(toolkit),
         *telegram_family(toolkit),
         *automations_family(toolkit),

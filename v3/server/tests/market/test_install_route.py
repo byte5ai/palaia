@@ -1,0 +1,400 @@
+"""Container add-ons on palaia's network route (SPEC-709).
+
+The supervisor is the fake of ``test_install_container``; the route
+provider is a fake that hands out an environment per add-on. Everything
+on the hub's side is real: install, update, approval, reconcile, the
+migration of an add-on's own route settings.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from palaia_hub.market.install import ROUTE_FIELDS, MarketInstallError
+from palaia_hub.netroute.provider import AddonRouteMode, DirectRoutes
+from palaia_hub.serve import ProductionApp
+
+from .conftest import HttpUpstream
+from .test_install_container import (
+    SECRET,
+    FakeSupervisor,
+    _consent,
+    _entry,
+    _fake,
+    _follow,
+    _hub,
+    _running,
+)
+
+pytestmark = [pytest.mark.anyio, pytest.mark.integration]
+
+KEY = "acme-tool"
+PROXY_PASSWORD = "proxy-pw-7731"
+AUTH_KEY = "tskey-auth-5519"
+
+
+class Routes(DirectRoutes):
+    """Every add-on on a proxy route, with an environment naming it."""
+
+    def __init__(self, *, direct: bool = False, tag: str = "1") -> None:
+        self.direct = direct
+        self.tag = tag
+        self.asked: list[tuple[str, AddonRouteMode]] = []
+
+    async def addon_route_env(self, addon_key: str, mode: AddonRouteMode) -> dict[str, str] | None:
+        self.asked.append((addon_key, mode))
+        if self.direct:
+            return None
+        proxy = f"http://addon-{addon_key}:pw{self.tag}@palaia-route:3128"
+        if mode == "settings":
+            return {"ROUTE": "proxy", "PROXY_URL": proxy}
+        return {"HTTPS_PROXY": proxy, "NO_PROXY": "localhost"}
+
+
+def _settings_entry(upstream: HttpUpstream, entry_id: str = "acme.tool") -> dict[str, Any]:
+    """An entry that takes the route through its own settings, with the six
+    route fields its form had before SPEC-709."""
+    body = _entry(entry_id, upstream)
+    body["network_route"] = "settings"
+    body["config_schema"] = {
+        "type": "object",
+        "properties": {
+            "region": {"type": "string"},
+            "route": {"type": "string", "enum": ["direct", "proxy", "tailscale"]},
+            "proxy_url": {"type": "string"},
+            "proxy_username": {"type": "string"},
+            "proxy_password": {"type": "secret"},
+            "tailscale_auth_key": {"type": "secret"},
+            "tailscale_exit_node": {"type": "string"},
+        },
+    }
+    return body
+
+
+async def _install_listed(
+    http: httpx.AsyncClient, production: ProductionApp, body: dict[str, Any], config: dict[str, Any]
+) -> None:
+    _follow(production, body)
+    consent = await _consent(http, body["id"])
+    response = await http.post(
+        f"/api/market/entry/{body['id']}/install",
+        json={"consent_token": consent["token"], "profiles": ["default"], "config": config},
+    )
+    assert response.status_code == 200, response.text
+
+
+def _service(production: ProductionApp) -> Any:
+    assert production.install_service is not None
+    return production.install_service
+
+
+async def test_an_install_runs_on_the_route_and_its_approval_ignores_the_route(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    routes = Routes()
+    _service(production).route_provider = routes
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+        _key, spec = fake.applied[-1]
+        assert routes.asked == [(KEY, "env")]
+        assert spec.route is not None
+        assert spec.route.env["HTTPS_PROXY"].startswith("http://addon-acme-tool:")
+        # The add-on's own settings are untouched; the route is beside them.
+        assert spec.env == {"REGION": "eu", "API_KEY": SECRET}
+        record = _service(production).installed_store.get(KEY)
+        assert record.network_route == "env"
+        assert record.spec == spec.fingerprint()
+
+        # A new route: the record's approval still matches what runs.
+        routes.tag = "2"
+        moved = await _service(production).reconcile_containers()
+        assert moved == 0
+        assert not production.upstream_service.is_held(KEY)
+        assert [c.addon_key for c in _service(production).route_components()] == [KEY]
+        assert _service(production).route_components()[0].mode == "env"
+
+
+async def test_an_add_on_without_the_network_permission_gets_no_route(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    routes = Routes()
+    _service(production).route_provider = routes
+    async with _running(production) as http:
+        body = _entry("acme.tool", http_upstream, permissions=[])
+        await _install_listed(http, production, body, {"region": "eu", "api_key": SECRET})
+        assert fake.applied[-1][1].route is None
+        assert routes.asked == []
+
+
+async def test_a_settings_entry_gets_the_route_in_its_own_words(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    routes = Routes()
+    _service(production).route_provider = routes
+    async with _running(production) as http:
+        await _install_listed(http, production, _settings_entry(http_upstream), {"region": "eu"})
+        spec = fake.applied[-1][1]
+        assert routes.asked == [(KEY, "settings")]
+        assert spec.route is not None and spec.route.env["ROUTE"] == "proxy"
+        assert _service(production).installed_store.get(KEY).network_route == "settings"
+        assert _service(production).route_components()[0].mode == "settings"
+
+
+async def test_apply_routes_puts_running_add_ons_on_a_changed_route(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+        assert fake.applied[-1][1].route is None
+        record = _service(production).installed_store.get(KEY)
+
+        # The same (direct) route again: the container stays as it is.
+        applied = len(fake.applied)
+        await _service(production).apply_routes()
+        assert len(fake.applied) == applied
+
+        _service(production).route_provider = Routes()
+        await _service(production).apply_routes()
+        _key, spec = fake.applied[-1]
+        assert spec.route is not None
+        applied = len(fake.applied)
+        await _service(production).apply_routes()
+        assert len(fake.applied) == applied
+        assert spec.env == {"REGION": "eu", "API_KEY": SECRET}
+        # Nothing about the approval changed: the record is the same.
+        assert _service(production).installed_store.get(KEY) == record
+        assert not production.upstream_service.is_held(KEY)
+
+        # Back to direct.
+        _service(production).route_provider = Routes(direct=True)
+        await _service(production).apply_routes()
+        assert fake.applied[-1][1].route is None
+
+
+async def test_apply_routes_leaves_an_add_on_palaia_did_not_approve_alone(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+        # Something else runs under its name now.
+        running = fake.running[KEY]
+        fake.running[KEY] = running.model_copy(update={"env": {"REGION": "us"}})
+        applied = len(fake.applied)
+        _service(production).route_provider = Routes()
+        await _service(production).apply_routes()
+        assert len(fake.applied) == applied
+
+
+async def test_apply_routes_names_the_add_ons_it_could_not_put_on_the_route(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+
+        class Broken(DirectRoutes):
+            async def addon_route_env(
+                self, addon_key: str, mode: AddonRouteMode
+            ) -> dict[str, str] | None:
+                raise RuntimeError("the proxy route needs a proxy address")
+
+        _service(production).route_provider = Broken()
+        with pytest.raises(MarketInstallError, match="Addon Tool"):
+            await _service(production).apply_routes()
+
+
+# --------------------------------------------------------------- migration
+
+
+def _secret(production: ProductionApp, name: str | None) -> str | None:
+    assert name is not None
+    value: str | None = _service(production).secret_store.get(name)
+    return value
+
+
+@pytest.mark.parametrize("delete_secrets", [True, False])
+async def test_an_add_on_s_own_proxy_route_is_taken_over_and_dropped(
+    tmp_path: Path, http_upstream: HttpUpstream, delete_secrets: bool
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _settings_entry(http_upstream),
+            {
+                "region": "eu",
+                "route": "proxy",
+                "proxy_url": "socks5://proxy.example.net:1080",
+                "proxy_username": "u",
+                "proxy_password": PROXY_PASSWORD,
+            },
+        )
+        (found,) = await service.take_route_settings()
+        assert found.addon_key == KEY and found.upstream_key == KEY
+        assert found.route == "proxy"
+        assert found.proxy_url == "socks5://proxy.example.net:1080"
+        assert found.proxy_username == "u"
+        assert found.tailscale_exit_node is None
+        assert found.tailscale_auth_key_secret is None
+        assert _secret(production, found.proxy_password_secret) == PROXY_PASSWORD
+        # Taking changes nothing.
+        assert service.installed_store.get(KEY).plain_env["ROUTE"] == "proxy"
+
+        service.route_provider = Routes()
+        await service.drop_route_settings(KEY, delete_secrets=delete_secrets)
+        record = service.installed_store.get(KEY)
+        assert record.plain_env == {"REGION": "eu"}
+        assert record.secret_env == {}
+        assert record.pending is None
+        assert set(record.config_schema["properties"]) == {"region"}
+        _key, spec = fake.applied[-1]
+        assert spec.env == {"REGION": "eu"}
+        assert spec.route is not None and spec.route.env["ROUTE"] == "proxy"
+        # The record approves exactly what runs.
+        assert record.spec == spec.fingerprint()
+        await service.reconcile_containers()
+        assert not production.upstream_service.is_held(KEY)
+        stored = _secret(production, found.proxy_password_secret)
+        assert stored == (None if delete_secrets else PROXY_PASSWORD)
+        # The settings form no longer offers the route fields.
+        listed = (await http.get("/api/market/installed")).json()[0]
+        assert not set(ROUTE_FIELDS) & set(listed["config_schema"]["properties"])
+
+        # Idempotent: nothing to take or drop again.
+        applied = len(fake.applied)
+        assert await service.take_route_settings() == []
+        await service.drop_route_settings(KEY, delete_secrets=True)
+        assert len(fake.applied) == applied
+
+
+async def test_a_tailscale_route_names_its_auth_key(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _settings_entry(http_upstream),
+            {
+                "route": "tailscale",
+                "tailscale_exit_node": "home-router",
+                "tailscale_auth_key": AUTH_KEY,
+            },
+        )
+        (found,) = await service.take_route_settings()
+        assert found.route == "tailscale"
+        assert found.tailscale_exit_node == "home-router"
+        assert _secret(production, found.tailscale_auth_key_secret) == AUTH_KEY
+        assert found.proxy_password_secret is None
+
+
+async def test_an_add_on_on_its_own_direct_route_just_loses_the_fields(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _settings_entry(http_upstream),
+            {"region": "eu", "route": "direct", "proxy_password": PROXY_PASSWORD},
+        )
+        assert await service.take_route_settings() == []
+        record = service.installed_store.get(KEY)
+        assert record.plain_env == {"REGION": "eu"} and record.secret_env == {}
+        assert record.spec == fake.applied[-1][1].fingerprint()
+
+
+async def test_only_add_ons_that_take_the_route_through_settings_are_migrated(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        body = _settings_entry(http_upstream)
+        body["network_route"] = "env"
+        await _install_listed(http, production, body, {"route": "proxy", "proxy_url": "http://p:1"})
+        assert await service.take_route_settings() == []
+        assert service.installed_store.get(KEY).plain_env["ROUTE"] == "proxy"
+
+
+async def test_a_record_from_before_the_route_gets_its_mode_at_migration(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(http, production, _settings_entry(http_upstream), {"region": "eu"})
+        from dataclasses import replace
+
+        record = service.installed_store.get(KEY)
+        service.installed_store.put(replace(record, network_route=None))
+        assert service.route_components()[0].mode == "env"
+        await service.take_route_settings()
+        assert service.installed_store.get(KEY).network_route == "settings"
+        assert service.route_components()[0].mode == "settings"
+
+
+async def test_drop_refuses_an_add_on_palaia_did_not_approve(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake: FakeSupervisor = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _settings_entry(http_upstream),
+            {"route": "proxy", "proxy_url": "http://p:1"},
+        )
+        before = service.installed_store.get(KEY)
+        fake.running[KEY] = fake.running[KEY].model_copy(update={"env": {"OTHER": "1"}})
+        with pytest.raises(MarketInstallError):
+            await service.drop_route_settings(KEY)
+        assert service.installed_store.get(KEY) == before

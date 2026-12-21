@@ -2081,6 +2081,32 @@ export interface CredentialJournalEntry {
   via: "device" | "mcp";
 }
 
+/**
+ * SPEC-709 (issue 1242): how everything palaia runs reaches the internet —
+ * directly, through the owner's proxy, or through an exit node of the
+ * owner's tailnet — server-wide, with an override per component.
+ * Generated, since `/api/network` is mounted unconditionally. Every string
+ * the hub sends (names, targets, details, addresses) is plain text.
+ */
+export type NetworkSettings = components["schemas"]["NetworkRouteOut"];
+/** `PUT /api/network`: replaces the settings (never the secrets). A
+ * component without an entry in `overrides` uses the server-wide route. */
+export type NetworkSettingsUpdate = components["schemas"]["NetworkRouteIn"];
+export type NetworkComponent = components["schemas"]["NetworkComponentOut"];
+export type NetworkRoute = NetworkComponent["effective"];
+/** A component's own choice; `default` follows the server-wide route. */
+export type NetworkOverride = NetworkComponent["override"];
+/** `GET /api/network/status` and `POST /api/network/check`. */
+export type NetworkStatus = components["schemas"]["NetworkStatusOut"];
+/** The proxy's or the exit node's state as the route gateway sees it. */
+export type NetworkRouteState = components["schemas"]["RouteStateOut"];
+export type NetworkComponentStatus = components["schemas"]["ComponentStatusOut"];
+export type NetworkComponentState = NetworkComponentStatus["state"];
+
+/** The secret-store names of the network route's two secrets (SPEC-709). */
+export const NETWORK_PROXY_PASSWORD_SECRET = "network-proxy-password";
+export const NETWORK_TAILSCALE_AUTH_KEY_SECRET = "network-tailscale-auth-key";
+
 export const api = {
   health: () => getJson<HealthResponse>("/api/health"),
   info: (): Promise<InfoResponse> => {
@@ -2812,4 +2838,13 @@ export const api = {
     ),
   /** Remove a stored secret (404 when there is none under that name). */
   deleteSecret: (name: string) => deleteRequest(`/api/secrets/${seg(name)}`),
+
+  // ---- SPEC-709: the network route ----
+  network: () => getJson<NetworkSettings>("/api/network"),
+  /** Replaces the settings and applies them; 422 with a `detail` naming
+   * the field when a route in use lacks it. */
+  putNetwork: (body: NetworkSettingsUpdate) => putJson<NetworkSettings>("/api/network", body),
+  networkStatus: () => getJson<NetworkStatus>("/api/network/status"),
+  /** Probes every route and component now. */
+  checkNetwork: () => postJson<NetworkStatus>("/api/network/check", {}),
 };

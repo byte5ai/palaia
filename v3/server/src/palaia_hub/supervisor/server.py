@@ -24,6 +24,7 @@ import uvicorn
 
 from .api import build_supervisor_app
 from .docker_api import DockerAPIError, DockerEngine, socket_path_from_env
+from .policy import IMAGE_PATTERN
 from .service import AddonSupervisor
 
 logger = logging.getLogger("palaia_hub.supervisor")
@@ -44,6 +45,10 @@ class SupervisorSettings:
     #: ``PALAIA_HUB_NETWORK=host``: the hub shares the network namespace of
     #: the daemon the supervisor drives (Umbrel) and reaches add-ons by address.
     hub_on_daemon_network: bool = False
+    #: ``PALAIA_SUPERVISOR_IMAGE``: the image the route gateway runs (SPEC-709)
+    #: where the supervisor's own container is not on the daemon it drives
+    #: (Umbrel). Elsewhere it reads its own image off its container.
+    supervisor_image: str | None = None
 
     @classmethod
     def from_env(cls, environ: dict[str, str] | None = None) -> SupervisorSettings:
@@ -52,6 +57,9 @@ class SupervisorSettings:
         if hub_network not in ("", "host"):
             raise ValueError(f"PALAIA_HUB_NETWORK must be 'host' or unset, not {hub_network!r}")
         hub_container = env.get("PALAIA_HUB_CONTAINER") or None
+        supervisor_image = env.get("PALAIA_SUPERVISOR_IMAGE") or None
+        if supervisor_image is not None and not IMAGE_PATTERN.match(supervisor_image):
+            raise ValueError("PALAIA_SUPERVISOR_IMAGE is not an image reference")
         if hub_network and hub_container:
             raise ValueError("set PALAIA_HUB_CONTAINER or PALAIA_HUB_NETWORK, not both")
         return cls(
@@ -61,6 +69,7 @@ class SupervisorSettings:
             docker_socket=socket_path_from_env(env.get("DOCKER_HOST")),
             hub_container=hub_container,
             hub_on_daemon_network=hub_network == "host",
+            supervisor_image=supervisor_image,
         )
 
 
@@ -133,6 +142,7 @@ async def serve(settings: SupervisorSettings, token: str) -> None:
             engine,
             hub_container=settings.hub_container,
             hub_on_daemon_network=settings.hub_on_daemon_network,
+            supervisor_image=settings.supervisor_image,
         )
         await _start_with_retry(supervisor)
         info = await supervisor.info()

@@ -96,6 +96,7 @@ class FakeSupervisor:
                 image=spec.image,
                 network=spec.network,
                 spec=spec.fingerprint(),
+                route=spec.route_fingerprint(),
             )
         return AddonStatus(
             key=key,
@@ -106,6 +107,7 @@ class FakeSupervisor:
             image=spec.image,
             network=spec.network,
             spec=spec.fingerprint(),
+            route=spec.route_fingerprint(),
         )
 
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:

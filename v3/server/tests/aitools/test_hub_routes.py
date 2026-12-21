@@ -115,7 +115,11 @@ def test_detect_maps_every_row_to_its_state(hub: Hub) -> None:
     }
     assert rows["grok"]["state"] == "signed_in"
     assert rows["claude"]["label"] == "Claude Code"
-    assert hub.fake.requests[-1] == {"op": "detect", "refresh": True}
+    assert hub.fake.requests[-1] == {
+        "op": "detect",
+        "refresh": True,
+        "route": {"claude": None, "codex": None, "agy": None, "grok": None},
+    }
 
 
 def test_an_unknown_sign_in_is_not_reported_as_signed_out(hub: Hub) -> None:
@@ -232,7 +236,7 @@ def test_install_streams_ndjson_text_then_the_exit(hub: Hub) -> None:
     # "ü" arrived split across two frames and is decoded whole.
     assert text == "Installing fake tool ü ...\ndone\n"
     assert lines[-1] == {"type": "exit", "code": 0}
-    assert hub.fake.requests == [{"op": "install", "tool": "grok"}]
+    assert hub.fake.requests == [{"op": "install", "tool": "grok", "route": None}]
 
 
 def test_an_unknown_tool_is_404_and_never_reaches_the_helper(hub: Hub) -> None:

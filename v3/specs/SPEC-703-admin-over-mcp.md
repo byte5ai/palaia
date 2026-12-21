@@ -80,6 +80,7 @@ Names follow the gateway's naming rules (`palaia_` prefix, SPEC-301).
 | Exposure | mode, tunnel, self-test (mode/tunnel changes: confirm) |
 | AI tools | SPEC-701's detect, install, sign-in (the sign-in tool returns the link and device code for the agent to hand to the user) |
 | Messaging, automations, hooks | the same CRUD the dashboard offers |
+| Network route | settings `network_route`, `network_proxy_url`, `network_proxy_username`, `network_tailscale_exit_node` and one `network_route_<component>` per component via settings; the proxy password and the Tailscale auth key via secrets set; `palaia_network_status`, `palaia_network_check` (SPEC-709, issue #1242) |
 
 The parity test (principle 1) keeps this table complete as the dashboard
 grows.

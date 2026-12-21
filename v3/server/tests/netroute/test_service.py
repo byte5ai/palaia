@@ -1,0 +1,486 @@
+"""SPEC-709: the network route service — gateway config, provider, status."""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import pytest
+
+from palaia_hub.netroute.common import (
+    GATEWAY_ALIAS,
+    NO_PROXY,
+    PROXY_PASSWORD_SECRET,
+    TAILSCALE_AUTH_KEY_SECRET,
+    gateway_password,
+    status_token,
+)
+from palaia_hub.netroute.provider import ProcessRoute, RouteUnavailable
+from palaia_hub.netroute.service import (
+    CONTAINER_NO_PROXY,
+    KEY_FILENAME,
+    NetworkRouteService,
+    migrate_addon_routes,
+    parse_address,
+)
+from palaia_hub.netroute.settings import NetworkSettings
+
+pytestmark = pytest.mark.anyio
+
+PROXY_PW = "proxy-pw-must-not-leak"
+AUTH_KEY = "tskey-auth-must-not-leak"
+
+
+@dataclass
+class FakeRuntime:
+    address: str | None = "172.30.0.2"
+    configs: list[dict[str, Any] | None] = field(default_factory=list)
+    fail: bool = False
+
+    async def put_route(self, config: dict[str, Any] | None) -> Any:
+        if self.fail:
+            raise RuntimeError("supervisor down")
+        self.configs.append(config)
+        return self._status(config is not None)
+
+    async def route_status(self) -> Any:
+        return self._status(bool(self.configs and self.configs[-1]))
+
+    def _status(self, running: bool) -> Any:
+        if not running:
+            return SimpleNamespace(state="missing", address=None, port=3128)
+        return SimpleNamespace(state="running", address=self.address, port=3128)
+
+
+@dataclass
+class FakeAddons:
+    components: list[Any] = field(default_factory=list)
+    applied: int = 0
+
+    def route_components(self) -> list[Any]:
+        return self.components
+
+    async def apply_routes(self) -> None:
+        self.applied += 1
+
+
+def _addon(key: str, mode: str = "env") -> Any:
+    return SimpleNamespace(addon_key=key, upstream_key=key, name=key.title(), mode=mode)
+
+
+def _service(
+    tmp_path: Path,
+    settings: NetworkSettings,
+    *,
+    runtime: FakeRuntime | None = None,
+    addons: FakeAddons | None = None,
+    secrets: dict[str, str] | None = None,
+    gateway: dict[str, Any] | None = None,
+    helper: Any = None,
+    address: str = "198.51.100.7",
+) -> NetworkRouteService:
+    store = {PROXY_PASSWORD_SECRET: PROXY_PW, TAILSCALE_AUTH_KEY_SECRET: AUTH_KEY}
+    if secrets is not None:
+        store = secrets
+    seen: dict[str, Any] = {"requests": []}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["requests"].append(request)
+        if request.url.host == "www.cloudflare.com":
+            return httpx.Response(200, text=f"fl=1\nip={address}\nts=1\n")
+        if request.url.path in ("/status", "/probe"):
+            assert request.headers["authorization"] == f"Bearer {status_token(service.key)}"
+            return httpx.Response(200, json=gateway or {"routes": {}, "users": {}})
+        return httpx.Response(404)
+
+    service = NetworkRouteService(
+        settings=settings,
+        config_path=None,
+        home=tmp_path,
+        secrets_get=store.get,
+        runtime=runtime if runtime is not None else FakeRuntime(),
+        helper=helper,
+        http_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        routed_http_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    service.set_addon_routes(addons)
+    service._seen = seen  # type: ignore[attr-defined]
+    return service
+
+
+async def test_direct_everywhere_runs_no_gateway(tmp_path: Path) -> None:
+    runtime = FakeRuntime()
+    addons = FakeAddons([_addon("browser")])
+    service = _service(tmp_path, NetworkSettings(), runtime=runtime, addons=addons)
+    await service.apply()
+    assert runtime.configs == [None]
+    assert addons.applied == 1
+    assert service.hub_route().kind == "direct"
+    assert service.hub_route().proxy_url is None
+    assert await service.helper_route("claude") is None
+    assert await service.addon_route_env("browser", "env") is None
+    assert await service.job_route_env() is None
+
+
+async def test_the_route_key_is_kept_private_and_stable(tmp_path: Path) -> None:
+    first = _service(tmp_path, NetworkSettings())
+    second = _service(tmp_path, NetworkSettings())
+    assert first.key == second.key
+    path = tmp_path / KEY_FILENAME
+    assert path.stat().st_mode & 0o077 == 0
+
+
+async def test_gateway_config_lists_routes_and_secrets_only_for_routes_in_use(
+    tmp_path: Path,
+) -> None:
+    settings = NetworkSettings(
+        route="proxy",
+        proxy_url="socks5://proxy.example.net:1080",
+        proxy_username="alice",
+        tailscale_exit_node="home-router",
+        overrides={"aitool:agy": "tailscale", "hub": "direct"},
+    )
+    service = _service(tmp_path, settings, addons=FakeAddons([_addon("browser")]))
+    config = service.gateway_config()
+    assert config is not None
+    assert config["default"] == "proxy"
+    assert config["routes"] == {"aitool-agy": "tailscale", "hub": "direct"}
+    assert config["proxy"] == {
+        "url": "socks5://proxy.example.net:1080",
+        "username": "alice",
+        "password": PROXY_PW,
+    }
+    assert config["tailscale"]["exit_node"] == "home-router"
+    assert config["tailscale"]["auth_key"] == AUTH_KEY
+    # Only proxy in use: no Tailscale section, no auth key handed out.
+    only_proxy = _service(
+        tmp_path,
+        settings.model_copy(update={"overrides": {}}),
+    ).gateway_config()
+    assert only_proxy is not None and only_proxy["tailscale"] is None
+    assert AUTH_KEY not in json.dumps(only_proxy)
+
+
+async def test_hub_route_points_at_the_gateway_with_its_credential(tmp_path: Path) -> None:
+    service = _service(
+        tmp_path, NetworkSettings(route="proxy", proxy_url="http://proxy.example.net:3128")
+    )
+    await service.apply()
+    route = service.hub_route()
+    assert route.kind == "proxy"
+    assert route.proxy_url == (f"http://hub:{gateway_password(service.key, 'hub')}@172.30.0.2:3128")
+    assert PROXY_PW not in route.proxy_url
+
+
+async def test_no_gateway_means_fail_closed_never_direct(tmp_path: Path) -> None:
+    runtime = FakeRuntime(fail=True)
+    service = _service(
+        tmp_path,
+        NetworkSettings(route="proxy", proxy_url="http://proxy.example.net:3128"),
+        runtime=runtime,
+    )
+    await service.apply()
+    hub = service.hub_route()
+    assert hub.kind == "proxy" and hub.proxy_url is None and hub.error
+    with pytest.raises(RouteUnavailable):
+        await service.helper_route("codex")
+    # Containers point at the gateway's alias: nothing else answers it.
+    env = await service.addon_route_env("x", "env")
+    assert env is not None and f"@{GATEWAY_ALIAS}:3128" in env["HTTPS_PROXY"]
+
+
+async def test_helper_route_has_tag_and_no_proxy(tmp_path: Path) -> None:
+    service = _service(
+        tmp_path,
+        NetworkSettings(overrides={"aitool:agy": "tailscale"}, tailscale_exit_node="home"),
+    )
+    await service.apply()
+    assert await service.helper_route("claude") is None
+    route = await service.helper_route("agy", tag="r1a2b3c4")
+    assert route is not None
+    user = "aitool-agy.r1a2b3c4"
+    assert route.proxy == f"http://{user}:{gateway_password(service.key, user)}@172.30.0.2:3128"
+    assert route.no_proxy == NO_PROXY
+    for local in ("127.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "fd7a:115c:a1e0::/48", ".ts.net"):
+        assert local in route.no_proxy
+
+
+async def test_addon_env_per_mode(tmp_path: Path) -> None:
+    service = _service(
+        tmp_path, NetworkSettings(route="proxy", proxy_url="http://proxy.example.net:3128")
+    )
+    env = await service.addon_route_env("finance", "env")
+    assert env is not None
+    assert env["HTTPS_PROXY"] == env["https_proxy"] == env["HTTP_PROXY"]
+    assert env["HTTPS_PROXY"].startswith("http://addon-finance:")
+    assert env["NO_PROXY"] == env["no_proxy"] == CONTAINER_NO_PROXY
+    assert env["NODE_USE_ENV_PROXY"] == "1"
+    settings_env = await service.addon_route_env("browser", "settings")
+    assert settings_env == {
+        "ROUTE": "proxy",
+        "PROXY_URL": f"http://{GATEWAY_ALIAS}:3128",
+        "PROXY_USERNAME": "addon-browser",
+        "PROXY_PASSWORD": gateway_password(service.key, "addon-browser"),
+    }
+    assert PROXY_PW not in json.dumps([env, settings_env])
+    job = await service.job_route_env()
+    assert job is not None and job["HTTPS_PROXY"].startswith("http://hub.job:")
+
+
+async def test_a_route_secret_change_reapplies(tmp_path: Path) -> None:
+    runtime = FakeRuntime()
+    service = _service(
+        tmp_path,
+        NetworkSettings(route="proxy", proxy_url="http://proxy.example.net:3128"),
+        runtime=runtime,
+    )
+    await service.secret_changed("unrelated-secret")
+    assert runtime.configs == []
+    await service.secret_changed(PROXY_PASSWORD_SECRET)
+    assert len(runtime.configs) == 1
+
+
+async def test_update_prunes_overrides_of_removed_addons(tmp_path: Path) -> None:
+    service = _service(tmp_path, NetworkSettings(), addons=FakeAddons([_addon("browser")]))
+    await service.update(
+        NetworkSettings(overrides={"addon:browser": "direct", "addon:gone": "direct"})
+    )
+    assert service.settings.overrides == {"addon:browser": "direct"}
+
+
+async def test_tool_run_without_gateway_traffic_is_shown_as_ignoring_the_route(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = NetworkSettings(route="proxy", proxy_url="http://proxy.example.net:3128")
+    used = {"routes": {}, "users": {"aitool-claude.aa11": {"connections": 3, "last_at": "t1"}}}
+    service = _service(tmp_path, settings, gateway=used, helper=_helper(["claude", "codex"]))
+    await service.apply()
+    await service.tool_used("claude", "aa11", network_expected=True)
+    with caplog.at_level(logging.WARNING):
+        await service.tool_used("codex", "bb22", network_expected=True)
+    status = await service.status()
+    rows = {row["id"]: row for row in status["components"]}
+    assert rows["aitool:claude"]["state"] != "ignores"
+    assert rows["aitool:claude"]["last_used_at"] == "t1"
+    assert rows["aitool:codex"]["state"] == "ignores"
+    assert "does not use the proxy settings" in rows["aitool:codex"]["detail"]
+    # A detect-only operation is no evidence either way.
+    await service.tool_used("claude", "cc33", network_expected=False)
+    assert (await service.status())["components"][1]["state"] != "ignores"
+
+
+async def test_old_helper_and_missing_landlock_are_shown(tmp_path: Path) -> None:
+    settings = NetworkSettings(route="proxy", proxy_url="http://proxy.example.net:3128")
+    old = _helper(["claude"], version="1.0.0")
+    service = _service(tmp_path, settings, helper=old)
+    await service.apply()
+    row = next(r for r in (await service.status())["components"] if r["id"] == "aitool:claude")
+    assert row["state"] == "ignores" and "too old" in row["detail"]
+    weak = _helper(["claude"], enforcement=None, reason="kernel 6.1 has no Landlock rules")
+    service = _service(tmp_path, settings, helper=weak)
+    await service.apply()
+    row = next(r for r in (await service.status())["components"] if r["id"] == "aitool:claude")
+    assert row["state"] == "not_enforced" and row["enforced"] is False
+    assert "kernel 6.1" in row["detail"]
+
+
+async def test_addon_states(tmp_path: Path) -> None:
+    settings = NetworkSettings(
+        route="proxy",
+        proxy_url="http://proxy.example.net:3128",
+        overrides={"addon:plain": "direct"},
+    )
+    gateway = {
+        "routes": {
+            "proxy": {
+                "state": "reachable",
+                "target": "ignored-from-gateway",
+                "address": "203.0.113.9",
+                "detail": "proxy answers",
+            }
+        },
+        "users": {"addon-busy": {"connections": 2, "last_at": "2026-12-21T10:00:00+00:00"}},
+    }
+    addons = FakeAddons(
+        [_addon("busy"), _addon("quiet"), _addon("deaf", "ignored"), _addon("plain")]
+    )
+    service = _service(tmp_path, settings, addons=addons, gateway=gateway)
+    await service.apply()
+    status = await service.status()
+    rows = {row["id"]: row for row in status["components"]}
+    assert rows["addon:busy"]["state"] == "ok"
+    assert rows["addon:busy"]["address"] == "203.0.113.9"
+    assert rows["addon:quiet"]["state"] == "no_traffic"
+    assert rows["addon:deaf"]["state"] == "ignores"
+    assert rows["addon:plain"]["effective"] == "direct"
+    # The target shown is palaia's own wording, never the gateway's text.
+    assert status["routes"]["proxy"]["target"] == "proxy http://proxy.example.net:3128"
+
+
+async def test_unreachable_route_marks_its_components_failing(tmp_path: Path) -> None:
+    settings = NetworkSettings(route="tailscale", tailscale_exit_node="home-router")
+    gateway = {
+        "routes": {
+            "tailscale": {
+                "state": "unreachable",
+                "detail": "the exit node home-router is offline\x1b[31m",
+            }
+        },
+        "users": {},
+    }
+    service = _service(tmp_path, settings, gateway=gateway, addons=FakeAddons([_addon("x")]))
+    await service.apply()
+    rows = {row["id"]: row for row in (await service.status())["components"]}
+    assert rows["hub"]["state"] == "failing"
+    assert rows["addon:x"]["state"] == "failing"
+    assert rows["hub"]["detail"] == "the exit node home-router is offline [31m"
+
+
+async def test_check_measures_hub_and_tools_and_never_leaks_secrets(tmp_path: Path) -> None:
+    settings = NetworkSettings(
+        route="proxy",
+        proxy_url="http://proxy.example.net:3128",
+        proxy_username="alice",
+        overrides={"aitool:codex": "direct"},
+    )
+    helper = _helper(["claude", "codex"])
+    service = _service(tmp_path, settings, helper=helper, address="203.0.113.50")
+    await service.apply()
+    status = await service.status(check=True)
+    rows = {row["id"]: row for row in status["components"]}
+    assert rows["hub"]["state"] == "ok"
+    assert rows["hub"]["address"] == "203.0.113.50"
+    assert rows["aitool:claude"]["state"] == "ok"
+    assert rows["aitool:claude"]["address"] == "192.0.2.10"
+    assert helper.checks[0][0] == "claude" and isinstance(helper.checks[0][1], ProcessRoute)
+    assert ("codex", None) in helper.checks
+    assert status["routes"]["direct"]["address"] == "203.0.113.50"
+    text = json.dumps(status)
+    assert PROXY_PW not in text and AUTH_KEY not in text
+    assert gateway_password(service.key, "hub") not in text
+
+
+async def test_check_reports_a_direct_connection_that_was_not_blocked(tmp_path: Path) -> None:
+    settings = NetworkSettings(route="proxy", proxy_url="http://proxy.example.net:3128")
+    helper = _helper(["claude"], direct_blocked=False)
+    service = _service(tmp_path, settings, helper=helper)
+    await service.apply()
+    rows = {row["id"]: row for row in (await service.status(check=True))["components"]}
+    assert rows["aitool:claude"]["state"] == "failing"
+    assert "not enforced" in rows["aitool:claude"]["detail"]
+
+
+def test_parse_address() -> None:
+    assert parse_address("fl=1\nip=2001:db8::5\nts=2\n") == "2001:db8::5"
+    assert parse_address("nothing here") is None
+    assert parse_address("ip=<script>") is None
+
+
+async def test_migration_adopts_the_browser_route_once(tmp_path: Path) -> None:
+    store = {"old-proxy-pw": "browser-pw", "old-ts-key": "tskey-browser"}
+    service = _service(
+        tmp_path,
+        NetworkSettings(),
+        secrets=store,
+        addons=FakeAddons([_addon("browser", "settings")]),
+    )
+    dropped: list[tuple[str, bool]] = []
+    found = [
+        SimpleNamespace(
+            addon_key="browser",
+            route="proxy",
+            proxy_url="socks5://proxy.example.net:1080",
+            proxy_username="bob",
+            tailscale_exit_node=None,
+            proxy_password_secret="old-proxy-pw",
+            tailscale_auth_key_secret=None,
+        )
+    ]
+
+    async def take() -> list[Any]:
+        return list(found)
+
+    async def drop(key: str, copied: bool) -> None:
+        dropped.append((key, copied))
+        found.clear()
+
+    def put(name: str, value: str) -> None:
+        store[name] = value
+
+    assert await migrate_addon_routes(service, take, drop, store.get, put) == 1
+    assert service.settings.overrides == {"addon:browser": "proxy"}
+    assert service.settings.route == "direct"
+    assert service.settings.proxy_url == "socks5://proxy.example.net:1080"
+    assert service.settings.proxy_username == "bob"
+    assert store[PROXY_PASSWORD_SECRET] == "browser-pw"
+    assert dropped == [("browser", True)]
+    # Idempotent: nothing left to adopt.
+    assert await migrate_addon_routes(service, take, drop, store.get, put) == 0
+
+
+async def test_migration_keeps_an_existing_route_secret(tmp_path: Path) -> None:
+    store = {"old-ts-key": "tskey-browser", TAILSCALE_AUTH_KEY_SECRET: "tskey-server"}
+    service = _service(
+        tmp_path,
+        NetworkSettings(tailscale_exit_node="server-node"),
+        secrets=store,
+        addons=FakeAddons([_addon("browser", "settings")]),
+    )
+    dropped: list[tuple[str, bool]] = []
+
+    async def take() -> list[Any]:
+        return [
+            SimpleNamespace(
+                addon_key="browser",
+                route="tailscale",
+                proxy_url=None,
+                proxy_username=None,
+                tailscale_exit_node="home",
+                proxy_password_secret=None,
+                tailscale_auth_key_secret="old-ts-key",
+            )
+        ]
+
+    async def drop(key: str, copied: bool) -> None:
+        dropped.append((key, copied))
+
+    await migrate_addon_routes(service, take, drop, store.get, store.__setitem__)
+    assert service.settings.tailscale_exit_node == "server-node"
+    assert store[TAILSCALE_AUTH_KEY_SECRET] == "tskey-server"
+    assert dropped == [("browser", False)]
+
+
+def _helper(
+    tools: list[str],
+    *,
+    version: str = "1.1.0",
+    enforcement: str | None = "landlock",
+    reason: str | None = None,
+    direct_blocked: bool | None = True,
+) -> Any:
+    class Helper:
+        def __init__(self) -> None:
+            self.checks: list[tuple[str, Any]] = []
+            self.last_detect = SimpleNamespace(
+                helper=SimpleNamespace(
+                    version=version,
+                    route_enforcement=enforcement,
+                    route_enforcement_reason=reason,
+                ),
+                tools=[SimpleNamespace(tool=t, found=True) for t in tools],
+            )
+
+        async def route_check(self, tool: str, route: Any) -> Any:
+            self.checks.append((tool, route))
+            return SimpleNamespace(
+                enforced=route is not None and enforcement == "landlock",
+                direct_blocked=direct_blocked if route is not None else None,
+                via_route=SimpleNamespace(ok=True, address="192.0.2.10", error=None),
+            )
+
+    return Helper()
