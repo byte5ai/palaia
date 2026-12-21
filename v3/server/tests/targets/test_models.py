@@ -170,3 +170,27 @@ def test_control_characters_in_the_content_type_are_refused_when_saved() -> None
         }
     )
     assert target.headers[0].value == "a\tb"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://user:pass@hooks.example.com/hook",
+        "https://token@hooks.example.com/hook",
+        "https://hooks.example.com/hook?token=abc",
+        "https://hooks.example.com/hook?a=1&API_KEY=abc",
+        "https://hooks.example.com/hook?access_token=abc",
+    ],
+)
+def test_a_plain_address_carrying_a_credential_is_refused(url: str) -> None:
+    """Issue #1157: the plain ``url`` is written to ``targets.yaml`` and
+    shown in the target list; a credential belongs in ``url_secret``."""
+    with pytest.raises(ValidationError, match="url_secret"):
+        parse_target({"kind": "http", "name": "x", "url": url})
+
+
+def test_a_plain_address_without_a_credential_is_kept() -> None:
+    target = parse_target(
+        {"kind": "http", "name": "x", "url": "https://hooks.example.com/hook?team=ops&id=7"}
+    )
+    assert target.url == "https://hooks.example.com/hook?team=ops&id=7"

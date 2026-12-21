@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import re
 from typing import Annotated, Literal
+from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -85,6 +86,45 @@ RESERVED_HEADERS = frozenset(
     }
 )
 
+#: Query parameters whose value is a credential by convention: an address
+#: carrying one belongs in the secret store (``url_secret``), not in plain
+#: ``targets.yaml``.
+CREDENTIAL_QUERY_PARAMS = frozenset(
+    {
+        "token",
+        "access_token",
+        "auth_token",
+        "api_key",
+        "apikey",
+        "api-key",
+        "key",
+        "secret",
+        "client_secret",
+        "password",
+        "passwd",
+        "pwd",
+        "auth",
+        "signature",
+        "sig",
+    }
+)
+
+
+def url_holds_credential(url: str) -> bool:
+    """Whether ``url`` carries a credential by its form: user info
+    (``user:pass@host``) or a query parameter named like a token."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if "@" in parts.netloc:
+        return True
+    return any(
+        name.strip().lower() in CREDENTIAL_QUERY_PARAMS
+        for name, _ in parse_qsl(parts.query, keep_blank_values=True)
+    )
+
+
 #: How many calls a target accepts per hour unless its owner says otherwise.
 DEFAULT_CALLS_PER_HOUR = 20
 
@@ -135,6 +175,11 @@ _T = define_messages(
                 "address, not both."
             ),
             "bad_url": ("the address is not usable. Fix: use a full http:// or https:// address."),
+            "url_credential": (
+                "the address carries a user name, a password or a token, and a plain address is "
+                "stored and shown as it is. Fix: store the whole address as a secret and name "
+                "that secret as the address secret (url_secret) instead."
+            ),
             "get_no_body": "a GET call sends no body; leave the body empty or pick POST.",
             "bad_routine": (
                 "that is not a routine id. Fix: paste the routine's id (trig_...) or its "
@@ -199,6 +244,12 @@ _T = define_messages(
             "bad_url": (
                 "Die Adresse ist nicht verwendbar. Lösung: Gib eine vollständige "
                 "http://- oder https://-Adresse an."
+            ),
+            "url_credential": (
+                "Die Adresse enthält einen Benutzernamen, ein Passwort oder einen Token, und eine "
+                "einfache Adresse wird so gespeichert und angezeigt, wie sie ist. Lösung: "
+                "Speicher die ganze Adresse als Geheimnis und nenn stattdessen dieses Geheimnis "
+                "als Adress-Geheimnis (url_secret)."
             ),
             "get_no_body": (
                 "Ein GET-Aufruf sendet keinen Inhalt; lass den Inhalt leer oder wähl POST."
@@ -269,6 +320,12 @@ _T = define_messages(
                 "La dirección no es utilizable. Solución: usa una dirección completa "
                 "http:// o https://."
             ),
+            "url_credential": (
+                "La dirección lleva un nombre de usuario, una contraseña o un token, y una "
+                "dirección simple se guarda y se muestra tal cual. Solución: guarda la dirección "
+                "completa como secreto y pon ese secreto como secreto de la dirección "
+                "(url_secret)."
+            ),
             "get_no_body": "Una llamada GET no envía cuerpo; deja el cuerpo vacío o elige POST.",
             "bad_routine": (
                 "Eso no es un id de rutina. Solución: pega el id de la rutina (trig_...) "
@@ -334,6 +391,12 @@ _T = define_messages(
             "bad_url": (
                 "L'adresse n'est pas utilisable. Solution : utilise une adresse "
                 "complète http:// ou https://."
+            ),
+            "url_credential": (
+                "L'adresse contient un nom d'utilisateur, un mot de passe ou un jeton, et une "
+                "adresse simple est enregistrée et affichée telle quelle. Solution : enregistre "
+                "l'adresse entière comme secret et indique plutôt ce secret comme secret de "
+                "l'adresse (url_secret)."
             ),
             "get_no_body": (
                 "Un appel GET n'envoie pas de contenu ; laisse le contenu vide ou choisis POST."
@@ -412,6 +475,12 @@ _T = define_messages(
             "bad_url": (
                 "L'indirizzo non è utilizzabile. Soluzione: usa un indirizzo completo "
                 "http:// o https://."
+            ),
+            "url_credential": (
+                "L'indirizzo contiene un nome utente, una password o un token, e un indirizzo "
+                "semplice viene salvato e mostrato così com'è. Soluzione: salva l'intero "
+                "indirizzo come segreto e indica invece quel segreto come segreto dell'indirizzo "
+                "(url_secret)."
             ),
             "get_no_body": (
                 "Una chiamata GET non invia contenuto; lascia vuoto il contenuto o scegli POST."
@@ -605,6 +674,8 @@ class HttpTarget(_TargetBase):
             url = self.url.strip()
             if not re.match(r"^https?://[^\s/?#]+", url):
                 raise TargetConfigError(_T("bad_url"))
+            if url_holds_credential(url):
+                raise TargetConfigError(_T("url_credential"))
             self.url = url
         if self.url_secret is not None:
             self.url_secret = _secret_name(self.url_secret)
@@ -798,6 +869,7 @@ class TargetInfo(BaseModel):
 
 __all__ = [
     "CREDENTIAL_HEADERS",
+    "CREDENTIAL_QUERY_PARAMS",
     "DEFAULT_CALLS_PER_HOUR",
     "DEFAULT_HTTP_BODY",
     "MAX_CALLS_PER_HOUR",
@@ -817,4 +889,5 @@ __all__ = [
     "TargetConfigError",
     "body_encoding",
     "check_name",
+    "url_holds_credential",
 ]

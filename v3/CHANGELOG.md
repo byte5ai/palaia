@@ -38,6 +38,10 @@ capability a user would notice.
   the rule that credential headers take their value from a secret), and so
   is a control character in a header's value or prefix or in the content
   type, which before was only refused when a call was sent (#1161).
+- A web service target's plain address can no longer carry a user name,
+  password or token (`https://user:pass@host/…`, `?token=…`): it was stored
+  in plain `targets.yaml` and shown in the target list. Such an address
+  belongs in the secret store as the address secret (#1157).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

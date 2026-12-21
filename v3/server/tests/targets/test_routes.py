@@ -339,3 +339,27 @@ async def test_automations_that_react_to_failed_calls_cannot_feed_each_other_for
     # to a failure its own call caused.
     for rule in rules:
         assert len(outbox.list_for_automation(rule.id, limit=10)) == 2
+
+
+async def test_an_address_with_a_password_is_refused_without_repeating_it(
+    tmp_path: Path,
+) -> None:
+    """Issue #1157: the refusal names ``url_secret`` and never the password."""
+    svc, _ = service(tmp_path, lambda _: httpx.Response(204))
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    async with _client(app) as client:
+        answer = await client.post(
+            "/api/targets",
+            json={
+                "target": {
+                    "kind": "http",
+                    "name": "hook",
+                    "url": "https://ops:hunter2-secret@hooks.example.com/in",
+                }
+            },
+        )
+    assert answer.status_code == 422
+    assert "url_secret" in answer.text
+    assert "hunter2" not in answer.text
+    assert svc.store.get("hook") is None
