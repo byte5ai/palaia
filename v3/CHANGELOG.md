@@ -107,6 +107,40 @@ capability a user would notice.
   keys cannot be used (a link in its place, or a left-over lock it may not
   remove); it stops and names the file to remove (#1182).
 
+### Telegram and Claude Code sessions
+
+- A Telegram message waiting for a Claude Code session no longer gains the
+  right to answer its tool prompts when the owner changes the chat's rule
+  before the session takes it: it keeps at most the right it had when it
+  arrived, and only while the chat's rule still points at that session's
+  channel (#1166).
+- A message from another agent no longer gets lost when a second Claude
+  Code session takes the channel over right after the first session's
+  answer from palaia went missing on the way: the first session gets the
+  message again before it hears that it was taken over (#1167).
+- Switching a tool set's messenger off now also stops a Claude Code
+  session's wait that is already running from reading that session's
+  messenger mail (#1193).
+- With more than 500 messages from other agents open, the Claude Code
+  channel no longer forgets the oldest ones and pushes them into the
+  session a second time; Claude can still answer or acknowledge each of
+  them. palaia hands a session at most 500 open ones at a time, and the
+  rest follow as Claude handles the earlier ones (#1168).
+- Each tool approval sent to Telegram carries a short code of its own. An
+  answer to an earlier approval can no longer approve a newer one that
+  Claude Code happened to ask under the same code (#1191).
+- An answer to a tool approval from the first chat now counts even when it
+  arrives while palaia is still sending the approval to further chats; it
+  was dropped, and the approval stayed open after a "no" (#1197).
+- A long tool approval sent to Telegram in several parts stops going out
+  as soon as the right to send it is gone: when the owner changes the rule,
+  another session takes the channel over, or a group named by its public
+  @name gives that name up. palaia checks this before every part (#1192).
+- Removing or adding a rule for one chat of a bot now needs the signed-in
+  owner when a rule for every chat (or for a public @name) of that bot lets
+  named people approve tool use: the change decides whether that chat falls
+  under the approval rule (#1190).
+
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
 palaia takes over the look of its website: the new logo everywhere, and in

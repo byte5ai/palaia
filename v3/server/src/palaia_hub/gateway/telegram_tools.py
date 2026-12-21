@@ -42,6 +42,7 @@ channel view was considered and deferred rather than quietly skipped
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -55,6 +56,7 @@ from starlette.types import ASGIApp
 from ..auth.enforcement import missing_messenger_scope_error, missing_telegram_scope_error
 from ..telegram.channels import (
     DEFAULT_WAIT_SECONDS,
+    MAX_OPEN_ENVELOPES,
     MAX_PROMPT_PARTS,
     MAX_WAIT_SECONDS,
     ChannelBusyError,
@@ -77,9 +79,9 @@ TELEGRAM_TOOL_ACTIONS: tuple[str, ...] = (
     "telegram_channel_prompt",
 )
 
-#: How many envelope ids one wait call names as already pushed — as many as
-#: the plugin remembers having pushed.
-MAX_PUSHED = 500
+#: How many envelope ids one wait call names as already pushed: the most
+#: unacknowledged envelopes a channel session holds (issue #1168).
+MAX_PUSHED = MAX_OPEN_ENVELOPES
 
 PushedParam = Annotated[
     list[str] | None,
@@ -207,6 +209,7 @@ def build_telegram_server(
     profile: str,
     auth: AuthProvider | None = None,
     messenger: bool = False,
+    messenger_now: Callable[[], bool] | None = None,
 ) -> FastMCP:
     """Build the Telegram tool family for one gateway profile.
 
@@ -222,6 +225,11 @@ def build_telegram_server(
             ``messenger_ack`` or ``messenger_send`` to act on them, and on a
             profile that checks no access key the scope check alone passes
             every call.
+        messenger_now: whether the profile has the messenger on *now*. A
+            wait call holds its request open for up to a minute, and the
+            owner may switch the messenger off meanwhile; it is asked again
+            before every inbox read (issue #1193). ``None`` — the flag at
+            build time stands.
     """
     server = FastMCP(name="palaia-telegram", instructions=TELEGRAM_IDENTITY, auth=auth)
 
@@ -470,8 +478,13 @@ def build_telegram_server(
             return err
         # Issue #1084: the session's own messenger mail comes along where the
         # profile has the messenger on, and under the messenger's own scope —
-        # reading it is messenger_check.
-        envelopes = messenger and missing_messenger_scope_error("messenger_check") is None
+        # reading it is messenger_check. Whether the profile still has it on
+        # is asked before every inbox read, not once (issue #1193).
+        scoped = messenger and missing_messenger_scope_error("messenger_check") is None
+
+        def envelopes() -> bool:
+            return scoped and (messenger_now is None or messenger_now())
+
         channels = service.channels
         if channels is None:
             return no_directory()
