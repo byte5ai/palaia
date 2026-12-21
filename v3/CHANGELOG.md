@@ -31,6 +31,13 @@ capability a user would notice.
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
 
+### Memories
+
+- With a relative `PALAIA_HOME` (for example `./data`), creating a memory
+  with the default folder works again; it was refused as "not an absolute
+  path". The hub home is made absolute before any path is built from it
+  (#1178).
+
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
 palaia takes over the look of its website: the new logo everywhere, and in

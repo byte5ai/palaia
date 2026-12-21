@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from palaia_hub.app import create_app
@@ -53,6 +54,21 @@ def test_create_vault_then_list_shows_it(tmp_path: Path) -> None:
     listed = client.get("/api/vaults")
     assert listed.status_code == 200
     assert [v["key"] for v in listed.json()] == ["work"]
+
+
+def test_create_vault_default_folder_with_relative_palaia_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Issue #1178: `PALAIA_HOME=./data` and an empty folder field built the
+    # default folder from the relative home and refused it (HTTP 400).
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PALAIA_HOME", "./data")
+    client = TestClient(create_app(HubConfig(), vault_registry=VaultRegistry()))
+
+    created = client.post("/api/vaults", json={"key": "work", "purpose": "Team knowledge."})
+
+    assert created.status_code == 200, created.text
+    assert (tmp_path / "data" / "vaults" / "work").is_dir()
 
 
 def test_create_vault_honors_explicit_path(tmp_path: Path) -> None:
