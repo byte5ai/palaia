@@ -11,7 +11,7 @@ translated_from:
   copy-notes-to-git: "47ec6a52b8"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
-  an-encrypted-backup-zip: "3a4ee5c2b4"
+  an-encrypted-backup-zip: "1d00595e2f"
   a-backup-without-a-password-targz: "7dd6449111"
   not-yet-supported: "cd93988382"
 ---
@@ -365,9 +365,11 @@ docker run --rm -it \
 `--replace` cancella prima i dati attuali di palaia, e solo dopo che la
 password è stata accettata: una password sbagliata non cambia niente. Se il
 ripristino viene interrotto mentre sostituisce i dati (terminato, o per
-un'interruzione di corrente), il ripristino successivo o il prossimo avvio
-di palaia lo porta a termine, quindi la cartella contiene o i dati vecchi o
-l'intero backup, mai un miscuglio. Poi riavvia palaia
+un'interruzione di corrente), il ripristino successivo, il backup
+successivo o il prossimo avvio di palaia lo porta a termine, quindi la
+cartella contiene o i dati vecchi o l'intero backup, mai un miscuglio. Un
+backup avviato durante un ripristino si ferma con un messaggio. Poi riavvia
+palaia
 nel modo in cui l'hai installato: `curl -fsSL https://get.palaia.ai | sh` per
 l'installer, il comando `docker run -d …` qui sotto per l'installazione con
 una riga, oppure `docker compose up -d` per il file compose. Con il file

@@ -60,6 +60,12 @@ capability a user would notice.
   without a password, or setting the first backup password: it left a lock
   file the hub's account could not open. The lock is now on the hub folder
   itself and leaves no file behind (#1183).
+- A backup and a restore of the same palaia folder no longer run at once: a
+  backup started during a restore stops with a message, and one taken after
+  a restore was cut off finishes that restore first. Before, such a backup
+  held the restore's half-moved files, and restoring it later could leave
+  memories outside their place, or lose files if that restore was cut off
+  too (#1171).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
