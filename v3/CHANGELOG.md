@@ -31,6 +31,14 @@ capability a user would notice.
   with your palaia account, on their row; the card header no longer repeats
   it (#1233).
 
+### Install and update
+
+- The install skill keeps the setup code to you: with your own SSH key it
+  could be the first to create `~/.palaia-setup`, and under the usual umask
+  the folder and the log with the setup page's address and code were
+  readable by other users of your computer. Folder and log are now yours
+  alone (#1177).
+
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 
 palaia takes over the look of its website: the new logo everywhere, and in
