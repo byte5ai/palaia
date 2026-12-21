@@ -21,6 +21,7 @@ from palaia_hub.supervisor.policy import (
     EGRESS_NETWORK,
     JOB_LABEL,
     JOB_MAX_OUTPUT,
+    JOB_RUN_LABEL,
     JobSpec,
     PolicyError,
     is_managed,
@@ -261,6 +262,42 @@ async def test_stopping_a_job_stops_its_running_container_and_no_other(
     other.cancel()
     with contextlib.suppress(asyncio.CancelledError, Exception):
         await other
+
+
+@pytest.mark.anyio
+async def test_a_late_stop_of_one_run_leaves_the_next_runs_step_running(
+    engine: DockerEngine, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1149: the stop of an ended run arrives while the agent's next run
+    has a step going; only the ended run's containers stop."""
+    stopped: dict[str, asyncio.Event] = collections.defaultdict(asyncio.Event)
+    real_stop = engine.stop_container
+
+    async def wait_for_stop(container_id: str, *, timeout: float) -> int:
+        await stopped[container_id].wait()
+        return 137
+
+    async def stop(container_id: str, *, seconds: int = 10) -> None:
+        await real_stop(container_id, seconds=seconds)
+        stopped[container_id].set()
+
+    monkeypatch.setattr(engine, "wait_container", wait_for_stop)
+    monkeypatch.setattr(engine, "stop_container", stop)
+    supervisor = await _supervisor(engine)
+    job = asyncio.create_task(supervisor.run_job(KEY, _job(run="watcher-8", timeout_seconds=600)))
+    while not [n for n in fake_docker.containers if n.startswith(f"palaia-job-{KEY}-")]:
+        await asyncio.sleep(0.01)
+    [name] = [n for n in fake_docker.containers if n.startswith(f"palaia-job-{KEY}-")]
+    assert fake_docker.containers[name]["Config"]["Labels"][JOB_RUN_LABEL] == "watcher-8"
+
+    await supervisor.stop_job(KEY, "watcher-7")
+    await asyncio.sleep(0.05)
+    assert fake_docker.containers[name]["State"]["Running"] is True
+    assert not job.done()
+
+    await supervisor.stop_job(KEY, "watcher-8")
+    result = await asyncio.wait_for(job, 5)
+    assert result.exit_code == 137
 
 
 @pytest.mark.anyio

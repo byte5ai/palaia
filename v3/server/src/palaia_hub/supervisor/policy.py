@@ -226,6 +226,9 @@ def volume_create_body(key: str) -> dict[str, Any]:
 #: Label carrying the key of the job owner (``agent-<name>``) on a one-shot
 #: script-step container.
 JOB_LABEL = "ai.palaia.job"
+#: Label carrying the run a script-step container belongs to (``JobSpec.run``),
+#: so a stop for one run never reaches the next run's step (#1149).
+JOB_RUN_LABEL = "ai.palaia.job.run"
 #: The bootstrap a job container runs: the script arrives in an environment
 #: variable, never as a file on the host, and runs isolated (``-I``).
 JOB_COMMAND: tuple[str, ...] = (
@@ -297,8 +300,11 @@ def job_container_name(key: str, run: str) -> str:
     return f"palaia-job-{check_key(key)}-{run}"
 
 
-def job_labels(key: str) -> dict[str, str]:
-    return {MANAGED_LABEL: MANAGED_VALUE, JOB_LABEL: check_key(key)}
+def job_labels(key: str, run: str = "") -> dict[str, str]:
+    labels = {MANAGED_LABEL: MANAGED_VALUE, JOB_LABEL: check_key(key)}
+    if run:
+        labels[JOB_RUN_LABEL] = run
+    return labels
 
 
 def job_volume_create_body(key: str) -> dict[str, Any]:
@@ -318,7 +324,7 @@ def job_container_create_body(key: str, spec: JobSpec) -> dict[str, Any]:
         "Image": spec.image,
         "Cmd": list(JOB_COMMAND),
         "Env": [f"PALAIA_SCRIPT={spec.script}"],
-        "Labels": job_labels(key),
+        "Labels": job_labels(key, spec.run),
         "WorkingDir": DATA_PATH,
         "NetworkDisabled": not spec.network,
         "HostConfig": {
@@ -355,6 +361,7 @@ def job_container_create_body(key: str, spec: JobSpec) -> dict[str, Any]:
 __all__ = [
     "ADDON_LABEL",
     "JOB_LABEL",
+    "JOB_RUN_LABEL",
     "JobResult",
     "JobSpec",
     "job_container_create_body",

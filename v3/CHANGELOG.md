@@ -18,6 +18,10 @@ capability a user would notice.
   now travels with the message text instead of in the input's label, which
   was cut at 120 characters, so a question at the end of a long subject got
   lost (#1148).
+- A script step stopped too late can no longer stop the agent's next run:
+  each step container carries its run, and a run's stop reaches only that
+  run's containers. Before, a stop that arrived after its timeout stopped
+  whatever step of the agent was running then (#1149).
 
 ### AI tools on the server
 
