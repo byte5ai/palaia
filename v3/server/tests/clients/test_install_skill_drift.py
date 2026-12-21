@@ -162,9 +162,12 @@ _NOT_FROM_DEPLOY: dict[str, str] = {
     # assistant runs it in the background with its output in a file and waits
     # in the foreground, bounded, for the page's address and code. Plain shell
     # on the person's computer; test_the_installer_is_never_waited_on_to_its_end
-    # runs both lines against the installer's own output lines.
-    "mkdir -p ~/.palaia-setup; <login> '<line>' >~/.palaia-setup/install.log 2>&1 </dev/null &": (
-        "starts the installer line through the login, its output in a local file"
+    # runs both lines against the installer's own output lines. The log holds
+    # the setup code, so folder and log are the person's alone (#1177,
+    # test_the_setup_code_in_the_log_is_readable_only_by_the_person).
+    "umask 077; mkdir -p ~/.palaia-setup && chmod 700 ~/.palaia-setup; "
+    "<login> '<line>' >~/.palaia-setup/install.log 2>&1 </dev/null &": (
+        "starts the installer line through the login, its output in a private local file"
     ),
     "i=0; until grep -qE '^ +Code |palaia: done|ERROR:' ~/.palaia-setup/install.log "
     "|| [ $i -ge 60 ]; do sleep 5; i=$((i+1)); done; date +%H:%M; "
@@ -1718,14 +1721,26 @@ class _WaitRun:
     log: Path
 
 
-def _run_install_wait(shell: str, where: Path, output: list[tuple[float, str]]) -> _WaitRun:
+def _run_install_wait(
+    shell: str,
+    where: Path,
+    output: list[tuple[float, str]],
+    *,
+    umask: int = 0o022,
+    setup_dir_mode: int | None = None,
+) -> _WaitRun:
     """Run 3d's two lines as one command in ``shell``, with a temporary HOME,
     the fake login in place of ``<login>`` and the installer line in place of
-    ``<line>``. Each ``sleep`` of the wait is counted and cut to 0.02 s."""
+    ``<line>``. Each ``sleep`` of the wait is counted and cut to 0.02 s. The
+    shell starts with ``umask`` (the usual 022 by default); ``setup_dir_mode``
+    makes ``~/.palaia-setup`` exist beforehand with that mode."""
     where.mkdir(parents=True)
     home, bin_dir = where / "home", where / "bin"
     home.mkdir()
     bin_dir.mkdir()
+    if setup_dir_mode is not None:
+        (home / ".palaia-setup").mkdir()
+        (home / ".palaia-setup").chmod(setup_dir_mode)
     login = bin_dir / "fake-login"
     login.write_text(f"#!{sys.executable}\n{_FAKE_LOGIN}", encoding="utf-8")
     login.chmod(0o755)
@@ -1757,6 +1772,7 @@ def _run_install_wait(shell: str, where: Path, output: list[tuple[float, str]]) 
         stderr=subprocess.STDOUT,
         text=True,
         start_new_session=True,
+        umask=umask,
     )
     try:
         stdout, _ = proc.communicate(timeout=60)
@@ -1822,6 +1838,31 @@ def test_the_installer_is_never_waited_on_to_its_end(tmp_path: Path, shell: str)
 
     silent = _run_install_wait(shell, tmp_path / "silent", [(30.0, out["done"])])
     assert silent.pauses == 60 and not silent.installer_ended, silent
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+@pytest.mark.parametrize("setup_dir_mode", [None, 0o755])
+def test_the_setup_code_in_the_log_is_readable_only_by_the_person(
+    tmp_path: Path, shell: str, setup_dir_mode: int | None
+) -> None:
+    """#1177: with a key of their own (3a), 3d can be the first to create
+    ``~/.palaia-setup``. Under the usual umask 022 the folder came out 0755 and
+    ``install.log``, which holds the setup page's address and its still valid
+    code, 0644: readable by every other user of the computer who can pass the
+    home folder (a Mac's home is open to its ``staff`` group). The lines make
+    the folder 0700, also when it already exists more open, and a new log
+    0600, before the login starts."""
+    out = _installer_output("K7QM-R2XD-9FTP", "203.0.113.7")
+    run = _run_install_wait(
+        shell,
+        tmp_path / "run",
+        [(0.0, out["Open"]), (0.0, out["Code"]), (30.0, out["done"])],
+        umask=0o022,
+        setup_dir_mode=setup_dir_mode,
+    )
+    assert out["Code"] in run.stdout, run
+    assert oct(run.log.parent.stat().st_mode & 0o777) == oct(0o700), run
+    assert oct(run.log.stat().st_mode & 0o777) == oct(0o600), run
 
 
 def test_step3_reports_the_page_at_once_and_only_what_the_installer_says() -> None:

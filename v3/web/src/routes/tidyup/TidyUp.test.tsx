@@ -194,6 +194,8 @@ describe("Set up tidying (issue 1221)", () => {
 
     expect(await screen.findByRole("heading", { name: "Tidy up your memories?" })).toBeInTheDocument();
     expect(rail().getByRole("button", { name: /AI model/ })).toBeInTheDocument();
+    // Not skipped while the model step is still open (issue #1240).
+    expect(rail().getByText("When to tidy up").closest("li")).toHaveClass("stepper__step--todo");
     fireEvent.click(await screen.findByRole("radio", { name: /^Codex/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
@@ -222,9 +224,17 @@ describe("Set up tidying (issue 1221)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(await screen.findByRole("heading", { name: "palaia doesn't tidy up" })).toBeInTheDocument();
+    expect(rail().getByText("When to tidy up").closest("li")).toHaveClass("stepper__step--skipped");
     expect(hub.calls).toContainEqual({ method: "PUT", path: "/api/setup", body: { skipped: ["model"] } });
     // Without a model nobody is asked when to tidy up.
     expect(hub.calls.some((c) => c.method === "PUT" && c.path.endsWith("/consolidation"))).toBe(false);
+  });
+
+  it("shows 'When to tidy up' as still to come, not done, before a model is chosen on a fresh server", async () => {
+    fakeHub(setUp({ consolidation_unanswered: [] }), NO_MODEL);
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Tidy up your memories?" })).toBeInTheDocument();
+    expect(rail().getByText("When to tidy up").closest("li")).toHaveClass("stepper__step--todo");
   });
 
   it("opens on 'when' for the Overview's link once a model works", async () => {

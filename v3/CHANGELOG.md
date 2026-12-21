@@ -18,9 +18,24 @@ capability a user would notice.
   sets `RestrictSUIDSGID=`, which makes systemd refuse `openat2()`; tar
   builds that open archive members that way failed on every file with
   "Cannot open: Function not implemented" (#1235).
+- On the Raspberry Pi, an update from the dashboard brings the AI tools
+  helper and its systemd units to the new version too, and takes them back
+  with the rest if the update is rolled back. Until now a Pi kept the helper
+  of the image it was flashed with, so fixes to it (such as the one above)
+  never reached it. This works from the first update the new updater
+  carries out, that is on a Pi flashed with this version or later (#1237).
 
 ### Dashboard
 
+- The AI tools on the server say less and mean it (#1240): the pill
+  carries a tool's state and the row adds only its version, plan or what
+  is wrong; the sign-in hint shows when the sign-in starts. A running
+  check pulses and says it takes up to 5 minutes; a check that ended
+  without a result says so, with *Check again* on the row, instead of
+  showing "Checking" for good. The model choice offers only tools that
+  are ready, *Continue* says what is missing instead of staying greyed
+  out, and "When to tidy up" no longer shows as skipped before a model
+  was chosen.
 - The sign-in hint of an AI tool on the server (Claude Code, Codex,
   Antigravity, Grok Build) is in the dashboard's language; it came in
   English in every language (#1238).
@@ -74,6 +89,25 @@ capability a user would notice.
   through a development server exposed on the network, and semver 6.3.2 for
   a slow regular expression. Neither is in the built dashboard, and no user
   runs these tools, so palaia was not exposed (#1212).
+
+### Install and update
+
+- The install skill keeps the setup code to you: with your own SSH key it
+  could be the first to create `~/.palaia-setup`, and under the usual umask
+  the folder and the log with the setup page's address and code were
+  readable by other users of your computer. Folder and log are now yours
+  alone (#1177).
+- `palaia update` without `--file` names `docker-compose.yml` in every
+  compose call of the line it prints. Before, that line followed a
+  `COMPOSE_FILE` set in the shell and could download and restart another
+  compose project than the file the command had read and changed (#1180).
+- The setup extension for the Claude app sends your SSH password only to a
+  prompt that asks for the password. A server whose first question at login
+  was a hidden one-time code got the password typed into that field; now
+  the extension stops and says so (#1181).
+- The setup extension no longer hangs when the lock of its list of server
+  keys cannot be used (a link in its place, or a left-over lock it may not
+  remove); it stops and names the file to remove (#1182).
 
 ## 3.0.0-rc22 — 2026-12-21 (release candidate)
 

@@ -700,8 +700,10 @@ pretend otherwise. What it does ship:
   palaia update --channel stable --file docker-compose.yml
   docker compose -f docker-compose.yml pull && docker compose -f docker-compose.yml up -d
   ```
-  With `--file`, every compose call in the printed line names that file
-  with `-f`. With `--channel`, the printed line first checks that compose
+  Every compose call in the printed line names the file the command read
+  with `-f`: the one given with `--file`, else `docker-compose.yml`, so a
+  `COMPOSE_FILE` in the environment or a `compose.yaml` next to it cannot
+  send the download and restart to another project. With `--channel`, the printed line first checks that compose
   resolves every palaia image to that channel; a file whose palaia image
   is a variable, carries a digest or has no tag is refused and left
   unchanged. It never runs that line itself.
@@ -746,11 +748,20 @@ and [`palaia-updater.service`](pi-image/systemd/palaia-updater.service)).
   `/etc/palaia/palaia.env` (read by `palaia.service` and by
   `palaia-addons.service`, the add-on supervisor, which runs the same
   image) and restarts both; it counts as started only when both run the
-  new version and the hub answers.
+  new version and the hub answers. Before that restart it brings the
+  helper for the AI tools to the new version, as the installer does:
+  `palaia-tools-helper.py` and its units `palaia-tools.socket` and
+  `palaia-tools.service` come out of the new image
+  (`/usr/share/palaia/tools-helper/`), the service rendered for the
+  helper's user that `tools_helper` in `/etc/palaia/updater.conf` names,
+  each written to a new file renamed into place (a link there is neither
+  followed nor replaced: the update then changes nothing); then
+  `systemctl daemon-reload`, the running helper stops and its socket
+  restarts. An image without a helper leaves the one there.
 - **When it fails.** A failed download or pull changes nothing. If the new
   version does not start, it goes back to the one that ran before (the
   installer again with the previous image's digest; on the Pi the previous
-  environment file).
+  environment file and the previous helper and units).
 - **What it reports.** Progress and result go to `host/update-status.json`
   (`running`, `done`, `failed` or `rejected`, the versions, one plain
   sentence and the last log lines), which the dashboard shows. Every end

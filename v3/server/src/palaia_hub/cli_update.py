@@ -61,11 +61,13 @@ def update_compose(channel: str | None, file_path: str | None) -> None:
     the operator runs next.
 
     ``file_path`` is ``--file``; ``None`` means ``./docker-compose.yml``.
-    A file named there is passed to every compose call in the printed line
-    (issue #1091), which otherwise worked on the project in the folder it
-    was run in.
+    The file read here is passed to every compose call in the printed line
+    (issue #1091), named or not (issue #1180): without ``-f`` compose works
+    on the project in the folder it was run in, or the one ``COMPOSE_FILE``
+    in the environment names, whatever file this command read and changed.
     """
-    path = Path(file_path if file_path is not None else COMPOSE_FILE)
+    compose_file = file_path if file_path is not None else COMPOSE_FILE
+    path = Path(compose_file)
     if not path.exists():
         print(
             f"palaia: no compose file at {path} — pass --file to point at yours.",
@@ -83,7 +85,7 @@ def update_compose(channel: str | None, file_path: str | None) -> None:
                 f"palaia: {path} names {', '.join(others)}, so a variable or a digest decides "
                 f"which palaia image runs; nothing was changed. Fix: set every palaia image "
                 f"line to {DEFAULT_IMAGE}:{channel} by hand, then run "
-                f"`{compose_update_command(channel, file_path)}` next to it.",
+                f"`{compose_update_command(channel, compose_file)}` next to it.",
                 file=sys.stderr,
             )
             raise SystemExit(1)
@@ -103,7 +105,7 @@ def update_compose(channel: str | None, file_path: str | None) -> None:
                 f"palaia: {path} has no `image: {DEFAULT_IMAGE}:<tag>` line, so nothing "
                 f"was changed. Fix: if your compose file pins the hub image under another "
                 f"name (a mirror registry, a custom build), set its tag to {channel!r} by "
-                f"hand, then run `{compose_update_command(None, file_path)}` next to it.",
+                f"hand, then run `{compose_update_command(None, compose_file)}` next to it.",
                 file=sys.stderr,
             )
             raise SystemExit(1)
@@ -116,7 +118,7 @@ def update_compose(channel: str | None, file_path: str | None) -> None:
     print("version and restarts palaia with it; your data stays:")
     # With a channel, the line first checks that compose resolves the
     # palaia images to it (issue #1049).
-    print(f"  {compose_update_command(channel, file_path)}")
+    print(f"  {compose_update_command(channel, compose_file)}")
 
 
 def compose_update_command(channel: str | None, file_path: str | None = None) -> str:
