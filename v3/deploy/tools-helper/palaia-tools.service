@@ -39,8 +39,6 @@ SyslogIdentifier=palaia-tools
 # Hardening, limited to what keeps the user's home and ~/.local/bin usable.
 # No setuid program (sudo, su) can raise the helper or a tool above its user.
 NoNewPrivileges=yes
-# A tool cannot create setuid or setgid files either.
-RestrictSUIDSGID=yes
 # /usr, /boot and /etc are read-only for the helper and every tool it starts;
 # the home stays writable (so no ProtectHome=: it would hide the tools, their
 # settings and their sign-ins).
@@ -51,5 +49,11 @@ PrivateTmp=yes
 # Files the helper and the tools create are readable by their user only.
 UMask=0077
 # Not set on purpose: MemoryDenyWriteExecute= (the tools run JavaScript
-# engines that need writable, executable memory) and a system-call filter
-# (the tools are third-party programs whose needs change between versions).
+# engines that need writable, executable memory), a system-call filter
+# (the tools are third-party programs whose needs change between versions)
+# and RestrictSUIDSGID=: systemd cannot inspect openat2()'s mode, so that
+# switch blocks openat2() as a whole with ENOSYS, and GNU tar builds that
+# open member paths with openat2() then fail on every file ("Cannot open:
+# Function not implemented"), which breaks the Codex installer (issue
+# #1235, systemd/systemd#44034). NoNewPrivileges= above still keeps a
+# setuid file from raising anything the helper starts.
