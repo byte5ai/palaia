@@ -757,11 +757,23 @@ and [`palaia-updater.service`](pi-image/systemd/palaia-updater.service)).
   each written to a new file renamed into place (a link there is neither
   followed nor replaced: the update then changes nothing); then
   `systemctl daemon-reload`, the running helper stops and its socket
-  restarts. An image without a helper leaves the one there.
+  restarts. An image without a helper leaves the one there. In the same
+  way it replaces itself: the program, `/etc/palaia/updater.conf` and its
+  units `palaia-updater.path`, `palaia-updater.service` and
+  `palaia-updater-setup.service` come out of the new image
+  (`/usr/share/palaia/pi-updater/`, where `updater` in `updater.conf`
+  names their places; the path unit rendered with `host_dir`), but only a
+  program that compiles and a configuration of kind `pi`. The run under way
+  keeps the program it started with (Python has read it whole); the next
+  run is the new updater. A changed path unit is restarted after the
+  reload. The updater of a Pi flashed with an image before `3.0.0-rc23`
+  has none of this: on that Pi every update, the first to `3.0.0-rc23` and
+  every later one, swaps only the container, and helper and updater stay
+  those of its image.
 - **When it fails.** A failed download or pull changes nothing. If the new
   version does not start, it goes back to the one that ran before (the
   installer again with the previous image's digest; on the Pi the previous
-  environment file and the previous helper and units).
+  environment file and the previous helper, updater and units).
 - **What it reports.** Progress and result go to `host/update-status.json`
   (`running`, `done`, `failed` or `rejected`, the versions, one plain
   sentence and the last log lines), which the dashboard shows. Every end

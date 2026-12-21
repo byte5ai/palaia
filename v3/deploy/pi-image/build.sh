@@ -255,7 +255,9 @@ EOF
     # place for the palaia_home volume on this image) and starts
     # palaia-updater.service, which pins the image in /etc/palaia/palaia.env,
     # brings the AI tools helper and its units (install_tools_helper, where
-    # updater.conf's tools_helper names them) to the new image's version and
+    # updater.conf's tools_helper names them) and itself with these files
+    # (where updater.conf's updater names them; the hub image carries them
+    # in /usr/share/palaia/pi-updater) to the new image's version and
     # restarts palaia.service. palaia-updater-setup.service writes
     # host/updater.json once palaia runs, which turns the button on.
     install -D -m 755 "${V3_ROOT}/deploy/palaia-updater.py" "${rootfs}/usr/local/lib/palaia/palaia-updater"

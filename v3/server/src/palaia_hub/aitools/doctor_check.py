@@ -40,6 +40,9 @@ class ModelAccessCheck:
         if model.choice != "tool" or model.tool is None:
             return []
         label = _LABELS.get(model.tool, model.tool)
+        # The Raspberry Pi appliance has no installer: its own update (or a
+        # restart) brings the helper back in step (issue #1237).
+        pi = context.config.deployment == "pi"
         client = self._client_factory()
         reason = client.unavailable_reason()
         if reason is not None:
@@ -52,8 +55,12 @@ class ModelAccessCheck:
                         "has no AI tools helper to start it, so no curation session can run."
                     ),
                     fix=(
-                        "Reinstall palaia with its installer (get-palaia.sh) and allow the AI "
-                        "tools helper, or choose an API key in Settings › Model."
+                        "Restart the Raspberry Pi; if the helper stays missing, update palaia "
+                        "in Settings › Updates, which installs it again. Or choose an API key "
+                        "in Settings › Model."
+                        if pi
+                        else "Reinstall palaia with its installer (get-palaia.sh) and allow the "
+                        "AI tools helper, or choose an API key in Settings › Model."
                     ),
                     subject="model.tool",
                 )
@@ -70,8 +77,11 @@ class ModelAccessCheck:
                         f"helper does not answer: {exc}"
                     ),
                     fix=(
-                        "On the server, run `sudo systemctl restart palaia-tools.socket`; if "
-                        "that does not help, reinstall palaia with its installer."
+                        "Restart the Raspberry Pi, or on it run `sudo systemctl restart "
+                        "palaia-tools.socket`."
+                        if pi
+                        else "On the server, run `sudo systemctl restart palaia-tools.socket`; "
+                        "if that does not help, reinstall palaia with its installer."
                     ),
                     subject="model.tool",
                 )
@@ -87,7 +97,10 @@ class ModelAccessCheck:
                         f"helper could not report on it: {failure.detail}"
                     ),
                     fix=(
-                        "Run `palaia doctor` again in a moment. If it stays, update palaia "
+                        "Run `palaia doctor` again in a moment. If it stays, update palaia in "
+                        "Settings › Updates; the update brings its helper to the same version."
+                        if pi
+                        else "Run `palaia doctor` again in a moment. If it stays, update palaia "
                         "with its installer so palaia and its helper are the same version."
                     ),
                     subject="model.tool",

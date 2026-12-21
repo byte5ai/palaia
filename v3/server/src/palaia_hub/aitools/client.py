@@ -40,6 +40,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..config import installed_with
 from ..i18n import define_messages
 from .model_settings import TOOL_NAMES, ToolName
 
@@ -98,6 +99,29 @@ _T = define_messages(
                 "happening, restart it on the server with `sudo systemctl restart "
                 "palaia-tools.service`."
             ),
+            "no_helper_pi": (
+                "No AI tools helper answers for this palaia, so palaia cannot use AI tools on it. "
+                "On the Raspberry Pi the helper is part of palaia: restart the Raspberry Pi. If "
+                "it stays missing, the next update in Settings › Updates installs it again. Until "
+                "then, use an API key."
+            ),
+            "helper_bad_request_pi": (
+                "palaia and its helper on the server do not understand each other. Update palaia "
+                "in Settings › Updates; the update brings the helper to the same version."
+            ),
+            "unknown_helper_error_pi": (
+                "The helper on the server refused this request. Check again in a moment; if it "
+                "keeps happening, update palaia in Settings › Updates."
+            ),
+            "protocol_error_pi": (
+                "palaia's helper on the server answered something palaia does not understand. "
+                "Update palaia in Settings › Updates; the update brings the helper to the same "
+                "version."
+            ),
+            "not_answering_pi": (
+                "The AI tools helper on this palaia server is not answering. Fix: restart the "
+                "Raspberry Pi, or on it run `sudo systemctl restart palaia-tools.socket`."
+            ),
             "closed": "The AI tools helper closed the connection.",
             "install_timeout": "The install did not finish within 30 minutes and was stopped.",
         },
@@ -151,6 +175,32 @@ _T = define_messages(
                 "Der KI-Werkzeug-Helfer hat nicht rechtzeitig geantwortet. Versuch es noch "
                 "einmal; wenn es so bleibt, starte ihn auf dem Server mit `sudo systemctl "
                 "restart palaia-tools.service` neu."
+            ),
+            "no_helper_pi": (
+                "Für dieses palaia antwortet kein KI-Werkzeug-Helfer, deshalb kann palaia "
+                "KI-Werkzeuge darauf nicht nutzen. Auf dem Raspberry Pi gehört der Helfer zu "
+                "palaia: Starte den Raspberry Pi neu. Fehlt er dann noch, installiert ihn das "
+                "nächste Update unter Einstellungen › Updates wieder. Nimm bis dahin einen "
+                "API-Schlüssel."
+            ),
+            "helper_bad_request_pi": (
+                "palaia und sein Helfer auf dem Server verstehen sich nicht. Aktualisiere palaia "
+                "unter Einstellungen › Updates; das Update bringt den Helfer auf dieselbe "
+                "Version."
+            ),
+            "unknown_helper_error_pi": (
+                "Der Helfer auf dem Server hat diese Anfrage abgelehnt. Prüf es gleich noch "
+                "einmal; wenn es so bleibt, aktualisiere palaia unter Einstellungen › Updates."
+            ),
+            "protocol_error_pi": (
+                "Der Helfer von palaia auf dem Server hat etwas geantwortet, das palaia nicht "
+                "versteht. Aktualisiere palaia unter Einstellungen › Updates; das Update bringt "
+                "den Helfer auf dieselbe Version."
+            ),
+            "not_answering_pi": (
+                "Der KI-Werkzeug-Helfer auf diesem palaia-Server antwortet nicht. Starte den "
+                "Raspberry Pi neu oder führe auf ihm `sudo systemctl restart palaia-tools.socket` "
+                "aus."
             ),
             "closed": "Der KI-Werkzeug-Helfer hat die Verbindung geschlossen.",
             "install_timeout": (
@@ -209,6 +259,31 @@ _T = define_messages(
                 "si sigue pasando, reinícialo en el servidor con `sudo systemctl restart "
                 "palaia-tools.service`."
             ),
+            "no_helper_pi": (
+                "Ningún ayudante de herramientas de IA responde para este palaia, así que palaia "
+                "no puede usar herramientas de IA en él. En la Raspberry Pi el ayudante forma "
+                "parte de palaia: reinicia la Raspberry Pi. Si sigue faltando, la próxima "
+                "actualización en Ajustes › Actualizaciones lo vuelve a instalar. Mientras tanto, "
+                "usa una clave de API."
+            ),
+            "helper_bad_request_pi": (
+                "palaia y su ayudante en el servidor no se entienden. Actualiza palaia en Ajustes "
+                "› Actualizaciones; la actualización lleva el ayudante a la misma versión."
+            ),
+            "unknown_helper_error_pi": (
+                "El ayudante del servidor rechazó esta petición. Vuelve a comprobarlo en un "
+                "momento; si sigue pasando, actualiza palaia en Ajustes › Actualizaciones."
+            ),
+            "protocol_error_pi": (
+                "El ayudante de palaia en el servidor respondió algo que palaia no entiende. "
+                "Actualiza palaia en Ajustes › Actualizaciones; la actualización lleva el "
+                "ayudante a la misma versión."
+            ),
+            "not_answering_pi": (
+                "El ayudante de herramientas de IA de este servidor de palaia no responde. "
+                "Reinicia la Raspberry Pi o ejecuta en ella `sudo systemctl restart "
+                "palaia-tools.socket`."
+            ),
             "closed": "El ayudante de herramientas de IA cerró la conexión.",
             "install_timeout": "La instalación no terminó en 30 minutos y se detuvo.",
         },
@@ -265,6 +340,30 @@ _T = define_messages(
                 "continue, redémarre-le sur le serveur avec `sudo systemctl restart "
                 "palaia-tools.service`."
             ),
+            "no_helper_pi": (
+                "Aucun assistant d'outils d'IA ne répond pour ce palaia, donc palaia ne peut pas "
+                "y utiliser d'outils d'IA. Sur le Raspberry Pi, l'assistant fait partie de palaia "
+                ": redémarre le Raspberry Pi. S'il manque toujours, la prochaine mise à jour dans "
+                "Réglages › Mises à jour le réinstalle. D'ici là, utilise une clé d'API."
+            ),
+            "helper_bad_request_pi": (
+                "palaia et son assistant sur le serveur ne se comprennent pas. Mets palaia à jour "
+                "dans Réglages › Mises à jour ; la mise à jour amène l'assistant à la même "
+                "version."
+            ),
+            "unknown_helper_error_pi": (
+                "L'assistant sur le serveur a refusé cette demande. Revérifie dans un instant ; "
+                "si cela continue, mets palaia à jour dans Réglages › Mises à jour."
+            ),
+            "protocol_error_pi": (
+                "L'assistant de palaia sur le serveur a répondu quelque chose que palaia ne "
+                "comprend pas. Mets palaia à jour dans Réglages › Mises à jour ; la mise à jour "
+                "amène l'assistant à la même version."
+            ),
+            "not_answering_pi": (
+                "L'assistant d'outils d'IA de ce serveur palaia ne répond pas. Redémarre le "
+                "Raspberry Pi, ou lance dessus `sudo systemctl restart palaia-tools.socket`."
+            ),
             "closed": "L'assistant d'outils d'IA a fermé la connexion.",
             "install_timeout": (
                 "L'installation ne s'est pas terminée en 30 minutes et a été arrêtée."
@@ -320,6 +419,31 @@ _T = define_messages(
                 "continua, riavvialo sul server con `sudo systemctl restart "
                 "palaia-tools.service`."
             ),
+            "no_helper_pi": (
+                "Per questo palaia non risponde nessun helper degli strumenti di AI, quindi "
+                "palaia non può usarvi strumenti di AI. Sul Raspberry Pi l'helper fa parte di "
+                "palaia: riavvia il Raspberry Pi. Se manca ancora, il prossimo aggiornamento in "
+                "Impostazioni › Aggiornamenti lo reinstalla. Nel frattempo usa una chiave API."
+            ),
+            "helper_bad_request_pi": (
+                "palaia e il suo helper sul server non si capiscono. Aggiorna palaia in "
+                "Impostazioni › Aggiornamenti; l'aggiornamento porta l'helper alla stessa "
+                "versione."
+            ),
+            "unknown_helper_error_pi": (
+                "L'helper sul server ha rifiutato questa richiesta. Ricontrolla tra poco; se "
+                "continua, aggiorna palaia in Impostazioni › Aggiornamenti."
+            ),
+            "protocol_error_pi": (
+                "L'helper di palaia sul server ha risposto qualcosa che palaia non capisce. "
+                "Aggiorna palaia in Impostazioni › Aggiornamenti; l'aggiornamento porta l'helper "
+                "alla stessa versione."
+            ),
+            "not_answering_pi": (
+                "L'helper degli strumenti di AI su questo server palaia non risponde. Riavvia il "
+                "Raspberry Pi, oppure esegui su di esso `sudo systemctl restart "
+                "palaia-tools.socket`."
+            ),
             "closed": "L'helper degli strumenti di AI ha chiuso la connessione.",
             "install_timeout": (
                 "L'installazione non è terminata entro 30 minuti ed è stata fermata."
@@ -331,6 +455,22 @@ _T = define_messages(
 #: What the dashboard shows when this hub has no helper to talk to (English;
 #: :meth:`HelperClient.unavailable_reason` answers in the request's language).
 NO_HELPER_REASON = _T.text("no_helper", locale="en")
+
+#: The messages whose fix is "update (or reinstall) palaia": on the Raspberry
+#: Pi appliance that is the Pi's own update in Settings › Updates (or a
+#: restart), never the installer, which a Pi does not use (issue #1237).
+_PI_FIXES = frozenset(
+    ("no_helper", "helper_bad_request", "unknown_helper_error", "protocol_error", "not_answering")
+)
+
+
+def _fix(key: str) -> str:
+    """The message ``key`` in the request's language, with the fix for how
+    this palaia was installed (``PALAIA_INSTALL``)."""
+    if key in _PI_FIXES and installed_with() == "pi":
+        return _T(f"{key}_pi")
+    return _T(key)
+
 
 #: Seconds to wait for the socket to accept a connection.
 CONNECT_TIMEOUT = 5.0
@@ -435,12 +575,14 @@ class HelperFailure:
 def describe_failure(exc: BaseException) -> HelperFailure:
     """The plain, user-facing form of a helper exception (never raises)."""
     if isinstance(exc, HelperUnavailable):
-        return HelperFailure(503, "helper_unavailable", str(exc) or _T("no_helper"))
+        return HelperFailure(503, "helper_unavailable", str(exc) or _fix("no_helper"))
     if isinstance(exc, HelperError):
         if exc.code in HELPER_ERROR_MESSAGES:
-            return HelperFailure(_HELPER_ERROR_STATUS[exc.code], exc.code, _T(f"helper_{exc.code}"))
-        return HelperFailure(502, "helper_error", _T("unknown_helper_error"))
-    return HelperFailure(502, "helper_protocol", _T("protocol_error"))
+            return HelperFailure(
+                _HELPER_ERROR_STATUS[exc.code], exc.code, _fix(f"helper_{exc.code}")
+            )
+        return HelperFailure(502, "helper_error", _fix("unknown_helper_error"))
+    return HelperFailure(502, "helper_protocol", _fix("protocol_error"))
 
 
 # --------------------------------------------------------------------- frames
@@ -697,26 +839,26 @@ class HelperClient:
         connecting; :meth:`detect` reports that case.
         """
         if self.socket_path is None:
-            return _T("no_helper")
+            return _fix("no_helper")
         try:
             mode = self.socket_path.stat().st_mode
         except OSError:
-            return _T("no_helper")
+            return _fix("no_helper")
         if not stat.S_ISSOCK(mode):
-            return _T("no_helper")
+            return _fix("no_helper")
         return None
 
     async def _connect(self) -> _Connection:
         reason = self.unavailable_reason()
         if reason is not None or self.socket_path is None:
-            raise HelperUnavailable(reason or _T("no_helper"))
+            raise HelperUnavailable(reason or _fix("no_helper"))
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_unix_connection(str(self.socket_path), limit=MAX_FRAME_BYTES),
                 timeout=self._connect_timeout,
             )
         except (TimeoutError, OSError) as exc:
-            raise HelperUnavailable(_T("not_answering")) from exc
+            raise HelperUnavailable(_fix("not_answering")) from exc
         return _Connection(reader, writer)
 
     async def _single(self, request: dict[str, Any], *, timeout: float) -> dict[str, Any]:
