@@ -3766,6 +3766,39 @@
           "ram_warning": {
             "type": "boolean",
             "title": "Ram Warning"
+          },
+          "route_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Error"
+          },
+          "route_enforced": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Enforced"
+          },
+          "route_enforcement_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Enforcement Reason"
           }
         },
         "additionalProperties": false,
@@ -3783,7 +3816,10 @@
           "can_sign_out",
           "sign_in_hint",
           "state",
-          "ram_warning"
+          "ram_warning",
+          "route_error",
+          "route_enforced",
+          "route_enforcement_reason"
         ],
         "title": "ToolOut"
       },

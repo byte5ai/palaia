@@ -4,12 +4,12 @@ description: Fais passer palaia, ses modules et les outils d'IA de ton serveur p
 translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "8c9810f6a4"
-  choose-a-route: "5d34fe60ce"
+  choose-a-route: "671e496c50"
   a-proxy: "8f8602cf45"
   a-tailscale-exit-node: "1f027a30d5"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "215653c9a0"
+  check-that-it-works: "d744e40b87"
   let-your-ai-change-the-route: "198851e225"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
@@ -44,6 +44,9 @@ Sous **Route de tout le serveur**, choisis l'une des trois :
 | La connexion propre à ce serveur | palaia se connecte comme le serveur lui-même (par défaut). |
 | Proxy | Tout passe par le proxy que tu indiques. |
 | Nœud de sortie Tailscale | palaia rejoint ton réseau Tailscale comme un appareil à part entière et fait passer le trafic par le nœud de sortie que tu indiques. |
+
+Avec la connexion propre à ce serveur, palaia continue d'utiliser un proxy
+défini dans son propre environnement (`HTTPS_PROXY`).
 
 Remplis ensuite ce dont la route a besoin et clique sur **Enregistrer**.
 palaia l'applique tout de suite : les modules dont la route change
@@ -121,6 +124,9 @@ reste hors ligne jusqu'à ce qu'elle fonctionne, et la page l'indique.
 Un outil d'IA est tenu à sa route : il ne peut se connecter qu'à la route et à
 palaia lui-même. Il faut pour cela un noyau Linux 6.7 ou plus récent ; sur un
 noyau plus ancien, sa ligne indique **Non imposée sur ce serveur**.
+
+**Réglages › Outils d'IA** l'affiche aussi pour chaque outil et indique quand
+sa route ne fonctionne pas.
 
 ## Laisser ton IA changer la route {#let-your-ai-change-the-route}
 

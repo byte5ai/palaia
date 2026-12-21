@@ -4,12 +4,12 @@ description: Fai passare palaia, i suoi componenti aggiuntivi e gli strumenti di
 translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "8c9810f6a4"
-  choose-a-route: "5d34fe60ce"
+  choose-a-route: "671e496c50"
   a-proxy: "8f8602cf45"
   a-tailscale-exit-node: "1f027a30d5"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "215653c9a0"
+  check-that-it-works: "d744e40b87"
   let-your-ai-change-the-route: "198851e225"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
@@ -45,6 +45,9 @@ In **Percorso di tutto il server** scegline uno fra tre:
 | La connessione propria di questo server | palaia si collega come fa il server stesso (l'impostazione predefinita). |
 | Proxy | Tutto passa dal proxy che indichi. |
 | Nodo di uscita Tailscale | palaia entra nella tua rete Tailscale come dispositivo a sé e fa passare il traffico dal nodo di uscita che indichi. |
+
+Con la connessione propria di questo server, palaia continua a usare un
+proxy impostato nel suo ambiente (`HTTPS_PROXY`).
 
 Poi compila quello che serve al percorso e premi **Salva**. palaia lo applica
 subito: i componenti aggiuntivi che cambiano percorso si riavviano una volta.
@@ -119,6 +122,9 @@ parte resta offline finché non funziona, e la pagina lo dice.
 Uno strumento di AI è vincolato al suo percorso: può collegarsi solo al
 percorso e a palaia stesso. Serve un kernel Linux 6.7 o più recente; su uno più
 vecchio la sua riga dice **Non imposto su questo server**.
+
+**Impostazioni › Strumenti di AI** lo mostra anche per ogni strumento e dice
+quando il suo percorso non funziona.
 
 ## Lasciare che la tua AI cambi il percorso {#let-your-ai-change-the-route}
 

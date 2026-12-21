@@ -5,6 +5,7 @@
  * step of the first-run setup.
  */
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 import { Button, LinkButton } from "../../components/Button";
 import { Callout } from "../../components/Callout";
@@ -313,14 +314,37 @@ function rowText(row: AiToolRow, view: AiToolsView, t: Texts, locale: string): R
         )
       : t.ramWarningUnknown(row.label);
   }
-  if (facts.length === 0 && note === null && ram === null) return undefined;
+  const route = routeText(row, t);
+  if (facts.length === 0 && note === null && ram === null && route === null) return undefined;
   return (
     <>
       {facts.length > 0 ? <span className="aitools-note">{facts.join(" · ")}</span> : null}
       {note ? <span className="aitools-note">{note}</span> : null}
       {ram ? <span className="aitools-warn">{ram}</span> : null}
+      {route ? (
+        <span className={route.warn ? "aitools-warn" : "aitools-note"}>
+          {route.text} <Link to="/settings/network">{t.routeSettings}</Link>
+        </span>
+      ) : null}
     </>
   );
+}
+
+/**
+ * The tool's network route (SPEC-709), when it is not direct: why it
+ * can't be used now, or whether palaia keeps the tool on it. `null` for a
+ * tool on the direct route.
+ */
+function routeText(row: AiToolRow, t: Texts): { text: string; warn: boolean } | null {
+  if (row.route_error) return { text: t.routeUnavailable(row.route_error), warn: true };
+  if (!row.found || row.route_enforced === null) return null;
+  if (row.route_enforced) return { text: t.routeEnforced, warn: false };
+  return {
+    text: row.route_enforcement_reason
+      ? t.routeNotEnforced(row.route_enforcement_reason)
+      : t.routeNotEnforcedNoReason,
+    warn: true,
+  };
 }
 
 function RowAction({

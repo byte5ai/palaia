@@ -47,6 +47,13 @@ export const aiToolsMessages = defineMessages("aiTools", {
       `Found, but palaia can't keep it from running other programs or changing files: ${reason}`,
     cannotConfineNoReason:
       "Found, but palaia can't keep it from running other programs or changing files, so it isn't offered.",
+    routeUnavailable: (reason: string) =>
+      `Its network route can't be used right now, so palaia doesn't start it: ${reason}`,
+    routeEnforced: "Goes online only through its network route; palaia blocks every other way.",
+    routeNotEnforced: (reason: string) =>
+      `Uses its network route, but palaia can't block other ways online: ${reason}`,
+    routeNotEnforcedNoReason: "Uses its network route, but palaia can't block other ways online.",
+    routeSettings: "Settings › Network route",
     version: (version: string) => `Version ${version}`,
     install: "Install",
     signIn: "Sign in",
@@ -117,6 +124,14 @@ export const aiToolsMessages = defineMessages("aiTools", {
       `Gefunden, aber palaia kann es nicht davon abhalten, andere Programme zu starten oder Dateien zu ändern: ${reason}`,
     cannotConfineNoReason:
       "Gefunden, aber palaia kann es nicht davon abhalten, andere Programme zu starten oder Dateien zu ändern, deshalb wird es nicht angeboten.",
+    routeUnavailable: (reason: string) =>
+      `Seine Netzwerkroute ist gerade nicht nutzbar, deshalb startet palaia es nicht: ${reason}`,
+    routeEnforced: "Geht nur über seine Netzwerkroute ins Netz; palaia sperrt jeden anderen Weg.",
+    routeNotEnforced: (reason: string) =>
+      `Nutzt seine Netzwerkroute, aber palaia kann andere Wege ins Netz nicht sperren: ${reason}`,
+    routeNotEnforcedNoReason:
+      "Nutzt seine Netzwerkroute, aber palaia kann andere Wege ins Netz nicht sperren.",
+    routeSettings: "Einstellungen › Netzwerkroute",
     version: (version: string) => `Version ${version}`,
     install: "Installieren",
     signIn: "Anmelden",
@@ -188,6 +203,14 @@ export const aiToolsMessages = defineMessages("aiTools", {
       `Encontrada, pero palaia no puede impedir que ejecute otros programas o cambie archivos: ${reason}`,
     cannotConfineNoReason:
       "Encontrada, pero palaia no puede impedir que ejecute otros programas o cambie archivos, así que no se ofrece.",
+    routeUnavailable: (reason: string) =>
+      `Su ruta de red no se puede usar ahora, así que palaia no la inicia: ${reason}`,
+    routeEnforced: "Solo sale a la red por su ruta de red; palaia bloquea cualquier otro camino.",
+    routeNotEnforced: (reason: string) =>
+      `Usa su ruta de red, pero palaia no puede bloquear otros caminos a la red: ${reason}`,
+    routeNotEnforcedNoReason:
+      "Usa su ruta de red, pero palaia no puede bloquear otros caminos a la red.",
+    routeSettings: "Ajustes › Ruta de red",
     version: (version: string) => `Versión ${version}`,
     install: "Instalar",
     signIn: "Iniciar sesión",
@@ -258,6 +281,14 @@ export const aiToolsMessages = defineMessages("aiTools", {
       `Trouvé, mais palaia ne peut pas l'empêcher de lancer d'autres programmes ou de modifier des fichiers : ${reason}`,
     cannotConfineNoReason:
       "Trouvé, mais palaia ne peut pas l'empêcher de lancer d'autres programmes ou de modifier des fichiers, donc il n'est pas proposé.",
+    routeUnavailable: (reason: string) =>
+      `Sa route réseau est inutilisable pour le moment, donc palaia ne le lance pas : ${reason}`,
+    routeEnforced: "N'accède au réseau que par sa route réseau ; palaia bloque toute autre voie.",
+    routeNotEnforced: (reason: string) =>
+      `Utilise sa route réseau, mais palaia ne peut pas bloquer les autres accès au réseau : ${reason}`,
+    routeNotEnforcedNoReason:
+      "Utilise sa route réseau, mais palaia ne peut pas bloquer les autres accès au réseau.",
+    routeSettings: "Réglages › Route réseau",
     version: (version: string) => `Version ${version}`,
     install: "Installer",
     signIn: "Se connecter",
@@ -328,6 +359,14 @@ export const aiToolsMessages = defineMessages("aiTools", {
       `Trovato, ma palaia non può impedirgli di eseguire altri programmi o modificare file: ${reason}`,
     cannotConfineNoReason:
       "Trovato, ma palaia non può impedirgli di eseguire altri programmi o modificare file, quindi non viene proposto.",
+    routeUnavailable: (reason: string) =>
+      `Il suo percorso di rete non è utilizzabile ora, quindi palaia non lo avvia: ${reason}`,
+    routeEnforced: "Va in rete solo dal suo percorso di rete; palaia blocca ogni altra via.",
+    routeNotEnforced: (reason: string) =>
+      `Usa il suo percorso di rete, ma palaia non può bloccare le altre vie verso la rete: ${reason}`,
+    routeNotEnforcedNoReason:
+      "Usa il suo percorso di rete, ma palaia non può bloccare le altre vie verso la rete.",
+    routeSettings: "Impostazioni › Percorso di rete",
     version: (version: string) => `Versione ${version}`,
     install: "Installa",
     signIn: "Accedi",

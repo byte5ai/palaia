@@ -591,7 +591,13 @@ def _old_helper_refusal(exc: HelperError) -> bool:
 
 
 def _route_unsupported() -> HelperError:
-    return HelperError(ROUTE_UNSUPPORTED, _T("route_unsupported"))
+    return HelperError(ROUTE_UNSUPPORTED, route_unsupported_text())
+
+
+def route_unsupported_text() -> str:
+    """Why a tool on a network route is not started by a helper too old for
+    it, in the language of the request being served."""
+    return _T("route_unsupported")
 
 
 # ----------------------------------------------------------- plain messages
@@ -713,6 +719,9 @@ class ToolStatus(_Frame):
     #: Set by the hub, never by the helper: the tool's network route cannot
     #: be used right now, so none of its programs ran in this detect.
     route_error: str | None = None
+    #: Set by the hub, never by the helper: the tool is on a network route
+    #: other than ``direct`` (SPEC-709), usable now or not.
+    routed: bool = False
 
 
 class DetectResult(_Frame):
@@ -1179,13 +1188,17 @@ class HelperClient:
             result = DetectResult.model_validate(payload)
         except ValidationError as exc:
             raise HelperProtocolError("the AI tools helper sent a malformed detect result") from exc
-        if errors:
-            result.tools = [
-                row.model_copy(update={"route_error": errors[row.tool]})
-                if row.tool in errors
-                else row
-                for row in result.tools
-            ]
+        # The hub's own facts about each row; whatever the helper sent for
+        # them is replaced.
+        result.tools = [
+            row.model_copy(
+                update={
+                    "route_error": errors.get(row.tool),
+                    "routed": row.tool in errors or wire.get(row.tool) is not None,
+                }
+            )
+            for row in result.tools
+        ]
         self._route_support = result.helper.supports_route
         self.last_detect = result
         return result
@@ -1395,5 +1408,6 @@ __all__ = [
     "StreamFrame",
     "ToolStatus",
     "describe_failure",
+    "route_unsupported_text",
     "version_tuple",
 ]

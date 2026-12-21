@@ -7,6 +7,7 @@ import json
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -14,6 +15,7 @@ from _hub_fakes import CODE, FAKE_SECRET, LINK, FakeHelper
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
+from test_hub_route import ROUTE, FakeRoutes
 
 from palaia_hub.admin_session import AdminSessionMiddleware
 from palaia_hub.aitools.api import build_ai_tools_router
@@ -43,10 +45,12 @@ class Hub:
     extra: dict[str, object] = field(default_factory=dict)
 
 
-def _router(home: Path, fake_path: Path | None, selection: ModelSelection):  # type: ignore[no-untyped-def]
+def _router(  # type: ignore[no-untyped-def]
+    home: Path, fake_path: Path | None, selection: ModelSelection, *, routes: Any = None
+):
     secrets = SecretStore(home)
     router = build_ai_tools_router(
-        client=HelperClient(fake_path),
+        client=HelperClient(fake_path, routes=routes),
         selection=selection,
         config_path=home / "config.yaml",
         secret_store=secrets,
@@ -136,6 +140,52 @@ def test_claude_gets_a_ram_warning_on_a_small_machine(hub: Hub) -> None:
     rows = {row["tool"]: row for row in hub.client.get("/api/ai-tools").json()["tools"]}
     assert rows["claude"]["ram_warning"] is True
     assert rows["codex"]["ram_warning"] is False
+
+
+@pytest.mark.parametrize(
+    ("enforcement", "reason"), [("landlock", None), (None, "this kernel has no Landlock")]
+)
+def test_each_row_shows_its_network_route(
+    tmp_path: Path, fake: FakeHelper, enforcement: str | None, reason: str | None
+) -> None:
+    """SPEC-709 on the AI tools page: a tool's route error, and for a tool
+    on a route whether the helper enforces it."""
+    fake.helper["route_enforcement"] = enforcement
+    fake.helper["route_enforcement_reason"] = reason
+    router, secrets = _router(
+        tmp_path,
+        fake.path,
+        ModelSelection(ModelSettings()),
+        routes=FakeRoutes({"codex": ROUTE}, down={"agy"}),
+    )
+    app = create_app(HubConfig(), home=tmp_path, extra_routers=[router])
+    with TestClient(app) as client:
+        rows = {row["tool"]: row for row in client.get("/api/ai-tools").json()["tools"]}
+    secrets.close()
+    # Direct: nothing to enforce.
+    assert rows["claude"]["route_enforced"] is None
+    assert rows["claude"]["route_error"] is None
+    assert rows["codex"]["route_error"] is None
+    assert rows["codex"]["route_enforced"] is (enforcement == "landlock")
+    assert rows["codex"]["route_enforcement_reason"] == reason
+    assert rows["agy"]["route_error"] == "The route gateway is not running."
+    assert rows["agy"]["route_enforced"] is None
+
+
+def test_a_helper_too_old_for_the_route_shows_why_its_tool_does_not_start(
+    tmp_path: Path, fake: FakeHelper
+) -> None:
+    fake.helper["version"] = "1.0.3"
+    router, secrets = _router(
+        tmp_path, fake.path, ModelSelection(ModelSettings()), routes=FakeRoutes({"codex": ROUTE})
+    )
+    app = create_app(HubConfig(), home=tmp_path, extra_routers=[router])
+    with TestClient(app) as client:
+        rows = {row["tool"]: row for row in client.get("/api/ai-tools").json()["tools"]}
+    secrets.close()
+    assert "too old to use the network route" in rows["codex"]["route_error"]
+    assert rows["codex"]["route_enforced"] is None
+    assert rows["claude"]["route_error"] is None
 
 
 def test_no_helper_is_a_plain_view_not_an_error(tmp_path: Path) -> None:
