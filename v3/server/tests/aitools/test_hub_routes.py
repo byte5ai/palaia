@@ -138,6 +138,32 @@ def test_claude_gets_a_ram_warning_on_a_small_machine(hub: Hub) -> None:
     assert rows["codex"]["ram_warning"] is False
 
 
+@pytest.mark.parametrize("install", ["pi", "installer", None])
+def test_the_view_says_how_palaia_was_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, install: str | None
+) -> None:
+    # The dashboard picks its "not available" hint by this (#1237).
+    if install is None:
+        monkeypatch.delenv("PALAIA_INSTALL", raising=False)
+    else:
+        monkeypatch.setenv("PALAIA_INSTALL", install)
+    selection = ModelSelection(ModelSettings())
+    router, _secrets = _router(tmp_path, None, selection)
+    app = create_app(HubConfig(), home=tmp_path, extra_routers=[router])
+    with TestClient(app) as client:
+        view = client.get("/api/ai-tools").json()
+    assert view["available"] is False
+    assert view["install"] == install
+
+
+def test_an_available_view_says_how_palaia_was_installed(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PALAIA_INSTALL", "pi")
+    view = hub.client.get("/api/ai-tools").json()
+    assert view["available"] is True and view["install"] == "pi"
+
+
 def test_no_helper_is_a_plain_view_not_an_error(tmp_path: Path) -> None:
     selection = ModelSelection(ModelSettings())
     router, secrets = _router(tmp_path, None, selection)
