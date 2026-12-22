@@ -259,7 +259,10 @@ are not documented. Runs use the workspace's shared credits.
 - A record in `targets.yaml` that breaks a rule (valid on an earlier
   build, or edited by hand) loads switched off, with `problem` in its REST
   view saying what is wrong. It is never called, not even by a test, and
-  cannot be switched on until it is saved valid again (`PUT`). A record
+  cannot be switched on until it is saved valid again (`PUT`). A
+  credential such a record holds (a plain `Authorization` value, an address
+  with a password or a token) shows as `***` in every view; the file keeps
+  it until the target is saved with a secret instead. A record
   palaia cannot read at all (an unknown `kind`, a missing field) is kept in
   the file unchanged and named in the hub log; the other targets work.
 

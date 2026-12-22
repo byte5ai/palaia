@@ -85,9 +85,9 @@ GRACE_SECONDS = 15.0
 SCHEDULER_TICK_SECONDS = 30.0
 #: Event data handed to a run, at most.
 MAX_EVENT_CHARS = 4000
-#: Telegram messages gathered for one waiting run, at most, and their total
-#: size: a busy chat keeps only its newest (the oldest are left out, and the
-#: run is told so).
+#: Messages one run takes, at most, and their total size. A busy Telegram
+#: chat keeps only its newest (the oldest are left out, and the run is told
+#: so); messenger mail beyond them stays in the inbox for the next run.
 MAX_WAITING_MESSAGES = 20
 MAX_WAITING_CHARS = 16000
 #: Runs waiting behind a running one, at most (one per chat that wrote, plus
@@ -137,6 +137,9 @@ class _Pending:
     messenger: bool = False
     #: The messages the run took, envelope id → writer: what it may answer.
     messages: dict[str, str] = field(default_factory=dict)
+    #: Messenger messages that did not fit into this run: they stay in the
+    #: inbox, and the next run, started right after this one, takes them.
+    more_waiting: int = 0
     #: An automation's order: it carries input of its own, so it is never
     #: folded into another waiting run (that would drop the input while the
     #: automation counts it as taken).
@@ -708,6 +711,8 @@ class AgentService:
                     outcome = await self._execute(name, current)
                     if outcome is not None and current.done is not None and not current.done.done():
                         current.done.set_result(outcome)
+                    if current.more_waiting:
+                        await self._answer_waiting(name)
                 else:
                     # Switched off while it waited: an automatic run is
                     # dropped, checked again right before it would start.
@@ -1089,19 +1094,20 @@ class AgentService:
             return []
 
     async def _take_messages(self, name: str, pending: _Pending, waiting: list[Taken]) -> bool:
-        """Acknowledge ``waiting`` and hand ``pending`` the messages that are
-        acknowledged now; whether there is any."""
+        """Acknowledge the oldest of ``waiting`` that fit into one run and
+        hand ``pending`` the messages that are acknowledged now; whether
+        there is any. The others stay in the inbox for the next run: a
+        message is acknowledged only when a run takes it."""
         assert self._handles is not None
-        done = await self._handles.acknowledge(name, [item.id for item in waiting])
-        taken = [item for item in waiting if item.id in done]
+        fitting = _fitting(waiting)
+        done = await self._handles.acknowledge(name, [item.id for item in fitting])
+        taken = [item for item in fitting if item.id in done]
         if not taken:
             return False
-        inputs = [_messenger_input(item) for item in taken]
-        pending.dropped = _trim_waiting(inputs)
-        kept = taken[len(taken) - len(inputs) :]
-        pending.inputs = inputs
-        pending.messages = {item.id: item.sender for item in kept}
-        newest = kept[-1]
+        pending.more_waiting = len(waiting) - len(fitting)
+        pending.inputs = [_messenger_input(item) for item in taken]
+        pending.messages = {item.id: item.sender for item in taken}
+        newest = taken[-1]
         pending.reply_hint = (
             "Someone wrote to you in palaia's messenger. Answer with messenger_send(to="
             f"{newest.sender!r}, reply_to={newest.id!r}, subject=..., body=...), and the "
@@ -1153,10 +1159,14 @@ class AgentService:
             inputs.append(UntrustedInput(f"script step {step_name}", output))
         hint = pending.reply_hint
         if pending.dropped:
-            where = "for you in the messenger" if pending.messenger else "from this chat"
             hint = (
-                f"{pending.dropped} earlier message(s) {where} arrived while you were "
+                f"{pending.dropped} earlier message(s) from this chat arrived while you were "
                 "busy and were left out; only the newest are below. " + hint
+            ).strip()
+        if pending.more_waiting:
+            hint = (
+                f"{pending.more_waiting} more message(s) wait in your messenger inbox; your "
+                "next run takes them, so answer only the ones below. " + hint
             ).strip()
         trigger = RunTrigger(
             kind=pending.kind, detail=pending.detail, inputs=inputs, reply_hint=hint
@@ -1272,6 +1282,20 @@ def _messenger_input(item: Taken) -> UntrustedInput:
     if item.refs:
         text += "\nrefs: " + ", ".join(item.refs)
     return UntrustedInput(f"messenger message {item.id} from {item.sender} ({item.type})", text)
+
+
+def _fitting(waiting: list[Taken]) -> list[Taken]:
+    """The oldest of ``waiting`` that fit into one run's caps, in order; at
+    least the oldest one, whatever its size."""
+    fitting: list[Taken] = []
+    size = 0
+    for item in waiting:
+        length = len(_messenger_input(item).text)
+        if fitting and (len(fitting) >= MAX_WAITING_MESSAGES or size + length > MAX_WAITING_CHARS):
+            break
+        fitting.append(item)
+        size += length
+    return fitting
 
 
 def _trim_waiting(inputs: list[UntrustedInput]) -> int:

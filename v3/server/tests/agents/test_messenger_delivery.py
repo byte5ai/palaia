@@ -10,7 +10,9 @@ names what it holds:
 * a message left waiting by the daily run limit is answered once the agent
   may run again, without a new message (#1147);
 * a new agent with a deleted agent's name never reads its predecessor's
-  inbox (#1146).
+  inbox (#1146);
+* a message that does not fit into a run stays in the inbox for the next
+  run instead of being acknowledged and left out (pre-rc23 review).
 """
 
 from __future__ import annotations
@@ -170,6 +172,41 @@ async def test_a_message_that_cannot_be_acknowledged_never_takes_the_others_with
     await until(lambda: len(hub.runs()) == 2)
     assert "body-two" in hub.runner.requests[1].prompt
     assert first not in hub.runner.requests[1].prompt
+    assert await hub.handles.peek("watcher") == []
+
+
+async def test_messages_that_do_not_fit_one_run_wait_for_the_next(
+    hub: Hub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Four 4,000-character messages reached rc22's run whole. Counting the
+    subjects into a run's size made them too long for one run: all four were
+    acknowledged and the oldest left out. A message is acknowledged only
+    when the run takes it; what does not fit waits and is answered next."""
+    await hub.service.create("watcher", _messenger_spec())
+    bodies = [f"body-{n}-" + "x" * (4000 - len(f"body-{n}-")) for n in range(1, 5)]
+    for body in bodies:
+        await hub.send("test", body)
+    acked: list[str] = []
+    real_ack = hub.messenger.ack
+
+    async def ack(handle: str, session_secret: str, envelope_id: str) -> Any:
+        acked.append(envelope_id)
+        return await real_ack(handle, session_secret, envelope_id)
+
+    monkeypatch.setattr(hub.messenger, "ack", ack)
+    await hub.service._answer_waiting("watcher")  # noqa: SLF001
+    await until(lambda: len(hub.runs()) >= 1)
+    await until(lambda: not hub.service._queues["watcher"].running)  # noqa: SLF001
+    assert all(run.outcome == "ok" for run in hub.runs())
+    prompts = [request.prompt for request in hub.runner.requests]
+    # Every message reached a run, and no run was told one was left out.
+    for body in bodies:
+        assert sum(body in prompt for prompt in prompts) == 1
+    assert not any("left out" in prompt for prompt in prompts)
+    # Each acknowledged message is in the prompt of a run, once.
+    assert len(acked) == len(set(acked)) == 4
+    for envelope_id in acked:
+        assert sum(envelope_id in prompt for prompt in prompts) == 1
     assert await hub.handles.peek("watcher") == []
 
 
