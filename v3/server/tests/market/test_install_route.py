@@ -195,6 +195,36 @@ async def test_apply_routes_puts_running_add_ons_on_a_changed_route(
         assert fake.applied[-1][1].route is None
 
 
+async def test_apply_routes_leaves_a_stopped_add_on_stopped(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A route change, or the hub's start, never starts an add-on the owner
+    stopped: its next start puts it on the route."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+        running = fake._status
+
+        def stopped(key: str) -> Any:
+            # As the supervisor reports a stopped container: its labels stay.
+            return running(key).model_copy(update={"state": "exited", "address": None})
+
+        monkeypatch.setattr(fake, "_status", stopped)
+        applied = len(fake.applied)
+        # Unchanged (direct) route, as at every hub start.
+        await _service(production).apply_routes()
+        # A changed route.
+        _service(production).route_provider = Routes()
+        await _service(production).apply_routes()
+        assert len(fake.applied) == applied
+
+
 async def test_apply_routes_leaves_an_add_on_palaia_did_not_approve_alone(
     tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:
@@ -238,6 +268,35 @@ async def test_apply_routes_names_the_add_ons_it_could_not_put_on_the_route(
         _service(production).route_provider = Broken()
         with pytest.raises(MarketInstallError, match="Addon Tool"):
             await _service(production).apply_routes()
+        # The network status names it until it is on its route.
+        failures = _service(production).route_failures()
+        assert "needs a proxy address" in failures[KEY]
+        _service(production).route_provider = Routes()
+        await _service(production).apply_routes()
+        assert _service(production).route_failures() == {}
+
+
+async def test_an_unreachable_supervisor_leaves_every_add_on_listed_as_not_on_its_route(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+        _service(production).route_provider = Routes()
+        fake.available = False
+        with pytest.raises(MarketInstallError):
+            await _service(production).apply_routes()
+        assert "not running" in _service(production).route_failures()[KEY]
+        fake.available = True
+        await _service(production).apply_routes()
+        assert _service(production).route_failures() == {}
+        assert fake.applied[-1][1].route is not None
 
 
 # --------------------------------------------------------------- migration
@@ -385,12 +444,43 @@ async def test_an_add_on_on_its_own_direct_route_just_loses_the_fields(
             http,
             production,
             _settings_entry(http_upstream),
-            {"region": "eu", "route": "direct", "proxy_password": PROXY_PASSWORD},
+            {"region": "eu", "route": "direct", "proxy_url": "http://proxy.example.net:3128"},
         )
         assert await service.take_route_settings() == []
         record = service.installed_store.get(KEY)
         assert record.plain_env == {"REGION": "eu"} and record.secret_env == {}
         assert record.spec == fake.applied[-1][1].fingerprint()
+
+
+async def test_a_direct_add_on_s_stored_credentials_wait_for_their_copy(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """An add-on on its own direct route that still has a proxy password or
+    auth key stored is handed to the migration like a routed one: its
+    credentials are deleted only once their copy is stored."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _settings_entry(http_upstream),
+            {
+                "region": "eu",
+                "route": "direct",
+                "proxy_url": "http://proxy.example.net:3128",
+                "proxy_password": PROXY_PASSWORD,
+                "tailscale_auth_key": AUTH_KEY,
+            },
+        )
+        (found,) = await service.take_route_settings()
+        assert found.route == "direct"
+        assert found.proxy_url == "http://proxy.example.net:3128"
+        assert _secret(production, found.proxy_password_secret) == PROXY_PASSWORD
+        assert _secret(production, found.tailscale_auth_key_secret) == AUTH_KEY
+        # Nothing was dropped yet.
+        assert service.installed_store.get(KEY).plain_env["ROUTE"] == "direct"
 
 
 async def test_only_add_ons_that_take_the_route_through_settings_are_migrated(

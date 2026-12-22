@@ -1083,7 +1083,9 @@ class MigratedRoute:
 
     addon_key: str
     upstream_key: str
-    route: Literal["proxy", "tailscale"]
+    #: ``direct`` only for one that still has a credential stored: it is
+    #: adopted without an override, so the credential is not lost.
+    route: Literal["direct", "proxy", "tailscale"]
     proxy_url: str | None
     proxy_username: str | None
     tailscale_exit_node: str | None
@@ -2184,6 +2186,9 @@ class InstallService:
         self._locks: dict[str, asyncio.Lock] = {}
         #: Secret names a running install is writing, and for which key.
         self._claimed: dict[str, str] = {}
+        #: Add-ons :meth:`apply_routes` could not put on their current
+        #: route, by add-on key, with the reason (SPEC-709 status).
+        self._route_failures: dict[str, str] = {}
 
     # ---------------------------------------------------------- consent
 
@@ -4138,7 +4143,10 @@ class InstallService:
     ) -> AddonStatus:
         """Apply ``spec`` on the add-on's route and wait until it is ready."""
         routed = await self._with_route(spec, addon_key, mode, name=name)
-        return await _start_and_wait(self.runtime, addon_key, routed, name=name)
+        status = await _start_and_wait(self.runtime, addon_key, routed, name=name)
+        # Started on its current route.
+        self._route_failures.pop(addon_key, None)
+        return status
 
     def route_components(self) -> list[AddonRouteInfo]:
         """Every installed container add-on, for the network route's list of
@@ -4168,25 +4176,44 @@ class InstallService:
         a version palaia did not approve, or has a change open is left as
         it is (the next start or change puts it on its route).
 
+        Each one that could not be put on its route is listed by
+        :meth:`route_failures` until it is.
+
         Raises:
             MarketInstallError: naming the add-ons that could not be put on
                 their route; every other one was.
         """
-        curated = await self.market_service.curated_client.fetch()
+        records = [r for r in self.installed_store.list() if r.addon_key is not None]
+        try:
+            curated = await self.market_service.curated_client.fetch()
+        except Exception as exc:
+            for record in records:
+                assert record.addon_key is not None
+                self._route_failures[record.addon_key] = str(exc)
+            raise
         failed: list[str] = []
-        for record in self.installed_store.list():
-            if record.addon_key is None:
-                continue
+        for record in records:
+            assert record.addon_key is not None
             async with self._lock_for(record.upstream_key):
                 try:
                     await self._apply_route_one(record.upstream_key, curated)
                 except Exception as exc:  # noqa: BLE001 - the others still get theirs
                     logger.exception("could not put %s on its network route", record.name)
                     failed.append(f"{record.name} ({exc})")
+                    self._route_failures[record.addon_key] = str(exc)
+                else:
+                    self._route_failures.pop(record.addon_key, None)
         if failed:
             raise MarketInstallError(
                 "palaia could not put these add-ons on the network route: " + "; ".join(failed)
             )
+
+    def route_failures(self) -> dict[str, str]:
+        """Add-ons whose container could not be put on its current route
+        yet (the last :meth:`apply_routes` failed for them, and nothing
+        started them since), by add-on key, with the reason."""
+        installed = {r.addon_key for r in self.installed_store.list()}
+        return {k: v for k, v in self._route_failures.items() if k in installed}
 
     async def _apply_route_one(self, key: str, curated: CuratedIndexResult) -> None:
         record = self.installed_store.get(key)
@@ -4197,7 +4224,10 @@ class InstallService:
             # runtime to start it again with.
             return
         status = await self.runtime.status(record.addon_key)
-        if status.state == "missing" or not self._runs_approved(record, status):
+        if status.state != "running" or not self._runs_approved(record, status):
+            # Only a running container is put on the route here: applying
+            # one that does not run would start it, also one the owner
+            # stopped on purpose. Its next start puts it on the route.
             return
         spec = self._approved_spec(
             record.name, record.image, record.approved, record.plain_env, record.secret_env
@@ -4214,7 +4244,7 @@ class InstallService:
             await self._mode_of(record, curated=curated),
             name=record.name,
         )
-        if status.state == "running" and status.route == routed.route_fingerprint():
+        if status.route == routed.route_fingerprint():
             # Already on this route: nothing to apply, nothing to reconnect.
             return
         status = await _start_and_wait(self.runtime, record.addon_key, routed, name=record.name)
@@ -4236,7 +4266,9 @@ class InstallService:
         ``tailscale``, is returned with its values and the names of its
         stored secrets; nothing of it changes here. The caller copies what
         it adopts, then calls :meth:`drop_route_settings`. Such an add-on
-        whose own route is direct has nothing to adopt: its route settings
+        whose own route is direct is returned as ``direct`` while it still
+        names a stored proxy password or auth key (deleted only once copied,
+        #1242); without one it has nothing to adopt, and its route settings
         are dropped here. Records from before SPEC-709 get the way their
         listing takes the route written to them. Idempotent: an add-on
         without route settings is not returned again.
@@ -4262,8 +4294,10 @@ class InstallService:
                     continue
                 route = record.plain_env.get("ROUTE")
                 if route not in ("proxy", "tailscale"):
-                    direct.append(addon_key)
-                    continue
+                    if not any(k in _ROUTE_ENVS for k in record.secret_env):
+                        direct.append(addon_key)
+                        continue
+                    route = "direct"
                 found.append(
                     MigratedRoute(
                         addon_key=addon_key,
@@ -4278,6 +4312,7 @@ class InstallService:
                 )
         for addon_key in direct:
             try:
+                # It names no stored secret: there is nothing to delete.
                 await self.drop_route_settings(addon_key, delete_secrets=True)
             except Exception:  # noqa: BLE001 - tried again at the next start
                 logger.exception("could not drop the route settings of the add-on %s", addon_key)

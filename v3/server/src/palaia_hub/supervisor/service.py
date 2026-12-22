@@ -137,6 +137,10 @@ class RouteGatewayStatus(BaseModel):
     #: reach it; ``None`` while it does not run.
     address: str | None = None
     port: int = GATEWAY_PORT
+    #: The hash of the configuration the gateway was created with (its
+    #: label): the hub confirms by it that the gateway runs what it asked
+    #: for. ``None`` while there is no gateway.
+    config: str | None = None
 
 
 class SupervisorInfo(BaseModel):
@@ -866,11 +870,13 @@ class AddonSupervisor:
         gateway = await self._gateway(strict=True)
         if gateway is None:
             return RouteGatewayStatus(state="missing")
+        labels = (gateway.get("Config") or {}).get("Labels") or {}
+        config = labels.get(GATEWAY_CONFIG_LABEL) or None
         if not (gateway.get("State") or {}).get("Running"):
-            return RouteGatewayStatus(state="stopped")
+            return RouteGatewayStatus(state="stopped", config=config)
         networks = (gateway.get("NetworkSettings") or {}).get("Networks") or {}
         address = str((networks.get(GATEWAY_NETWORK) or {}).get("IPAddress") or "")
-        return RouteGatewayStatus(state="running", address=address or None)
+        return RouteGatewayStatus(state="running", address=address or None, config=config)
 
     async def route_status(self) -> RouteGatewayStatus:
         async with self._gateway_lock:
