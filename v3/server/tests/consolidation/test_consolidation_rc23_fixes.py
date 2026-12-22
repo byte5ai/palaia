@@ -367,3 +367,44 @@ async def test_an_rc18_undo_of_the_same_memory_still_works(
     await harness.service.undo_run(run.id)
 
     assert _texts(engine) == before
+
+
+# ------------- pre-rc23 review: a note the person restored after the run
+
+
+async def test_undoing_a_run_never_overwrites_a_note_restored_after_it(
+    engine: VaultEngine, store: ConsolidationStore
+) -> None:
+    """The run changed one note A→B→C; the person put B back (as with git).
+    The undo took step 2 for one an interrupted undo had finished and
+    wrote A over the person's B."""
+    await _seed_pair(engine)
+    harness = _make(engine, store, _append_and_retitle)
+    harness.service.update_settings(
+        "work", ConsolidationSettings(mode="auto", include_human_notes=True)
+    )
+    run = await harness.service.run("work", "manual")
+    changes = store.changes(run.id)
+    assert [len(change.touched) for change in changes] == [1, 1], changes
+    second = changes[1].touched[0]
+    assert second.permalink == changes[0].touched[0].permalink
+    # The person restores B, the state between the run's two steps.
+    current = await engine.read_note(second.permalink)
+    if current.path != second.path_before:
+        await engine.move_note(
+            second.permalink,
+            second.path_before,
+            expected_checksum=current.checksum,
+            expected_path=current.path,
+        )
+        current = await engine.read_note(second.permalink)
+    await engine.restore_text(
+        second.permalink, second.text_before, expected_checksum=current.checksum
+    )
+    restored = _texts(engine)
+
+    with pytest.raises(UndoRefused):
+        await harness.service.undo_run(run.id)
+
+    assert _texts(engine) == restored
+    assert not any(change.undone for change in store.changes(run.id))

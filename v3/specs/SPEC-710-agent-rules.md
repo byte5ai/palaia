@@ -92,7 +92,10 @@ and is said so on the dashboard.
   one sentence that says the later, more specific rule wins when two
   disagree. A rule may name rules of a *less* specific level it
   `overrides`; wherever it applies, those are left out. An override of an
-  equal or more specific level is refused, so there are no cycles.
+  equal or more specific level is refused, so there are no cycles. So is a
+  change or restore of a rule that another rule overrides, when it would
+  make the rule as specific as that one or more, or move it to another
+  project.
 - **Budgets are enforced when writing, not by cutting later.** A save that
   would make any briefing (every app × every project and "no project")
   longer than the budget is refused with the app, project and length it
@@ -361,7 +364,7 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
   `damaged`.
 A device that signs out loses its entry in `devices`.
 
-## Dashboard (`/api/agent-rules`, owner-only writes)
+## Dashboard (`/api/agent-rules`, owner-only writes and computers)
 | Route | Use |
 |---|---|
 | `GET /api/agent-rules` | everything above but history, plus `apps` catalog and per rule `review_due` |
@@ -374,7 +377,7 @@ A device that signs out loses its entry in `devices`.
 | `POST …/hooks`, `PUT …/hooks/{id}`, `DELETE …/hooks/{id}` | your hooks |
 | `PUT /api/agent-rules/settings` | budget, digest |
 | `POST /api/agent-rules/preview {app, project?}` | briefing + file block + lengths |
-| `GET /api/agent-rules/devices`, `POST …/devices/{id}/stop`, `POST …/devices/{id}/resume` | computers |
+| `GET /api/agent-rules/devices`, `POST …/devices/{id}/stop`, `POST …/devices/{id}/resume` | computers; the list, too, only for the signed-in owner, like `/api/devices` |
 
 Page **Agent rules** (sidebar, next to AI apps), tabs:
 - **Rules**: grouped by the four levels, filter by app and project, add and
