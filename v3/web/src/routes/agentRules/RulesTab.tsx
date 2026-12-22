@@ -5,7 +5,7 @@
  * a preview of the briefing with its length against the limit; the
  * settings (the limit, and the rules in the server instructions).
  */
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import {
   Button,
@@ -548,6 +548,9 @@ export function RuleDialog({
 
 // --------------------------------------------------------------- import
 
+/** What an import is made from: the text, its project and its apps. */
+type ImportAsk = { text: string; project: string; apps: string[] };
+
 /** Paste a list, see the rules palaia finds in it, then add them all. */
 export function ImportDialog({ onClose }: { onClose: () => void }) {
   const t = useMessages(rulesTabMessages);
@@ -559,42 +562,51 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const [project, setProject] = useState("");
   const [apps, setApps] = useState<string[]>([]);
-  const [found, setFound] = useState<string[] | null>(null);
+  // The preview on screen and exactly what it was made from: confirming
+  // imports that, never what the fields hold by then.
+  const [shown, setShown] = useState<{ ask: ImportAsk; rules: string[] } | null>(null);
+  const found = shown?.rules ?? null;
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(false);
+  // Counts the changes, so a preview that arrives after one is dropped.
+  const edits = useRef(0);
 
   // Any change to what would be imported asks for a new preview.
   const change = (apply: () => void) => {
     apply();
-    setFound(null);
+    edits.current += 1;
+    setShown(null);
   };
 
   async function run(apply: boolean) {
     setError(null);
     setFailure(null);
-    if (!text.trim()) {
+    const ask: ImportAsk | null = apply ? (shown?.ask ?? null) : { text, project, apps };
+    if (!ask) return;
+    if (!ask.text.trim()) {
       setError(t.importRequired);
       return;
     }
+    const asked = edits.current;
     setBusy(true);
     try {
       const result = await api.importAgentRules({
-        text,
+        text: ask.text,
         kind: "always",
-        project: project || null,
-        apps,
+        project: ask.project || null,
+        apps: ask.apps,
         apply,
       });
       if (apply) {
         toast.show(t.importDone(result.rule_ids.length));
         await refresh();
         onClose();
-      } else {
-        setFound(result.rules);
+      } else if (asked === edits.current) {
+        setShown({ ask, rules: result.rules });
       }
     } catch (err) {
-      setFailure(toFailure(err));
+      if (apply || asked === edits.current) setFailure(toFailure(err));
     } finally {
       setBusy(false);
     }
