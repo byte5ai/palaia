@@ -302,6 +302,13 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
   add its block. Non-interactive only with `--yes` and explicit choices. It
   records the choices in `agents.json` in the config folder (SPEC-705 state
   rules: atomic, owner-only) and runs a first sync.
+- `agents.json` records the sign-in it was set up for (hub address and
+  device id). Its repos, consent per file, approvals and cached briefings
+  belong to that sign-in only: signed in to another hub (or again, as a new
+  device), `setup`, `sync`, `approve`, `diff`, `resolve` and `repo add`
+  refuse, the hub signed in to now is told nothing, the briefing hook stays
+  silent and approved hooks run nothing, until `remove` has taken out what
+  palaia put there for the earlier sign-in and a new `setup` ran.
 - `sync` sends the hub what it serves (apps and modes, registered repos with
   their remotes, its last revision) and gets back blocks, hooks and whether
   this computer was stopped. Per file:

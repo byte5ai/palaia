@@ -20,6 +20,12 @@ import (
 // person's and take everything out again.
 type Local struct {
 	Schema int `json:"schema"`
+	// Hub and Device are the sign-in this was set up for (the hub's
+	// address and this device's id there). Repos, consent, approvals and
+	// cached briefings belong to that sign-in only: with another one,
+	// nothing here is used until `remove` and a new `setup`.
+	Hub    string `json:"hub,omitempty"`
+	Device string `json:"device_id,omitempty"`
 	// Program is the absolute path of the palaia program the hook commands
 	// name; it never changes with rule or hook updates.
 	Program string `json:"program"`
@@ -239,3 +245,20 @@ func (l *Local) repo(path string) *Repo {
 }
 
 func briefingKey(app, project string) string { return app + "|" + project }
+
+// otherSignIn is why agents.json cannot be used with the sign-in hubURL /
+// device; nil when it belongs to it.
+func (l *Local) otherSignIn(hubURL, device string) error {
+	if l.Hub != "" && l.Hub == hubURL && l.Device == device {
+		return nil
+	}
+	again := "Run `palaia agents remove` to take out what palaia put on this computer for it, then `palaia agents setup`"
+	switch {
+	case l.Hub == "":
+		return fmt.Errorf("palaia agents was set up on this computer without a record of the sign-in it belongs to. %s", again)
+	case l.Hub != hubURL:
+		return fmt.Errorf("palaia agents was set up on this computer for %s, and this device is now signed in to %s. %s", l.Hub, hubURL, again)
+	default:
+		return fmt.Errorf("palaia agents was set up on this computer for an earlier sign-in to %s. %s", l.Hub, again)
+	}
+}

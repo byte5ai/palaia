@@ -27,6 +27,7 @@ type world struct {
 	program string
 	h       *fakehub.Hub
 	c       *hub.Client
+	device  string // this device's id at the hub it is signed in to
 	now     time.Time
 	offline bool // Connect fails as without a sign-in
 }
@@ -59,7 +60,33 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.c, _ = hub.New(w.h.URL(), tok.DeviceKey)
+	w.device = tok.Device.ID
 	return w
+}
+
+// signInTo signs this computer out of its hub and in to a new fake hub, as
+// `palaia signout` and `palaia signin --hub …` would.
+func (w *world) signInTo() *fakehub.Hub {
+	w.t.Helper()
+	h := fakehub.New()
+	w.t.Cleanup(h.Close)
+	c, err := hub.New(h.URL(), "")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	a, err := c.Authorize(context.Background(), "laptop", "test")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	h.Approve(a.UserCode)
+	tok, err := c.PollToken(context.Background(), a.DeviceCode)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.h = h
+	w.c, _ = hub.New(h.URL(), tok.DeviceKey)
+	w.device = tok.Device.ID
+	return h
 }
 
 // run runs `palaia agents ARGS` with stdin typed as answers.
@@ -73,9 +100,18 @@ func (w *world) run(stdin string, args ...string) (code int, stdout, stderr stri
 				return nil, ErrNotSignedIn
 			}
 			return w.c, nil
-		}}
+		},
+		Identity: w.identity}
 	code = Main(context.Background(), args, env)
 	return code, out.String(), errb.String()
+}
+
+// identity is this device's sign-in, as Env.Identity gives it.
+func (w *world) identity() (string, string, error) {
+	if w.offline {
+		return "", "", ErrNotSignedIn
+	}
+	return w.c.Base, w.device, nil
 }
 
 // must runs and fails the test unless the command succeeds.

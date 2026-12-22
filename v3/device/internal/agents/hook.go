@@ -51,7 +51,7 @@ type hookInput struct {
 func (x *cmd) briefing(ctx context.Context, app string) {
 	raw, _ := io.ReadAll(io.LimitReader(x.env.Stdin, 1<<20))
 	l, err := loadLocal()
-	if err != nil || l == nil || l.Stopped || l.Apps[app] == nil {
+	if err != nil || l == nil || l.Stopped || l.Apps[app] == nil || x.checkSignIn(l) != nil {
 		return
 	}
 	var in hookInput
@@ -128,7 +128,7 @@ func (x *cmd) cacheBriefing(app, project, root, text string) {
 	}
 	defer unlock()
 	l, err := loadLocal()
-	if err != nil || l == nil {
+	if err != nil || l == nil || x.checkSignIn(l) != nil {
 		return
 	}
 	key := briefingKey(app, project)
@@ -155,7 +155,7 @@ func (x *cmd) syncFromHook(ctx context.Context, hubc Hub) {
 	}
 	defer unlock()
 	l, err := loadLocal()
-	if err != nil || l == nil || l.Stopped {
+	if err != nil || l == nil || l.Stopped || x.checkSignIn(l) != nil {
 		return
 	}
 	p, err := currentPlaces()
@@ -177,6 +177,10 @@ func (x *cmd) runHook(id string) int {
 	}
 	if l.Stopped {
 		fmt.Fprintf(x.env.Stderr, "palaia: palaia is stopped on this computer; hook %q was not run\n", id)
+		return 0
+	}
+	if err := x.checkSignIn(l); err != nil {
+		fmt.Fprintf(x.env.Stderr, "palaia: hook %q was not run: %v.\n", id, err)
 		return 0
 	}
 	h := l.Approved[id]

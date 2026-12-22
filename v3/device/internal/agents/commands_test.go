@@ -341,7 +341,7 @@ func TestApprovalGatesHookCommands(t *testing.T) {
 	t.Setenv("PATH", "/usr/bin:/bin")
 	run := func() (int, string) {
 		var out strings.Builder
-		env := &Env{Stdin: strings.NewReader("input-from-app\n"), Stdout: &out, Stderr: &out, Program: w.program, Now: time.Now}
+		env := &Env{Stdin: strings.NewReader("input-from-app\n"), Stdout: &out, Stderr: &out, Program: w.program, Now: time.Now, Identity: w.identity}
 		return Main(t.Context(), []string{"hook", "h-1"}, env), out.String()
 	}
 	if code, _ := run(); code != 3 || read(t, marker) != "input-from-app\nv1\n" {
@@ -383,6 +383,78 @@ func TestApprovalGatesHookCommands(t *testing.T) {
 	if code, _, _ := w.run("", "hook", "h-1"); code != 0 {
 		t.Errorf("removed hook: exit %d", code)
 	}
+}
+
+// After signing out of one hub and in to another, nothing set up for the
+// first one reaches the second: no repo paths, no approvals, no consent to
+// write; approved hooks run nothing. remove cleans up, setup starts afresh.
+func TestAHubSwitchNeedsANewSetup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook command below is sh")
+	}
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(w.codex, "AGENTS.md"), "mine\n")
+	repo := makeRepo(t, filepath.Join(w.home, "src", "secret-app"), "git@github.com:o/secret-app.git")
+	marker := filepath.Join(w.home, "ran")
+	hooks := []fakehub.AgentsHook{{ID: "h-1", Name: "mark", Event: "post_tool_use", Command: "touch " + marker,
+		TimeoutS: 5, Apps: []string{appCodex}, Version: 1, SHA: "x"}}
+	w.h.SetAgents(func(a *fakehub.Agents) { a.Hooks = hooks; a.UserContent["codex"] = "hub A text" })
+	w.must("", "setup", "--app", "codex", "--hook", "--files", "--yes")
+	w.must("", "repo", "add", repo, "--yes")
+	w.must("", "approve", "--yes")
+
+	b := w.signInTo()
+	b.SetAgents(func(a *fakehub.Agents) { a.Hooks = hooks; a.UserContent["codex"] = "hub B text" })
+	t.Setenv("PATH", "/usr/bin:/bin")
+	for _, args := range [][]string{{"sync"}, {"approve", "--yes"}, {"repo", "add", repo, "--yes"}, {"diff"}} {
+		code, out, errs := w.run("", args...)
+		if code == 0 || !strings.Contains(errs, "palaia agents remove") || !strings.Contains(errs, "palaia agents setup") {
+			t.Errorf("%v after the switch: exit %d\n%s%s", args, code, out, errs)
+		}
+	}
+	if code, _, errs := w.run("", "hook", "h-1"); code != 0 || !strings.Contains(errs, "was not run") {
+		t.Errorf("hook after the switch: exit %d %q", code, errs)
+	}
+	gone(t, marker)
+	if code, _, errs := w.run("", "setup", "--app", "codex", "--hook", "--files", "--yes"); code == 0 || !strings.Contains(errs, "palaia agents remove") {
+		t.Errorf("setup over another sign-in's state: exit %d %q", code, errs)
+	}
+	if s, r := b.AgentsSyncs(), b.AgentsReports(); len(s) != 0 || len(r) != 0 {
+		t.Fatalf("hub B was told about hub A's setup: syncs %+v reports %+v", s, r)
+	}
+	if got := read(t, filepath.Join(w.codex, "AGENTS.md")); !strings.Contains(got, "hub A text") {
+		t.Errorf("AGENTS.md changed before a new setup:\n%s", got)
+	}
+
+	// remove takes out what was put there for hub A, without telling B.
+	w.must("", "remove")
+	if got := read(t, filepath.Join(w.codex, "AGENTS.md")); got != "mine\n" {
+		t.Errorf("AGENTS.md after remove:\n%s", got)
+	}
+	gone(t, filepath.Join(repo, "AGENTS.md"))
+	if r := b.AgentsReports(); len(r) != 0 {
+		t.Errorf("remove reported hub A's state to hub B: %+v", r)
+	}
+
+	// A new setup for B: asks again, registers no repo, approves nothing.
+	if code, _, errs := w.run("", "setup", "--app", "codex", "--hook", "--files"); code == 0 || !strings.Contains(errs, "--yes") {
+		t.Errorf("setup without --yes: exit %d %q", code, errs)
+	}
+	w.must("", "setup", "--app", "codex", "--hook", "--files", "--yes")
+	s := b.AgentsSyncs()
+	if len(s) != 1 || len(s[0].Repos) != 0 {
+		t.Errorf("first sync with hub B %+v", s)
+	}
+	if l := w.local(); l.Approved["h-1"] != nil || l.Pending["h-1"] == nil {
+		t.Errorf("approvals after the new setup: %+v %+v", l.Approved, l.Pending)
+	}
+	if code, _, _ := w.run("", "hook", "h-1"); code != 0 {
+		t.Errorf("hook exit %d", code)
+	}
+	gone(t, marker)
 }
 
 func TestHubHookIDsMustBeSafe(t *testing.T) {

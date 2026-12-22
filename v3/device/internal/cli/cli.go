@@ -427,6 +427,16 @@ func agentsEnv(stdout, stderr io.Writer) *agents.Env {
 			}
 			return c, nil
 		},
+		Identity: func() (string, string, error) {
+			dev, err := state.Load()
+			if errors.Is(err, state.ErrNotSignedIn) {
+				return "", "", agents.ErrNotSignedIn
+			}
+			if err != nil {
+				return "", "", err
+			}
+			return dev.Hub, dev.ID, nil
+		},
 		Program: programPath(),
 	}
 }

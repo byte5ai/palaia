@@ -41,6 +41,9 @@ type Env struct {
 	Interactive bool
 	// Connect returns a hub client with this device's key.
 	Connect func() (Hub, error)
+	// Identity returns the hub address and device id of this device's
+	// sign-in, or ErrNotSignedIn; it reads no key and asks no hub.
+	Identity func() (hubURL, device string, err error)
 	// Program is the absolute path of this program, named in hook commands.
 	Program string
 	Now     func() time.Time
@@ -206,6 +209,36 @@ func (x *cmd) connect() (Hub, error) {
 	return x.env.Connect()
 }
 
+// signIn is this device's sign-in: hub address and device id.
+func (x *cmd) signIn() (hubURL, device string, err error) {
+	if x.env.Identity == nil {
+		return "", "", ErrNotSignedIn
+	}
+	return x.env.Identity()
+}
+
+// checkSignIn returns nil when agents.json belongs to this device's
+// sign-in, else why not and how to start again.
+func (x *cmd) checkSignIn(l *Local) error {
+	hubURL, device, err := x.signIn()
+	if err != nil {
+		return err
+	}
+	return l.otherSignIn(hubURL, device)
+}
+
+// loadOwn is loadSetUp for this device's sign-in.
+func (x *cmd) loadOwn() (*Local, error) {
+	l, err := loadSetUp()
+	if err != nil {
+		return nil, err
+	}
+	if err := x.checkSignIn(l); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
 func (x *cmd) engine(l *Local, p places, dryRun bool) *engine {
 	return &engine{l: l, p: p, program: x.env.Program, dryRun: dryRun, out: x.env.Stdout}
 }
@@ -279,12 +312,19 @@ func (x *cmd) setup(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
+	hubURL, device, err := x.signIn()
+	if err != nil {
+		return err
+	}
 	l, err := loadLocal()
 	if err != nil {
 		return err
 	}
 	if l == nil {
 		l = newLocal()
+		l.Hub, l.Device = hubURL, device
+	} else if err := l.otherSignIn(hubURL, device); err != nil {
+		return err
 	}
 	candidates := []string(apps)
 	if len(candidates) == 0 {
@@ -451,7 +491,7 @@ func (x *cmd) syncCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -553,6 +593,9 @@ func (x *cmd) status(args []string) error {
 	}
 	x.printSummary(l, p)
 	x.warnings(p, l)
+	if err := x.checkSignIn(l); err != nil {
+		x.out("\nNote: %v.", err)
+	}
 	return nil
 }
 
@@ -672,7 +715,7 @@ func (x *cmd) diff(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -817,7 +860,7 @@ func (x *cmd) resolve(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -875,6 +918,9 @@ func (x *cmd) resolve(ctx context.Context, args []string) error {
 // reportBestEffort tells the hub the local state when it can be reached;
 // a failure only prints one line.
 func (x *cmd) reportBestEffort(ctx context.Context, l *Local, p places) {
+	if x.checkSignIn(l) != nil {
+		return // the hub signed in to now gets no word of another sign-in's setup
+	}
 	hubc, err := x.connect()
 	if err != nil {
 		return
@@ -912,7 +958,7 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -1022,7 +1068,7 @@ func (x *cmd) repoAdd(ctx context.Context, p places, folder string, yes bool) er
 		return err
 	}
 	defer unlock()
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -1146,6 +1192,9 @@ func (x *cmd) remove(ctx context.Context, args []string) error {
 		x.out("palaia has set up nothing here.")
 		return nil
 	}
+	// What was set up for another sign-in is taken out here all the same;
+	// only the hub signed in to now is not told about it.
+	own := x.checkSignIn(l) == nil
 	if x.env.Program != "" {
 		x.adoptProgram(l)
 	}
@@ -1176,6 +1225,9 @@ func (x *cmd) remove(ctx context.Context, args []string) error {
 		}
 		x.out("palaia took its blocks, its hook entries and the files it created out of this computer, and forgot its choices, approvals and saved briefings here.")
 		x.printLeft(e, left)
+		if !own {
+			return nil
+		}
 		if hubc, err := x.connect(); err == nil {
 			_ = hubc.AgentsReport(ctx, &hub.AgentsReport{Apps: []hub.AgentsApp{}, Files: []hub.AgentsFileReport{}, Hooks: []hub.AgentsHookReport{}})
 		}
@@ -1216,6 +1268,9 @@ func (x *cmd) remove(ctx context.Context, args []string) error {
 	x.printLeft(e, left)
 	// Files the remaining apps share (GEMINI.md) get their new content at
 	// the next sync; one now when the hub can be reached.
+	if !own {
+		return nil
+	}
 	if hubc, err := x.connect(); err == nil && x.checkProgram() == nil {
 		if err := x.doSync(ctx, l, p, hubc, true); err != nil {
 			x.out("Files shared with the other apps are updated at the next `palaia agents sync`.")
