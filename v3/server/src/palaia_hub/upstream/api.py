@@ -384,7 +384,7 @@ def build_secrets_router(
     on_secret_changed: Callable[[str], Awaitable[None]] | None = None,
     approval_secret: Callable[[str], bool] | None = None,
     owner_names: Callable[[], Collection[str]] | None = None,
-    secret_users: Callable[[str], list[str]] | None = None,
+    secret_users: Callable[[str], list[str] | None] | None = None,
 ) -> APIRouter:
     """The write-only secret surface (SPEC-302 deliverable #2).
 
@@ -407,8 +407,9 @@ def build_secrets_router(
             #1103). An admin tool's connection counts as the owner's.
         secret_users: what is configured to read a name, one line each —
             what ``DELETE ?only_unused=true`` checks before it removes
-            anything. Omitted, such a delete is refused: without it nothing
-            can show a secret unused.
+            anything. Omitted, or answering ``None`` (the saved
+            configuration cannot be read), such a delete is refused: then
+            nothing can show a secret unused.
     """
 
     def guarded() -> Collection[str]:

@@ -131,6 +131,7 @@ from ..upstream.models import (
     UpstreamOAuthConfig,
 )
 from ..upstream.oauth_api import SignInStateOut, refuse_unless_owner_for_sign_in, state_out
+from ..upstream.references import server_secret_users
 from ..upstream.secrets import SecretStore, SecretStoreError, validate_secret_name
 from ..upstream.service import UpstreamNotConfiguredError, UpstreamService
 from .addon_route import AddonRouteOut, AddonRouteStateOut, on_network_route, parse_route
@@ -3554,8 +3555,8 @@ class InstallService:
         """The secret names servers are set up with: in the upstream
         registry, in the gateway and in the saved ``config.yaml`` (#1092).
         Only the server ``key``'s, or with ``None`` every server's (#1174).
-        ``None`` when the file cannot be read: then any name may be in it."""
-        referenced: set[str] = set()
+        ``None`` when the file cannot be read: then any name may be in it.
+        The same check ``DELETE /api/secrets?only_unused`` makes (#1269)."""
         configs: list[UpstreamConfig] = [
             u for u in self.dynamic_gateway.config.upstreams if key is None or u.key == key
         ]
@@ -3564,28 +3565,8 @@ class InstallService:
         else:
             with contextlib.suppress(UpstreamNotConfiguredError):
                 configs.append(self.upstream_service.config(key))
-        for upstream in configs:
-            if upstream.auth is not None:
-                referenced.add(upstream.auth.secret_name)
-            referenced.update(upstream.env_secrets.values())
-        try:
-            saved = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}
-            servers = (saved.get("gateway") or {}).get("upstreams") or []
-            for server in servers:
-                if not isinstance(server, dict) or (key is not None and server.get("key") != key):
-                    continue
-                auth = server.get("auth")
-                if isinstance(auth, dict) and isinstance(auth.get("secret_name"), str):
-                    referenced.add(auth["secret_name"])
-                env_secrets = server.get("env_secrets")
-                if isinstance(env_secrets, dict):
-                    referenced.update(v for v in env_secrets.values() if isinstance(v, str))
-        except FileNotFoundError:
-            pass
-        except Exception:  # noqa: BLE001 - unreadable: every name may be in it
-            logger.exception("could not read the saved server configuration")
-            return None
-        return referenced
+        users = server_secret_users(self.config_path, configs, key=key)
+        return None if users is None else set(users)
 
     async def _settings_changed(
         self, record: InstalledAddonRecord, change: SettingsChange

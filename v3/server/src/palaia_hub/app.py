@@ -179,15 +179,22 @@ def _secret_users(
     *,
     target_service: TargetService | None,
     upstream_service: UpstreamService | None,
+    dynamic_gateway: DynamicGateway | None,
     install_service: InstallService | None,
     telegram_runtime: TelegramRuntime | None,
-) -> list[str]:
+    config_path: Path,
+) -> list[str] | None:
     """Everything configured to read the secret ``name``, one line each.
 
     What ``DELETE /api/secrets/<name>?only_unused=true`` checks, so a
     dashboard that tidies up an old key never removes one something else
     still sends: an agent target, an external server or add-on, a Telegram
     bot, the network route or a model provider's API key.
+
+    External servers are looked up where the running hub has them and in
+    the saved ``config.yaml`` (issue #1269): a change whose save failed
+    leaves the file naming a secret the memory no longer does. ``None``
+    while that file cannot be read: then nothing can show a secret unused.
     """
     from .aitools.model_settings import PROVIDER_NAMES, api_key_secret_name
     from .netroute.common import ROUTE_SECRETS
@@ -197,13 +204,15 @@ def _secret_users(
         for target in target_service.store.records():
             if name in target.secret_names():
                 users.append(f"agent target {target.name!r}")
-    servers: set[str] = set()
+    live: list[UpstreamConfig] = []
+    if dynamic_gateway is not None:
+        live.extend(dynamic_gateway.config.upstreams)
     if upstream_service is not None:
-        for key, upstream in upstream_service.configs.items():
-            if name in upstream.env_secrets.values() or (
-                upstream.auth is not None and upstream.auth.secret_name == name
-            ):
-                servers.add(key)
+        live.extend(upstream_service.configs.values())
+    referenced = server_secret_users(config_path, live)
+    if referenced is None:
+        return None
+    servers: set[str] = set(referenced.get(name, ()))
     if install_service is not None:
         for record in install_service.installed_store.list():
             if name in record.secret_env.values():
@@ -1320,8 +1329,10 @@ def create_app(
                     name,
                     target_service=target_service,
                     upstream_service=upstream_service,
+                    dynamic_gateway=dynamic_gateway,
                     install_service=install_service,
                     telegram_runtime=telegram_runtime,
+                    config_path=config_file_path(hub_home),
                 ),
             )
         )
