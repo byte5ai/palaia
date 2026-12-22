@@ -28,6 +28,10 @@ _SOURCE_UNSAFE = re.compile(r"[^\w .:/@-]")
 class UntrustedInput:
     source: str
     text: str
+    #: Never cut at :data:`MAX_INPUT_CHARS`: a messenger message, which the
+    #: run acknowledged when it took it, so a cut part would be lost for good
+    #: (issue #1269). The messenger's own caps bound its size.
+    whole: bool = False
 
 
 @dataclass
@@ -43,7 +47,7 @@ class RunTrigger:
 
 def _fence(item: UntrustedInput) -> str:
     text = item.text
-    if len(text) > MAX_INPUT_CHARS:
+    if len(text) > MAX_INPUT_CHARS and not item.whole:
         text = text[:MAX_INPUT_CHARS] + f"\n[cut: {len(item.text) - MAX_INPUT_CHARS} more chars]"
     # A tag inside the content must neither end the block early nor open a
     # new one that looks like the hub's own.

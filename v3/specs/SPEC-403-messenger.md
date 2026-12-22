@@ -24,7 +24,8 @@ async semantics; push adapters are SPEC-404's.
    high, expects_reply: bool, body (≤4096 UTF-8 bytes — hard cap, loud
    error naming the fix: "write it to memory and reference it"), refs
    (list of `memory://` references, validated to resolve in a vault the
-   sender can read), reply_to (envelope id | null), created_at,
+   sender can read; ≤4096 characters together, so every envelope fits one
+   palaia agent run whole, issue #1269), reply_to (envelope id | null), created_at,
    expires_at}`. The body cap is the token-discipline rule as a mechanism:
    long content goes into the vault once and is pointed at.
 2. `palaia_hub.messenger`: SQLite store (hub home) — per-recipient inbox
