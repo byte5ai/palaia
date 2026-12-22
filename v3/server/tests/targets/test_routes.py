@@ -542,6 +542,73 @@ async def test_an_invalid_record_in_targets_yaml_loads_switched_off_and_editable
     assert {"kind": "carrier-pigeon", "name": "odd"} in saved
 
 
+async def test_an_invalid_target_never_shows_the_credentials_it_holds(
+    tmp_path: Path,
+) -> None:
+    """A ``targets.yaml`` record with a plain ``Authorization`` value or a
+    token in its address loads switched off (issue #1196), but the REST view
+    returned those values, also to a caller nobody signed in as. Every view
+    now leaves the credentials out; the hub keeps them in the file until the
+    owner saves the target valid, and the view cannot be saved back as is."""
+    import yaml
+
+    home = tmp_path / "home"
+    home.mkdir()
+    records = [
+        {
+            "kind": "http",
+            "name": "header",
+            "url": "https://h.example/in",
+            "headers": [
+                {"name": "Authorization", "value": "Bearer SECRET-header-token"},
+                {"name": "X-Trace", "value": "visible"},
+            ],
+        },
+        {"kind": "http", "name": "query", "url": "https://h.example/in?a=1&token=SECRET-query"},
+        {"kind": "http", "name": "userinfo", "url": "https://ops:SECRET-pass@h.example/in"},
+    ]
+    (home / "targets.yaml").write_text(yaml.safe_dump({"targets": records}), encoding="utf-8")
+    svc, _ = service(tmp_path, lambda _: httpx.Response(204))
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    anonymous = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=LocaleMiddleware(app)), base_url="http://hub"
+    )
+    async with anonymous as client:
+        listed = await client.get("/api/targets")
+        assert listed.status_code == 200
+        by_name = {item["target"]["name"]: item for item in listed.json()}
+        assert set(by_name) == {"header", "query", "userinfo"}
+        assert all(item["problem"] for item in by_name.values())
+        answers = [listed.text]
+        for name in by_name:
+            answers.append((await client.get(f"/api/targets/{name}")).text)
+            answers.append(
+                (await client.patch(f"/api/targets/{name}", json={"enabled": False})).text
+            )
+        for text in answers:
+            assert "SECRET" not in text
+        headers = {h["name"]: h for h in by_name["header"]["target"]["headers"]}
+        assert headers["X-Trace"]["value"] == "visible"
+        assert by_name["query"]["target"]["url"].startswith("https://h.example/in?a=1&token=")
+
+    async with _client(app) as client:
+        # The view, sent back unchanged, is refused: what stands in for the
+        # credential is never saved as the credential.
+        for name in by_name:
+            echoed = {k: v for k, v in by_name[name]["target"].items() if not k.endswith("_at")}
+            again = await client.put(f"/api/targets/{name}", json={"target": echoed})
+            assert again.status_code == 422, again.text
+        added = await client.post(
+            "/api/targets", json={"target": {"kind": "http", "name": "new", "url": "https://n.ex/"}}
+        )
+        assert added.status_code == 200, added.text
+
+    saved = (home / "targets.yaml").read_text(encoding="utf-8")
+    for secret in ("SECRET-header-token", "SECRET-query", "SECRET-pass"):
+        assert secret in saved
+
+
 async def test_an_automation_waits_as_long_as_the_target_asked(tmp_path: Path) -> None:
     """Issue #1165: on ``429`` with ``Retry-After: 300`` the outbox used only
     its own backoff (seconds) and could use up every attempt before the

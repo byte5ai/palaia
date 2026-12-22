@@ -39,7 +39,13 @@ from ..netroute.transport import wrap
 from .adapters import ADAPTERS, CallContext, CallFailed
 from .framing import Forward
 from .ledger import DONE, PENDING, UNDELIVERED, TargetLedger
-from .models import KindInfo, TargetConfig, TargetInfo, collecting_problems
+from .models import (
+    KindInfo,
+    TargetConfig,
+    TargetInfo,
+    collecting_problems,
+    without_credentials,
+)
 from .store import TargetStore
 from .texts import T
 
@@ -194,10 +200,11 @@ class TargetService:
         )
         problem = self.store.problem(target.name)
         # A target loaded from a file it is not valid in (issue #1196) is
-        # shown as it is, with what is wrong, so its owner can fix it.
+        # shown with what is wrong, so its owner can fix it, but never with
+        # a credential it holds: reading targets needs no sign-in.
         with collecting_problems() if problem is not None else contextlib.nullcontext():
             return TargetInfo(
-                target=target,
+                target=without_credentials(target),
                 capabilities=self.kind_info(target.kind),
                 missing_secrets=missing,
                 problem=problem,
