@@ -4197,7 +4197,10 @@ class InstallService:
             # runtime to start it again with.
             return
         status = await self.runtime.status(record.addon_key)
-        if status.state == "missing" or not self._runs_approved(record, status):
+        if status.state != "running" or not self._runs_approved(record, status):
+            # Only a running container is put on the route here: applying
+            # one that does not run would start it, also one the owner
+            # stopped on purpose. Its next start puts it on the route.
             return
         spec = self._approved_spec(
             record.name, record.image, record.approved, record.plain_env, record.secret_env
@@ -4214,7 +4217,7 @@ class InstallService:
             await self._mode_of(record, curated=curated),
             name=record.name,
         )
-        if status.state == "running" and status.route == routed.route_fingerprint():
+        if status.route == routed.route_fingerprint():
             # Already on this route: nothing to apply, nothing to reconnect.
             return
         status = await _start_and_wait(self.runtime, record.addon_key, routed, name=record.name)

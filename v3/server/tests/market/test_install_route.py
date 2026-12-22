@@ -195,6 +195,36 @@ async def test_apply_routes_puts_running_add_ons_on_a_changed_route(
         assert fake.applied[-1][1].route is None
 
 
+async def test_apply_routes_leaves_a_stopped_add_on_stopped(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A route change, or the hub's start, never starts an add-on the owner
+    stopped: its next start puts it on the route."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+        running = fake._status
+
+        def stopped(key: str) -> Any:
+            # As the supervisor reports a stopped container: its labels stay.
+            return running(key).model_copy(update={"state": "exited", "address": None})
+
+        monkeypatch.setattr(fake, "_status", stopped)
+        applied = len(fake.applied)
+        # Unchanged (direct) route, as at every hub start.
+        await _service(production).apply_routes()
+        # A changed route.
+        _service(production).route_provider = Routes()
+        await _service(production).apply_routes()
+        assert len(fake.applied) == applied
+
+
 async def test_apply_routes_leaves_an_add_on_palaia_did_not_approve_alone(
     tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:
