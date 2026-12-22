@@ -385,6 +385,65 @@ func TestApprovalGatesHookCommands(t *testing.T) {
 	}
 }
 
+// A new version is active only once its event and matcher are in the
+// app's hook config: while that config is changed by hand, the old entry
+// would start the new command on the old event.
+func TestApprovalWaitsUntilTheNewEventIsWritten(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the commands below are sh")
+	}
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(w.home, "ran")
+	hook := func(version int, event, cmd string) {
+		w.h.SetAgents(func(a *fakehub.Agents) {
+			a.Hooks = []fakehub.AgentsHook{{ID: "h-1", Name: "mark", Event: event, Command: cmd,
+				TimeoutS: 30, Apps: []string{appCodex}, Version: version, SHA: "x"}}
+		})
+	}
+	hook(1, "pre_tool_use", "echo v1 > "+marker)
+	w.must("", "setup", "--app", "codex", "--no-hook", "--no-files", "--yes")
+	w.must("", "approve", "--yes")
+	hooksPath := filepath.Join(w.codex, "hooks.json")
+	if got := read(t, hooksPath); !strings.Contains(got, `"PreToolUse"`) {
+		t.Fatalf("hooks.json:\n%s", got)
+	}
+	// The person edits palaia's entry; the next version moves to "stop".
+	write(t, hooksPath, strings.Replace(read(t, hooksPath), `"timeout": 30`, `"timeout": 31`, 1))
+	hook(2, "stop", "echo v2 > "+marker)
+	w.must("", "sync", "--quiet")
+	edited := read(t, hooksPath)
+	code, out, errs := w.run("", "approve", "--yes")
+	if code == 0 || !strings.Contains(out+errs, "~/.codex/hooks.json") {
+		t.Errorf("approve with the hook config changed by hand: exit %d\n%s%s", code, out, errs)
+	}
+	if got := read(t, hooksPath); got != edited {
+		t.Errorf("hooks.json changed:\n%s", got)
+	}
+	l := w.local()
+	if a, p := l.Approved["h-1"], l.Pending["h-1"]; a == nil || a.Version != 1 || p == nil || p.Version != 2 {
+		t.Fatalf("approved %+v pending %+v", a, p)
+	}
+	t.Setenv("PATH", "/usr/bin:/bin")
+	if code, _, _ := w.run("", "hook", "h-1"); code != 0 || read(t, marker) != "v1\n" {
+		t.Errorf("the PreToolUse entry ran another command than version 1: exit %d, %q", code, read(t, marker))
+	}
+	// Once palaia's entries are back, approving writes "Stop" and activates v2.
+	w.must("", "resolve", hooksPath, "--take-palaia")
+	w.must("", "approve", "--yes")
+	if got := read(t, hooksPath); !strings.Contains(got, `"Stop"`) || strings.Contains(got, `"PreToolUse"`) {
+		t.Errorf("hooks.json after approval:\n%s", got)
+	}
+	if a := w.local().Approved["h-1"]; a == nil || a.Version != 2 {
+		t.Errorf("approved %+v", a)
+	}
+	if code, _, _ := w.run("", "hook", "h-1"); code != 0 || read(t, marker) != "v2\n" {
+		t.Errorf("v2: exit %d, %q", code, read(t, marker))
+	}
+}
+
 // After signing out of one hub and in to another, nothing set up for the
 // first one reaches the second: no repo paths, no approvals, no consent to
 // write; approved hooks run nothing. remove cleans up, setup starts afresh.

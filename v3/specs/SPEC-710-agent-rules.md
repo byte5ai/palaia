@@ -262,7 +262,11 @@ a file to someone's commits.
   approved** for that id (`sh -c`, Windows `cmd /c`), passing stdin, stdout,
   stderr and the exit code through. A new or changed version waits for
   `palaia agents approve` (shows event, apps, matcher, command); until then
-  the old approved version keeps running, or none. Event names per app:
+  the old approved version keeps running, or none. An approved version
+  takes effect only once palaia has written its entry (event, matcher) into
+  the hook config of each of its apps: while one of those configs is changed
+  by hand, paused or damaged, the version keeps waiting and the old one is
+  written back, so an old entry never starts a new command. Event names per app:
 
   | palaia | Claude Code | Codex | Gemini CLI | Antigravity |
   |---|---|---|---|---|

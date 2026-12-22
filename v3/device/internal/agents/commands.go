@@ -977,7 +977,8 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 	if !*yes && !x.env.Interactive {
 		return errors.New("approving asks a question per hook; without a terminal give --yes (and the hook ids you approve)")
 	}
-	approved := 0
+	// prev is the version each newly approved hook replaces (nil: none).
+	prev := map[string]*HookVersion{}
 	for _, id := range ids {
 		h := l.Pending[id]
 		x.out("\nHook %q (%s), version %d", orWord(h.Name, id), id, h.Version)
@@ -1000,11 +1001,11 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 			x.out("  Not approved; it keeps waiting.")
 			continue
 		}
+		prev[id] = l.Approved[id]
 		l.Approved[id] = h
 		delete(l.Pending, id)
-		approved++
 	}
-	if approved == 0 {
+	if len(prev) == 0 {
 		return nil
 	}
 	if err := x.checkProgram(); err != nil {
@@ -1012,13 +1013,109 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 	}
 	x.adoptProgram(l)
 	e := x.engine(l, p, false)
-	e.syncAllHooks()
+	failed := x.installApprovals(e, prev)
 	if err := l.save(); err != nil {
 		return err
 	}
-	x.out("\n%d hook(s) approved and written into the apps' hook settings.", approved)
+	if n := len(prev) - len(failed); n > 0 {
+		x.out("\n%d hook(s) approved and written into the apps' hook settings.", n)
+	}
 	x.reportBestEffort(ctx, l, p)
+	if len(failed) > 0 {
+		return fmt.Errorf("%d hook(s) could not be written into the apps' hook settings and keep waiting for approval", len(failed))
+	}
 	return nil
+}
+
+// installApprovals writes the newly approved versions (prev: the version
+// each replaces, nil for none) into the apps' hook configs. A version
+// counts as approved only once every config of its apps (and of the
+// replaced version's) has palaia's entries as wanted: until then an old
+// entry would start the new command on the old event or matcher. A version
+// that could not be written goes back to waiting, the one it replaced is
+// written back and keeps running; where that fails too, the hook runs
+// nothing. It returns the ids that keep waiting.
+func (x *cmd) installApprovals(e *engine, prev map[string]*HookVersion) []string {
+	l := e.l
+	e.syncAllHooks()
+	// configsOf are the hook configs id has entries in, for the apps set up
+	// here.
+	configsOf := func(id string) []string {
+		var apps []string
+		if h := l.Approved[id]; h != nil {
+			apps = append(apps, h.Apps...)
+		}
+		if h := l.Pending[id]; h != nil {
+			apps = append(apps, h.Apps...)
+		}
+		if h := prev[id]; h != nil {
+			apps = append(apps, h.Apps...)
+		}
+		var out []string
+		for _, app := range AppIDs {
+			if contains(apps, app) && l.Apps[app] != nil {
+				out = append(out, e.p.hookFile(app))
+			}
+		}
+		return out
+	}
+	// written: palaia's entries in the config are what it wants now (a
+	// config with nothing of palaia's left has no record).
+	written := func(path string) bool {
+		hf := l.HookFiles[path]
+		return hf == nil || hf.State == stInSync && !hf.Paused
+	}
+	var failed []string
+	changed := map[string]bool{} // configs palaia wrote the new versions into
+	for _, id := range sortedKeys(prev) {
+		for _, path := range configsOf(id) {
+			if written(path) {
+				changed[path] = true
+			} else if !contains(failed, id) {
+				failed = append(failed, id)
+			}
+		}
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	for _, id := range failed {
+		h := l.Approved[id]
+		l.Pending[id] = h
+		if prev[id] != nil {
+			l.Approved[id] = prev[id]
+		} else {
+			delete(l.Approved, id)
+		}
+		var why []string
+		for _, path := range configsOf(id) {
+			if hf := l.HookFiles[path]; !written(path) {
+				why = append(why, fmt.Sprintf("%s is %s: %s", e.display(path), orWord(stateWords[hf.State], hf.State), hf.Detail))
+			}
+		}
+		then := "nothing runs for it until then"
+		if prev[id] != nil {
+			then = fmt.Sprintf("version %d keeps running until then", prev[id].Version)
+		}
+		x.out("\nHook %q (%s) version %d is not approved yet, because palaia could not write it into the apps' hook settings (%s). Approve it again once that is fixed; %s.",
+			orWord(h.Name, id), id, h.Version, strings.Join(why, "; "), then)
+	}
+	// Configs that got a new version written take the old one back. One
+	// that does not keep the old version: its hook runs nothing.
+	e.syncAllHooks()
+	for _, id := range failed {
+		if l.Approved[id] == nil {
+			continue
+		}
+		for _, path := range configsOf(id) {
+			if changed[path] && !written(path) {
+				x.out("palaia could not write version %d of hook %q back into %s either, so the hook runs nothing until you approve it again.", l.Approved[id].Version, id, e.display(path))
+				delete(l.Approved, id)
+				break
+			}
+		}
+	}
+	return failed
 }
 
 // --- repo ---
