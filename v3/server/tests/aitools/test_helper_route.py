@@ -559,7 +559,10 @@ def test_a_routed_sign_in_works_in_its_terminal(helper: HelperClient, henv: Help
             "route": ROUTE,
         }
     )
-    shown = conn.output_until(b"FAKE-1234")
+    # The fake prints the code, then its terminal checks: wait for the last
+    # check line, not just the code, or the read can end in between (#1268).
+    shown = conn.output_until(b"ctty=")
+    assert b"FAKE-1234" in shown
     assert b"tty=yes" in shown and b"ctty=yes" in shown
     conn.send({"type": "input", "data": base64.b64encode(b"code-1\n").decode()})
     frames = [f for f in conn.frames(timeout=20) if f["type"] != "output"]
