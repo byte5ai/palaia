@@ -374,12 +374,15 @@ type AgentsApp struct {
 	Files bool   `json:"files"`
 }
 
-// AgentsSlotRequest names one of the device's own file slots and the apps
-// that read it.
+// AgentsSlotRequest names one of the device's own file slots, the apps
+// that read it, and which parts of palaia's block it takes: the rules (some
+// reading app is in file mode) and the agent text (some reading app wants
+// it in the file).
 type AgentsSlotRequest struct {
 	Slot         string   `json:"slot"`
 	Apps         []string `json:"apps"`
 	IncludeRules bool     `json:"include_rules"`
+	IncludeText  bool     `json:"include_text"`
 }
 
 // AgentsRepoRequest is one repo registered on this computer.

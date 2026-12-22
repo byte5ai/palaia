@@ -827,7 +827,7 @@ async def build_production_app(
         )
 
     network_route = NetworkRouteRuntime(network_route_service, migrate=_adopt_addon_routes)
-    network_router = build_network_router(network_route_service, secret_store.get)
+    network_router = build_network_router(network_route_service, secret_store)
 
     ai_tools_router = build_ai_tools_router(
         client=helper_client,

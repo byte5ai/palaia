@@ -308,28 +308,21 @@ export function NetworkRoute() {
     setSaving(true);
     setSaveError(null);
     try {
-      // A stored secret leaves the form at once, so a save the hub then
-      // refuses neither sends it twice nor keeps it on the page.
-      if (draft.proxyPassword) {
-        await api.storeSecret(NETWORK_PROXY_PASSWORD_SECRET, draft.proxyPassword);
-        set({ proxyPassword: "" });
-        setSettings((prev) => (prev ? { ...prev, proxy_password_set: true } : prev));
-      }
-      if (draft.authKey) {
-        await api.storeSecret(NETWORK_TAILSCALE_AUTH_KEY_SECRET, draft.authKey);
-        set({ authKey: "" });
-        setSettings((prev) => (prev ? { ...prev, tailscale_auth_key_set: true } : prev));
-      }
       const overrides: Record<string, Route> = {};
       for (const [id, override] of Object.entries(draft.overrides)) {
         if (override !== "default") overrides[id] = override;
       }
+      // A new credential travels with the address it belongs to: the hub
+      // stores it only once it accepts the whole change, so a refused proxy
+      // address never leaves its password with the proxy set before.
       const saved = await api.putNetwork({
         route: draft.route,
         proxy_url: draft.proxyUrl.trim() || null,
         proxy_username: draft.proxyUsername.trim() || null,
         tailscale_exit_node: draft.exitNode.trim() || null,
         overrides,
+        ...(draft.proxyPassword ? { proxy_password: draft.proxyPassword } : {}),
+        ...(draft.authKey ? { tailscale_auth_key: draft.authKey } : {}),
       });
       take(saved);
       toast.show(t.saved);

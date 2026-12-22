@@ -220,9 +220,10 @@ of <App> in <project>. Where two disagree, the later, more specific one wins.
   block can exceed 4,096.
 
 ## Agent files (`render_file_block`)
-`render_file_block(store, level, project_id | None, apps, include_rules)`:
-the global or project agent text, then — only with `include_rules` (the
-apps in file mode that read this file) — the rules of the levels that file
+`render_file_block(store, level, project_id | None, apps, include_rules, include_text)`:
+the global or project agent text — only with `include_text` (some app that
+reads this file has the agent text chosen for it) — then — only with
+`include_rules` (the apps in file mode that read this file) — the rules of the levels that file
 serves (user-level file: levels 1–2; project file: levels 3–4), rules for
 only some of the reading apps labelled "(Codex only)". Wrapped in:
 
@@ -264,7 +265,11 @@ a file to someone's commits.
   approved** for that id (`sh -c`, Windows `cmd /c`), passing stdin, stdout,
   stderr and the exit code through. A new or changed version waits for
   `palaia agents approve` (shows event, apps, matcher, command); until then
-  the old approved version keeps running, or none. Event names per app:
+  the old approved version keeps running, or none. An approved version
+  takes effect only once palaia has written its entry (event, matcher) into
+  the hook config of each of its apps: while one of those configs is changed
+  by hand, paused or damaged, the version keeps waiting and the old one is
+  written back, so an old entry never starts a new command. Event names per app:
 
   | palaia | Claude Code | Codex | Gemini CLI | Antigravity |
   |---|---|---|---|---|
@@ -304,6 +309,13 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
   add its block. Non-interactive only with `--yes` and explicit choices. It
   records the choices in `agents.json` in the config folder (SPEC-705 state
   rules: atomic, owner-only) and runs a first sync.
+- `agents.json` records the sign-in it was set up for (hub address and
+  device id). Its repos, consent per file, approvals and cached briefings
+  belong to that sign-in only: signed in to another hub (or again, as a new
+  device), `setup`, `sync`, `approve`, `diff`, `resolve` and `repo add`
+  refuse, the hub signed in to now is told nothing, the briefing hook stays
+  silent and approved hooks run nothing, until `remove` has taken out what
+  palaia put there for the earlier sign-in and a new `setup` ran.
 - `sync` sends the hub what it serves (apps and modes, registered repos with
   their remotes, its last revision) and gets back blocks, hooks and whether
   this computer was stopped. Per file:
@@ -313,6 +325,10 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
   - markers broken or doubled → left alone, state `damaged`;
   - file palaia may not write (no consent) → nothing.
   It then reports each file's and hook's state to the hub.
+- `resolve <file>` takes a path (from the working folder, `~/` from home)
+  first, among every file palaia keeps; only when none is that file, the
+  name `status` shows. A name that fits more than one file is refused with
+  their full paths.
 - `resolve --take-palaia` writes palaia's block over the local one;
   `--keep-mine` pauses that file (state `paused`) until `resolve
   --take-palaia`.
@@ -328,17 +344,21 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
 - `POST /gateway/v1/agents/briefing` `{app, cwd?, remotes: []}` →
   `{text, chars, revision, project: {id, name} | null}`; a stopped
   computer gets an empty text.
-- `POST /gateway/v1/agents/sync` `{revision?, apps: [{app, mode: "hook"|"file", files}], user_slots: [{slot, apps, include_rules}], repos: [{repo, path, remotes, slots: [{slot, apps, include_rules}]}]}` →
+- `POST /gateway/v1/agents/sync` `{revision?, apps: [{app, mode: "hook"|"file", files}], user_slots: [{slot, apps, include_rules, include_text}], repos: [{repo, path, remotes, slots: [{slot, apps, include_rules, include_text}]}]}` →
   `{revision, stopped, user_slots: [{slot, content}], repos: [{repo, project, slots: [{slot, content}]}], hooks: [{id, name, event, matcher, command, timeout_s, apps, version, sha}]}`.
   A slot is the device's own name for a file: user level `claude`, `codex`,
   `gemini`, `antigravity`; project level `claude-local`, `agents`, `gemini`.
-  The device says which slots it serves, which apps read each, and whether
-  rules go in (some reading app is in file mode); the hub answers with the
+  The device says which slots it serves, which apps read each, whether
+  rules go in (some reading app is in file mode) and whether the agent text
+  goes in (some reading app has it chosen; `include_text` defaults to true);
+  the hub answers with the
   block's content, or `null` when palaia has nothing for that slot (the
   device then takes an unchanged block out). `repo` is the first 12 hex
   digits of the sha256 of the repo's path.
 - `POST /gateway/v1/agents/report` `{revision, apps, files: [{slot, level, apps, repo?, path, state, detail?}], hooks: [{id, app, approved_version, pending_version, state}]}` → `204`.
-  `path` is shown home-relative (`~/.codex/AGENTS.md`); file states
+  `path` is shown home-relative (`~/.codex/AGENTS.md`), a repo file as
+  `<repo folder>/<file>` unless another registered repo's folder has the
+  same name (then home-relative too); file states
   `in_sync`, `changed`, `removed`, `paused`, `damaged`, `declined`,
   `error`; hook states `approved`, `waiting`, `not_supported`, `changed`,
   `damaged`.

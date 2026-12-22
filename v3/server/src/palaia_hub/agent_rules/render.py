@@ -214,21 +214,24 @@ def render_file_block(
     project_id: str | None,
     apps: Iterable[str],
     include_rules: bool,
+    include_text: bool = True,
 ) -> str | None:
     """palaia's block (without the markers) for one instruction file.
 
     ``project_id is None``: a user-level file (the global agent text, rules
     of levels 1–2). Otherwise a project's file in a registered repo (its
     agent text, rules of levels 3–4). ``apps`` are the apps reading that
-    file; rules for only some of them are labelled. ``None`` when palaia has
-    nothing for the file.
+    file; rules for only some of them are labelled. The agent text goes in
+    only with ``include_text`` (some reading app wants it in the file), the
+    rules only with ``include_rules``. ``None`` when palaia has nothing for
+    the file.
     """
     readers = [a for a in dict.fromkeys(apps) if a in APPS]
     project = doc.project(project_id) if project_id else None
     if project_id is not None and project is None:
         return None
     body = (project.text.body if project is not None else doc.global_text.body).strip()
-    parts: list[str] = [_clean_block_text(body)] if body else []
+    parts: list[str] = [_clean_block_text(body)] if body and include_text else []
     if include_rules and readers:
         wanted: dict[str, Rule] = {}
         for app in readers:

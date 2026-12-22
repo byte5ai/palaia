@@ -157,3 +157,98 @@ async def test_the_dashboard_view_shows_only_whether_secrets_are_set(
         status = await client.get("/api/network/status")
         assert status.status_code == 200
         assert status.json()["gateway"]["state"] == "off"
+
+
+async def test_a_new_credential_is_stored_only_with_settings_the_hub_accepts(
+    production: ProductionApp,
+) -> None:
+    """Switching from proxy A to proxy B: B's password must never end up
+    with A because the hub refused B's address (pre-rc23 review)."""
+    store = production.secret_store
+    assert store is not None
+    store.put(PROXY_PASSWORD_SECRET, "password-of-proxy-a")
+    from httpx import ASGITransport, AsyncClient
+
+    async with AsyncClient(
+        transport=ASGITransport(app=production.app), base_url="http://127.0.0.1:8420"
+    ) as client:
+        first = await client.put(
+            "/api/network",
+            json={"route": "proxy", "proxy_url": "socks5://proxy-a.example.net:1080"},
+        )
+        assert first.status_code == 200, first.text
+
+        refused = await client.put(
+            "/api/network",
+            json={
+                "route": "proxy",
+                "proxy_url": "http://u:x@proxy-b.example.net:1",
+                "proxy_password": "password-of-proxy-b",
+            },
+        )
+        assert refused.status_code == 422
+        assert "password-of-proxy-b" not in refused.text
+        assert store.get(PROXY_PASSWORD_SECRET) == "password-of-proxy-a"
+        assert (await client.get("/api/network")).json()["proxy_url"] == (
+            "socks5://proxy-a.example.net:1080"
+        )
+
+        unknown = await client.put(
+            "/api/network",
+            json={
+                "route": "proxy",
+                "proxy_url": "socks5://proxy-b.example.net:1080",
+                "proxy_password": "password-of-proxy-b",
+                "overrides": {"addon:ghost": "direct"},
+            },
+        )
+        assert unknown.status_code == 422
+        assert store.get(PROXY_PASSWORD_SECRET) == "password-of-proxy-a"
+
+        accepted = await client.put(
+            "/api/network",
+            json={
+                "route": "proxy",
+                "proxy_url": "socks5://proxy-b.example.net:1080",
+                "proxy_password": "password-of-proxy-b",
+                "tailscale_auth_key": "tskey-auth-new",
+            },
+        )
+        assert accepted.status_code == 200, accepted.text
+        body = accepted.json()
+        assert body["proxy_url"] == "socks5://proxy-b.example.net:1080"
+        assert body["proxy_password_set"] is True
+        assert body["tailscale_auth_key_set"] is True
+        assert "password-of-proxy-b" not in accepted.text
+        assert "tskey-auth-new" not in accepted.text
+        assert store.get(PROXY_PASSWORD_SECRET) == "password-of-proxy-b"
+
+
+async def test_a_failed_settings_write_puts_the_credential_back(
+    production: ProductionApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = production.secret_store
+    assert store is not None
+    store.put(PROXY_PASSWORD_SECRET, "password-in-use")
+    import palaia_hub.modes.patch as patch
+
+    def broken(*_args: Any, **_kwargs: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(patch, "replace_config_section", broken)
+    from httpx import ASGITransport, AsyncClient
+
+    async with AsyncClient(
+        transport=ASGITransport(app=production.app, raise_app_exceptions=False),
+        base_url="http://127.0.0.1:8420",
+    ) as client:
+        response = await client.put(
+            "/api/network",
+            json={
+                "route": "proxy",
+                "proxy_url": "socks5://proxy-b.example.net:1080",
+                "proxy_password": "password-not-applied",
+            },
+        )
+    assert response.status_code == 500
+    assert store.get(PROXY_PASSWORD_SECRET) == "password-in-use"

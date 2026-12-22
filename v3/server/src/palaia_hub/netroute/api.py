@@ -1,18 +1,22 @@
 """``/api/network`` — the network route in the dashboard (SPEC-709 "REST").
 
-The two route credentials are never part of these routes: the dashboard
-stores them through the write-only ``PUT /api/secrets/<name>`` and sees here
-only whether each is set.
+The two route credentials are never read back through these routes: the
+dashboard sees only whether each is set. A new one travels write-only with
+``PUT /api/network``, so the hub stores it together with the address it
+belongs to, and only once that address is accepted.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
+from ..upstream.api import _owner_only
+from ..upstream.secrets import SecretStore, SecretStoreError
 from .common import (
     AI_TOOLS,
     PROXY_PASSWORD_SECRET,
@@ -21,6 +25,8 @@ from .common import (
 )
 from .service import TOOL_LABELS, NetworkRouteService
 from .settings import NetworkSettings
+
+logger = logging.getLogger(__name__)
 
 Override = Literal["default", "direct", "proxy", "tailscale"]
 ComponentKind = Literal["hub", "addon", "aitool"]
@@ -55,7 +61,13 @@ class NetworkRouteOut(BaseModel):
 
 
 class NetworkRouteIn(BaseModel):
-    """``PUT /api/network``: the settings without the secrets."""
+    """``PUT /api/network``: the settings, and optionally a new credential.
+
+    A credential given here is stored only when the settings are accepted,
+    in the same step: a proxy address the hub refuses never leaves its new
+    password with the proxy configured before. Omitted, the stored one
+    stays. Never echoed back.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -65,6 +77,24 @@ class NetworkRouteIn(BaseModel):
     tailscale_exit_node: str | None = None
     #: Components not listed use the server-wide route.
     overrides: dict[str, RouteKind] = Field(default_factory=dict)
+    #: A new proxy password (write-only).
+    proxy_password: SecretStr | None = None
+    #: A new Tailscale auth key (write-only).
+    tailscale_auth_key: SecretStr | None = None
+
+    def settings_fields(self) -> dict[str, object]:
+        return self.model_dump(exclude={"proxy_password", "tailscale_auth_key"})
+
+    def credentials(self) -> dict[str, str]:
+        """Secret name → new value, for the credentials this request sets."""
+        out: dict[str, str] = {}
+        for name, value in (
+            (PROXY_PASSWORD_SECRET, self.proxy_password),
+            (TAILSCALE_AUTH_KEY_SECRET, self.tailscale_auth_key),
+        ):
+            if value is not None:
+                out[name] = value.get_secret_value()
+        return out
 
 
 class RouteStateOut(BaseModel):
@@ -189,20 +219,20 @@ def network_view(
     )
 
 
-def build_network_router(
-    service: NetworkRouteService, secrets_get: Callable[[str], str | None]
-) -> APIRouter:
-    """``secrets_get``: name → value or ``None`` (only whether one is set is used)."""
+def build_network_router(service: NetworkRouteService, secret_store: SecretStore) -> APIRouter:
+    """``secret_store``: where the two route credentials live; read only for
+    whether each is set, written only by ``PUT`` together with the settings."""
     router = APIRouter(prefix="/api/network", tags=["network"])
+    secrets_get = secret_store.get
 
     @router.get("", response_model=NetworkRouteOut)
     async def get_network() -> NetworkRouteOut:
         return network_view(service, secrets_get)
 
     @router.put("", response_model=NetworkRouteOut)
-    async def put_network(body: NetworkRouteIn) -> NetworkRouteOut:
+    async def put_network(body: NetworkRouteIn, request: Request) -> NetworkRouteOut:
         try:
-            new = NetworkSettings.model_validate(body.model_dump())
+            new = NetworkSettings.model_validate(body.settings_fields())
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=_plain(exc)) from None
         known = set(service.component_ids())
@@ -212,7 +242,34 @@ def build_network_router(
                 status_code=422,
                 detail=f"{unknown[0]} is not a component on this server.",
             )
-        await service.update(new)
+        credentials = body.credentials()
+        # Everything is checked before anything is written: the owner's
+        # session for a held name, and the values themselves.
+        owner_only = {name: _owner_only(request, name, secret_store) for name in credentials}
+        if any(not value for value in credentials.values()):
+            raise HTTPException(status_code=422, detail="A route credential must not be empty.")
+        previous = {
+            name: secret_store.get(name, owner_only=owner_only[name]) for name in credentials
+        }
+        try:
+            for name, value in credentials.items():
+                secret_store.put(name, value, owner_only=owner_only[name])
+            # Applies the settings with the credentials stored just now.
+            await service.update(new)
+        except Exception as exc:
+            # Nothing half done stays: the credentials go back to what the
+            # route still uses.
+            for name, before in previous.items():
+                try:
+                    if before is None:
+                        secret_store.delete(name, owner_only=owner_only[name])
+                    else:
+                        secret_store.put(name, before, owner_only=owner_only[name])
+                except SecretStoreError:
+                    logger.exception("could not restore the route credential %s", name)
+            if isinstance(exc, SecretStoreError):
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise
         return network_view(service, secrets_get)
 
     @router.get("/status", response_model=NetworkStatusOut)
