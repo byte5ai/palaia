@@ -10,7 +10,7 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## 3.0.0-rc23 — 2026-12-23 (release candidate)
+## 3.0.0-rc23 — 2026-12-22 (release candidate)
 
 palaia keeps the rules for your AI agents and hands them to every session,
 takes one network route for everything it runs, loads the catalog of its
