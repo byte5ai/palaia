@@ -64,6 +64,9 @@ class FakeSupervisor:
     #: What each add-on printed (issue #1210); an add-on missing here has no
     #: container to ask, as the supervisor answers then.
     output: dict[str, str] = field(default_factory=dict)
+    #: Add-ons stopped through the supervisor (SPEC-709: an add-on that
+    #: could still go out another way than its route, #1269).
+    stopped: set[str] = field(default_factory=set)
 
     def _check(self) -> None:
         if not self.available:
@@ -87,6 +90,17 @@ class FakeSupervisor:
             return AddonStatus(key=key, state="missing")
         if self.exits or spec.image in self.broken:
             return AddonStatus(key=key, state="exited", exit_code=1, web_port=spec.web_port)
+        if key in self.stopped:
+            return AddonStatus(
+                key=key,
+                state="exited",
+                exit_code=0,
+                web_port=spec.web_port,
+                image=spec.image,
+                network=spec.network,
+                spec=spec.fingerprint(),
+                route=spec.route_fingerprint(),
+            )
         if key in self.created:
             return AddonStatus(
                 key=key,
@@ -115,6 +129,7 @@ class FakeSupervisor:
         self.applied.append((key, spec))
         self.running[key] = spec
         self.created.discard(key)
+        self.stopped.discard(key)
         self.volumes.add(key)
         return self._status(key)
 
@@ -130,6 +145,12 @@ class FakeSupervisor:
         self.created.discard(key)
         if not keep_data:
             self.volumes.discard(key)
+
+    async def stop(self, key: str) -> AddonStatus:
+        self._check()
+        if key in self.running:
+            self.stopped.add(key)
+        return self._status(key)
 
     async def volume_exists(self, key: str) -> bool | None:
         self._check()

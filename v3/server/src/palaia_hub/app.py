@@ -104,6 +104,7 @@ from .messenger.service import MessengerService
 from .messenger_api import build_messenger_router
 from .modes import ADMIN_PREFIX, AuthRateLimitMiddleware, ModeAuditLog, build_modes_router
 from .modes.cloud_entry import CloudEntryMiddleware
+from .netroute.common import ROUTE_SECRETS
 from .netroute.service import NetworkRouteRuntime
 from .notices_api import build_notices_router
 from .notifications import NotificationStore, build_notifications_router
@@ -134,12 +135,15 @@ from .telegram.webhook import build_telegram_webhook_router
 from .update_api import build_update_router
 from .update_service import UpdateService
 from .upstream.api import (
+    SecretWriteGuard,
     build_secret_change_hook,
     build_secrets_router,
     build_upstreams_router,
 )
+from .upstream.models import UpstreamConfig
 from .upstream.monitor import UpstreamHealthMonitor
 from .upstream.oauth_api import build_upstream_oauth_router
+from .upstream.references import server_secret_users
 from .upstream.secrets import SecretStore
 from .upstream.service import UpstreamService
 from .vault import VaultNotFoundError, VaultRegistry, VaultWatcher
@@ -1319,12 +1323,16 @@ def create_app(
                     telegram_runtime,
                     network_route,
                 ),
-                approval_secret=_approval_secret(telegram_runtime),
                 # Issue #1103: only the owner creates or changes an agent
-                # target, so only the owner changes a secret one names.
-                owner_names=(
-                    target_service.store.secret_names if target_service is not None else None
+                # target, so only the owner changes a secret one names; the
+                # network settings make the same check (#1269).
+                guard=build_secret_write_guard(
+                    secret_store, telegram_runtime=telegram_runtime, target_service=target_service
                 ),
+                # SPEC-709: the route credentials are stored together with
+                # the route settings they belong to.
+                route_credentials=network_route.service if network_route is not None else None,
+                route_credential_names=ROUTE_SECRETS,
                 secret_users=lambda name: _secret_users(
                     name,
                     target_service=target_service,
@@ -1583,6 +1591,22 @@ def _secret_change_hook(
             await hook(name)
 
     return _on_change
+
+
+def build_secret_write_guard(
+    secret_store: SecretStore,
+    *,
+    telegram_runtime: TelegramRuntime | None,
+    target_service: TargetService | None,
+) -> SecretWriteGuard:
+    """Who may write which stored secret: one check for ``/api/secrets``
+    and ``/api/network`` (#1269). A secret an agent target names (#1103) and
+    a Telegram bot's approval secret need the owner's session."""
+    return SecretWriteGuard(
+        secret_store,
+        owner_names=target_service.store.secret_names if target_service is not None else None,
+        approval_secret=_approval_secret(telegram_runtime),
+    )
 
 
 def _approval_secret(

@@ -273,13 +273,25 @@ class FakeNode:
 
 
 def make_config(**over: Any) -> GatewayConfig:
-    data: dict[str, Any] = {"version": 1, "key": KEY, "proxy": None, "tailscale": None}
+    data: dict[str, Any] = {"version": 2, "key": KEY, "proxy": None, "tailscale": None}
     data.update(over)
     return parse_config(json.dumps(data))
 
 
-def basic(user: str, password: str | None = None) -> str:
-    secret = gateway_password(KEY, user) if password is None else password
+#: The configuration of the gateway a test runs now: what a component's
+#: credential is bound to (#1269).
+_RUNNING: list[GatewayConfig] = []
+
+
+def password(user: str) -> str:
+    """The credential the running test gateway expects for ``user``."""
+    assert _RUNNING, "no test gateway runs"
+    found = _RUNNING[-1].password_for(user)
+    return found if found is not None else gateway_password(KEY, user, "unknown")
+
+
+def basic(user: str, secret: str | None = None) -> str:
+    secret = password(user) if secret is None else secret
     return "Basic " + base64.b64encode(f"{user}:{secret}".encode()).decode()
 
 
@@ -332,9 +344,11 @@ async def gateway(w: World, config: GatewayConfig, **kw: Any) -> AsyncIterator[R
         **kw,
     )
     await gw.start()
+    _RUNNING.append(config)
     try:
         yield gw
     finally:
+        _RUNNING.remove(config)
         await gw.close()
 
 
@@ -406,7 +420,7 @@ def test_a_complete_config_is_read() -> None:
 @pytest.mark.parametrize(
     ("change", "message"),
     [
-        ({"version": 2}, "version must be 1"),
+        ({"version": 1}, "version must be 2"),
         ({"key": "abc"}, "key must be 64"),
         ({"routes": {"browser": "proxy"}}, "is not a component"),
         ({"routes": {"hub.tag": "proxy"}}, "is not a component"),
@@ -429,7 +443,7 @@ def test_an_unusable_config_is_refused_with_a_plain_reason(
     change: dict[str, Any], message: str
 ) -> None:
     data: dict[str, Any] = {
-        "version": 1,
+        "version": 2,
         "key": KEY,
         "proxy": {"url": "http://proxy.example:3128", "username": "u", "password": OWNER_PASSWORD},
         "tailscale": None,
@@ -471,7 +485,7 @@ def test_the_command_refuses_a_bad_config_without_printing_secrets(
 ) -> None:
     text = json.dumps(
         {
-            "version": 1,
+            "version": 2,
             "key": KEY,
             "proxy": {"url": "http://proxy.example", "username": "u", "password": OWNER_PASSWORD},
             "routes": {"hub": "proxy"},
@@ -506,9 +520,9 @@ def test_proxy_requests_need_the_components_credential() -> None:
                 wrong = basic("hub", "0" * 40)
                 assert (await connect(gw.port, "example.com:443", wrong))[0] == 407
                 # Another component's password does not open this one.
-                other = basic("hub", gateway_password(KEY, "aitool-agy"))
+                other = basic("hub", password("aitool-agy"))
                 assert (await connect(gw.port, "example.com:443", other))[0] == 407
-                unknown = basic("nobody", gateway_password(KEY, "nobody"))
+                unknown = basic("nobody", gateway_password(KEY, "nobody", "x"))
                 assert (await connect(gw.port, "example.com:443", unknown))[0] == 407
                 assert (await connect(gw.port, "example.com:443", "Bearer x"))[0] == 407
                 assert socks.asked == []
@@ -867,6 +881,7 @@ def test_status_and_probe_report_routes_and_users_without_secrets(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
+    passwords: list[str] = []
 
     async def scenario() -> dict[str, Any]:
         async with (
@@ -874,6 +889,7 @@ def test_status_and_probe_report_routes_and_users_without_secrets(
             Socks(w.targets, w.origin.port, auth=("owner", OWNER_PASSWORD)) as socks,
         ):
             async with gateway(w, proxy_config(socks, "socks5")) as gw:
+                passwords.extend([password("hub"), password("aitool-agy.run7")])
                 token = status_token(KEY)
                 answer = await exchange(gw.port, b"GET /status HTTP/1.1\r\n\r\n")
                 assert answer.startswith(b"HTTP/1.1 401")
@@ -930,8 +946,7 @@ def test_status_and_probe_report_routes_and_users_without_secrets(
         OWNER_PASSWORD,
         KEY,
         status_token(KEY),
-        gateway_password(KEY, "hub"),
-        gateway_password(KEY, "aitool-agy.run7"),
+        *passwords,
         "f" * 40,
         base64.b64encode(f"owner:{OWNER_PASSWORD}".encode()).decode(),
     ):

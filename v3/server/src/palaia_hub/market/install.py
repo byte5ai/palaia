@@ -2190,6 +2190,12 @@ class InstallService:
         #: Add-ons :meth:`apply_routes` could not put on their current
         #: route, by add-on key, with the reason (SPEC-709 status).
         self._route_failures: dict[str, str] = {}
+        #: The route (fingerprint, ``None``: none) the supervisor last
+        #: confirmed each running add-on's container has (#1269).
+        self._route_applied: dict[str, str | None] = {}
+        #: Add-ons stopped because they could still go out another way than
+        #: their route: put on their route (and so started) once possible.
+        self._route_stopped: set[str] = set()
 
     # ---------------------------------------------------------- consent
 
@@ -4124,9 +4130,12 @@ class InstallService:
     ) -> AddonStatus:
         """Apply ``spec`` on the add-on's route and wait until it is ready."""
         routed = await self._with_route(spec, addon_key, mode, name=name)
+        self._route_applied.pop(addon_key, None)
         status = await _start_and_wait(self.runtime, addon_key, routed, name=name)
         # Started on its current route.
         self._route_failures.pop(addon_key, None)
+        self._route_stopped.discard(addon_key)
+        self._route_applied[addon_key] = status.route
         return status
 
     def route_components(self) -> list[AddonRouteInfo]:
@@ -4196,6 +4205,45 @@ class InstallService:
         installed = {r.addon_key for r in self.installed_store.list()}
         return {k: v for k, v in self._route_failures.items() if k in installed}
 
+    def applied_routes(self) -> dict[str, str | None]:
+        """Per add-on key, the route (its fingerprint, ``None`` for none)
+        the supervisor last confirmed the add-on's running container has
+        (SPEC-709 status, #1269). Not listed: not confirmed on any."""
+        installed = {r.addon_key for r in self.installed_store.list()}
+        return {k: v for k, v in self._route_applied.items() if k in installed}
+
+    async def _wants_route(self, addon_key: str, mode: AddonRouteMode) -> bool:
+        """Whether the owner wants a route for the add-on now (a provider
+        that cannot say counts as yes: fail closed)."""
+        try:
+            return await self.route_provider.addon_route_env(addon_key, mode) is not None
+        except Exception:  # noqa: BLE001 - a route it cannot hand out is still a route
+            return True
+
+    async def _stop_off_route(self, record: InstalledAddonRecord) -> None:
+        """Stop an add-on that could still go out directly while its route
+        is not direct (#1269): it is put on its route, and so started, once
+        that is possible."""
+        assert record.addon_key is not None
+        stop = getattr(self.runtime, "stop", None)
+        if stop is None:
+            logger.error(
+                "%s may still go out directly and this supervisor cannot stop it", record.name
+            )
+            return
+        try:
+            await stop(record.addon_key)
+        except Exception:  # noqa: BLE001 - shown as failing; tried again with the route
+            logger.exception("could not stop %s, which may still go out directly", record.name)
+            return
+        self._route_stopped.add(record.addon_key)
+        self._route_applied.pop(record.addon_key, None)
+        logger.warning(
+            "stopped %s: it could not be put on its network route and would otherwise still "
+            "go out directly",
+            record.name,
+        )
+
     async def _apply_route_one(self, key: str, curated: CuratedIndexResult) -> None:
         record = self.installed_store.get(key)
         if record is None or record.addon_key is None or record.pending is not None:
@@ -4204,31 +4252,50 @@ class InstallService:
             # No way out to route, or (a record from before rc16) no approved
             # runtime to start it again with.
             return
-        status = await self.runtime.status(record.addon_key)
-        if status.state != "running" or not self._runs_approved(record, status):
+        addon_key = record.addon_key
+        status = await self.runtime.status(addon_key)
+        stopped_here = addon_key in self._route_stopped and status.state in ("exited", "created")
+        if (status.state != "running" and not stopped_here) or not self._runs_approved(
+            record, status
+        ):
             # Only a running container is put on the route here: applying
             # one that does not run would start it, also one the owner
-            # stopped on purpose. Its next start puts it on the route.
+            # stopped on purpose. Its next start puts it on the route. One
+            # palaia stopped itself because it was off its route is started
+            # on it now.
+            self._route_applied.pop(addon_key, None)
             return
-        spec = self._approved_spec(
-            record.name, record.image, record.approved, record.plain_env, record.secret_env
-        )
-        if spec is None or (record.spec is not None and spec.fingerprint() != record.spec):
-            logger.error(
-                "palaia cannot tell how %s was started, so it does not put it on the route",
-                record.name,
+        mode = await self._mode_of(record, curated=curated)
+        try:
+            spec = self._approved_spec(
+                record.name, record.image, record.approved, record.plain_env, record.secret_env
             )
-            return
-        routed = await self._with_route(
-            spec,
-            record.addon_key,
-            await self._mode_of(record, curated=curated),
-            name=record.name,
-        )
-        if status.route == routed.route_fingerprint():
-            # Already on this route: nothing to apply, nothing to reconnect.
-            return
-        status = await _start_and_wait(self.runtime, record.addon_key, routed, name=record.name)
+            if spec is None or (record.spec is not None and spec.fingerprint() != record.spec):
+                # Not a success (#1269): it stays where it is, which may be
+                # a way out the owner no longer wants for it.
+                raise MarketInstallError(
+                    f"palaia cannot rebuild how {record.name!r} was started (one of its stored "
+                    "settings is missing or changed), so it cannot put it on its network route"
+                )
+            routed = await self._with_route(spec, addon_key, mode, name=record.name)
+            if status.state == "running" and status.route == routed.route_fingerprint():
+                # Already on this route: nothing to apply, nothing to reconnect.
+                self._route_applied[addon_key] = status.route
+                return
+            self._route_applied.pop(addon_key, None)
+            status = await _start_and_wait(self.runtime, addon_key, routed, name=record.name)
+        except Exception:
+            self._route_applied.pop(addon_key, None)
+            if (
+                status.state == "running"
+                and status.route is None
+                and await self._wants_route(addon_key, mode)
+            ):
+                # Its container still has its direct way out.
+                await self._stop_off_route(record)
+            raise
+        self._route_applied[addon_key] = status.route
+        self._route_stopped.discard(addon_key)
         try:
             current = self.upstream_service.config(key)
         except UpstreamNotConfiguredError:

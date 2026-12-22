@@ -276,6 +276,37 @@ async def test_apply_routes_names_the_add_ons_it_could_not_put_on_the_route(
         assert _service(production).route_failures() == {}
 
 
+async def test_an_add_on_that_cannot_be_rebuilt_is_not_left_on_its_direct_way_out(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """#1269 item 5: a direct add-on runs with a secret deleted since. On a
+    switch to the proxy palaia cannot rebuild how it was started: that is a
+    failure to put it on its route, never a success, and the container,
+    which still has its direct way out, is stopped until it can be put on
+    its route."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+        record = service.installed_store.get(KEY)
+        assert fake.applied[-1][1].route is None
+        for name in record.secret_env.values():
+            assert service.secret_store.delete(name)
+        applied = len(fake.applied)
+        service.route_provider = Routes()
+        with pytest.raises(MarketInstallError, match="Addon Tool"):
+            await service.apply_routes()
+        assert KEY in service.route_failures()
+        assert len(fake.applied) == applied
+        assert KEY in fake.stopped
+
+
 async def test_an_unreachable_supervisor_leaves_every_add_on_listed_as_not_on_its_route(
     tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:

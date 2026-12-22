@@ -52,7 +52,7 @@ from .aitools.runner import (
     runner_override,
 )
 from .aitools.spending import SpendingLedger
-from .app import create_app, dashboard_link_base
+from .app import build_secret_write_guard, create_app, dashboard_link_base
 from .auth import TokenStore
 from .auth.attribution import client_attribution
 from .auth.scopes import vault_scope
@@ -473,6 +473,7 @@ async def build_production_app(
         config_path=config_file_path(stash_home),
         home=stash_home,
         secrets_get=secret_store.get,
+        secret_store=secret_store,
         runtime=SupervisorClient(),
         helper=helper_client,
         routed_http_factory=routed_client,
@@ -823,11 +824,18 @@ async def build_production_app(
                 addon_key, delete_secrets=copied
             ),
             secret_store.get,
-            secret_store.put,
         )
 
     network_route = NetworkRouteRuntime(network_route_service, migrate=_adopt_addon_routes)
-    network_router = build_network_router(network_route_service, secret_store)
+    network_router = build_network_router(
+        network_route_service,
+        secret_store,
+        # One check with /api/secrets for who may write a route credential
+        # (#1269): a secret an agent target names stays owner-only here too.
+        guard=build_secret_write_guard(
+            secret_store, telegram_runtime=telegram_runtime, target_service=target_service
+        ),
+    )
 
     ai_tools_router = build_ai_tools_router(
         client=helper_client,

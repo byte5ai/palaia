@@ -25,6 +25,11 @@ _USERNAME = re.compile(r"^[!-9;-~]{1,255}$")
 #: An exit node: a Tailscale device name (MagicDNS label or full name) or a
 #: Tailscale IPv4 address; an IPv6 address is checked by :func:`_exit_node_ip`.
 _EXIT_NODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")
+#: Which stored value of a route credential belongs to these settings: a
+#: keyed hash of it, or :data:`NO_CREDENTIAL`.
+_CREDENTIAL_ID = re.compile(r"^[0-9a-f]{32}$")
+#: A credential id meaning "none stored on purpose".
+NO_CREDENTIAL = "-"
 
 
 def _exit_node_ip(value: str) -> str | None:
@@ -94,6 +99,14 @@ class NetworkSettings(BaseModel):
     tailscale_exit_node: str | None = None
     #: Per-component overrides; a component not listed uses :attr:`route`.
     overrides: dict[str, RouteKind] = Field(default_factory=dict)
+    #: Which stored proxy password and auth key belong to these settings
+    #: (SPEC-709 "Consistency", #1269): a keyed hash of the value, written in
+    #: the same ``config.yaml`` write as the address it belongs to, never
+    #: the value. ``None``: settings from before rc24, pinned at start;
+    #: :data:`NO_CREDENTIAL`: none on purpose. Set only by the network
+    #: service, never by a request.
+    proxy_password_id: str | None = None
+    tailscale_auth_key_id: str | None = None
 
     @field_validator("proxy_url")
     @classmethod
@@ -131,6 +144,13 @@ class NetworkSettings(BaseModel):
             "The exit node is the device's name in your tailnet (such as home-router) or "
             "its Tailscale IP address."
         )
+
+    @field_validator("proxy_password_id", "tailscale_auth_key_id")
+    @classmethod
+    def _credential_id(cls, value: str | None) -> str | None:
+        if value is None or value == NO_CREDENTIAL or _CREDENTIAL_ID.match(value):
+            return value
+        raise ValueError("A route credential id is 32 hexadecimal characters.")
 
     @field_validator("overrides")
     @classmethod
@@ -178,4 +198,4 @@ def render_network_section(settings: NetworkSettings) -> str:
     return body or "  route: direct\n"
 
 
-__all__ = ["NetworkSettings", "normalize_proxy_url", "render_network_section"]
+__all__ = ["NO_CREDENTIAL", "NetworkSettings", "normalize_proxy_url", "render_network_section"]

@@ -18,6 +18,7 @@ from palaia_hub.netroute.common import (
     PROXY_PASSWORD_SECRET,
     TAILSCALE_AUTH_KEY_SECRET,
     gateway_password,
+    route_binding,
     status_token,
 )
 from palaia_hub.netroute.provider import ProcessRoute, RouteUnavailable
@@ -73,17 +74,57 @@ class FakeAddons:
     applied: int = 0
     #: Add-ons apply_routes could not put on their route, with the reason.
     failures: dict[str, str] = field(default_factory=dict)
+    #: The provider whose routes apply_routes puts the add-ons on.
+    provider: Any = None
+    #: The route each add-on's container was confirmed on (its fingerprint).
+    routes: dict[str, str | None] = field(default_factory=dict)
 
     def route_components(self) -> list[Any]:
         return self.components
 
     async def apply_routes(self) -> None:
+        from palaia_hub.supervisor.policy import AddonRoute
+
         self.applied += 1
+        for component in self.components:
+            key = component.addon_key
+            if key in self.failures:
+                self.routes.pop(key, None)
+                continue
+            if self.provider is not None:
+                env = await self.provider.addon_route_env(key, component.mode)
+                self.routes[key] = None if env is None else AddonRoute(env=env).fingerprint()
         if self.failures:
             raise RuntimeError("palaia could not put these add-ons on the network route")
 
     def route_failures(self) -> dict[str, str]:
         return dict(self.failures)
+
+    def applied_routes(self) -> dict[str, str | None]:
+        return dict(self.routes)
+
+
+class DictSecrets:
+    """The secret store's calls the route credentials make, over a dict."""
+
+    def __init__(self, store: dict[str, str]) -> None:
+        self.store = store
+
+    def get(self, name: str, *, owner_only: bool = False) -> str | None:
+        return self.store.get(name)
+
+    def put(self, name: str, value: str, *, owner_only: bool = False) -> None:
+        self.store[name] = value
+
+    def delete(self, name: str, *, owner_only: bool = False) -> bool:
+        return self.store.pop(name, None) is not None
+
+
+def _password(service: NetworkRouteService, user: str, kind: str) -> str:
+    """The credential a gateway running the service's configuration expects."""
+    config = service.gateway_config()
+    assert config is not None
+    return gateway_password(service.key, user, route_binding(config, kind))
 
 
 def _addon(key: str, mode: str = "env") -> Any:
@@ -120,12 +161,15 @@ def _service(
         config_path=None,
         home=tmp_path,
         secrets_get=store.get,
+        secret_store=DictSecrets(store),
         runtime=runtime if runtime is not None else FakeRuntime(),
         helper=helper,
         http_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         routed_http_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
     service.set_addon_routes(addons)
+    if addons is not None:
+        addons.provider = service
     service._seen = seen  # type: ignore[attr-defined]
     return service
 
@@ -190,7 +234,7 @@ async def test_hub_route_points_at_the_gateway_with_its_credential(tmp_path: Pat
     await service.apply()
     route = service.hub_route()
     assert route.kind == "proxy"
-    assert route.proxy_url == (f"http://hub:{gateway_password(service.key, 'hub')}@172.30.0.2:3128")
+    assert route.proxy_url == (f"http://hub:{_password(service, 'hub', 'proxy')}@172.30.0.2:3128")
     assert PROXY_PW not in route.proxy_url
 
 
@@ -292,7 +336,7 @@ async def test_helper_route_has_tag_and_no_proxy(tmp_path: Path) -> None:
     route = await service.helper_route("agy", tag="r1a2b3c4")
     assert route is not None
     user = "aitool-agy.r1a2b3c4"
-    assert route.proxy == f"http://{user}:{gateway_password(service.key, user)}@172.30.0.2:3128"
+    assert route.proxy == (f"http://{user}:{_password(service, user, 'tailscale')}@172.30.0.2:3128")
     assert route.no_proxy == NO_PROXY
     for local in ("127.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "fd7a:115c:a1e0::/48", ".ts.net"):
         assert local in route.no_proxy
@@ -313,9 +357,13 @@ async def test_addon_env_per_mode(tmp_path: Path) -> None:
         "ROUTE": "proxy",
         "PROXY_URL": f"http://{GATEWAY_ALIAS}:3128",
         "PROXY_USERNAME": "addon-browser",
-        "PROXY_PASSWORD": gateway_password(service.key, "addon-browser"),
+        "PROXY_PASSWORD": _password(service, "addon-browser", "proxy"),
     }
     assert PROXY_PW not in json.dumps([env, settings_env])
+    # A script step gets the route only once the gateway runs it (#1269).
+    with pytest.raises(RouteUnavailable):
+        await service.job_route_env()
+    await service.apply()
     job = await service.job_route_env()
     assert job is not None and job["HTTPS_PROXY"].startswith("http://hub.job:")
 
@@ -450,7 +498,7 @@ async def test_check_measures_hub_and_tools_and_never_leaks_secrets(tmp_path: Pa
     assert status["routes"]["direct"]["address"] == "203.0.113.50"
     text = json.dumps(status)
     assert PROXY_PW not in text and AUTH_KEY not in text
-    assert gateway_password(service.key, "hub") not in text
+    assert _password(service, "hub", "proxy") not in text
 
 
 async def test_check_reports_a_direct_connection_that_was_not_blocked(tmp_path: Path) -> None:
@@ -497,10 +545,7 @@ async def test_migration_adopts_the_browser_route_once(tmp_path: Path) -> None:
         dropped.append((key, copied))
         found.clear()
 
-    def put(name: str, value: str) -> None:
-        store[name] = value
-
-    assert await migrate_addon_routes(service, take, drop, store.get, put) == 1
+    assert await migrate_addon_routes(service, take, drop, store.get) == 1
     assert service.settings.overrides == {"addon:browser": "proxy"}
     assert service.settings.route == "direct"
     assert service.settings.proxy_url == "socks5://proxy.example.net:1080"
@@ -508,7 +553,7 @@ async def test_migration_adopts_the_browser_route_once(tmp_path: Path) -> None:
     assert store[PROXY_PASSWORD_SECRET] == "browser-pw"
     assert dropped == [("browser", True)]
     # Idempotent: nothing left to adopt.
-    assert await migrate_addon_routes(service, take, drop, store.get, put) == 0
+    assert await migrate_addon_routes(service, take, drop, store.get) == 0
 
 
 async def test_migration_keeps_an_existing_route_secret(tmp_path: Path) -> None:
@@ -537,7 +582,7 @@ async def test_migration_keeps_an_existing_route_secret(tmp_path: Path) -> None:
     async def drop(key: str, copied: bool) -> None:
         dropped.append((key, copied))
 
-    await migrate_addon_routes(service, take, drop, store.get, store.__setitem__)
+    await migrate_addon_routes(service, take, drop, store.get)
     assert service.settings.tailscale_exit_node == "server-node"
     assert store[TAILSCALE_AUTH_KEY_SECRET] == "tskey-server"
     assert dropped == [("browser", False)]
@@ -572,10 +617,12 @@ async def test_migration_keeps_the_old_secret_when_its_copy_does_not_read_back(
     async def drop(key: str, copied: bool) -> None:
         dropped.append((key, copied))
 
-    def lost(_name: str, _value: str) -> None:
-        """A write that never reached the store."""
+    class Lost(DictSecrets):
+        def put(self, name: str, value: str, *, owner_only: bool = False) -> None:
+            """A write that never reached the store."""
 
-    await migrate_addon_routes(service, take, drop, store.get, lost)
+    service._store = Lost(store)  # type: ignore[attr-defined]
+    await migrate_addon_routes(service, take, drop, store.get)
     assert dropped == [("browser", False)]
 
 
@@ -610,7 +657,7 @@ async def test_migration_copies_a_direct_add_on_s_credentials_before_they_go(
     async def drop(key: str, copied: bool) -> None:
         dropped.append((key, copied))
 
-    assert await migrate_addon_routes(service, take, drop, store.get, store.__setitem__) == 1
+    assert await migrate_addon_routes(service, take, drop, store.get) == 1
     # Direct it was, direct it stays: no override, no route chosen.
     assert service.settings.overrides == {}
     assert service.settings.route == "direct"
@@ -641,7 +688,7 @@ async def test_migration_keeps_a_password_that_belongs_to_another_proxy(
     async def drop(key: str, copied: bool) -> None:
         dropped.append((key, copied))
 
-    assert await migrate_addon_routes(service, take, drop, store.get, store.__setitem__) == 1
+    assert await migrate_addon_routes(service, take, drop, store.get) == 1
     assert service.settings.proxy_url == "http://other.example.net:3128"
     assert PROXY_PASSWORD_SECRET not in store
     assert store["old-proxy-pw"] == "browser-pw"
@@ -674,7 +721,7 @@ async def test_migration_adopts_an_exit_node_given_as_ipv6_address(tmp_path: Pat
     async def drop(key: str, copied: bool) -> None:
         dropped.append((key, copied))
 
-    assert await migrate_addon_routes(service, take, drop, store.get, store.__setitem__) == 1
+    assert await migrate_addon_routes(service, take, drop, store.get) == 1
     assert service.settings.overrides == {"addon:browser": "tailscale"}
     assert service.settings.tailscale_exit_node == "fd7a:115c:a1e0::1234"
     assert dropped == [("browser", True)]
@@ -708,7 +755,7 @@ async def test_a_route_palaia_cannot_adopt_stays_with_the_add_on(tmp_path: Path)
     async def drop(key: str, copied: bool) -> None:
         dropped.append((key, copied))
 
-    assert await migrate_addon_routes(service, take, drop, store.get, store.__setitem__) == 0
+    assert await migrate_addon_routes(service, take, drop, store.get) == 0
     assert dropped == []
     assert service.settings == NetworkSettings()
     assert store == {"old-proxy-pw": "browser-pw"}
