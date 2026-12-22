@@ -268,6 +268,35 @@ async def test_apply_routes_names_the_add_ons_it_could_not_put_on_the_route(
         _service(production).route_provider = Broken()
         with pytest.raises(MarketInstallError, match="Addon Tool"):
             await _service(production).apply_routes()
+        # The network status names it until it is on its route.
+        failures = _service(production).route_failures()
+        assert "needs a proxy address" in failures[KEY]
+        _service(production).route_provider = Routes()
+        await _service(production).apply_routes()
+        assert _service(production).route_failures() == {}
+
+
+async def test_an_unreachable_supervisor_leaves_every_add_on_listed_as_not_on_its_route(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+        _service(production).route_provider = Routes()
+        fake.available = False
+        with pytest.raises(MarketInstallError):
+            await _service(production).apply_routes()
+        assert "not running" in _service(production).route_failures()[KEY]
+        fake.available = True
+        await _service(production).apply_routes()
+        assert _service(production).route_failures() == {}
+        assert fake.applied[-1][1].route is not None
 
 
 # --------------------------------------------------------------- migration

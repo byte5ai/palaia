@@ -151,7 +151,13 @@ following a proxy named in the hub's own environment, issue #1045). For
   the gateway, its network and volume; join a bridge hub to `palaia-route`;
   join the gateway to every routed add-on network.
 - `GET /v1/route`: `{"state": "running|stopped|missing", "address": "<IP on
-  palaia-route>"|null, "port": 3128}`.
+  palaia-route>"|null, "port": 3128, "config": "<hash>"|null}`; `config` is
+  the hash of the configuration the gateway was created with (its label).
+  The hub counts a route change as applied only when it is the hash of what
+  it asked for; until then it hands nobody the gateway's address (fail
+  closed), the dashboard shows the route unreachable, and the hub applies
+  the change again every minute. An add-on that could not be put on its
+  route yet is shown failing and not enforced, and is tried again as well.
 - `AddonSpec.route: {"env": {…}} | null`. With a route the container gets
   that env on top of its own, is not joined to the egress network, and the
   gateway is joined to its network with the alias `palaia-route`. The route

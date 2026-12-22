@@ -2186,6 +2186,9 @@ class InstallService:
         self._locks: dict[str, asyncio.Lock] = {}
         #: Secret names a running install is writing, and for which key.
         self._claimed: dict[str, str] = {}
+        #: Add-ons :meth:`apply_routes` could not put on their current
+        #: route, by add-on key, with the reason (SPEC-709 status).
+        self._route_failures: dict[str, str] = {}
 
     # ---------------------------------------------------------- consent
 
@@ -4140,7 +4143,10 @@ class InstallService:
     ) -> AddonStatus:
         """Apply ``spec`` on the add-on's route and wait until it is ready."""
         routed = await self._with_route(spec, addon_key, mode, name=name)
-        return await _start_and_wait(self.runtime, addon_key, routed, name=name)
+        status = await _start_and_wait(self.runtime, addon_key, routed, name=name)
+        # Started on its current route.
+        self._route_failures.pop(addon_key, None)
+        return status
 
     def route_components(self) -> list[AddonRouteInfo]:
         """Every installed container add-on, for the network route's list of
@@ -4170,25 +4176,44 @@ class InstallService:
         a version palaia did not approve, or has a change open is left as
         it is (the next start or change puts it on its route).
 
+        Each one that could not be put on its route is listed by
+        :meth:`route_failures` until it is.
+
         Raises:
             MarketInstallError: naming the add-ons that could not be put on
                 their route; every other one was.
         """
-        curated = await self.market_service.curated_client.fetch()
+        records = [r for r in self.installed_store.list() if r.addon_key is not None]
+        try:
+            curated = await self.market_service.curated_client.fetch()
+        except Exception as exc:
+            for record in records:
+                assert record.addon_key is not None
+                self._route_failures[record.addon_key] = str(exc)
+            raise
         failed: list[str] = []
-        for record in self.installed_store.list():
-            if record.addon_key is None:
-                continue
+        for record in records:
+            assert record.addon_key is not None
             async with self._lock_for(record.upstream_key):
                 try:
                     await self._apply_route_one(record.upstream_key, curated)
                 except Exception as exc:  # noqa: BLE001 - the others still get theirs
                     logger.exception("could not put %s on its network route", record.name)
                     failed.append(f"{record.name} ({exc})")
+                    self._route_failures[record.addon_key] = str(exc)
+                else:
+                    self._route_failures.pop(record.addon_key, None)
         if failed:
             raise MarketInstallError(
                 "palaia could not put these add-ons on the network route: " + "; ".join(failed)
             )
+
+    def route_failures(self) -> dict[str, str]:
+        """Add-ons whose container could not be put on its current route
+        yet (the last :meth:`apply_routes` failed for them, and nothing
+        started them since), by add-on key, with the reason."""
+        installed = {r.addon_key for r in self.installed_store.list()}
+        return {k: v for k, v in self._route_failures.items() if k in installed}
 
     async def _apply_route_one(self, key: str, curated: CuratedIndexResult) -> None:
         record = self.installed_store.get(key)

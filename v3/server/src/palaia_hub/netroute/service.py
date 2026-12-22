@@ -89,6 +89,23 @@ class AddonRoutes(Protocol):
 
     async def apply_routes(self) -> None: ...
 
+    def route_failures(self) -> dict[str, str]:
+        """Add-ons whose container could not be put on its current route
+        yet, by add-on key, with the reason in plain words."""
+        ...
+
+
+def config_fingerprint(config: dict[str, Any] | None) -> str | None:
+    """The hash the supervisor labels a gateway running ``config`` with."""
+    if config is None:
+        return None
+    from ..supervisor.policy import PolicyError, gateway_config_hash, gateway_config_json
+
+    try:
+        return gateway_config_hash(gateway_config_json(config))
+    except PolicyError:
+        return None
+
 
 def _now_iso(at: float | None = None) -> str:
     return datetime.fromtimestamp(time.time() if at is None else at, UTC).isoformat(
@@ -187,6 +204,9 @@ class NetworkRouteService:
         self._tools: dict[str, _ToolEvidence] = {}
         self._checks = _Checks()
         self._applied_at = clock()
+        #: The settings are not (or not confirmed) applied to the gateway or
+        #: every add-on: :meth:`reapply_if_needed` applies them again.
+        self._reapply = False
         self._last_hub_route = self.hub_route()
 
     # ------------------------------------------------------------ settings
@@ -344,13 +364,32 @@ class NetworkRouteService:
         learnt from the supervisor)."""
         await self.apply()
 
+    @property
+    def needs_reapply(self) -> bool:
+        """Whether the settings still wait to be applied (a failed or
+        unconfirmed change)."""
+        return self._reapply
+
+    async def reapply_if_needed(self) -> None:
+        """Apply the settings again if a change did not get through."""
+        if self._reapply:
+            await self.apply()
+
     async def apply(self) -> None:
-        """Bring the gateway and the add-ons in line with the settings."""
+        """Bring the gateway and the add-ons in line with the settings.
+
+        The gateway counts as applied only once the supervisor reports it
+        runs exactly this configuration (its fingerprint). Until then
+        nothing is handed its address, so nothing leaves through a gateway
+        that still runs an earlier route (fail closed); the status names
+        the failure, and :meth:`reapply_if_needed` tries again.
+        """
         async with self._lock:
             config = self.gateway_config()
             self._applied_at = self._clock()
             self._tools.clear()
             self._checks = _Checks()
+            reapply = False
             if self._runtime is None:
                 self._gateway = _Gateway(
                     state="off" if config is None else "unavailable",
@@ -363,51 +402,68 @@ class NetworkRouteService:
                     status = await self._runtime.put_route(config)
                 except Exception as exc:  # noqa: BLE001 - shown, never raised to the caller
                     logger.warning("could not apply the network route: %s", type(exc).__name__)
+                    reapply = True
                     self._gateway = _Gateway(
                         state="off" if config is None else "unavailable",
                         detail=None
                         if config is None
-                        else "palaia's add-on supervisor did not start the route gateway; "
-                        "check Settings › Add-ons.",
-                        address=self._gateway.address if config is not None else None,
+                        else "palaia's add-on supervisor did not apply the route; nothing uses "
+                        "the route until it does, and palaia tries again. Check Settings › "
+                        "Add-ons.",
                     )
                 else:
-                    self._note_gateway(status, wanted=config is not None)
+                    reapply = not self._note_gateway(status, config)
+            self._reapply = reapply
         await self._notify_hub_route()
         if self._addons is not None:
             try:
                 await self._addons.apply_routes()
             except Exception:  # noqa: BLE001 - the others still apply
                 logger.exception("could not put every add-on on its network route")
+                self._reapply = True
 
-    def _note_gateway(self, status: Any, *, wanted: bool) -> None:
-        if not wanted:
+    def _note_gateway(self, status: Any, config: dict[str, Any] | None) -> bool:
+        """Take the supervisor's word on the gateway; ``False`` when it does
+        not run ``config``: then nothing is handed its address, and the
+        route is to be applied again."""
+        if config is None:
             self._gateway = _Gateway(state="off")
-            return
+            return True
         if status is None:
             self._gateway = _Gateway(
                 state="unavailable",
                 detail="palaia's add-on supervisor is too old to run the route gateway; "
                 "update palaia.",
             )
-            return
+            return True
         state = str(getattr(status, "state", "missing"))
         address = getattr(status, "address", None)
-        if state == "running" and address:
+        if state == "running" and getattr(status, "config", None) != config_fingerprint(config):
+            self._gateway = _Gateway(
+                state="unavailable",
+                detail="The route gateway still runs an earlier route; nothing uses it until "
+                "palaia has applied the current one.",
+            )
+            return False
+        if state != "running":
+            self._gateway = _Gateway(
+                state="unavailable", detail="The route gateway is not running."
+            )
+            return False
+        if address:
             self._gateway = _Gateway(state="running", address=str(address))
         else:
-            self._gateway = _Gateway(
-                state="starting" if state == "running" else "unavailable",
-                detail="The route gateway is not running." if state != "running" else None,
-                address=str(address) if address else None,
-            )
+            self._gateway = _Gateway(state="starting")
+        return True
 
     async def refresh_gateway(self) -> None:
         """Ask the supervisor where the gateway is (it gets a new address
-        when Docker restarts it)."""
-        wanted = self.gateway_config() is not None
-        if not wanted:
-            self._gateway = _Gateway(state="off")
+        when Docker restarts it), and whether it runs the current route."""
+        config = self.gateway_config()
+        if config is None:
+            if self._gateway.state != "off":
+                self._gateway = _Gateway(state="off")
+                await self._notify_hub_route()
             return
         if self._runtime is None:
             return
@@ -416,7 +472,8 @@ class NetworkRouteService:
         except Exception:  # noqa: BLE001
             logger.warning("could not read the route gateway's state")
             return
-        self._note_gateway(status, wanted=True)
+        if not self._note_gateway(status, config):
+            self._reapply = True
         await self._notify_hub_route()
 
     # ------------------------------------------------------------ provider
@@ -538,7 +595,8 @@ class NetworkRouteService:
             raw = routes.get(kind) if isinstance(routes, dict) else None
             if not isinstance(raw, dict):
                 out[kind] = {
-                    "state": "starting",
+                    # A gateway that cannot be used is no route starting up.
+                    "state": "unreachable" if self._gateway.state == "unavailable" else "starting",
                     "target": self._target(kind),
                     "detail": self._gateway.detail,
                     "address": None,
@@ -718,21 +776,32 @@ class NetworkRouteService:
         users: dict[str, dict[str, Any]],
         out: dict[str, Any],
     ) -> None:
+        failure = self._addon_failures().get(addon_key)
+        not_applied: str | None = None
+        if failure is not None:
+            reason = clean_text(failure)
+            not_applied = "palaia could not put this add-on on its route yet; it tries again." + (
+                f" {reason}" if reason else ""
+            )
         if kind == "direct":
             out.update(
-                state="ok",
+                state="ok" if not_applied is None else "failing",
                 address=self._checks.direct_address,
-                detail=None,
+                detail=not_applied,
                 checked_at=self._checks.direct_checked_at,
             )
             return
         mode = next((a.mode for a in self.addon_components() if a.addon_key == addon_key), "env")
-        out["enforced"] = True
+        # Its container may still have its earlier way out, directly too.
+        out["enforced"] = not_applied is None
         if route:
             out["address"] = route.get("address")
             out["checked_at"] = route.get("checked_at")
         count, latest = self._last_use(users, gateway_user(f"addon:{addon_key}"))
         out["last_used_at"] = latest
+        if not_applied is not None:
+            out.update(state="failing", detail=not_applied)
+            return
         if mode == "ignored":
             out.update(
                 state="ignores",
@@ -743,6 +812,17 @@ class NetworkRouteService:
         if out["state"] == "failing":
             return
         out["state"] = "ok" if count > 0 else "no_traffic"
+
+    def _addon_failures(self) -> dict[str, str]:
+        failures = getattr(self._addons, "route_failures", None)
+        if failures is None:
+            return {}
+        try:
+            found = failures()
+        except Exception:  # noqa: BLE001 - a broken store must not break the status
+            logger.exception("cannot list the add-ons that are not on their route")
+            return {}
+        return found if isinstance(found, dict) else {}
 
     async def _run_checks(self) -> None:
         """Measure the hub's and every AI tool's egress now."""
@@ -956,6 +1036,7 @@ __all__ = [
     "NetworkRouteService",
     "adopt_settings",
     "clean_text",
+    "config_fingerprint",
     "migrate_addon_routes",
     "parse_address",
 ]
@@ -998,7 +1079,11 @@ class NetworkRouteRuntime:
         while True:
             await asyncio.sleep(self.REFRESH_SECONDS)
             try:
-                await self.service.refresh_gateway()
+                if self.service.needs_reapply:
+                    # A change that did not get through is applied again.
+                    await self.service.reapply_if_needed()
+                else:
+                    await self.service.refresh_gateway()
             except Exception:  # noqa: BLE001
                 logger.exception("could not refresh the route gateway's state")
 
