@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc22` unless it says it is planned; the full list is in
+ships in `3.0.0-rc23` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -124,6 +124,14 @@ ships in `3.0.0-rc22` unless it says it is planned; the full list is in
   Without cloud access, the same paste carries an access key. For apps on your
   network, the connect page shows only the next step and one status line; the rest
   is under "More options".
+- **ChatGPT desktop without a config file.** The connect panel opens ChatGPT's
+  settings and walks through its own **MCP servers › Add server** form: where
+  palaia's sign-in runs on an HTTPS address, one pasted address and a browser
+  sign-in with your palaia account; otherwise an access key for the tool set you
+  pick. It says *Connected* only after ChatGPT used that tool set
+  ([ChatGPT](../site/docs/src/content/docs/connect/clients/chatgpt.md); not yet
+  run in a signed-in ChatGPT desktop,
+  [#1109](https://github.com/byte5ai/palaia/issues/1109)).
 - **Per-client tool profiles.** Give your phone's assistant a narrow tool set and
   your desktop everything, from one place, with zero client-side config. Each profile
   is its own endpoint URL.
@@ -145,10 +153,13 @@ ships in `3.0.0-rc22` unless it says it is planned; the full list is in
   in between, keeps the sign-in encrypted and renews it
   ([tools you sign in to](../site/docs/src/content/docs/marketplace.md#tools-you-sign-in-to)).
   A reviewed add-on list your server is set up to follow is shown next to
-  palaia's own add-ons. A curated add-on index from palaia is planned
-  ([#409](https://github.com/byte5ai/palaia/issues/409)). palaia's own add-ons
-  in the bundled catalog are Browser, Finance and X
-  ([add-ons](../site/docs/src/content/docs/marketplace.md)). An installed
+  palaia's own add-ons. palaia's own add-ons are Browser, Finance and X
+  ([add-ons](../site/docs/src/content/docs/marketplace.md)); their catalog is
+  loaded online about once an hour and used only if its signature checks out
+  against the key built into palaia, so a new add-on version arrives without a
+  palaia update. Without internet, or with a catalog that fails the check,
+  palaia keeps the last good one or the one in its image and says why
+  ([#409](https://github.com/byte5ai/palaia/issues/409)). An installed
   add-on's settings and keys change without a reinstall; a container add-on
   keeps its data, and if it does not start with the new settings, palaia puts
   the old ones back.
@@ -291,6 +302,14 @@ ships in `3.0.0-rc22` unless it says it is planned; the full list is in
   Raspberry Pi installs updates palaia with one click. Every other install gets the
   one command for its kind, ready to copy
   ([updates](../deploy/README.md#updates-spec-501)).
+- **One network route for everything palaia runs.** Under Settings › Network
+  route, palaia, each add-on and each AI tool on the server (with its sign-in and
+  installer) go out over this server's connection, a proxy (HTTP or SOCKS5) or an
+  exit node of your Tailscale network, server-wide or one by one. Addresses in
+  your own networks stay direct, nothing set to a route falls back to the
+  server's own connection, and the page shows per part whether its route works
+  and which address it leaves through
+  ([network route](../site/docs/src/content/docs/network-route.md)).
 - **Let your AI manage palaia.** An AI app you allow can do what the dashboard does
   over the connection it already has: updates, settings, backups, memories, access
   keys, add-ons. Risky changes come back as a preview first, and Settings › Activity

@@ -41,7 +41,7 @@ Think Home Assistant, for your AI tools.
 </p>
 
 > [!NOTE]
-> **palaia v3 is a release candidate (`3.0.0-rc22`).** Everything below works and is
+> **palaia v3 is a release candidate (`3.0.0-rc23`).** Everything below works and is
 > tested. Try it, keep backups, and [tell us what breaks](https://github.com/byte5ai/palaia/issues).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
@@ -91,6 +91,11 @@ Think Home Assistant, for your AI tools.
   answers in the same chat; approve its tool use from there too, and messages from
   your other AI sessions reach it the moment they arrive
   ([how](v3/site/docs/src/content/docs/telegram.md#talk-to-a-claude-code-session)).
+- **Your rules reach every agent.** Write the rules your AI agents must follow once,
+  on palaia's Agent rules page, for every app or one, for every project or one. Each
+  app gets them at the start of every session, and palaia keeps your `AGENTS.md`,
+  `CLAUDE.md` and `GEMINI.md` the same on every computer, without touching what you
+  wrote around its part ([how](v3/site/docs/src/content/docs/agent-rules.md)).
 - **Hand work to agents outside palaia.** An automation or a Telegram chat can start
   a Claude Code routine, a Claude Managed Agent, a ChatGPT workspace agent or any web
   service such as n8n, set up once with its token kept in palaia; where the agent
@@ -104,7 +109,10 @@ Think Home Assistant, for your AI tools.
   them there ([how](v3/site/docs/src/content/docs/palaia-agents.md)).
 - **Runs where you decide.** A server in your office, a machine in your cloud account,
   a NAS, or a Raspberry Pi. No account with us, no subscription, no data leaving your
-  infrastructure unless you say so.
+  infrastructure unless you say so. Behind a company proxy, or to leave from a fixed
+  address, send palaia, its add-ons and the AI tools on your server through a proxy or
+  an exit node of your Tailscale network
+  ([how](v3/site/docs/src/content/docs/network-route.md)).
 - **Safe by default.** Your dashboard stays on your private network. ChatGPT and Claude
   reach only palaia's AI connection, over HTTPS, and sign in with your account. On a new
   server, the setup offers to secure it first: your own login with your key, password
@@ -180,7 +188,9 @@ Claude Code · Claude Desktop · claude.ai · ChatGPT · Codex · Gemini CLI · 
 LM Studio · any other MCP-compatible tool
 
 Each one has a short [connect guide](v3/site/docs/src/content/docs/connect/clients/).
-Claude Desktop gets a one-click bundle: download, click, connected. Every connected
+Claude Desktop gets a one-click bundle: download, click, connected. ChatGPT desktop
+connects through its own settings, guided step by step, with a browser sign-in where
+palaia's sign-in runs on HTTPS. Every connected
 app is offered palaia's skill, which teaches it to look things up and save what
 matters; Claude Code installs all of palaia's skills as one plugin
 ([how](v3/site/docs/src/content/docs/skills.md)).
