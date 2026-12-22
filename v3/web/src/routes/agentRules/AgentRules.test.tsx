@@ -394,6 +394,41 @@ describe("Agent rules › Rules", () => {
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
+
+  it("imports only the text it showed: a preview that arrives after a change is dropped", async () => {
+    let answer: (value: { applied: boolean; rule_ids: string[]; rules: string[] }) => void = () => {};
+    const run = vi
+      .spyOn(api, "importAgentRules")
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({ applied: false, rule_ids: [], rules: ["Rule B."] })
+      .mockResolvedValueOnce({ applied: true, rule_ids: ["r-8"], rules: [] });
+    mount();
+    await screen.findByText(GLOBAL.text);
+
+    fireEvent.click(screen.getByRole("button", { name: "Import from text" }));
+    const dialog = screen.getByRole("dialog", { name: "Import rules from text" });
+    const field = within(dialog).getByLabelText("Text");
+    fireEvent.change(field, { target: { value: "- Rule A." } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show the rules" }));
+    // The text changes while the preview for "Rule A." is on its way.
+    fireEvent.change(field, { target: { value: "- Rule B." } });
+    await act(async () => answer({ applied: false, rule_ids: [], rules: ["Rule A."] }));
+
+    // The late answer describes text that is gone: nothing to confirm.
+    expect(within(dialog).queryByText("Rule A.")).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Add 1 rule" })).toBeNull();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Show the rules" }));
+    expect(await within(dialog).findByText("Rule B.")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add 1 rule" }));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(3));
+    expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ text: "- Rule B.", apply: true }));
+  });
 });
 
 describe("Agent rules › Projects", () => {
@@ -451,6 +486,41 @@ describe("Agent rules › Projects", () => {
     fireEvent.change(within(card).getByLabelText("Text"), { target: { value: "Use pnpm." } });
     fireEvent.click(within(card).getByRole("button", { name: "Save text" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith("palaia", "Use pnpm."));
+  });
+
+  it("keeps what is typed while a save runs: the text waits until the new version is in", async () => {
+    let done: () => void = () => {};
+    const save = vi.spyOn(api, "setProjectAgentText").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          done = () => resolve({ body: "Use pnpm.", version: 1, updated: STAMP });
+        }),
+    );
+    mount("/agent-rules?view=projects");
+    const card = await screen.findByTestId("project-palaia");
+    const field = within(card).getByLabelText("Text");
+    fireEvent.change(field, { target: { value: "Use pnpm." } });
+    fireEvent.click(within(card).getByRole("button", { name: "Save text" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("palaia", "Use pnpm."));
+
+    // While the save and the refresh after it run, the text takes no input
+    // the new version would throw away.
+    expect(within(card).getByLabelText("Text")).toHaveAttribute("readonly");
+    vi.mocked(api.agentRules).mockResolvedValue(
+      overview({
+        projects: overview().projects.map((p) =>
+          p.id === "palaia" ? { ...p, text: { body: "Use pnpm.", version: 1, updated: STAMP } } : p,
+        ),
+      }),
+    );
+    await act(async () => done());
+    await waitFor(() =>
+      expect(within(screen.getByTestId("project-palaia")).getByLabelText("Text")).not.toHaveAttribute("readonly"),
+    );
+    const fresh = within(screen.getByTestId("project-palaia")).getByLabelText("Text");
+    expect(fresh).toHaveValue("Use pnpm.");
+    fireEvent.change(fresh, { target: { value: "Use pnpm. Run the tests." } });
+    expect(fresh).toHaveValue("Use pnpm. Run the tests.");
   });
 });
 

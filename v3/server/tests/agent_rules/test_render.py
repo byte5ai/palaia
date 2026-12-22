@@ -188,6 +188,19 @@ def test_a_file_shared_by_two_apps_labels_the_rule_for_one_of_them(tmp_path: Pat
     )
     assert render_file_block(doc, project_id="nope", apps=["codex"], include_rules=True) is None
 
+    # Rules only, when the person did not choose the agent text for the file.
+    rules_only = render_file_block(
+        doc, project_id=None, apps=["codex"], include_rules=True, include_text=False
+    )
+    assert rules_only is not None
+    assert "For everyone." in rules_only and "Be kind to the reviewers." not in rules_only
+    assert (
+        render_file_block(
+            doc, project_id=None, apps=["codex"], include_rules=False, include_text=False
+        )
+        is None
+    )
+
 
 def test_remotes_normalise_the_same_whatever_form_they_come_in() -> None:
     for remote in (

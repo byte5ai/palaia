@@ -464,7 +464,9 @@ class PlanApplier:
         write and closed together after the last one (issue #1176): a stop
         in between is finished at the next start (:meth:`recover`), and a
         note an earlier, interrupted undo already restored to its pre-image
-        counts as restored, so a retry does not fail on it.
+        counts as restored, so a retry does not fail on it. That holds only
+        for a change still pending in the journal: a closed change needs
+        every note exactly as it left it.
 
         Raises:
             UndoRefused: a touched note changed after the change it would
@@ -494,9 +496,15 @@ class PlanApplier:
                         )
                     path, checksum = current
                 before = (touched.path_before, checksum_of(touched.text_before))
-                if (path, checksum) == before and (path, checksum) != (
-                    touched.path_after,
-                    touched.checksum_after,
+                # Only a change the journal marks pending can have been
+                # half undone already. A closed one at its pre-image was put
+                # there by someone else (a person restoring that state from
+                # the history): an undo would write its earlier steps over
+                # it, so it needs the full after-state like any other.
+                if (
+                    change.pending
+                    and (path, checksum) == before
+                    and (path, checksum) != (touched.path_after, touched.checksum_after)
                 ):
                     restored.add((change.run_id, change.index, touched.permalink))
                 elif (path, checksum) != (touched.path_after, touched.checksum_after):

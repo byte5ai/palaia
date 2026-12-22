@@ -69,6 +69,10 @@ _T = define_messages(
                 "Settings › Access & sign-in."
             ),
             "no_secret": "no secret stored under {name!r}",
+            "secret_in_use": ("The secret {name!r} stays: it is still used by {users}."),
+            "secret_users_unknown": (
+                "The secret {name!r} stays: this hub cannot tell whether something still uses it."
+            ),
             "curator_profile": (
                 "the curator's tool set never mounts an external server: it "
                 "runs a model over your own notes, and an outside tool in "
@@ -101,6 +105,11 @@ _T = define_messages(
                 "Anmeldung ein."
             ),
             "no_secret": "Unter {name!r} ist kein Geheimnis gespeichert.",
+            "secret_in_use": "Das Geheimnis {name!r} bleibt: {users} verwendet es noch.",
+            "secret_users_unknown": (
+                "Das Geheimnis {name!r} bleibt: Dieser Hub kann nicht prüfen, ob es noch "
+                "verwendet wird."
+            ),
             "curator_profile": (
                 "Das Tool-Set des Kurators bindet nie einen externen Server ein: Es lässt ein "
                 "Modell über deine eigenen Notizen laufen, und ein externes Tool in dieser Sitzung "
@@ -132,6 +141,11 @@ _T = define_messages(
                 "panel o activa el inicio de sesión en Ajustes › Acceso e inicio de sesión."
             ),
             "no_secret": "No hay ningún secreto guardado bajo {name!r}.",
+            "secret_in_use": "El secreto {name!r} se mantiene: todavía lo usa {users}.",
+            "secret_users_unknown": (
+                "El secreto {name!r} se mantiene: este hub no puede comprobar si algo todavía "
+                "lo usa."
+            ),
             "curator_profile": (
                 "El conjunto de herramientas del curador nunca monta un servidor externo: "
                 "ejecuta un modelo sobre tus propias notas, y una herramienta externa en esa "
@@ -163,6 +177,11 @@ _T = define_messages(
                 "active la connexion dans Réglages › Accès et connexion."
             ),
             "no_secret": "Aucun secret n'est enregistré sous {name!r}.",
+            "secret_in_use": "Le secret {name!r} est conservé : {users} l'utilise encore.",
+            "secret_users_unknown": (
+                "Le secret {name!r} est conservé : ce hub ne peut pas vérifier si quelque chose "
+                "l'utilise encore."
+            ),
             "curator_profile": (
                 "Le jeu d'outils du curateur ne monte jamais de serveur externe : il fait "
                 "tourner un modèle sur tes propres notes, et un outil externe dans cette "
@@ -194,6 +213,11 @@ _T = define_messages(
                 "dashboard oppure attiva l'accesso in Impostazioni › Accesso e login."
             ),
             "no_secret": "Nessun segreto salvato con {name!r}.",
+            "secret_in_use": "Il segreto {name!r} resta: lo usa ancora {users}.",
+            "secret_users_unknown": (
+                "Il segreto {name!r} resta: questo hub non può verificare se qualcosa lo usa "
+                "ancora."
+            ),
             "curator_profile": (
                 "Il set di strumenti del curatore non monta mai un server esterno: esegue un "
                 "modello sulle tue note, e uno strumento esterno in quella sessione potrebbe "
@@ -360,6 +384,7 @@ def build_secrets_router(
     on_secret_changed: Callable[[str], Awaitable[None]] | None = None,
     approval_secret: Callable[[str], bool] | None = None,
     owner_names: Callable[[], Collection[str]] | None = None,
+    secret_users: Callable[[str], list[str]] | None = None,
 ) -> APIRouter:
     """The write-only secret surface (SPEC-302 deliverable #2).
 
@@ -380,6 +405,10 @@ def build_secrets_router(
         owner_names: the names only a signed-in owner may write or delete,
             asked on each request: the secrets agent targets name (issue
             #1103). An admin tool's connection counts as the owner's.
+        secret_users: what is configured to read a name, one line each —
+            what ``DELETE ?only_unused=true`` checks before it removes
+            anything. Omitted, such a delete is refused: without it nothing
+            can show a secret unused.
     """
 
     def guarded() -> Collection[str]:
@@ -424,8 +453,24 @@ def build_secrets_router(
         return SecretOut(name=info.name, created_at=info.created_at, updated_at=info.updated_at)
 
     @router.delete("/api/secrets/{name}", status_code=204)
-    async def delete_secret(name: str, request: Request) -> None:
+    async def delete_secret(name: str, request: Request, only_unused: bool = False) -> None:
+        """Remove the secret ``name``.
+
+        ``only_unused``: remove it only when nothing on this hub is
+        configured to read it — 409 naming the users otherwise. For a caller
+        tidying up a key it replaced, which cannot see every user itself
+        (an external server may share a target's secret).
+        """
         owner_only = owner_only_for(request, name)
+        if only_unused:
+            users = secret_users(name) if secret_users is not None else None
+            if users is None:
+                raise HTTPException(status_code=409, detail=_T("secret_users_unknown", name=name))
+            if users:
+                raise HTTPException(
+                    status_code=409,
+                    detail=_T("secret_in_use", name=name, users="; ".join(users)),
+                )
         try:
             deleted = secret_store.delete(name, owner_only=owner_only)
         except SecretStoreError as exc:

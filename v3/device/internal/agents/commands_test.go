@@ -196,6 +196,43 @@ func TestInteractiveSetupAsksPerFile(t *testing.T) {
 	}
 }
 
+// Rules in the file without agent text: the hub is asked for the rules
+// only, so a deselected global or project agent text never reaches a file.
+func TestDeselectedAgentTextIsNotWritten(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := makeRepo(t, filepath.Join(w.home, "src", "app"), "git@github.com:o/app.git")
+	w.h.SetAgents(func(a *fakehub.Agents) {
+		a.UserContent["codex"] = "Global agent text."
+		a.UserRules["codex"] = "## palaia rules\n- global rule"
+		a.Projects["github.com/o/app"] = fakehub.AgentsProject{ID: "app", Name: "app"}
+		a.ProjectContent["app"] = map[string]string{"agents": "Project agent text."}
+		a.ProjectRules["app"] = map[string]string{"agents": "## palaia rules\n- project rule"}
+	})
+	w.must("", "setup", "--app", "codex", "--no-hook", "--no-files", "--yes")
+	w.must("", "repo", "add", repo, "--yes")
+	if got := read(t, filepath.Join(w.codex, "AGENTS.md")); got != block("## palaia rules\n- global rule") {
+		t.Errorf("codex AGENTS.md carries more than the rules:\n%s", got)
+	}
+	if got := read(t, filepath.Join(repo, "AGENTS.md")); got != block("## palaia rules\n- project rule") {
+		t.Errorf("repo AGENTS.md carries more than the rules:\n%s", got)
+	}
+	req := w.h.AgentsSyncs()[len(w.h.AgentsSyncs())-1]
+	slots := append(append([]fakehub.AgentsSlotRequest{}, req.UserSlots...), req.Repos[0].Slots...)
+	for _, s := range slots {
+		if !s.IncludeRules || s.IncludeText == nil || *s.IncludeText {
+			t.Errorf("slot %+v must ask for the rules and not for the text", s)
+		}
+	}
+	// With the agent text chosen, both come.
+	w.must("", "setup", "--app", "codex", "--no-hook", "--files", "--yes")
+	if got := read(t, filepath.Join(w.codex, "AGENTS.md")); got != block("Global agent text.\n\n## palaia rules\n- global rule") {
+		t.Errorf("codex AGENTS.md with text:\n%s", got)
+	}
+}
+
 func TestSetupWithoutATerminalNeedsExplicitChoices(t *testing.T) {
 	w := newWorld(t)
 	if err := os.MkdirAll(w.claude, 0o755); err != nil {
@@ -304,7 +341,7 @@ func TestApprovalGatesHookCommands(t *testing.T) {
 	t.Setenv("PATH", "/usr/bin:/bin")
 	run := func() (int, string) {
 		var out strings.Builder
-		env := &Env{Stdin: strings.NewReader("input-from-app\n"), Stdout: &out, Stderr: &out, Program: w.program, Now: time.Now}
+		env := &Env{Stdin: strings.NewReader("input-from-app\n"), Stdout: &out, Stderr: &out, Program: w.program, Now: time.Now, Identity: w.identity}
 		return Main(t.Context(), []string{"hook", "h-1"}, env), out.String()
 	}
 	if code, _ := run(); code != 3 || read(t, marker) != "input-from-app\nv1\n" {
@@ -346,6 +383,137 @@ func TestApprovalGatesHookCommands(t *testing.T) {
 	if code, _, _ := w.run("", "hook", "h-1"); code != 0 {
 		t.Errorf("removed hook: exit %d", code)
 	}
+}
+
+// A new version is active only once its event and matcher are in the
+// app's hook config: while that config is changed by hand, the old entry
+// would start the new command on the old event.
+func TestApprovalWaitsUntilTheNewEventIsWritten(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the commands below are sh")
+	}
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(w.home, "ran")
+	hook := func(version int, event, cmd string) {
+		w.h.SetAgents(func(a *fakehub.Agents) {
+			a.Hooks = []fakehub.AgentsHook{{ID: "h-1", Name: "mark", Event: event, Command: cmd,
+				TimeoutS: 30, Apps: []string{appCodex}, Version: version, SHA: "x"}}
+		})
+	}
+	hook(1, "pre_tool_use", "echo v1 > "+marker)
+	w.must("", "setup", "--app", "codex", "--no-hook", "--no-files", "--yes")
+	w.must("", "approve", "--yes")
+	hooksPath := filepath.Join(w.codex, "hooks.json")
+	if got := read(t, hooksPath); !strings.Contains(got, `"PreToolUse"`) {
+		t.Fatalf("hooks.json:\n%s", got)
+	}
+	// The person edits palaia's entry; the next version moves to "stop".
+	write(t, hooksPath, strings.Replace(read(t, hooksPath), `"timeout": 30`, `"timeout": 31`, 1))
+	hook(2, "stop", "echo v2 > "+marker)
+	w.must("", "sync", "--quiet")
+	edited := read(t, hooksPath)
+	code, out, errs := w.run("", "approve", "--yes")
+	if code == 0 || !strings.Contains(out+errs, "~/.codex/hooks.json") {
+		t.Errorf("approve with the hook config changed by hand: exit %d\n%s%s", code, out, errs)
+	}
+	if got := read(t, hooksPath); got != edited {
+		t.Errorf("hooks.json changed:\n%s", got)
+	}
+	l := w.local()
+	if a, p := l.Approved["h-1"], l.Pending["h-1"]; a == nil || a.Version != 1 || p == nil || p.Version != 2 {
+		t.Fatalf("approved %+v pending %+v", a, p)
+	}
+	t.Setenv("PATH", "/usr/bin:/bin")
+	if code, _, _ := w.run("", "hook", "h-1"); code != 0 || read(t, marker) != "v1\n" {
+		t.Errorf("the PreToolUse entry ran another command than version 1: exit %d, %q", code, read(t, marker))
+	}
+	// Once palaia's entries are back, approving writes "Stop" and activates v2.
+	w.must("", "resolve", hooksPath, "--take-palaia")
+	w.must("", "approve", "--yes")
+	if got := read(t, hooksPath); !strings.Contains(got, `"Stop"`) || strings.Contains(got, `"PreToolUse"`) {
+		t.Errorf("hooks.json after approval:\n%s", got)
+	}
+	if a := w.local().Approved["h-1"]; a == nil || a.Version != 2 {
+		t.Errorf("approved %+v", a)
+	}
+	if code, _, _ := w.run("", "hook", "h-1"); code != 0 || read(t, marker) != "v2\n" {
+		t.Errorf("v2: exit %d, %q", code, read(t, marker))
+	}
+}
+
+// After signing out of one hub and in to another, nothing set up for the
+// first one reaches the second: no repo paths, no approvals, no consent to
+// write; approved hooks run nothing. remove cleans up, setup starts afresh.
+func TestAHubSwitchNeedsANewSetup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the hook command below is sh")
+	}
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(w.codex, "AGENTS.md"), "mine\n")
+	repo := makeRepo(t, filepath.Join(w.home, "src", "secret-app"), "git@github.com:o/secret-app.git")
+	marker := filepath.Join(w.home, "ran")
+	hooks := []fakehub.AgentsHook{{ID: "h-1", Name: "mark", Event: "post_tool_use", Command: "touch " + marker,
+		TimeoutS: 5, Apps: []string{appCodex}, Version: 1, SHA: "x"}}
+	w.h.SetAgents(func(a *fakehub.Agents) { a.Hooks = hooks; a.UserContent["codex"] = "hub A text" })
+	w.must("", "setup", "--app", "codex", "--hook", "--files", "--yes")
+	w.must("", "repo", "add", repo, "--yes")
+	w.must("", "approve", "--yes")
+
+	b := w.signInTo()
+	b.SetAgents(func(a *fakehub.Agents) { a.Hooks = hooks; a.UserContent["codex"] = "hub B text" })
+	t.Setenv("PATH", "/usr/bin:/bin")
+	for _, args := range [][]string{{"sync"}, {"approve", "--yes"}, {"repo", "add", repo, "--yes"}, {"diff"}} {
+		code, out, errs := w.run("", args...)
+		if code == 0 || !strings.Contains(errs, "palaia agents remove") || !strings.Contains(errs, "palaia agents setup") {
+			t.Errorf("%v after the switch: exit %d\n%s%s", args, code, out, errs)
+		}
+	}
+	if code, _, errs := w.run("", "hook", "h-1"); code != 0 || !strings.Contains(errs, "was not run") {
+		t.Errorf("hook after the switch: exit %d %q", code, errs)
+	}
+	gone(t, marker)
+	if code, _, errs := w.run("", "setup", "--app", "codex", "--hook", "--files", "--yes"); code == 0 || !strings.Contains(errs, "palaia agents remove") {
+		t.Errorf("setup over another sign-in's state: exit %d %q", code, errs)
+	}
+	if s, r := b.AgentsSyncs(), b.AgentsReports(); len(s) != 0 || len(r) != 0 {
+		t.Fatalf("hub B was told about hub A's setup: syncs %+v reports %+v", s, r)
+	}
+	if got := read(t, filepath.Join(w.codex, "AGENTS.md")); !strings.Contains(got, "hub A text") {
+		t.Errorf("AGENTS.md changed before a new setup:\n%s", got)
+	}
+
+	// remove takes out what was put there for hub A, without telling B.
+	w.must("", "remove")
+	if got := read(t, filepath.Join(w.codex, "AGENTS.md")); got != "mine\n" {
+		t.Errorf("AGENTS.md after remove:\n%s", got)
+	}
+	gone(t, filepath.Join(repo, "AGENTS.md"))
+	if r := b.AgentsReports(); len(r) != 0 {
+		t.Errorf("remove reported hub A's state to hub B: %+v", r)
+	}
+
+	// A new setup for B: asks again, registers no repo, approves nothing.
+	if code, _, errs := w.run("", "setup", "--app", "codex", "--hook", "--files"); code == 0 || !strings.Contains(errs, "--yes") {
+		t.Errorf("setup without --yes: exit %d %q", code, errs)
+	}
+	w.must("", "setup", "--app", "codex", "--hook", "--files", "--yes")
+	s := b.AgentsSyncs()
+	if len(s) != 1 || len(s[0].Repos) != 0 {
+		t.Errorf("first sync with hub B %+v", s)
+	}
+	if l := w.local(); l.Approved["h-1"] != nil || l.Pending["h-1"] == nil {
+		t.Errorf("approvals after the new setup: %+v %+v", l.Approved, l.Pending)
+	}
+	if code, _, _ := w.run("", "hook", "h-1"); code != 0 {
+		t.Errorf("hook exit %d", code)
+	}
+	gone(t, marker)
 }
 
 func TestHubHookIDsMustBeSafe(t *testing.T) {
@@ -542,6 +710,62 @@ func TestResolveAndDiff(t *testing.T) {
 	}
 	if code, _, errs := w.run("", "resolve", "~/elsewhere.md", "--take-palaia"); code == 0 || !strings.Contains(errs, "keeps no block") {
 		t.Errorf("unknown file: %d %s", code, errs)
+	}
+}
+
+// Two registered repos with the same folder name: a path names exactly one
+// of them, a short name both, and that is refused with the full paths.
+func TestResolveTellsReposWithTheSameNameApart(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	first := makeRepo(t, filepath.Join(w.home, "a", "backend"), "git@github.com:o/backend.git")
+	second := makeRepo(t, filepath.Join(w.home, "b", "backend"), "git@github.com:o/backend.git")
+	w.h.SetAgents(func(a *fakehub.Agents) {
+		a.Projects["github.com/o/backend"] = fakehub.AgentsProject{ID: "backend", Name: "backend"}
+		a.ProjectContent["backend"] = map[string]string{"agents": "Project text."}
+	})
+	w.must("", "setup", "--app", "codex", "--no-hook", "--files", "--yes")
+	w.must("", "repo", "add", first, "--yes")
+	w.must("", "repo", "add", second, "--yes")
+	firstFile, secondFile := filepath.Join(first, "AGENTS.md"), filepath.Join(second, "AGENTS.md")
+	for _, f := range []string{firstFile, secondFile} {
+		write(t, f, read(t, f)+"my own line in "+f+"\n")
+		write(t, f, strings.Replace(read(t, f), "Project text.", "Edited here.", 1))
+	}
+	out := w.must("", "sync")
+	if !strings.Contains(out, "~/a/backend/AGENTS.md") || !strings.Contains(out, "~/b/backend/AGENTS.md") {
+		t.Errorf("status does not tell the two files apart:\n%s", out)
+	}
+	firstBefore := read(t, firstFile)
+
+	// From b, "backend/AGENTS.md" is the second repo's file.
+	t.Chdir(filepath.Join(w.home, "b"))
+	w.must("", "resolve", filepath.Join("backend", "AGENTS.md"), "--take-palaia")
+	if got := read(t, firstFile); got != firstBefore {
+		t.Errorf("the first repo's file was overwritten:\n%s", got)
+	}
+	if got := read(t, secondFile); !strings.Contains(got, "Project text.") || strings.Contains(got, "Edited here.") {
+		t.Errorf("the second repo's file did not get palaia's version:\n%s", got)
+	}
+
+	// From the home folder, the short name fits both: refused, with both paths.
+	write(t, secondFile, strings.Replace(read(t, secondFile), "Project text.", "Edited again.", 1))
+	w.must("", "sync", "--quiet")
+	secondBefore := read(t, secondFile)
+	t.Chdir(w.home)
+	code, _, errs := w.run("", "resolve", "backend/AGENTS.md", "--take-palaia")
+	if code == 0 || !strings.Contains(errs, "~/a/backend/AGENTS.md") || !strings.Contains(errs, "~/b/backend/AGENTS.md") {
+		t.Errorf("an ambiguous name: exit %d %q", code, errs)
+	}
+	if read(t, firstFile) != firstBefore || read(t, secondFile) != secondBefore {
+		t.Error("a file was written for an ambiguous name")
+	}
+	// The full paths palaia printed work.
+	w.must("", "resolve", "~/a/backend/AGENTS.md", "--keep-mine")
+	if f := w.local().Files[firstFile]; f.State != stPaused {
+		t.Errorf("first file state %s", f.State)
 	}
 }
 

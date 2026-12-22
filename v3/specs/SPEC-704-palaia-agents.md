@@ -211,8 +211,9 @@ the dashboard (more via spec change).
   owner removed it. A `message.sent` to the handle starts a `message` run,
   except a broadcast and a message from another agent's handle (no loops);
   waiting messenger runs collapse into one, which takes the inbox when it
-  starts (newest 20, 16,000 characters; the rest acknowledged and counted
-  as left out) as untrusted input and acknowledges it; a run that finds
+  starts (oldest 20, 16,000 characters at most; the rest stays in the
+  inbox and the next run, started right after it, takes it) as untrusted
+  input and acknowledges what it takes; a run that finds
   nothing left does not run. Messages that waited (agent off, hub
   stopped) start a run when it is switched on and at the hub's start. The run guard fills in the handle and secret
   on `messenger_send`/`messenger_thread` (listed without them), lets a send

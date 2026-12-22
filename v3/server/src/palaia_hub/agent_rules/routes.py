@@ -1,8 +1,10 @@
 """REST for agent rules (SPEC-710 "Dashboard", "Device endpoints").
 
-``/api/agent-rules``: the dashboard. Reading goes through the dashboard's
-own gate like every ``/api`` route; **every change needs the signed-in
-owner** in every mode, or an admin tool (``hub:admin``): rules are
+``/api/agent-rules``: the dashboard. Reading rules, texts, hooks and the
+preview goes through the dashboard's own gate like every ``/api`` route;
+the list of computers and their sync reports, like ``/api/devices``, and
+**every change need the signed-in owner** in every mode, or an admin tool
+(``hub:admin``): rules are
 instructions to every agent, and hooks become commands on the owner's
 computers. The refusal comes before the body is read
 (:func:`~palaia_hub.admin_session.owner_only_route`).
@@ -461,8 +463,9 @@ def build_agent_rules_router(
             "project_file_block": _wrap(project_block),
         }
 
-    # -- computers
-    @router.get("/devices")
+    # -- computers: the owner's only, like ``/api/devices`` — names, systems,
+    # ids and sync reports with file paths are no rule text anyone the
+    # ``locked`` dashboard lets in may read.
     async def devices() -> list[dict[str, Any]]:
         doc = service.load()
         known = list(list_devices()) if list_devices is not None else []
@@ -480,6 +483,8 @@ def build_agent_rules_router(
                 }
             )
         return out
+
+    write("/devices", ["GET"], devices)
 
     def known_device(device_id: str) -> None:
         if list_devices is not None and device_id not in {d.id for d in list_devices()}:
@@ -523,6 +528,7 @@ class SlotRequest(_Body):
     slot: str = Field(max_length=40)
     apps: list[str] = Field(default_factory=list, max_length=len(APPS))
     include_rules: bool = False
+    include_text: bool = True
 
 
 class RepoRequest(_Body):
@@ -625,7 +631,11 @@ def build_agent_rules_device_router(
             {
                 "slot": slot.slot,
                 "content": render_file_block(
-                    doc, project_id=None, apps=slot.apps, include_rules=slot.include_rules
+                    doc,
+                    project_id=None,
+                    apps=slot.apps,
+                    include_rules=slot.include_rules,
+                    include_text=slot.include_text,
                 ),
             }
             for slot in body.user_slots
@@ -647,6 +657,7 @@ def build_agent_rules_device_router(
                                 project_id=project.id,
                                 apps=slot.apps,
                                 include_rules=slot.include_rules,
+                                include_text=slot.include_text,
                             )
                             if project
                             else None,

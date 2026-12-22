@@ -174,6 +174,52 @@ def _secret_references(config: HubConfig) -> set[str]:
     return names
 
 
+def _secret_users(
+    name: str,
+    *,
+    target_service: TargetService | None,
+    upstream_service: UpstreamService | None,
+    install_service: InstallService | None,
+    telegram_runtime: TelegramRuntime | None,
+) -> list[str]:
+    """Everything configured to read the secret ``name``, one line each.
+
+    What ``DELETE /api/secrets/<name>?only_unused=true`` checks, so a
+    dashboard that tidies up an old key never removes one something else
+    still sends: an agent target, an external server or add-on, a Telegram
+    bot, the network route or a model provider's API key.
+    """
+    from .aitools.model_settings import PROVIDER_NAMES, api_key_secret_name
+    from .netroute.common import ROUTE_SECRETS
+
+    users: list[str] = []
+    if target_service is not None:
+        for target in target_service.store.records():
+            if name in target.secret_names():
+                users.append(f"agent target {target.name!r}")
+    servers: set[str] = set()
+    if upstream_service is not None:
+        for key, upstream in upstream_service.configs.items():
+            if name in upstream.env_secrets.values() or (
+                upstream.auth is not None and upstream.auth.secret_name == name
+            ):
+                servers.add(key)
+    if install_service is not None:
+        for record in install_service.installed_store.list():
+            if name in record.secret_env.values():
+                servers.add(record.upstream_key)
+    users.extend(f"external server {key!r}" for key in sorted(servers))
+    if telegram_runtime is not None:
+        for bot in telegram_runtime.service.settings.bots:
+            if name in (bot.token_secret, bot.webhook_secret):
+                users.append(f"Telegram bot {bot.key!r}")
+    if name in ROUTE_SECRETS:
+        users.append("the network route")
+    if name in {api_key_secret_name(provider) for provider in PROVIDER_NAMES}:
+        users.append("the model's API key")
+    return users
+
+
 def _target_users(
     name: str,
     automation_store: AutomationStore | None,
@@ -1269,6 +1315,13 @@ def create_app(
                 # target, so only the owner changes a secret one names.
                 owner_names=(
                     target_service.store.secret_names if target_service is not None else None
+                ),
+                secret_users=lambda name: _secret_users(
+                    name,
+                    target_service=target_service,
+                    upstream_service=upstream_service,
+                    install_service=install_service,
+                    telegram_runtime=telegram_runtime,
                 ),
             )
         )

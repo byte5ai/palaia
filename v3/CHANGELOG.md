@@ -125,6 +125,11 @@ file. Plus a large batch of fixes. Still a pre-release — the `:beta` channel.
   acknowledged one by one once the run is in the journal, the run keeps
   every message it took, and one that could not be acknowledged waits in
   the inbox for the next run (#1145).
+- Messenger messages too many or too long for one run are no longer lost:
+  a run takes the oldest that fit, and the rest stay in the inbox for the
+  next run, which starts right after it. Before, a run acknowledged them all
+  and left the oldest out, which since #1148 already happened with four
+  messages of 4,000 characters.
 - A messenger message that arrived after an agent had used up its runs for
   the day is answered once the agent may run again; before, it waited until
   a new message, a restart or switching the agent off and on, and could

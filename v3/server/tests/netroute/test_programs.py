@@ -8,6 +8,7 @@ a new route restarts those processes.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from palaia_hub.netroute.transport import (
     process_route_env,
     set_route_provider,
 )
+from palaia_hub.supervisor.policy import gateway_config_hash, gateway_config_json
 from palaia_hub.upstream.models import UpstreamConfig
 from palaia_hub.upstream.service import UpstreamService
 
@@ -95,12 +97,14 @@ async def test_an_unusable_route_starts_no_process(routes: FakeRoutes) -> None:
 async def test_a_new_hub_route_restarts_the_programs(tmp_path: Any) -> None:
     class Runtime:
         address: str | None = "172.30.0.2"
+        config: str | None = None
 
         async def put_route(self, config: Any) -> Any:
-            return type("S", (), {"state": "running", "address": self.address})()
+            self.config = gateway_config_hash(gateway_config_json(config)) if config else None
+            return await self.route_status()
 
         async def route_status(self) -> Any:
-            return type("S", (), {"state": "running", "address": self.address})()
+            return SimpleNamespace(state="running", address=self.address, config=self.config)
 
     runtime = Runtime()
     service = NetworkRouteService(

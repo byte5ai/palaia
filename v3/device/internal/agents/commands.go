@@ -41,6 +41,9 @@ type Env struct {
 	Interactive bool
 	// Connect returns a hub client with this device's key.
 	Connect func() (Hub, error)
+	// Identity returns the hub address and device id of this device's
+	// sign-in, or ErrNotSignedIn; it reads no key and asks no hub.
+	Identity func() (hubURL, device string, err error)
 	// Program is the absolute path of this program, named in hook commands.
 	Program string
 	Now     func() time.Time
@@ -206,6 +209,36 @@ func (x *cmd) connect() (Hub, error) {
 	return x.env.Connect()
 }
 
+// signIn is this device's sign-in: hub address and device id.
+func (x *cmd) signIn() (hubURL, device string, err error) {
+	if x.env.Identity == nil {
+		return "", "", ErrNotSignedIn
+	}
+	return x.env.Identity()
+}
+
+// checkSignIn returns nil when agents.json belongs to this device's
+// sign-in, else why not and how to start again.
+func (x *cmd) checkSignIn(l *Local) error {
+	hubURL, device, err := x.signIn()
+	if err != nil {
+		return err
+	}
+	return l.otherSignIn(hubURL, device)
+}
+
+// loadOwn is loadSetUp for this device's sign-in.
+func (x *cmd) loadOwn() (*Local, error) {
+	l, err := loadSetUp()
+	if err != nil {
+		return nil, err
+	}
+	if err := x.checkSignIn(l); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
 func (x *cmd) engine(l *Local, p places, dryRun bool) *engine {
 	return &engine{l: l, p: p, program: x.env.Program, dryRun: dryRun, out: x.env.Stdout}
 }
@@ -279,12 +312,19 @@ func (x *cmd) setup(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
+	hubURL, device, err := x.signIn()
+	if err != nil {
+		return err
+	}
 	l, err := loadLocal()
 	if err != nil {
 		return err
 	}
 	if l == nil {
 		l = newLocal()
+		l.Hub, l.Device = hubURL, device
+	} else if err := l.otherSignIn(hubURL, device); err != nil {
+		return err
 	}
 	candidates := []string(apps)
 	if len(candidates) == 0 {
@@ -451,7 +491,7 @@ func (x *cmd) syncCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -553,6 +593,9 @@ func (x *cmd) status(args []string) error {
 	}
 	x.printSummary(l, p)
 	x.warnings(p, l)
+	if err := x.checkSignIn(l); err != nil {
+		x.out("\nNote: %v.", err)
+	}
 	return nil
 }
 
@@ -672,7 +715,7 @@ func (x *cmd) diff(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -781,20 +824,53 @@ func expandPath(p places, arg string) string {
 	return arg
 }
 
+// findTracked finds the file palaia keeps that arg names: first as a path
+// (from the working folder, "~/" from home), among every file palaia keeps;
+// only when none is that file, as the name `status` shows. A name that fits
+// more than one file (two repos with folders of the same name) is refused
+// with the full paths.
 func (x *cmd) findTracked(l *Local, p places, arg string) (path string, hook bool, err error) {
 	want := expandPath(p, arg)
 	e := x.engine(l, p, true)
-	for _, candidates := range []struct {
-		hook  bool
-		paths []string
-	}{{false, sortedKeys(l.Files)}, {true, sortedKeys(l.HookFiles)}} {
-		for _, path := range candidates.paths {
-			if path == want || resolveLink(path) == resolveLink(want) || e.display(path) == arg {
-				return path, candidates.hook, nil
-			}
+	type tracked struct {
+		path string
+		hook bool
+	}
+	var all []tracked
+	for _, path := range sortedKeys(l.Files) {
+		all = append(all, tracked{path, false})
+	}
+	for _, path := range sortedKeys(l.HookFiles) {
+		all = append(all, tracked{path, true})
+	}
+	for _, t := range all {
+		if t.path == want {
+			return t.path, t.hook, nil
 		}
 	}
-	return "", false, fmt.Errorf("palaia keeps no block or hook entries in %s; `palaia agents status` lists the files it keeps", arg)
+	for _, t := range all {
+		if resolveLink(t.path) == resolveLink(want) {
+			return t.path, t.hook, nil
+		}
+	}
+	name := filepath.ToSlash(arg)
+	var named []tracked
+	for _, t := range all {
+		if e.display(t.path) == arg || e.shortName(t.path) == name {
+			named = append(named, t)
+		}
+	}
+	switch len(named) {
+	case 0:
+		return "", false, fmt.Errorf("palaia keeps no block or hook entries in %s; `palaia agents status` lists the files it keeps", arg)
+	case 1:
+		return named[0].path, named[0].hook, nil
+	}
+	paths := make([]string, len(named))
+	for i, t := range named {
+		paths[i] = e.display(t.path)
+	}
+	return "", false, fmt.Errorf("%s names more than one file palaia keeps: %s; give the one you mean", arg, strings.Join(paths, ", "))
 }
 
 func (x *cmd) resolve(ctx context.Context, args []string) error {
@@ -817,7 +893,7 @@ func (x *cmd) resolve(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -875,6 +951,9 @@ func (x *cmd) resolve(ctx context.Context, args []string) error {
 // reportBestEffort tells the hub the local state when it can be reached;
 // a failure only prints one line.
 func (x *cmd) reportBestEffort(ctx context.Context, l *Local, p places) {
+	if x.checkSignIn(l) != nil {
+		return // the hub signed in to now gets no word of another sign-in's setup
+	}
 	hubc, err := x.connect()
 	if err != nil {
 		return
@@ -912,7 +991,7 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -931,7 +1010,8 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 	if !*yes && !x.env.Interactive {
 		return errors.New("approving asks a question per hook; without a terminal give --yes (and the hook ids you approve)")
 	}
-	approved := 0
+	// prev is the version each newly approved hook replaces (nil: none).
+	prev := map[string]*HookVersion{}
 	for _, id := range ids {
 		h := l.Pending[id]
 		x.out("\nHook %q (%s), version %d", orWord(h.Name, id), id, h.Version)
@@ -954,11 +1034,11 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 			x.out("  Not approved; it keeps waiting.")
 			continue
 		}
+		prev[id] = l.Approved[id]
 		l.Approved[id] = h
 		delete(l.Pending, id)
-		approved++
 	}
-	if approved == 0 {
+	if len(prev) == 0 {
 		return nil
 	}
 	if err := x.checkProgram(); err != nil {
@@ -966,13 +1046,109 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 	}
 	x.adoptProgram(l)
 	e := x.engine(l, p, false)
-	e.syncAllHooks()
+	failed := x.installApprovals(e, prev)
 	if err := l.save(); err != nil {
 		return err
 	}
-	x.out("\n%d hook(s) approved and written into the apps' hook settings.", approved)
+	if n := len(prev) - len(failed); n > 0 {
+		x.out("\n%d hook(s) approved and written into the apps' hook settings.", n)
+	}
 	x.reportBestEffort(ctx, l, p)
+	if len(failed) > 0 {
+		return fmt.Errorf("%d hook(s) could not be written into the apps' hook settings and keep waiting for approval", len(failed))
+	}
 	return nil
+}
+
+// installApprovals writes the newly approved versions (prev: the version
+// each replaces, nil for none) into the apps' hook configs. A version
+// counts as approved only once every config of its apps (and of the
+// replaced version's) has palaia's entries as wanted: until then an old
+// entry would start the new command on the old event or matcher. A version
+// that could not be written goes back to waiting, the one it replaced is
+// written back and keeps running; where that fails too, the hook runs
+// nothing. It returns the ids that keep waiting.
+func (x *cmd) installApprovals(e *engine, prev map[string]*HookVersion) []string {
+	l := e.l
+	e.syncAllHooks()
+	// configsOf are the hook configs id has entries in, for the apps set up
+	// here.
+	configsOf := func(id string) []string {
+		var apps []string
+		if h := l.Approved[id]; h != nil {
+			apps = append(apps, h.Apps...)
+		}
+		if h := l.Pending[id]; h != nil {
+			apps = append(apps, h.Apps...)
+		}
+		if h := prev[id]; h != nil {
+			apps = append(apps, h.Apps...)
+		}
+		var out []string
+		for _, app := range AppIDs {
+			if contains(apps, app) && l.Apps[app] != nil {
+				out = append(out, e.p.hookFile(app))
+			}
+		}
+		return out
+	}
+	// written: palaia's entries in the config are what it wants now (a
+	// config with nothing of palaia's left has no record).
+	written := func(path string) bool {
+		hf := l.HookFiles[path]
+		return hf == nil || hf.State == stInSync && !hf.Paused
+	}
+	var failed []string
+	changed := map[string]bool{} // configs palaia wrote the new versions into
+	for _, id := range sortedKeys(prev) {
+		for _, path := range configsOf(id) {
+			if written(path) {
+				changed[path] = true
+			} else if !contains(failed, id) {
+				failed = append(failed, id)
+			}
+		}
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	for _, id := range failed {
+		h := l.Approved[id]
+		l.Pending[id] = h
+		if prev[id] != nil {
+			l.Approved[id] = prev[id]
+		} else {
+			delete(l.Approved, id)
+		}
+		var why []string
+		for _, path := range configsOf(id) {
+			if hf := l.HookFiles[path]; !written(path) {
+				why = append(why, fmt.Sprintf("%s is %s: %s", e.display(path), orWord(stateWords[hf.State], hf.State), hf.Detail))
+			}
+		}
+		then := "nothing runs for it until then"
+		if prev[id] != nil {
+			then = fmt.Sprintf("version %d keeps running until then", prev[id].Version)
+		}
+		x.out("\nHook %q (%s) version %d is not approved yet, because palaia could not write it into the apps' hook settings (%s). Approve it again once that is fixed; %s.",
+			orWord(h.Name, id), id, h.Version, strings.Join(why, "; "), then)
+	}
+	// Configs that got a new version written take the old one back. One
+	// that does not keep the old version: its hook runs nothing.
+	e.syncAllHooks()
+	for _, id := range failed {
+		if l.Approved[id] == nil {
+			continue
+		}
+		for _, path := range configsOf(id) {
+			if changed[path] && !written(path) {
+				x.out("palaia could not write version %d of hook %q back into %s either, so the hook runs nothing until you approve it again.", l.Approved[id].Version, id, e.display(path))
+				delete(l.Approved, id)
+				break
+			}
+		}
+	}
+	return failed
 }
 
 // --- repo ---
@@ -1022,7 +1198,7 @@ func (x *cmd) repoAdd(ctx context.Context, p places, folder string, yes bool) er
 		return err
 	}
 	defer unlock()
-	l, err := loadSetUp()
+	l, err := x.loadOwn()
 	if err != nil {
 		return err
 	}
@@ -1146,6 +1322,9 @@ func (x *cmd) remove(ctx context.Context, args []string) error {
 		x.out("palaia has set up nothing here.")
 		return nil
 	}
+	// What was set up for another sign-in is taken out here all the same;
+	// only the hub signed in to now is not told about it.
+	own := x.checkSignIn(l) == nil
 	if x.env.Program != "" {
 		x.adoptProgram(l)
 	}
@@ -1176,6 +1355,9 @@ func (x *cmd) remove(ctx context.Context, args []string) error {
 		}
 		x.out("palaia took its blocks, its hook entries and the files it created out of this computer, and forgot its choices, approvals and saved briefings here.")
 		x.printLeft(e, left)
+		if !own {
+			return nil
+		}
 		if hubc, err := x.connect(); err == nil {
 			_ = hubc.AgentsReport(ctx, &hub.AgentsReport{Apps: []hub.AgentsApp{}, Files: []hub.AgentsFileReport{}, Hooks: []hub.AgentsHookReport{}})
 		}
@@ -1216,6 +1398,9 @@ func (x *cmd) remove(ctx context.Context, args []string) error {
 	x.printLeft(e, left)
 	// Files the remaining apps share (GEMINI.md) get their new content at
 	// the next sync; one now when the hub can be reached.
+	if !own {
+		return nil
+	}
 	if hubc, err := x.connect(); err == nil && x.checkProgram() == nil {
 		if err := x.doSync(ctx, l, p, hubc, true); err != nil {
 			x.out("Files shared with the other apps are updated at the next `palaia agents sync`.")

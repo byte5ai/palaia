@@ -2784,12 +2784,38 @@
             },
             "type": "object",
             "title": "Overrides"
+          },
+          "proxy_password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy Password"
+          },
+          "tailscale_auth_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tailscale Auth Key"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "NetworkRouteIn",
-        "description": "``PUT /api/network``: the settings without the secrets."
+        "description": "``PUT /api/network``: the settings, and optionally a new credential.\n\nA credential given here is stored only when the settings are accepted,\nin the same step: a proxy address the hub refuses never leaves its new\npassword with the proxy configured before. Omitted, the stored one\nstays. Never echoed back."
       },
       "NetworkRouteOut": {
         "properties": {

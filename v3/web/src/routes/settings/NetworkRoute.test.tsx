@@ -137,7 +137,10 @@ function fakeHub(initial: NetworkSettings, initialStatus: NetworkStatus = status
           if (state.failLoad) return json({ detail: "palaia is starting." }, 503);
           return json(current());
         case "PUT /api/network": {
+          // Like the hub: a refused change stores nothing, not even a new credential.
           if (state.refuse) return json({ detail: state.refuse.detail }, state.refuse.status);
+          if (body.proxy_password) state.secrets.add("network-proxy-password");
+          if (body.tailscale_auth_key) state.secrets.add("network-tailscale-auth-key");
           const next = withRoute(state.settings, body.route, body.overrides);
           state.settings = {
             ...next,
@@ -281,7 +284,7 @@ describe("Settings › Network route", () => {
     expect(screen.queryByLabelText(t.exitNodeLabel)).not.toBeInTheDocument();
   });
 
-  it("saves the route, the fields and only the overrides that differ, after storing new secrets", async () => {
+  it("saves the route, the fields, only the overrides that differ and new secrets in one change", async () => {
     const { calls } = fakeHub(settings());
     renderPage();
     const group = within(await loaded());
@@ -306,19 +309,15 @@ describe("Settings › Network route", () => {
 
     expect(await screen.findByText(t.saved)).toBeInTheDocument();
     const writes = calls.filter((c) => c.method !== "GET");
-    expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual([
-      "PUT /api/secrets/network-proxy-password",
-      "PUT /api/secrets/network-tailscale-auth-key",
-      "PUT /api/network",
-    ]);
-    expect(writes[0].body).toEqual({ value: "pw-very-secret" });
-    expect(writes[1].body).toEqual({ value: "tskey-auth-secret" });
-    expect(writes[2].body).toEqual({
+    expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual(["PUT /api/network"]);
+    expect(writes[0].body).toEqual({
       route: "proxy",
       proxy_url: "socks5://proxy.example.net:1080",
       proxy_username: "palaia",
       tailscale_exit_node: "home-router",
       overrides: { "aitool:claude": "tailscale" },
+      proxy_password: "pw-very-secret",
+      tailscale_auth_key: "tskey-auth-secret",
     });
 
     // The secrets are gone from the page; only "saved" remains.
@@ -421,25 +420,35 @@ describe("Settings › Network route", () => {
     );
   });
 
-  it("keeps a secret it stored before a refusal out of the form and out of the retry", async () => {
-    const hub = fakeHub(withRoute(settings({ proxy_url: "http://proxy.lan:3128" }), "proxy"));
+  it("stores a new proxy password only together with an address the hub accepts", async () => {
+    // Switching from proxy A to proxy B: if the hub refuses B's address, B's
+    // password must not end up stored for A.
+    const hub = fakeHub(
+      withRoute(settings({ proxy_url: "http://proxy-a.lan:3128", proxy_password_set: true }), "proxy"),
+    );
     hub.state.refuse = { status: 422, detail: "The proxy address needs a port (proxy_url)." };
     renderPage();
     await loaded();
+    fireEvent.change(screen.getByLabelText(t.proxyUrlLabel), { target: { value: "http://proxy-b.lan" } });
     fireEvent.change(screen.getByLabelText(new RegExp(`^${t.proxyPasswordLabel}`)), {
-      target: { value: "pw-once" },
+      target: { value: "pw-of-b" },
     });
     fireEvent.click(screen.getByRole("button", { name: t.save }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The proxy address needs a port (proxy_url).");
-    expect(screen.getByLabelText(new RegExp(`^${t.proxyPasswordLabel}`))).toHaveValue("");
-    expect(screen.getByText(t.secretSaved)).toBeInTheDocument();
+    expect(hub.calls.filter((c) => c.path.startsWith("/api/secrets/"))).toEqual([]);
+    // Nothing was stored, so the typed password stays for the retry.
+    expect(screen.getByLabelText(new RegExp(`^${t.proxyPasswordLabel}`))).toHaveValue("pw-of-b");
 
     hub.state.refuse = null;
+    fireEvent.change(screen.getByLabelText(t.proxyUrlLabel), { target: { value: "http://proxy-b.lan:3128" } });
     fireEvent.click(screen.getByRole("button", { name: t.save }));
     await screen.findByText(t.saved);
-    expect(
-      hub.calls.filter((c) => c.method === "PUT" && c.path === "/api/secrets/network-proxy-password"),
-    ).toHaveLength(1);
+    const puts = hub.calls.filter((c) => c.method === "PUT");
+    expect(puts.map((c) => c.path)).toEqual(["/api/network", "/api/network"]);
+    expect(puts[1].body).toMatchObject({ proxy_url: "http://proxy-b.lan:3128", proxy_password: "pw-of-b" });
+    await waitFor(() =>
+      expect(screen.getByLabelText(new RegExp(`^${t.proxyPasswordLabel}`))).toHaveValue(""),
+    );
   });
 
   it("says when the settings can't be loaded, with Try again", async () => {

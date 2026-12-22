@@ -43,15 +43,18 @@ network:
   route: direct              # server-wide: direct | proxy | tailscale
   proxy_url: null            # http://host:port or socks5://host:port, no credentials
   proxy_username: null
-  tailscale_exit_node: null  # the exit node's name or Tailscale IP address
+  tailscale_exit_node: null  # the exit node's name or Tailscale IP address (IPv4 or IPv6)
   overrides:                 # component -> direct | proxy | tailscale
     "aitool:agy": tailscale
 ```
 - Secrets, in the secret store (SPEC-302), never in config.yaml, a
   settings response, a log or a tool result:
-  `network-proxy-password`, `network-tailscale-auth-key`. They are written
-  through the existing write-only `PUT /api/secrets/<name>` (and
-  `palaia_secret_set`); a change re-applies the route.
+  `network-proxy-password`, `network-tailscale-auth-key`. The dashboard
+  sends a new one write-only with `PUT /api/network`, which stores it only
+  together with settings it accepts (a refused proxy address never leaves
+  its password with the proxy set before); the write-only
+  `PUT /api/secrets/<name>` (and `palaia_secret_set`) also write them, and
+  a change re-applies the route.
 - Validation: `proxy_url` is `http://` or `socks5://` (`socks5h://` is
   accepted and stored as `socks5://`; the gateway always lets the proxy
   resolve names), host and port required, no user info, no path. `proxy`
@@ -151,7 +154,13 @@ following a proxy named in the hub's own environment, issue #1045). For
   the gateway, its network and volume; join a bridge hub to `palaia-route`;
   join the gateway to every routed add-on network.
 - `GET /v1/route`: `{"state": "running|stopped|missing", "address": "<IP on
-  palaia-route>"|null, "port": 3128}`.
+  palaia-route>"|null, "port": 3128, "config": "<hash>"|null}`; `config` is
+  the hash of the configuration the gateway was created with (its label).
+  The hub counts a route change as applied only when it is the hash of what
+  it asked for; until then it hands nobody the gateway's address (fail
+  closed), the dashboard shows the route unreachable, and the hub applies
+  the change again every minute. An add-on that could not be put on its
+  route yet is shown failing and not enforced, and is tried again as well.
 - `AddonSpec.route: {"env": {…}} | null`. With a route the container gets
   that env on top of its own, is not joined to the egress network, and the
   gateway is joined to its network with the alias `palaia-route`. The route
@@ -226,10 +235,16 @@ and whether the component's own traffic went through it.
   proxy and exit-node fields; its proxy password and auth key move to
   `network-proxy-password` and `network-tailscale-auth-key`. The six fields
   leave the add-on's own settings. The add-on's former Tailscale device can
-  be removed in the Tailscale admin console.
+  be removed in the Tailscale admin console. Route settings the network
+  settings refuse stay with the add-on, which keeps using its own route
+  (never direct); the next start tries again. A browser on its own `direct`
+  route that still has a proxy password or auth key stored gets no
+  override; its fields fill the server's empty ones and its credentials
+  move as above.
 - The add-on's own password and auth key are deleted only after their copy
   reads back unchanged from the route's secret (the secret store syncs every
-  commit); a differing route secret keeps them. The settings change that
+  commit); a differing route secret keeps them, and so does a server route
+  with another proxy or exit node than the add-on's (they are not copied). The settings change that
   drops the fields records which secret names it keeps, so a start that
   completes a cut-off change deletes nothing else: at every step either the
   old or the new secrets are in the store.
@@ -245,7 +260,9 @@ and whether the component's own traffic went through it.
 ## REST
 - `GET /api/network` → the settings (secrets only as `*_set: bool`) and the
   component list with each override and effective route.
-- `PUT /api/network` → replaces the settings (not the secrets), applies.
+- `PUT /api/network` → replaces the settings and, when given, stores a new
+  `proxy_password` / `tailscale_auth_key` in the same step (only once the
+  settings are valid; put back if the settings cannot be written), applies.
 - `GET /api/network/status`, `POST /api/network/check` → verification.
 
 ## Tests

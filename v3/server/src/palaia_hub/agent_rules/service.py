@@ -89,6 +89,11 @@ _T = define_messages(
                 "one or more."
             ),
             "override_self": "A rule cannot override itself.",
+            "overridden_by": (
+                "Rule {id} overrides this one, and a rule can only override a more general "
+                "rule. With this change this rule would be as specific as {id} or more, or in "
+                "another project. Remove the override from {id} first."
+            ),
             "budget": (
                 "With this change the briefing for {app}{project} would be {chars} characters "
                 "long, over your limit of {limit}. Shorten rules, make some situational (they "
@@ -141,6 +146,12 @@ _T = define_messages(
                 "speziell wie diese oder spezieller."
             ),
             "override_self": "Eine Regel kann sich nicht selbst ersetzen.",
+            "overridden_by": (
+                "Regel {id} ersetzt diese Regel, und eine Regel kann nur eine allgemeinere "
+                "ersetzen. Mit dieser Änderung wäre diese Regel genauso speziell wie {id} oder "
+                "spezieller, oder in einem anderen Projekt. Nimm das Ersetzen zuerst aus {id} "
+                "heraus."
+            ),
             "budget": (
                 "Mit dieser Änderung wäre das Briefing für {app}{project} {chars} Zeichen lang, "
                 "über deinem Limit von {limit}. Kürz Regeln, mach manche zu Regeln für "
@@ -194,6 +205,11 @@ _T = define_messages(
                 "como esta o más."
             ),
             "override_self": "Una regla no puede reemplazarse a sí misma.",
+            "overridden_by": (
+                "La regla {id} reemplaza a esta, y una regla solo puede reemplazar a otra más "
+                "general. Con este cambio, esta regla sería tan específica como {id} o más, o "
+                "estaría en otro proyecto. Quita primero el reemplazo de {id}."
+            ),
             "budget": (
                 "Con este cambio el resumen para {app}{project} tendría {chars} caracteres, por "
                 "encima de tu límite de {limit}. Acorta reglas, convierte algunas en reglas "
@@ -249,6 +265,11 @@ _T = define_messages(
                 "que celle-ci, ou plus."
             ),
             "override_self": "Une règle ne peut pas se remplacer elle-même.",
+            "overridden_by": (
+                "La règle {id} remplace celle-ci, et une règle ne peut remplacer qu'une règle "
+                "plus générale. Avec cette modification, celle-ci serait aussi précise que "
+                "{id}, ou plus, ou dans un autre projet. Retire d'abord le remplacement de {id}."
+            ),
             "budget": (
                 "Avec cette modification, le briefing pour {app}{project} ferait {chars} "
                 "caractères, au-delà de ta limite de {limit}. Raccourcis des règles, fais-en "
@@ -307,6 +328,11 @@ _T = define_messages(
                 "quanto questa o di più."
             ),
             "override_self": "Una regola non può sostituire sé stessa.",
+            "overridden_by": (
+                "La regola {id} sostituisce questa, e una regola può sostituire solo una regola "
+                "più generale. Con questa modifica questa regola sarebbe specifica quanto {id} "
+                "o di più, oppure in un altro progetto. Togli prima la sostituzione da {id}."
+            ),
             "budget": (
                 "Con questa modifica il briefing per {app}{project} sarebbe lungo {chars} "
                 "caratteri, oltre il tuo limite di {limit}. Accorcia delle regole, rendine "
@@ -605,7 +631,19 @@ class AgentRulesService:
 
     # ---- rules ---------------------------------------------------------------------------
 
-    def _validated_rule(self, doc: AgentRulesDoc, data: RuleInput, rule_id: str) -> dict[str, Any]:
+    def _validated_rule(
+        self,
+        doc: AgentRulesDoc,
+        data: RuleInput,
+        rule_id: str,
+        *,
+        check_overridden: bool = True,
+    ) -> dict[str, Any]:
+        """The checked fields of rule ``rule_id`` as ``data`` would set them:
+        every override it names points at a more general rule, and every
+        rule that overrides it stays more specific than it
+        (``check_overridden``; off only for a rule that is gone after the
+        change)."""
         text = _check_text("rule", data.text, RULE_TEXT_MAX)
         kind = data.kind if data.kind in ("always", "situational") else "always"
         when = _check_text("when", data.when or "", TRIGGER_MAX, required=False) or None
@@ -633,6 +671,16 @@ class AgentRulesService:
                 raise _refuse(400, "override_level", id=target_id)
             if target_id not in overrides:
                 overrides.append(target_id)
+        if check_overridden:
+            # The other direction (pre-rc23 review): a rule that overrides this
+            # one must stay the more specific one. Otherwise its override hides
+            # a rule that should win — or, when this one overrides it back,
+            # both drop out of every briefing.
+            for other in doc.rules:
+                if other.id == rule_id or other.removed or rule_id not in other.overrides:
+                    continue
+                if level >= rule_level(other) or (project is not None and project != other.project):
+                    raise _refuse(400, "overridden_by", id=other.id)
         return {
             "text": text,
             "kind": kind,
@@ -727,10 +775,16 @@ class AgentRulesService:
                     enabled=snap["enabled"],
                 ),
                 rule_id,
+                check_overridden=not snap["removed"],
             )
             for name, value in fields.items():
                 setattr(rule, name, value)
             rule.removed = bool(snap["removed"])
+            if rule.removed:
+                # As for a removal: nothing keeps overriding a rule that is gone.
+                for other in doc.rules:
+                    if rule_id in other.overrides:
+                        other.overrides = [o for o in other.overrides if o != rule_id]
             rule.order = int(snap["order"])
             rule.version += 1
             rule.updated = stamp

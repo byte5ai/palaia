@@ -96,6 +96,23 @@ async def test_only_the_signed_in_owner_changes_anything(tmp_path: Path) -> None
         assert [v["change"] for v in history.json()] == ["created"]
 
 
+async def test_the_computers_are_listed_only_to_the_signed_in_owner(tmp_path: Path) -> None:
+    """Names, systems, ids and sync reports (with file paths) went to anyone
+    the ``locked`` dashboard lets in, while ``/api/devices`` needs the owner."""
+    svc = make_service(tmp_path)
+    svc.record_report("dev-1", {"files": [{"path": "/home/someone/.codex/AGENTS.md"}]})
+    app = _app(svc)
+    async with _client(app, owner=False) as anon:
+        response = await anon.get("/api/agent-rules/devices")
+        assert response.status_code == 403, response.text
+        assert "signed-in owner" in response.json()["detail"]
+        assert "laptop" not in response.text and "dev-1" not in response.text
+    async with _client(app) as owner:
+        listed = await owner.get("/api/agent-rules/devices")
+        assert listed.status_code == 200, listed.text
+        assert [d["id"] for d in listed.json()] == ["dev-1", "dev-2"]
+
+
 async def test_a_refusal_comes_in_the_callers_language(tmp_path: Path) -> None:
     svc = make_service(tmp_path)
     async with _client(_app(svc), lang="de") as owner:
@@ -106,6 +123,13 @@ async def test_a_refusal_comes_in_the_callers_language(tmp_path: Path) -> None:
         assert missing.status_code == 404 and "Es gibt keine Regel" in missing.json()["detail"]
         nobody = await owner.post("/api/agent-rules/devices/dev-9/stop")
         assert nobody.status_code == 404 and "dev-9" in nobody.json()["detail"]
+        general = rule(svc, "General.")
+        for_codex = rule(svc, "For Codex.", apps=["codex"], overrides=[general])
+        crossed = await owner.put(
+            f"/api/agent-rules/rules/{general}", json={"text": "General.", "apps": ["codex"]}
+        )
+        assert crossed.status_code == 400
+        assert f"Regel {for_codex} ersetzt diese Regel" in crossed.json()["detail"]
 
 
 async def test_the_overview_and_preview_show_what_each_app_gets(tmp_path: Path) -> None:
@@ -214,6 +238,45 @@ async def test_sync_fills_each_slot_and_leaves_an_unknown_repo_alone(tmp_path: P
     assert repos["b"]["project"] is None and repos["b"]["slots"][0]["content"] is None
     assert [(h["id"], h["sha"]) for h in data["hooks"]] == [(hook.id, hook.sha)]
     assert data["revision"] == svc.load().revision
+
+
+async def test_sync_leaves_the_agent_text_out_of_a_slot_that_did_not_ask_for_it(
+    tmp_path: Path,
+) -> None:
+    """Rules in the file but no agent text (the person deselected it): the
+    block carries the rules only, at user and at project level."""
+    svc = make_service(tmp_path)
+    add_project(svc)
+    svc.set_text("global", "Global text.", by="owner")
+    svc.set_text("project:web", "Web text.", by="owner")
+    rule(svc, "General rule.")
+    rule(svc, "Web rule.", project="web")
+    rules_only = {"apps": ["codex"], "include_rules": True, "include_text": False}
+    request = {
+        "user_slots": [
+            {"slot": "codex", **rules_only},
+            {"slot": "gemini", "apps": ["gemini-cli"], "include_text": False},
+        ],
+        "repos": [
+            {
+                "repo": "a",
+                "path": "/x/web",
+                "remotes": ["git@github.com:acme/web.git"],
+                "slots": [{"slot": "agents", **rules_only}],
+            },
+        ],
+    }
+    async with _client(_app(svc), owner=False) as client:
+        data = (
+            await client.post(
+                "/gateway/v1/agents/sync", json=request, headers={DEVICE_HEADER: "dev-1"}
+            )
+        ).json()
+    slots = {s["slot"]: s["content"] for s in data["user_slots"]}
+    assert "General rule." in slots["codex"] and "Global text." not in slots["codex"]
+    assert slots["gemini"] is None  # neither part asked for: nothing for the file
+    project = data["repos"][0]["slots"][0]["content"]
+    assert "Web rule." in project and "Web text." not in project
 
 
 async def test_a_report_shows_on_the_dashboard_and_a_new_conflict_is_announced(

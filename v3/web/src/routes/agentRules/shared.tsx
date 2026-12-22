@@ -309,7 +309,13 @@ export function AgentTextEditor({
           className="input input--mono agentrules-textarea"
           rows={8}
           value={body}
-          onChange={(event) => setBody(event.target.value)}
+          // Until the save and the refresh after it are done: the new version
+          // starts this editor afresh, so anything typed now would be lost.
+          readOnly={saving}
+          aria-busy={saving}
+          onChange={(event) => {
+            if (!saving) setBody(event.target.value);
+          }}
         />
       </Field>
       <p className="t-meta">
