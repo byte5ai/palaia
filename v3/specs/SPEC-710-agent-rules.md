@@ -322,6 +322,10 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
   - markers broken or doubled → left alone, state `damaged`;
   - file palaia may not write (no consent) → nothing.
   It then reports each file's and hook's state to the hub.
+- `resolve <file>` takes a path (from the working folder, `~/` from home)
+  first, among every file palaia keeps; only when none is that file, the
+  name `status` shows. A name that fits more than one file is refused with
+  their full paths.
 - `resolve --take-palaia` writes palaia's block over the local one;
   `--keep-mine` pauses that file (state `paused`) until `resolve
   --take-palaia`.
@@ -349,7 +353,9 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
   device then takes an unchanged block out). `repo` is the first 12 hex
   digits of the sha256 of the repo's path.
 - `POST /gateway/v1/agents/report` `{revision, apps, files: [{slot, level, apps, repo?, path, state, detail?}], hooks: [{id, app, approved_version, pending_version, state}]}` → `204`.
-  `path` is shown home-relative (`~/.codex/AGENTS.md`); file states
+  `path` is shown home-relative (`~/.codex/AGENTS.md`), a repo file as
+  `<repo folder>/<file>` unless another registered repo's folder has the
+  same name (then home-relative too); file states
   `in_sync`, `changed`, `removed`, `paused`, `damaged`, `declined`,
   `error`; hook states `approved`, `waiting`, `not_supported`, `changed`,
   `damaged`.

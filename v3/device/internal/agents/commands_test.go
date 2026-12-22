@@ -713,6 +713,62 @@ func TestResolveAndDiff(t *testing.T) {
 	}
 }
 
+// Two registered repos with the same folder name: a path names exactly one
+// of them, a short name both, and that is refused with the full paths.
+func TestResolveTellsReposWithTheSameNameApart(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	first := makeRepo(t, filepath.Join(w.home, "a", "backend"), "git@github.com:o/backend.git")
+	second := makeRepo(t, filepath.Join(w.home, "b", "backend"), "git@github.com:o/backend.git")
+	w.h.SetAgents(func(a *fakehub.Agents) {
+		a.Projects["github.com/o/backend"] = fakehub.AgentsProject{ID: "backend", Name: "backend"}
+		a.ProjectContent["backend"] = map[string]string{"agents": "Project text."}
+	})
+	w.must("", "setup", "--app", "codex", "--no-hook", "--files", "--yes")
+	w.must("", "repo", "add", first, "--yes")
+	w.must("", "repo", "add", second, "--yes")
+	firstFile, secondFile := filepath.Join(first, "AGENTS.md"), filepath.Join(second, "AGENTS.md")
+	for _, f := range []string{firstFile, secondFile} {
+		write(t, f, read(t, f)+"my own line in "+f+"\n")
+		write(t, f, strings.Replace(read(t, f), "Project text.", "Edited here.", 1))
+	}
+	out := w.must("", "sync")
+	if !strings.Contains(out, "~/a/backend/AGENTS.md") || !strings.Contains(out, "~/b/backend/AGENTS.md") {
+		t.Errorf("status does not tell the two files apart:\n%s", out)
+	}
+	firstBefore := read(t, firstFile)
+
+	// From b, "backend/AGENTS.md" is the second repo's file.
+	t.Chdir(filepath.Join(w.home, "b"))
+	w.must("", "resolve", filepath.Join("backend", "AGENTS.md"), "--take-palaia")
+	if got := read(t, firstFile); got != firstBefore {
+		t.Errorf("the first repo's file was overwritten:\n%s", got)
+	}
+	if got := read(t, secondFile); !strings.Contains(got, "Project text.") || strings.Contains(got, "Edited here.") {
+		t.Errorf("the second repo's file did not get palaia's version:\n%s", got)
+	}
+
+	// From the home folder, the short name fits both: refused, with both paths.
+	write(t, secondFile, strings.Replace(read(t, secondFile), "Project text.", "Edited again.", 1))
+	w.must("", "sync", "--quiet")
+	secondBefore := read(t, secondFile)
+	t.Chdir(w.home)
+	code, _, errs := w.run("", "resolve", "backend/AGENTS.md", "--take-palaia")
+	if code == 0 || !strings.Contains(errs, "~/a/backend/AGENTS.md") || !strings.Contains(errs, "~/b/backend/AGENTS.md") {
+		t.Errorf("an ambiguous name: exit %d %q", code, errs)
+	}
+	if read(t, firstFile) != firstBefore || read(t, secondFile) != secondBefore {
+		t.Error("a file was written for an ambiguous name")
+	}
+	// The full paths palaia printed work.
+	w.must("", "resolve", "~/a/backend/AGENTS.md", "--keep-mine")
+	if f := w.local().Files[firstFile]; f.State != stPaused {
+		t.Errorf("first file state %s", f.State)
+	}
+}
+
 func TestDryRunChangesNothing(t *testing.T) {
 	w := newWorld(t)
 	if err := os.MkdirAll(w.codex, 0o755); err != nil {

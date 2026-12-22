@@ -824,20 +824,53 @@ func expandPath(p places, arg string) string {
 	return arg
 }
 
+// findTracked finds the file palaia keeps that arg names: first as a path
+// (from the working folder, "~/" from home), among every file palaia keeps;
+// only when none is that file, as the name `status` shows. A name that fits
+// more than one file (two repos with folders of the same name) is refused
+// with the full paths.
 func (x *cmd) findTracked(l *Local, p places, arg string) (path string, hook bool, err error) {
 	want := expandPath(p, arg)
 	e := x.engine(l, p, true)
-	for _, candidates := range []struct {
-		hook  bool
-		paths []string
-	}{{false, sortedKeys(l.Files)}, {true, sortedKeys(l.HookFiles)}} {
-		for _, path := range candidates.paths {
-			if path == want || resolveLink(path) == resolveLink(want) || e.display(path) == arg {
-				return path, candidates.hook, nil
-			}
+	type tracked struct {
+		path string
+		hook bool
+	}
+	var all []tracked
+	for _, path := range sortedKeys(l.Files) {
+		all = append(all, tracked{path, false})
+	}
+	for _, path := range sortedKeys(l.HookFiles) {
+		all = append(all, tracked{path, true})
+	}
+	for _, t := range all {
+		if t.path == want {
+			return t.path, t.hook, nil
 		}
 	}
-	return "", false, fmt.Errorf("palaia keeps no block or hook entries in %s; `palaia agents status` lists the files it keeps", arg)
+	for _, t := range all {
+		if resolveLink(t.path) == resolveLink(want) {
+			return t.path, t.hook, nil
+		}
+	}
+	name := filepath.ToSlash(arg)
+	var named []tracked
+	for _, t := range all {
+		if e.display(t.path) == arg || e.shortName(t.path) == name {
+			named = append(named, t)
+		}
+	}
+	switch len(named) {
+	case 0:
+		return "", false, fmt.Errorf("palaia keeps no block or hook entries in %s; `palaia agents status` lists the files it keeps", arg)
+	case 1:
+		return named[0].path, named[0].hook, nil
+	}
+	paths := make([]string, len(named))
+	for i, t := range named {
+		paths[i] = e.display(t.path)
+	}
+	return "", false, fmt.Errorf("%s names more than one file palaia keeps: %s; give the one you mean", arg, strings.Join(paths, ", "))
 }
 
 func (x *cmd) resolve(ctx context.Context, args []string) error {

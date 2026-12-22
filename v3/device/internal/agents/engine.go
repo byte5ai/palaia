@@ -130,15 +130,33 @@ func contentFor(resp *hub.AgentsSync, pf plannedFile) (content *string, ok bool)
 }
 
 // display is a path as people read it: home-relative for user files,
-// "<repo folder>/<file>" for repo files.
+// "<repo folder>/<file>" for repo files, home-relative too when another
+// registered repo has a folder of the same name (it names one file only).
 func (e *engine) display(path string) string {
-	for i := range e.l.Repos {
-		r := e.l.Repos[i].Path
-		if filepath.Dir(path) == r {
-			return filepath.Base(r) + "/" + filepath.Base(path)
-		}
+	if short := e.shortName(path); short != "" && !e.sharedRepoName(filepath.Dir(path)) {
+		return short
 	}
 	return homeRel(e.p.home, path)
+}
+
+// shortName is "<repo folder>/<file>" for a file in a registered repo, ""
+// for any other file.
+func (e *engine) shortName(path string) string {
+	if e.l.repo(filepath.Dir(path)) == nil {
+		return ""
+	}
+	return filepath.Base(filepath.Dir(path)) + "/" + filepath.Base(path)
+}
+
+// sharedRepoName: another registered repo's folder has the same name as
+// the repo at root.
+func (e *engine) sharedRepoName(root string) bool {
+	for _, r := range e.l.Repos {
+		if r.Path != root && filepath.Base(r.Path) == filepath.Base(root) {
+			return true
+		}
+	}
+	return false
 }
 
 func homeRel(home, path string) string {
