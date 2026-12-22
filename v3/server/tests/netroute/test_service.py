@@ -491,6 +491,72 @@ async def test_migration_keeps_the_old_secret_when_its_copy_does_not_read_back(
     assert dropped == [("browser", False)]
 
 
+async def test_migration_adopts_an_exit_node_given_as_ipv6_address(tmp_path: Path) -> None:
+    store = {"old-ts-key": "tskey-browser"}
+    service = _service(
+        tmp_path,
+        NetworkSettings(),
+        secrets=store,
+        addons=FakeAddons([_addon("browser", "settings")]),
+    )
+    dropped: list[tuple[str, bool]] = []
+
+    async def take() -> list[Any]:
+        return [
+            SimpleNamespace(
+                addon_key="browser",
+                route="tailscale",
+                proxy_url=None,
+                proxy_username=None,
+                tailscale_exit_node="fd7a:115c:a1e0::1234",
+                proxy_password_secret=None,
+                tailscale_auth_key_secret="old-ts-key",
+            )
+        ]
+
+    async def drop(key: str, copied: bool) -> None:
+        dropped.append((key, copied))
+
+    assert await migrate_addon_routes(service, take, drop, store.get, store.__setitem__) == 1
+    assert service.settings.overrides == {"addon:browser": "tailscale"}
+    assert service.settings.tailscale_exit_node == "fd7a:115c:a1e0::1234"
+    assert dropped == [("browser", True)]
+
+
+async def test_a_route_palaia_cannot_adopt_stays_with_the_add_on(tmp_path: Path) -> None:
+    """Its own route settings are not dropped: the add-on keeps going out
+    through its own route, never directly, and the next start tries again."""
+    store = {"old-proxy-pw": "browser-pw"}
+    service = _service(
+        tmp_path,
+        NetworkSettings(),
+        secrets=store,
+        addons=FakeAddons([_addon("browser", "settings")]),
+    )
+    dropped: list[tuple[str, bool]] = []
+
+    async def take() -> list[Any]:
+        return [
+            SimpleNamespace(
+                addon_key="browser",
+                route="proxy",
+                proxy_url="ftp://proxy.example.net:21",
+                proxy_username=None,
+                tailscale_exit_node=None,
+                proxy_password_secret="old-proxy-pw",
+                tailscale_auth_key_secret=None,
+            )
+        ]
+
+    async def drop(key: str, copied: bool) -> None:
+        dropped.append((key, copied))
+
+    assert await migrate_addon_routes(service, take, drop, store.get, store.__setitem__) == 0
+    assert dropped == []
+    assert service.settings == NetworkSettings()
+    assert store == {"old-proxy-pw": "browser-pw"}
+
+
 def _helper(
     tools: list[str],
     *,

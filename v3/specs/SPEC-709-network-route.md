@@ -43,7 +43,7 @@ network:
   route: direct              # server-wide: direct | proxy | tailscale
   proxy_url: null            # http://host:port or socks5://host:port, no credentials
   proxy_username: null
-  tailscale_exit_node: null  # the exit node's name or Tailscale IP address
+  tailscale_exit_node: null  # the exit node's name or Tailscale IP address (IPv4 or IPv6)
   overrides:                 # component -> direct | proxy | tailscale
     "aitool:agy": tailscale
 ```
@@ -226,7 +226,9 @@ and whether the component's own traffic went through it.
   proxy and exit-node fields; its proxy password and auth key move to
   `network-proxy-password` and `network-tailscale-auth-key`. The six fields
   leave the add-on's own settings. The add-on's former Tailscale device can
-  be removed in the Tailscale admin console.
+  be removed in the Tailscale admin console. Route settings the network
+  settings refuse stay with the add-on, which keeps using its own route
+  (never direct); the next start tries again.
 - The add-on's own password and auth key are deleted only after their copy
   reads back unchanged from the route's secret (the secret store syncs every
   commit); a differing route secret keeps them. The settings change that

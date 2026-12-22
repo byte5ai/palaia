@@ -23,8 +23,18 @@ _HOST_NAME = re.compile(
 #: as the separator or length-prefix it), at most 255 bytes (RFC 1929).
 _USERNAME = re.compile(r"^[!-9;-~]{1,255}$")
 #: An exit node: a Tailscale device name (MagicDNS label or full name) or a
-#: Tailscale IP address.
+#: Tailscale IPv4 address; an IPv6 address is checked by :func:`_exit_node_ip`.
 _EXIT_NODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")
+
+
+def _exit_node_ip(value: str) -> str | None:
+    """``value`` as an IPv6 address written by :mod:`ipaddress`, or ``None``
+    when it is none (a scoped one is none: Tailscale addresses have no zone)."""
+    try:
+        ip = ipaddress.IPv6Address(value)
+    except ValueError:
+        return None
+    return None if ip.scope_id else str(ip)
 
 
 def normalize_proxy_url(value: str) -> str:
@@ -111,12 +121,16 @@ class NetworkSettings(BaseModel):
         if value is None or not value.strip():
             return None
         value = "".join(value.split())
-        if not _EXIT_NODE.match(value):
-            raise ValueError(
-                "The exit node is the device's name in your tailnet (such as home-router) or "
-                "its Tailscale IP address."
-            )
-        return value
+        if ":" in value:
+            ip = _exit_node_ip(value)
+            if ip is not None:
+                return ip
+        elif _EXIT_NODE.match(value):
+            return value
+        raise ValueError(
+            "The exit node is the device's name in your tailnet (such as home-router) or "
+            "its Tailscale IP address."
+        )
 
     @field_validator("overrides")
     @classmethod

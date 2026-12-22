@@ -881,12 +881,15 @@ async def migrate_addon_routes(
                 tailscale_exit_node=getattr(item, "tailscale_exit_node", None),
             )
         except ValueError:
+            # Its own route settings stay: dropped, the add-on would go out
+            # directly. It keeps its own route, and the next start tries
+            # again (an owner may correct the settings meanwhile).
             logger.warning(
-                "the add-on %s had a %s route palaia could not adopt; it stays direct",
+                "the add-on %s has a %s route palaia cannot adopt; it keeps its own route "
+                "settings until they are corrected",
                 item.addon_key,
                 route,
             )
-            await drop(item.addon_key, False)
             continue
         copied = True
         for source_attr, target in (
