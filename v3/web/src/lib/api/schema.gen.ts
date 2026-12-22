@@ -1248,7 +1248,12 @@ export interface components {
         };
         /**
          * NetworkRouteIn
-         * @description ``PUT /api/network``: the settings without the secrets.
+         * @description ``PUT /api/network``: the settings, and optionally a new credential.
+         *
+         *     A credential given here is stored only when the settings are accepted,
+         *     in the same step: a proxy address the hub refuses never leaves its new
+         *     password with the proxy configured before. Omitted, the stored one
+         *     stays. Never echoed back.
          */
         NetworkRouteIn: {
             /**
@@ -1267,6 +1272,10 @@ export interface components {
             overrides?: {
                 [key: string]: "direct" | "proxy" | "tailscale";
             };
+            /** Proxy Password */
+            proxy_password?: string | null;
+            /** Tailscale Auth Key */
+            tailscale_auth_key?: string | null;
         };
         /** NetworkRouteOut */
         NetworkRouteOut: {

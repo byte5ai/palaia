@@ -26,6 +26,7 @@ from palaia_hub.app import create_app  # noqa: E402
 from palaia_hub.config import HubConfig  # noqa: E402
 from palaia_hub.netroute.api import build_network_router  # noqa: E402
 from palaia_hub.netroute.service import NetworkRouteService  # noqa: E402
+from palaia_hub.upstream.secrets import SecretStore  # noqa: E402
 
 
 def main() -> None:
@@ -41,19 +42,23 @@ def main() -> None:
         ledger=None,
     )
     # SPEC-709's routes, built the same way: no gateway, no helper; the
-    # route key lands in a throwaway directory.
+    # route key and an empty secret store land in a throwaway directory.
     with tempfile.TemporaryDirectory() as home:
-        network = build_network_router(
-            NetworkRouteService(
-                settings=config.network,
-                config_path=None,
-                home=Path(home),
-                secrets_get=lambda _name: None,
-            ),
-            lambda _name: None,
-        )
-        app = create_app(config, extra_routers=[ai_tools, network])
-        schema = app.openapi()
+        secrets = SecretStore(Path(home))
+        try:
+            network = build_network_router(
+                NetworkRouteService(
+                    settings=config.network,
+                    config_path=None,
+                    home=Path(home),
+                    secrets_get=lambda _name: None,
+                ),
+                secrets,
+            )
+            app = create_app(config, extra_routers=[ai_tools, network])
+            schema = app.openapi()
+        finally:
+            secrets.close()
     out_path = Path("openapi.json")
     out_path.write_text(json.dumps(schema, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {out_path.resolve()}")

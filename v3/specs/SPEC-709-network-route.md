@@ -49,9 +49,12 @@ network:
 ```
 - Secrets, in the secret store (SPEC-302), never in config.yaml, a
   settings response, a log or a tool result:
-  `network-proxy-password`, `network-tailscale-auth-key`. They are written
-  through the existing write-only `PUT /api/secrets/<name>` (and
-  `palaia_secret_set`); a change re-applies the route.
+  `network-proxy-password`, `network-tailscale-auth-key`. The dashboard
+  sends a new one write-only with `PUT /api/network`, which stores it only
+  together with settings it accepts (a refused proxy address never leaves
+  its password with the proxy set before); the write-only
+  `PUT /api/secrets/<name>` (and `palaia_secret_set`) also write them, and
+  a change re-applies the route.
 - Validation: `proxy_url` is `http://` or `socks5://` (`socks5h://` is
   accepted and stored as `socks5://`; the gateway always lets the proxy
   resolve names), host and port required, no user info, no path. `proxy`
@@ -245,7 +248,9 @@ and whether the component's own traffic went through it.
 ## REST
 - `GET /api/network` → the settings (secrets only as `*_set: bool`) and the
   component list with each override and effective route.
-- `PUT /api/network` → replaces the settings (not the secrets), applies.
+- `PUT /api/network` → replaces the settings and, when given, stores a new
+  `proxy_password` / `tailscale_auth_key` in the same step (only once the
+  settings are valid; put back if the settings cannot be written), applies.
 - `GET /api/network/status`, `POST /api/network/check` → verification.
 
 ## Tests
