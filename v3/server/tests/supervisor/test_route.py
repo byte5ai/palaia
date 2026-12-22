@@ -43,6 +43,7 @@ from palaia_hub.supervisor.policy import (
     JobSpec,
     PolicyError,
     container_create_body,
+    gateway_config_hash,
     gateway_config_json,
     job_container_create_body,
     labels,
@@ -357,6 +358,23 @@ async def test_a_new_configuration_recreates_the_gateway_and_null_removes_it(
     assert (await supervisor.route_status()).state == "missing"
 
 
+async def test_the_gateway_status_names_the_configuration_it_runs(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    """The hub confirms by it that the gateway runs what it asked for."""
+    supervisor = await _supervisor(engine, fake_docker)
+    status = await supervisor.put_route(CONFIG)
+    assert status.config == gateway_config_hash(gateway_config_json(CONFIG))
+    changed = {**CONFIG, "routes": {"hub": "proxy"}}
+    assert (await supervisor.put_route(changed)).config == gateway_config_hash(
+        gateway_config_json(changed)
+    )
+    assert (await supervisor.route_status()).config == gateway_config_hash(
+        gateway_config_json(changed)
+    )
+    assert (await supervisor.put_route(None)).config is None
+
+
 async def test_a_stopped_gateway_reports_stopped(
     engine: DockerEngine, fake_docker: FakeDocker
 ) -> None:
@@ -543,6 +561,7 @@ async def test_the_route_api_needs_the_token_and_takes_a_bounded_object(
             "state": "missing",
             "address": None,
             "port": 3128,
+            "config": None,
         }
         too_big = {"config": {"blob": "x" * GATEWAY_MAX_CONFIG}}
         assert (await client.put("/v1/route", json=too_big, headers=auth)).status_code == 422

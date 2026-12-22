@@ -95,6 +95,16 @@ def test_username_and_exit_node_rules() -> None:
     assert settings.tailscale_exit_node == "100.101.1.2"
 
 
+def test_an_exit_node_may_be_a_tailscale_ipv6_address() -> None:
+    """The gateway takes a Tailscale IPv6 address as the exit node; the
+    settings do too, as ``ipaddress`` writes it."""
+    settings = NetworkSettings(tailscale_exit_node=" fd7a:115c:a1e0:0::1234 ")
+    assert settings.tailscale_exit_node == "fd7a:115c:a1e0::1234"
+    for wrong in ("fd7a::115c::1", "home:router", ":::"):
+        with pytest.raises(ValidationError):
+            NetworkSettings(tailscale_exit_node=wrong)
+
+
 def test_rendered_section_round_trips_and_holds_no_secret_field() -> None:
     settings = NetworkSettings(
         route="tailscale",
