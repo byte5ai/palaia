@@ -737,7 +737,10 @@ export function TargetDialog({
       if (info) await forgetReplacedSecrets(info.target, config, renamed);
       onSaved(saved);
     } catch (err) {
-      for (const name of fresh) await api.deleteSecret(name).catch(() => undefined);
+      // The hub may have taken the target although its answer never came
+      // (a dropped connection): then it names these versions now. So they
+      // go only if nothing on the hub reads them.
+      for (const name of fresh) await api.deleteUnusedSecret(name).catch(() => undefined);
       if (err instanceof ApiError && err.status === 403) setNeedsSignIn(true);
       else setError(describeSaveError(err));
     } finally {

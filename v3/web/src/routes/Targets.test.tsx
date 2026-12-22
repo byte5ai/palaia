@@ -552,7 +552,7 @@ describe("Agent targets tab (issue 1103)", () => {
     const store = vi
       .spyOn(api, "storeSecret")
       .mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
-    const drop = vi.spyOn(api, "deleteSecret").mockResolvedValue(undefined);
+    const drop = vi.spyOn(api, "deleteUnusedSecret").mockResolvedValue(undefined);
     vi.spyOn(api, "replaceTarget").mockRejectedValue(
       new ApiError("/api/targets/zap", 422, {
         detail: "the address carries a user name, a password or a token",
@@ -581,7 +581,7 @@ describe("Agent targets tab (issue 1103)", () => {
     const store = vi
       .spyOn(api, "storeSecret")
       .mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
-    const drop = vi.spyOn(api, "deleteSecret").mockResolvedValue(undefined);
+    const drop = vi.spyOn(api, "deleteUnusedSecret").mockResolvedValue(undefined);
     vi.spyOn(api, "createTarget").mockRejectedValue(
       new ApiError("/api/targets", 400, {
         detail: "a target named 'triage' already exists. Fix: pick another name.",
@@ -600,6 +600,38 @@ describe("Agent targets tab (issue 1103)", () => {
     expect(store.mock.calls.map(([name]) => name)).not.toContain("target-triage-token");
     const [version] = store.mock.calls[0]!;
     expect(drop).toHaveBeenCalledWith(version);
+  });
+
+  it("keeps the new key when the hub's answer to the change is lost", async () => {
+    // The hub took the target with its new secret reference, but the answer
+    // never arrived: the new version may be the one the target uses now.
+    const zap: TargetConfig = {
+      ...HTTP,
+      headers: [{ name: "Authorization", secret: "target-zap-header-1", prefix: "Bearer " }],
+    };
+    vi.spyOn(api, "listAutomations").mockResolvedValue([]);
+    vi.spyOn(api, "listTargets").mockResolvedValue([ok(zap)]);
+    const store = vi
+      .spyOn(api, "storeSecret")
+      .mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
+    const drop = vi.spyOn(api, "deleteSecret").mockResolvedValue(undefined);
+    const dropUnused = vi
+      .spyOn(api, "deleteUnusedSecret")
+      .mockRejectedValue(new ApiError("/api/secrets/x", 409, { detail: "still used by agent target 'zap'" }));
+    vi.spyOn(api, "replaceTarget").mockRejectedValue(new TypeError("Failed to fetch"));
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit zap" });
+    type(dialog, "Secret value", "tok-new");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    const [version] = store.mock.calls[0]!;
+    // Never removed blindly: only the hub, which knows whether the target
+    // now names it, may remove it.
+    expect(drop).not.toHaveBeenCalled();
+    expect(dropUnused).toHaveBeenCalledWith(version);
   });
 
   it("leaves an old key to the hub's check of every user, not only the other targets", async () => {
