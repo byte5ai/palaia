@@ -123,6 +123,13 @@ async def test_a_refusal_comes_in_the_callers_language(tmp_path: Path) -> None:
         assert missing.status_code == 404 and "Es gibt keine Regel" in missing.json()["detail"]
         nobody = await owner.post("/api/agent-rules/devices/dev-9/stop")
         assert nobody.status_code == 404 and "dev-9" in nobody.json()["detail"]
+        general = rule(svc, "General.")
+        for_codex = rule(svc, "For Codex.", apps=["codex"], overrides=[general])
+        crossed = await owner.put(
+            f"/api/agent-rules/rules/{general}", json={"text": "General.", "apps": ["codex"]}
+        )
+        assert crossed.status_code == 400
+        assert f"Regel {for_codex} ersetzt diese Regel" in crossed.json()["detail"]
 
 
 async def test_the_overview_and_preview_show_what_each_app_gets(tmp_path: Path) -> None:

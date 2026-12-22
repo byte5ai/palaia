@@ -92,7 +92,10 @@ and is said so on the dashboard.
   one sentence that says the later, more specific rule wins when two
   disagree. A rule may name rules of a *less* specific level it
   `overrides`; wherever it applies, those are left out. An override of an
-  equal or more specific level is refused, so there are no cycles.
+  equal or more specific level is refused, so there are no cycles. So is a
+  change or restore of a rule that another rule overrides, when it would
+  make the rule as specific as that one or more, or move it to another
+  project.
 - **Budgets are enforced when writing, not by cutting later.** A save that
   would make any briefing (every app × every project and "no project")
   longer than the budget is refused with the app, project and length it
