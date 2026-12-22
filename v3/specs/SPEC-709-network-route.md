@@ -228,10 +228,14 @@ and whether the component's own traffic went through it.
   leave the add-on's own settings. The add-on's former Tailscale device can
   be removed in the Tailscale admin console. Route settings the network
   settings refuse stay with the add-on, which keeps using its own route
-  (never direct); the next start tries again.
+  (never direct); the next start tries again. A browser on its own `direct`
+  route that still has a proxy password or auth key stored gets no
+  override; its fields fill the server's empty ones and its credentials
+  move as above.
 - The add-on's own password and auth key are deleted only after their copy
   reads back unchanged from the route's secret (the secret store syncs every
-  commit); a differing route secret keeps them. The settings change that
+  commit); a differing route secret keeps them, and so does a server route
+  with another proxy or exit node than the add-on's (they are not copied). The settings change that
   drops the fields records which secret names it keeps, so a start that
   completes a cut-off change deletes nothing else: at every step either the
   old or the new secrets are in the store.

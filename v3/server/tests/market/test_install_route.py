@@ -415,12 +415,43 @@ async def test_an_add_on_on_its_own_direct_route_just_loses_the_fields(
             http,
             production,
             _settings_entry(http_upstream),
-            {"region": "eu", "route": "direct", "proxy_password": PROXY_PASSWORD},
+            {"region": "eu", "route": "direct", "proxy_url": "http://proxy.example.net:3128"},
         )
         assert await service.take_route_settings() == []
         record = service.installed_store.get(KEY)
         assert record.plain_env == {"REGION": "eu"} and record.secret_env == {}
         assert record.spec == fake.applied[-1][1].fingerprint()
+
+
+async def test_a_direct_add_on_s_stored_credentials_wait_for_their_copy(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """An add-on on its own direct route that still has a proxy password or
+    auth key stored is handed to the migration like a routed one: its
+    credentials are deleted only once their copy is stored."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _settings_entry(http_upstream),
+            {
+                "region": "eu",
+                "route": "direct",
+                "proxy_url": "http://proxy.example.net:3128",
+                "proxy_password": PROXY_PASSWORD,
+                "tailscale_auth_key": AUTH_KEY,
+            },
+        )
+        (found,) = await service.take_route_settings()
+        assert found.route == "direct"
+        assert found.proxy_url == "http://proxy.example.net:3128"
+        assert _secret(production, found.proxy_password_secret) == PROXY_PASSWORD
+        assert _secret(production, found.tailscale_auth_key_secret) == AUTH_KEY
+        # Nothing was dropped yet.
+        assert service.installed_store.get(KEY).plain_env["ROUTE"] == "direct"
 
 
 async def test_only_add_ons_that_take_the_route_through_settings_are_migrated(

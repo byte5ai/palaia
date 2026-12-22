@@ -491,6 +491,75 @@ async def test_migration_keeps_the_old_secret_when_its_copy_does_not_read_back(
     assert dropped == [("browser", False)]
 
 
+def _direct_browser(**fields: Any) -> Any:
+    item = {
+        "addon_key": "browser",
+        "route": "direct",
+        "proxy_url": "socks5://proxy.example.net:1080",
+        "proxy_username": "bob",
+        "tailscale_exit_node": None,
+        "proxy_password_secret": "old-proxy-pw",
+        "tailscale_auth_key_secret": "old-ts-key",
+    }
+    return SimpleNamespace(**{**item, **fields})
+
+
+async def test_migration_copies_a_direct_add_on_s_credentials_before_they_go(
+    tmp_path: Path,
+) -> None:
+    store = {"old-proxy-pw": "browser-pw", "old-ts-key": "tskey-browser"}
+    service = _service(
+        tmp_path,
+        NetworkSettings(),
+        secrets=store,
+        addons=FakeAddons([_addon("browser", "settings")]),
+    )
+    dropped: list[tuple[str, bool]] = []
+
+    async def take() -> list[Any]:
+        return [_direct_browser()]
+
+    async def drop(key: str, copied: bool) -> None:
+        dropped.append((key, copied))
+
+    assert await migrate_addon_routes(service, take, drop, store.get, store.__setitem__) == 1
+    # Direct it was, direct it stays: no override, no route chosen.
+    assert service.settings.overrides == {}
+    assert service.settings.route == "direct"
+    assert service.settings.proxy_url == "socks5://proxy.example.net:1080"
+    assert service.settings.proxy_username == "bob"
+    assert store[PROXY_PASSWORD_SECRET] == "browser-pw"
+    assert store[TAILSCALE_AUTH_KEY_SECRET] == "tskey-browser"
+    assert dropped == [("browser", True)]
+
+
+async def test_migration_keeps_a_password_that_belongs_to_another_proxy(
+    tmp_path: Path,
+) -> None:
+    """The server's route has its own proxy: the add-on's password is not
+    its password, so it is not copied, and therefore not deleted."""
+    store = {"old-proxy-pw": "browser-pw"}
+    service = _service(
+        tmp_path,
+        NetworkSettings(proxy_url="http://other.example.net:3128"),
+        secrets=store,
+        addons=FakeAddons([_addon("browser", "settings")]),
+    )
+    dropped: list[tuple[str, bool]] = []
+
+    async def take() -> list[Any]:
+        return [_direct_browser(tailscale_auth_key_secret=None)]
+
+    async def drop(key: str, copied: bool) -> None:
+        dropped.append((key, copied))
+
+    assert await migrate_addon_routes(service, take, drop, store.get, store.__setitem__) == 1
+    assert service.settings.proxy_url == "http://other.example.net:3128"
+    assert PROXY_PASSWORD_SECRET not in store
+    assert store["old-proxy-pw"] == "browser-pw"
+    assert dropped == [("browser", False)]
+
+
 async def test_migration_adopts_an_exit_node_given_as_ipv6_address(tmp_path: Path) -> None:
     store = {"old-ts-key": "tskey-browser"}
     service = _service(

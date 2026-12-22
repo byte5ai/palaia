@@ -1083,7 +1083,9 @@ class MigratedRoute:
 
     addon_key: str
     upstream_key: str
-    route: Literal["proxy", "tailscale"]
+    #: ``direct`` only for one that still has a credential stored: it is
+    #: adopted without an override, so the credential is not lost.
+    route: Literal["direct", "proxy", "tailscale"]
     proxy_url: str | None
     proxy_username: str | None
     tailscale_exit_node: str | None
@@ -4239,7 +4241,9 @@ class InstallService:
         ``tailscale``, is returned with its values and the names of its
         stored secrets; nothing of it changes here. The caller copies what
         it adopts, then calls :meth:`drop_route_settings`. Such an add-on
-        whose own route is direct has nothing to adopt: its route settings
+        whose own route is direct is returned as ``direct`` while it still
+        names a stored proxy password or auth key (deleted only once copied,
+        #1242); without one it has nothing to adopt, and its route settings
         are dropped here. Records from before SPEC-709 get the way their
         listing takes the route written to them. Idempotent: an add-on
         without route settings is not returned again.
@@ -4265,8 +4269,10 @@ class InstallService:
                     continue
                 route = record.plain_env.get("ROUTE")
                 if route not in ("proxy", "tailscale"):
-                    direct.append(addon_key)
-                    continue
+                    if not any(k in _ROUTE_ENVS for k in record.secret_env):
+                        direct.append(addon_key)
+                        continue
+                    route = "direct"
                 found.append(
                     MigratedRoute(
                         addon_key=addon_key,
@@ -4281,6 +4287,7 @@ class InstallService:
                 )
         for addon_key in direct:
             try:
+                # It names no stored secret: there is nothing to delete.
                 await self.drop_route_settings(addon_key, delete_secrets=True)
             except Exception:  # noqa: BLE001 - tried again at the next start
                 logger.exception("could not drop the route settings of the add-on %s", addon_key)

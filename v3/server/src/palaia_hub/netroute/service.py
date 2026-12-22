@@ -836,15 +836,44 @@ def adopt_settings(
     tailscale_exit_node: str | None,
 ) -> NetworkSettings:
     """``current`` with an add-on's former own route adopted as its override
-    (SPEC-709 "Migration"): empty server fields are filled from it."""
+    (SPEC-709 "Migration"): empty server fields are filled from it.
+
+    A ``direct`` one gets no override (it follows the server's route, as
+    before); it fills empty fields of both routes, so the credentials it
+    still has stored find the route they belong to.
+    """
     update: dict[str, Any] = {}
-    if route == "proxy" and not current.proxy_url and proxy_url:
+    if route in ("proxy", "direct") and not current.proxy_url and proxy_url:
         update["proxy_url"] = proxy_url
         update["proxy_username"] = proxy_username
-    if route == "tailscale" and not current.tailscale_exit_node and tailscale_exit_node:
+    if route in ("tailscale", "direct") and not current.tailscale_exit_node and tailscale_exit_node:
         update["tailscale_exit_node"] = tailscale_exit_node
-    update["overrides"] = {**current.overrides, f"addon:{addon_key}": route}
+    if route != "direct":
+        update["overrides"] = {**current.overrides, f"addon:{addon_key}": route}
     return NetworkSettings.model_validate({**current.model_dump(), **update})
+
+
+def _same_field(settings: NetworkSettings, name: str, value: str | None) -> bool:
+    """Whether ``value``, as the settings would store it, is ``settings``'
+    field ``name``."""
+    if value is None:
+        return False
+    try:
+        written = getattr(NetworkSettings.model_validate({name: value}), name)
+    except ValueError:
+        return False
+    return written is not None and written == getattr(settings, name)
+
+
+def _credential_belongs(new: NetworkSettings, item: Any, source_attr: str) -> bool:
+    """Whether an add-on's stored credential belongs to the route's: its
+    proxy password to the same proxy, its auth key to the same exit node
+    (or to none named). One that does not is never copied, so never
+    deleted either."""
+    if source_attr == "proxy_password_secret":
+        return _same_field(new, "proxy_url", getattr(item, "proxy_url", None))
+    exit_node = getattr(item, "tailscale_exit_node", None)
+    return exit_node is None or _same_field(new, "tailscale_exit_node", exit_node)
 
 
 async def migrate_addon_routes(
@@ -857,8 +886,9 @@ async def migrate_addon_routes(
     """Adopt add-ons' own route settings into the network route, once.
 
     ``take`` lists them (add-on key, route, fields and the secret names of
-    the password and auth key); each one becomes its add-on's override, its
-    credentials move to the route's secrets when those are still empty, and
+    the password and auth key); each one becomes its add-on's override (a
+    ``direct`` one none), its credentials move to the route's secrets when
+    those are still empty and belong to the same proxy or exit node, and
     ``drop(addon_key, copied)`` removes the old fields from the add-on.
     ``copied`` is true only when every credential reads back unchanged from
     the route's secret; only then may the add-on's own ones be deleted, so a
@@ -869,7 +899,7 @@ async def migrate_addon_routes(
     adopted = 0
     for item in found:
         route = getattr(item, "route", None)
-        if route not in ("proxy", "tailscale"):
+        if route not in ("direct", "proxy", "tailscale"):
             continue
         try:
             new = adopt_settings(
@@ -901,6 +931,9 @@ async def migrate_addon_routes(
                 continue
             value = secrets_get(source)
             if value is None:
+                continue
+            if not _credential_belongs(new, item, source_attr):
+                copied = False
                 continue
             if secrets_get(target) is None:
                 secrets_put(target, value)
