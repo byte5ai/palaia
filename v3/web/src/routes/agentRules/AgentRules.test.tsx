@@ -487,6 +487,41 @@ describe("Agent rules › Projects", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Save text" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith("palaia", "Use pnpm."));
   });
+
+  it("keeps what is typed while a save runs: the text waits until the new version is in", async () => {
+    let done: () => void = () => {};
+    const save = vi.spyOn(api, "setProjectAgentText").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          done = () => resolve({ body: "Use pnpm.", version: 1, updated: STAMP });
+        }),
+    );
+    mount("/agent-rules?view=projects");
+    const card = await screen.findByTestId("project-palaia");
+    const field = within(card).getByLabelText("Text");
+    fireEvent.change(field, { target: { value: "Use pnpm." } });
+    fireEvent.click(within(card).getByRole("button", { name: "Save text" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith("palaia", "Use pnpm."));
+
+    // While the save and the refresh after it run, the text takes no input
+    // the new version would throw away.
+    expect(within(card).getByLabelText("Text")).toHaveAttribute("readonly");
+    vi.mocked(api.agentRules).mockResolvedValue(
+      overview({
+        projects: overview().projects.map((p) =>
+          p.id === "palaia" ? { ...p, text: { body: "Use pnpm.", version: 1, updated: STAMP } } : p,
+        ),
+      }),
+    );
+    await act(async () => done());
+    await waitFor(() =>
+      expect(within(screen.getByTestId("project-palaia")).getByLabelText("Text")).not.toHaveAttribute("readonly"),
+    );
+    const fresh = within(screen.getByTestId("project-palaia")).getByLabelText("Text");
+    expect(fresh).toHaveValue("Use pnpm.");
+    fireEvent.change(fresh, { target: { value: "Use pnpm. Run the tests." } });
+    expect(fresh).toHaveValue("Use pnpm. Run the tests.");
+  });
 });
 
 describe("Agent rules › history", () => {
