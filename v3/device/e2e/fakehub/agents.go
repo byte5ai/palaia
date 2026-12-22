@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 // The agent-rules endpoints (SPEC-710, device contract), with simple
@@ -24,11 +25,13 @@ type AgentsBriefingRequest struct {
 	Remotes []string `json:"remotes"`
 }
 
-// AgentsSlotRequest names one of the device's slots.
+// AgentsSlotRequest names one of the device's slots. IncludeText nil is a
+// request without the field, which the hub reads as true.
 type AgentsSlotRequest struct {
 	Slot         string   `json:"slot"`
 	Apps         []string `json:"apps"`
 	IncludeRules bool     `json:"include_rules"`
+	IncludeText  *bool    `json:"include_text"`
 }
 
 // AgentsRepoRequest is one registered repo in a sync request.
@@ -93,13 +96,17 @@ type AgentsReport struct {
 type Agents struct {
 	Revision int64
 	Stopped  bool
-	// UserContent is the block content per user-level slot; a slot not in
-	// the map gets null (palaia has nothing for it).
+	// UserContent is the agent text per user-level slot, sent when the
+	// slot asks for the text; UserRules is the rules part per slot, sent
+	// when it asks for the rules. A slot with neither gets null (palaia has
+	// nothing for it).
 	UserContent map[string]string
-	// Projects maps a normalised remote to its project; ProjectContent is
-	// the content per project id and slot.
+	UserRules   map[string]string
+	// Projects maps a normalised remote to its project; ProjectContent and
+	// ProjectRules are the text and the rules per project id and slot.
 	Projects       map[string]AgentsProject
 	ProjectContent map[string]map[string]string
+	ProjectRules   map[string]map[string]string
 	Hooks          []AgentsHook
 	// Briefing is the briefing text per app; BriefingProject, when set, is
 	// added for a request whose remotes name a project.
@@ -116,8 +123,9 @@ type Agents struct {
 
 func (h *Hub) agentsState() *Agents {
 	if h.agents == nil {
-		h.agents = &Agents{UserContent: map[string]string{}, Projects: map[string]AgentsProject{},
-			ProjectContent: map[string]map[string]string{}, Briefing: map[string]string{}, BriefingProject: map[string]string{}}
+		h.agents = &Agents{UserContent: map[string]string{}, UserRules: map[string]string{}, Projects: map[string]AgentsProject{},
+			ProjectContent: map[string]map[string]string{}, ProjectRules: map[string]map[string]string{},
+			Briefing: map[string]string{}, BriefingProject: map[string]string{}}
 	}
 	return h.agents
 }
@@ -217,15 +225,24 @@ func (h *Hub) agentsSync(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	a := h.agentsState()
 	a.syncs = append(a.syncs, in)
-	content := func(m map[string]string, slot string) any {
-		if c, ok := m[slot]; ok {
-			return c
+	// content is the slot's block as the hub renders it: the agent text
+	// when asked for, then the rules when asked for; null when neither.
+	content := func(text, rules map[string]string, s AgentsSlotRequest) any {
+		var parts []string
+		if t, ok := text[s.Slot]; ok && (s.IncludeText == nil || *s.IncludeText) {
+			parts = append(parts, t)
 		}
-		return nil
+		if r, ok := rules[s.Slot]; ok && s.IncludeRules {
+			parts = append(parts, r)
+		}
+		if len(parts) == 0 {
+			return nil
+		}
+		return strings.Join(parts, "\n\n")
 	}
 	user := []map[string]any{}
 	for _, s := range in.UserSlots {
-		user = append(user, map[string]any{"slot": s.Slot, "content": content(a.UserContent, s.Slot)})
+		user = append(user, map[string]any{"slot": s.Slot, "content": content(a.UserContent, a.UserRules, s)})
 	}
 	repos := []map[string]any{}
 	for _, rp := range in.Repos {
@@ -234,7 +251,7 @@ func (h *Hub) agentsSync(w http.ResponseWriter, r *http.Request) {
 		for _, s := range rp.Slots {
 			var c any
 			if p != nil {
-				c = content(a.ProjectContent[p.ID], s.Slot)
+				c = content(a.ProjectContent[p.ID], a.ProjectRules[p.ID], s)
 			}
 			slots = append(slots, map[string]any{"slot": s.Slot, "content": c})
 		}

@@ -54,17 +54,18 @@ type plannedFile struct {
 	repo         *Repo
 	apps         []string
 	includeRules bool
+	includeText  bool
 }
 
 func (e *engine) plan() []plannedFile {
 	var out []plannedFile
 	for _, u := range slotsFor(e.l.Apps, false) {
-		out = append(out, plannedFile{path: e.p.userSlotPath(u.slot), slot: u.slot, level: "user", apps: u.apps, includeRules: u.includeRules})
+		out = append(out, plannedFile{path: e.p.userSlotPath(u.slot), slot: u.slot, level: "user", apps: u.apps, includeRules: u.includeRules, includeText: u.includeText})
 	}
 	for i := range e.l.Repos {
 		r := &e.l.Repos[i]
 		for _, u := range slotsFor(e.l.Apps, true) {
-			out = append(out, plannedFile{path: filepath.Join(r.Path, projectSlotFile(u.slot)), slot: u.slot, level: "project", repo: r, apps: u.apps, includeRules: u.includeRules})
+			out = append(out, plannedFile{path: filepath.Join(r.Path, projectSlotFile(u.slot)), slot: u.slot, level: "project", repo: r, apps: u.apps, includeRules: u.includeRules, includeText: u.includeText})
 		}
 	}
 	return out
@@ -81,7 +82,7 @@ func (e *engine) appsList() []hub.AgentsApp {
 }
 
 func slotRequest(pf plannedFile) hub.AgentsSlotRequest {
-	return hub.AgentsSlotRequest{Slot: pf.slot, Apps: append([]string{}, pf.apps...), IncludeRules: pf.includeRules}
+	return hub.AgentsSlotRequest{Slot: pf.slot, Apps: append([]string{}, pf.apps...), IncludeRules: pf.includeRules, IncludeText: pf.includeText}
 }
 
 // request is the sync request for the plan.

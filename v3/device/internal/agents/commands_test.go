@@ -196,6 +196,43 @@ func TestInteractiveSetupAsksPerFile(t *testing.T) {
 	}
 }
 
+// Rules in the file without agent text: the hub is asked for the rules
+// only, so a deselected global or project agent text never reaches a file.
+func TestDeselectedAgentTextIsNotWritten(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := makeRepo(t, filepath.Join(w.home, "src", "app"), "git@github.com:o/app.git")
+	w.h.SetAgents(func(a *fakehub.Agents) {
+		a.UserContent["codex"] = "Global agent text."
+		a.UserRules["codex"] = "## palaia rules\n- global rule"
+		a.Projects["github.com/o/app"] = fakehub.AgentsProject{ID: "app", Name: "app"}
+		a.ProjectContent["app"] = map[string]string{"agents": "Project agent text."}
+		a.ProjectRules["app"] = map[string]string{"agents": "## palaia rules\n- project rule"}
+	})
+	w.must("", "setup", "--app", "codex", "--no-hook", "--no-files", "--yes")
+	w.must("", "repo", "add", repo, "--yes")
+	if got := read(t, filepath.Join(w.codex, "AGENTS.md")); got != block("## palaia rules\n- global rule") {
+		t.Errorf("codex AGENTS.md carries more than the rules:\n%s", got)
+	}
+	if got := read(t, filepath.Join(repo, "AGENTS.md")); got != block("## palaia rules\n- project rule") {
+		t.Errorf("repo AGENTS.md carries more than the rules:\n%s", got)
+	}
+	req := w.h.AgentsSyncs()[len(w.h.AgentsSyncs())-1]
+	slots := append(append([]fakehub.AgentsSlotRequest{}, req.UserSlots...), req.Repos[0].Slots...)
+	for _, s := range slots {
+		if !s.IncludeRules || s.IncludeText == nil || *s.IncludeText {
+			t.Errorf("slot %+v must ask for the rules and not for the text", s)
+		}
+	}
+	// With the agent text chosen, both come.
+	w.must("", "setup", "--app", "codex", "--no-hook", "--files", "--yes")
+	if got := read(t, filepath.Join(w.codex, "AGENTS.md")); got != block("Global agent text.\n\n## palaia rules\n- global rule") {
+		t.Errorf("codex AGENTS.md with text:\n%s", got)
+	}
+}
+
 func TestSetupWithoutATerminalNeedsExplicitChoices(t *testing.T) {
 	w := newWorld(t)
 	if err := os.MkdirAll(w.claude, 0o755); err != nil {

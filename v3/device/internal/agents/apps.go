@@ -206,11 +206,13 @@ func projectSlotOf(app string, apps map[string]*AppChoice) string {
 	return ""
 }
 
-// slotUse is one slot with the apps that read palaia's block in it.
+// slotUse is one slot with the apps that read palaia's block in it, and
+// which parts of the block they asked for.
 type slotUse struct {
 	slot         string
 	apps         []string
 	includeRules bool
+	includeText  bool
 }
 
 // slotsFor lists the slots the set-up apps use at one level, sorted.
@@ -233,6 +235,9 @@ func slotsFor(apps map[string]*AppChoice, project bool) []slotUse {
 		u.apps = append(u.apps, app)
 		if c.Mode == modeFile {
 			u.includeRules = true
+		}
+		if c.Files {
+			u.includeText = true
 		}
 	}
 	out := make([]slotUse, 0, len(by))

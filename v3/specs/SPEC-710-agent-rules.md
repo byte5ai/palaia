@@ -217,9 +217,10 @@ of <App> in <project>. Where two disagree, the later, more specific one wins.
   block can exceed 4,096.
 
 ## Agent files (`render_file_block`)
-`render_file_block(store, level, project_id | None, apps, include_rules)`:
-the global or project agent text, then — only with `include_rules` (the
-apps in file mode that read this file) — the rules of the levels that file
+`render_file_block(store, level, project_id | None, apps, include_rules, include_text)`:
+the global or project agent text — only with `include_text` (some app that
+reads this file has the agent text chosen for it) — then — only with
+`include_rules` (the apps in file mode that read this file) — the rules of the levels that file
 serves (user-level file: levels 1–2; project file: levels 3–4), rules for
 only some of the reading apps labelled "(Codex only)". Wrapped in:
 
@@ -325,12 +326,14 @@ palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
 - `POST /gateway/v1/agents/briefing` `{app, cwd?, remotes: []}` →
   `{text, chars, revision, project: {id, name} | null}`; a stopped
   computer gets an empty text.
-- `POST /gateway/v1/agents/sync` `{revision?, apps: [{app, mode: "hook"|"file", files}], user_slots: [{slot, apps, include_rules}], repos: [{repo, path, remotes, slots: [{slot, apps, include_rules}]}]}` →
+- `POST /gateway/v1/agents/sync` `{revision?, apps: [{app, mode: "hook"|"file", files}], user_slots: [{slot, apps, include_rules, include_text}], repos: [{repo, path, remotes, slots: [{slot, apps, include_rules, include_text}]}]}` →
   `{revision, stopped, user_slots: [{slot, content}], repos: [{repo, project, slots: [{slot, content}]}], hooks: [{id, name, event, matcher, command, timeout_s, apps, version, sha}]}`.
   A slot is the device's own name for a file: user level `claude`, `codex`,
   `gemini`, `antigravity`; project level `claude-local`, `agents`, `gemini`.
-  The device says which slots it serves, which apps read each, and whether
-  rules go in (some reading app is in file mode); the hub answers with the
+  The device says which slots it serves, which apps read each, whether
+  rules go in (some reading app is in file mode) and whether the agent text
+  goes in (some reading app has it chosen; `include_text` defaults to true);
+  the hub answers with the
   block's content, or `null` when palaia has nothing for that slot (the
   device then takes an unchanged block out). `repo` is the first 12 hex
   digits of the sha256 of the repo's path.

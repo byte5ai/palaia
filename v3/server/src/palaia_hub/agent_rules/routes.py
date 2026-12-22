@@ -523,6 +523,7 @@ class SlotRequest(_Body):
     slot: str = Field(max_length=40)
     apps: list[str] = Field(default_factory=list, max_length=len(APPS))
     include_rules: bool = False
+    include_text: bool = True
 
 
 class RepoRequest(_Body):
@@ -625,7 +626,11 @@ def build_agent_rules_device_router(
             {
                 "slot": slot.slot,
                 "content": render_file_block(
-                    doc, project_id=None, apps=slot.apps, include_rules=slot.include_rules
+                    doc,
+                    project_id=None,
+                    apps=slot.apps,
+                    include_rules=slot.include_rules,
+                    include_text=slot.include_text,
                 ),
             }
             for slot in body.user_slots
@@ -647,6 +652,7 @@ def build_agent_rules_device_router(
                                 project_id=project.id,
                                 apps=slot.apps,
                                 include_rules=slot.include_rules,
+                                include_text=slot.include_text,
                             )
                             if project
                             else None,
