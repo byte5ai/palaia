@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from palaia_hub.agent_rules.models import HISTORY_MAX, RULE_TEXT_MAX
+from palaia_hub.agent_rules.render import render_briefing
 from palaia_hub.agent_rules.service import (
     AgentRulesError,
     HookInput,
@@ -101,6 +102,59 @@ def test_an_override_points_only_at_a_less_specific_rule(tmp_path: Path) -> None
     svc.remove_rule(general, by=OWNER)
     found = svc.load().rule(web)
     assert found is not None and found.overrides == [for_codex]
+
+
+def test_a_scope_change_never_leaves_two_rules_overriding_each_other(tmp_path: Path) -> None:
+    """Only the changed rule's own overrides were checked: a rule that
+    another rule overrides could become as specific as that one, override
+    it back, and both vanished from the briefing."""
+    svc = make_service(tmp_path)
+    add_project(svc)
+    general = rule(svc, "General.")
+    for_codex = rule(svc, "For Codex.", apps=["codex"], overrides=[general])
+    before = svc.load()
+
+    for data in (
+        # Into the project and overriding back: both would be left out.
+        RuleInput(text="General.", project="web", overrides=[for_codex]),
+        # Only into the project: the Codex rule would hide a more specific one.
+        RuleInput(text="General.", project="web"),
+        RuleInput(text="General.", apps=["codex"]),
+    ):
+        with pytest.raises(AgentRulesError) as exc:
+            svc.update_rule(general, data, by=OWNER)
+        message = _refused(exc, 400)
+        assert for_codex in message, message
+    assert svc.load() == before
+    briefing = render_briefing(svc.load(), "codex", "web").text
+    assert "For Codex." in briefing
+
+
+def test_a_restore_never_leaves_an_override_against_the_precedence(tmp_path: Path) -> None:
+    svc = make_service(tmp_path)
+    add_project(svc)
+    specific = rule(svc, "Specific.", project="web", apps=["codex"])
+    svc.update_rule(specific, RuleInput(text="Specific."), by=OWNER)
+    for_codex = rule(svc, "For Codex.", apps=["codex"], overrides=[specific])
+    before = svc.load()
+
+    with pytest.raises(AgentRulesError) as exc:
+        svc.restore_rule(specific, 1, by=OWNER)
+
+    assert for_codex in _refused(exc, 400)
+    assert svc.load() == before
+    # Back to a removed version: nothing keeps overriding the rule, as after
+    # a removal.
+    svc.remove_rule(specific, by=OWNER)
+    svc.restore_rule(specific, 2, by=OWNER)
+    svc.update_rule(
+        for_codex, RuleInput(text="For Codex.", apps=["codex"], overrides=[specific]), by=OWNER
+    )
+    svc.restore_rule(specific, 3, by=OWNER)
+    doc = svc.load()
+    found, other = doc.rule(specific), doc.rule(for_codex)
+    assert found is not None and found.removed
+    assert other is not None and other.overrides == []
 
 
 def test_a_change_over_the_budget_is_refused_and_says_where(tmp_path: Path) -> None:
