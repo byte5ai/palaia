@@ -459,7 +459,7 @@ func (e *engine) desiredHooks(app string) (specs []hookSpec, unsupported []strin
 	sort.Strings(ids)
 	for _, id := range ids {
 		h := e.l.Approved[id]
-		if !contains(h.Apps, app) || !validHookID.MatchString(id) {
+		if !contains(h.Apps, app) || !validHookID.MatchString(id) || h.ID != id {
 			continue
 		}
 		ev := appEvent(h.Event, app)
@@ -467,7 +467,9 @@ func (e *engine) desiredHooks(app string) (specs []hookSpec, unsupported []strin
 			unsupported = append(unsupported, id)
 			continue
 		}
-		specs = append(specs, hookSpec{id: id, event: ev, matcher: h.Matcher, command: hookCommand(e.program, id), timeout: max(h.TimeoutS, 1) * unit})
+		// The entry names the app and the approved version it is written
+		// for, so it can only ever start that version's command in that app.
+		specs = append(specs, hookSpec{id: id, event: ev, matcher: h.Matcher, command: hookCommand(e.program, hookEntryArgs(h, app)), timeout: max(h.TimeoutS, 1) * unit})
 	}
 	return specs, unsupported
 }

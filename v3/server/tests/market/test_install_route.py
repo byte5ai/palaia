@@ -276,6 +276,37 @@ async def test_apply_routes_names_the_add_ons_it_could_not_put_on_the_route(
         assert _service(production).route_failures() == {}
 
 
+async def test_an_add_on_that_cannot_be_rebuilt_is_not_left_on_its_direct_way_out(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """#1269 item 5: a direct add-on runs with a secret deleted since. On a
+    switch to the proxy palaia cannot rebuild how it was started: that is a
+    failure to put it on its route, never a success, and the container,
+    which still has its direct way out, is stopped until it can be put on
+    its route."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _install_listed(
+            http,
+            production,
+            _entry("acme.tool", http_upstream),
+            {"region": "eu", "api_key": SECRET},
+        )
+        record = service.installed_store.get(KEY)
+        assert fake.applied[-1][1].route is None
+        for name in record.secret_env.values():
+            assert service.secret_store.delete(name)
+        applied = len(fake.applied)
+        service.route_provider = Routes()
+        with pytest.raises(MarketInstallError, match="Addon Tool"):
+            await service.apply_routes()
+        assert KEY in service.route_failures()
+        assert len(fake.applied) == applied
+        assert KEY in fake.stopped
+
+
 async def test_an_unreachable_supervisor_leaves_every_add_on_listed_as_not_on_its_route(
     tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:
@@ -407,6 +438,50 @@ async def test_a_drop_cut_off_by_a_process_end_keeps_secrets_it_was_not_told_to_
         assert record.plain_env == {"REGION": "eu"} and record.secret_env == {}
         stored = _secret(restarted, found.proxy_password_secret)
         assert stored == (None if delete_secrets else PROXY_PASSWORD)
+
+
+@pytest.mark.parametrize("own_route", ["proxy", "direct"])
+async def test_the_migration_leaves_a_stopped_add_on_stopped(
+    tmp_path: Path,
+    http_upstream: HttpUpstream,
+    monkeypatch: pytest.MonkeyPatch,
+    own_route: str,
+) -> None:
+    """#1269 item 4: an add-on the owner stopped is not started to move its
+    route settings; the move waits until it runs again."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        config = {"region": "eu", "route": own_route, "proxy_url": "http://proxy.example.net:3128"}
+        if own_route == "proxy":
+            config["proxy_password"] = PROXY_PASSWORD
+        await _install_listed(http, production, _settings_entry(http_upstream), config)
+        running = fake._status
+
+        def stopped(key: str) -> Any:
+            return running(key).model_copy(update={"state": "exited", "address": None})
+
+        monkeypatch.setattr(fake, "_status", stopped)
+        service.route_provider = Routes()
+        applied = len(fake.applied)
+        found = await service.take_route_settings()
+        for item in found:
+            await service.drop_route_settings(item.addon_key, delete_secrets=True)
+        assert len(fake.applied) == applied
+        record = service.installed_store.get(KEY)
+        assert record.plain_env["ROUTE"] == own_route
+        if own_route == "proxy":
+            assert _secret(production, record.secret_env["PROXY_PASSWORD"]) == PROXY_PASSWORD
+
+        # Running again: the next start moves them.
+        monkeypatch.undo()
+        found = await service.take_route_settings()
+        for item in found:
+            await service.drop_route_settings(item.addon_key, delete_secrets=True)
+        record = service.installed_store.get(KEY)
+        assert "ROUTE" not in record.plain_env
+        assert len(fake.applied) == applied + 1
 
 
 async def test_a_tailscale_route_names_its_auth_key(

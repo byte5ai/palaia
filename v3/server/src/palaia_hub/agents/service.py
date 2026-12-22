@@ -1277,11 +1277,15 @@ def _automation_pending(automation: str, text: str, order: int) -> _Pending:
 def _messenger_input(item: Taken) -> UntrustedInput:
     """One taken message as untrusted input: the source names only the
     envelope and its writer (it is cut short); the subject travels with the
-    body, whole (#1148: a message without a body is all subject)."""
+    body, whole (#1148: a message without a body is all subject). The
+    message is never cut (#1269): the run acknowledged it when it took it,
+    and the messenger's caps keep it within one run."""
     text = f"subject: {item.subject}\n\n{item.body or '(no text)'}"
     if item.refs:
         text += "\nrefs: " + ", ".join(item.refs)
-    return UntrustedInput(f"messenger message {item.id} from {item.sender} ({item.type})", text)
+    return UntrustedInput(
+        f"messenger message {item.id} from {item.sender} ({item.type})", text, whole=True
+    )
 
 
 def _fitting(waiting: list[Taken]) -> list[Taken]:

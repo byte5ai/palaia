@@ -168,6 +168,31 @@ func (d *device) mustAgents(t *testing.T, stdin string, args ...string) string {
 	return r.stdout + r.stderr
 }
 
+// entryArgs are the `palaia agents …` arguments of palaia's entry for hook
+// id under event in a Codex hooks.json, as Codex passes them.
+func entryArgs(t *testing.T, path, event, id string) []string {
+	t.Helper()
+	var cfg struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal([]byte(mustRead(t, path)), &cfg); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	for _, g := range cfg.Hooks[event] {
+		for _, h := range g.Hooks {
+			if _, rest, ok := strings.Cut(h.Command, `" agents `); ok && strings.HasPrefix(rest, "hook "+id+" ") {
+				return strings.Fields(rest)
+			}
+		}
+	}
+	t.Fatalf("no palaia entry for hook %s under %s in %s", id, event, path)
+	return nil
+}
+
 func mustRead(t *testing.T, path string) string {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -272,10 +297,11 @@ func TestAgentRules(t *testing.T) {
 	if !strings.Contains(out, e2eHookCmd) {
 		t.Errorf("approve does not show the command:\n%s", out)
 	}
-	if hooks := mustRead(t, hooksJSON); !strings.Contains(hooks, `agents hook `+hookID+`"`) || !strings.Contains(hooks, `"PostToolUse"`) {
+	if hooks := mustRead(t, hooksJSON); !strings.Contains(hooks, `agents hook `+hookID+` --app codex --sha `) || !strings.Contains(hooks, `"PostToolUse"`) {
 		t.Errorf("approved hook not written:\n%s", hooks)
 	}
-	if r := d.agents(t, "{}", "hook", hookID); r.code != 0 || !strings.Contains(r.stdout, "e2e-hook-ran") {
+	entry := entryArgs(t, hooksJSON, "PostToolUse", hookID)
+	if r := d.agents(t, "{}", entry...); r.code != 0 || !strings.Contains(r.stdout, "e2e-hook-ran") {
 		t.Errorf("approved hook: %+v", r)
 	}
 

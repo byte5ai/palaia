@@ -110,6 +110,25 @@ func (h *HookVersion) fingerprint() string {
 	return hex.EncodeToString(sum[:])
 }
 
+// entrySHA binds one hook entry to exactly what was approved here for one
+// app: the hook id, the app whose config holds the entry, the app's event,
+// the matcher, the command and the timeout. palaia writes it onto the
+// entry's command line; the runner runs the approved command only when the
+// entry that invoked it carries the value of the version approved now for
+// that app. An entry left from another version, another event or matcher,
+// or another app's approval therefore runs nothing, wherever it was left.
+func (h *HookVersion) entrySHA(app string) string {
+	s := strings.Join([]string{"palaia-hook-entry-1", h.ID, app, appEvent(h.Event, app), h.Matcher, h.Command, strconv.Itoa(h.TimeoutS)}, "\x00")
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
+// hookEntryArgs is what follows `agents hook ` in the entry of approved
+// hook h in app's config.
+func hookEntryArgs(h *HookVersion, app string) string {
+	return h.ID + " --app " + app + " --sha " + h.entrySHA(app)
+}
+
 // Repo is a repo registered on this computer.
 type Repo struct {
 	Path    string   `json:"path"`

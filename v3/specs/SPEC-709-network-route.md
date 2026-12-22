@@ -46,6 +46,8 @@ network:
   tailscale_exit_node: null  # the exit node's name or Tailscale IP address (IPv4 or IPv6)
   overrides:                 # component -> direct | proxy | tailscale
     "aitool:agy": tailscale
+  proxy_password_id: 3f…     # set by palaia only: which stored password belongs here
+  tailscale_auth_key_id: "-" # "-": none on purpose
 ```
 - Secrets, in the secret store (SPEC-302), never in config.yaml, a
   settings response, a log or a tool result:
@@ -54,7 +56,18 @@ network:
   together with settings it accepts (a refused proxy address never leaves
   its password with the proxy set before); the write-only
   `PUT /api/secrets/<name>` (and `palaia_secret_set`) also write them, and
-  a change re-applies the route.
+  a change re-applies the route. Both ways go through the same change of
+  the network service (see "Consistency") and the same check of who may
+  write the name: a secret an agent target names, or a held one, needs the
+  owner's session on either way.
+- `proxy_password_id` and `tailscale_auth_key_id` say which stored value of
+  each credential belongs to these settings: a keyed hash
+  (`hex(HMAC-SHA256(route key, "palaia-route-credential:" + value))[:32]`),
+  never the value; `-` means none on purpose. Only palaia writes them, in
+  the same `config.yaml` write as the address the credential belongs to;
+  no request sets them and no response shows them. Settings from before
+  rc24 have none and are pinned to the stored credentials at the next
+  start.
 - Validation: `proxy_url` is `http://` or `socks5://` (`socks5h://` is
   accepted and stored as `socks5://`; the gateway always lets the proxy
   resolve names), host and port required, no user info, no path. `proxy`
@@ -113,11 +126,12 @@ following a proxy named in the hub's own environment, issue #1045). For
   add-on and script step, with the alias `palaia-route`.
 - Configuration: one environment variable `PALAIA_ROUTE_CONFIG`, JSON:
   ```json
-  {"version": 1, "key": "<64 hex>", "default": "direct",
+  {"version": 2, "key": "<64 hex>", "default": "direct",
    "proxy": {"url": "socks5://proxy.example.net:1080", "username": "u", "password": "p"},
    "tailscale": {"exit_node": "home-router", "auth_key": "tskey-…", "hostname": "palaia-route"},
    "routes": {"hub": "proxy", "aitool-agy": "tailscale", "addon-browser": "tailscale"}}
   ```
+  `version` is 2 (component credentials bound to their route, below).
   `default` is the server-wide route, for a component that has no entry in
   `routes`. `proxy`/`tailscale` are `null` when unused. A change recreates the
   container; the Tailscale state on the volume keeps the device signed in.
@@ -125,10 +139,17 @@ following a proxy named in the hub's own environment, issue #1045). For
   plain-HTTP requests) need `Proxy-Authorization: Basic`. User name:
   `<component>[.<tag>]`, component `hub`, `addon-<key>` or `aitool-<tool>`,
   tag `[a-z0-9]{1,16}` (e.g. one run). Password:
-  `hex(HMAC-SHA256(key, "palaia-route:" + username))[:40]`. The component
-  decides the route (`routes`, else `default`); a bad credential gets 407,
-  and a component whose route is `direct` gets 403: it must not use the
-  gateway at all.
+  `hex(HMAC-SHA256(key, "palaia-route:" + username + ":" + binding))[:40]`,
+  where `binding` is `hex(SHA-256(canonical JSON of {"kind": <the
+  component's route in this configuration>, "upstream": <that route's
+  section of this configuration, or null>}))` (keys sorted, no spaces). So
+  a credential opens the gateway only while it runs exactly the route the
+  owner wants for that component: one minted for a later route is refused
+  by a gateway still running an earlier one, and one from an earlier route
+  (a container that was not put on its new route) is refused once the
+  gateway runs the new one. The component decides the route (`routes`,
+  else `default`); a bad or stale credential gets 407, and a component
+  whose route is `direct` gets 403: it must not use the gateway at all.
 - Upstreams: HTTP proxy (CONNECT, `Proxy-Authorization` when a user name is
   set), SOCKS5 (user/password auth RFC 1929 when set; names resolved by the
   proxy), Tailscale: `tailscaled --tun=userspace-networking
@@ -158,9 +179,14 @@ following a proxy named in the hub's own environment, issue #1045). For
   the hash of the configuration the gateway was created with (its label).
   The hub counts a route change as applied only when it is the hash of what
   it asked for; until then it hands nobody the gateway's address (fail
-  closed), the dashboard shows the route unreachable, and the hub applies
-  the change again every minute. An add-on that could not be put on its
-  route yet is shown failing and not enforced, and is tried again as well.
+  closed), no script step with internet access runs, the hub asks the
+  supervisor to remove a gateway that runs anything else (`PUT /v1/route`
+  with `null`), the dashboard shows the route unreachable, and the hub
+  applies the change again every minute. An add-on that could not be put on
+  its route yet is shown failing and not enforced, and is tried again as
+  well; one that still has its direct way out while its route is not
+  direct is stopped (`POST /v1/addons/<key>/stop`) and started on its
+  route once that works.
 - `AddonSpec.route: {"env": {…}} | null`. With a route the container gets
   that env on top of its own, is not joined to the egress network, and the
   gateway is joined to its network with the alias `palaia-route`. The route
@@ -169,7 +195,47 @@ following a proxy named in the hub's own environment, issue #1045). For
   the container.
 - `JobSpec.route: {"env": {…}} | null`: with network access and a route,
   the step runs on its own internal network with the gateway as its only way
-  out; the network is removed afterwards.
+  out; the network is removed afterwards. The hub hands out a step's route
+  only while the gateway is confirmed to run the current configuration;
+  otherwise the step does not run and says why.
+
+## Consistency (issue #1269)
+Three states are kept apart: what the owner wants (the `network:`
+settings and the credentials their ids name), what the gateway runs (the
+configuration the supervisor confirms by its hash), and what each
+component uses (the hub's and the helper's proxy URL, each add-on
+container's route label, each script step's route). The invariant, in
+every path (a save, a credential change through `/api/secrets`, a failed
+or late answer of the supervisor, two saves at once, a process end at any
+step, a restart):
+
+1. **A component never uses a route the owner no longer wants.** Every
+   component credential is bound to the component's wanted route
+   (`binding` above), so a container or job that still holds credentials of
+   an earlier route, or a gateway that still runs one, cannot carry its
+   traffic. The hub and the AI tools get the gateway's address only while
+   the gateway is confirmed; it is withdrawn before any change is applied.
+   A gateway the supervisor does not confirm is removed. An add-on whose
+   container still has its direct way out but cannot be put on its route
+   is stopped until it can.
+2. **The status never claims more than is applied.** A supervisor answer
+   that arrives after a change or apply started is about an earlier route
+   and is dropped; so is a gateway status read across a change. An add-on
+   counts as on its route (`enforced: true`) only once the supervisor
+   confirmed its running container has exactly the route the owner wants
+   now and the gateway runs it; a failure, a container left as it was
+   (palaia could not rebuild how it was started) or one not checked yet is
+   never shown as enforced.
+3. **A credential always matches its address.** Every change runs under
+   one lock, from the first write to the add-ons being put on their route,
+   rollback included. A new credential is stored under the staged name
+   `<name>.staged`; it becomes the route's in the one `config.yaml` write
+   that also holds the address and the credential's id; only then does the
+   owner-facing secret take the value and the staged copy go. The route
+   uses only the stored value whose id the settings name. A process end
+   before the `config.yaml` write leaves the old address with the old
+   credential; after it, the staged copy is the new one's, and the next
+   start finishes the move.
 
 ## Host helper (SPEC-701 amendment, helper 1.1.0)
 - `detect`, `run`, `install` and `login` take a required `route` key:
@@ -205,10 +271,11 @@ and whether the component's own traffic went through it.
   connection blocked) plus the gateway's count for that tool: a run since
   the route was applied that left no connection at the gateway means the
   tool **ignores the route**.
-- add-on: applied (container recreated with the route) plus the gateway's
-  count for the add-on: "uses the route (last …)" or "no traffic through the
-  route yet". A catalog entry with `"network_route": "ignored"` is shown as
-  ignoring the route.
+- add-on: applied (the supervisor confirmed its running container has the
+  wanted route, and the gateway runs it) plus the gateway's count for the
+  add-on: "uses the route (last …)" or "no traffic through the route yet".
+  A catalog entry with `"network_route": "ignored"` is shown as ignoring
+  the route.
 - A helper too old for routes, or a kernel without Landlock network rules,
   is shown, never hidden.
 - Settings › AI tools shows the same per tool (`GET /api/ai-tools`:
@@ -237,7 +304,9 @@ and whether the component's own traffic went through it.
   leave the add-on's own settings. The add-on's former Tailscale device can
   be removed in the Tailscale admin console. Route settings the network
   settings refuse stay with the add-on, which keeps using its own route
-  (never direct); the next start tries again. A browser on its own `direct`
+  (never direct); the next start tries again. An add-on that does not run
+  is not started to move them: nothing of it changes until a start of
+  palaia finds it running. A browser on its own `direct`
   route that still has a proxy password or auth key stored gets no
   override; its fields fill the server's empty ones and its credentials
   move as above.
@@ -261,8 +330,9 @@ and whether the component's own traffic went through it.
 - `GET /api/network` → the settings (secrets only as `*_set: bool`) and the
   component list with each override and effective route.
 - `PUT /api/network` → replaces the settings and, when given, stores a new
-  `proxy_password` / `tailscale_auth_key` in the same step (only once the
-  settings are valid; put back if the settings cannot be written), applies.
+  `proxy_password` / `tailscale_auth_key` in the same change (only once the
+  settings are valid; see "Consistency"), applies. Writing a credential
+  needs what `PUT /api/secrets/<name>` needs for that name.
 - `GET /api/network/status`, `POST /api/network/check` → verification.
 
 ## Tests
@@ -270,4 +340,8 @@ Route applied per component kind (hub transport, add-on spec and network
 topology, script step, helper env and confinement), `NO_PROXY` for local
 and tailnet, secrets never in responses, logs or the gateway's status,
 migration of the browser's old setting, "ignores the route" detection,
-gateway credential and destination rules, dashboard.
+gateway credential and destination rules, dashboard. The consistency
+invariant: a failed switch, a late supervisor answer, concurrent saves, a
+save cut off between its writes, an add-on that cannot be rebuilt, a
+stopped add-on during the migration, and the owner check on both ways a
+credential is written.

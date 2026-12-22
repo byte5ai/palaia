@@ -65,6 +65,13 @@ MAX_SUBJECT_CHARS = 200
 #: body of emoji cost four times a body of ASCII.
 MAX_BODY_BYTES = 4096
 
+#: Hard cap on ``refs``, in characters of all entries together (issue
+#: #1269). The subject and body caps alone left an envelope unbounded: a
+#: palaia agent's run takes the oldest waiting message whole, and one with
+#: 600 references outgrew what a run can take. With this cap every envelope
+#: fits one run (``tests/agents/test_messenger_delivery.py`` holds that).
+MAX_REFS_CHARS = 4096
+
 #: Default time-to-live for an envelope: 24 hours (SPEC-403 deliverable #2).
 DEFAULT_TTL_SECONDS = 86_400.0
 
@@ -354,6 +361,11 @@ _T = define_messages(
                 "{scheme}projects/api-gateway) — refs addresses notes in "
                 "a vault, it is not a free-text field."
             ),
+            "refs_too_long": (
+                "the references in refs are {size} characters together; the limit is "
+                "{limit}. Fix: list them in one memory note and reference that note — "
+                "a message points at a few notes, it does not carry a catalogue."
+            ),
             "ttl_not_positive": (
                 "ttl_seconds must be positive (got {ttl}). Fix: leave it "
                 "unset for the {hours}h default."
@@ -391,6 +403,11 @@ _T = define_messages(
                 "{scheme}<permalink> (z. B. {scheme}projects/api-gateway) — refs adressiert "
                 "Notizen in einem Gedächtnis und ist kein Freitextfeld."
             ),
+            "refs_too_long": (
+                "Die Verweise in refs haben zusammen {size} Zeichen; erlaubt sind {limit}. "
+                "Lösung: Führ sie in einer Notiz im Gedächtnis auf und verweise auf diese "
+                "Notiz — eine Nachricht zeigt auf wenige Notizen, sie trägt keinen Katalog."
+            ),
             "ttl_not_positive": (
                 "ttl_seconds muss positiv sein (erhalten: {ttl}). Lösung: Lass es leer, dann "
                 "gilt der Standard von {hours} Std."
@@ -426,6 +443,11 @@ _T = define_messages(
                 "La entrada de refs {ref!r} no es una referencia memory://. Solución: "
                 "escríbela como {scheme}<permalink> (p. ej. {scheme}projects/api-gateway); "
                 "refs direcciona notas de una memoria, no es un campo de texto libre."
+            ),
+            "refs_too_long": (
+                "Las referencias de refs suman {size} caracteres; el límite es {limit}. "
+                "Solución: enuméralas en una nota de la memoria y haz referencia a esa "
+                "nota; un mensaje apunta a unas pocas notas, no transporta un catálogo."
             ),
             "ttl_not_positive": (
                 "ttl_seconds debe ser positivo (recibido: {ttl}). Solución: déjalo sin "
@@ -464,6 +486,12 @@ _T = define_messages(
                 "sous la forme {scheme}<permalink> (p. ex. {scheme}projects/api-gateway) — refs "
                 "adresse des notes d'une mémoire, ce n'est pas un champ de texte libre."
             ),
+            "refs_too_long": (
+                "Les références de refs font {size} caractères au total ; la limite est de "
+                "{limit}. Solution : liste-les dans une note de la mémoire et fais référence "
+                "à cette note — un message pointe vers quelques notes, il ne porte pas un "
+                "catalogue."
+            ),
             "ttl_not_positive": (
                 "ttl_seconds doit être positif (reçu : {ttl}). Solution : laisse-le vide pour "
                 "la valeur par défaut de {hours} h."
@@ -499,6 +527,11 @@ _T = define_messages(
                 "La voce di refs {ref!r} non è un riferimento memory://. Soluzione: scrivila "
                 "come {scheme}<permalink> (es. {scheme}projects/api-gateway): refs indirizza "
                 "note di una memoria, non è un campo di testo libero."
+            ),
+            "refs_too_long": (
+                "I riferimenti in refs sono {size} caratteri in tutto; il limite è {limit}. "
+                "Soluzione: elencali in una nota della memoria e rimanda a quella nota: un "
+                "messaggio indica poche note, non trasporta un catalogo."
             ),
             "ttl_not_positive": (
                 "ttl_seconds deve essere positivo (ricevuto: {ttl}). Soluzione: lascialo "
@@ -613,7 +646,8 @@ def check_body(body: str) -> str:
 
 
 def check_refs(refs: list[str] | None) -> list[str]:
-    """The refs list, whitespace-trimmed, every entry scheme-qualified."""
+    """The refs list, whitespace-trimmed, every entry scheme-qualified, and
+    no longer together than :data:`MAX_REFS_CHARS`."""
     cleaned: list[str] = []
     for ref in refs or []:
         text = ref.strip()
@@ -624,6 +658,9 @@ def check_refs(refs: list[str] | None) -> list[str]:
         # Issue #396: the test above is case-insensitive; the resolver is
         # not, so `MEMORY://x` is normalised to the scheme it will look up.
         cleaned.append(MEMORY_SCHEME + text[len(MEMORY_SCHEME) :])
+    size = sum(len(ref) for ref in cleaned)
+    if size > MAX_REFS_CHARS:
+        raise InvalidEnvelopeError(_T("refs_too_long", size=size, limit=MAX_REFS_CHARS))
     return cleaned
 
 
@@ -699,6 +736,7 @@ __all__ = [
     "EVERYONE_QUERY",
     "MAX_BODY_BYTES",
     "MAX_BROADCAST_RECIPIENTS",
+    "MAX_REFS_CHARS",
     "MAX_SUBJECT_CHARS",
     "MAX_TTL_SECONDS",
     "MEMORY_SCHEME",

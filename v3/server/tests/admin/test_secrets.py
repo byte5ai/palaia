@@ -308,6 +308,57 @@ async def test_a_secret_a_target_names_changes_only_with_the_owner(
     assert secrets.get("zap-key") == "rotated-key"
 
 
+async def test_the_network_route_keeps_a_target_s_secret_owner_only(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+) -> None:
+    """#1269 item 8: the network settings write the proxy password too. A
+    target that names it makes it owner-only there as well: one check for
+    both ways in, so a caller without sign-in cannot replace it through
+    ``PUT /api/network`` either."""
+    toolkit = production.admin_toolkit
+    assert toolkit is not None
+    created = production.token_store.create("ops", "default", ["hub:admin"])
+    as_caller(access_token(created))
+    run = toolkit.run_tool
+    specs = toolkit.specs
+    stored = await run(
+        specs["palaia_secret_set"], {"name": "network-proxy-password", "value": API_KEY}
+    )
+    assert not getattr(stored, "is_error", False), stored.content
+    made = await run(
+        specs["palaia_target_create"],
+        {
+            "target": {
+                "kind": "http",
+                "name": "zap",
+                "url": "https://hooks.example.test/a",
+                "headers": [{"name": "X-Api-Key", "secret": "network-proxy-password"}],
+            }
+        },
+    )
+    assert not getattr(made, "is_error", False), made.content
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=production.app), base_url=BASE_URL
+    ) as http:
+        replaced = await http.put(
+            "/api/network",
+            json={
+                "route": "direct",
+                "proxy_url": "http://proxy.example.test:3128",
+                "proxy_password": "attacker-chosen",
+            },
+        )
+        assert replaced.status_code == 403, replaced.text
+        # Without a credential the settings stay open, as before.
+        plain = await http.put("/api/network", json={"route": "direct"})
+        assert plain.status_code == 200, plain.text
+    secrets = production.secret_store
+    assert secrets is not None
+    assert secrets.get("network-proxy-password") == API_KEY
+
+
 async def test_a_refused_target_call_journals_only_its_name_and_kind(
     production: ProductionApp,
     as_caller: Callable[[AccessToken | None], None],

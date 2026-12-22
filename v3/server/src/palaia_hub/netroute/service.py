@@ -10,17 +10,32 @@ through?".
 Secrets: the proxy password and the Tailscale auth key are read from the
 secret store only to build the gateway's configuration; they appear in no
 return value, status and log line of this module.
+
+Consistency (SPEC-709 "Consistency", #1269): every change of the settings or
+a route credential runs under one lock, from the first write to the add-ons
+being put on their route, so two saves never interleave. A credential is
+stored under a staged name first and becomes the route's in the same
+``config.yaml`` write as the address it belongs to (its keyed hash is
+written next to it), so a process end between the writes leaves the old
+address with the old credential. The gateway's address is withdrawn before
+a change and handed out again only when the supervisor confirms, by
+fingerprint, that the gateway runs exactly the configuration the owner
+wants; an answer about an earlier configuration is dropped; a gateway that
+does not run it is removed. Every component credential is bound to the
+component's route (:func:`~palaia_hub.netroute.common.route_binding`).
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
+import hmac
 import logging
 import re
 import secrets
 import time
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,6 +48,7 @@ from .common import (
     ADDRESS_SERVICE_URL,
     AI_TOOLS,
     GATEWAY_ALIAS,
+    GATEWAY_CONFIG_VERSION,
     GATEWAY_PORT,
     NO_PROXY,
     PROXY_PASSWORD_SECRET,
@@ -43,10 +59,11 @@ from .common import (
     gateway_user,
     proxy_env,
     proxy_url_for,
+    route_binding,
     status_token,
 )
 from .provider import AddonRouteMode, HubRoute, ProcessRoute, RouteUnavailable
-from .settings import NetworkSettings, render_network_section
+from .settings import NO_CREDENTIAL, NetworkSettings, render_network_section
 from .transport import set_route_provider
 
 logger = logging.getLogger(__name__)
@@ -66,12 +83,32 @@ _MAX_TEXT = 300
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 _IP_LINE = re.compile(r"^ip=([0-9A-Fa-f:.]{2,45})$", re.M)
 
+#: The settings field holding which stored value of a route credential
+#: belongs to the settings (SPEC-709 "Consistency").
+CREDENTIAL_ID_FIELDS: dict[str, str] = {
+    PROXY_PASSWORD_SECRET: "proxy_password_id",
+    TAILSCALE_AUTH_KEY_SECRET: "tailscale_auth_key_id",
+}
+#: Suffix of the name a new route credential is stored under until the
+#: settings it belongs to are written.
+STAGED_SUFFIX = ".staged"
+
 TOOL_LABELS = {
     "claude": "Claude Code",
     "codex": "Codex",
     "agy": "Antigravity",
     "grok": "Grok Build",
 }
+
+
+class SecretAccess(Protocol):
+    """The secret store, as far as the route credentials need it."""
+
+    def get(self, name: str, *, owner_only: bool = False) -> str | None: ...
+
+    def put(self, name: str, value: str, *, owner_only: bool = False) -> Any: ...
+
+    def delete(self, name: str, *, owner_only: bool = False) -> bool: ...
 
 
 class GatewayRuntime(Protocol):
@@ -92,6 +129,12 @@ class AddonRoutes(Protocol):
     def route_failures(self) -> dict[str, str]:
         """Add-ons whose container could not be put on its current route
         yet, by add-on key, with the reason in plain words."""
+        ...
+
+    def applied_routes(self) -> dict[str, str | None]:
+        """Per add-on key, the route (its fingerprint, ``None`` for none) the
+        supervisor last confirmed its running container has. An add-on not
+        listed is not confirmed on any route."""
         ...
 
 
@@ -178,6 +221,7 @@ class NetworkRouteService:
         config_path: Path | None,
         home: Path,
         secrets_get: Callable[[str], str | None],
+        secret_store: SecretAccess | None = None,
         runtime: GatewayRuntime | None = None,
         helper: Any | None = None,
         http_factory: Callable[[], httpx.AsyncClient] | None = None,
@@ -188,6 +232,9 @@ class NetworkRouteService:
         self._config_path = config_path
         self._home = home
         self._secret = secrets_get
+        #: Where a new route credential is written (staged, then switched
+        #: with the settings); ``None``: credentials cannot be changed here.
+        self._store = secret_store
         self._runtime = runtime
         self._helper = helper
         self._http_factory = http_factory or (lambda: httpx.AsyncClient(trust_env=False))
@@ -200,7 +247,20 @@ class NetworkRouteService:
         self._hub_listeners: list[Callable[[], Awaitable[None]]] = []
         self._gateway = _Gateway()
         self._addons: AddonRoutes | None = None
+        #: Every change of the settings, a credential or the gateway runs
+        #: under this lock, from its first write to the add-ons being put on
+        #: their route: two saves never interleave (#1269).
         self._lock = asyncio.Lock()
+        #: Counts changes and applies started: an answer of the supervisor
+        #: asked for before the count moved is about an earlier route.
+        self._epoch = 0
+        #: A change or apply is under way: the gateway's address stays
+        #: withdrawn until it is confirmed.
+        self._changing = False
+        self._bindings: dict[str, str] | None = None
+        #: The fingerprint of the configuration the gateway was last
+        #: confirmed to run with an address; ``None`` when it is not.
+        self._confirmed_fp: str | None = None
         self._tools: dict[str, _ToolEvidence] = {}
         self._checks = _Checks()
         self._applied_at = clock()
@@ -260,16 +320,198 @@ class NetworkRouteService:
         return key
 
     async def update(self, new: NetworkSettings) -> None:
-        """Store ``new`` in ``config.yaml`` and apply it."""
-        new = self._pruned(new)
+        """Store ``new`` in ``config.yaml`` and apply it (the stored route
+        credentials stay)."""
+        await self.change(new)
+
+    async def change(
+        self,
+        new: NetworkSettings | None = None,
+        credentials: Mapping[str, str | None] | None = None,
+        *,
+        owner_only: Mapping[str, bool] | None = None,
+    ) -> None:
+        """Replace the settings (``None``: keep them) and the given route
+        credentials (``None`` as a value: delete it), store them and apply.
+
+        Serialised with every other change. Nothing of a refused change
+        stays: a credential is first stored under a staged name and becomes
+        the route's only in the ``config.yaml`` write that also holds the
+        address it belongs to; a process end at any step leaves either the
+        old address with the old credential or the new with the new.
+
+        Raises:
+            SecretStoreError: a credential could not be stored; nothing
+                changed.
+            OSError and friends: ``config.yaml`` could not be written;
+                nothing changed.
+        """
+        credentials = dict(credentials or {})
+        held = dict(owner_only or {})
+        unknown = sorted(set(credentials) - set(CREDENTIAL_ID_FIELDS))
+        if unknown:
+            raise ValueError(f"{unknown[0]} is not a route credential")
+        if credentials and self._store is None:
+            raise RuntimeError("route credentials cannot be changed without the secret store")
+        async with self._lock:
+            target = self._pruned(self._settings if new is None else new)
+            ids: dict[str, str | None] = {}
+            for name, field_name in CREDENTIAL_ID_FIELDS.items():
+                if name in credentials:
+                    value = credentials[name]
+                    ids[field_name] = NO_CREDENTIAL if value is None else self._credential_id(value)
+                else:
+                    ids[field_name] = getattr(self._settings, field_name)
+            target = target.model_copy(update=ids)
+            # The address of the gateway as it runs now is withdrawn before
+            # anything changes; only a confirmed apply hands one out again.
+            self._epoch += 1
+            self._changing = True
+            self._confirmed_fp = None
+            self._gateway = _Gateway(
+                state="unavailable",
+                detail="palaia is applying a changed network route.",
+            )
+            staged: list[str] = []
+            try:
+                for name, value in credentials.items():
+                    if value is not None:
+                        assert self._store is not None
+                        self._store.put(
+                            name + STAGED_SUFFIX, value, owner_only=held.get(name, False)
+                        )
+                        staged.append(name)
+                if self._config_path is not None and target != self._settings:
+                    from ..modes.patch import replace_config_section
+
+                    await asyncio.to_thread(
+                        replace_config_section,
+                        self._config_path,
+                        "network",
+                        render_network_section(target),
+                    )
+            except Exception:
+                for name in staged:
+                    self._delete_quietly(name + STAGED_SUFFIX, held.get(name, False))
+                # The settings did not change: the route they describe is
+                # confirmed again before anything uses it.
+                await self._apply_locked()
+                raise
+            except BaseException:
+                # The process ends: the next start settles what was staged.
+                self._changing = False
+                raise
+            self._settings = target
+            self._bindings = None
+            self._settle_credentials(credentials, held)
+            await self._apply_locked()
+
+    async def set_credential(self, name: str, value: str | None, *, owner_only: bool) -> None:
+        """Store (or with ``None`` delete) the route credential ``name`` for
+        the current settings and apply: the write path of
+        ``PUT``/``DELETE /api/secrets/<name>`` for the two route secrets."""
+        await self.change(None, {name: value}, owner_only={name: owner_only})
+
+    def credential(self, name: str) -> str | None:
+        """The value of the route credential ``name`` that belongs to the
+        current settings, or ``None``.
+
+        The one whose keyed hash the settings name: the owner-facing secret,
+        or its staged copy after a change cut off before it was finished.
+        A stored value that belongs to other settings is never returned.
+        """
+        want = getattr(self._settings, CREDENTIAL_ID_FIELDS[name])
+        public = self._secret(name)
+        if want is None:
+            # Settings from before rc24: pinned to this value at start.
+            return public
+        if want == NO_CREDENTIAL:
+            return None
+        for value in (public, self._secret(name + STAGED_SUFFIX)):
+            if value is not None and hmac.compare_digest(self._credential_id(value), want):
+                return value
+        return None
+
+    def _credential_id(self, value: str) -> str:
+        digest = hmac.new(
+            bytes.fromhex(self._key), b"palaia-route-credential:" + value.encode(), hashlib.sha256
+        )
+        return digest.hexdigest()[:32]
+
+    def _delete_quietly(self, name: str, owner_only: bool = False) -> None:
+        if self._store is None:
+            return
+        try:
+            self._store.delete(name, owner_only=owner_only)
+        except Exception:  # noqa: BLE001 - the next start settles it
+            logger.exception("could not remove the route credential %s", name)
+
+    def _settle_credentials(
+        self, credentials: Mapping[str, str | None], held: Mapping[str, bool]
+    ) -> None:
+        """After the settings naming them are written: the owner-facing
+        secret takes the new value, the staged copy goes. Cut off here, the
+        staged copy still belongs to the settings (:meth:`credential`)."""
+        if self._store is None:
+            return
+        for name, value in credentials.items():
+            owner = held.get(name, False)
+            try:
+                if value is None:
+                    self._store.delete(name, owner_only=owner)
+                else:
+                    self._store.put(name, value, owner_only=owner)
+            except Exception:  # noqa: BLE001 - the staged copy still holds it
+                logger.exception("could not finish storing the route credential %s", name)
+                continue
+            self._delete_quietly(name + STAGED_SUFFIX, owner)
+
+    async def _settle_at_start(self) -> None:
+        """Finish a change a process end cut off, and pin settings from
+        before rc24 to the credentials stored with them."""
+        if self._store is None:
+            return
+        pins: dict[str, str] = {}
+        for name, field_name in CREDENTIAL_ID_FIELDS.items():
+            want = getattr(self._settings, field_name)
+            public = self._secret(name)
+            staged = self._secret(name + STAGED_SUFFIX)
+            if want == NO_CREDENTIAL:
+                if public is not None:
+                    self._delete_quietly(name)
+            elif want is None or (
+                staged is None
+                and public is not None
+                and not hmac.compare_digest(self._credential_id(public), want)
+            ):
+                # Before rc24 (or the route key was made anew): the value
+                # stored with these settings is theirs.
+                if public is not None:
+                    pins[field_name] = self._credential_id(public)
+                    if want is not None:
+                        logger.warning("the route credential %s is pinned again", name)
+            elif staged is not None and hmac.compare_digest(self._credential_id(staged), want):
+                self._settle_credentials({name: staged}, {})
+                continue
+            if staged is not None:
+                self._delete_quietly(name + STAGED_SUFFIX)
+        if not pins:
+            return
+        pinned = self._settings.model_copy(update=pins)
         if self._config_path is not None:
             from ..modes.patch import replace_config_section
 
-            await asyncio.to_thread(
-                replace_config_section, self._config_path, "network", render_network_section(new)
-            )
-        self._settings = new
-        await self.apply()
+            try:
+                await asyncio.to_thread(
+                    replace_config_section,
+                    self._config_path,
+                    "network",
+                    render_network_section(pinned),
+                )
+            except Exception:  # noqa: BLE001 - pinned for this run; tried at the next start
+                logger.exception("could not record which route credentials are in use")
+        self._settings = pinned
+        self._bindings = None
 
     def _pruned(self, settings: NetworkSettings) -> NetworkSettings:
         """``settings`` without overrides of add-ons that are not installed."""
@@ -324,6 +566,26 @@ class NetworkRouteService:
 
     # ------------------------------------------------------------- gateway
 
+    def _upstreams(self, used: set[RouteKind]) -> dict[str, dict[str, Any] | None]:
+        """The gateway configuration's ``proxy`` and ``tailscale`` sections
+        for the routes in ``used``."""
+        settings = self._settings
+        proxy = None
+        if "proxy" in used and settings.proxy_url:
+            proxy = {
+                "url": settings.proxy_url,
+                "username": settings.proxy_username,
+                "password": self.credential(PROXY_PASSWORD_SECRET),
+            }
+        tailscale = None
+        if "tailscale" in used and settings.tailscale_exit_node:
+            tailscale = {
+                "exit_node": settings.tailscale_exit_node,
+                "auth_key": self.credential(TAILSCALE_AUTH_KEY_SECRET),
+                "hostname": GATEWAY_HOSTNAME,
+            }
+        return {"proxy": proxy, "tailscale": tailscale}
+
     def gateway_config(self) -> dict[str, Any] | None:
         """The gateway's ``PALAIA_ROUTE_CONFIG``, or ``None`` when every
         component is on ``direct`` (then no gateway runs)."""
@@ -331,38 +593,40 @@ class NetworkRouteService:
         used = self._kinds_in_use(components)
         if used <= {"direct"}:
             return None
-        settings = self._settings
-        default = settings.route
+        default = self._settings.route
         routes = {
             gateway_user(c): kind for c in components if (kind := self.kind_for(c)) != default
         }
-        proxy = None
-        if "proxy" in used and settings.proxy_url:
-            proxy = {
-                "url": settings.proxy_url,
-                "username": settings.proxy_username,
-                "password": self._secret(PROXY_PASSWORD_SECRET),
-            }
-        tailscale = None
-        if "tailscale" in used and settings.tailscale_exit_node:
-            tailscale = {
-                "exit_node": settings.tailscale_exit_node,
-                "auth_key": self._secret(TAILSCALE_AUTH_KEY_SECRET),
-                "hostname": GATEWAY_HOSTNAME,
-            }
         return {
-            "version": 1,
+            "version": GATEWAY_CONFIG_VERSION,
             "key": self._key,
             "default": default,
             "routes": dict(sorted(routes.items())),
-            "proxy": proxy,
-            "tailscale": tailscale,
+            **self._upstreams(used),
         }
 
+    def _binding(self, kind: RouteKind) -> str:
+        """What a credential for route ``kind`` is bound to now: the route
+        as the owner wants it (:func:`route_binding`), from the same
+        sections :meth:`gateway_config` hands the gateway."""
+        if self._bindings is None:
+            sections = self._upstreams(self._kinds_in_use(self.component_ids()))
+            self._bindings = {k: route_binding(sections, k) for k in ("direct", *sections)}
+        return self._bindings[kind]
+
+    async def settle(self) -> None:
+        """Finish a credential change a process end cut off (see
+        :meth:`change`); idempotent."""
+        async with self._lock:
+            await self._settle_at_start()
+
     async def start(self) -> None:
-        """At hub start: apply the stored settings (the gateway's address is
-        learnt from the supervisor)."""
-        await self.apply()
+        """At hub start: finish a change a process end cut off, then apply
+        the stored settings (the gateway's address is learnt from the
+        supervisor)."""
+        async with self._lock:
+            await self._settle_at_start()
+            await self._apply_locked()
 
     @property
     def needs_reapply(self) -> bool:
@@ -376,21 +640,35 @@ class NetworkRouteService:
             await self.apply()
 
     async def apply(self) -> None:
-        """Bring the gateway and the add-ons in line with the settings.
+        """Bring the gateway and the add-ons in line with the settings."""
+        async with self._lock:
+            await self._apply_locked()
+
+    async def _apply_locked(self) -> None:
+        """:meth:`apply`, with the lock held.
 
         The gateway counts as applied only once the supervisor reports it
         runs exactly this configuration (its fingerprint). Until then
-        nothing is handed its address, so nothing leaves through a gateway
-        that still runs an earlier route (fail closed); the status names
-        the failure, and :meth:`reapply_if_needed` tries again.
+        nothing is handed its address, script steps get no route, and a
+        gateway that still runs another configuration is removed, so
+        nothing leaves through a route the owner no longer wants (fail
+        closed); the status names the failure, and
+        :meth:`reapply_if_needed` tries again.
         """
-        async with self._lock:
-            config = self.gateway_config()
+        self._epoch += 1
+        config = self.gateway_config()
+        # The address stays usable through an apply only when the gateway
+        # was confirmed on exactly this configuration already (the minute's
+        # retry of an add-on); any other one is withdrawn first.
+        self._changing = config_fingerprint(config) != self._confirmed_fp or config is None
+        try:
+            self._bindings = None
             self._applied_at = self._clock()
             self._tools.clear()
             self._checks = _Checks()
-            reapply = False
+            confirmed = True
             if self._runtime is None:
+                self._confirmed_fp = None
                 self._gateway = _Gateway(
                     state="off" if config is None else "unavailable",
                     detail=None
@@ -402,7 +680,8 @@ class NetworkRouteService:
                     status = await self._runtime.put_route(config)
                 except Exception as exc:  # noqa: BLE001 - shown, never raised to the caller
                     logger.warning("could not apply the network route: %s", type(exc).__name__)
-                    reapply = True
+                    confirmed = False
+                    self._confirmed_fp = None
                     self._gateway = _Gateway(
                         state="off" if config is None else "unavailable",
                         detail=None
@@ -412,8 +691,12 @@ class NetworkRouteService:
                         "Add-ons.",
                     )
                 else:
-                    reapply = not self._note_gateway(status, config)
-            self._reapply = reapply
+                    confirmed = self._note_gateway(status, config)
+                if not confirmed and config is not None:
+                    await self._remove_unconfirmed_gateway()
+            self._reapply = not confirmed
+        finally:
+            self._changing = False
         await self._notify_hub_route()
         if self._addons is not None:
             try:
@@ -422,10 +705,26 @@ class NetworkRouteService:
                 logger.exception("could not put every add-on on its network route")
                 self._reapply = True
 
+    async def _remove_unconfirmed_gateway(self) -> None:
+        """A gateway that does not run the configuration the owner wants may
+        still run an earlier one, which a container that was not put on its
+        new route could still use: it is removed (fail closed)."""
+        assert self._runtime is not None
+        try:
+            await self._runtime.put_route(None)
+        except Exception as exc:  # noqa: BLE001 - shown; tried again with the next apply
+            logger.warning(
+                "could not remove the route gateway that runs an earlier route: %s",
+                type(exc).__name__,
+            )
+        else:
+            logger.info("removed the route gateway until it runs the current route")
+
     def _note_gateway(self, status: Any, config: dict[str, Any] | None) -> bool:
         """Take the supervisor's word on the gateway; ``False`` when it does
         not run ``config``: then nothing is handed its address, and the
         route is to be applied again."""
+        self._confirmed_fp = None
         if config is None:
             self._gateway = _Gateway(state="off")
             return True
@@ -452,29 +751,45 @@ class NetworkRouteService:
             return False
         if address:
             self._gateway = _Gateway(state="running", address=str(address))
+            self._confirmed_fp = config_fingerprint(config)
         else:
             self._gateway = _Gateway(state="starting")
         return True
 
     async def refresh_gateway(self) -> None:
         """Ask the supervisor where the gateway is (it gets a new address
-        when Docker restarts it), and whether it runs the current route."""
+        when Docker restarts it), and whether it runs the current route.
+
+        An answer that arrives after a change or apply started is about an
+        earlier route and is dropped (#1269): it never hands out an address
+        the current settings did not confirm.
+        """
         config = self.gateway_config()
         if config is None:
-            if self._gateway.state != "off":
+            if self._gateway.state != "off" and not self._changing:
                 self._gateway = _Gateway(state="off")
                 await self._notify_hub_route()
             return
-        if self._runtime is None:
+        if self._runtime is None or self._changing:
             return
+        epoch = self._epoch
+        asked = config_fingerprint(config)
         try:
             status = await self._runtime.route_status()
         except Exception:  # noqa: BLE001
             logger.warning("could not read the route gateway's state")
             return
-        if not self._note_gateway(status, config):
+        current = self.gateway_config()
+        if self._changing or self._epoch != epoch or config_fingerprint(current) != asked:
+            logger.info("dropped an answer about the route gateway that came in after a change")
+            return
+        if not self._note_gateway(status, current):
             self._reapply = True
         await self._notify_hub_route()
+
+    def _confirmed(self) -> bool:
+        """Whether the gateway runs the configuration the owner wants."""
+        return not self._changing and self._gateway.address is not None
 
     # ------------------------------------------------------------ provider
 
@@ -483,9 +798,12 @@ class NetworkRouteService:
         if kind == "direct":
             return HubRoute(kind="direct")
         address = self._gateway.address
-        if address is None:
+        if address is None or self._changing:
             return HubRoute(kind=kind, error=self._unavailable_reason())
-        return HubRoute(kind=kind, proxy_url=proxy_url_for(self._key, "hub", address))
+        return HubRoute(
+            kind=kind,
+            proxy_url=proxy_url_for(self._key, "hub", address, binding=self._binding(kind)),
+        )
 
     def route_target(self, kind: str) -> str | None:
         """Where route ``kind`` leaves, in the gateway's words and without a
@@ -502,37 +820,57 @@ class NetworkRouteService:
 
     async def helper_route(self, tool: str, *, tag: str | None = None) -> ProcessRoute | None:
         component = f"aitool:{tool}"
-        if self.kind_for(component) == "direct":
+        kind = self.kind_for(component)
+        if kind == "direct":
             return None
         if self._gateway.address is None:
             await self.refresh_gateway()
         address = self._gateway.address
-        if address is None:
+        if address is None or self._changing:
             raise RouteUnavailable(self._unavailable_reason())
         return ProcessRoute(
-            proxy=proxy_url_for(self._key, component, address, tag=tag), no_proxy=NO_PROXY
+            proxy=proxy_url_for(
+                self._key, component, address, binding=self._binding(kind), tag=tag
+            ),
+            no_proxy=NO_PROXY,
         )
 
     async def addon_route_env(self, addon_key: str, mode: AddonRouteMode) -> dict[str, str] | None:
+        """The add-on's route, with a credential bound to the route the
+        owner wants for it: a gateway that still runs another route refuses
+        it, so the container never goes out through a route the owner no
+        longer wants, also before the gateway confirmed the new one."""
         component = f"addon:{addon_key}"
-        if self.kind_for(component) == "direct":
+        kind = self.kind_for(component)
+        if kind == "direct":
             return None
         user = gateway_user(component)
+        binding = self._binding(kind)
         if mode == "settings":
             return {
                 "ROUTE": "proxy",
                 "PROXY_URL": f"http://{GATEWAY_ALIAS}:{GATEWAY_PORT}",
                 "PROXY_USERNAME": user,
-                "PROXY_PASSWORD": gateway_password(self._key, user),
+                "PROXY_PASSWORD": gateway_password(self._key, user, binding),
             }
-        env = proxy_env(proxy_url_for(self._key, component, GATEWAY_ALIAS))
+        env = proxy_env(proxy_url_for(self._key, component, GATEWAY_ALIAS, binding=binding))
         env["NO_PROXY"] = env["no_proxy"] = CONTAINER_NO_PROXY
         return env
 
     async def job_route_env(self) -> dict[str, str] | None:
-        if self.kind_for("hub") == "direct":
+        """A script step's route: only once the gateway runs the route the
+        owner wants (#1269); until then a step with internet access does
+        not run."""
+        kind = self.kind_for("hub")
+        if kind == "direct":
             return None
-        env = proxy_env(proxy_url_for(self._key, "hub", GATEWAY_ALIAS, tag="job"))
+        if self._gateway.address is None:
+            await self.refresh_gateway()
+        if not self._confirmed():
+            raise RouteUnavailable(self._unavailable_reason())
+        env = proxy_env(
+            proxy_url_for(self._key, "hub", GATEWAY_ALIAS, binding=self._binding(kind), tag="job")
+        )
         env["NO_PROXY"] = env["no_proxy"] = CONTAINER_NO_PROXY
         return env
 
@@ -646,12 +984,19 @@ class NetworkRouteService:
     async def status(self, *, check: bool = False) -> dict[str, Any]:
         """``GET /api/network/status`` (``check``: ``POST /api/network/check``)."""
         await self.refresh_gateway()
+        epoch = self._epoch
         gateway = await self.gateway_status(probe=check)
+        if self._epoch != epoch or self._changing:
+            # The gateway answered about a route that changed meanwhile.
+            gateway = None
         if check:
             await self._run_checks()
         routes = self._route_states(gateway)
         users = self._users(gateway)
-        components = [self._component_status(c, routes, users) for c in self._visible_components()]
+        expected = await self._expected_addon_routes()
+        components = [
+            self._component_status(c, routes, users, expected) for c in self._visible_components()
+        ]
         return {
             "gateway": {"state": self._gateway.state, "detail": self._gateway.detail},
             "routes": {
@@ -696,11 +1041,37 @@ class NetworkRouteService:
         reason = getattr(info, "route_enforcement_reason", None)
         return (enforcement == "landlock"), clean_text(reason), supports
 
+    async def _expected_addon_routes(self) -> dict[str, str | None]:
+        """Per add-on, the fingerprint of the route its container must have
+        now (``None``: none), as the supervisor labels it."""
+        from ..supervisor.policy import AddonRoute
+
+        out: dict[str, str | None] = {}
+        for addon in self.addon_components():
+            try:
+                env = await self.addon_route_env(addon.addon_key, addon.mode)
+                out[addon.addon_key] = None if env is None else AddonRoute(env=env).fingerprint()
+            except Exception:  # noqa: BLE001 - unknown: never shown as applied
+                logger.exception("cannot tell the route of the add-on %s", addon.addon_key)
+        return out
+
+    def _addon_applied(self) -> dict[str, str | None]:
+        applied = getattr(self._addons, "applied_routes", None)
+        if applied is None:
+            return {}
+        try:
+            found = applied()
+        except Exception:  # noqa: BLE001 - a broken store must not break the status
+            logger.exception("cannot list the routes the add-ons' containers are on")
+            return {}
+        return found if isinstance(found, dict) else {}
+
     def _component_status(
         self,
         component: str,
         routes: dict[str, dict[str, Any] | None],
         users: dict[str, dict[str, Any]],
+        expected: dict[str, str | None] | None = None,
     ) -> dict[str, Any]:
         kind = self.kind_for(component)
         last = self._checks.by_component.get(component, ComponentState())
@@ -720,7 +1091,7 @@ class NetworkRouteService:
         if component.startswith("aitool:"):
             self._tool_status(component.split(":", 1)[1], kind, route, users, out)
         elif component.startswith("addon:"):
-            self._addon_status(component.split(":", 1)[1], kind, route, users, out)
+            self._addon_status(component.split(":", 1)[1], kind, route, users, out, expected or {})
         elif kind != "direct" and out["address"] is None and route:
             out["address"] = route.get("address")
         return out
@@ -775,14 +1146,25 @@ class NetworkRouteService:
         route: dict[str, Any] | None,
         users: dict[str, dict[str, Any]],
         out: dict[str, Any],
+        expected: dict[str, str | None],
     ) -> None:
+        """An add-on's row. It counts as on its route (``enforced``) only
+        once the supervisor confirmed its running container has exactly the
+        route the owner wants now and the gateway runs that route (#1269):
+        a failure, a container on another route or one not checked yet is
+        never shown as enforced."""
         failure = self._addon_failures().get(addon_key)
+        applied = self._addon_applied()
         not_applied: str | None = None
         if failure is not None:
             reason = clean_text(failure)
             not_applied = "palaia could not put this add-on on its route yet; it tries again." + (
                 f" {reason}" if reason else ""
             )
+        known = addon_key in applied and addon_key in expected
+        elsewhere = known and applied[addon_key] != expected[addon_key]
+        if not_applied is None and elsewhere:
+            not_applied = "This add-on's container is not on its route yet; palaia tries again."
         if kind == "direct":
             out.update(
                 state="ok" if not_applied is None else "failing",
@@ -792,8 +1174,15 @@ class NetworkRouteService:
             )
             return
         mode = next((a.mode for a in self.addon_components() if a.addon_key == addon_key), "env")
-        # Its container may still have its earlier way out, directly too.
-        out["enforced"] = not_applied is None
+        # Its container may still have its earlier way out, directly too:
+        # enforced only when confirmed on this route, with the gateway
+        # running it; unknown while it was not checked (it does not run).
+        if not_applied is not None:
+            out["enforced"] = False
+        elif known:
+            out["enforced"] = self._confirmed()
+        else:
+            out["enforced"] = None
         if route:
             out["address"] = route.get("address")
             out["checked_at"] = route.get("checked_at")
@@ -961,17 +1350,17 @@ async def migrate_addon_routes(
     take: Callable[[], Awaitable[list[Any]]],
     drop: Callable[[str, bool], Awaitable[None]],
     secrets_get: Callable[[str], str | None],
-    secrets_put: Callable[[str, str], Any],
 ) -> int:
     """Adopt add-ons' own route settings into the network route, once.
 
     ``take`` lists them (add-on key, route, fields and the secret names of
     the password and auth key); each one becomes its add-on's override (a
     ``direct`` one none), its credentials move to the route's secrets when
-    those are still empty and belong to the same proxy or exit node, and
+    those are still empty and belong to the same proxy or exit node (stored
+    by the service together with the settings they belong to), and
     ``drop(addon_key, copied)`` removes the old fields from the add-on.
-    ``copied`` is true only when every credential reads back unchanged from
-    the route's secret; only then may the add-on's own ones be deleted, so a
+    ``copied`` is true only when every credential reads back unchanged as
+    the route's; only then may the add-on's own ones be deleted, so a
     process end at any step leaves the old or the new ones in the store.
     Returns how many add-ons were adopted.
     """
@@ -1002,6 +1391,8 @@ async def migrate_addon_routes(
             )
             continue
         copied = True
+        credentials: dict[str, str | None] = {}
+        expected: dict[str, str] = {}
         for source_attr, target in (
             ("proxy_password_secret", PROXY_PASSWORD_SECRET),
             ("tailscale_auth_key_secret", TAILSCALE_AUTH_KEY_SECRET),
@@ -1015,13 +1406,15 @@ async def migrate_addon_routes(
             if not _credential_belongs(new, item, source_attr):
                 copied = False
                 continue
-            if secrets_get(target) is None:
-                secrets_put(target, value)
-            # The add-on's own secret is deleted only once its copy reads
-            # back from the store (#1242); one that differs stays.
-            if secrets_get(target) != value:
+            if service.credential(target) is None:
+                credentials[target] = value
+            expected[target] = value
+        await service.change(new, credentials)
+        # The add-on's own secret is deleted only once its copy reads back
+        # as the route's (#1242); one that differs stays.
+        for target, value in expected.items():
+            if service.credential(target) != value:
                 copied = False
-        await service.update(new)
         await drop(item.addon_key, copied)
         adopted += 1
         logger.info("the add-on %s now uses the network route (%s)", item.addon_key, route)
@@ -1067,6 +1460,10 @@ class NetworkRouteRuntime:
             self._task = asyncio.create_task(self._run(), name="palaia-network-route")
 
     async def _run(self) -> None:
+        try:
+            await self.service.settle()
+        except Exception:  # noqa: BLE001 - start() tries again
+            logger.exception("could not settle the route credentials")
         if self._migrate is not None:
             try:
                 await self._migrate()

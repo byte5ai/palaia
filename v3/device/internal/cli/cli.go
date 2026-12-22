@@ -106,11 +106,14 @@ func deviceName() string {
 }
 
 // signedIn returns the recorded sign-in and a hub client with its key.
+// errNotSignedIn is what signedIn returns without a sign-in.
+var errNotSignedIn = errors.New("this device is not signed in yet; run `palaia signin --hub https://your-palaia-address`")
+
 func signedIn() (*state.Device, *hub.Client, error) {
 	dev, err := state.Load()
 	if err != nil {
 		if errors.Is(err, state.ErrNotSignedIn) {
-			return nil, nil, errors.New("this device is not signed in yet; run `palaia signin --hub https://your-palaia-address`")
+			return nil, nil, errNotSignedIn
 		}
 		return nil, nil, err
 	}
@@ -417,15 +420,18 @@ func agentsEnv(stdout, stderr io.Writer) *agents.Env {
 	return &agents.Env{
 		Stdin: stdin, Stdout: stdout, Stderr: stderr,
 		Interactive: isTerminal(stdin),
-		Connect: func() (agents.Hub, error) {
-			if _, err := state.Load(); errors.Is(err, state.ErrNotSignedIn) {
+		// One read of the sign-in gives the client and the identity it is
+		// checked against (issue #1269): a sign-in elsewhere between two
+		// reads could otherwise pair one hub's client with another's state.
+		Connect: func() (*agents.Session, error) {
+			dev, c, err := signedIn()
+			if errors.Is(err, errNotSignedIn) {
 				return nil, agents.ErrNotSignedIn
 			}
-			_, c, err := signedIn()
 			if err != nil {
 				return nil, err
 			}
-			return c, nil
+			return &agents.Session{Hub: c, HubURL: dev.Hub, Device: dev.ID}, nil
 		},
 		Identity: func() (string, string, error) {
 			dev, err := state.Load()

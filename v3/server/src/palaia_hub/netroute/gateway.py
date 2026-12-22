@@ -8,10 +8,13 @@ to the exit node of the owner's tailnet, and nowhere else:
 - ``CONNECT host:port`` and absolute-form plain-HTTP requests, each with
   ``Proxy-Authorization: Basic``. The user name names the component
   (``hub``, ``addon-<key>``, ``aitool-<tool>``, optionally ``.<tag>``), the
-  password is derived from the configuration's key
-  (:func:`~palaia_hub.netroute.common.gateway_password`). The component's
-  route comes from ``routes`` or ``default``; a component on ``direct`` is
-  refused, the gateway never carries direct traffic.
+  password is derived from the configuration's key and bound to the route
+  this configuration gives the component
+  (:func:`~palaia_hub.netroute.common.gateway_password`,
+  :func:`~palaia_hub.netroute.common.route_binding`): a credential minted
+  for another route of that component, earlier or later, is refused. The
+  component's route comes from ``routes`` or ``default``; a component on
+  ``direct`` is refused, the gateway never carries direct traffic.
 - Upstreams: an HTTP proxy (CONNECT; plain HTTP in absolute form), a SOCKS5
   proxy (RFC 1928 with the domain-name address type, so the proxy resolves
   names; RFC 1929 user name and password when set), or tailscaled's SOCKS5
@@ -69,6 +72,7 @@ from urllib.parse import urlsplit
 from .common import (
     ADDRESS_SERVICE_URL,
     GATEWAY_CONFIG_ENV,
+    GATEWAY_CONFIG_VERSION,
     GATEWAY_CONTAINER,
     GATEWAY_PORT,
     ROUTE_KINDS,
@@ -77,6 +81,7 @@ from .common import (
     gateway_password,
     is_local_address,
     is_local_name,
+    route_binding,
     status_token,
 )
 from .tailscale_node import (
@@ -165,9 +170,23 @@ class GatewayConfig:
     tailscale: TailscaleSettings | None
     default: RouteKind
     routes: Mapping[str, RouteKind]
+    #: Per route kind, what a component's credential on it is bound to
+    #: (:func:`~palaia_hub.netroute.common.route_binding`).
+    bindings: Mapping[str, str] = field(default_factory=dict, repr=False)
 
     def route_of(self, component: str) -> RouteKind:
         return self.routes.get(component, self.default)
+
+    def password_for(self, username: str) -> str | None:
+        """The password ``username`` needs here: bound to the route this
+        configuration gives its component. ``None`` for an unknown name."""
+        component = component_of_user(username)
+        if component is None:
+            return None
+        binding = self.bindings.get(self.route_of(component))
+        if binding is None:
+            return None
+        return gateway_password(self.key, username, binding)
 
     @property
     def kinds_in_use(self) -> list[RouteKind]:
@@ -278,8 +297,8 @@ def parse_config(text: str) -> GatewayConfig:
     if not isinstance(data, dict):
         raise ConfigError(f"{GATEWAY_CONFIG_ENV} is not a JSON object")
     _only_keys(data, {"version", "key", "proxy", "tailscale", "default", "routes"}, "the config")
-    if data.get("version") != 1:
-        raise ConfigError("version must be 1")
+    if data.get("version") != GATEWAY_CONFIG_VERSION:
+        raise ConfigError(f"version must be {GATEWAY_CONFIG_VERSION}")
     key = data.get("key")
     if not isinstance(key, str) or not _KEY.match(key):
         raise ConfigError("key must be 64 lowercase hexadecimal characters")
@@ -305,6 +324,7 @@ def parse_config(text: str) -> GatewayConfig:
         tailscale=_parse_tailscale(data.get("tailscale")),
         default=default,
         routes=routes,
+        bindings={kind: route_binding(data, kind) for kind in ROUTE_KINDS},
     )
     if not config.kinds_in_use:
         raise ConfigError("no component is on the proxy or tailscale route")
@@ -913,8 +933,8 @@ class RouteGateway:
         if not sep or component_of_user(username) is None:
             log.info("refused a proxy request: unknown user name")
             return None
-        expected = gateway_password(self.config.key, username)
-        if not hmac.compare_digest(password.encode(), expected.encode()):
+        expected = self.config.password_for(username)
+        if expected is None or not hmac.compare_digest(password.encode(), expected.encode()):
             log.info("refused a proxy request from %s: wrong password", username)
             return None
         return username

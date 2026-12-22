@@ -104,6 +104,7 @@ from .messenger.service import MessengerService
 from .messenger_api import build_messenger_router
 from .modes import ADMIN_PREFIX, AuthRateLimitMiddleware, ModeAuditLog, build_modes_router
 from .modes.cloud_entry import CloudEntryMiddleware
+from .netroute.common import ROUTE_SECRETS
 from .netroute.service import NetworkRouteRuntime
 from .notices_api import build_notices_router
 from .notifications import NotificationStore, build_notifications_router
@@ -134,12 +135,15 @@ from .telegram.webhook import build_telegram_webhook_router
 from .update_api import build_update_router
 from .update_service import UpdateService
 from .upstream.api import (
+    SecretWriteGuard,
     build_secret_change_hook,
     build_secrets_router,
     build_upstreams_router,
 )
+from .upstream.models import UpstreamConfig
 from .upstream.monitor import UpstreamHealthMonitor
 from .upstream.oauth_api import build_upstream_oauth_router
+from .upstream.references import server_secret_users
 from .upstream.secrets import SecretStore
 from .upstream.service import UpstreamService
 from .vault import VaultNotFoundError, VaultRegistry, VaultWatcher
@@ -179,15 +183,22 @@ def _secret_users(
     *,
     target_service: TargetService | None,
     upstream_service: UpstreamService | None,
+    dynamic_gateway: DynamicGateway | None,
     install_service: InstallService | None,
     telegram_runtime: TelegramRuntime | None,
-) -> list[str]:
+    config_path: Path,
+) -> list[str] | None:
     """Everything configured to read the secret ``name``, one line each.
 
     What ``DELETE /api/secrets/<name>?only_unused=true`` checks, so a
     dashboard that tidies up an old key never removes one something else
     still sends: an agent target, an external server or add-on, a Telegram
     bot, the network route or a model provider's API key.
+
+    External servers are looked up where the running hub has them and in
+    the saved ``config.yaml`` (issue #1269): a change whose save failed
+    leaves the file naming a secret the memory no longer does. ``None``
+    while that file cannot be read: then nothing can show a secret unused.
     """
     from .aitools.model_settings import PROVIDER_NAMES, api_key_secret_name
     from .netroute.common import ROUTE_SECRETS
@@ -197,13 +208,15 @@ def _secret_users(
         for target in target_service.store.records():
             if name in target.secret_names():
                 users.append(f"agent target {target.name!r}")
-    servers: set[str] = set()
+    live: list[UpstreamConfig] = []
+    if dynamic_gateway is not None:
+        live.extend(dynamic_gateway.config.upstreams)
     if upstream_service is not None:
-        for key, upstream in upstream_service.configs.items():
-            if name in upstream.env_secrets.values() or (
-                upstream.auth is not None and upstream.auth.secret_name == name
-            ):
-                servers.add(key)
+        live.extend(upstream_service.configs.values())
+    referenced = server_secret_users(config_path, live)
+    if referenced is None:
+        return None
+    servers: set[str] = set(referenced.get(name, ()))
     if install_service is not None:
         for record in install_service.installed_store.list():
             if name in record.secret_env.values():
@@ -1310,18 +1323,24 @@ def create_app(
                     telegram_runtime,
                     network_route,
                 ),
-                approval_secret=_approval_secret(telegram_runtime),
                 # Issue #1103: only the owner creates or changes an agent
-                # target, so only the owner changes a secret one names.
-                owner_names=(
-                    target_service.store.secret_names if target_service is not None else None
+                # target, so only the owner changes a secret one names; the
+                # network settings make the same check (#1269).
+                guard=build_secret_write_guard(
+                    secret_store, telegram_runtime=telegram_runtime, target_service=target_service
                 ),
+                # SPEC-709: the route credentials are stored together with
+                # the route settings they belong to.
+                route_credentials=network_route.service if network_route is not None else None,
+                route_credential_names=ROUTE_SECRETS,
                 secret_users=lambda name: _secret_users(
                     name,
                     target_service=target_service,
                     upstream_service=upstream_service,
+                    dynamic_gateway=dynamic_gateway,
                     install_service=install_service,
                     telegram_runtime=telegram_runtime,
+                    config_path=config_file_path(hub_home),
                 ),
             )
         )
@@ -1572,6 +1591,22 @@ def _secret_change_hook(
             await hook(name)
 
     return _on_change
+
+
+def build_secret_write_guard(
+    secret_store: SecretStore,
+    *,
+    telegram_runtime: TelegramRuntime | None,
+    target_service: TargetService | None,
+) -> SecretWriteGuard:
+    """Who may write which stored secret: one check for ``/api/secrets``
+    and ``/api/network`` (#1269). A secret an agent target names (#1103) and
+    a Telegram bot's approval secret need the owner's session."""
+    return SecretWriteGuard(
+        secret_store,
+        owner_names=target_service.store.secret_names if target_service is not None else None,
+        approval_secret=_approval_secret(telegram_runtime),
+    )
 
 
 def _approval_secret(

@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Collection
 from pathlib import Path
+from typing import Protocol
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -266,6 +267,45 @@ def _owner_only(
     return True
 
 
+class SecretWriteGuard:
+    """Who may write or delete a stored secret: one check for every way a
+    secret is written (``/api/secrets`` and ``/api/network``, #1269).
+
+    A held secret, a secret an agent target names (issue #1103) and the
+    token or webhook secret of a Telegram bot that relays approvals need the
+    owner's session; every other name stays open as before.
+    """
+
+    def __init__(
+        self,
+        store: SecretStore,
+        *,
+        owner_names: Callable[[], Collection[str]] | None = None,
+        approval_secret: Callable[[str], bool] | None = None,
+    ) -> None:
+        self._store = store
+        self._owner_names = owner_names
+        self._approval_secret = approval_secret
+
+    def owner_only(self, request: Request, name: str) -> bool:
+        """``True`` for a held secret once the owner's session is proven;
+        403 for a name that needs it without one."""
+        guarded = self._owner_names() if self._owner_names is not None else ()
+        held = _owner_only(request, name, self._store, guarded)
+        if self._approval_secret is not None and self._approval_secret(name):
+            from ..admin_session import refuse_without_owner
+
+            refuse_without_owner(request, _T("owner_only_relay_secret"))
+        return held
+
+
+class RouteCredentialWriter(Protocol):
+    """Where the network route's two credentials are written (SPEC-709):
+    together with the settings they belong to, never on their own."""
+
+    async def set_credential(self, name: str, value: str | None, *, owner_only: bool) -> None: ...
+
+
 class UpstreamOut(BaseModel):
     """One external server as the dashboard sees it — credential-free.
 
@@ -384,7 +424,10 @@ def build_secrets_router(
     on_secret_changed: Callable[[str], Awaitable[None]] | None = None,
     approval_secret: Callable[[str], bool] | None = None,
     owner_names: Callable[[], Collection[str]] | None = None,
-    secret_users: Callable[[str], list[str]] | None = None,
+    secret_users: Callable[[str], list[str] | None] | None = None,
+    guard: SecretWriteGuard | None = None,
+    route_credentials: RouteCredentialWriter | None = None,
+    route_credential_names: Collection[str] = (),
 ) -> APIRouter:
     """The write-only secret surface (SPEC-302 deliverable #2).
 
@@ -407,22 +450,28 @@ def build_secrets_router(
             #1103). An admin tool's connection counts as the owner's.
         secret_users: what is configured to read a name, one line each —
             what ``DELETE ?only_unused=true`` checks before it removes
-            anything. Omitted, such a delete is refused: without it nothing
-            can show a secret unused.
+            anything. Omitted, or answering ``None`` (the saved
+            configuration cannot be read), such a delete is refused: then
+            nothing can show a secret unused.
+        guard: who may write which name; built from ``owner_names`` and
+            ``approval_secret`` when omitted. The network settings use the
+            same guard for the route credentials (#1269).
+        route_credentials: writes and deletes the names in
+            ``route_credential_names`` (the network route's credentials)
+            together with the settings they belong to (SPEC-709).
     """
-
-    def guarded() -> Collection[str]:
-        return owner_names() if owner_names is not None else ()
+    if guard is None:
+        guard = SecretWriteGuard(
+            secret_store, owner_names=owner_names, approval_secret=approval_secret
+        )
+    route_names = (
+        frozenset(route_credential_names) if route_credentials is not None else frozenset()
+    )
 
     router = APIRouter(tags=["secrets"])
 
     def owner_only_for(request: Request, name: str) -> bool:
-        held = _owner_only(request, name, secret_store, guarded())
-        if approval_secret is not None and approval_secret(name):
-            from ..admin_session import refuse_without_owner
-
-            refuse_without_owner(request, _T("owner_only_relay_secret"))
-        return held
+        return guard.owner_only(request, name)
 
     @router.get("/api/secrets", response_model=list[SecretOut])
     async def list_secrets() -> list[SecretOut]:
@@ -443,7 +492,16 @@ def build_secrets_router(
         owner_only = owner_only_for(request, name)
         try:
             validate_secret_name(name)
-            info = secret_store.put(name, body.value, owner_only=owner_only)
+            if name in route_names:
+                # Stored with the route settings it belongs to (SPEC-709).
+                assert route_credentials is not None
+                await route_credentials.set_credential(name, body.value, owner_only=owner_only)
+                found = secret_store.info(name)
+                if found is None:
+                    raise SecretStoreError(_T("no_secret", name=name))
+                info = found
+            else:
+                info = secret_store.put(name, body.value, owner_only=owner_only)
         except SecretStoreError as exc:
             # `str(exc)` is safe: every SecretStoreError message names the
             # secret and the fix, and none of them interpolates a value.
@@ -471,6 +529,17 @@ def build_secrets_router(
                     status_code=409,
                     detail=_T("secret_in_use", name=name, users="; ".join(users)),
                 )
+        if name in route_names:
+            assert route_credentials is not None
+            if not secret_store.has(name):
+                raise HTTPException(status_code=404, detail=_T("no_secret", name=name))
+            try:
+                await route_credentials.set_credential(name, None, owner_only=owner_only)
+            except SecretStoreError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if on_secret_changed is not None:
+                await on_secret_changed(name)
+            return
         try:
             deleted = secret_store.delete(name, owner_only=owner_only)
         except SecretStoreError as exc:
@@ -724,8 +793,10 @@ def build_upstreams_router(
 __all__ = [
     "OWNER_ONLY_SECRET_DETAIL",
     "ConnectUpstreamRequest",
+    "RouteCredentialWriter",
     "SecretOut",
     "SecretPutRequest",
+    "SecretWriteGuard",
     "UpdateUpstreamRequest",
     "UpstreamOut",
     "build_secret_change_hook",

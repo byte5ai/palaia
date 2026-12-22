@@ -333,16 +333,21 @@ func TestApprovalGatesHookCommands(t *testing.T) {
 	}
 	w.must("y\n", "approve", "h-1")
 	hooksJSON := read(t, filepath.Join(w.codex, "hooks.json"))
-	if !strings.Contains(hooksJSON, `"PostToolUse"`) || !strings.Contains(hooksJSON, `"matcher": "Edit"`) || !strings.Contains(hooksJSON, `agents hook h-1"`) || strings.Contains(hooksJSON, "cat >") {
+	if !strings.Contains(hooksJSON, `"PostToolUse"`) || !strings.Contains(hooksJSON, `"matcher": "Edit"`) || !strings.Contains(hooksJSON, `agents hook h-1 --app codex --sha `) || strings.Contains(hooksJSON, "cat >") {
 		t.Errorf("hooks.json:\n%s", hooksJSON)
 	}
 	// It runs with stdin and the exit code passed through. (The commands
 	// need cat; detection is done, so PATH may have the system's programs.)
 	t.Setenv("PATH", "/usr/bin:/bin")
+	// Each run is Codex running palaia's PostToolUse entry as written now.
 	run := func() (int, string) {
+		entries := w.entryArgs(filepath.Join(w.codex, "hooks.json"), "PostToolUse")
+		if len(entries) != 1 {
+			t.Fatalf("PostToolUse entries %v", entries)
+		}
 		var out strings.Builder
 		env := &Env{Stdin: strings.NewReader("input-from-app\n"), Stdout: &out, Stderr: &out, Program: w.program, Now: time.Now, Identity: w.identity}
-		return Main(t.Context(), []string{"hook", "h-1"}, env), out.String()
+		return Main(t.Context(), entries[0], env), out.String()
 	}
 	if code, _ := run(); code != 3 || read(t, marker) != "input-from-app\nv1\n" {
 		t.Errorf("approved v1: exit %d, marker %q", code, read(t, marker))
@@ -427,7 +432,11 @@ func TestApprovalWaitsUntilTheNewEventIsWritten(t *testing.T) {
 		t.Fatalf("approved %+v pending %+v", a, p)
 	}
 	t.Setenv("PATH", "/usr/bin:/bin")
-	if code, _, _ := w.run("", "hook", "h-1"); code != 0 || read(t, marker) != "v1\n" {
+	pre := w.entryArgs(hooksPath, "PreToolUse")
+	if len(pre) != 1 {
+		t.Fatalf("PreToolUse entries %v", pre)
+	}
+	if code, _ := w.runEntry(pre[0]); code != 0 || read(t, marker) != "v1\n" {
 		t.Errorf("the PreToolUse entry ran another command than version 1: exit %d, %q", code, read(t, marker))
 	}
 	// Once palaia's entries are back, approving writes "Stop" and activates v2.
@@ -439,8 +448,17 @@ func TestApprovalWaitsUntilTheNewEventIsWritten(t *testing.T) {
 	if a := w.local().Approved["h-1"]; a == nil || a.Version != 2 {
 		t.Errorf("approved %+v", a)
 	}
-	if code, _, _ := w.run("", "hook", "h-1"); code != 0 || read(t, marker) != "v2\n" {
+	stop := w.entryArgs(hooksPath, "Stop")
+	if len(stop) != 1 {
+		t.Fatalf("Stop entries %v", stop)
+	}
+	if code, _ := w.runEntry(stop[0]); code != 0 || read(t, marker) != "v2\n" {
 		t.Errorf("v2: exit %d, %q", code, read(t, marker))
+	}
+	// The PreToolUse entry the person had edited is gone with palaia's
+	// rewrite; had it stayed, it would run nothing now.
+	if code, errs := w.runEntry(pre[0]); code != 0 || !strings.Contains(errs, "not run") || read(t, marker) != "v2\n" {
+		t.Errorf("the old PreToolUse entry: exit %d %q, %q", code, errs, read(t, marker))
 	}
 }
 

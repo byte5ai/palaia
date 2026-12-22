@@ -30,6 +30,18 @@ type world struct {
 	device  string // this device's id at the hub it is signed in to
 	now     time.Time
 	offline bool // Connect fails as without a sign-in
+	// afterRead, when set, runs once right after the program's first read
+	// of the sign-in (Identity or Connect): a second session that signs in
+	// elsewhere while a command runs.
+	afterRead func()
+}
+
+// readDone is called by every read of the sign-in; it runs afterRead once.
+func (w *world) readDone() {
+	if f := w.afterRead; f != nil {
+		w.afterRead = nil
+		f()
+	}
 }
 
 func newWorld(t *testing.T) *world {
@@ -95,11 +107,12 @@ func (w *world) run(stdin string, args ...string) (code int, stdout, stderr stri
 	var out, errb bytes.Buffer
 	env := &Env{Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errb, Interactive: stdin != "",
 		Program: w.program, Now: func() time.Time { return w.now },
-		Connect: func() (Hub, error) {
+		Connect: func() (*Session, error) {
+			defer w.readDone()
 			if w.offline {
 				return nil, ErrNotSignedIn
 			}
-			return w.c, nil
+			return &Session{Hub: w.c, HubURL: w.c.Base, Device: w.device}, nil
 		},
 		Identity: w.identity}
 	code = Main(context.Background(), args, env)
@@ -108,6 +121,7 @@ func (w *world) run(stdin string, args ...string) (code int, stdout, stderr stri
 
 // identity is this device's sign-in, as Env.Identity gives it.
 func (w *world) identity() (string, string, error) {
+	defer w.readDone()
 	if w.offline {
 		return "", "", ErrNotSignedIn
 	}

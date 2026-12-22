@@ -9,8 +9,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ipaddress
+import json
 import re
-from typing import Literal
+from collections.abc import Mapping
+from typing import Any, Literal
 
 RouteKind = Literal["direct", "proxy", "tailscale"]
 ROUTE_KINDS: tuple[RouteKind, ...] = ("direct", "proxy", "tailscale")
@@ -33,6 +35,9 @@ GATEWAY_ALIAS = "palaia-route"
 GATEWAY_VOLUME = "palaia-route-data"
 GATEWAY_PORT = 3128
 GATEWAY_CONFIG_ENV = "PALAIA_ROUTE_CONFIG"
+#: The ``version`` of ``PALAIA_ROUTE_CONFIG``. 2: every component credential
+#: is bound to the component's route (:func:`route_binding`, #1269).
+GATEWAY_CONFIG_VERSION = 2
 
 #: Where a probe asks which address a request came from (``ip=`` line).
 ADDRESS_SERVICE_URL = "https://www.cloudflare.com/cdn-cgi/trace"
@@ -105,10 +110,36 @@ def component_of_user(username: str) -> str | None:
     return match.group(1) if match else None
 
 
-def gateway_password(key: str, username: str) -> str:
-    """The password the gateway expects for ``username`` (SPEC-709)."""
-    digest = hmac.new(bytes.fromhex(key), f"palaia-route:{username}".encode(), hashlib.sha256)
-    return digest.hexdigest()[:40]
+def route_binding(config: Mapping[str, Any], kind: str) -> str:
+    """What a component's gateway credential is bound to (SPEC-709
+    "Consistency", #1269): its route in the gateway configuration
+    ``config``, the route's kind and its whole upstream section (address,
+    user name and credential of the proxy, or exit node and auth key).
+
+    The hub mints a component's credential from the configuration the owner
+    wants; the gateway checks it against the configuration it runs. So a
+    credential opens the gateway only while the gateway runs exactly the
+    route the owner wants for that component: one handed out for a later
+    route is refused by a gateway still running an earlier one, and one
+    from an earlier route is refused once the gateway runs the new one.
+    Never leaves the hub or the gateway; only the password derived from it
+    does.
+    """
+    upstream = config.get(kind) if kind in ("proxy", "tailscale") else None
+    canonical = json.dumps(
+        {"kind": kind, "upstream": upstream},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=True,
+    )
+    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+
+def gateway_password(key: str, username: str, binding: str) -> str:
+    """The password the gateway expects for ``username`` on the route
+    ``binding`` stands for (:func:`route_binding`; SPEC-709)."""
+    message = f"palaia-route:{username}:{binding}".encode()
+    return hmac.new(bytes.fromhex(key), message, hashlib.sha256).hexdigest()[:40]
 
 
 def status_token(key: str) -> str:
@@ -117,11 +148,14 @@ def status_token(key: str) -> str:
     return digest.hexdigest()[:40]
 
 
-def proxy_url_for(key: str, component: str, host: str, *, tag: str | None = None) -> str:
-    """``http://user:password@host:3128`` for ``component`` (IPv6 hosts bracketed)."""
+def proxy_url_for(
+    key: str, component: str, host: str, *, binding: str, tag: str | None = None
+) -> str:
+    """``http://user:password@host:3128`` for ``component`` on the route
+    ``binding`` stands for (IPv6 hosts bracketed)."""
     user = gateway_user(component, tag)
     shown = f"[{host}]" if ":" in host and not host.startswith("[") else host
-    return f"http://{user}:{gateway_password(key, user)}@{shown}:{GATEWAY_PORT}"
+    return f"http://{user}:{gateway_password(key, user, binding)}@{shown}:{GATEWAY_PORT}"
 
 
 def proxy_env(proxy_url: str) -> dict[str, str]:
@@ -171,6 +205,7 @@ __all__ = [
     "AI_TOOLS",
     "GATEWAY_ALIAS",
     "GATEWAY_CONFIG_ENV",
+    "GATEWAY_CONFIG_VERSION",
     "GATEWAY_CONTAINER",
     "GATEWAY_NETWORK",
     "GATEWAY_PORT",
@@ -194,5 +229,6 @@ __all__ = [
     "is_local_name",
     "proxy_env",
     "proxy_url_for",
+    "route_binding",
     "status_token",
 ]

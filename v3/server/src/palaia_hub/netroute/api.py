@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
-from ..upstream.api import _owner_only
+from ..upstream.api import SecretWriteGuard
 from ..upstream.secrets import SecretStore, SecretStoreError
 from .common import (
     AI_TOOLS,
@@ -219,15 +219,26 @@ def network_view(
     )
 
 
-def build_network_router(service: NetworkRouteService, secret_store: SecretStore) -> APIRouter:
+def build_network_router(
+    service: NetworkRouteService,
+    secret_store: SecretStore,
+    *,
+    guard: SecretWriteGuard | None = None,
+) -> APIRouter:
     """``secret_store``: where the two route credentials live; read only for
-    whether each is set, written only by ``PUT`` together with the settings."""
+    whether each is set, written only by ``PUT`` together with the settings
+    (through the service). ``guard``: who may write which secret, the same
+    check ``/api/secrets`` makes (#1269); without one only held secrets need
+    the owner."""
     router = APIRouter(prefix="/api/network", tags=["network"])
-    secrets_get = secret_store.get
+    guard = guard or SecretWriteGuard(secret_store)
+
+    def is_set(name: str) -> str | None:
+        return service.credential(name)
 
     @router.get("", response_model=NetworkRouteOut)
     async def get_network() -> NetworkRouteOut:
-        return network_view(service, secrets_get)
+        return network_view(service, is_set)
 
     @router.put("", response_model=NetworkRouteOut)
     async def put_network(body: NetworkRouteIn, request: Request) -> NetworkRouteOut:
@@ -243,34 +254,18 @@ def build_network_router(service: NetworkRouteService, secret_store: SecretStore
                 detail=f"{unknown[0]} is not a component on this server.",
             )
         credentials = body.credentials()
-        # Everything is checked before anything is written: the owner's
-        # session for a held name, and the values themselves.
-        owner_only = {name: _owner_only(request, name, secret_store) for name in credentials}
+        # Everything is checked before anything is written: who may write
+        # each credential (one check with /api/secrets), and the values.
+        owner_only = {name: guard.owner_only(request, name) for name in credentials}
         if any(not value for value in credentials.values()):
             raise HTTPException(status_code=422, detail="A route credential must not be empty.")
-        previous = {
-            name: secret_store.get(name, owner_only=owner_only[name]) for name in credentials
-        }
         try:
-            for name, value in credentials.items():
-                secret_store.put(name, value, owner_only=owner_only[name])
-            # Applies the settings with the credentials stored just now.
-            await service.update(new)
-        except Exception as exc:
-            # Nothing half done stays: the credentials go back to what the
-            # route still uses.
-            for name, before in previous.items():
-                try:
-                    if before is None:
-                        secret_store.delete(name, owner_only=owner_only[name])
-                    else:
-                        secret_store.put(name, before, owner_only=owner_only[name])
-                except SecretStoreError:
-                    logger.exception("could not restore the route credential %s", name)
-            if isinstance(exc, SecretStoreError):
-                raise HTTPException(status_code=400, detail=str(exc)) from exc
-            raise
-        return network_view(service, secrets_get)
+            # One serialised change: the credentials are stored with the
+            # settings they belong to, or nothing changes (SPEC-709).
+            await service.change(new, dict(credentials), owner_only=owner_only)
+        except SecretStoreError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return network_view(service, is_set)
 
     @router.get("/status", response_model=NetworkStatusOut)
     async def get_status() -> NetworkStatusOut:

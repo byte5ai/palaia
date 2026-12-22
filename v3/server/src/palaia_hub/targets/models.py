@@ -34,7 +34,7 @@ import re
 from collections.abc import Iterator
 from contextvars import ContextVar
 from typing import Annotated, Literal
-from urllib.parse import parse_qsl, unquote_plus, urlsplit, urlunsplit
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -121,43 +121,99 @@ CREDENTIAL_QUERY_PARAMS = frozenset(
 )
 
 
+def _raw_url_parts(url: str) -> tuple[str, str]:
+    """``url``'s authority and query, split by text alone: the same parts
+    :func:`urllib.parse.urlsplit` finds for an address it accepts, also for
+    one it raises on (an unbalanced IPv6 bracket), so no address escapes the
+    credential check by not parsing."""
+    base = url.partition("#")[0]
+    rest = base.partition("://")[2] if "://" in base else base
+    netloc = re.split(r"[/?]", rest, maxsplit=1)[0]
+    return netloc, base.partition("?")[2]
+
+
+#: What separates query parameters: ``&``, and ``;``, which some services
+#: still read as one.
+_QUERY_SEPARATOR_RE = re.compile(r"([&;])")
+
+
+def _credential_param(piece: str) -> bool:
+    return unquote_plus(piece.partition("=")[0]).strip().lower() in CREDENTIAL_QUERY_PARAMS
+
+
 def url_holds_credential(url: str) -> bool:
     """Whether ``url`` carries a credential by its form: user info
-    (``user:pass@host``) or a query parameter named like a token."""
+    (``user:pass@host``) or a query parameter named like a token. Decided
+    on the text, so an address that does not parse still answers."""
+    netloc, query = _raw_url_parts(url)
+    if "@" in netloc:
+        return True
+    return any(_credential_param(piece) for piece in _QUERY_SEPARATOR_RE.split(query))
+
+
+#: An authority palaia accepts in a plain address: a host name or address,
+#: or one bracketed IPv6 address, and an optional port. No user info, no
+#: second bracket, no percent sign, backslash or space.
+_CLEAN_NETLOC_RE = re.compile(r"(?:\[[0-9A-Fa-f:.]+\]|[^\[\]@:/?#\\%\s]+)(?::[0-9]{1,5})?")
+
+#: Characters no clean address holds anywhere: white space, a backslash
+#: (read as ``/`` by some clients, not by others), control characters.
+_UNCLEAN_URL_RE = re.compile(r"[\s\\\x00-\x1f\x7f]")
+
+
+def url_parses_cleanly(url: str) -> bool:
+    """Whether ``url`` is an ``http``/``https`` address every reader splits
+    the same way: it parses, its port is a number in range, its authority
+    is a plain host (:data:`_CLEAN_NETLOC_RE`) and it holds nothing odd
+    (:data:`_UNCLEAN_URL_RE`). Only such an address is saved as a plain
+    address or shown (:func:`without_credentials`)."""
+    if _UNCLEAN_URL_RE.search(url):
+        return False
     try:
         parts = urlsplit(url)
+        host = parts.hostname
+        _ = parts.port
     except ValueError:
         return False
-    if "@" in parts.netloc:
-        return True
-    return any(
-        name.strip().lower() in CREDENTIAL_QUERY_PARAMS
-        for name, _ in parse_qsl(parts.query, keep_blank_values=True)
+    return (
+        parts.scheme.lower() in ("http", "https")
+        and bool(host)
+        and _CLEAN_NETLOC_RE.fullmatch(parts.netloc) is not None
     )
 
 
+def header_is_credential(name: str) -> bool:
+    """Whether a header named ``name`` is treated as carrying a credential
+    when shown: a credential header by convention, case-folded, and any
+    name that is not a clean token (``"Authorization "``, ``"X-Key:"``),
+    whatever it reads like."""
+    if not _HEADER_NAME_RE.fullmatch(name):
+        return True
+    return name.lower() in CREDENTIAL_HEADERS
+
+
 #: What stands in for a credential a target holds where it does not belong
-#: (:func:`without_credentials`).
+#: (:func:`without_credentials`), and for a whole address that does not
+#: parse cleanly. Never a valid address, header value or name to save.
 HIDDEN = "***"
 
 
-def _url_without_credential(url: str) -> str:
-    """``url`` with its user info and the values of its credential query
-    parameters replaced by :data:`HIDDEN`. Still a credential by its form,
-    so it can never be saved as a plain address."""
+def _url_view(url: str) -> str:
+    """``url`` as shown: :data:`HIDDEN` for an address that does not parse
+    cleanly (it could hold a credential anywhere); otherwise the address
+    with the values of its credential query parameters replaced by
+    :data:`HIDDEN`. Still a credential by its form, so it can never be saved
+    as a plain address."""
+    if not url_parses_cleanly(url):
+        return HIDDEN
     if not url_holds_credential(url):
         return url
     parts = urlsplit(url)
-    netloc = parts.netloc
-    if "@" in netloc:
-        netloc = f"{HIDDEN}@{netloc.rpartition('@')[2]}"
-    pieces = []
-    for piece in parts.query.split("&"):
-        name = piece.partition("=")[0]
-        if unquote_plus(name).strip().lower() in CREDENTIAL_QUERY_PARAMS:
-            piece = f"{name}={HIDDEN}"
-        pieces.append(piece)
-    return urlunsplit(parts._replace(netloc=netloc, query="&".join(pieces)))
+    pieces = [
+        f"{piece.partition('=')[0]}={HIDDEN}" if _credential_param(piece) else piece
+        for piece in _QUERY_SEPARATOR_RE.split(parts.query)
+    ]
+    return urlunsplit(parts._replace(query="".join(pieces)))
 
 
 #: How many calls a target accepts per hour unless its owner says otherwise.
@@ -763,8 +819,10 @@ class HttpTarget(_TargetBase):
             url = self.url.strip()
             if not re.match(r"^https?://[^\s/?#]+", url):
                 _refuse("bad_url")
-            if url_holds_credential(url):
+            elif url_holds_credential(url):
                 _refuse("url_credential")
+            elif not url_parses_cleanly(url):
+                _refuse("bad_url")
             self.url = url
         if self.url_secret is not None:
             self.url_secret = _secret_name(self.url_secret)
@@ -931,19 +989,30 @@ def without_credentials(target: TargetConfig) -> TargetConfig:
     in can hold one (issue #1196): a plain value of a credential header, an
     address with a password or a token. The store keeps the record as it is,
     so the file still holds the original until the owner saves the target
-    valid; what is shown stays refused if it is sent back unchanged."""
+    valid; what is shown stays refused if it is sent back unchanged.
+
+    It fails closed (issue #1269): a header whose name is not a clean token
+    shows neither its name, value nor prefix, a credential header with a
+    plain value neither its value nor prefix, and an address that does not
+    parse cleanly is hidden as a whole (:func:`_url_view`)."""
     if not isinstance(target, HttpTarget):
         return target
-    headers = [
-        header.model_copy(update={"value": HIDDEN})
-        if header.value is not None and header.name.lower() in CREDENTIAL_HEADERS
-        else header
-        for header in target.headers
-    ]
-    url = _url_without_credential(target.url) if target.url is not None else None
+    headers = [_header_view(header) for header in target.headers]
+    url = _url_view(target.url) if target.url is not None else None
     if url == target.url and headers == target.headers:
         return target
     return target.model_copy(update={"headers": headers, "url": url})
+
+
+def _header_view(header: HeaderSpec) -> HeaderSpec:
+    update: dict[str, str] = {}
+    if not _HEADER_NAME_RE.fullmatch(header.name):
+        update["name"] = HIDDEN
+    if header.value is not None and header_is_credential(header.name):
+        update["value"] = HIDDEN
+        if header.prefix:
+            update["prefix"] = HIDDEN
+    return header.model_copy(update=update) if update else header
 
 
 TargetKind = Literal["http", "claude_routine", "claude_managed_agent", "chatgpt_workspace_agent"]
@@ -1015,6 +1084,8 @@ __all__ = [
     "body_encoding",
     "check_name",
     "collecting_problems",
+    "header_is_credential",
     "url_holds_credential",
+    "url_parses_cleanly",
     "without_credentials",
 ]

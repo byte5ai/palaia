@@ -132,6 +132,85 @@ def test_a_long_subject_without_a_body_reaches_the_model_whole() -> None:
     assert f'source="messenger message {"e" * 32} from brave-otter-1234 _question_"' in prompt
 
 
+#: 600 references: the message of the rc23 review that reached 21,514
+#: characters (issue #1269 item 10).
+MANY_REFS = tuple(f"memory://watch/notes/reference-{n:04d}" for n in range(600))
+
+
+def test_an_acknowledged_message_reaches_the_model_whole() -> None:
+    """Issue #1269 item 10: a run always takes the oldest waiting message
+    and acknowledges it, but the prompt cut every input past 20,000
+    characters, so a message with 600 references lost its last 1,514
+    characters after it was acknowledged. A messenger message is never cut."""
+    item = Taken(
+        id="e" * 32,
+        sender="brave-otter-1234",
+        type="question",
+        subject="the reference list",
+        body="see refs",
+        refs=MANY_REFS,
+    )
+    prompt = build_prompt(
+        _definition(),
+        RunTrigger(kind="message", detail="messenger", inputs=[_messenger_input(item)]),
+    )
+    assert "[cut:" not in prompt
+    assert MANY_REFS[-1] in prompt
+
+
+def test_the_largest_message_the_messenger_accepts_fits_one_run_whole() -> None:
+    """The messenger's caps (subject, body, references) bound a message so
+    that a run can always take it whole, alone or with the others."""
+    from palaia_hub.agents.prompt import MAX_INPUT_CHARS
+    from palaia_hub.agents.service import MAX_WAITING_CHARS
+    from palaia_hub.messenger.models import (
+        MAX_BODY_BYTES,
+        MAX_REFS_CHARS,
+        MAX_SUBJECT_CHARS,
+        check_refs,
+    )
+
+    shortest = "memory://x"
+    refs = [shortest] * (MAX_REFS_CHARS // len(shortest))
+    assert check_refs(refs) == refs
+    item = Taken(
+        id="e" * 32,
+        sender="brave-otter-1234",
+        type="question",
+        subject="s" * MAX_SUBJECT_CHARS,
+        body="b" * MAX_BODY_BYTES,
+        refs=tuple(refs),
+    )
+    size = len(_messenger_input(item).text)
+    assert size <= MAX_WAITING_CHARS <= MAX_INPUT_CHARS
+
+
+class _EveryRefResolves:
+    def unresolvable(self, refs: list[str], *, readable_vaults: Any = None) -> list[str]:
+        return []
+
+
+async def test_a_message_too_long_for_a_run_is_refused_when_sent(hub: Hub) -> None:
+    """Issue #1269 item 10: the subject and the body had caps, the
+    references none, so a message of any length was accepted. A message
+    whose references exceed the cap is refused with what to do instead."""
+    from palaia_hub.messenger.models import MessengerError
+
+    hub.messenger._ref_validator = _EveryRefResolves()  # noqa: SLF001
+    await hub.service.create("watcher", _messenger_spec())
+    with pytest.raises(MessengerError, match="references"):
+        await hub.messenger.send(
+            sender=hub.person[0],
+            session_secret=hub.person[1],
+            message_type="question",
+            to=HANDLE,
+            subject="the reference list",
+            body="see refs",
+            refs=list(MANY_REFS),
+        )
+    assert await hub.handles.peek("watcher") == []
+
+
 def _definition() -> AgentDefinition:
     return AgentDefinition.model_validate(
         {

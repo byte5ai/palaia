@@ -262,7 +262,12 @@ are not documented. Runs use the workspace's shared credits.
   cannot be switched on until it is saved valid again (`PUT`). A
   credential such a record holds (a plain `Authorization` value, an address
   with a password or a token) shows as `***` in every view; the file keeps
-  it until the target is saved with a secret instead. A record
+  it until the target is saved with a secret instead. This fails closed: a
+  header whose name is not a clean token (`Authorization ` with a trailing
+  space) shows `***` for its name, value and prefix, and an address that does
+  not parse cleanly (an unbalanced IPv6 bracket, a port out of range, user
+  info, a space or backslash) shows as `***` as a whole. Such an address is
+  also refused when a target is saved. A record
   palaia cannot read at all (an unknown `kind`, a missing field) is kept in
   the file unchanged and named in the hub log; the other targets work.
 
