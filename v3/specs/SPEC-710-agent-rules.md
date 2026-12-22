@@ -261,9 +261,16 @@ a file to someone's commits.
   never delays a session by more than the budget). It always exits 0.
 - **Your hooks**: each enabled hook is written, for each of its apps that
   has its event, as an entry whose command is
-  `"<palaia>" agents hook <hook id>`. That runs the command **this computer
-  approved** for that id (`sh -c`, Windows `cmd /c`), passing stdin, stdout,
-  stderr and the exit code through. A new or changed version waits for
+  `"<palaia>" agents hook <hook id> --app <app> --sha <binding>`; the
+  binding is a hash of hook id, app, the app's event, matcher, command and
+  timeout of the version the entry was written for. That runs the command
+  **this computer approved** for that id (`sh -c`, Windows `cmd /c`),
+  passing stdin, stdout, stderr and the exit code through, and only when
+  the entry's app is set up here and its binding equals that of the
+  version approved on this computer for that app (issue #1269). Any other
+  entry runs nothing and exits 0, wherever it sits: a paused or earlier
+  hook config, an entry another app's config kept, one written by an older
+  palaia (until the next sync rewrites it). A new or changed version waits for
   `palaia agents approve` (shows event, apps, matcher, command); until then
   the old approved version keeps running, or none. An approved version
   takes effect only once palaia has written its entry (event, matcher) into
@@ -287,9 +294,11 @@ a file to someone's commits.
   `palaia-<id>` / `palaia-briefing`. Other entries are never touched. JSON
   is edited in place, keeping key order and the person's entries; a file
   that does not parse as JSON is left alone and reported as damaged.
-- Codex asks the person to trust a new hook once in `/hooks`; palaia's
-  command line never changes with rule or hook updates, so that is once per
-  app and computer. `palaia agents setup` says so.
+- Codex asks the person to trust a new hook in `/hooks`. The briefing
+  entry's command line never changes with rule updates, so that is once per
+  app and computer; an entry of the person's hooks changes with every newly
+  approved version (its binding), so Codex asks again after each one.
+  `palaia agents setup` and `palaia agents approve` say so.
 
 ## On a computer (`palaia agents …`)
 ```
@@ -301,7 +310,7 @@ palaia agents resolve <file> --take-palaia | --keep-mine
 palaia agents approve [<hook id> …] [--yes]
 palaia agents repo add [<folder>] | repo remove [<folder>]
 palaia agents remove [--app A …]
-palaia agents hook <briefing|hook id> [--app A]   (run by the apps)
+palaia agents hook <briefing --app A | hook id --app A --sha S>   (run by the apps)
 ```
 - `setup` finds the apps present (config folder or program on `PATH`),
   asks per app: rules by hook (default) or in the file, agent text in the

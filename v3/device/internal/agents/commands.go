@@ -32,6 +32,25 @@ type Hub interface {
 // sign-in; the session-start hook then stays silent.
 var ErrNotSignedIn = errors.New("this device is not signed in yet; run `palaia signin --hub https://your-palaia-address`")
 
+// Session is one read of this device's sign-in: a hub client with the
+// device's key, and the hub address and device id of that same sign-in.
+// Nothing is sent with it before For has checked it against agents.json.
+type Session struct {
+	Hub    Hub
+	HubURL string
+	Device string
+}
+
+// For is the session's hub client when agents.json belongs to its sign-in,
+// else why not; with an error nothing may be sent (another session signed
+// in elsewhere since agents.json was set up or since this command began).
+func (s *Session) For(l *Local) (Hub, error) {
+	if err := l.otherSignIn(s.HubURL, s.Device); err != nil {
+		return nil, err
+	}
+	return s.Hub, nil
+}
+
 // Env is what the commands get from the program around them.
 type Env struct {
 	Stdin  io.Reader
@@ -39,8 +58,10 @@ type Env struct {
 	Stderr io.Writer
 	// Interactive is true when a person can answer questions on Stdin.
 	Interactive bool
-	// Connect returns a hub client with this device's key.
-	Connect func() (Hub, error)
+	// Connect reads this device's sign-in once and returns a hub client
+	// with its key together with the hub address and device id of that
+	// same read, or ErrNotSignedIn.
+	Connect func() (*Session, error)
 	// Identity returns the hub address and device id of this device's
 	// sign-in, or ErrNotSignedIn; it reads no key and asks no hub.
 	Identity func() (hubURL, device string, err error)
@@ -69,7 +90,7 @@ Usage:
                                take palaia's blocks out of a repo again
   palaia agents remove [--app A …]
                                take out everything palaia put here
-  palaia agents hook briefing --app A | HOOK-ID
+  palaia agents hook briefing --app A | HOOK-ID --app A --sha S
                                run by the AI apps, not by you
 
 Apps: claude-code-cli, codex, gemini-cli, antigravity. palaia writes only its
@@ -202,7 +223,7 @@ func (x *cmd) yesNo(question string, def bool) (bool, error) {
 
 func (x *cmd) out(format string, args ...any) { fmt.Fprintf(x.env.Stdout, format+"\n", args...) }
 
-func (x *cmd) connect() (Hub, error) {
+func (x *cmd) connect() (*Session, error) {
 	if x.env.Connect == nil {
 		return nil, ErrNotSignedIn
 	}
@@ -225,6 +246,18 @@ func (x *cmd) checkSignIn(l *Local) error {
 		return err
 	}
 	return l.otherSignIn(hubURL, device)
+}
+
+// loadFor is loadSetUp for the sign-in of session s.
+func loadFor(s *Session) (*Local, error) {
+	l, err := loadSetUp()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.For(l); err != nil {
+		return nil, err
+	}
+	return l, nil
 }
 
 // loadOwn is loadSetUp for this device's sign-in.
@@ -299,7 +332,7 @@ func (x *cmd) setup(ctx context.Context, args []string) error {
 	if err := x.checkProgram(); err != nil {
 		return err
 	}
-	hubc, err := x.connect()
+	sess, err := x.connect()
 	if err != nil {
 		return err
 	}
@@ -312,18 +345,16 @@ func (x *cmd) setup(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
-	hubURL, device, err := x.signIn()
-	if err != nil {
-		return err
-	}
 	l, err := loadLocal()
 	if err != nil {
 		return err
 	}
 	if l == nil {
+		// Set up for the sign-in the hub client belongs to: both come from
+		// one read.
 		l = newLocal()
-		l.Hub, l.Device = hubURL, device
-	} else if err := l.otherSignIn(hubURL, device); err != nil {
+		l.Hub, l.Device = sess.HubURL, sess.Device
+	} else if _, err := sess.For(l); err != nil {
 		return err
 	}
 	candidates := []string(apps)
@@ -402,7 +433,7 @@ func (x *cmd) setup(ctx context.Context, args []string) error {
 	if l.Apps[appCodex] != nil && l.Apps[appCodex].Mode == modeHook {
 		x.out("Codex asks you once to trust palaia's hook: open /hooks in Codex and trust it. The hook's command line never changes, so this is needed once on this computer.")
 	}
-	if err := x.doSync(ctx, l, p, hubc, false); err != nil {
+	if err := x.doSync(ctx, l, p, sess, false); err != nil {
 		return fmt.Errorf("your choices are saved, but the first sync failed: %v; run `palaia agents sync` once the hub can be reached", err)
 	}
 	x.out("")
@@ -478,7 +509,7 @@ func (x *cmd) syncCmd(ctx context.Context, args []string) error {
 	if err := x.checkProgram(); err != nil {
 		return err
 	}
-	hubc, err := x.connect()
+	sess, err := x.connect()
 	if err != nil {
 		return err
 	}
@@ -491,14 +522,14 @@ func (x *cmd) syncCmd(ctx context.Context, args []string) error {
 		return err
 	}
 	defer unlock()
-	l, err := x.loadOwn()
+	l, err := loadFor(sess)
 	if err != nil {
 		return err
 	}
 	if *dry {
-		return x.dryRun(ctx, l, p, hubc)
+		return x.dryRun(ctx, l, p, sess)
 	}
-	if err := x.doSync(ctx, l, p, hubc, *quiet); err != nil {
+	if err := x.doSync(ctx, l, p, sess, *quiet); err != nil {
 		return err
 	}
 	if !*quiet {
@@ -507,7 +538,11 @@ func (x *cmd) syncCmd(ctx context.Context, args []string) error {
 	return nil
 }
 
-func (x *cmd) dryRun(ctx context.Context, l *Local, p places, hubc Hub) error {
+func (x *cmd) dryRun(ctx context.Context, l *Local, p places, sess *Session) error {
+	hubc, err := sess.For(l)
+	if err != nil {
+		return err
+	}
 	trial := l.clone()
 	x.adoptProgram(trial)
 	e := x.engine(trial, p, true)
@@ -541,11 +576,18 @@ func (l *Local) clone() *Local {
 }
 
 // doSync runs one sync and reports; the caller holds the agents lock.
-func (x *cmd) doSync(ctx context.Context, l *Local, p places, hubc Hub, quiet bool) error {
-	return x.syncWith(ctx, l, p, hubc, nil, quiet)
+func (x *cmd) doSync(ctx context.Context, l *Local, p places, sess *Session, quiet bool) error {
+	return x.syncWith(ctx, l, p, sess, nil, quiet)
 }
 
-func (x *cmd) syncWith(ctx context.Context, l *Local, p places, hubc Hub, take map[string]bool, quiet bool) error {
+// syncWith sends the sync request only when agents.json belongs to the
+// sign-in sess was read from: repo paths and remotes never go to another
+// hub or another sign-in, even when one began while this command ran.
+func (x *cmd) syncWith(ctx context.Context, l *Local, p places, sess *Session, take map[string]bool, quiet bool) error {
+	hubc, err := sess.For(l)
+	if err != nil {
+		return err
+	}
 	x.adoptProgram(l)
 	e := x.engine(l, p, false)
 	e.take = take
@@ -707,7 +749,7 @@ func (x *cmd) diff(ctx context.Context, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("unexpected argument %q", args[0])
 	}
-	hubc, err := x.connect()
+	sess, err := x.connect()
 	if err != nil {
 		return err
 	}
@@ -715,7 +757,11 @@ func (x *cmd) diff(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	l, err := x.loadOwn()
+	l, err := loadFor(sess)
+	if err != nil {
+		return err
+	}
+	hubc, err := sess.For(l)
 	if err != nil {
 		return err
 	}
@@ -919,8 +965,11 @@ func (x *cmd) resolve(ctx context.Context, args []string) error {
 	if err := x.checkProgram(); err != nil {
 		return err
 	}
-	hubc, err := x.connect()
+	sess, err := x.connect()
 	if err != nil {
+		return err
+	}
+	if _, err := sess.For(l); err != nil {
 		return err
 	}
 	if isHook {
@@ -928,7 +977,7 @@ func (x *cmd) resolve(ctx context.Context, args []string) error {
 	} else if l.Files[path].State == stPaused {
 		l.Files[path].State = ""
 	}
-	if err := x.syncWith(ctx, l, p, hubc, map[string]bool{path: true}, false); err != nil {
+	if err := x.syncWith(ctx, l, p, sess, map[string]bool{path: true}, false); err != nil {
 		return err
 	}
 	st, detail := "", ""
@@ -952,11 +1001,15 @@ func (x *cmd) resolve(ctx context.Context, args []string) error {
 // a failure only prints one line.
 func (x *cmd) reportBestEffort(ctx context.Context, l *Local, p places) {
 	if x.checkSignIn(l) != nil {
-		return // the hub signed in to now gets no word of another sign-in's setup
+		return // no key is read for another sign-in's setup
 	}
-	hubc, err := x.connect()
+	sess, err := x.connect()
 	if err != nil {
 		return
+	}
+	hubc, err := sess.For(l)
+	if err != nil {
+		return // the hub signed in to now gets no word of another sign-in's setup
 	}
 	e := x.engine(l, p, false)
 	if err := hubc.AgentsReport(ctx, e.report(e.plan())); err != nil {
@@ -1052,6 +1105,12 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 	}
 	if n := len(prev) - len(failed); n > 0 {
 		x.out("\n%d hook(s) approved and written into the apps' hook settings.", n)
+		for id := range prev {
+			if h := l.Approved[id]; h != nil && !contains(failed, id) && l.Apps[appCodex] != nil && contains(h.Apps, appCodex) && appEvent(h.Event, appCodex) != "" {
+				x.out("Codex runs a new or changed hook entry only after you trust it: open /hooks in Codex and trust palaia's entry.")
+				break
+			}
+		}
 	}
 	x.reportBestEffort(ctx, l, p)
 	if len(failed) > 0 {
@@ -1189,7 +1248,7 @@ func (x *cmd) repoAdd(ctx context.Context, p places, folder string, yes bool) er
 	if err := x.checkProgram(); err != nil {
 		return err
 	}
-	hubc, err := x.connect()
+	sess, err := x.connect()
 	if err != nil {
 		return err
 	}
@@ -1198,7 +1257,7 @@ func (x *cmd) repoAdd(ctx context.Context, p places, folder string, yes bool) er
 		return err
 	}
 	defer unlock()
-	l, err := x.loadOwn()
+	l, err := loadFor(sess)
 	if err != nil {
 		return err
 	}
@@ -1215,7 +1274,7 @@ func (x *cmd) repoAdd(ctx context.Context, p places, folder string, yes bool) er
 	if err := l.save(); err != nil {
 		return err
 	}
-	if err := x.doSync(ctx, l, p, hubc, false); err != nil {
+	if err := x.doSync(ctx, l, p, sess, false); err != nil {
 		return fmt.Errorf("the repo is registered, but the sync failed: %v; run `palaia agents sync` once the hub can be reached", err)
 	}
 	r := l.repo(root)
@@ -1323,8 +1382,10 @@ func (x *cmd) remove(ctx context.Context, args []string) error {
 		return nil
 	}
 	// What was set up for another sign-in is taken out here all the same;
-	// only the hub signed in to now is not told about it.
-	own := x.checkSignIn(l) == nil
+	// only the hub signed in to now is not told about it. Whether it is the
+	// sign-in agents.json belongs to is decided by the one read of the
+	// sign-in the hub client comes from, right before anything is sent: a
+	// sign-in elsewhere while this runs gets no word of it.
 	if x.env.Program != "" {
 		x.adoptProgram(l)
 	}
@@ -1355,11 +1416,13 @@ func (x *cmd) remove(ctx context.Context, args []string) error {
 		}
 		x.out("palaia took its blocks, its hook entries and the files it created out of this computer, and forgot its choices, approvals and saved briefings here.")
 		x.printLeft(e, left)
-		if !own {
-			return nil
+		if x.checkSignIn(l) != nil {
+			return nil // no key is read for another sign-in's setup
 		}
-		if hubc, err := x.connect(); err == nil {
-			_ = hubc.AgentsReport(ctx, &hub.AgentsReport{Apps: []hub.AgentsApp{}, Files: []hub.AgentsFileReport{}, Hooks: []hub.AgentsHookReport{}})
+		if sess, err := x.connect(); err == nil {
+			if hubc, err := sess.For(l); err == nil {
+				_ = hubc.AgentsReport(ctx, &hub.AgentsReport{Apps: []hub.AgentsApp{}, Files: []hub.AgentsFileReport{}, Hooks: []hub.AgentsHookReport{}})
+			}
 		}
 		return nil
 	}
@@ -1397,14 +1460,20 @@ func (x *cmd) remove(ctx context.Context, args []string) error {
 	x.out("palaia no longer serves %s here.", fmtApps(apps))
 	x.printLeft(e, left)
 	// Files the remaining apps share (GEMINI.md) get their new content at
-	// the next sync; one now when the hub can be reached.
-	if !own {
+	// the next sync; one now when the hub can be reached and is the one
+	// agents.json belongs to.
+	if x.checkSignIn(l) != nil {
+		return nil // no key is read for another sign-in's setup
+	}
+	sess, err := x.connect()
+	if err != nil || x.checkProgram() != nil {
 		return nil
 	}
-	if hubc, err := x.connect(); err == nil && x.checkProgram() == nil {
-		if err := x.doSync(ctx, l, p, hubc, true); err != nil {
-			x.out("Files shared with the other apps are updated at the next `palaia agents sync`.")
-		}
+	if _, err := sess.For(l); err != nil {
+		return nil
+	}
+	if err := x.doSync(ctx, l, p, sess, true); err != nil {
+		x.out("Files shared with the other apps are updated at the next `palaia agents sync`.")
 	}
 	return nil
 }

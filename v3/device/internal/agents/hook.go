@@ -24,7 +24,7 @@ const syncEvery = 10 * time.Minute
 // hook is `palaia agents hook …`, run by the AI apps.
 func (x *cmd) hook(ctx context.Context, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(x.env.Stderr, "palaia: usage: palaia agents hook briefing --app A | HOOK-ID")
+		fmt.Fprintln(x.env.Stderr, "palaia: usage: palaia agents hook briefing --app A | HOOK-ID --app A --sha S")
 		return 0
 	}
 	if args[0] == "briefing" {
@@ -36,7 +36,7 @@ func (x *cmd) hook(ctx context.Context, args []string) int {
 		x.briefing(ctx, *app)
 		return 0
 	}
-	return x.runHook(args[0])
+	return x.runHook(args)
 }
 
 // hookInput is what the apps send a hook on stdin, as far as palaia reads
@@ -70,9 +70,18 @@ func (x *cmd) briefing(ctx context.Context, app string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, briefingBudget)
 	defer cancel()
-	hubc, err := x.connect()
+	sess, err := x.connect()
 	if errors.Is(err, ErrNotSignedIn) {
 		return
+	}
+	var hubc Hub
+	if err == nil {
+		// The client and the sign-in it is checked against come from one
+		// read: the folder and remotes never go to a hub signed in to since
+		// the check above.
+		if hubc, err = sess.For(l); err != nil {
+			return
+		}
 	}
 	text, reached := "", false
 	if err == nil {
@@ -101,7 +110,7 @@ func (x *cmd) briefing(ctx context.Context, app string) {
 		}
 	}
 	if reached && ctx.Err() == nil && (l.LastSync == nil || x.env.Now().Sub(*l.LastSync) > syncEvery) {
-		x.syncFromHook(ctx, hubc)
+		x.syncFromHook(ctx, sess)
 	}
 	if text == "" {
 		return
@@ -145,7 +154,7 @@ func (x *cmd) cacheBriefing(app, project, root, text string) {
 
 // syncFromHook runs a sync within what is left of the hook's budget, when
 // no other sync runs.
-func (x *cmd) syncFromHook(ctx context.Context, hubc Hub) {
+func (x *cmd) syncFromHook(ctx context.Context, sess *Session) {
 	if x.checkProgram() != nil {
 		return
 	}
@@ -162,14 +171,24 @@ func (x *cmd) syncFromHook(ctx context.Context, hubc Hub) {
 	if err != nil {
 		return
 	}
-	_ = x.doSync(ctx, l, p, hubc, true)
+	_ = x.doSync(ctx, l, p, sess, true)
 }
 
-// runHook runs the command approved on this computer for a hook id, with
-// the app's stdin, stdout and stderr, and returns its exit code. The hub is
-// never asked: what runs is what was approved here. An unknown or
-// unapproved id runs nothing and lets the app go on (exit 0).
-func (x *cmd) runHook(id string) int {
+// runHook runs the command approved on this computer for the hook entry
+// that invoked it (`HOOK-ID --app A --sha S`), with the app's stdin, stdout
+// and stderr, and returns its exit code. The hub is never asked: what runs
+// is what was approved here. It runs only when the entry was written for
+// exactly the version approved now for that app (S is that version's
+// entrySHA for A, which covers the event, matcher, command and timeout) and
+// the app is set up here. Anything else, an unknown or unapproved id, an
+// entry from another version, app or earlier palaia, runs nothing and lets
+// the app go on (exit 0).
+func (x *cmd) runHook(args []string) int {
+	id := args[0]
+	fs := newFlagSet("hook")
+	app := fs.String("app", "", "")
+	sha := fs.String("sha", "", "")
+	rest, perr := parse(fs, args[1:])
 	l, err := loadLocal()
 	if err != nil || l == nil {
 		fmt.Fprintf(x.env.Stderr, "palaia: hook %q is not set up on this computer; nothing was run\n", id)
@@ -184,8 +203,12 @@ func (x *cmd) runHook(id string) int {
 		return 0
 	}
 	h := l.Approved[id]
-	if h == nil {
+	if h == nil || h.ID != id {
 		fmt.Fprintf(x.env.Stderr, "palaia: hook %q is not approved on this computer; run `palaia agents approve` to review it. Nothing was run.\n", id)
+		return 0
+	}
+	if why := entryMismatch(l, h, *app, *sha, perr != nil || len(rest) > 0); why != "" {
+		fmt.Fprintf(x.env.Stderr, "palaia: hook %q was not run: %s. `palaia agents sync` writes palaia's entries as approved here; `palaia agents status` shows them.\n", id, why)
 		return 0
 	}
 	c := shellCommand(h.Command)
@@ -202,4 +225,23 @@ func (x *cmd) runHook(id string) int {
 		return 1
 	}
 	return 0
+}
+
+// entryMismatch is why the entry that invoked approved hook h (its app and
+// sha, malformed: its arguments did not parse) may not run h's command; ""
+// when it may.
+func entryMismatch(l *Local, h *HookVersion, app, sha string, malformed bool) string {
+	switch {
+	case malformed:
+		return "its hook entry has arguments palaia does not know"
+	case app == "" || sha == "":
+		return "its hook entry names no app and no approved version (an earlier palaia wrote it)"
+	case !knownApp(app) || l.Apps[app] == nil:
+		return fmt.Sprintf("its hook entry is for %s, which palaia does not serve on this computer", app)
+	case !contains(h.Apps, app) || appEvent(h.Event, app) == "":
+		return fmt.Sprintf("the version approved here (%d) is not for %s", h.Version, appLabel(app))
+	case sha != h.entrySHA(app):
+		return fmt.Sprintf("its hook entry was written for another version, event or matcher than version %d approved here for %s", h.Version, appLabel(app))
+	}
+	return ""
 }

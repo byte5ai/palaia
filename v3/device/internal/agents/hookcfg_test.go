@@ -169,7 +169,7 @@ func TestGeminiHandlersHaveANameAndMilliseconds(t *testing.T) {
 		t.Errorf("SessionStart: %+v", ss)
 	}
 	at := doc.Hooks["AfterTool"][0]
-	if at.Matcher != "write_file" || at.Hooks[0].Name != "palaia-h-1" || at.Hooks[0].Timeout != 30000 || at.Hooks[0].Command != `"`+prog+`" agents hook h-1` {
+	if at.Matcher != "write_file" || at.Hooks[0].Name != "palaia-h-1" || at.Hooks[0].Timeout != 30000 || at.Hooks[0].Command != `"`+prog+`" agents hook h-1 --app gemini-cli --sha `+e.l.Approved["h-1"].entrySHA(appGemini) {
 		t.Errorf("AfterTool: %+v", at)
 	}
 	if ba := doc.Hooks["BeforeAgent"]; len(ba) != 1 || ba[0].Matcher != "" || strings.Contains(out, `"matcher": ""`) {
