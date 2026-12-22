@@ -61,7 +61,7 @@ capability a user would notice.
   start is running no longer sends that hub your repository folders and
   remotes.**
 
-## 3.0.0-rc23 — 2026-12-23 (release candidate)
+## 3.0.0-rc23 — 2026-12-22 (release candidate)
 
 palaia keeps the rules for your AI agents and hands them to every session,
 takes one network route for everything it runs, loads the catalog of its
