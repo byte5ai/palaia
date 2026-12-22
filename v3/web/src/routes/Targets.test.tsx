@@ -518,7 +518,7 @@ describe("Agent targets tab (issue 1103)", () => {
     const store = vi
       .spyOn(api, "storeSecret")
       .mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
-    const drop = vi.spyOn(api, "deleteSecret").mockResolvedValue(undefined);
+    const drop = vi.spyOn(api, "deleteUnusedSecret").mockResolvedValue(undefined);
     const replace = vi.spyOn(api, "replaceTarget").mockResolvedValue(ok(zap));
 
     mount();
@@ -600,6 +600,37 @@ describe("Agent targets tab (issue 1103)", () => {
     expect(store.mock.calls.map(([name]) => name)).not.toContain("target-triage-token");
     const [version] = store.mock.calls[0]!;
     expect(drop).toHaveBeenCalledWith(version);
+  });
+
+  it("leaves an old key to the hub's check of every user, not only the other targets", async () => {
+    // A connected external server shares the target's secret; the
+    // dashboard cannot see that, so it must not delete the old key itself.
+    const zap: TargetConfig = {
+      ...HTTP,
+      headers: [{ name: "Authorization", secret: "target-zap-header-1", prefix: "Bearer " }],
+    };
+    vi.spyOn(api, "listAutomations").mockResolvedValue([]);
+    vi.spyOn(api, "listTargets").mockResolvedValue([ok(zap)]);
+    vi.spyOn(api, "storeSecret").mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
+    const drop = vi.spyOn(api, "deleteSecret").mockResolvedValue(undefined);
+    const dropUnused = vi
+      .spyOn(api, "deleteUnusedSecret")
+      .mockRejectedValue(
+        new ApiError("/api/secrets/target-zap-header-1", 409, { detail: "still used by external server 'zap-mcp'" }),
+      );
+    const replace = vi.spyOn(api, "replaceTarget").mockResolvedValue(ok(zap));
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit zap" });
+    type(dialog, "Secret value", "tok-new");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    await waitFor(() => expect(dropUnused).toHaveBeenCalledWith("target-zap-header-1"));
+    expect(drop).not.toHaveBeenCalled();
+    // The hub's refusal to remove a shared key is no failed save.
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit zap" })).not.toBeInTheDocument());
   });
 
   it("tests a target and shows the result, the link and the answer", async () => {
