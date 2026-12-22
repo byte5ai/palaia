@@ -34,7 +34,7 @@ import re
 from collections.abc import Iterator
 from contextvars import ContextVar
 from typing import Annotated, Literal
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, unquote_plus, urlsplit, urlunsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -134,6 +134,30 @@ def url_holds_credential(url: str) -> bool:
         name.strip().lower() in CREDENTIAL_QUERY_PARAMS
         for name, _ in parse_qsl(parts.query, keep_blank_values=True)
     )
+
+
+#: What stands in for a credential a target holds where it does not belong
+#: (:func:`without_credentials`).
+HIDDEN = "***"
+
+
+def _url_without_credential(url: str) -> str:
+    """``url`` with its user info and the values of its credential query
+    parameters replaced by :data:`HIDDEN`. Still a credential by its form,
+    so it can never be saved as a plain address."""
+    if not url_holds_credential(url):
+        return url
+    parts = urlsplit(url)
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = f"{HIDDEN}@{netloc.rpartition('@')[2]}"
+    pieces = []
+    for piece in parts.query.split("&"):
+        name = piece.partition("=")[0]
+        if unquote_plus(name).strip().lower() in CREDENTIAL_QUERY_PARAMS:
+            piece = f"{name}={HIDDEN}"
+        pieces.append(piece)
+    return urlunsplit(parts._replace(netloc=netloc, query="&".join(pieces)))
 
 
 #: How many calls a target accepts per hour unless its owner says otherwise.
@@ -898,6 +922,30 @@ TargetConfig = Annotated[
     Field(discriminator="kind"),
 ]
 
+
+def without_credentials(target: TargetConfig) -> TargetConfig:
+    """``target`` for every view of it (REST, admin tools): a credential it
+    holds where only a secret's name belongs replaced by :data:`HIDDEN`.
+
+    Only a record loaded switched off from a ``targets.yaml`` it is not valid
+    in can hold one (issue #1196): a plain value of a credential header, an
+    address with a password or a token. The store keeps the record as it is,
+    so the file still holds the original until the owner saves the target
+    valid; what is shown stays refused if it is sent back unchanged."""
+    if not isinstance(target, HttpTarget):
+        return target
+    headers = [
+        header.model_copy(update={"value": HIDDEN})
+        if header.value is not None and header.name.lower() in CREDENTIAL_HEADERS
+        else header
+        for header in target.headers
+    ]
+    url = _url_without_credential(target.url) if target.url is not None else None
+    if url == target.url and headers == target.headers:
+        return target
+    return target.model_copy(update={"headers": headers, "url": url})
+
+
 TargetKind = Literal["http", "claude_routine", "claude_managed_agent", "chatgpt_workspace_agent"]
 
 #: How a retry of a failed call behaves for a kind.
@@ -948,6 +996,7 @@ __all__ = [
     "CREDENTIAL_QUERY_PARAMS",
     "DEFAULT_CALLS_PER_HOUR",
     "DEFAULT_HTTP_BODY",
+    "HIDDEN",
     "MAX_CALLS_PER_HOUR",
     "ChatGptWorkspaceAgentTarget",
     "ClaudeManagedAgentTarget",
@@ -967,4 +1016,5 @@ __all__ = [
     "check_name",
     "collecting_problems",
     "url_holds_credential",
+    "without_credentials",
 ]
