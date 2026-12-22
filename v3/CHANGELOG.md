@@ -10,6 +10,57 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+### Network route
+
+- **Add-ons and script steps can no longer keep using a route you have
+  changed** (#1269). Their access to the route is now bound to the route it
+  was handed out for: if a change does not get through to an add-on, or
+  the old route keeps running, the old way out stops working instead of
+  carrying traffic on.
+- **The route's status no longer claims more than is in place.** A late
+  answer about the previous route no longer marks it as running, a route
+  that did not come up is taken down, and an add-on counts as on its route
+  only once its container really is. Script steps wait until the route is
+  confirmed instead of using a half-applied one.
+- **Two route changes saved at once, or a save cut off by a restart, no
+  longer pair one proxy with another proxy's password or auth key.** The
+  address and its password are now written together.
+- **An add-on palaia cannot move onto the route is stopped** instead of
+  being left on its direct way out, and starts again once the route works.
+- **A stopped browser add-on with its own route settings from rc22 stays
+  stopped** when palaia moves those settings.
+- **The network page now keeps a secret that an agent target uses
+  owner-only**, as the secrets page already did.
+
+### Agent targets
+
+- **An agent target with a malformed header name or address no longer shows
+  its token in the targets list.** Anything that does not parse cleanly is
+  masked.
+
+### Secrets and servers
+
+- **Tidying up an old key no longer deletes a secret an external server
+  still uses** after a failed settings save.
+
+### Messenger
+
+- **A long messenger message to a palaia agent is no longer cut off.** A
+  message with too many references is refused with what to do instead.
+
+### palaia agents
+
+- **An old hook entry left in a hook file you kept as your own can no
+  longer start a command approved for another app or event.** After the
+  update, run `palaia agents sync` once; Codex asks you to trust palaia's
+  hook entries again in `/hooks`, and again after each newly approved
+  version of one of your hooks.
+- **Signing in to another hub while `palaia agents remove` or a session
+  start is running no longer sends that hub your repository folders and
+  remotes.**
+
 ## 3.0.0-rc23 — 2026-12-23 (release candidate)
 
 palaia keeps the rules for your AI agents and hands them to every session,
