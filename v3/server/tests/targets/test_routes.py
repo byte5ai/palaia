@@ -609,6 +609,62 @@ async def test_an_invalid_target_never_shows_the_credentials_it_holds(
         assert secret in saved
 
 
+async def test_a_malformed_target_never_shows_a_credential(tmp_path: Path) -> None:
+    """Issue #1269 item 6: masking decided on the exact header name and on
+    an address that parsed. A header stored as ``Authorization `` (trailing
+    space) or ``AUTHORIZATION:`` was refused by validation but shown with
+    its value; an address with an unbalanced IPv6 bracket made the parser
+    raise, so its token came back in full, to a caller nobody signed in as.
+    Masking now fails closed: a header name that is not a clean token counts
+    as a credential, and an address that does not parse cleanly is hidden
+    as a whole."""
+    import yaml
+
+    home = tmp_path / "home"
+    home.mkdir()
+    records = [
+        {
+            "kind": "http",
+            "name": "spaced",
+            "url": "https://h.example/in",
+            "headers": [
+                {"name": "Authorization ", "value": "Bearer SECRET-trailing-space"},
+                {"name": " x-api-key", "value": "SECRET-leading-space"},
+                {"name": "AUTHORIZATION:", "value": "SECRET-colon", "prefix": "SECRET-prefix"},
+                {"name": "X-Trace", "value": "visible"},
+            ],
+        },
+        {"kind": "http", "name": "bracket", "url": "https://[::1/in?token=SECRET-bracket"},
+        {"kind": "http", "name": "closing", "url": "https://h.example]/in?token=SECRET-closing"},
+        {"kind": "http", "name": "userbracket", "url": "https://ops:SECRET-ub@[::1/in"},
+        {"kind": "http", "name": "port", "url": "https://h.example:99999/in?token=SECRET-port"},
+        {"kind": "http", "name": "space", "url": "https://h.example/in ?token=SECRET-space"},
+    ]
+    (home / "targets.yaml").write_text(yaml.safe_dump({"targets": records}), encoding="utf-8")
+    svc, _ = service(tmp_path, lambda _: httpx.Response(204))
+    app = FastAPI()
+    app.include_router(build_targets_router(svc))
+    anonymous = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=LocaleMiddleware(app)), base_url="http://hub"
+    )
+    async with anonymous as client:
+        listed = await client.get("/api/targets")
+        assert listed.status_code == 200
+        by_name = {item["target"]["name"]: item for item in listed.json()}
+        assert set(by_name) == {r["name"] for r in records}
+        answers = [listed.text]
+        for name in by_name:
+            answers.append((await client.get(f"/api/targets/{name}")).text)
+        for text in answers:
+            assert "SECRET" not in text
+        headers = by_name["spaced"]["target"]["headers"]
+        assert [h["value"] for h in headers[:3]] == ["***", "***", "***"]
+        assert headers[2]["prefix"] == "***"
+        assert headers[-1]["name"] == "X-Trace" and headers[-1]["value"] == "visible"
+        for name in ("bracket", "closing", "userbracket", "port", "space"):
+            assert by_name[name]["target"]["url"] == "***"
+
+
 async def test_an_automation_waits_as_long_as_the_target_asked(tmp_path: Path) -> None:
     """Issue #1165: on ``429`` with ``Retry-After: 300`` the outbox used only
     its own backoff (seconds) and could use up every attempt before the

@@ -189,6 +189,26 @@ def test_a_plain_address_carrying_a_credential_is_refused(url: str) -> None:
         parse_target({"kind": "http", "name": "x", "url": url})
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://[::1/hook?token=abc",
+        "https://hooks.example.com]/hook?token=abc",
+        "https://hooks.example.com:99999/hook",
+        "https://hooks.example.com:port/hook",
+        "https://hooks.example.com\\@evil.example/hook",
+        "https://hooks.example.com/ho ok",
+    ],
+)
+def test_an_address_that_does_not_parse_cleanly_is_refused(url: str) -> None:
+    """Issue #1269 item 6: an address the parser raised on counted as one
+    without a credential, so ``https://[::1/hook?token=abc`` was saved and
+    shown with its token. An address that does not parse cleanly is refused,
+    as one carrying a credential where its text shows one."""
+    with pytest.raises(ValidationError, match="not usable|url_secret"):
+        parse_target({"kind": "http", "name": "x", "url": url})
+
+
 def test_a_plain_address_without_a_credential_is_kept() -> None:
     target = parse_target(
         {"kind": "http", "name": "x", "url": "https://hooks.example.com/hook?team=ops&id=7"}
