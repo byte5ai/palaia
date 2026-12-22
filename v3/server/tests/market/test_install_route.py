@@ -440,6 +440,50 @@ async def test_a_drop_cut_off_by_a_process_end_keeps_secrets_it_was_not_told_to_
         assert stored == (None if delete_secrets else PROXY_PASSWORD)
 
 
+@pytest.mark.parametrize("own_route", ["proxy", "direct"])
+async def test_the_migration_leaves_a_stopped_add_on_stopped(
+    tmp_path: Path,
+    http_upstream: HttpUpstream,
+    monkeypatch: pytest.MonkeyPatch,
+    own_route: str,
+) -> None:
+    """#1269 item 4: an add-on the owner stopped is not started to move its
+    route settings; the move waits until it runs again."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        config = {"region": "eu", "route": own_route, "proxy_url": "http://proxy.example.net:3128"}
+        if own_route == "proxy":
+            config["proxy_password"] = PROXY_PASSWORD
+        await _install_listed(http, production, _settings_entry(http_upstream), config)
+        running = fake._status
+
+        def stopped(key: str) -> Any:
+            return running(key).model_copy(update={"state": "exited", "address": None})
+
+        monkeypatch.setattr(fake, "_status", stopped)
+        service.route_provider = Routes()
+        applied = len(fake.applied)
+        found = await service.take_route_settings()
+        for item in found:
+            await service.drop_route_settings(item.addon_key, delete_secrets=True)
+        assert len(fake.applied) == applied
+        record = service.installed_store.get(KEY)
+        assert record.plain_env["ROUTE"] == own_route
+        if own_route == "proxy":
+            assert _secret(production, record.secret_env["PROXY_PASSWORD"]) == PROXY_PASSWORD
+
+        # Running again: the next start moves them.
+        monkeypatch.undo()
+        found = await service.take_route_settings()
+        for item in found:
+            await service.drop_route_settings(item.addon_key, delete_secrets=True)
+        record = service.installed_store.get(KEY)
+        assert "ROUTE" not in record.plain_env
+        assert len(fake.applied) == applied + 1
+
+
 async def test_a_tailscale_route_names_its_auth_key(
     tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:

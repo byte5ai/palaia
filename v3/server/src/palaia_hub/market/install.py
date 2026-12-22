@@ -4430,6 +4430,15 @@ class InstallService:
                 self.installed_store.put(new_record)
                 self._drop_unused_secrets(new_record)
                 return
+            if status.state != "running":
+                # Stopped (by the owner, or it stopped itself): moving the
+                # settings would start it (#1269). Nothing changes; the
+                # next start of palaia moves them once it runs again, and
+                # until then it keeps its own route, never direct.
+                logger.info(
+                    "%s does not run; its route settings move once it runs again", record.name
+                )
+                return
             if not self._runs_approved(record, status):
                 raise MarketInstallError(_T("held_back", name=record.name))
             try:
