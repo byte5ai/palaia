@@ -279,8 +279,15 @@ export function CloseIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-
-
+export function TrashIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4.5 6.5h15M9.5 6.5V4.5h5v2" />
+      <path d="M6.5 6.5l.9 12.6a1 1 0 0 0 1 .9h7.2a1 1 0 0 0 1-.9l.9-12.6" />
+      <path d="M10 10.5v6M14 10.5v6" />
+    </Icon>
+  );
+}
 
 export function KeyIcon(props: SVGProps<SVGSVGElement>) {
   return (
