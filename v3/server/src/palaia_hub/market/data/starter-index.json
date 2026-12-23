@@ -4,6 +4,7 @@
       "id": "palaia.browser",
       "name": "Browser",
       "one_liner": "A real browser your AI apps can use, signed in to your websites. You sign in once on its screen in the dashboard.",
+      "data_note": "your sign-ins to websites",
       "kind": "container",
       "source": {
         "type": "image",
@@ -39,7 +40,65 @@
         }
       },
       "maintainer": "palaia",
-      "verified": true
+      "verified": true,
+      "translations": {
+        "de": {
+          "one_liner": "Ein echter Browser, den deine KI-Apps nutzen können, angemeldet bei deinen Websites. Du meldest dich einmal auf seinem Bildschirm im Dashboard an.",
+          "data_note": "deine Anmeldungen bei Websites",
+          "config": {
+            "site_access": {
+              "title": "Websites, die der Browser öffnen darf",
+              "description": "Alle Websites oder nur die, die du unten aufzählst."
+            },
+            "allowed_sites": {
+              "title": "Erlaubte Websites",
+              "description": "Gilt nur, wenn der Browser nur aufgezählte Websites öffnen darf. Domainnamen mit Kommas getrennt, etwa example.com, mail.example.org. Jeder schließt seine Subdomains ein."
+            }
+          }
+        },
+        "es": {
+          "one_liner": "Un navegador real que tus apps de IA pueden usar, con sesión iniciada en tus sitios web. Inicias sesión una vez en su pantalla del panel.",
+          "data_note": "tus inicios de sesión en sitios web",
+          "config": {
+            "site_access": {
+              "title": "Sitios web que puede abrir el navegador",
+              "description": "Todos los sitios web o solo los que indiques abajo."
+            },
+            "allowed_sites": {
+              "title": "Sitios web permitidos",
+              "description": "Solo se usa si el navegador puede abrir únicamente los sitios indicados. Nombres de dominio separados por comas, como example.com, mail.example.org. Cada uno incluye sus subdominios."
+            }
+          }
+        },
+        "fr": {
+          "one_liner": "Un vrai navigateur que tes apps d'IA peuvent utiliser, connecté à tes sites web. Tu te connectes une fois sur son écran dans le tableau de bord.",
+          "data_note": "tes connexions aux sites web",
+          "config": {
+            "site_access": {
+              "title": "Sites web que le navigateur peut ouvrir",
+              "description": "Tous les sites web, ou seulement ceux que tu indiques ci-dessous."
+            },
+            "allowed_sites": {
+              "title": "Sites web autorisés",
+              "description": "Utilisé seulement si le navigateur ne peut ouvrir que les sites indiqués. Noms de domaine séparés par des virgules, par exemple example.com, mail.example.org. Chacun inclut ses sous-domaines."
+            }
+          }
+        },
+        "it": {
+          "one_liner": "Un vero browser che le tue app di AI possono usare, con l'accesso ai tuoi siti web. Accedi una volta sola dalla sua schermata nella dashboard.",
+          "data_note": "i tuoi accessi ai siti web",
+          "config": {
+            "site_access": {
+              "title": "Siti web che il browser può aprire",
+              "description": "Tutti i siti web o solo quelli che elenchi qui sotto."
+            },
+            "allowed_sites": {
+              "title": "Siti web consentiti",
+              "description": "Vale solo se il browser può aprire soltanto i siti elencati. Nomi di dominio separati da virgole, per esempio example.com, mail.example.org. Ognuno include i suoi sottodomini."
+            }
+          }
+        }
+      }
     },
     {
       "id": "palaia.finance",
@@ -200,7 +259,125 @@
           }
         }
       },
-      "verified": true
+      "verified": true,
+      "translations": {
+        "de": {
+          "one_liner": "Beiträge und Profile lesen, Themen recherchieren und einzelne Beiträge veröffentlichen, die du freigibst.",
+          "config": {
+            "x_bearer": {
+              "title": "Bearer-Token der X-App für öffentliche Recherche",
+              "description": "X berechnet Anfragen. Leg in der X Developer Console ein Ausgabenlimit fest. Verbinde nur Apps, die diese Inhalte verarbeiten dürfen."
+            },
+            "x_key": {
+              "title": "Schlüssel der X-App"
+            },
+            "x_secret": {
+              "title": "Geheimnis zum Schlüssel der X-App"
+            },
+            "x_token": {
+              "title": "Zugriffstoken deines X-Kontos"
+            },
+            "x_token_secret": {
+              "title": "Geheimnis zum Zugriffstoken deines X-Kontos"
+            },
+            "x_user_id": {
+              "title": "Konto-ID zum Veröffentlichen",
+              "description": "Gib deine numerische X-Nutzer-ID ein, damit nur dieses Konto veröffentlichen kann."
+            },
+            "x_approval_key": {
+              "title": "Öffentlicher Schlüssel von der X-Freigabeseite",
+              "description": "Leer lassen für reinen Lesezugriff. Jeder Beitrag braucht deine Freigabe im Browser."
+            }
+          }
+        },
+        "es": {
+          "one_liner": "Lee publicaciones y perfiles, investiga temas y publica posts sueltos que tú apruebes.",
+          "config": {
+            "x_bearer": {
+              "title": "Token bearer de la app de X para investigación pública",
+              "description": "X cobra por las solicitudes. Fija un límite de gasto en la X Developer Console. Conecta solo apps que puedan procesar este contenido."
+            },
+            "x_key": {
+              "title": "Clave de la app de X"
+            },
+            "x_secret": {
+              "title": "Secreto de la clave de la app de X"
+            },
+            "x_token": {
+              "title": "Token de acceso de tu cuenta de X"
+            },
+            "x_token_secret": {
+              "title": "Secreto del token de acceso de tu cuenta de X"
+            },
+            "x_user_id": {
+              "title": "ID de la cuenta para publicar",
+              "description": "Introduce tu ID numérico de usuario de X para que solo esta cuenta pueda publicar."
+            },
+            "x_approval_key": {
+              "title": "Clave pública de la página de aprobación de X",
+              "description": "Déjalo vacío para acceso de solo lectura. Cada publicación necesita tu aprobación en el navegador."
+            }
+          }
+        },
+        "fr": {
+          "one_liner": "Lire des posts et des profils, explorer des sujets et publier des posts isolés que tu approuves.",
+          "config": {
+            "x_bearer": {
+              "title": "Jeton bearer de l'app X pour la recherche publique",
+              "description": "X facture les requêtes. Fixe une limite de dépenses dans la X Developer Console. Ne connecte que des apps autorisées à traiter ce contenu."
+            },
+            "x_key": {
+              "title": "Clé de l'app X"
+            },
+            "x_secret": {
+              "title": "Secret de la clé de l'app X"
+            },
+            "x_token": {
+              "title": "Jeton d'accès de ton compte X"
+            },
+            "x_token_secret": {
+              "title": "Secret du jeton d'accès de ton compte X"
+            },
+            "x_user_id": {
+              "title": "Identifiant du compte qui publie",
+              "description": "Saisis ton identifiant numérique X pour que seul ce compte puisse publier."
+            },
+            "x_approval_key": {
+              "title": "Clé publique de la page d'approbation X",
+              "description": "Laisse vide pour un accès en lecture seule. Chaque post demande ton approbation dans le navigateur."
+            }
+          }
+        },
+        "it": {
+          "one_liner": "Leggi post e profili, approfondisci argomenti e pubblica singoli post che approvi tu.",
+          "config": {
+            "x_bearer": {
+              "title": "Token bearer dell'app X per la ricerca pubblica",
+              "description": "X fa pagare le richieste. Imposta un limite di spesa nella X Developer Console. Collega solo app autorizzate a trattare questi contenuti."
+            },
+            "x_key": {
+              "title": "Chiave dell'app X"
+            },
+            "x_secret": {
+              "title": "Segreto della chiave dell'app X"
+            },
+            "x_token": {
+              "title": "Token di accesso del tuo account X"
+            },
+            "x_token_secret": {
+              "title": "Segreto del token di accesso del tuo account X"
+            },
+            "x_user_id": {
+              "title": "ID dell'account che pubblica",
+              "description": "Inserisci il tuo ID utente numerico di X, così solo questo account può pubblicare."
+            },
+            "x_approval_key": {
+              "title": "Chiave pubblica dalla pagina di approvazione di X",
+              "description": "Lascia vuoto per l'accesso in sola lettura. Ogni post richiede la tua approvazione nel browser."
+            }
+          }
+        }
+      }
     }
   ],
   "generated_at": "2026-12-21T19:53:54Z",

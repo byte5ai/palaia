@@ -142,7 +142,9 @@ async def test_a_newer_signed_catalog_replaces_the_bundled_one(
     assert result.status.ok is True
     assert result.status.address == FIRST
     assert result.status.generated_at == "2026-12-20T10:00:00Z"
-    assert all(entry.provenance == "curated" for entry in result.entries)
+    # palaia's own add-ons, the only ones palaia vouches for (2026-12-23).
+    assert all(entry.provenance == "official" for entry in result.entries)
+    assert all(entry.verified for entry in result.entries)
 
 
 async def test_a_catalog_signed_with_another_key_is_refused(

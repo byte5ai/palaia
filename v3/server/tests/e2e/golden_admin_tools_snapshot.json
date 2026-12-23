@@ -1,4 +1,32 @@
 {
+  "palaia_addon_delete_kept_data": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Delete the data a removed add-on left on this server. Not possible while the add-on is installed again and uses it.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "addon_key": {
+          "description": "The key palaia_addon_kept_data names.",
+          "type": "string"
+        },
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "addon_key"
+      ],
+      "type": "object"
+    }
+  },
   "palaia_addon_install": {
     "annotations": {
       "destructiveHint": true,
@@ -55,6 +83,21 @@
       "type": "object"
     }
   },
+  "palaia_addon_kept_data": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": null
+    },
+    "description": "The data removed add-ons left on this server (kept when they were removed): addon_key, entry_id, name and removed_at of each.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
   "palaia_addon_remove": {
     "annotations": {
       "destructiveHint": true,
@@ -63,13 +106,18 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Remove an installed add-on: its tools leave every tool set and its container stops.",
+    "description": "Remove an installed add-on: its tools leave every tool set and its container stops. Its data stays on the server, and installing it again uses it again, unless delete_data is true.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "confirm": {
           "default": false,
           "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "delete_data": {
+          "default": false,
+          "description": "Also delete what the add-on keeps on the server.",
           "type": "boolean"
         },
         "upstream_key": {
@@ -100,8 +148,9 @@
           "type": "string"
         },
         "source": {
-          "description": "Optional: only this source \u2014 curated (palaia's official add-ons and the reviewed list) or manual (added by hand).",
+          "description": "Optional: only this source \u2014 official (palaia's own add-ons), curated (the list of add-ons this server follows) or manual (added by hand).",
           "enum": [
+            "official",
             "curated",
             "manual"
           ],

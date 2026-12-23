@@ -96,6 +96,47 @@ no community index (#903 stays parked): only official add-ons are listed.
 - An operator's own signed index (deliverable #2, `market.index_url` +
   `market.public_key`) keeps working; its entries follow the official ones.
 
+## Amendment 2026-12-23: who vouches, and texts in the owner's language
+Owner decisions after the second review of the Add-ons page.
+
+- **palaia vouches only for its official add-ons.** `provenance` has three
+  values: `official` (palaia's signed catalog, bundled or loaded online),
+  `curated` (an index the owner configured, deliverable #2) and `manual`
+  (deliverable #3). `verified` is true only for `official` entries; an
+  index cannot mark its own entries as reviewed by palaia, whatever its
+  `verified` says. `?source=` filters on these three values; `curated` no
+  longer includes palaia's own add-ons.
+- **One id, one add-on.** `GET /api/market/entry/{id}`, the plan, the
+  consent and the install resolve an id in palaia's catalog and the
+  configured index first, then among the entries added by hand: an entry
+  added by hand never stands in for a listed one. `POST /api/market/manual`
+  refuses (409, in the request's language) an id a listed entry uses.
+- **Install records from before.** Until rc23 palaia's own add-ons were
+  `curated`, and their install records keep that word. `GET
+  /api/market/installed` reports the provenance of the current listing; for
+  an add-on no listing knows any more, a `curated` record whose image is
+  under `ghcr.io/byte5ai/` reads as `official`.
+- **Texts in the owner's language.** An entry may carry `data_note` (one
+  short English phrase: what the add-on keeps on the server, such as "your
+  sign-ins to websites") and `translations`:
+  `{<de|es|fr|it>: {name?, one_liner?, data_note?, config: {<setting>:
+  {title?, description?, options: {<value>: {title?, description?}}}}}}`.
+  Every REST answer that carries an entry's texts or a settings form (search,
+  entry, plan, consent, the installed list, the update preview) returns them
+  in the language of the request (`Accept-Language`, `palaia_hub.i18n`),
+  English where a translation leaves something out, and never sends the
+  raw `translations`. Only texts change: setting names, types, defaults,
+  option values and which fields are secrets stay the catalog's, so the plan
+  hash a consent is bound to is the same in every language. MCP answers stay
+  English. The search matches the English texts and those of the request's
+  language ("Aktien" finds an add-on whose German one-liner says Aktien).
+- **Older hubs** read entries field by field and skip `data_note` and
+  `translations`, so a catalog with them stays readable for rc23 and older.
+- **An add-on's own entry.** Where an add-on's repository checks that
+  palaia's entry equals its released `catalog-entry.json` (palaia-finance),
+  translations and the data note come with that add-on's next release, not
+  from a change here.
+
 ## Deliverables
 1. *(Withdrawn 2026-12-12, see above.)* `palaia_hub.registry`: a client for the official registry
    (`registry.modelcontextprotocol.io`, **API v0.1 — frozen**; endpoints and
@@ -125,7 +166,8 @@ no community index (#903 stays parked): only official add-ons are listed.
    last verified copy on disk). Ship a small starter index as a repo file
    plus the signing script under `v3/tools/` (key NOT in the repo).
 3. Manual entries: the third source — a REST-created entry with the same
-   shape (`verified: false`, provenance `manual`).
+   shape (`verified: false`, provenance `manual`). Since 2026-12-23 it
+   cannot take the id of a listed entry (amendment above).
 4. One merged read model: `/api/market/search?q=&source=` and
    `/api/market/entry/{id}` return the same entry shape regardless of
    source, with `source` and `verified` always present — the UI never
@@ -148,6 +190,11 @@ no community index (#903 stays parked): only official add-ons are listed.
       newest trusted catalog stays in use and its status says why; the
       download takes the network route; CI keeps `main`'s copy signed
       (`tests/market/test_official.py`, `test_official_catalog_tool.py`)
+- [x] amendment 2026-12-23: only official entries are `verified`; an entry
+      added by hand neither takes nor shadows a listed id; texts come in the
+      request's language without the raw `translations`, the search matches
+      them, the plan hash is the same in every language
+      (`tests/market/test_trust_and_languages.py`)
 
 ## Non-goals
 Install/lifecycle (SPEC-304); any UI; submission flow for third parties

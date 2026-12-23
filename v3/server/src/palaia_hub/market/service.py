@@ -21,7 +21,8 @@ from typing import Any
 
 from ..i18n import define_messages
 from .curated import CuratedIndexClient, CuratedIndexResult
-from .manual import ManualEntryStore
+from .localize import search_texts
+from .manual import ListedIdError, ManualEntryStore
 from .models import ManualEntryCreate, MarketEntry, Provenance
 from .official import OfficialCatalogStatus
 
@@ -137,10 +138,12 @@ class MarketService:
         notes: dict[str, str] = {}
         catalog: OfficialCatalogStatus | None = None
 
-        if source in (None, "curated"):
+        if source in (None, "official", "curated"):
             curated = await self.curated_client.fetch()
             catalog = curated.catalog
-            entries.extend(curated.entries)
+            # One client serves both: palaia's official add-ons and the
+            # index the owner configured, told apart by ``provenance``.
+            entries.extend(e for e in curated.entries if source in (None, e.provenance))
             if curated.warning and not curated.stale:
                 # Issue #409: "no index configured" is a note, not staleness.
                 notes["curated"] = curated.warning
@@ -152,9 +155,11 @@ class MarketService:
             entries.extend(self.manual_store.list())
 
         if query:
+            # Owner decision 2026-12-23: the words the owner reads match too,
+            # so "Aktien" finds Finance in a German dashboard.
             needle = query.lower()
             entries = [
-                e for e in entries if needle in e.name.lower() or needle in e.one_liner.lower()
+                e for e in entries if any(needle in text.lower() for text in search_texts(e))
             ]
 
         return MarketSearchResult(entries=tuple(entries), stale=stale, notes=notes, catalog=catalog)
@@ -162,25 +167,24 @@ class MarketService:
     async def get_entry(
         self, entry_id: str, *, curated: CuratedIndexResult | None = None
     ) -> MarketEntry | None:
-        """Look up one entry by id, checking manual, then curated (a
-        REST-created override could in principle shadow a curated id;
-        checking manual first makes that deterministic). ``None`` for an id
-        no source lists — :func:`unknown_entry_message` says why.
+        """Look up one entry by id: palaia's official add-ons and the
+        configured index first, then entries added by hand. An entry added by
+        hand never stands in for an official one (owner decision 2026-12-23,
+        the second review of the Add-ons page): installing ``palaia.browser``
+        installs palaia's browser, whatever was added under that id.
+        ``None`` for an id no source lists — :func:`unknown_entry_message`
+        says why.
 
         ``curated`` lets a caller resolving *many* ids in one request
         (``GET /api/market/installed``) hand over one already-fetched
         index instead of asking the client once per id (issue #321).
         """
-        manual = self.manual_store.get(entry_id)
-        if manual is not None:
-            return manual
-
         if curated is None:
             curated = await self.curated_client.fetch()
         for entry in curated.entries:
             if entry.id == entry_id:
                 return entry
-        return None
+        return self.manual_store.get(entry_id)
 
     async def refresh_curated_index(self) -> CuratedIndexResult:
         """Force a fetch of palaia's official catalog and the curated index
@@ -201,7 +205,16 @@ class MarketService:
         )
         return result
 
-    def add_manual_entry(self, payload: ManualEntryCreate) -> MarketEntry:
+    async def add_manual_entry(self, payload: ManualEntryCreate) -> MarketEntry:
+        """Add an entry by hand; one id names one add-on (owner decision
+        2026-12-23). Raises :class:`~palaia_hub.market.manual.ListedIdError`
+        for an id palaia's catalog or the configured index uses, and
+        :class:`~palaia_hub.market.manual.ManualEntryError` for one an entry
+        added by hand has."""
+        curated = await self.curated_client.fetch()
+        listed = next((e for e in curated.entries if e.id == payload.id), None)
+        if listed is not None:
+            raise ListedIdError(payload.id, listed_by=listed.provenance)
         return self.manual_store.add(payload)
 
 

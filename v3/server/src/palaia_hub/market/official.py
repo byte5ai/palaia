@@ -336,7 +336,7 @@ def verify_official_document(
             f"official catalog of {document['generated_at']} is older than the catalog this "
             f"server already has ({not_older_than}); refusing a rollback"
         )
-    return index_entries(document)
+    return index_entries(document, provenance="official")
 
 
 def _needs_newer_hub(raw: dict[str, Any], hub_version: str) -> bool:
@@ -469,7 +469,7 @@ class OfficialCatalogClient:
                     chosen.append(bundled_by_id[raw["id"]])
                 continue
             chosen.append(raw)
-        entries = index_entries({**document, "entries": chosen})
+        entries = index_entries({**document, "entries": chosen}, provenance="official")
 
         generated = str(document.get("generated_at", ""))
         if source == "bundled" and ok:
@@ -568,7 +568,7 @@ def bundled_catalog_result() -> OfficialCatalogResult:
     :class:`OfficialCatalogClient` (tests and scripts): no network."""
     bundled = load_starter_index()
     return OfficialCatalogResult(
-        entries=index_entries(bundled),
+        entries=index_entries(bundled, provenance="official"),
         status=OfficialCatalogStatus(
             source="bundled",
             generated_at=str(bundled.get("generated_at", "")),

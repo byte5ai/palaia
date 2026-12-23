@@ -61,7 +61,8 @@ async def test_merged_search_returns_every_source_in_one_shape(
     result = await market_service.search()
 
     by_provenance = {e.provenance: e for e in result.entries}
-    assert set(by_provenance) == {"curated", "manual"}
+    # palaia's own add-ons, the configured index and the entry added by hand.
+    assert set(by_provenance) == {"official", "curated", "manual"}
     for entry in result.entries:
         # Every entry, regardless of source, is the same pydantic shape
         # with `source` (locator) and `verified` always present.
@@ -69,7 +70,9 @@ async def test_merged_search_returns_every_source_in_one_shape(
         assert entry.source is not None
         assert isinstance(entry.verified, bool)
 
-    assert by_provenance["curated"].verified is True
+    # palaia vouches only for its own add-ons (owner decision 2026-12-23).
+    assert by_provenance["official"].verified is True
+    assert by_provenance["curated"].verified is False
     assert by_provenance["manual"].verified is False
     assert by_provenance["manual"].provenance == "manual"
 

@@ -33,8 +33,9 @@ Assistant's add-on store."
      palaia keeps one session to the add-on, so what a call leaves behind
      (the browser's open page) is there for that client's next call, and a
      session the add-on lost by restarting is renewed on the next call
-     (#493); Docker restarts it on crash; uninstall removes container,
-     network and volume. An entry whose `container` block declares
+     (#493); Docker restarts it on crash; uninstall removes container and
+     network, and keeps the volume unless the owner chooses to delete it
+     (amendment 2026-12-23 below). An entry whose `container` block declares
      `web_port` has a screen (VNC over a WebSocket, #493): the Installed
      list offers "Open screen", and the dashboard's own VNC client shows it
      through the hub's relay (`/api/market/installed/{key}/screen`, session
@@ -50,6 +51,16 @@ Assistant's add-on store."
    subset: string/number/boolean/enum/secret — fixed here; a `secret` field
    writes to the secret store by name). Jargon-free labels come from the
    schema's `title`s; the form renderer is one shared component.
+   **Ordered list** (2026-12-23): a string property with
+   `"format": "ordered-list"` and
+   `"options": [{"value", "title", "description"?, "secret"?}]` is a choice
+   of several options in an order (Finance's market data services). Its
+   value stays one comma-separated string of option values in that order,
+   which is what the add-on reads; the hub stores it as `a, b, c` and
+   refuses a value that is not an option or is chosen twice. `secret` names
+   the property of the key that option uses, so the form shows the key field
+   next to its choice. Titles, descriptions and option texts come in the
+   owner's language (SPEC-303, amendment 2026-12-23).
 3. **Consent screen before every install** (dashboard-only, per §5.7's
    "security-sensitive administration stays dashboard-only"): shows kind,
    source, `verified` flag, declared permissions, and — for containers —
@@ -89,6 +100,31 @@ Assistant's add-on store."
 6. Lume adherence for all dashboard screens (normative source
    `v3/docs/design/lume/`, serif only for memory content — none here).
 
+## Amendment 2026-12-23: removing keeps data; what the Installed list says
+Owner decisions after the second review of the Add-ons page.
+
+- **Remove keeps data unless the owner chooses to delete it.**
+  `DELETE /api/market/installed/{key}?delete_data=true|false` (default
+  `false`). The container and its network go either way, and so do the keys
+  and secrets the install stored (a new install asks for them again); the
+  add-on's volume stays unless `delete_data`. Installing the same add-on
+  again uses it again: the volume is named by the add-on's key, which comes
+  from the entry id.
+- **Kept data.** The hub remembers the data a removal kept
+  (`market_kept_data.json` in the hub home, a SPEC-707 state file).
+  `GET /api/market/kept-data` lists `{addon_key, entry_id, name,
+  removed_at}` for every removed add-on whose volume is still there (a
+  record whose volume is gone is dropped); `DELETE
+  /api/market/kept-data/{addon_key}` deletes that volume, 404 for data
+  palaia does not keep, 409 while the add-on is installed again and uses it,
+  503 when the supervisor cannot do it now. An install of the add-on ends
+  its record.
+- **The installed list** (`GET /api/market/installed`) also says
+  `tool_count` (the tools it offers while connected, `null` while not) and
+  `data_note` (what it keeps on the server, in the request's language, from
+  its listing; `null` when the listing does not say), so the dashboard can
+  name the data a removal would delete. `status` stays as it was.
+
 ## Acceptance criteria
 - [ ] e2e: from a curated-index entry, one-click install of a `remote`
       fixture upstream → its tool callable through a profile without restart
@@ -104,6 +140,11 @@ Assistant's add-on store."
 - [ ] marketplace app renders in a host harness (SPEC-208 pattern), and its
       install action deep-links instead of installing
 - [ ] jargon lint on all new UI copy (SPEC-205's DOM-scan pattern)
+- [x] amendment 2026-12-23: removal keeps the volume by default and lists it
+      as kept data, `delete_data` deletes it, an install uses it again and
+      ends the record, kept data is deleted on request and never while in
+      use (`tests/market/test_kept_data.py`); an ordered-list value takes
+      only its choices, once, in order (`test_trust_and_languages.py`)
 
 ## Non-goals
 Auto-updates; third-party submission flow; ratings/reviews; MCPB authoring

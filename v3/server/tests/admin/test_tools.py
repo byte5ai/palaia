@@ -83,6 +83,7 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
     "palaia_addon_update": ({"upstream_key": "nothing-installed"}, "failed"),
     "palaia_addon_settings": ({"upstream_key": "nothing-installed"}, "failed"),
     "palaia_addon_remove": ({"upstream_key": "nothing-installed"}, "preview"),
+    "palaia_addon_delete_kept_data": ({"addon_key": "nothing-kept"}, "preview"),
     # Confirm only because of the lock-out: it hides admin tools from the
     # caller's own tool set.
     "palaia_tool_set_update": (
