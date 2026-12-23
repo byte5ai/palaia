@@ -13,17 +13,15 @@ export const marketplaceMessages = defineMessages("marketplace", {
     tabBrowse: "Browse",
 
     kindRemote: "Connects over the internet",
-    kindContainer: "Installs on this server",
+    kindContainer: "Runs on this server",
     installedPill: "Installed",
     installedHere: "Installed on this server",
     manage: "Manage",
     kindMcpb: "Installs in Claude Desktop",
     kindSkill: "Skill for an AI app",
     kindPlugin: "Plugin for an AI app",
-    byPublisher: (publisher: string) => ` · by ${publisher}`,
+    byPublisher: (publisher: string) => `by ${publisher}`,
     reviewed: "Reviewed by palaia",
-    unreviewed: "Unreviewed",
-    details: "Details",
     close: "Close",
 
     notReviewedTitle: "Not reviewed by palaia",
@@ -38,21 +36,20 @@ export const marketplaceMessages = defineMessages("marketplace", {
       ({ network: "internet access", filesystem: "write access to its own files" } as Record<string, string>)[
         permission
       ] ?? permission,
-    runsVersion: "Runs on this server, exactly this version:",
-    connectsTo: "Connects to",
+    connectsTo: (host: string) => `Connects to ${host}.`,
     lookingUpVersion: "Looking up the current version…",
     lookingUpAddress: "Checking where it would connect…",
     cannotInstall: (reason: string) => `Can't install it: ${reason}`,
     planChanged:
       "What this add-on would run changed since you opened it. Check the details above, type any keys in again, then install again.",
-    toolSets: "Advanced: which tool sets get it",
-    install: "Install add-on",
+    toolSets: "Tool sets that get it",
+    install: "Install",
     installing: "Installing…",
-    installedToast: (name: string) => `${name} is installed. Your AI apps can use it now.`,
+    installedToast: (name: string) => `${name} is installed and running. Your AI apps can use it now.`,
     needsSignIn:
       "A sign-in to the service. You sign in right after installing, and everyone using it through palaia acts as you there.",
     installedSignInToast: (name: string) => `${name} is installed. Sign in to it to use it.`,
-    signedInBackToast: "Signed in. Its tools work now.",
+    signedInBackToast: "Signed in.",
     handedOff:
       "This one is set up in the AI app itself, not in palaia. Open the app's page to install it.",
     goToApps: "Go to AI apps",
@@ -68,7 +65,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     routeUnreachable: "unreachable",
     openScreen: "Open screen",
     update: "Update",
-    remove: "Remove",
     updateTitle: (name: string) => `Update ${name}?`,
     updateConfirm: "Update add-on",
     updateIntro: (name: string, version: string) =>
@@ -87,7 +83,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     technicalDetails: "Technical details",
     exactVersion: "Exact version:",
     updatedToast: (name: string) => `${name} is up to date.`,
-    settings: "Settings",
     settingsTitle: (name: string) => `Settings of ${name}`,
     settingsSave: "Save settings",
     settingsRestarts: "It restarts with the new settings and keeps its stored data.",
@@ -95,7 +90,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     settingsSavedToast: (name: string) => `${name} uses its new settings.`,
     removeTitle: (name: string) => `Remove ${name}?`,
     removeConfirm: "Remove add-on",
-    removeText: "Your AI apps can no longer use its tools. You can install it again later.",
+    removeText: "Your AI apps can no longer use its tools, and the keys you entered for it are deleted.",
     removedToast: (name: string) => `${name} is removed.`,
 
     installedErrorTitle: "Couldn't load your add-ons",
@@ -105,15 +100,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     noneInstalledText:
       "Add-ons are tools every connected AI app can use, such as a browser that stays signed in to your websites.",
     browseButton: "Browse add-ons",
-    installedSummary: (installed: number, updates: number) =>
-      `${installed} ${installed === 1 ? "add-on" : "add-ons"} installed` +
-      (updates > 0 ? ` · ${updates} ${updates === 1 ? "update" : "updates"} available` : ""),
-
     searchLabel: "Search add-ons",
-    catalogOnline: (date: string) =>
-      `palaia's official add-ons are up to date: catalog of ${date}, loaded online and signature checked.`,
-    catalogBundledCurrent: (date: string) =>
-      `palaia's official add-ons are up to date: the catalog of ${date} that came with this palaia version is the newest.`,
     catalogFailedTitle: "Couldn't check for new add-on versions",
     catalogSaved: (date: string) =>
       `palaia couldn't load the current catalog of its official add-ons, so it shows the one it last loaded online, from ${date}. Newer versions may be missing until it loads again. Nothing is installed from a catalog palaia could not check.`,
@@ -125,14 +112,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
       `These add-ons stay at the version that came with this palaia version, because their newer version needs a newer palaia: ${ids}.`,
     staleTitle: "Showing a saved copy",
     staleText: "palaia couldn't reach every source just now, so some add-ons may be out of date.",
-    offerTitle: "What you find here",
-    offerOfficial:
-      "palaia's official add-ons, such as the Browser, and the tools you added here by hand.",
-    offerIndex:
-      "The add-ons of the reviewed list this server follows, and the tools you added here by hand.",
-    addByHand:
-      "To add another tool by hand, give its address to an AI app you allowed to manage palaia and ask it to add the tool to palaia's add-ons.",
-    manageLink: "Choose which AI apps may manage palaia",
+    offerOfficial: "palaia's official add-ons and the tools you added yourself.",
+    offerIndex: "The add-ons of the list this server follows and the tools you added yourself.",
     learnMore: "Learn more",
     forAdmin: "For the server admin",
     loadErrorTitle: "Couldn't load add-ons",
@@ -140,7 +121,52 @@ export const marketplaceMessages = defineMessages("marketplace", {
     searchErrorTitle: "Couldn't search add-ons",
     loading: "Loading add-ons…",
     noMatchTitle: "No add-ons match",
-    noMatchText: "Try a different search, or add the tool by hand as described above.",
+    noMatchText: "Try another search, or add the tool by its address.",
+    originManual: "Added by you",
+    originList: "From your add-on list",
+    setUp: "Set up",
+    installNow: "Install now",
+    runsHere: "Runs on this server, in its own container.",
+    exactAddress: "Address:",
+    noToolSetHint: "With no tool set ticked, no AI app can use it.",
+    installedNoToolSetToast: (name: string) =>
+      `${name} is installed, but no tool set has it yet, so no AI app can use it.`,
+    installedStartingToast: (name: string) =>
+      `${name} is installed and still starting. Installed shows when it runs.`,
+    signInUnfinishedToast: "The sign-in isn't finished. Sign in again from the add-on's row.",
+    toolCount: (count: number) => (count === 1 ? "1 tool" : `${count} tools`),
+    version: (version: string) => `version ${version}`,
+    noToolSetRow: "No tool set has it, so no AI app can use it.",
+    usedBy: (names: string) => `Tool sets: ${names}`,
+    removeOf: (name: string) => `Remove ${name}`,
+    removeKeepsData: (what: string) =>
+      `Its data (${what}) stays on this server and is back when you install it again.`,
+    removeDeleteData: (what: string) => `Also delete its data (${what}) for good`,
+    removeWithDataConfirm: "Remove with its data",
+    dataGeneric: "everything it saved",
+    removedKeptToast: (name: string) => `${name} is removed. Its data stays on this server.`,
+    updateFailed: (reason: string) => `The update didn't go through: ${reason}`,
+    keptTitle: "Kept data",
+    keptText: "Data of add-ons you removed. It is used again when you install the add-on again.",
+    keptSince: (date: string) => `Removed on ${date}`,
+    installAgain: "Install again",
+    keptDeleteOf: (name: string) => `Delete the data of ${name}`,
+    keptDeleteTitle: (name: string) => `Delete the data of ${name} for good?`,
+    keptDeleteText: "This can't be undone.",
+    keptDeleteConfirm: "Delete data",
+    keptDeletedToast: (name: string) => `The data of ${name} is deleted.`,
+    refreshFailedTitle: "Couldn't refresh the status",
+    refreshFailedText: "What you see may be out of date.",
+    updatesSummary: (updates: number) =>
+      updates === 1 ? "1 update available" : `${updates} updates available`,
+    addTool: "Add a tool",
+    addToolTitle: "Add a tool by its address",
+    addToolText: "For a tool that runs an MCP server on the internet. palaia hasn't reviewed it; you install it in the next step.",
+    addToolName: "Name",
+    addToolUrl: "Address",
+    addToolUrlHint: "Starts with https://",
+    addToolConfirm: "Add tool",
+    addedByYouLine: (host: string) => `Added by you. Connects to ${host}.`,
   },
   de: {
     title: "Add-ons",
@@ -149,17 +175,15 @@ export const marketplaceMessages = defineMessages("marketplace", {
     tabBrowse: "Entdecken",
 
     kindRemote: "Verbindet sich über das Internet",
-    kindContainer: "Wird auf diesem Server installiert",
+    kindContainer: "Läuft auf diesem Server",
     installedPill: "Installiert",
     installedHere: "Auf diesem Server installiert",
     manage: "Verwalten",
     kindMcpb: "Wird in Claude Desktop installiert",
     kindSkill: "Skill für eine KI-App",
     kindPlugin: "Plugin für eine KI-App",
-    byPublisher: (publisher: string) => ` · von ${publisher}`,
+    byPublisher: (publisher: string) => `von ${publisher}`,
     reviewed: "Von palaia geprüft",
-    unreviewed: "Ungeprüft",
-    details: "Details",
     close: "Schließen",
 
     notReviewedTitle: "Nicht von palaia geprüft",
@@ -174,22 +198,21 @@ export const marketplaceMessages = defineMessages("marketplace", {
       ({ network: "Internetzugang", filesystem: "Schreibzugriff auf eigene Dateien" } as Record<string, string>)[
         permission
       ] ?? permission,
-    runsVersion: "Läuft auf diesem Server, genau diese Version:",
-    connectsTo: "Verbindet sich mit",
+    connectsTo: (host: string) => `Verbindet sich mit ${host}.`,
     lookingUpVersion: "Frage die aktuelle Version ab …",
     lookingUpAddress: "Prüfe, womit es sich verbinden würde …",
     cannotInstall: (reason: string) => `Kann nicht installiert werden: ${reason}`,
     planChanged:
       "Was dieses Add-on ausführen würde, hat sich geändert, seit du es geöffnet hast. Prüf die Angaben oben, gib Schlüssel neu ein und installiere dann noch einmal.",
-    toolSets: "Erweitert: welche Tool-Sets es bekommen",
-    install: "Add-on installieren",
+    toolSets: "Tool-Sets, die es bekommen",
+    install: "Installieren",
     installing: "Installiere …",
     installedToast: (name: string) =>
-      `${name} ist installiert. Deine KI-Apps können es jetzt nutzen.`,
+      `${name} ist installiert und läuft. Deine KI-Apps können es jetzt nutzen.`,
     needsSignIn:
       "Eine Anmeldung beim Dienst. Du meldest dich direkt nach der Installation an, und alle, die ihn über palaia nutzen, handeln dort als du.",
     installedSignInToast: (name: string) => `${name} ist installiert. Melde dich an, um es zu nutzen.`,
-    signedInBackToast: "Angemeldet. Seine Tools funktionieren jetzt.",
+    signedInBackToast: "Angemeldet.",
     handedOff:
       "Das richtest du in der KI-App selbst ein, nicht in palaia. Öffne die Seite der App, um es zu installieren.",
     goToApps: "Zu den KI-Apps",
@@ -205,7 +228,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     routeUnreachable: "nicht erreichbar",
     openScreen: "Bildschirm öffnen",
     update: "Aktualisieren",
-    remove: "Entfernen",
     updateTitle: (name: string) => `${name} aktualisieren?`,
     updateConfirm: "Add-on aktualisieren",
     updateIntro: (name: string, version: string) =>
@@ -224,7 +246,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     technicalDetails: "Technische Details",
     exactVersion: "Genaue Version:",
     updatedToast: (name: string) => `${name} ist auf dem neuesten Stand.`,
-    settings: "Einstellungen",
     settingsTitle: (name: string) => `Einstellungen von ${name}`,
     settingsSave: "Einstellungen speichern",
     settingsRestarts:
@@ -233,8 +254,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     settingsSavedToast: (name: string) => `${name} nutzt jetzt die neuen Einstellungen.`,
     removeTitle: (name: string) => `${name} entfernen?`,
     removeConfirm: "Add-on entfernen",
-    removeText:
-      "Deine KI-Apps können seine Tools dann nicht mehr nutzen. Du kannst es später wieder installieren.",
+    removeText: "Deine KI-Apps können seine Tools dann nicht mehr nutzen, und die Schlüssel, die du dafür eingegeben hast, werden gelöscht.",
     removedToast: (name: string) => `${name} ist entfernt.`,
 
     installedErrorTitle: "Deine Add-ons konnten nicht geladen werden",
@@ -244,15 +264,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     noneInstalledText:
       "Add-ons sind Tools, die jede verbundene KI-App nutzen kann, etwa ein Browser, der bei deinen Websites angemeldet bleibt.",
     browseButton: "Add-ons entdecken",
-    installedSummary: (installed: number, updates: number) =>
-      `${installed} ${installed === 1 ? "Add-on" : "Add-ons"} installiert` +
-      (updates > 0 ? ` · ${updates} ${updates === 1 ? "Update" : "Updates"} verfügbar` : ""),
-
     searchLabel: "Add-ons suchen",
-    catalogOnline: (date: string) =>
-      `Die offiziellen Add-ons von palaia sind aktuell: Katalog vom ${date}, online geladen, Signatur geprüft.`,
-    catalogBundledCurrent: (date: string) =>
-      `Die offiziellen Add-ons von palaia sind aktuell: Der Katalog vom ${date}, der mit dieser palaia-Version kam, ist der neueste.`,
     catalogFailedTitle: "Neue Versionen von Add-ons konnten nicht geprüft werden",
     catalogSaved: (date: string) =>
       `palaia konnte den aktuellen Katalog seiner offiziellen Add-ons nicht laden und zeigt den zuletzt online geladenen vom ${date}. Neuere Versionen können fehlen, bis er wieder lädt. Aus einem Katalog, den palaia nicht prüfen konnte, wird nichts installiert.`,
@@ -265,14 +277,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     staleTitle: "Gespeicherte Kopie",
     staleText:
       "palaia hat gerade nicht jede Quelle erreicht, deshalb sind manche Add-ons vielleicht nicht aktuell.",
-    offerTitle: "Was du hier findest",
-    offerOfficial:
-      "Die offiziellen Add-ons von palaia, etwa den Browser, und die Tools, die du hier von Hand hinzugefügt hast.",
-    offerIndex:
-      "Die Add-ons der geprüften Liste, der dieser Server folgt, und die Tools, die du hier von Hand hinzugefügt hast.",
-    addByHand:
-      "Um ein weiteres Tool von Hand hinzuzufügen, gib seine Adresse einer KI-App, die palaia verwalten darf, und bitte sie, das Tool zu den Add-ons von palaia hinzuzufügen.",
-    manageLink: "Festlegen, welche KI-Apps palaia verwalten dürfen",
+    offerOfficial: "Die offiziellen Add-ons von palaia und die Tools, die du selbst hinzugefügt hast.",
+    offerIndex: "Die Add-ons der Liste, der dieser Server folgt, und die Tools, die du selbst hinzugefügt hast.",
     learnMore: "Mehr erfahren",
     forAdmin: "Für die Server-Verwaltung",
     loadErrorTitle: "Add-ons konnten nicht geladen werden",
@@ -280,8 +286,52 @@ export const marketplaceMessages = defineMessages("marketplace", {
     searchErrorTitle: "Add-ons konnten nicht durchsucht werden",
     loading: "Lade Add-ons …",
     noMatchTitle: "Keine passenden Add-ons",
-    noMatchText:
-      "Versuch eine andere Suche, oder füg das Tool wie oben beschrieben von Hand hinzu.",
+    noMatchText: "Versuch eine andere Suche, oder füge das Tool über seine Adresse hinzu.",
+    originManual: "Von dir hinzugefügt",
+    originList: "Aus deiner Add-on-Liste",
+    setUp: "Einrichten",
+    installNow: "Jetzt installieren",
+    runsHere: "Läuft auf diesem Server, in einem eigenen Container.",
+    exactAddress: "Adresse:",
+    noToolSetHint: "Ohne angehaktes Tool-Set kann keine KI-App es nutzen.",
+    installedNoToolSetToast: (name: string) =>
+      `${name} ist installiert, aber noch in keinem Tool-Set, also kann keine KI-App es nutzen.`,
+    installedStartingToast: (name: string) =>
+      `${name} ist installiert und startet noch. Unter „Installiert“ siehst du, wann es läuft.`,
+    signInUnfinishedToast: "Die Anmeldung ist nicht abgeschlossen. Melde dich in der Zeile des Add-ons noch einmal an.",
+    toolCount: (count: number) => (count === 1 ? "1 Tool" : `${count} Tools`),
+    version: (version: string) => `Version ${version}`,
+    noToolSetRow: "In keinem Tool-Set, also kann keine KI-App es nutzen.",
+    usedBy: (names: string) => `Tool-Sets: ${names}`,
+    removeOf: (name: string) => `${name} entfernen`,
+    removeKeepsData: (what: string) =>
+      `Seine Daten (${what}) bleiben auf diesem Server und sind wieder da, wenn du es neu installierst.`,
+    removeDeleteData: (what: string) => `Auch seine Daten (${what}) endgültig löschen`,
+    removeWithDataConfirm: "Mit Daten entfernen",
+    dataGeneric: "alles, was es gespeichert hat",
+    removedKeptToast: (name: string) => `${name} ist entfernt. Seine Daten bleiben auf diesem Server.`,
+    updateFailed: (reason: string) => `Das Update hat nicht geklappt: ${reason}`,
+    keptTitle: "Aufbewahrte Daten",
+    keptText: "Daten von Add-ons, die du entfernt hast. Sie werden wieder genutzt, wenn du das Add-on neu installierst.",
+    keptSince: (date: string) => `Entfernt am ${date}`,
+    installAgain: "Wieder installieren",
+    keptDeleteOf: (name: string) => `Daten von ${name} löschen`,
+    keptDeleteTitle: (name: string) => `Daten von ${name} endgültig löschen?`,
+    keptDeleteText: "Das lässt sich nicht rückgängig machen.",
+    keptDeleteConfirm: "Daten löschen",
+    keptDeletedToast: (name: string) => `Die Daten von ${name} sind gelöscht.`,
+    refreshFailedTitle: "Der Stand konnte nicht aktualisiert werden",
+    refreshFailedText: "Was du siehst, ist vielleicht nicht mehr aktuell.",
+    updatesSummary: (updates: number) =>
+      updates === 1 ? "1 Update verfügbar" : `${updates} Updates verfügbar`,
+    addTool: "Tool hinzufügen",
+    addToolTitle: "Tool über seine Adresse hinzufügen",
+    addToolText: "Für ein Tool, das einen MCP-Server im Internet anbietet. palaia hat es nicht geprüft; installiert wird es im nächsten Schritt.",
+    addToolName: "Name",
+    addToolUrl: "Adresse",
+    addToolUrlHint: "Beginnt mit https://",
+    addToolConfirm: "Tool hinzufügen",
+    addedByYouLine: (host: string) => `Von dir hinzugefügt. Verbindet sich mit ${host}.`,
   },
   es: {
     title: "Complementos",
@@ -290,17 +340,15 @@ export const marketplaceMessages = defineMessages("marketplace", {
     tabBrowse: "Explorar",
 
     kindRemote: "Se conecta por internet",
-    kindContainer: "Se instala en este servidor",
+    kindContainer: "Se ejecuta en este servidor",
     installedPill: "Instalado",
     installedHere: "Instalado en este servidor",
     manage: "Gestionar",
     kindMcpb: "Se instala en Claude Desktop",
     kindSkill: "Skill para una app de IA",
     kindPlugin: "Plugin para una app de IA",
-    byPublisher: (publisher: string) => ` · de ${publisher}`,
+    byPublisher: (publisher: string) => `de ${publisher}`,
     reviewed: "Revisado por palaia",
-    unreviewed: "Sin revisar",
-    details: "Detalles",
     close: "Cerrar",
 
     notReviewedTitle: "No revisado por palaia",
@@ -315,21 +363,20 @@ export const marketplaceMessages = defineMessages("marketplace", {
       ({ network: "acceso a internet", filesystem: "escribir en sus propios archivos" } as Record<string, string>)[
         permission
       ] ?? permission,
-    runsVersion: "Se ejecuta en este servidor, exactamente esta versión:",
-    connectsTo: "Se conecta a",
+    connectsTo: (host: string) => `Se conecta a ${host}.`,
     lookingUpVersion: "Consultando la versión actual…",
     lookingUpAddress: "Comprobando a dónde se conectaría…",
     cannotInstall: (reason: string) => `No se puede instalar: ${reason}`,
     planChanged:
       "Lo que ejecutaría este complemento ha cambiado desde que lo abriste. Revisa los detalles de arriba, vuelve a escribir las claves y luego instala de nuevo.",
-    toolSets: "Avanzado: qué conjuntos de herramientas lo reciben",
-    install: "Instalar complemento",
+    toolSets: "Conjuntos de herramientas que lo reciben",
+    install: "Instalar",
     installing: "Instalando…",
-    installedToast: (name: string) => `${name} está instalado. Tus apps de IA ya pueden usarlo.`,
+    installedToast: (name: string) => `${name} está instalado y en marcha. Tus apps de IA ya pueden usarlo.`,
     needsSignIn:
       "Un inicio de sesión en el servicio. Inicias sesión justo después de instalar, y todos los que lo usen a través de palaia actúan allí como tú.",
     installedSignInToast: (name: string) => `${name} está instalado. Inicia sesión para usarlo.`,
-    signedInBackToast: "Sesión iniciada. Sus herramientas ya funcionan.",
+    signedInBackToast: "Sesión iniciada.",
     handedOff:
       "Este se configura en la propia app de IA, no en palaia. Abre la página de la app para instalarlo.",
     goToApps: "Ir a las apps de IA",
@@ -345,7 +392,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     routeUnreachable: "no accesible",
     openScreen: "Abrir pantalla",
     update: "Actualizar",
-    remove: "Quitar",
     updateTitle: (name: string) => `¿Actualizar ${name}?`,
     updateConfirm: "Actualizar complemento",
     updateIntro: (name: string, version: string) =>
@@ -364,7 +410,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     technicalDetails: "Detalles técnicos",
     exactVersion: "Versión exacta:",
     updatedToast: (name: string) => `${name} está al día.`,
-    settings: "Ajustes",
     settingsTitle: (name: string) => `Ajustes de ${name}`,
     settingsSave: "Guardar ajustes",
     settingsRestarts: "Se reinicia con los nuevos ajustes y conserva sus datos guardados.",
@@ -372,7 +417,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     settingsSavedToast: (name: string) => `${name} usa sus nuevos ajustes.`,
     removeTitle: (name: string) => `¿Quitar ${name}?`,
     removeConfirm: "Quitar complemento",
-    removeText: "Tus apps de IA ya no podrán usar sus herramientas. Puedes volver a instalarlo más tarde.",
+    removeText:
+      "Tus apps de IA ya no podrán usar sus herramientas, y las claves que introdujiste para él se borran.",
     removedToast: (name: string) => `${name} se ha quitado.`,
 
     installedErrorTitle: "No se pudieron cargar tus complementos",
@@ -382,17 +428,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     noneInstalledText:
       "Los complementos son herramientas que puede usar cualquier app de IA conectada, por ejemplo un navegador que mantiene tu sesión iniciada en tus sitios web.",
     browseButton: "Explorar complementos",
-    installedSummary: (installed: number, updates: number) =>
-      `${installed} ${installed === 1 ? "complemento instalado" : "complementos instalados"}` +
-      (updates > 0
-        ? ` · ${updates} ${updates === 1 ? "actualización disponible" : "actualizaciones disponibles"}`
-        : ""),
-
     searchLabel: "Buscar complementos",
-    catalogOnline: (date: string) =>
-      `Los complementos oficiales de palaia están al día: catálogo del ${date}, cargado en línea y con la firma comprobada.`,
-    catalogBundledCurrent: (date: string) =>
-      `Los complementos oficiales de palaia están al día: el catálogo del ${date} que vino con esta versión de palaia es el más reciente.`,
     catalogFailedTitle: "No se pudo comprobar si hay versiones nuevas de complementos",
     catalogSaved: (date: string) =>
       `palaia no pudo cargar el catálogo actual de sus complementos oficiales, así que muestra el último que cargó en línea, del ${date}. Pueden faltar versiones más nuevas hasta que vuelva a cargar. No se instala nada de un catálogo que palaia no pudo comprobar.`,
@@ -404,14 +440,9 @@ export const marketplaceMessages = defineMessages("marketplace", {
       `Estos complementos se quedan en la versión que vino con esta versión de palaia, porque su versión más nueva necesita un palaia más nuevo: ${ids}.`,
     staleTitle: "Mostrando una copia guardada",
     staleText: "palaia no pudo llegar a todas las fuentes ahora mismo, así que algunos complementos pueden estar desactualizados.",
-    offerTitle: "Lo que encuentras aquí",
-    offerOfficial:
-      "Los complementos oficiales de palaia, como el navegador, y las herramientas que añadiste aquí a mano.",
+    offerOfficial: "Los complementos oficiales de palaia y las herramientas que añadiste tú mismo.",
     offerIndex:
-      "Los complementos de la lista revisada que sigue este servidor y las herramientas que añadiste aquí a mano.",
-    addByHand:
-      "Para añadir otra herramienta a mano, dale su dirección a una app de IA a la que hayas permitido administrar palaia y pídele que la añada a los complementos de palaia.",
-    manageLink: "Elegir qué apps de IA pueden administrar palaia",
+      "Los complementos de la lista que sigue este servidor y las herramientas que añadiste tú mismo.",
     learnMore: "Saber más",
     forAdmin: "Para quien administra el servidor",
     loadErrorTitle: "No se pudieron cargar los complementos",
@@ -419,7 +450,55 @@ export const marketplaceMessages = defineMessages("marketplace", {
     searchErrorTitle: "No se pudo buscar entre los complementos",
     loading: "Cargando complementos…",
     noMatchTitle: "Ningún complemento coincide",
-    noMatchText: "Prueba con otra búsqueda o añade la herramienta a mano, como se describe arriba.",
+    noMatchText: "Prueba con otra búsqueda o añade la herramienta por su dirección.",
+    originManual: "Añadido por ti",
+    originList: "De tu lista de complementos",
+    setUp: "Configurar",
+    installNow: "Instalar ahora",
+    runsHere: "Se ejecuta en este servidor, en su propio contenedor.",
+    exactAddress: "Dirección:",
+    noToolSetHint: "Si no marcas ningún conjunto de herramientas, ninguna app de IA podrá usarlo.",
+    installedNoToolSetToast:
+      (name: string) => `${name} está instalado, pero todavía ningún conjunto de herramientas lo tiene, así que ninguna app de IA puede usarlo.`,
+    installedStartingToast:
+      (name: string) => `${name} está instalado y aún está arrancando. En «Instalados» verás cuándo está en marcha.`,
+    signInUnfinishedToast:
+      "El inicio de sesión no está terminado. Vuelve a iniciar sesión desde la fila del complemento.",
+    toolCount: (count: number) => (count === 1 ? "1 herramienta" : `${count} herramientas`),
+    version: (version: string) => `versión ${version}`,
+    noToolSetRow: "Ningún conjunto de herramientas lo tiene, así que ninguna app de IA puede usarlo.",
+    usedBy: (names: string) => `Conjuntos de herramientas: ${names}`,
+    removeOf: (name: string) => `Quitar ${name}`,
+    removeKeepsData:
+      (what: string) => `Sus datos (${what}) se quedan en este servidor y vuelven cuando lo instales de nuevo.`,
+    removeDeleteData: (what: string) => `Borrar también sus datos (${what}) para siempre`,
+    removeWithDataConfirm: "Quitar con sus datos",
+    dataGeneric: "todo lo que guardó",
+    removedKeptToast: (name: string) => `${name} se ha quitado. Sus datos se quedan en este servidor.`,
+    updateFailed: (reason: string) => `La actualización no se completó: ${reason}`,
+    keptTitle: "Datos conservados",
+    keptText:
+      "Datos de complementos que quitaste. Se vuelven a usar cuando instales el complemento de nuevo.",
+    keptSince: (date: string) => `Quitado el ${date}`,
+    installAgain: "Instalar de nuevo",
+    keptDeleteOf: (name: string) => `Borrar los datos de ${name}`,
+    keptDeleteTitle: (name: string) => `¿Borrar los datos de ${name} para siempre?`,
+    keptDeleteText: "Esto no se puede deshacer.",
+    keptDeleteConfirm: "Borrar datos",
+    keptDeletedToast: (name: string) => `Los datos de ${name} se han borrado.`,
+    refreshFailedTitle: "No se pudo actualizar el estado",
+    refreshFailedText: "Lo que ves puede estar desactualizado.",
+    updatesSummary: (updates: number) =>
+      updates === 1 ? "1 actualización disponible" : `${updates} actualizaciones disponibles`,
+    addTool: "Añadir una herramienta",
+    addToolTitle: "Añadir una herramienta por su dirección",
+    addToolText:
+      "Para una herramienta que ofrece un servidor MCP en internet. palaia no la ha revisado; la instalas en el siguiente paso.",
+    addToolName: "Nombre",
+    addToolUrl: "Dirección",
+    addToolUrlHint: "Empieza por https://",
+    addToolConfirm: "Añadir herramienta",
+    addedByYouLine: (host: string) => `Añadido por ti. Se conecta a ${host}.`,
   },
   fr: {
     title: "Modules",
@@ -428,17 +507,15 @@ export const marketplaceMessages = defineMessages("marketplace", {
     tabBrowse: "Parcourir",
 
     kindRemote: "Se connecte via internet",
-    kindContainer: "S'installe sur ce serveur",
+    kindContainer: "Tourne sur ce serveur",
     installedPill: "Installé",
     installedHere: "Installé sur ce serveur",
     manage: "Gérer",
     kindMcpb: "S'installe dans Claude Desktop",
     kindSkill: "Skill pour une app d'IA",
     kindPlugin: "Plugin pour une app d'IA",
-    byPublisher: (publisher: string) => ` · par ${publisher}`,
+    byPublisher: (publisher: string) => `par ${publisher}`,
     reviewed: "Vérifié par palaia",
-    unreviewed: "Non vérifié",
-    details: "Détails",
     close: "Fermer",
 
     notReviewedTitle: "Non vérifié par palaia",
@@ -453,21 +530,21 @@ export const marketplaceMessages = defineMessages("marketplace", {
       ({ network: "l'accès à internet", filesystem: "l'écriture dans ses propres fichiers" } as Record<string, string>)[
         permission
       ] ?? permission,
-    runsVersion: "Tourne sur ce serveur, exactement cette version :",
-    connectsTo: "Se connecte à",
+    connectsTo: (host: string) => `Se connecte à ${host}.`,
     lookingUpVersion: "Recherche de la version actuelle…",
     lookingUpAddress: "Vérification de ce à quoi il se connecterait…",
     cannotInstall: (reason: string) => `Installation impossible : ${reason}`,
     planChanged:
       "Ce que ce module exécuterait a changé depuis que tu l'as ouvert. Vérifie les détails ci-dessus, ressaisis les clés éventuelles, puis installe à nouveau.",
-    toolSets: "Avancé : quels jeux d'outils le reçoivent",
-    install: "Installer le module",
+    toolSets: "Jeux d'outils qui le reçoivent",
+    install: "Installer",
     installing: "Installation…",
-    installedToast: (name: string) => `${name} est installé. Tes apps d'IA peuvent l'utiliser maintenant.`,
+    installedToast:
+      (name: string) => `${name} est installé et tourne. Tes apps d'IA peuvent l'utiliser maintenant.`,
     needsSignIn:
       "Une connexion au service. Tu te connectes juste après l'installation, et tous ceux qui l'utilisent via palaia y agissent comme toi.",
     installedSignInToast: (name: string) => `${name} est installé. Connecte-toi pour l'utiliser.`,
-    signedInBackToast: "Connecté. Ses outils fonctionnent maintenant.",
+    signedInBackToast: "Connecté.",
     handedOff:
       "Celui-ci se configure dans l'app d'IA elle-même, pas dans palaia. Ouvre la page de l'app pour l'installer.",
     goToApps: "Aller aux apps d'IA",
@@ -483,7 +560,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     routeUnreachable: "injoignable",
     openScreen: "Ouvrir l'écran",
     update: "Mettre à jour",
-    remove: "Retirer",
     updateTitle: (name: string) => `Mettre à jour ${name} ?`,
     updateConfirm: "Mettre à jour le module",
     updateIntro: (name: string, version: string) =>
@@ -502,7 +578,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     technicalDetails: "Détails techniques",
     exactVersion: "Version exacte :",
     updatedToast: (name: string) => `${name} est à jour.`,
-    settings: "Réglages",
     settingsTitle: (name: string) => `Réglages de ${name}`,
     settingsSave: "Enregistrer les réglages",
     settingsRestarts: "Il redémarre avec les nouveaux réglages et garde ses données enregistrées.",
@@ -510,7 +585,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     settingsSavedToast: (name: string) => `${name} utilise ses nouveaux réglages.`,
     removeTitle: (name: string) => `Retirer ${name} ?`,
     removeConfirm: "Retirer le module",
-    removeText: "Tes apps d'IA ne pourront plus utiliser ses outils. Tu pourras le réinstaller plus tard.",
+    removeText:
+      "Tes apps d'IA ne pourront plus utiliser ses outils, et les clés que tu as saisies pour lui sont supprimées.",
     removedToast: (name: string) => `${name} est retiré.`,
 
     installedErrorTitle: "Impossible de charger tes modules",
@@ -520,17 +596,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     noneInstalledText:
       "Les modules sont des outils que toute app d'IA connectée peut utiliser, par exemple un navigateur qui reste connecté à tes sites web.",
     browseButton: "Parcourir les modules",
-    installedSummary: (installed: number, updates: number) =>
-      `${installed} ${installed <= 1 ? "module installé" : "modules installés"}` +
-      (updates > 0
-        ? ` · ${updates} ${updates <= 1 ? "mise à jour disponible" : "mises à jour disponibles"}`
-        : ""),
-
     searchLabel: "Rechercher des modules",
-    catalogOnline: (date: string) =>
-      `Les modules officiels de palaia sont à jour : catalogue du ${date}, chargé en ligne, signature vérifiée.`,
-    catalogBundledCurrent: (date: string) =>
-      `Les modules officiels de palaia sont à jour : le catalogue du ${date} livré avec cette version de palaia est le plus récent.`,
     catalogFailedTitle: "Impossible de vérifier les nouvelles versions des modules",
     catalogSaved: (date: string) =>
       `palaia n'a pas pu charger le catalogue actuel de ses modules officiels ; il affiche le dernier chargé en ligne, du ${date}. Des versions plus récentes peuvent manquer jusqu'au prochain chargement réussi. Rien n'est installé depuis un catalogue que palaia n'a pas pu vérifier.`,
@@ -542,14 +608,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
       `Ces modules restent à la version livrée avec cette version de palaia, car leur version plus récente demande un palaia plus récent : ${ids}.`,
     staleTitle: "Affichage d'une copie enregistrée",
     staleText: "palaia n'a pas pu joindre toutes les sources à l'instant, donc certains modules peuvent ne pas être à jour.",
-    offerTitle: "Ce que tu trouves ici",
-    offerOfficial:
-      "Les modules officiels de palaia, comme le navigateur, et les outils que tu as ajoutés ici à la main.",
-    offerIndex:
-      "Les modules de la liste vérifiée que suit ce serveur, et les outils que tu as ajoutés ici à la main.",
-    addByHand:
-      "Pour ajouter un autre outil à la main, donne son adresse à une app d'IA que tu as autorisée à gérer palaia et demande-lui de l'ajouter aux modules de palaia.",
-    manageLink: "Choisir quelles apps d'IA peuvent gérer palaia",
+    offerOfficial: "Les modules officiels de palaia et les outils que tu as ajoutés toi-même.",
+    offerIndex: "Les modules de la liste que suit ce serveur et les outils que tu as ajoutés toi-même.",
     learnMore: "En savoir plus",
     forAdmin: "Pour l'administrateur du serveur",
     loadErrorTitle: "Impossible de charger les modules",
@@ -557,7 +617,53 @@ export const marketplaceMessages = defineMessages("marketplace", {
     searchErrorTitle: "Impossible de rechercher des modules",
     loading: "Chargement des modules…",
     noMatchTitle: "Aucun module ne correspond",
-    noMatchText: "Essaie une autre recherche, ou ajoute l'outil à la main comme décrit ci-dessus.",
+    noMatchText: "Essaie une autre recherche, ou ajoute l'outil par son adresse.",
+    originManual: "Ajouté par toi",
+    originList: "De ta liste de modules",
+    setUp: "Configurer",
+    installNow: "Installer maintenant",
+    runsHere: "Tourne sur ce serveur, dans son propre conteneur.",
+    exactAddress: "Adresse :",
+    noToolSetHint: "Si aucun jeu d'outils n'est coché, aucune app d'IA ne peut l'utiliser.",
+    installedNoToolSetToast:
+      (name: string) => `${name} est installé, mais aucun jeu d'outils ne l'a encore, donc aucune app d'IA ne peut l'utiliser.`,
+    installedStartingToast:
+      (name: string) => `${name} est installé et démarre encore. Sous « Installés », tu vois quand il tourne.`,
+    signInUnfinishedToast: "La connexion n'est pas terminée. Reconnecte-toi depuis la ligne du module.",
+    toolCount: (count: number) => (count < 2 ? `${count} outil` : `${count} outils`),
+    version: (version: string) => `version ${version}`,
+    noToolSetRow: "Aucun jeu d'outils ne l'a, donc aucune app d'IA ne peut l'utiliser.",
+    usedBy: (names: string) => `Jeux d'outils : ${names}`,
+    removeOf: (name: string) => `Retirer ${name}`,
+    removeKeepsData:
+      (what: string) => `Ses données (${what}) restent sur ce serveur et reviennent quand tu le réinstalles.`,
+    removeDeleteData: (what: string) => `Supprimer aussi ses données (${what}) définitivement`,
+    removeWithDataConfirm: "Retirer avec ses données",
+    dataGeneric: "tout ce qu'il a enregistré",
+    removedKeptToast: (name: string) => `${name} est retiré. Ses données restent sur ce serveur.`,
+    updateFailed: (reason: string) => `La mise à jour n'a pas abouti : ${reason}`,
+    keptTitle: "Données conservées",
+    keptText: "Données des modules que tu as retirés. Elles sont réutilisées quand tu réinstalles le module.",
+    keptSince: (date: string) => `Retiré le ${date}`,
+    installAgain: "Réinstaller",
+    keptDeleteOf: (name: string) => `Supprimer les données de ${name}`,
+    keptDeleteTitle: (name: string) => `Supprimer définitivement les données de ${name} ?`,
+    keptDeleteText: "Cette action est irréversible.",
+    keptDeleteConfirm: "Supprimer les données",
+    keptDeletedToast: (name: string) => `Les données de ${name} sont supprimées.`,
+    refreshFailedTitle: "Impossible d'actualiser l'état",
+    refreshFailedText: "Ce que tu vois n'est peut-être plus à jour.",
+    updatesSummary: (updates: number) =>
+      updates < 2 ? `${updates} mise à jour disponible` : `${updates} mises à jour disponibles`,
+    addTool: "Ajouter un outil",
+    addToolTitle: "Ajouter un outil par son adresse",
+    addToolText:
+      "Pour un outil qui propose un serveur MCP sur internet. palaia ne l'a pas vérifié ; tu l'installes à l'étape suivante.",
+    addToolName: "Nom",
+    addToolUrl: "Adresse",
+    addToolUrlHint: "Commence par https://",
+    addToolConfirm: "Ajouter l'outil",
+    addedByYouLine: (host: string) => `Ajouté par toi. Se connecte à ${host}.`,
   },
   it: {
     title: "Componenti aggiuntivi",
@@ -566,17 +672,15 @@ export const marketplaceMessages = defineMessages("marketplace", {
     tabBrowse: "Sfoglia",
 
     kindRemote: "Si collega tramite internet",
-    kindContainer: "Si installa su questo server",
+    kindContainer: "Funziona su questo server",
     installedPill: "Installato",
     installedHere: "Installato su questo server",
     manage: "Gestisci",
     kindMcpb: "Si installa in Claude Desktop",
     kindSkill: "Skill per un'app di AI",
     kindPlugin: "Plugin per un'app di AI",
-    byPublisher: (publisher: string) => ` · di ${publisher}`,
+    byPublisher: (publisher: string) => `di ${publisher}`,
     reviewed: "Verificato da palaia",
-    unreviewed: "Non verificato",
-    details: "Dettagli",
     close: "Chiudi",
 
     notReviewedTitle: "Non verificato da palaia",
@@ -591,21 +695,21 @@ export const marketplaceMessages = defineMessages("marketplace", {
       ({ network: "l'accesso a internet", filesystem: "la scrittura nei propri file" } as Record<string, string>)[
         permission
       ] ?? permission,
-    runsVersion: "Gira su questo server, esattamente questa versione:",
-    connectsTo: "Si collega a",
+    connectsTo: (host: string) => `Si collega a ${host}.`,
     lookingUpVersion: "Cerco la versione attuale…",
     lookingUpAddress: "Controllo a cosa si collegherebbe…",
     cannotInstall: (reason: string) => `Impossibile installarlo: ${reason}`,
     planChanged:
       "Ciò che questo componente aggiuntivo eseguirebbe è cambiato da quando l'hai aperto. Controlla i dettagli qui sopra, inserisci di nuovo le eventuali chiavi, poi installa di nuovo.",
-    toolSets: "Avanzato: quali set di strumenti lo ricevono",
-    install: "Installa il componente aggiuntivo",
+    toolSets: "Set di strumenti che lo ricevono",
+    install: "Installa",
     installing: "Installazione…",
-    installedToast: (name: string) => `${name} è installato. Le tue app di AI possono usarlo subito.`,
+    installedToast:
+      (name: string) => `${name} è installato e in esecuzione. Le tue app di AI possono usarlo subito.`,
     needsSignIn:
       "Un accesso al servizio. Accedi subito dopo l'installazione, e chiunque lo usi tramite palaia agisce lì come te.",
     installedSignInToast: (name: string) => `${name} è installato. Accedi per usarlo.`,
-    signedInBackToast: "Accesso effettuato. I suoi strumenti ora funzionano.",
+    signedInBackToast: "Accesso effettuato.",
     handedOff:
       "Questo si configura nell'app di AI stessa, non in palaia. Apri la pagina dell'app per installarlo.",
     goToApps: "Vai alle app di AI",
@@ -621,7 +725,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     routeUnreachable: "non raggiungibile",
     openScreen: "Apri la schermata",
     update: "Aggiorna",
-    remove: "Rimuovi",
     updateTitle: (name: string) => `Aggiornare ${name}?`,
     updateConfirm: "Aggiorna il componente aggiuntivo",
     updateIntro: (name: string, version: string) =>
@@ -640,7 +743,6 @@ export const marketplaceMessages = defineMessages("marketplace", {
     technicalDetails: "Dettagli tecnici",
     exactVersion: "Versione esatta:",
     updatedToast: (name: string) => `${name} è aggiornato.`,
-    settings: "Impostazioni",
     settingsTitle: (name: string) => `Impostazioni di ${name}`,
     settingsSave: "Salva impostazioni",
     settingsRestarts: "Si riavvia con le nuove impostazioni e mantiene i dati salvati.",
@@ -648,7 +750,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     settingsSavedToast: (name: string) => `${name} usa le nuove impostazioni.`,
     removeTitle: (name: string) => `Rimuovere ${name}?`,
     removeConfirm: "Rimuovi il componente aggiuntivo",
-    removeText: "Le tue app di AI non potranno più usare i suoi strumenti. Potrai reinstallarlo più tardi.",
+    removeText:
+      "Le tue app di AI non potranno più usare i suoi strumenti, e le chiavi che hai inserito per esso vengono eliminate.",
     removedToast: (name: string) => `${name} è rimosso.`,
 
     installedErrorTitle: "Impossibile caricare i tuoi componenti aggiuntivi",
@@ -658,17 +761,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     noneInstalledText:
       "I componenti aggiuntivi sono strumenti che ogni app di AI collegata può usare, ad esempio un browser che resta connesso ai tuoi siti web.",
     browseButton: "Sfoglia i componenti aggiuntivi",
-    installedSummary: (installed: number, updates: number) =>
-      `${installed} ${installed === 1 ? "componente aggiuntivo installato" : "componenti aggiuntivi installati"}` +
-      (updates > 0
-        ? ` · ${updates} ${updates === 1 ? "aggiornamento disponibile" : "aggiornamenti disponibili"}`
-        : ""),
-
     searchLabel: "Cerca componenti aggiuntivi",
-    catalogOnline: (date: string) =>
-      `I componenti aggiuntivi ufficiali di palaia sono aggiornati: catalogo del ${date}, caricato online e con la firma verificata.`,
-    catalogBundledCurrent: (date: string) =>
-      `I componenti aggiuntivi ufficiali di palaia sono aggiornati: il catalogo del ${date} arrivato con questa versione di palaia è il più recente.`,
     catalogFailedTitle: "Impossibile verificare le nuove versioni dei componenti",
     catalogSaved: (date: string) =>
       `palaia non è riuscito a caricare il catalogo attuale dei suoi componenti aggiuntivi ufficiali, quindi mostra l'ultimo caricato online, del ${date}. Le versioni più recenti possono mancare finché non si carica di nuovo. Da un catalogo che palaia non ha potuto verificare non si installa nulla.`,
@@ -680,14 +773,9 @@ export const marketplaceMessages = defineMessages("marketplace", {
       `Questi componenti restano alla versione arrivata con questa versione di palaia, perché la loro versione più recente richiede un palaia più recente: ${ids}.`,
     staleTitle: "Mostro una copia salvata",
     staleText: "palaia non è riuscita a raggiungere tutte le fonti proprio ora, quindi alcuni componenti aggiuntivi potrebbero non essere aggiornati.",
-    offerTitle: "Cosa trovi qui",
-    offerOfficial:
-      "I componenti aggiuntivi ufficiali di palaia, come il browser, e gli strumenti che hai aggiunto qui a mano.",
+    offerOfficial: "I componenti aggiuntivi ufficiali di palaia e gli strumenti che hai aggiunto tu stesso.",
     offerIndex:
-      "I componenti aggiuntivi dell'elenco verificato che questo server segue, e gli strumenti che hai aggiunto qui a mano.",
-    addByHand:
-      "Per aggiungere a mano un altro strumento, dai il suo indirizzo a un'app di AI a cui hai permesso di gestire palaia e chiedile di aggiungerlo ai componenti aggiuntivi di palaia.",
-    manageLink: "Scegli quali app di AI possono gestire palaia",
+      "I componenti aggiuntivi dell'elenco che questo server segue e gli strumenti che hai aggiunto tu stesso.",
     learnMore: "Scopri di più",
     forAdmin: "Per chi amministra il server",
     loadErrorTitle: "Impossibile caricare i componenti aggiuntivi",
@@ -695,6 +783,54 @@ export const marketplaceMessages = defineMessages("marketplace", {
     searchErrorTitle: "Impossibile cercare tra i componenti aggiuntivi",
     loading: "Caricamento dei componenti aggiuntivi…",
     noMatchTitle: "Nessun componente aggiuntivo corrisponde",
-    noMatchText: "Prova un'altra ricerca, oppure aggiungi lo strumento a mano come descritto sopra.",
+    noMatchText: "Prova un'altra ricerca, oppure aggiungi lo strumento tramite il suo indirizzo.",
+    originManual: "Aggiunto da te",
+    originList: "Dal tuo elenco di componenti aggiuntivi",
+    setUp: "Configura",
+    installNow: "Installa ora",
+    runsHere: "Funziona su questo server, in un container a sé.",
+    exactAddress: "Indirizzo:",
+    noToolSetHint: "Se non selezioni nessun set di strumenti, nessuna app di AI può usarlo.",
+    installedNoToolSetToast:
+      (name: string) => `${name} è installato, ma nessun set di strumenti lo include ancora, quindi nessuna app di AI può usarlo.`,
+    installedStartingToast:
+      (name: string) => `${name} è installato e si sta ancora avviando. In «Installati» vedi quando è in esecuzione.`,
+    signInUnfinishedToast:
+      "L'accesso non è completato. Accedi di nuovo dalla riga del componente aggiuntivo.",
+    toolCount: (count: number) => (count === 1 ? "1 strumento" : `${count} strumenti`),
+    version: (version: string) => `versione ${version}`,
+    noToolSetRow: "Nessun set di strumenti lo include, quindi nessuna app di AI può usarlo.",
+    usedBy: (names: string) => `Set di strumenti: ${names}`,
+    removeOf: (name: string) => `Rimuovi ${name}`,
+    removeKeepsData:
+      (what: string) => `I suoi dati (${what}) restano su questo server e tornano quando lo reinstalli.`,
+    removeDeleteData: (what: string) => `Elimina anche i suoi dati (${what}) per sempre`,
+    removeWithDataConfirm: "Rimuovi con i dati",
+    dataGeneric: "tutto ciò che ha salvato",
+    removedKeptToast: (name: string) => `${name} è rimosso. I suoi dati restano su questo server.`,
+    updateFailed: (reason: string) => `L'aggiornamento non è riuscito: ${reason}`,
+    keptTitle: "Dati conservati",
+    keptText:
+      "Dati dei componenti aggiuntivi che hai rimosso. Vengono usati di nuovo quando reinstalli il componente.",
+    keptSince: (date: string) => `Rimosso il ${date}`,
+    installAgain: "Installa di nuovo",
+    keptDeleteOf: (name: string) => `Elimina i dati di ${name}`,
+    keptDeleteTitle: (name: string) => `Eliminare per sempre i dati di ${name}?`,
+    keptDeleteText: "Non si può annullare.",
+    keptDeleteConfirm: "Elimina i dati",
+    keptDeletedToast: (name: string) => `I dati di ${name} sono eliminati.`,
+    refreshFailedTitle: "Impossibile aggiornare lo stato",
+    refreshFailedText: "Ciò che vedi potrebbe non essere aggiornato.",
+    updatesSummary: (updates: number) =>
+      updates === 1 ? "1 aggiornamento disponibile" : `${updates} aggiornamenti disponibili`,
+    addTool: "Aggiungi uno strumento",
+    addToolTitle: "Aggiungi uno strumento tramite il suo indirizzo",
+    addToolText:
+      "Per uno strumento che offre un server MCP su internet. palaia non lo ha verificato; lo installi nel passo successivo.",
+    addToolName: "Nome",
+    addToolUrl: "Indirizzo",
+    addToolUrlHint: "Inizia con https://",
+    addToolConfirm: "Aggiungi strumento",
+    addedByYouLine: (host: string) => `Aggiunto da te. Si collega a ${host}.`,
   },
 });

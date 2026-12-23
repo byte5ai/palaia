@@ -17,6 +17,10 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     storedSecretHint:
       "A value is saved. Type a new one to replace it, or leave the field empty to keep it.",
     removeStored: "Remove the saved value",
+    moreSettings: "More settings",
+    moveUp: (name: string) => `Move ${name} up`,
+    moveDown: (name: string) => `Move ${name} down`,
+    orderHint: "Asked in this order. Tick what you want to use.",
   },
   de: {
     tryAgain: "Noch einmal versuchen",
@@ -29,6 +33,10 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     storedSecretHint:
       "Ein Wert ist gespeichert. Gib einen neuen ein, um ihn zu ersetzen, oder lass das Feld leer, um ihn zu behalten.",
     removeStored: "Gespeicherten Wert entfernen",
+    moreSettings: "Weitere Einstellungen",
+    moveUp: (name: string) => `${name} nach oben`,
+    moveDown: (name: string) => `${name} nach unten`,
+    orderHint: "In dieser Reihenfolge gefragt. Hake an, was du nutzen willst.",
   },
   es: {
     tryAgain: "Volver a intentarlo",
@@ -41,6 +49,10 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     storedSecretHint:
       "Hay un valor guardado. Escribe uno nuevo para sustituirlo o deja el campo vacío para conservarlo.",
     removeStored: "Eliminar el valor guardado",
+    moreSettings: "Más ajustes",
+    moveUp: (name: string) => `Subir ${name}`,
+    moveDown: (name: string) => `Bajar ${name}`,
+    orderHint: "Se consultan en este orden. Marca los que quieras usar.",
   },
   fr: {
     tryAgain: "Réessayer",
@@ -53,6 +65,10 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     storedSecretHint:
       "Une valeur est enregistrée. Saisis-en une nouvelle pour la remplacer, ou laisse le champ vide pour la garder.",
     removeStored: "Supprimer la valeur enregistrée",
+    moreSettings: "Autres réglages",
+    moveUp: (name: string) => `Monter ${name}`,
+    moveDown: (name: string) => `Descendre ${name}`,
+    orderHint: "Interrogés dans cet ordre. Coche ceux que tu veux utiliser.",
   },
   it: {
     tryAgain: "Riprova",
@@ -65,5 +81,9 @@ export const sharedComponentsMessages = defineMessages("sharedComponents", {
     storedSecretHint:
       "Un valore è salvato. Scrivine uno nuovo per sostituirlo, o lascia il campo vuoto per mantenerlo.",
     removeStored: "Rimuovi il valore salvato",
+    moreSettings: "Altre impostazioni",
+    moveUp: (name: string) => `Sposta ${name} in alto`,
+    moveDown: (name: string) => `Sposta ${name} in basso`,
+    orderHint: "Interrogati in quest'ordine. Spunta quelli che vuoi usare.",
   },
 });

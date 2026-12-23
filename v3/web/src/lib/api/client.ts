@@ -1116,10 +1116,11 @@ export interface NotificationRecord {
  * `palaia_hub.market.models.MarketEntry`. */
 export type MarketEntryKind =
   "remote" | "container" | "mcpb" | "skill" | "plugin";
-/** `curated`: palaia's official add-ons (bundled with the release) or the
- * signed index this hub follows; `manual`: added here by hand. The official
- * MCP registry is no source (owner decision 2026-12-12, SPEC-303). */
-export type MarketProvenance = "curated" | "manual";
+/** `official`: palaia's own add-ons, from its signed catalog — the only ones
+ * palaia vouches for; `curated`: the add-on list this server follows;
+ * `manual`: added here by hand. The official MCP registry is no source
+ * (owner decision 2026-12-12, SPEC-303). */
+export type MarketProvenance = "official" | "curated" | "manual";
 export type MarketSourceType = "image" | "url";
 
 export interface MarketSourceLocator {
@@ -1140,7 +1141,19 @@ export interface MarketConfigProperty {
   /** What the field starts with in the install form. */
   default?: string | number | boolean;
   enum?: string[];
+  /** `ordered-list`: one comma-separated string of `options` values, in the
+   * order the owner put them (SPEC-304). */
   format?: string;
+  options?: MarketConfigOption[];
+}
+
+/** One choice of an `ordered-list` setting; `secret` names the key field
+ * the choice uses, shown with it. */
+export interface MarketConfigOption {
+  value: string;
+  title?: string;
+  description?: string;
+  secret?: string;
 }
 
 export interface MarketConfigSchema {
@@ -1160,8 +1173,11 @@ export interface MarketEntry {
   /** Where a container add-on serves MCP (ADR-008); absent for other kinds. */
   container?: { port: number; path: string; web_port: number | null } | null;
   maintainer: string;
+  /** Reviewed by palaia: only ever true for palaia's official add-ons. */
   verified: boolean;
   provenance: MarketProvenance;
+  /** What the add-on keeps on this server, in a few words. */
+  data_note?: string | null;
 }
 
 /** Where palaia's official add-ons come from (issue 409). Mirrors
@@ -1289,6 +1305,18 @@ export interface InstalledAddon {
   /** Issue 1204: the way a running container add-on reaches the internet,
    * as its health check reports it; `null` when it reports none. */
   route?: AddonRoute | null;
+  /** How many tools it offers while connected; `null` when not connected. */
+  tool_count?: number | null;
+  /** What the add-on keeps on this server, in a few words. */
+  data_note?: string | null;
+}
+
+/** The data of a removed add-on, kept for a later install. */
+export interface KeptAddonData {
+  addon_key: string;
+  entry_id: string;
+  name: string;
+  removed_at: number;
 }
 
 /** Issue 1204: an add-on's route, in the add-on's own words (plain text). */
@@ -2962,8 +2990,14 @@ export const api = {
       `/api/market/installed/${seg(upstreamKey)}/settings`,
       body,
     ),
-  uninstallAddon: (upstreamKey: string) =>
-    deleteRequest(`/api/market/installed/${seg(upstreamKey)}`),
+  /** Remove an add-on; its data stays unless `deleteData`. */
+  uninstallAddon: (upstreamKey: string, deleteData = false) =>
+    deleteRequest(
+      `/api/market/installed/${seg(upstreamKey)}${deleteData ? "?delete_data=true" : ""}`,
+    ),
+  listKeptAddonData: () => getJson<KeptAddonData[]>("/api/market/kept-data"),
+  deleteKeptAddonData: (addonKey: string) =>
+    deleteRequest(`/api/market/kept-data/${seg(addonKey)}`),
 
   // ---- SPEC-706: signing in to outside servers ----
   getUpstreamSignIn: (key: string) =>

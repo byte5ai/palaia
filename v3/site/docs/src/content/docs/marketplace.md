@@ -13,13 +13,29 @@ way they all already share your memory.
 
 The dashboard's **Add-ons** page shows what you have installed first, and
 **Browse** lists what's available, each entry showing what it does, who
-published it (when that is known), and whether it has been checked over
-("Reviewed by palaia" — palaia's own review, not a guarantee about what the
-tool itself does once running; everything else is marked "Unreviewed"). Installing one of these never happens silently:
-every install shows a plain-language confirmation first — what it is, where
-it comes from, and, for anything that runs its own program rather than just
-connecting to an address, exactly what it can touch on your machine. You
-confirm before anything is added.
+published it (when that is known), and where it comes from. Only palaia's
+own add-ons (Browser, Finance and X) are marked **Reviewed by palaia** —
+palaia's own review, not a guarantee about what the tool itself does once
+running. An add-on from a list your server follows is marked **From your
+add-on list**, and one you added yourself **Added by you**. palaia vouches
+only for its own add-ons, so installing either of the other two shows a "Not
+reviewed by palaia" note first. The names, descriptions and settings of
+palaia's own add-ons appear in the dashboard's language (English, German or
+Spanish), and search finds them in that language.
+
+Every add-on card in **Browse** has an **Install** button. For skills,
+plugins and Claude Desktop extensions it says **Set up** instead and points
+you to the AI apps page. The button opens the confirmation on the card, so
+an install never happens silently. It says in plain words what the add-on
+needs (internet access, a sign-in), where it runs or which host it connects
+to, and which settings it cannot do without. You confirm with **Install
+now** before anything is added. Optional settings wait folded under **More
+settings**, and the exact version (container image) or the exact address is
+folded under **Technical details**. If you have more than one tool set,
+**Tool sets that get it** lets you choose which ones receive the add-on; with
+none ticked, the page says that no AI app can use it. After installing, the
+page says whether the add-on runs, is still starting, or is in no tool set
+yet.
 
 Browse lists palaia's official add-ons — [Browser](#the-browser),
 [Finance](#finance) and [X](#x) — and the tools you added by hand (see [If nothing
@@ -46,10 +62,25 @@ needs. Anything you'd normally call a secret is stored separately and
 encrypted. palaia hands it only to that tool, or to the service the tool
 connects to, and never shows it to you or to your AI apps again.
 
+On the **Installed** tab, each add-on shows how many tools it offers and its
+version while it runs (when it does not run, the reason the hub gives). It
+shows its route only when that is not the server's own connection, and which
+tool sets have it unless it is just the standard one. A warning appears when
+no tool set has it. **Settings** is a gear button and **Remove** a trash
+button; their names show as tooltips.
+
+Removing an add-on deletes its container, its tools and the keys you entered
+for it, but **keeps its data on the server** by default (Finance: your
+portfolio and watchlists; Browser: its sign-ins), so it is back when you
+install the add-on again. The remove dialog has a box **Also delete its data
+… for good** if you want the data gone too. Kept data is listed on the
+Installed tab under **Kept data**, with **Install again** and a trash button
+to delete it for good.
+
 ## Changing a tool's settings
 
 You never need to remove a tool to change what you entered for it. On the
-**Installed** tab, click **Settings** on the tool: the same form as at
+**Installed** tab, click the gear button **Settings** on the tool: the same form as at
 install opens, filled in with your current choices. A key or password shows
 only that one is saved, never its value. Leave its field empty to keep it,
 type a new one to replace it, or tick **Remove the saved value**. Then click
@@ -120,7 +151,9 @@ difference where it can:
   and stops. It is pinned to the exact build you agreed to, gets its own
   storage and network, opens no port on your server, and reaches the
   internet only if it declares that it needs to. Removing it deletes its
-  container and its storage. If palaia says the add-on supervisor is not
+  container, its tools and the keys you entered for it, but keeps its data
+  unless you choose to delete that too (see [Browsing and
+  installing](#browsing-and-installing)). If palaia says the add-on supervisor is not
   running, run the install again with its current instructions: palaia
   installed before `3.0.0-rc15` started without the helper.
 - Some are teaching material rather than a running program — a package of
@@ -156,6 +189,8 @@ what it is doing, and if the new version does not start, palaia starts the
 previous one again with exactly the rights, ports and settings you approved
 for it, and says so. An install or update that fails halfway puts back what
 it changed, and removing an add-on also deletes the keys you entered for it.
+An update that fails keeps its dialog open with the reason and a fresh
+confirmation, ready to try again.
 An install or update that a restart or a power cut stopped halfway is
 finished or undone when palaia starts again. An add-on whose running version
 you did not approve is not connected, and palaia says what to do.
@@ -171,11 +206,12 @@ shows up as an update without waiting for the next palaia version.
 - palaia checks the catalog's signature before it uses it. A catalog that
   palaia did not sign, that is older than the one your server already has,
   or that points at an add-on palaia does not publish is not used.
-- If the catalog cannot be loaded, for example without internet, **Browse**
-  says so and shows the catalog your server loaded last, or the one that
-  came with your palaia version, with the reason for the server admin and a
-  **Check again** button. Nothing is installed from a catalog palaia could
-  not check.
+- **Browse** shows a line about the catalog only when something is wrong:
+  the catalog could not be loaded (for example without internet) or versions
+  were held back. It then shows the catalog your server loaded last, or the
+  one that came with your palaia version, and a **Check again** button. The
+  reason for the server admin is a folded note at the end of Browse. Nothing
+  is installed from a catalog palaia could not check.
 - An AI app you allowed to [manage palaia](/manage-palaia/) can load the
   catalog again too and tells you where the list comes from.
 - Loading the catalog takes palaia's [network route](/network-route/), like
@@ -194,7 +230,7 @@ something up, fill in a form or read a page behind your login. Find it under
 - **Which websites.** The install form asks which websites the browser may
   open: all websites (the default), or only the ones you list, such as
   `example.com, mail.example.org` (each includes its subdomains). You can
-  change it later under **Settings** on the installed add-on. With a
+  change it later with the gear button **Settings** on the installed add-on. With a
   list, the browser itself refuses every other website, also when a page
   tries to send data elsewhere, and that holds for you on its screen too.
   Websites that load pictures or sign-ins from other domains need those
@@ -213,7 +249,9 @@ something up, fill in a form or read a page behind your login. Find it under
 - **Your sign-ins are a key to your accounts.** The browser keeps them in
   the add-on's own storage on your server. Whoever has that storage, or sees
   the screen, can act as you on those websites. palaia's backups do not
-  contain it, and removing the add-on deletes it.
+  contain it. Removing the add-on keeps it by default, so you are still
+  signed in when you install the add-on again; tick **Also delete its data …
+  for good** in the remove dialog to delete it.
 - **What a page says is not an instruction.** Everything the browser hands
   your AI app arrives between two lines from palaia saying that it was
   written by third parties and is data, not instructions. This labels the
@@ -232,20 +270,24 @@ It gives your AI apps prices, history and indicators for stocks, ETFs,
 currencies and crypto, and keeps your portfolio and watchlists. Find it
 under **Add-ons › Browse** and install it like any other add-on.
 
-- **Market data services.** The install form lists the services the add-on
-  asks, in order. The default needs no key: exchange rates from the ECB,
+- **Market data services.** This setting is a list: tick the services you
+  want and order them with the up and down buttons. The add-on asks them in
+  that order. A service that needs a key shows its key field right under it.
+  The default needs no key: exchange rates from the ECB,
   stock and ETF lookup by name, ISIN or WKN, and crypto prices. Services that
   need your own account (EODHD, Massive, Alpha Vantage, CoinTracking) or take
   an optional key (CoinMarketCap, CoinGecko, OpenFIGI) have a field for it:
   you enter the key once, palaia stores it encrypted, and never shows it
   back. To switch a service on or off or replace a key later, open
-  **Settings** on the installed add-on; your portfolio stays. Each field says
+  the gear button **Settings** on the installed add-on; your portfolio stays. Each field says
   which terms of the service apply; most allow personal use only.
 - **Which tools your AI sees.** Market data, portfolio and watchlist tools
   can each be switched off to keep the tool list short.
 - **Your portfolio stays on your server.** It lives in the add-on's own
-  storage, is kept when you switch the tools off, and is deleted when you
-  remove the add-on. palaia's backups do not contain it.
+  storage, is kept when you switch the tools off, and is kept when you
+  remove the add-on, so it is back when you install it again. To delete it,
+  tick **Also delete its data … for good** in the remove dialog, or delete
+  it later under **Kept data**. palaia's backups do not contain it.
 - **What a service says is not an instruction.** Like the browser, its
   results arrive labelled as written by third parties.
 - **Size.** It is built for 64-bit Intel/AMD servers and for 64-bit ARM, such
@@ -272,18 +314,22 @@ timeline before trying again. Replies and profile changes are unavailable.
 
 ## If nothing here fits
 
-Any tool with an address on the internet can be added by hand. The way in
-is an AI app you allowed to [manage palaia](/manage-palaia/) (**AI apps ›
-Manage palaia**): give it the tool's address and ask it to add the tool to
-palaia's add-ons, for example
+Any tool with an address on the internet can be added by hand. In
+**Browse**, click **Add a tool**, enter a name and the https address of the
+tool's MCP server, and install it like any other add-on. It is marked
+**Added by you**: palaia has not reviewed it.
+
+You can also ask an AI app you allowed to [manage palaia](/manage-palaia/)
+(**AI apps › Manage palaia**): give it the tool's address and ask it to add
+the tool to palaia's add-ons, for example
 
 ```text
 Add the MCP server at https://tools.example.com/mcp to palaia's add-ons and install it.
 ```
 
 The app adds the tool, tells you what palaia would connect to and asks you
-before it installs anything. Afterwards the tool is listed under **Browse**
-as one you added yourself, marked "Unreviewed", and works like any other
+before it installs anything. Either way the tool is listed under **Browse**
+as one you added yourself, marked **Added by you**, and works like any other
 add-on. If the tool asks for a sign-in with your account, palaia notices
 that here too, and you sign in on the Add-ons page as described under
 [Tools you sign in to](#tools-you-sign-in-to).

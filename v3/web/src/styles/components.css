@@ -153,6 +153,8 @@ a.btn[aria-disabled="true"] { pointer-events: none; }
   width: var(--control-height); height: var(--control-height); border-radius: var(--radius-sm); border: 0; background: none;
   color: var(--text-2); cursor: pointer; flex: none; }
 .iconbtn:hover { background: var(--surface-muted); color: var(--text); }
+.iconbtn:disabled { opacity: 0.4; cursor: default; background: none; }
+.iconbtn--danger:hover { color: var(--error); }
 .iconbtn__badge { position: absolute; top: 4px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px;
   border-radius: var(--radius-pill); background: var(--error); color: var(--on-action);
   font-size: var(--type-caption-size); line-height: var(--type-caption-lh); font-weight: 700; text-align: center; }
@@ -369,6 +371,16 @@ select.input, select.vaultpick { appearance: none; -webkit-appearance: none; pad
 
 .checkrow { display: flex; align-items: flex-start; gap: var(--space-3); cursor: pointer; }
 .checkrow input { margin-top: 3px; }
+
+/* An ordered-list setting (ConfigSchemaForm): choices to tick and order. */
+.orderlist { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.orderlist__rows { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column;
+  border: 1px solid var(--border); border-radius: var(--radius-md); }
+.orderlist__row { padding: var(--space-2) var(--space-3); }
+.orderlist__row + .orderlist__row { border-top: 1px solid var(--border); }
+.orderlist__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.orderlist__move { display: inline-flex; flex: none; }
+.orderlist__secret { padding: var(--space-2) 0 var(--space-1) calc(var(--space-3) + 16px); }
 
 /* ---------- code snippet ---------- */
 .snippet { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);

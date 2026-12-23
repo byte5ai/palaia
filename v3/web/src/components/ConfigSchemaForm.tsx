@@ -11,18 +11,126 @@
  * either. When the form changes an installed add-on's settings (issue 844),
  * `storedSecrets` names the secrets that hold a value: left empty, one keeps
  * it, and its "remove" box (`cleared`) asks the hub to delete it.
+ *
+ * An `ordered-list` string (SPEC-304) is a list of choices to tick and put
+ * in order; the value stays one comma-separated string. A choice that needs
+ * a key names that secret field (`option.secret`), and the field is shown
+ * with the ticked choice instead of on its own. `collapseOptional` keeps
+ * the required fields in view and folds the rest under "More settings", so
+ * an install with the defaults is one step.
  */
-import { useId } from "react";
-import type { MarketConfigSchema } from "../lib/api/client";
+import { useId, type ReactNode } from "react";
+import type { MarketConfigOption, MarketConfigSchema } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
+import { ChevronDownIcon, ChevronUpIcon } from "../shell/icons";
+import { IconButton } from "./Button";
+import { Disclosure } from "./Disclosure";
+import { orderedValues } from "../lib/configSchema";
 import { Field, LabeledInput, SwitchRow } from "./Field";
+import { fieldMessages } from "./Field.messages";
 import { sharedComponentsMessages } from "./SharedComponents.messages";
 
 export type ConfigFormValue = string | number | boolean;
 export type ConfigFormValues = Record<string, ConfigFormValue>;
 
-/** Field names the schema marks required but the current values leave
- * blank — used to disable the install action until every one is filled. */
+function OrderedList({
+  label,
+  hint,
+  optional,
+  options,
+  value,
+  onChange,
+  renderSecret,
+}: {
+  label: string;
+  hint?: string;
+  optional: boolean;
+  options: MarketConfigOption[];
+  value: ConfigFormValue | undefined;
+  onChange: (value: string) => void;
+  renderSecret: (key: string) => ReactNode;
+}) {
+  const t = useMessages(sharedComponentsMessages);
+  const tf = useMessages(fieldMessages);
+  const known = new Map(options.map((option) => [option.value, option]));
+  const chosen = orderedValues(value).filter((name) => known.has(name));
+  const rest = options.filter((option) => !chosen.includes(option.value));
+  const rows = [...chosen.map((name) => known.get(name)!), ...rest];
+
+  function set(next: string[]) {
+    onChange(next.join(", "));
+  }
+  function move(index: number, by: -1 | 1) {
+    const next = [...chosen];
+    const [item] = next.splice(index, 1);
+    next.splice(index + by, 0, item!);
+    set(next);
+  }
+
+  return (
+    <fieldset className="orderlist">
+      <legend className="field__label">
+        {label}
+        {optional ? <span className="field__optional">{tf.optional}</span> : null}
+      </legend>
+      {hint ? <p className="field__hint">{hint}</p> : null}
+      <p className="field__hint">{t.orderHint}</p>
+      <ul className="orderlist__rows">
+        {rows.map((option) => {
+          const index = chosen.indexOf(option.value);
+          const on = index >= 0;
+          const title = option.title || option.value;
+          return (
+            <li key={option.value} className="orderlist__row" data-on={on || undefined}>
+              <div className="orderlist__head">
+                <label className="checkrow">
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={(event) =>
+                      set(
+                        event.target.checked
+                          ? [...chosen, option.value]
+                          : chosen.filter((name) => name !== option.value),
+                      )
+                    }
+                  />
+                  <span className="stack stack--1">
+                    <span>{title}</span>
+                    {option.description ? (
+                      <span className="field__hint">{option.description}</span>
+                    ) : null}
+                  </span>
+                </label>
+                {on ? (
+                  <span className="orderlist__move">
+                    <IconButton
+                      title={t.moveUp(title)}
+                      disabled={index === 0}
+                      onClick={() => move(index, -1)}
+                    >
+                      <ChevronUpIcon className="icon" />
+                    </IconButton>
+                    <IconButton
+                      title={t.moveDown(title)}
+                      disabled={index === chosen.length - 1}
+                      onClick={() => move(index, 1)}
+                    >
+                      <ChevronDownIcon className="icon" />
+                    </IconButton>
+                  </span>
+                ) : null}
+              </div>
+              {on && option.secret ? (
+                <div className="orderlist__secret">{renderSecret(option.secret)}</div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </fieldset>
+  );
+}
 
 export function ConfigSchemaForm({
   schema,
@@ -31,6 +139,7 @@ export function ConfigSchemaForm({
   storedSecrets = [],
   cleared = [],
   onClearedChange,
+  collapseOptional = false,
 }: {
   schema: MarketConfigSchema | null | undefined;
   values: ConfigFormValues;
@@ -40,12 +149,22 @@ export function ConfigSchemaForm({
   /** Secret fields whose saved value is to be removed. */
   cleared?: readonly string[];
   onClearedChange?: (cleared: string[]) => void;
+  /** Fold the fields that are not required under "More settings". */
+  collapseOptional?: boolean;
 }) {
   const t = useMessages(sharedComponentsMessages);
   const formId = useId();
   const properties = schema?.properties ?? {};
   const required = new Set(schema?.required ?? []);
   const keys = Object.keys(properties);
+  // Key fields shown with the choice that uses them.
+  const linked = new Set(
+    keys.flatMap((key) =>
+      (properties[key]?.format === "ordered-list" ? (properties[key]?.options ?? []) : [])
+        .map((option) => option.secret)
+        .filter((name): name is string => Boolean(name) && name! in properties),
+    ),
+  );
 
   if (keys.length === 0) {
     return (
@@ -57,127 +176,168 @@ export function ConfigSchemaForm({
     onChange({ ...values, [key]: value });
   }
 
-  return (
-    <div className="stack stack--3">
-      {keys.map((key) => {
-        const prop = properties[key] ?? {};
-        const label = prop.title || key;
-        const optional = !required.has(key);
-        const value = values[key];
-        const description = prop.description || undefined;
+  function renderField(key: string): ReactNode {
+    const prop = properties[key] ?? {};
+    const label = prop.title || key;
+    const optional = !required.has(key);
+    const value = values[key];
+    const description = prop.description || undefined;
 
-        if (prop.type === "boolean") {
-          return (
-            <SwitchRow
-              key={key}
-              label={label}
-              consequence={description}
-              checked={Boolean(value)}
-              onChange={(checked) => setValue(key, checked)}
-            />
-          );
-        }
+    if (prop.format === "ordered-list" && prop.options && prop.options.length > 0) {
+      return (
+        <OrderedList
+          key={key}
+          label={label}
+          hint={description}
+          optional={optional}
+          options={prop.options}
+          value={value}
+          onChange={(next) => setValue(key, next)}
+          renderSecret={renderField}
+        />
+      );
+    }
 
-        if (prop.enum && prop.enum.length > 0) {
-          const selectId = `${formId}-${key}`;
-          return (
-            <Field
-              key={key}
-              label={label}
-              hint={description}
-              optional={optional}
-              controlId={selectId}
-            >
-              <select
-                id={selectId}
-                className="input"
-                value={typeof value === "string" ? value : ""}
-                onChange={(event) => setValue(key, event.target.value)}
-              >
-                <option value="" disabled>
-                  {t.chooseOne}
-                </option>
-                {prop.enum.map((choice) => (
-                  <option key={choice} value={choice}>
-                    {choice}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          );
-        }
+    if (prop.type === "boolean") {
+      return (
+        <SwitchRow
+          key={key}
+          label={label}
+          consequence={description}
+          checked={Boolean(value)}
+          onChange={(checked) => setValue(key, checked)}
+        />
+      );
+    }
 
-        if (prop.type === "secret") {
-          const stored = storedSecrets.includes(key);
-          const removing = cleared.includes(key);
-          const note = stored ? t.storedSecretHint : t.secretSaved;
-          const input = (
-            <LabeledInput
-              key={key}
-              label={label}
-              optional={optional}
-              type="password"
-              autoComplete="off"
-              hint={description ? `${description} ${note}` : note}
-              value={typeof value === "string" && !removing ? value : ""}
-              disabled={removing}
-              onChange={(event) => setValue(key, event.target.value)}
-            />
-          );
-          if (!stored || !onClearedChange) return input;
-          return (
-            <div key={key} className="stack stack--2">
-              {input}
-              <label className="checkrow">
-                <input
-                  type="checkbox"
-                  checked={removing}
-                  onChange={(event) => {
-                    const others = cleared.filter((name) => name !== key);
-                    onClearedChange(event.target.checked ? [...others, key] : others);
-                    if (event.target.checked) setValue(key, "");
-                  }}
-                />
-                <span>{t.removeStored}</span>
-              </label>
-            </div>
-          );
-        }
-
-        if (prop.type === "number") {
-          return (
-            <LabeledInput
-              key={key}
-              label={label}
-              optional={optional}
-              type="number"
-              hint={description}
-              value={value === undefined ? "" : String(value)}
-              onChange={(event) =>
-                setValue(
-                  key,
-                  event.target.value === "" ? "" : Number(event.target.value),
-                )
-              }
-            />
-          );
-        }
-
-        return (
-          <LabeledInput
-            key={key}
-            label={label}
-            optional={optional}
-            hint={
-              prop.format === "path"
-                ? t.pathHint
-                : description
-            }
+    if (prop.enum && prop.enum.length > 0) {
+      const selectId = `${formId}-${key}`;
+      return (
+        <Field
+          key={key}
+          label={label}
+          hint={description}
+          optional={optional}
+          controlId={selectId}
+        >
+          <select
+            id={selectId}
+            className="input"
             value={typeof value === "string" ? value : ""}
             onChange={(event) => setValue(key, event.target.value)}
-          />
-        );
-      })}
+          >
+            <option value="" disabled>
+              {t.chooseOne}
+            </option>
+            {prop.enum.map((choice) => (
+              <option key={choice} value={choice}>
+                {choice}
+              </option>
+            ))}
+          </select>
+        </Field>
+      );
+    }
+
+    if (prop.type === "secret") {
+      const stored = storedSecrets.includes(key);
+      const removing = cleared.includes(key);
+      const note = stored ? t.storedSecretHint : t.secretSaved;
+      const input = (
+        <LabeledInput
+          key={key}
+          label={label}
+          optional={optional}
+          type="password"
+          autoComplete="off"
+          hint={description ? `${description} ${note}` : note}
+          value={typeof value === "string" && !removing ? value : ""}
+          disabled={removing}
+          onChange={(event) => setValue(key, event.target.value)}
+        />
+      );
+      if (!stored || !onClearedChange) return input;
+      return (
+        <div key={key} className="stack stack--2">
+          {input}
+          <label className="checkrow">
+            <input
+              type="checkbox"
+              checked={removing}
+              onChange={(event) => {
+                const others = cleared.filter((name) => name !== key);
+                onClearedChange(event.target.checked ? [...others, key] : others);
+                if (event.target.checked) setValue(key, "");
+              }}
+            />
+            <span>{t.removeStored}</span>
+          </label>
+        </div>
+      );
+    }
+
+    if (prop.type === "number") {
+      return (
+        <LabeledInput
+          key={key}
+          label={label}
+          optional={optional}
+          type="number"
+          hint={description}
+          value={value === undefined ? "" : String(value)}
+          onChange={(event) =>
+            setValue(
+              key,
+              event.target.value === "" ? "" : Number(event.target.value),
+            )
+          }
+        />
+      );
+    }
+
+    return (
+      <LabeledInput
+        key={key}
+        label={label}
+        optional={optional}
+        hint={
+          prop.format === "path"
+            ? t.pathHint
+            : description
+        }
+        value={typeof value === "string" ? value : ""}
+        onChange={(event) => setValue(key, event.target.value)}
+      />
+    );
+  }
+
+  // A linked key field stays on its own only while it holds a saved value
+  // its choice no longer shows, so it can still be removed.
+  const shown = keys.filter(
+    (key) => !linked.has(key) || (storedSecrets.includes(key) && !choiceShows(key)),
+  );
+  function choiceShows(secret: string): boolean {
+    return keys.some((key) => {
+      const prop = properties[key];
+      if (prop?.format !== "ordered-list") return false;
+      const on = orderedValues(values[key]);
+      return (prop.options ?? []).some((option) => option.secret === secret && on.includes(option.value));
+    });
+  }
+
+  if (!collapseOptional) {
+    return <div className="stack stack--3">{shown.map(renderField)}</div>;
+  }
+  const needed = shown.filter((key) => required.has(key));
+  const more = shown.filter((key) => !required.has(key));
+  return (
+    <div className="stack stack--3">
+      {needed.map(renderField)}
+      {more.length > 0 ? (
+        <Disclosure summary={t.moreSettings}>
+          <div className="stack stack--3">{more.map(renderField)}</div>
+        </Disclosure>
+      ) : null}
     </div>
   );
 }

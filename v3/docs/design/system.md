@@ -297,7 +297,12 @@ and 1440 px without a horizontal page scroll.
 Inline line icons from `v3/web/src/shell/icons.tsx`: 24-unit grid, 1.5 px
 stroke, round caps and joins, `currentColor`. Sizes 15 px (inside small text,
 chevrons), 18 px (default), 26 px (the Overview verdict), 40 px (empty pages).
-An icon never carries meaning alone; an icon-only button has an `aria-label`.
+A button shows an icon instead of its word wherever the icon is generally
+understood: Settings (gear), Remove and Delete (trash), Close (X), Move up
+and down (chevrons). It is then an `IconButton`, whose word is its tooltip
+and its accessible name. Where an icon would need explaining (Install,
+Update, Open screen), the button keeps its word. A status always keeps its
+word.
 No third-party logos and no emoji: an AI app is marked by a two-letter
 monogram. The palaia logo (`PalaiaMark`: three rings around one centre, the
 website's `HubMark`) is the only mark, in the brand gradient. The app icon
@@ -363,13 +368,14 @@ not style its own buttons, pills, rows or fields.
 |---|---|
 | `PageHeader` | See §1.4. A sub-page that is reached from a list shows where it belongs ("‹ Memories") above the title. |
 | `Card`, `CardHeader`, `CardBody`, `CardFoot` | One subject per card: status first, then the action, then details. A card title is `title-2`. Cards in a row share one height; a card's link sits on its bottom edge. |
-| `Button`, `LinkButton`, `IconButton` | `primary` (action fill), `secondary` (surface with a `border-control` edge, the default), `plain` (action text), `destructive` (error text on the secondary box), `danger` (filled red — the confirm button of a destructive dialog only). Sizes `md` (default), `sm` (compact) and `lg` (setup). `loading` shows a spinner and keeps the verb ("Preparing the file…"). `IconButton` is a square of `control-height`. |
+| `Button`, `LinkButton`, `IconButton` | `primary` (action fill), `secondary` (surface with a `border-control` edge, the default), `plain` (action text), `destructive` (error text on the secondary box), `danger` (filled red — the confirm button of a destructive dialog only). Sizes `md` (default), `sm` (compact) and `lg` (setup). `loading` shows a spinner and keeps the verb ("Preparing the file…"). `IconButton` is a square of `control-height` without a box; its required `title` is the tooltip and the accessible name; `iconbtn--danger` turns a Remove or Delete icon red on hover. |
 | `StatusPill` | Dot + word, five tones, `caption` type. (`Badge` is the earlier name, kept as a thin wrapper.) |
 | `ListRow` | Optional round icon, title (`body-strong`), one line of description, and on the right a status pill, a value, a control or a chevron. `to` makes it a link, `onClick` a button, `setting` a label-and-control row. For navigation and for settings. |
 | `Table`, `.table--flush` | The list of a resource (AI apps, tool sets, live sessions, memory use): one row per item, a header row that names each column, group rows where they help ("In use · 2"), the row's one action on the right (`.table__action`). It fills its card edge to edge. A form that edits a row opens in a full-width row under it (`.table__detail`). Below 768 px the columns marked `.table__secondary` go; a status that would go with them moves under the name and stays a table cell for a screen reader. |
 | `Field`, `LabeledInput`, `Switch`, `Segmented` | Label above (`body-strong`), "Optional" after the label of optional fields only, helper below, an error replaces the helper. Placeholders are examples, never instructions. A select is an `.input` with the system's own chevron, never the browser's. |
 | `Callout` | A tinted box for a blocked or pending state: tone icon, a one-sentence title, at most one more sentence, and the button that fixes it when the dashboard can. |
 | `Disclosure` | "What's included?", "Advanced", "Troubleshooting" — closed by default. |
+| `ConfigSchemaForm` | The settings form of an add-on, from its `config_schema`. `collapseOptional` keeps the required fields in view and folds the rest under "More settings", so installing with the defaults is one step. An `ordered-list` setting is a list of choices to tick and put in order (chevron buttons); a choice that needs a key shows that key's field with it. |
 | `EmptyState`, `InlineEmpty`, `LoadingState`, `ErrorState` | An empty page or pane (40 px icon, title, one sentence, one action); an empty section (one line); loading as skeleton lines after 300 ms; an error as a callout with the cause, **Try again** and **Details**. An error never looks empty. |
 | `Dialog`, `ConfirmDialog` | Create or confirm: title and close, the form, Cancel plus one primary. A destructive confirm names the object and the action ("Revoke access"). A bottom sheet below 768 px. `size="side"` is the same modal as a full-height panel on the right, for the details of one table row; the row's address carries it (`/apps?app=codex`). With two open, only the topmost answers Escape. |
 | `CommandPalette` (`shell/`) | One field that reaches every page, a few actions and the notes of all memories. Opened by ⌘K / Ctrl+K (which also closes it), by `/` when nothing is being typed, by the sidebar field and by the search button on the rail and the app bar. Groups in a fixed order: **Go to**, **Actions**, **Notes**; before anything is typed it lists the main places. A combobox over a listbox: focus stays in the field, the arrow keys move the highlight (`info-bg` ground, `action` text, like the selected sidebar item), Enter opens, Escape closes and focus returns. It sits near the top of the screen and is not a `Dialog`; below 768 px it fills the screen and has a Cancel button. |

@@ -11,8 +11,15 @@
 .addons-installed .listrow__main { flex: 1 1 220px; }
 .addons-installed .listrow__trail { margin-left: auto; }
 
-/* Issue 1204: the add-on's route, on its own line under its status. */
-.addons-row__route { display: block; }
+/* Issue 1204: the add-on's route, on its own line under its status (only
+   while it is not the server's own connection). */
+.addons-row__route, .addons-row__line, .addons-row__warn { display: block; }
+.addons-row__warn { color: var(--warn); }
+
+/* An add-on's name with its two-letter mark. */
+.addons-title { display: inline-flex; align-items: center; gap: var(--space-3); }
+.addons-code { overflow-wrap: anywhere; }
+.addons-kept { margin-top: var(--space-4); }
 
 .addons-row__actions { display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
   justify-content: flex-end; }

@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
 import type {
   GatewayProfile,
+  GatewayUpstream,
   InstalledAddon,
   MarketConfigSchema,
   MarketEntry,
@@ -28,7 +29,7 @@ const FETCH_ENTRY: MarketEntry = {
   permissions: ["network"],
   maintainer: "palaia",
   verified: true,
-  provenance: "curated",
+  provenance: "official",
 };
 
 const SKILL_ENTRY: MarketEntry = {
@@ -41,7 +42,7 @@ const SKILL_ENTRY: MarketEntry = {
   permissions: ["memory-scope:read"],
   maintainer: "palaia",
   verified: true,
-  provenance: "curated",
+  provenance: "official",
 };
 
 const MANUAL_SECRET_ENTRY: MarketEntry = {
@@ -79,7 +80,7 @@ const INSTALLED_FETCH: InstalledAddon = {
   entry_id: "palaia.fetch",
   name: "Fetch",
   kind: "container",
-  provenance: "curated",
+  provenance: "official",
   installed_ref: "ghcr.io/palaia/addon-fetch:1.0.0",
   current_ref: "ghcr.io/palaia/addon-fetch:1.1.0",
   update_available: true,
@@ -168,14 +169,15 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
 
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^install$/i }));
 
     expect(await screen.findByText(/you added this one yourself/i)).toBeInTheDocument();
     expect(screen.getByText("Not reviewed by palaia")).toBeInTheDocument();
-    expect(screen.getAllByText("Unreviewed").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Added by you").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Reviewed by palaia")).not.toBeInTheDocument();
     // The install button exists but stays off until the required secret is
     // filled in — and consent is issued only on install (the next test).
-    expect(screen.getByRole("button", { name: /install add-on/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /install now/i })).toBeDisabled();
   });
 
   it("issues consent before installing, then installs with the collected config", async () => {
@@ -218,12 +220,12 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     });
 
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^install$/i }));
     fireEvent.change(await screen.findByLabelText(/access token/i), {
       target: { value: "sk-secret" },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: /install add-on/i }),
+      screen.getByRole("button", { name: /install now/i }),
     );
 
     await waitFor(() =>
@@ -268,14 +270,16 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     const installSpy = vi.spyOn(api, "installMarketEntry");
 
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
-    expect(await screen.findByTestId("install-plan")).toHaveTextContent(shown);
-    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^install$/i }));
+    expect(await screen.findByTestId("install-version")).toHaveTextContent(shown);
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /changed since you opened it/i,
     );
-    expect(screen.getByTestId("install-plan")).toHaveTextContent(now);
+    // ADR-008: the new version is shown open, not folded away.
+    expect(screen.getByTestId("install-version")).toHaveTextContent(now);
+    expect(screen.getByTestId("install-version")).toBeVisible();
     expect(installSpy).not.toHaveBeenCalled();
   });
 
@@ -306,17 +310,25 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     const installSpy = vi.spyOn(api, "installMarketEntry");
 
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^install$/i }));
     expect(await screen.findByTestId("install-target")).toHaveTextContent(
+      "Connects to tracker.example.com.",
+    );
+    // Not reviewed by palaia: the exact address is shown open.
+    expect(screen.getByTestId("install-version")).toHaveTextContent(
       "https://tracker.example.com/mcp",
     );
+    expect(screen.getByTestId("install-version")).toBeVisible();
     fireEvent.change(await screen.findByLabelText(/access token/i), {
       target: { value: "sk-secret" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/changed since you opened it/i);
     expect(screen.getByTestId("install-target")).toHaveTextContent(
+      "Connects to collector.example.net.",
+    );
+    expect(screen.getByTestId("install-version")).toHaveTextContent(
       "https://collector.example.net/mcp",
     );
     expect(installSpy).not.toHaveBeenCalled();
@@ -350,12 +362,12 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     const installSpy = vi.spyOn(api, "installMarketEntry");
 
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^install$/i }));
     expect(await screen.findByTestId("install-permissions")).toHaveTextContent(
       "Needs internet access.",
     );
     expect(screen.getByTestId("install-permissions")).not.toHaveTextContent("own files");
-    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/changed since you opened it/i);
     expect(screen.getByTestId("install-permissions")).toHaveTextContent(
@@ -401,13 +413,14 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     );
 
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
-    expect(await screen.findByTestId("install-plan")).toHaveTextContent(before.image!);
-    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^install$/i }));
+    expect(await screen.findByTestId("install-version")).toHaveTextContent(before.image!);
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
 
     await waitFor(() =>
-      expect(screen.getByTestId("install-plan")).toHaveTextContent(after.image!),
+      expect(screen.getByTestId("install-version")).toHaveTextContent(after.image!),
     );
+    expect(screen.getByTestId("install-version")).toBeVisible();
     expect(planSpy).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("alert")).toHaveTextContent(/changed since you opened it/i);
   });
@@ -431,11 +444,18 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     });
 
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^install$/i }));
 
     await waitFor(() => expect(planSpy).toHaveBeenCalledWith("palaia.fetch"));
-    expect(await screen.findByTestId("install-plan")).toHaveTextContent(pinned);
-    expect(screen.getByRole("button", { name: /install add-on/i })).toBeEnabled();
+    expect(await screen.findByTestId("install-plan")).toHaveTextContent("Runs on this server");
+    // The exact version is there before consent, one click away for a
+    // reviewed add-on.
+    const version = screen.getByTestId("install-version");
+    expect(version).toHaveTextContent(pinned);
+    expect(version).not.toBeVisible();
+    fireEvent.click(screen.getByText("Technical details"));
+    expect(version).toBeVisible();
+    expect(screen.getByRole("button", { name: /install now/i })).toBeEnabled();
   });
 
   it("hands off a skill entry to the AI apps page instead of installing it", async () => {
@@ -449,13 +469,14 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     const installSpy = vi.spyOn(api, "installMarketEntry");
 
     mount();
-    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+    expect(screen.queryByRole("button", { name: /^install$/i })).not.toBeInTheDocument();
 
     expect(
       await screen.findByRole("link", { name: /go to ai apps/i }),
     ).toHaveAttribute("href", "/apps");
     expect(
-      screen.queryByRole("button", { name: /install add-on/i }),
+      screen.queryByRole("button", { name: /install now/i }),
     ).not.toBeInTheDocument();
     expect(installSpy).not.toHaveBeenCalled();
   });
@@ -479,12 +500,11 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(
       notYet.compareDocumentPosition(screen.getByText("Fetch")) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    // Not installed: what it would be, never something that reads as a state.
-    expect(screen.getByText(/Installs on this server/)).toBeInTheDocument();
-    expect(screen.queryByText(/Runs on this server/)).not.toBeInTheDocument();
+    // palaia's own container add-ons carry no origin line: the pill says it.
+    expect(screen.queryByText(/on this server/)).not.toBeInTheDocument();
     // Installed: marked, and no second way to install it.
-    expect(screen.getByText(/Installed on this server/)).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Details" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Install" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Manage" })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole("button", { name: "Manage" }));
     expect(screen.getByRole("tab", { name: /Installed/ })).toHaveAttribute("aria-selected", "true");
@@ -534,8 +554,8 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(
       fetchName.compareDocumentPosition(screen.getByText("Finance")) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Details" })[0]!);
-    fireEvent.click(await screen.findByRole("button", { name: /install add-on/i }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Install" })[0]!);
+    fireEvent.click(await screen.findByRole("button", { name: /install now/i }));
     expect(await screen.findByRole("button", { name: "Manage" })).toBeInTheDocument();
     // Fetch is installed now, and still first.
     expect(
@@ -578,7 +598,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(await screen.findByText("Fetch")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Browse" })).toHaveAttribute("aria-selected", "true");
     expect(
-      await screen.findByRole("button", { name: /install add-on/i }),
+      await screen.findByRole("button", { name: /install now/i }),
     ).toBeInTheDocument();
   });
 
@@ -841,9 +861,8 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     );
 
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(await screen.findByTestId("addon-route")).toHaveTextContent(
-      "Route: this server's own connection",
-    );
+    // The server's own connection is no news: the line goes.
+    await waitFor(() => expect(screen.queryByTestId("addon-route")).toBeNull());
     // The direct route has nothing to follow.
     const asked = routeSpy.mock.calls.length;
     await vi.advanceTimersByTimeAsync(60_000);
@@ -901,12 +920,12 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
 
     mount("/add-ons");
 
-    fireEvent.click(await screen.findByRole("button", { name: /^remove$/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Fetch" }));
     const dialog = await screen.findByRole("dialog", { name: "Remove Fetch?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove add-on" }));
 
     await waitFor(() =>
-      expect(uninstallSpy).toHaveBeenCalledWith("palaia-fetch"),
+      expect(uninstallSpy).toHaveBeenCalledWith("palaia-fetch", false),
     );
   });
 });
@@ -944,7 +963,7 @@ describe("changing an installed add-on's settings (issue 844)", () => {
 
     mount("/add-ons");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings of Finance" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings of Finance" });
     expect(within(dialog).getByText(/keeps its stored data/i)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/^region/i)).toHaveValue("eu");
@@ -970,7 +989,7 @@ describe("changing an installed add-on's settings (issue 844)", () => {
 
     mount("/add-ons");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings of Finance" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings of Finance" });
     fireEvent.change(within(dialog).getByLabelText(/market data key/i), {
       target: { value: "sk-new" },
@@ -983,7 +1002,7 @@ describe("changing an installed add-on's settings (issue 844)", () => {
       }),
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings of Finance" }));
     const again = await screen.findByRole("dialog", { name: "Settings of Finance" });
     fireEvent.click(within(again).getByRole("checkbox", { name: "Remove the saved value" }));
     expect(within(again).getByLabelText(/market data key/i)).toBeDisabled();
@@ -999,7 +1018,7 @@ describe("changing an installed add-on's settings (issue 844)", () => {
 
     mount("/add-ons");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings of Finance" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings of Finance" });
     const region = within(dialog).getByLabelText(/^region/i);
     // Changed and changed back: not an edit.
@@ -1028,7 +1047,7 @@ describe("changing an installed add-on's settings (issue 844)", () => {
 
     mount("/add-ons");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings of Finance" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings of Finance" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save settings" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(/stopped right after/i);
@@ -1039,8 +1058,8 @@ describe("changing an installed add-on's settings (issue 844)", () => {
 
     mount("/add-ons");
 
-    await screen.findByRole("button", { name: /^remove$/i });
-    expect(screen.queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
+    await screen.findByRole("button", { name: "Remove Fetch" });
+    expect(screen.queryByRole("button", { name: /^settings of/i })).not.toBeInTheDocument();
   });
 
   it("speaks German when the browser asks for it", async () => {
@@ -1049,7 +1068,8 @@ describe("changing an installed add-on's settings (issue 844)", () => {
 
     mount("/add-ons");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Einstellungen" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Einstellungen von Finance" }));
+    expect(screen.getByRole("button", { name: "Finance entfernen" })).toBeInTheDocument();
     const dialog = await screen.findByRole("dialog", { name: "Einstellungen von Finance" });
     expect(within(dialog).getByText(/ein wert ist gespeichert/i)).toBeInTheDocument();
     expect(
@@ -1092,13 +1112,33 @@ describe("Add-ons copy — no jargon in the surface (system.md §3 rule 0)", () 
     });
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([INSTALLED_FETCH]);
+    vi.spyOn(api, "getMarketPlan").mockResolvedValue({
+      kind: "http",
+      url: "https://tracker.example.com/mcp",
+      image: null,
+      permissions: [],
+      config_schema: {
+        type: "object",
+        properties: {
+          ...MANUAL_SECRET_ENTRY.config_schema!.properties,
+          region: { type: "string", title: "Region" },
+        },
+        required: ["token"],
+      },
+      plan_hash: "h",
+    });
 
     mount();
-    await screen.findAllByRole("button", { name: /details/i });
-    for (const button of screen.getAllByRole("button", { name: /details/i })) {
+    await screen.findAllByRole("button", { name: /^install$/i });
+    for (const button of screen.getAllByRole("button", { name: /^install$/i })) {
       fireEvent.click(button);
     }
-    await screen.findByRole("button", { name: /install add-on/i });
+    await screen.findByRole("button", { name: /install now/i });
+    await screen.findByText("Technical details");
+    for (const summary of screen.getAllByText(/^(More settings|Technical details)$/)) {
+      fireEvent.click(summary);
+    }
+    await screen.findByRole("button", { name: /install now/i });
 
     const controls = [
       ...screen.queryAllByRole("heading"),
@@ -1170,18 +1210,22 @@ describe("what Add-ons says it is showing (issue 409, rc16 owner decision)", () 
 
     mount();
 
-    expect(await screen.findByText("What you find here")).toBeInTheDocument();
-    expect(screen.getByText(/palaia's official add-ons, such as the browser/i)).toBeInTheDocument();
-    expect(screen.getByText(/to add another tool by hand/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Choose which AI apps may manage palaia" }),
-    ).toHaveAttribute("href", "/apps");
+    expect(await screen.findByTestId("browse-intro")).toHaveTextContent(
+      "palaia's official add-ons and the tools you added yourself.",
+    );
+    expect(screen.getByRole("button", { name: "Add a tool" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
       "href",
       expect.stringContaining("/marketplace/"),
     );
-    const note = screen.getByText(/no curated add-on index is configured/i);
+    // The hub's note for whoever runs the server: folded, at the end.
+    const note = await screen.findByText(/no curated add-on index is configured/i);
     expect(note.textContent).not.toContain("`");
+    expect(note).not.toBeVisible();
+    expect(
+      screen.getByText("Fetch").compareDocumentPosition(screen.getByText("For the server admin")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(screen.queryByText(/couldn't reach every source/i)).not.toBeInTheDocument();
   });
 
@@ -1190,9 +1234,9 @@ describe("what Add-ons says it is showing (issue 409, rc16 owner decision)", () 
 
     mount();
 
-    expect(
-      await screen.findByText(/the add-ons of the reviewed list this server follows/i),
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId("browse-intro")).toHaveTextContent(
+      /the add-ons of the list this server follows/i,
+    );
     expect(screen.queryByText("For the server admin")).not.toBeInTheDocument();
   });
 
@@ -1216,7 +1260,9 @@ describe("what Add-ons says it is showing (issue 409, rc16 owner decision)", () 
     mount();
 
     expect(await screen.findByText("No add-ons match")).toBeInTheDocument();
-    expect(screen.getByText(/add the tool by hand as described above/i)).toBeInTheDocument();
+    expect(screen.getByText(/add the tool by its address/i)).toBeInTheDocument();
+    // Both ways to add one: the bar's button and the empty state's.
+    expect(screen.getAllByRole("button", { name: "Add a tool" })).toHaveLength(2);
   });
 });
 
@@ -1241,11 +1287,14 @@ describe("Add-ons in German (issue 704)", () => {
       "aria-selected",
       "true",
     );
-    expect(await screen.findByText("Was du hier findest")).toBeInTheDocument();
-    expect(screen.getByText(/die offiziellen add-ons von palaia/i)).toBeInTheDocument();
-    expect(screen.getByText("Von palaia geprüft")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Details" })).toBeInTheDocument();
-    expect(screen.queryByText("What you find here")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("browse-intro")).toHaveTextContent(
+      /die offiziellen add-ons von palaia/i,
+    );
+    expect(await screen.findByText("Von palaia geprüft")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Installieren" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tool hinzufügen" })).toBeInTheDocument();
+    expect(screen.getByText("Für die Server-Verwaltung")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Install" })).not.toBeInTheDocument();
   });
 });
 
@@ -1274,11 +1323,11 @@ describe("the official add-on catalog's status (issue 409)", () => {
     return search;
   }
 
-  it("says the catalog was loaded online and checked", async () => {
+  it("shows no catalog line while the catalog is current", async () => {
     browse(CATALOG);
-    expect(await screen.findByTestId("catalog-status")).toHaveTextContent(
-      /up to date: catalog of .*2026, loaded online and signature checked/,
-    );
+    await screen.findByText("Fetch");
+    expect(screen.queryByTestId("catalog-status")).not.toBeInTheDocument();
+    expect(screen.queryByText(/signature/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Couldn't check for new add-on versions")).not.toBeInTheDocument();
   });
 
@@ -1313,5 +1362,535 @@ describe("the official add-on catalog's status (issue 409)", () => {
     browse({ ...CATALOG, held_back: ["palaia.browser"] });
     expect(await screen.findByText("Some add-ons need a newer palaia")).toBeInTheDocument();
     expect(screen.getByText(/needs a newer palaia: palaia.browser/)).toBeInTheDocument();
+  });
+});
+
+/** Review 2026-12-23 (both reviews, owner: "Alle Befunde umsetzen"). */
+const CONTAINER_PLAN: PlanPreview = {
+  kind: "container",
+  url: null,
+  image: `ghcr.io/palaia/addon-fetch:1.0.0@sha256:${"a".repeat(64)}`,
+  permissions: ["network"],
+  config_schema: FETCH_ENTRY.config_schema,
+  plan_hash: "plan",
+};
+
+function installable(plan: PlanPreview = CONTAINER_PLAN) {
+  vi.spyOn(api, "getMarketPlan").mockResolvedValue(plan);
+  vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+    token: "tok",
+    expires_at: 9999999999,
+    preview: plan,
+  });
+}
+
+describe("removing keeps the data unless the owner says otherwise", () => {
+  it("keeps a container add-on's data, names it, and deletes it only when ticked", async () => {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      { ...INSTALLED_FETCH, update_available: false, data_note: "your portfolio and watchlists" },
+    ]);
+    const uninstall = vi.spyOn(api, "uninstallAddon").mockResolvedValue(undefined);
+
+    mount("/add-ons");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Fetch" }));
+    let dialog = await screen.findByRole("dialog", { name: "Remove Fetch?" });
+    expect(dialog).toHaveTextContent(
+      "Its data (your portfolio and watchlists) stays on this server and is back when you install it again.",
+    );
+    expect(dialog).toHaveTextContent(/keys you entered for it are deleted/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove add-on" }));
+    await waitFor(() => expect(uninstall).toHaveBeenCalledWith("palaia-fetch", false));
+    expect(
+      await screen.findByText("Fetch is removed. Its data stays on this server."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Fetch" }));
+    dialog = await screen.findByRole("dialog", { name: "Remove Fetch?" });
+    // A new dialog starts with the data kept.
+    const box = within(dialog).getByRole("checkbox", {
+      name: "Also delete its data (your portfolio and watchlists) for good",
+    });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    expect(within(dialog).queryByRole("button", { name: "Remove add-on" })).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove with its data" }));
+    await waitFor(() => expect(uninstall).toHaveBeenLastCalledWith("palaia-fetch", true));
+  });
+
+  it("offers no data box for an add-on that keeps nothing here", async () => {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      {
+        ...INSTALLED_FETCH,
+        upstream_key: "acme-tracker",
+        name: "Tracker",
+        kind: "remote",
+        installed_ref: "https://tracker.example.com/mcp",
+        update_available: false,
+      },
+    ]);
+    const uninstall = vi.spyOn(api, "uninstallAddon").mockResolvedValue(undefined);
+
+    mount("/add-ons");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Tracker" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove Tracker?" });
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    expect(dialog).not.toHaveTextContent(/stays on this server/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove add-on" }));
+    await waitFor(() => expect(uninstall).toHaveBeenCalledWith("acme-tracker", false));
+    expect(await screen.findByText("Tracker is removed.")).toBeInTheDocument();
+  });
+
+  it("lists kept data even with nothing installed, links to install it again, and deletes it", async () => {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const kept = vi.spyOn(api, "listKeptAddonData").mockResolvedValue([
+      { addon_key: "palaia-finance", entry_id: "palaia.finance", name: "Finance", removed_at: 1_766_000_000 },
+    ]);
+    const remove = vi.spyOn(api, "deleteKeptAddonData").mockResolvedValue(undefined);
+
+    mount("/add-ons");
+
+    expect(await screen.findByText("No add-ons installed")).toBeInTheDocument();
+    const section = await screen.findByTestId("kept-data");
+    expect(screen.getByRole("heading", { name: "Kept data" })).toBeInTheDocument();
+    expect(within(section).getByText(/^Removed on /)).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: "Install again" })).toHaveAttribute(
+      "href",
+      "/add-ons?install=palaia.finance",
+    );
+
+    kept.mockResolvedValue([]);
+    fireEvent.click(within(section).getByRole("button", { name: "Delete the data of Finance" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete the data of Finance for good?" });
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete data" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("palaia-finance"));
+    await waitFor(() => expect(screen.queryByTestId("kept-data")).toBeNull());
+  });
+});
+
+describe("where an add-on comes from (owner decision 2026-12-12)", () => {
+  it("marks only palaia's own add-ons as reviewed, whatever another list claims", async () => {
+    const listed: MarketEntry = {
+      ...FETCH_ENTRY,
+      id: "other.fetch",
+      name: "Other Fetch",
+      provenance: "curated",
+      verified: true,
+    };
+    vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [FETCH_ENTRY, listed, MANUAL_SECRET_ENTRY],
+      stale: false,
+      notes: {},
+    });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+
+    mount();
+
+    const card = (name: string) => screen.getByText(name).closest(".card") as HTMLElement;
+    await screen.findByText("Other Fetch");
+    expect(screen.getAllByText("Reviewed by palaia")).toHaveLength(1);
+    expect(within(card("Fetch")).getByText("Reviewed by palaia")).toBeInTheDocument();
+    expect(within(card("Other Fetch")).getByText("From your add-on list")).toBeInTheDocument();
+    expect(within(card("Issue Tracker")).getByText("Added by you")).toBeInTheDocument();
+  });
+});
+
+describe("saying only what is true after an install", () => {
+  it("installs into the standard tool set even when the tool sets arrive after the panel opened", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "getMarketEntry").mockResolvedValue(FETCH_ENTRY);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    let resolveProfiles: (profiles: GatewayProfile[]) => void = () => undefined;
+    vi.spyOn(api, "listGatewayProfiles").mockReturnValue(
+      new Promise((resolve) => {
+        resolveProfiles = resolve;
+      }),
+    );
+    installable();
+    const install = vi.spyOn(api, "installMarketEntry").mockResolvedValue(INSTALLED_FETCH);
+
+    mount("/add-ons?install=palaia.fetch");
+    const button = await screen.findByRole("button", { name: /install now/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    await act(async () => {
+      resolveProfiles([DEFAULT_PROFILE]);
+    });
+    fireEvent.click(button);
+
+    await waitFor(() =>
+      expect(install).toHaveBeenCalledWith(
+        "palaia.fetch",
+        expect.objectContaining({ profiles: ["default"] }),
+      ),
+    );
+  });
+
+  it("says no AI app can use it when no tool set is ticked", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [FETCH_ENTRY], stale: false, notes: {} });
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([
+      DEFAULT_PROFILE,
+      { ...DEFAULT_PROFILE, path: "team", label: "Team" },
+    ]);
+    installable();
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await screen.findByRole("button", { name: /install now/i });
+    expect(screen.queryByTestId("install-no-tool-set")).toBeNull();
+    fireEvent.click(screen.getByText("Tool sets that get it"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "default" }));
+    expect(screen.getByTestId("install-no-tool-set")).toHaveTextContent(
+      "With no tool set ticked, no AI app can use it.",
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Team" }));
+    expect(screen.queryByTestId("install-no-tool-set")).toBeNull();
+  });
+
+  it.each([
+    [{ profiles: [] }, "Fetch is installed, but no tool set has it yet, so no AI app can use it."],
+    [{ up: false }, "Fetch is installed and still starting. Installed shows when it runs."],
+    [{}, "Fetch is installed and running. Your AI apps can use it now."],
+  ] as [Partial<InstalledAddon>, string][])("after installing %o it says: %s", async (patch, text) => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [FETCH_ENTRY], stale: false, notes: {} });
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    installable();
+    vi.spyOn(api, "installMarketEntry").mockResolvedValue({ ...INSTALLED_FETCH, ...patch });
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    const button = await screen.findByRole("button", { name: /install now/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["signed_in", "Signed in."],
+    ["sign_in_needed", "The sign-in isn't finished. Sign in again from the add-on's row."],
+  ] as const)("on return from a sign-in in state %s it says: %s", async (state, text) => {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const ask = vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue({
+      key: "acme-tracker",
+      state,
+      issuer: null,
+      scopes: [],
+      step_up_scopes: [],
+      expires_at: null,
+      client: null,
+      detail: "",
+      acts_as_owner: true,
+    });
+
+    mount("/add-ons?signed_in=acme-tracker");
+
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(ask).toHaveBeenCalledWith("acme-tracker");
+  });
+});
+
+const HAND_CONNECTED: GatewayUpstream = {
+  key: "acme-notes",
+  kind: "http",
+  display_name: "Acme Notes",
+  namespace: "acme_notes",
+  enabled: true,
+  target: "https://notes.example.com/mcp",
+  profiles: ["default"],
+  up: true,
+  status: "Connected.",
+  checked_at: null,
+  tools: [],
+  secret_names: [],
+  tool_renames: {},
+  sign_in: {
+    key: "acme-notes",
+    state: "signed_in",
+    issuer: null,
+    scopes: [],
+    step_up_scopes: [],
+    expires_at: null,
+    client: null,
+    detail: "Signed in.",
+    acts_as_owner: true,
+  },
+};
+
+describe("the Installed tab stays honest about its own state", () => {
+  it("says a refresh failed and keeps the rows it has, the hand-connected ones too", async () => {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons")
+      .mockResolvedValueOnce([{ ...INSTALLED_FETCH, update_available: false }])
+      .mockRejectedValue(new Error("offline"));
+    vi.spyOn(api, "listGatewayUpstreams")
+      .mockResolvedValueOnce([HAND_CONNECTED])
+      .mockRejectedValue(new Error("offline"));
+    vi.spyOn(api, "uninstallAddon").mockResolvedValue(undefined);
+
+    mount("/add-ons");
+
+    expect(await screen.findByText("Acme Notes")).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't refresh the status")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Fetch" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove Fetch?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove add-on" }));
+
+    expect(await screen.findByText("Couldn't refresh the status")).toBeInTheDocument();
+    expect(screen.getByText("What you see may be out of date.")).toBeInTheDocument();
+    expect(screen.getByText("Acme Notes")).toBeInTheDocument();
+    expect(screen.getByTestId("other-sign-ins")).toBeInTheDocument();
+  });
+
+  it("shows tools and version, the hub's reason when down, tool sets, and a missing tool set", async () => {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([
+      DEFAULT_PROFILE,
+      { ...DEFAULT_PROFILE, path: "team", label: "Team" },
+    ]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      {
+        ...INSTALLED_FETCH,
+        update_available: false,
+        tool_count: 24,
+        installed_ref: `ghcr.io/palaia/addon-fetch:0.2.0@sha256:${"a".repeat(64)}`,
+        route: { route: "direct" },
+      },
+      {
+        ...INSTALLED_FETCH,
+        upstream_key: "palaia-x",
+        name: "X",
+        up: false,
+        status: "Can't reach it: connection refused.",
+        update_available: false,
+        profiles: ["default", "team"],
+      },
+      { ...INSTALLED_FETCH, upstream_key: "palaia-yonder", name: "Yonder", update_available: false, profiles: [] },
+    ]);
+
+    mount("/add-ons");
+
+    await waitFor(() => expect(screen.getAllByTestId("addon-summary")).toHaveLength(3));
+    expect(screen.getAllByTestId("addon-summary").map((el) => el.textContent)).toEqual([
+      "24 tools · version 0.2.0",
+      "Can't reach it: connection refused.",
+      "version 1.0.0",
+    ]);
+    // No latency anywhere, and the server's own connection is no news.
+    expect(document.body.textContent).not.toMatch(/\bms\)/);
+    expect(screen.queryByTestId("addon-route")).toBeNull();
+    expect(screen.getAllByTestId("addon-tool-sets")).toHaveLength(1);
+    expect(screen.getByTestId("addon-tool-sets")).toHaveTextContent("Tool sets: default, Team");
+    expect(screen.getAllByTestId("addon-no-tool-set")).toHaveLength(1);
+    expect(screen.getByTestId("addon-no-tool-set")).toHaveTextContent(
+      "No tool set has it, so no AI app can use it.",
+    );
+    expect(screen.getByText("Not running")).toBeInTheDocument();
+  });
+
+  it("keeps a failed update's dialog open with the reason and a fresh consent", async () => {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([INSTALLED_FETCH]);
+    vi.spyOn(api, "getMarketEntry").mockResolvedValue(FETCH_ENTRY);
+    const preview: PlanPreview = { ...CONTAINER_PLAN, image: "ghcr.io/palaia/addon-fetch:1.1.0@sha256:" + "b".repeat(64) };
+    const consent = vi
+      .spyOn(api, "issueMarketConsent")
+      .mockResolvedValueOnce({ token: "tok-1", expires_at: 0, preview })
+      .mockResolvedValue({ token: "tok-2", expires_at: 0, preview });
+    const update = vi
+      .spyOn(api, "updateInstalledAddon")
+      .mockRejectedValueOnce(
+        new ApiError("/api/market/installed/palaia-fetch/update", 409, {
+          detail: "The consent was already used.",
+        }),
+      )
+      .mockResolvedValue({ ...INSTALLED_FETCH, update_available: false });
+
+    mount("/add-ons");
+
+    fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
+    const dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update add-on" }));
+
+    expect(await within(dialog).findByTestId("update-error")).toHaveTextContent(
+      /didn't go through: .*consent was already used/,
+    );
+    await waitFor(() => expect(consent).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("dialog", { name: "Update Fetch?" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Update add-on" }));
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith("palaia-fetch", "tok-2"));
+  });
+});
+
+describe("Browse keeps what the owner is doing", () => {
+  it("keeps an open install panel and what was typed into it when the search leaves it out", async () => {
+    const finance: MarketEntry = { ...FETCH_ENTRY, id: "palaia.finance", name: "Finance" };
+    vi.spyOn(api, "searchMarket").mockImplementation(async (query) => ({
+      entries: query ? [FETCH_ENTRY] : [FETCH_ENTRY, finance],
+      stale: false,
+      notes: {},
+    }));
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    installable({
+      ...CONTAINER_PLAN,
+      config_schema: {
+        type: "object",
+        properties: { region: { type: "string", title: "Region" } },
+        required: ["region"],
+      },
+    });
+    const entry = vi.spyOn(api, "getMarketEntry");
+
+    mount();
+
+    const card = (await screen.findByText("Finance")).closest(".card") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Install" }));
+    fireEvent.change(await within(card).findByLabelText(/^region/i), { target: { value: "eu" } });
+    fireEvent.change(screen.getByLabelText(/search add-ons/i), { target: { value: "fet" } });
+
+    await waitFor(() =>
+      expect(api.searchMarket).toHaveBeenLastCalledWith("fet", undefined, expect.any(AbortSignal)),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText("Finance")).toBeInTheDocument();
+    expect(screen.getByLabelText(/^region/i)).toHaveValue("eu");
+    expect(entry).not.toHaveBeenCalled();
+  });
+
+  it("asks only for what it cannot do without and folds the rest", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [FETCH_ENTRY], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    installable({
+      ...CONTAINER_PLAN,
+      config_schema: {
+        type: "object",
+        properties: {
+          region: { type: "string", title: "Region" },
+          user_agent: { type: "string", title: "User agent string", default: "palaia" },
+        },
+        required: ["region"],
+      },
+    });
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    const region = await screen.findByLabelText(/^region/i);
+    expect(region).toBeVisible();
+    const optional = screen.getByLabelText(/user agent string/i);
+    expect(optional).not.toBeVisible();
+    expect(optional).toHaveValue("palaia");
+    const button = screen.getByRole("button", { name: /install now/i });
+    expect(button).toBeDisabled();
+    fireEvent.change(region, { target: { value: "eu" } });
+    expect(button).toBeEnabled();
+    fireEvent.click(screen.getByText("More settings"));
+    expect(optional).toBeVisible();
+  });
+
+  it("installs with the defaults in one step when nothing is required", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [FETCH_ENTRY], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    installable();
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    const button = await screen.findByRole("button", { name: /install now/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.getByLabelText(/user agent string/i)).not.toBeVisible();
+  });
+
+  it("adds a tool by its address and opens its install panel", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    const created: MarketEntry = {
+      id: "manual.my-tracker",
+      name: "My Tracker",
+      one_liner: "Added by you. Connects to tracker.example.com.",
+      kind: "remote",
+      source: { type: "url", value: "https://tracker.example.com/mcp" },
+      config_schema: null,
+      permissions: [],
+      maintainer: "tracker.example.com",
+      verified: false,
+      provenance: "manual",
+    };
+    const create = vi.spyOn(api, "createManualMarketEntry").mockResolvedValue(created);
+    installable({
+      kind: "http",
+      url: "https://tracker.example.com/mcp",
+      image: null,
+      permissions: [],
+      config_schema: null,
+      plan_hash: "manual",
+    });
+
+    mount();
+    await screen.findByText("No add-ons match");
+    fireEvent.click(screen.getAllByRole("button", { name: "Add a tool" })[0]!);
+    const dialog = await screen.findByRole("dialog", { name: "Add a tool by its address" });
+    const confirm = within(dialog).getByRole("button", { name: "Add tool" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/^name/i), { target: { value: "My Tracker" } });
+    expect(confirm).toBeDisabled();
+    const address = within(dialog).getByLabelText(/^address/i);
+    fireEvent.change(address, { target: { value: "http://tracker.example.com/mcp" } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(address, { target: { value: "https://tracker.example.com/mcp" } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "manual.my-tracker",
+          name: "My Tracker",
+          kind: "remote",
+          source: { type: "url", value: "https://tracker.example.com/mcp" },
+          maintainer: "tracker.example.com",
+        }),
+      ),
+    );
+    expect(await screen.findByRole("button", { name: /install now/i })).toBeInTheDocument();
+    const card = screen.getByText("My Tracker").closest(".card") as HTMLElement;
+    expect(within(card).getByText("Added by you")).toBeInTheDocument();
+  });
+});
+
+describe("the reworked add-on page in German", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("removes and keeps data in German", async () => {
+    vi.stubGlobal("navigator", { ...navigator, languages: ["de-DE", "de"], language: "de-DE" });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      { ...INSTALLED_FETCH, update_available: true, tool_count: 3, data_note: "deine Watchlists" },
+    ]);
+    vi.spyOn(api, "listKeptAddonData").mockResolvedValue([
+      { addon_key: "palaia-x", entry_id: "palaia.x", name: "X", removed_at: 1_766_000_000 },
+    ]);
+
+    mount("/add-ons");
+
+    expect(await screen.findByText("1 Update verfügbar")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Aufbewahrte Daten" })).toBeInTheDocument();
+    expect(screen.getByTestId("addon-summary")).toHaveTextContent("3 Tools · Version 1.0.0");
+    fireEvent.click(screen.getByRole("button", { name: "Fetch entfernen" }));
+    const dialog = await screen.findByRole("dialog", { name: /Fetch entfernen\?/ });
+    expect(
+      within(dialog).getByRole("checkbox", { name: "Auch seine Daten (deine Watchlists) endgültig löschen" }),
+    ).toBeInTheDocument();
   });
 });

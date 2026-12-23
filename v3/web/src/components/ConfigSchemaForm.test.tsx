@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { MarketConfigSchema } from "../lib/api/client";
-import { configDefaults, missingRequiredFields } from "../lib/configSchema";
-import { ConfigSchemaForm } from "./ConfigSchemaForm";
+import { configDefaults, missingRequiredFields, orderedValues } from "../lib/configSchema";
+import { ConfigSchemaForm, type ConfigFormValues } from "./ConfigSchemaForm";
 
 const SCHEMA: MarketConfigSchema = {
   type: "object",
@@ -112,5 +113,123 @@ describe("ConfigSchemaForm (SPEC-304 deliverable #2)", () => {
     render(<ConfigSchemaForm schema={SCHEMA} values={{}} onChange={vi.fn()} />);
 
     expect(screen.getByText(/shared with the add-on/i)).toBeInTheDocument();
+  });
+});
+
+/** SPEC-304 `ordered-list` (review 2026-12-23): Finance's market data services. */
+const SERVICES: MarketConfigSchema = {
+  type: "object",
+  properties: {
+    services: {
+      type: "string",
+      title: "Market data services",
+      format: "ordered-list",
+      default: "frankfurter, kraken",
+      options: [
+        { value: "frankfurter", title: "Frankfurter", description: "Exchange rates." },
+        { value: "kraken", title: "Kraken", description: "Crypto prices." },
+        { value: "coinmarketcap", title: "CoinMarketCap", secret: "cmc_key" },
+      ],
+    },
+    cmc_key: { type: "secret", title: "CoinMarketCap key" },
+    region: { type: "string", title: "Region" },
+  },
+};
+
+function Harness({
+  schema = SERVICES,
+  initial = { services: "frankfurter, kraken" },
+  storedSecrets,
+  collapseOptional,
+  onValues,
+}: {
+  schema?: MarketConfigSchema;
+  initial?: ConfigFormValues;
+  storedSecrets?: string[];
+  collapseOptional?: boolean;
+  onValues?: (values: ConfigFormValues) => void;
+}) {
+  const [values, setValues] = useState<ConfigFormValues>(initial);
+  return (
+    <ConfigSchemaForm
+      schema={schema}
+      values={values}
+      storedSecrets={storedSecrets}
+      onClearedChange={storedSecrets ? vi.fn() : undefined}
+      collapseOptional={collapseOptional}
+      onChange={(next) => {
+        setValues(next);
+        onValues?.(next);
+      }}
+    />
+  );
+}
+
+describe("ConfigSchemaForm ordered-list (SPEC-304)", () => {
+  it("lists the ticked services in their order, then the rest", () => {
+    render(<Harness initial={{ services: "kraken, frankfurter" }} />);
+    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((box) => box.closest("label")!.querySelector("span span")!.textContent)).toEqual([
+      "Kraken",
+      "Frankfurter",
+      "CoinMarketCap",
+    ]);
+    expect(boxes.map((box) => box.checked)).toEqual([true, true, false]);
+  });
+
+  it("appends a ticked service, drops an unticked one, and reorders with the arrows", () => {
+    const seen: ConfigFormValues[] = [];
+    render(<Harness onValues={(values) => seen.push(values)} />);
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /coinmarketcap/i }));
+    expect(seen.at(-1)!.services).toBe("frankfurter, kraken, coinmarketcap");
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /frankfurter/i }));
+    expect(seen.at(-1)!.services).toBe("kraken, coinmarketcap");
+
+    fireEvent.click(screen.getByRole("button", { name: "Move CoinMarketCap up" }));
+    expect(seen.at(-1)!.services).toBe("coinmarketcap, kraken");
+    expect(orderedValues(seen.at(-1)!.services)).toEqual(["coinmarketcap", "kraken"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Move CoinMarketCap down" }));
+    expect(seen.at(-1)!.services).toBe("kraken, coinmarketcap");
+    // The first can't go up, the last can't go down, an unticked one has no arrows.
+    expect(screen.getByRole("button", { name: "Move Kraken up" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Move CoinMarketCap down" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /move frankfurter/i })).toBeNull();
+  });
+
+  it("shows a service's key with the service, only while it is ticked", () => {
+    render(<Harness />);
+    expect(screen.queryByLabelText(/coinmarketcap key/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /coinmarketcap/i }));
+    const key = screen.getByLabelText(/coinmarketcap key/i);
+    const row = screen.getByRole("checkbox", { name: /coinmarketcap/i }).closest("li")!;
+    expect(within(row).getByLabelText(/coinmarketcap key/i)).toBe(key);
+    // Shown once, not also on its own.
+    expect(screen.getAllByLabelText(/coinmarketcap key/i)).toHaveLength(1);
+  });
+
+  it("keeps a saved key of an unticked service reachable on its own, to remove it", () => {
+    render(<Harness storedSecrets={["cmc_key"]} />);
+    const key = screen.getByLabelText(/coinmarketcap key/i);
+    expect(key.closest("li")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /remove the saved value/i })).toBeInTheDocument();
+  });
+
+  it("folds the fields that are not required under More settings", () => {
+    const schema: MarketConfigSchema = { ...SERVICES, required: ["region"] };
+    render(<Harness schema={schema} collapseOptional />);
+    expect(screen.getByLabelText(/^region/i)).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: /kraken/i })).not.toBeVisible();
+    fireEvent.click(screen.getByText("More settings"));
+    expect(screen.getByRole("checkbox", { name: /kraken/i })).toBeVisible();
+  });
+
+  it("shows everything in place without collapseOptional", () => {
+    render(<Harness />);
+    expect(screen.queryByText("More settings")).toBeNull();
+    expect(screen.getByLabelText(/^region/i)).toBeVisible();
   });
 });
