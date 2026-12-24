@@ -27,9 +27,9 @@ capability a user would notice.
 - **Installing is quicker.** Every add-on has its Install button on its
   card; only the settings it cannot do without are asked, the rest waits
   under "More settings".
-- **Add-ons speak your language.** Browser and X show their names,
-  descriptions and settings in the dashboard's language, and the search
-  finds them in it.
+- **Add-ons speak your language.** palaia's own add-ons show their
+  names, descriptions and settings in the dashboard's language, and the
+  search finds them in it.
 - **Add a tool by its address** right on the add-on page.
 - **Calmer cards.** Technical details (exact version, addresses) fold
   away, the catalog line shows only when something is wrong, and Settings,

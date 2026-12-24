@@ -4,14 +4,14 @@ description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un cou
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "6105bcd932"
+  browsing-and-installing: "118e78c93d"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "6aa677926b"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
-  finance: "e393acc458"
+  finance: "1c92a61705"
   x: "ff2af41569"
   if-nothing-here-fits: "5c3242a45a"
 ---
@@ -35,7 +35,7 @@ ton serveur suit porte la mention **De ta liste de modules**, et un module
 que tu as ajouté toi-même **Ajouté par toi**. palaia ne se porte garant que
 de ses propres modules : installer l'un des deux autres affiche d'abord une
 note « Non vérifié par palaia ». Les noms, les descriptions et les réglages
-de Browser et X apparaissent dans la langue du tableau de bord, et la
+des modules propres à palaia apparaissent dans la langue du tableau de bord, et la
 recherche les trouve aussi dans cette langue.
 
 Chaque carte de module sous **Parcourir** a un bouton **Installer**. Pour les
@@ -319,8 +319,10 @@ titres dans des banques allemandes (bêta). Tu le trouves sous
 **Modules › Parcourir** et tu l'installes comme n'importe quel autre
 module.
 
-- **Services de données de marché.** Le formulaire d'installation liste
-  les services que le module interroge, dans l'ordre. Le choix par défaut
+- **Services de données de marché.** Ce réglage est une liste : coche les
+  services que tu veux et ordonne-les avec les boutons haut et bas. Le module
+  les interroge dans cet ordre. Un service qui demande une clé affiche son
+  champ de clé juste en dessous. Le choix par défaut
   ne demande aucune clé : les taux de change de la BCE, la recherche
   d'actions et d'ETF par nom, ISIN ou WKN, et les cours des cryptomonnaies.
   Les services qui demandent ton propre compte (EODHD, Massive, Alpha

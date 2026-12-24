@@ -4,14 +4,14 @@ description: Füg jeder verbundenen KI-App auf einmal ein neues Tool hinzu, aus 
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "6105bcd932"
+  browsing-and-installing: "118e78c93d"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "6aa677926b"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
-  finance: "e393acc458"
+  finance: "1c92a61705"
   x: "ff2af41569"
   if-nothing-here-fits: "5c3242a45a"
 ---
@@ -34,7 +34,7 @@ folgt, ist mit **Aus deiner Add-on-Liste** markiert, eines, das du selbst
 hinzugefügt hast, mit **Von dir hinzugefügt**. palaia bürgt nur für die
 eigenen Add-ons; wer eines der beiden anderen installiert, sieht zuerst den
 Hinweis „Nicht von palaia geprüft“. Namen, Beschreibungen und Einstellungen
-von Browser und X erscheinen in der Sprache des Dashboards, und die Suche
+von palaias eigenen Add-ons erscheinen in der Sprache des Dashboards, und die Suche
 findet sie auch in dieser Sprache.
 
 Jede Add-on-Karte unter **Entdecken** hat einen Knopf **Installieren**. Bei
@@ -313,8 +313,10 @@ Währungen und Krypto, führt dein Portfolio und deine Watchlists und kann
 deine deutschen Bankkonten und Depots lesen (Beta). Du findest es unter **Add-ons › Entdecken** und installierst es wie jedes
 andere Add-on.
 
-- **Marktdaten-Dienste.** Das Installationsformular listet die Dienste auf,
-  die das Add-on fragt, in ihrer Reihenfolge. Die Voreinstellung braucht
+- **Marktdaten-Dienste.** Diese Einstellung ist eine Liste: Hak die Dienste
+  an, die du willst, und ordne sie mit den Knöpfen nach oben und unten. Das
+  Add-on fragt sie in dieser Reihenfolge. Ein Dienst, der einen Schlüssel
+  braucht, zeigt sein Schlüsselfeld direkt darunter. Die Voreinstellung braucht
   keinen Schlüssel: Wechselkurse von der EZB, Suche nach Aktien und ETFs
   über Name, ISIN oder WKN und Krypto-Kurse. Dienste, die ein eigenes Konto
   brauchen (EODHD, Massive, Alpha Vantage, CoinTracking) oder einen
