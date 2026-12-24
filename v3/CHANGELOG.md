@@ -10,7 +10,11 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc24 — 2026-12-24 (release candidate)
+
+The add-on page is rebuilt, removing an add-on keeps its data, Finance can
+read German bank accounts as a beta, and every open finding of the rc23
+review is fixed. Still a pre-release — the `:beta` channel.
 
 ### Add-ons
 

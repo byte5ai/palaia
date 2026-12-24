@@ -41,7 +41,7 @@ Think Home Assistant, for your AI tools.
 </p>
 
 > [!NOTE]
-> **palaia v3 is a release candidate (`3.0.0-rc23`).** Everything below works and is
+> **palaia v3 is a release candidate (`3.0.0-rc24`).** Everything below works and is
 > tested. Try it, keep backups, and [tell us what breaks](https://github.com/byte5ai/palaia/issues).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
@@ -67,9 +67,10 @@ Think Home Assistant, for your AI tools.
   connected AI can use it. No more pasting the same configuration into five apps.
   palaia's own add-ons give them a real browser, signed in to your websites, which you
   watch and use on its screen in the dashboard, and Finance: prices and history for
-  stocks, ETFs, currencies and crypto, with your portfolio kept on your server, and X:
-  research posts and profiles, and publish posts you approve. Any other MCP server can
-  be added by hand; for one that asks for your account instead of a key, you sign in
+  stocks, ETFs, currencies and crypto, with your portfolio kept on your server and
+  read-only access to German bank accounts as a beta, and X: research posts and
+  profiles, and publish posts you approve. Any other MCP server can be added by its
+  address; for one that asks for your account instead of a key, you sign in
   once from the dashboard
   ([how](v3/site/docs/src/content/docs/marketplace.md)).
 - **Your agents use your API keys without holding them.** Enter a key once under
