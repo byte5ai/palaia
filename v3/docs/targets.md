@@ -88,9 +88,10 @@ the content (its first line, `From … in …`), never in the label or the HTTP
 body's `source` field.
 
 The marker is drawn at random for every call, so the content cannot fake
-the end of the label. A retry of the same call keeps its marker (an
-automation keeps it in its outbox row), so it sends the same body under the
-same `Idempotency-Key`. This is the same idea as Claude Code's own
+the end of the label. A retry of the same call keeps its marker and its
+source (an automation keeps both in its outbox row, so renaming it in
+between changes nothing), and so sends the same body under the same
+`Idempotency-Key`. This is the same idea as Claude Code's own
 `<routine-fire-payload>` wrapper: the target's saved instructions decide what
 to do with the content.
 
@@ -126,6 +127,10 @@ to do with the content.
   only for a kind that recognises a retry (HTTP with `retry` on, ChatGPT);
   for a routine or a Managed Agent the delivery is marked `unclear` and
   not sent again.
+- A Telegram message that Telegram delivers again is handed over again only
+  when no attempt before can have arrived: one that may have arrived counts,
+  also when later attempts never connected. When its rule was changed
+  meanwhile, it needs a free call under the new target's and rule's limits.
 
 ## 5. The kinds in detail
 
@@ -141,7 +146,7 @@ optional `label`, `enabled` and `max_calls_per_hour`.
 | `url` / `url_secret` | the address, or the secret that holds it (Zapier, Make and n8n webhook addresses are credentials). A plain `url` with a user name or password (`user:pass@host`) or a token-like query parameter (`token`, `api_key`, `key`, `secret`, `sig`, …) is refused: store such an address as a secret |
 | `headers` | list of `{name, value}` or `{name, secret, prefix}`; a name is a header token, and a value or prefix holds no line break or other control character (a tab is allowed) |
 | `body_template` | default `{"text": "{{text}}", "source": "{{source}}", "id": "{{id}}", "untrusted": true}` |
-| `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`; inside a `<![CDATA[…]]>` section as is, with a `]]>` in the value split across two sections), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
+| `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`; inside a `<![CDATA[…]]>` section as is, with a `]]>` in the value split across two sections; the marker written inside a comment opens no section), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
 | `private_network` | allow an address on palaia's own network (off by default) |
 | `retry` | retry a failed call (default on) |
 | `timeout_seconds` | 1–120, default 15: the limit for each step (connecting, sending, each read); a whole call takes at most twice as long. The answer's body is not read, its status says whether the call was taken |
@@ -190,6 +195,8 @@ Fields: `api_key_secret` (a Claude Platform API key), `agent_id`
   starts a new one once. Kept sessions belong to the target's agent,
   `agent_version`, `environment_id` and `api_key_secret`: changing one of
   these starts new sessions; changing the label or the limit keeps them.
+  A change made by hand in `targets.yaml` counts the same, from the next
+  start.
 - `new`: a new session for every call.
 - `fixed`: always `session_id` (`sesn_…`), an existing session you name.
 

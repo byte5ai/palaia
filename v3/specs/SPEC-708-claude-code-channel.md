@@ -155,7 +155,11 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   and answers through `answer_message` (`messenger_send` from the
   session's handle, with `reply_to`). A superseded session is handed every
   envelope the plugin does not name as pushed before it is told it was
-  superseded (issue #1167). A wait in flight asks whether the profile
+  superseded (issue #1167); while some are held back because it has 500
+  open ones, the wait stays open for room, the batch says `superseded`, and
+  only `take_over_channel` ends that early (issue #1260). A tool prompt is
+  sent only if the session still holds the channel right before each part
+  goes out, after every lookup at Telegram (issue #1260). A wait in flight asks whether the profile
   still has the messenger on before every inbox read (issue #1193).
 - **An envelope is acknowledged only when Claude acts on it (issue
   #1125).** Claude Code does not acknowledge a channel notification and
@@ -170,7 +174,10 @@ iMessage channel plugins (github.com/anthropics/claude-plugins-official,
   wait's `pushed` names the envelopes the plugin pushed and Claude has not
   acted on (at most 500); the hub leaves them out of the batch and hands
   over new ones only while the open ones leave room for 500 (issue #1168),
-  and the plugin forgets only acknowledged ones. Only news — a Telegram
+  and the plugin forgets only ones that are no longer open: acknowledged,
+  or named in the batch's `closed`, the pushed ids the inbox no longer
+  holds open (expired, or acknowledged elsewhere). It names ones past their
+  expiry last, so they never crowd out an open one (issue #1260). Only news — a Telegram
   message or an envelope not handed over before — ends a wait early, so an
   unacknowledged envelope neither returns on every wait nor makes the
   plugin poll in a loop.

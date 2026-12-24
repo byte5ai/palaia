@@ -246,7 +246,12 @@ the dashboard (more via spec change).
   waiting non-message run, later ones collapse into it; messages from the
   same chat merge into the waiting run, which keeps the newest 20 (16,000
   characters at most), answers the newest and is told how many were left
-  out; at most 10 runs wait. An event an agent's own run caused (its token,
+  out; at most 10 runs wait. An automation's order (SPEC-307) is a run of
+  its own, kept in the journal from the moment the agent takes it until the
+  transaction that journals its run. The automation's delivery id is kept
+  with it, so the same delivery handed over again after a crash starts
+  nothing more. After a restart an order that finds the queue full stays in
+  the journal and takes the next free slot (#1189, #1260). An event an agent's own run caused (its token,
   its memory writes, its failure finding) never starts it; any other
   matching event does, also during a run. Memory events reach only an
   agent given that memory; an event that names a memory only in its data

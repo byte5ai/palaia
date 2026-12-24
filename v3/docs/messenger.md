@@ -229,7 +229,8 @@ message's arrival can also reach somewhere other than the next poll:
   the sender's outbox shows it `delivered` — collected by the plugin, not
   confirmed — and it stays so when the session ends. The plugin names the
   envelopes it pushed and Claude has not acted on in each wait call
-  (`pushed`), and the wait leaves them out; only news (a Telegram message,
+  (`pushed`), and the wait leaves them out and says which of them are no
+  longer open, because they expired (`closed`); only news (a Telegram message,
   an envelope not handed over before) ends a wait early.
 
   It takes the messenger on the plugin's tool set: the wait call collects
