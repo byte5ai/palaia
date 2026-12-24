@@ -562,5 +562,6 @@ async def test_a_wait_says_which_pushed_envelopes_are_no_longer_open(
     store._conn.execute("UPDATE messenger_envelopes SET expires_at = 1 WHERE id = ?", (held[0],))
     await messenger.ack(opened.handle, opened.session_secret, held[1])
     batch = await _wait(service, opened, pushed=held)
-    assert batch.closed == held[:2]
+    # A set to the plugin: the order says nothing.
+    assert sorted(batch.closed) == sorted(held[:2])
     assert batch.envelopes == [] and not batch.superseded
