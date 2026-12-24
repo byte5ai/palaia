@@ -322,8 +322,8 @@ describe("unticking a choice drops what was typed for it", () => {
 
   it("sends an install only what the form shows, and no empty key", () => {
     expect(
-      installValues(KEYED, { services: "pair", pair_key: "", shared_key: "sk", plan_name: "basic", gone: "x" }),
-    ).toEqual({ services: "pair", shared_key: "sk" });
+      installValues(KEYED, { services: "pair", pair_key: "", shared_key: "sk", plan_name: "gold", gone: "x" }),
+    ).toEqual({ services: "pair", shared_key: "sk", plan_name: "basic" });
     expect(installValues(SCHEMA, { api_key: "", port: "", verbose: false, region: "" })).toEqual({
       verbose: false,
       region: "",

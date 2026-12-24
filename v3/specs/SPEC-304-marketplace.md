@@ -65,8 +65,8 @@ Assistant's add-on store."
    opened into the fields no ticked option uses any more (a plain field goes
    back to its value from before); a field another ticked option shares keeps
    it, and a stored key stays until the owner removes it. An install sends
-   only the plan's fields the form shows, and never an empty secret or
-   number. Titles, descriptions and option texts come in the
+   only the plan's fields the form shows and the defaults of the others, and
+   never an empty secret or number. Titles, descriptions and option texts come in the
    owner's language (SPEC-303, amendment 2026-12-23).
 3. **Consent screen before every install** (dashboard-only, per §5.7's
    "security-sensitive administration stays dashboard-only"): shows kind,

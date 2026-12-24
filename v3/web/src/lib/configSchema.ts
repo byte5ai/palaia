@@ -93,18 +93,21 @@ export function dropUnusedInput(
 }
 
 /** What an install sends (rc24 review B10): the values of the fields the
- * form shows, and nothing for a key or number left or made empty — an empty
- * key is no key. */
+ * form shows, the defaults of those it does not, and nothing for a key or
+ * number left or made empty — an empty key is no key. */
 export function installValues(
   schema: MarketConfigSchema | null | undefined,
   values: ConfigFormValues,
 ): ConfigFormValues {
   const properties = schema?.properties ?? {};
   const { unused } = choiceFields(schema, values);
+  const defaults = configDefaults(schema);
+  const shown = Object.entries(values).filter(([key]) => !unused.has(key));
+  const hidden = Object.entries(defaults).filter(([key]) => unused.has(key));
   return Object.fromEntries(
-    Object.entries(values).filter(([key, value]) => {
+    [...shown, ...hidden].filter(([key, value]) => {
       const prop = properties[key];
-      if (!prop || unused.has(key)) return false;
+      if (!prop) return false;
       return value !== "" || (prop.type !== "secret" && prop.type !== "number");
     }),
   );
