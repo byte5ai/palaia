@@ -101,7 +101,9 @@ Each row under **Route per component** says how that part is doing:
 
 A part that is set to a proxy or an exit node never falls back to this
 server's own connection. If the route does not work, that part stays offline
-until it does, and the page says so.
+until it does, and the page says so. That also holds for an add-on you start
+yourself with Docker: it stays offline until palaia has put it on its route,
+within about a minute.
 
 An AI tool is held to its route: it can only connect to the route and to
 palaia itself. That needs a Linux kernel 6.7 or newer; on an older one its

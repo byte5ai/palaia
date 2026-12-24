@@ -9,6 +9,7 @@ takes the hub's network route.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import copy
 import json
@@ -220,6 +221,35 @@ async def test_a_replayed_older_catalog_never_rolls_back_the_last_one(
     # And a new client (a restart) still remembers what it had.
     again = await _client(tmp_path, hosts, key[1]).get(force=True)
     assert _images(again) == ["ghcr.io/byte5ai/palaia-browser:0.4.0"]
+
+
+async def test_a_late_older_answer_never_replaces_a_newer_catalog(
+    tmp_path: Path, hosts: Hosts, key: tuple[Ed25519PrivateKey, str], sign: Callable
+) -> None:
+    """#1259: two fetches start from the same saved catalog; the one that
+    answers last brings the older document and must not win."""
+    older = sign(_document("2026-12-20T10:00:00Z", [_entry(version="0.3.0")]))
+    newer = sign(_document("2026-12-21T10:00:00Z", [_entry(version="0.4.0")]))
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow(request: httpx.Request) -> httpx.Response:
+        started.set()
+        await release.wait()
+        return httpx.Response(200, content=json.dumps(older).encode())
+
+    late = _client(tmp_path, hosts, key[1])
+    late._client = httpx.AsyncClient(transport=httpx.MockTransport(slow))
+    task = asyncio.create_task(late.get(force=True))
+    await started.wait()
+    hosts.serve[FIRST] = newer
+    first = await _client(tmp_path, hosts, key[1]).get(force=True)
+    assert _images(first) == ["ghcr.io/byte5ai/palaia-browser:0.4.0"]
+    release.set()
+    result = await task
+
+    assert _images(result) == ["ghcr.io/byte5ai/palaia-browser:0.4.0"]
+    saved = json.loads((tmp_path / "official.json").read_text(encoding="utf-8"))
+    assert saved["generated_at"] == "2026-12-21T10:00:00Z"
 
 
 async def test_a_newer_release_beats_an_older_saved_copy(

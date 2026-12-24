@@ -445,6 +445,20 @@ class AddonSupervisor:
             await self.engine.stop_container(str(existing["Id"]), seconds=STOP_SECONDS)
             return await self._status(key)
 
+    async def cut_off(self, key: str) -> AddonStatus:
+        """Take add-on ``key``'s container off the egress network, whether it
+        runs or not (SPEC-709): however it is started next, also by
+        ``docker start``, it has no direct way out. The next :meth:`apply`
+        gives it the way out its route says."""
+        async with self._locks[check_key(key)]:
+            existing = await self._managed_container(key)
+            if existing is not None:
+                networks = (existing.get("NetworkSettings") or {}).get("Networks") or {}
+                if EGRESS_NETWORK in networks:
+                    await self.engine.disconnect_network(EGRESS_NETWORK, str(existing["Id"]))
+                    await self._release_egress()
+            return await self._status(key)
+
     async def remove(self, key: str, *, keep_data: bool = False) -> None:
         """Remove the add-on's container and network, and its data unless kept."""
         async with self._locks[check_key(key)]:

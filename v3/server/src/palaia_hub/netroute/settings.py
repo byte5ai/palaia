@@ -76,6 +76,9 @@ def normalize_proxy_url(value: str) -> str:
         raise ValueError("The proxy address needs a host name or IP address.")
     if port is None:
         raise ValueError("The proxy address needs a port, for example socks5://host:1080.")
+    if port == 0:
+        # urlsplit refuses a port above 65535, but takes 0; the gateway does not.
+        raise ValueError("The proxy's port must be between 1 and 65535.")
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:

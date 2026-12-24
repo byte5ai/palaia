@@ -492,6 +492,26 @@ GATEWAY_USER = "1000:1000"
 GATEWAY_MEMORY_BYTES = 256 * 1024 * 1024
 GATEWAY_PIDS_LIMIT = 128
 GATEWAY_TMPFS_OPTIONS = "rw,nosuid,nodev,size=64m"
+#: Healthy while the gateway answers HTTP on its port: any answer counts
+#: (``/status`` without the token answers 401), so the check needs no
+#: credential. Whether the routes themselves work is ``/status``'s to say.
+#: Times are nanoseconds, as Docker takes them.
+GATEWAY_HEALTHCHECK: dict[str, Any] = {
+    "Test": [
+        "CMD",
+        "curl",
+        "-sS",
+        "--noproxy",
+        "*",
+        "-o",
+        "/dev/null",
+        f"http://127.0.0.1:{GATEWAY_PORT}/status",
+    ],
+    "Interval": 30 * 10**9,
+    "Timeout": 5 * 10**9,
+    "StartPeriod": 30 * 10**9,
+    "Retries": 3,
+}
 #: The largest configuration accepted, serialized (it travels in one
 #: environment variable).
 GATEWAY_MAX_CONFIG = 64 * 1024
@@ -553,6 +573,9 @@ def route_gateway_create_body(image: str, config_json: str) -> dict[str, Any]:
         "Env": [f"{GATEWAY_CONFIG_ENV}={config_json}"],
         "Labels": gateway_labels(config_hash),
         "ExposedPorts": {f"{GATEWAY_PORT}/tcp": {}},
+        # The image's own check asks the hub's /api/health, which the gateway
+        # does not serve.
+        "Healthcheck": GATEWAY_HEALTHCHECK,
         "HostConfig": {
             "Privileged": False,
             "CapDrop": ["ALL"],

@@ -545,9 +545,14 @@ class OfficialCatalogClient:
             str(last_good["generated_at"]) if last_good is not None else "",
         )
         document, address, problems = await self._load_online(floor)
+        # Read again: another fetch may have saved a newer catalog while this
+        # one waited for its answer. Nothing awaits between this read and the
+        # write, so no other fetch of the hub comes in between.
+        last_good = self._read_last_good()
         if document is not None:
-            self._write_last_good(document)
-            last_good = document
+            if last_good is None or str(document["generated_at"]) >= str(last_good["generated_at"]):
+                self._write_last_good(document)
+                last_good = document
             outcome = {"outcome": "verified", "checked_at": now, "address": address}
         else:
             outcome = {

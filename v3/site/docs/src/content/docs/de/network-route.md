@@ -9,7 +9,7 @@ translated_from:
   a-tailscale-exit-node: "1f027a30d5"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "d744e40b87"
+  check-that-it-works: "82db9f2366"
   let-your-ai-change-the-route: "198851e225"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
@@ -117,7 +117,9 @@ Jede Zeile unter **Route je Komponente** zeigt, wie es um diesen Teil steht:
 
 Ein Teil, der auf einen Proxy oder einen Exit-Node gesetzt ist, weicht nie auf
 die eigene Verbindung dieses Servers aus. Funktioniert die Route nicht, bleibt
-dieser Teil offline, bis sie wieder funktioniert, und die Seite sagt das.
+dieser Teil offline, bis sie wieder funktioniert, und die Seite sagt das. Das
+gilt auch für ein Add-on, das du selbst mit Docker startest: Es bleibt offline,
+bis palaia es auf seine Route gesetzt hat, etwa innerhalb einer Minute.
 
 Ein KI-Werkzeug ist an seine Route gebunden: Es kann sich nur mit der Route
 und mit palaia selbst verbinden. Das braucht einen Linux-Kernel 6.7 oder

@@ -70,7 +70,8 @@ network:
   start.
 - Validation: `proxy_url` is `http://` or `socks5://` (`socks5h://` is
   accepted and stored as `socks5://`; the gateway always lets the proxy
-  resolve names), host and port required, no user info, no path. `proxy`
+  resolve names), host and port (1 to 65535) required, no user info, no
+  path. `proxy`
   needs `proxy_url`; `tailscale` needs `tailscale_exit_node` and, until the
   gateway has signed in once, the auth key. A route a component uses that is
   missing its fields is refused with the field's name.
@@ -133,8 +134,13 @@ following a proxy named in the hub's own environment, issue #1045). For
   ```
   `version` is 2 (component credentials bound to their route, below).
   `default` is the server-wide route, for a component that has no entry in
-  `routes`. `proxy`/`tailscale` are `null` when unused. A change recreates the
+  `routes`. `proxy`/`tailscale` are `null` when unused; the section of the
+  `default` route is always there, also while every component has an
+  override. A change recreates the
   container; the Tailscale state on the volume keeps the device signed in.
+- Docker health check: any HTTP answer of `/status` on port 3128 (the
+  hub image's own check asks the hub's port and does not apply). It says
+  the gateway runs, not that its routes work.
 - Listens on TCP 3128. Proxy requests (`CONNECT host:port`, and absolute-form
   plain-HTTP requests) need `Proxy-Authorization: Basic`. User name:
   `<component>[.<tag>]`, component `hub`, `addon-<key>` or `aitool-<tool>`,
@@ -187,6 +193,15 @@ following a proxy named in the hub's own environment, issue #1045). For
   well; one that still has its direct way out while its route is not
   direct is stopped (`POST /v1/addons/<key>/stop`) and started on its
   route once that works.
+- `POST /v1/addons/<key>/cut-off`: take the add-on's container off the
+  egress network, whether it runs or not. While an add-on's route is not
+  direct, the hub cuts off every container it does not put on the route
+  now: a stopped one, one palaia did not approve, one with an unfinished
+  change, one it has to stop. So a container started outside palaia
+  (`docker start`) has no direct way out, also while the hub is down. Every
+  minute the hub looks at the add-ons not yet confirmed on their route and
+  puts those that run by then on it; back on `direct`, that gives a cut-off
+  add-on its egress again.
 - `AddonSpec.route: {"env": {…}} | null`. With a route the container gets
   that env on top of its own, is not joined to the egress network, and the
   gateway is joined to its network with the alias `palaia-route`. The route
@@ -217,7 +232,8 @@ step, a restart):
    the gateway is confirmed; it is withdrawn before any change is applied.
    A gateway the supervisor does not confirm is removed. An add-on whose
    container still has its direct way out but cannot be put on its route
-   is stopped until it can.
+   loses it and is stopped until it can. One that does not run loses it
+   too, so it has none when something other than palaia starts it.
 2. **The status never claims more than is applied.** A supervisor answer
    that arrives after a change or apply started is about an earlier route
    and is dropped; so is a gateway status read across a change. An add-on
@@ -293,7 +309,8 @@ and whether the component's own traffic went through it.
   (the add-on reads `ROUTE`, `PROXY_URL`, `PROXY_USERNAME`,
   `PROXY_PASSWORD`, the contract of palaia-browser 0.2: palaia sets
   `ROUTE=proxy` with the gateway as the proxy), `"ignored"` (known not to
-  honour the variables).
+  honour the variables). An update records the new version's value in its
+  unfinished change, so a start that completes a cut-off update uses it.
 - The browser entry drops its six route fields from its settings form and
   declares `"network_route": "settings"`.
 - Migration (once, at start): an installed browser add-on with `ROUTE`

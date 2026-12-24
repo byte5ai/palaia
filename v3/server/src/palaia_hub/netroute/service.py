@@ -126,6 +126,10 @@ class AddonRoutes(Protocol):
 
     async def apply_routes(self) -> None: ...
 
+    async def recheck_routes(self) -> None:
+        """Put add-ons on their route that were started outside palaia since."""
+        ...
+
     def route_failures(self) -> dict[str, str]:
         """Add-ons whose container could not be put on its current route
         yet, by add-on key, with the reason in plain words."""
@@ -566,10 +570,14 @@ class NetworkRouteService:
 
     # ------------------------------------------------------------- gateway
 
-    def _upstreams(self, used: set[RouteKind]) -> dict[str, dict[str, Any] | None]:
-        """The gateway configuration's ``proxy`` and ``tailscale`` sections
-        for the routes in ``used``."""
+    def _upstreams(self) -> dict[str, dict[str, Any] | None]:
+        """The gateway configuration's ``proxy`` and ``tailscale`` sections:
+        for every route a component uses, and for the server-wide route also
+        while every component has an override. The gateway's configuration
+        names that one as its ``default``, and a component added later uses
+        it."""
         settings = self._settings
+        used = {settings.route, *self._kinds_in_use(self.component_ids())}
         proxy = None
         if "proxy" in used and settings.proxy_url:
             proxy = {
@@ -602,7 +610,7 @@ class NetworkRouteService:
             "key": self._key,
             "default": default,
             "routes": dict(sorted(routes.items())),
-            **self._upstreams(used),
+            **self._upstreams(),
         }
 
     def _binding(self, kind: RouteKind) -> str:
@@ -610,7 +618,7 @@ class NetworkRouteService:
         as the owner wants it (:func:`route_binding`), from the same
         sections :meth:`gateway_config` hands the gateway."""
         if self._bindings is None:
-            sections = self._upstreams(self._kinds_in_use(self.component_ids()))
+            sections = self._upstreams()
             self._bindings = {k: route_binding(sections, k) for k in ("direct", *sections)}
         return self._bindings[kind]
 
@@ -638,6 +646,14 @@ class NetworkRouteService:
         """Apply the settings again if a change did not get through."""
         if self._reapply:
             await self.apply()
+
+    async def recheck_addons(self) -> None:
+        """Put add-ons on their route that were started outside palaia
+        (``docker start``) since the last apply."""
+        if self._addons is None:
+            return
+        async with self._lock:
+            await self._addons.recheck_routes()
 
     async def apply(self) -> None:
         """Bring the gateway and the add-ons in line with the settings."""
@@ -1439,8 +1455,9 @@ class NetworkRouteRuntime:
     """The network route's background work in the hub's lifespan.
 
     At start: adopt add-ons' own former route settings (once), apply the
-    settings, then ask the supervisor for the gateway's address every
-    :data:`REFRESH_SECONDS` (Docker gives a restarted gateway a new one).
+    settings, then every :data:`REFRESH_SECONDS` ask the supervisor for the
+    gateway's address (Docker gives a restarted gateway a new one) and put
+    add-ons started outside palaia on their route.
     """
 
     REFRESH_SECONDS = 60.0
@@ -1481,6 +1498,7 @@ class NetworkRouteRuntime:
                     await self.service.reapply_if_needed()
                 else:
                     await self.service.refresh_gateway()
+                    await self.service.recheck_addons()
             except Exception:  # noqa: BLE001
                 logger.exception("could not refresh the route gateway's state")
 

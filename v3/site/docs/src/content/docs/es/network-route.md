@@ -9,7 +9,7 @@ translated_from:
   a-tailscale-exit-node: "1f027a30d5"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "d744e40b87"
+  check-that-it-works: "82db9f2366"
   let-your-ai-change-the-route: "198851e225"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
@@ -116,7 +116,9 @@ Cada fila de **Ruta por componente** dice cómo va esa parte:
 
 Una parte configurada con un proxy o un nodo de salida nunca recurre a la
 conexión propia de este servidor. Si la ruta no funciona, esa parte se queda
-sin conexión hasta que funcione, y la página lo dice.
+sin conexión hasta que funcione, y la página lo dice. Eso vale también para un
+complemento que inicies tú con Docker: se queda sin conexión hasta que palaia
+lo haya puesto en su ruta, en cosa de un minuto.
 
 Una herramienta de IA está obligada a usar su ruta: solo puede conectarse a la
 ruta y al propio palaia. Eso necesita un kernel de Linux 6.7 o más reciente;

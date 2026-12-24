@@ -69,6 +69,8 @@ TAILSCALE_SOCKS_PORT = 1055
 TAILSCALE_STATE_DIR = Path("/data/tailscale")
 #: The Host header tailscaled's LocalAPI accepts.
 _LOCAL_API_HOST = "local-tailscaled.sock"
+#: The largest LocalAPI reply read, head and body.
+_MAX_REPLY_BYTES = 1 << 20
 
 #: Runs a command, answers its exit status and its output (one line).
 Runner = Callable[[Sequence[str]], Awaitable[tuple[int, str]]]
@@ -134,24 +136,59 @@ async def spawn_daemon(args: Sequence[str]) -> Daemon:
         raise TailscaleError(f"cannot start tailscaled ({exc.strerror or exc})") from exc
 
 
+async def read_http_reply(reader: asyncio.StreamReader) -> tuple[bytes, bytes]:
+    """One whole HTTP/1.0 reply: its head and its body, however many reads
+    they arrive in. The body ends after ``Content-Length`` bytes, or where
+    the connection ends when the head names no length. Raises
+    :class:`OSError` for a reply that is cut short or larger than
+    :data:`_MAX_REPLY_BYTES`."""
+    too_large = "the reply is larger than 1 MiB"
+    try:
+        head = (await reader.readuntil(b"\r\n\r\n"))[:-4]
+    except asyncio.IncompleteReadError:
+        raise OSError("the reply was cut short") from None
+    except asyncio.LimitOverrunError:
+        raise OSError(too_large) from None
+    room = _MAX_REPLY_BYTES - len(head)
+    length: int | None = None
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        if name.strip().lower() == b"content-length":
+            if not value.strip().isdigit():
+                raise OSError("the reply has no valid length")
+            length = int(value)
+    if length is not None:
+        if length > room:
+            raise OSError(too_large)
+        try:
+            return head, await reader.readexactly(length)
+        except asyncio.IncompleteReadError:
+            raise OSError("the reply was cut short") from None
+    body = bytearray()
+    while chunk := await reader.read(65536):
+        body += chunk
+        if len(body) > room:
+            raise OSError(too_large)
+    return head, bytes(body)
+
+
 def unix_local_api(socket_path: str) -> LocalApi:
     """A :data:`LocalApi` that talks HTTP/1.0 to tailscaled's unix socket."""
 
     async def call(method: str, path: str, timeout: float) -> Any:
-        async def exchange() -> bytes:
-            reader, writer = await asyncio.open_unix_connection(socket_path, limit=1 << 20)
+        async def exchange() -> tuple[bytes, bytes]:
+            reader, writer = await asyncio.open_unix_connection(socket_path, limit=_MAX_REPLY_BYTES)
             try:
                 writer.write(
                     f"{method} {path} HTTP/1.0\r\nHost: {_LOCAL_API_HOST}\r\n"
                     "Content-Length: 0\r\n\r\n".encode("ascii")
                 )
                 await writer.drain()
-                return await reader.read(1 << 20)
+                return await read_http_reply(reader)
             finally:
                 writer.close()
 
-        raw = await asyncio.wait_for(exchange(), timeout)
-        head, _, body = raw.partition(b"\r\n\r\n")
+        head, body = await asyncio.wait_for(exchange(), timeout)
         status = head.split(b"\r\n", 1)[0].split()
         if len(status) < 2 or status[1] != b"200":
             code = status[1].decode("ascii", "replace") if len(status) > 1 else "no status"

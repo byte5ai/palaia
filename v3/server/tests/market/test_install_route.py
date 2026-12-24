@@ -21,6 +21,7 @@ from palaia_hub.state import faults
 
 from .conftest import HttpUpstream
 from .test_install_container import (
+    DIGEST_2,
     SECRET,
     FakeSupervisor,
     _consent,
@@ -29,6 +30,7 @@ from .test_install_container import (
     _follow,
     _hub,
     _running,
+    _update,
 )
 from .test_install_crash_safe import _cut_off_at, _reconciled, _restart
 
@@ -305,6 +307,115 @@ async def test_an_add_on_that_cannot_be_rebuilt_is_not_left_on_its_direct_way_ou
         assert KEY in service.route_failures()
         assert len(fake.applied) == applied
         assert KEY in fake.stopped
+        # Not even `docker start` gives it back.
+        assert KEY in fake.without_egress
+
+
+async def _installed(
+    http: httpx.AsyncClient, production: ProductionApp, upstream: HttpUpstream
+) -> None:
+    await _install_listed(
+        http, production, _entry("acme.tool", upstream), {"region": "eu", "api_key": SECRET}
+    )
+
+
+async def test_an_add_on_started_outside_palaia_never_has_a_direct_way_out_on_a_route(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """#1259: the route changed while the add-on was stopped, and somebody
+    starts its container with Docker. It has no direct way out from the
+    moment of the change, and palaia then puts it on its route."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _installed(http, production, http_upstream)
+        assert fake._status(KEY).network is True
+        fake.stopped.add(KEY)
+        applied = len(fake.applied)
+        service.route_provider = Routes()
+        await service.apply_routes()
+        assert len(fake.applied) == applied  # the owner's stop stands
+        assert fake._status(KEY).network is False
+
+        await service.recheck_routes()
+        assert len(fake.applied) == applied and KEY not in service.applied_routes()
+
+        fake.stopped.discard(KEY)  # docker start
+        assert fake._status(KEY).network is False
+        await service.recheck_routes()
+        assert fake.applied[-1][1].route is not None
+        assert service.applied_routes()[KEY] == fake.applied[-1][1].route_fingerprint()
+
+        # All confirmed: the next look asks the supervisor about none.
+        fake.available = False
+        await service.recheck_routes()
+        assert service.route_failures() == {}
+
+
+async def test_back_on_direct_a_cut_off_add_on_gets_its_way_out_again(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    service = _service(production)
+    async with _running(production) as http:
+        await _installed(http, production, http_upstream)
+        fake.stopped.add(KEY)
+        routes = Routes()
+        service.route_provider = routes
+        await service.apply_routes()
+        routes.direct = True
+        await service.apply_routes()
+        fake.stopped.discard(KEY)
+        # It runs with the labels of the direct route, but was cut off.
+        assert fake._status(KEY).network is False
+        await service.recheck_routes()
+        assert fake._status(KEY).network is True
+
+
+async def test_a_direct_add_on_that_is_stopped_keeps_its_way_out(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        await _installed(http, production, http_upstream)
+        fake.stopped.add(KEY)
+        await _service(production).apply_routes()
+        assert fake._status(KEY).network is True
+
+
+async def test_an_update_cut_off_by_a_process_end_keeps_the_new_version_s_route_mode(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1259: the new version takes the route through its settings, the one
+    before through the environment. The next start completes the update with
+    the new version's way and records it."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    _service(production).route_provider = Routes()
+    async with _running(production) as http:
+        await _installed(http, production, http_upstream)
+        assert _service(production).installed_store.get(KEY).network_route == "env"
+        body = _entry("acme.tool", http_upstream)
+        body["network_route"] = "settings"
+        _follow(production, body)
+        fake.digest = DIGEST_2
+        _cut_off_at(monkeypatch, "_point_upstream_at")
+        with pytest.raises(faults.Crash):
+            await _update(http)
+        assert fake.applied[-1][1].route.env["ROUTE"] == "proxy"
+    monkeypatch.undo()
+
+    restarted = await _restart(tmp_path, fake)
+    _service(restarted).route_provider = Routes()
+    async with _running(restarted):
+        await _reconciled(restarted)
+        record = _service(restarted).installed_store.get(KEY)
+        assert record.pending is None and record.image.endswith(DIGEST_2)
+        assert record.network_route == "settings"
+        assert "ROUTE" in fake.applied[-1][1].route.env
 
 
 async def test_an_unreachable_supervisor_leaves_every_add_on_listed_as_not_on_its_route(

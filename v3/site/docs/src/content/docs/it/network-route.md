@@ -9,7 +9,7 @@ translated_from:
   a-tailscale-exit-node: "1f027a30d5"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "d744e40b87"
+  check-that-it-works: "82db9f2366"
   let-your-ai-change-the-route: "198851e225"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
@@ -117,7 +117,9 @@ Ogni riga in **Percorso per componente** dice come va quella parte:
 
 Una parte impostata su un proxy o un nodo di uscita non ripiega mai sulla
 connessione propria di questo server. Se il percorso non funziona, quella
-parte resta offline finché non funziona, e la pagina lo dice.
+parte resta offline finché non funziona, e la pagina lo dice. Vale anche per un
+componente aggiuntivo che avvii tu con Docker: resta offline finché palaia non
+lo ha messo sul suo percorso, entro un minuto circa.
 
 Uno strumento di AI è vincolato al suo percorso: può collegarsi solo al
 percorso e a palaia stesso. Serve un kernel Linux 6.7 o più recente; su uno più

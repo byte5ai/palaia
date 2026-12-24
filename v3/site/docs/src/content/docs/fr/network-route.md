@@ -9,7 +9,7 @@ translated_from:
   a-tailscale-exit-node: "1f027a30d5"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "d744e40b87"
+  check-that-it-works: "82db9f2366"
   let-your-ai-change-the-route: "198851e225"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
@@ -119,7 +119,9 @@ Chaque ligne sous **Route par composant** indique où en est cette partie :
 
 Une partie réglée sur un proxy ou un nœud de sortie ne se rabat jamais sur la
 connexion propre à ce serveur. Si la route ne fonctionne pas, cette partie
-reste hors ligne jusqu'à ce qu'elle fonctionne, et la page l'indique.
+reste hors ligne jusqu'à ce qu'elle fonctionne, et la page l'indique. Cela vaut
+aussi pour un module que tu démarres toi-même avec Docker : il reste hors ligne
+jusqu'à ce que palaia l'ait mis sur sa route, en une minute environ.
 
 Un outil d'IA est tenu à sa route : il ne peut se connecter qu'à la route et à
 palaia lui-même. Il faut pour cela un noyau Linux 6.7 ou plus récent ; sur un

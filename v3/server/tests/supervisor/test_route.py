@@ -175,6 +175,17 @@ def test_the_gateway_body_has_the_add_on_posture() -> None:
     assert config_json not in json.dumps(body["Labels"])
 
 
+def test_the_gateway_has_its_own_health_check() -> None:
+    """#1259: the image's check asks the hub's port, so Docker called every
+    working gateway unhealthy."""
+    check = route_gateway_create_body(OWN_IMAGE, gateway_config_json(CONFIG))["Healthcheck"]
+    assert check["Test"][:2] == ["CMD", "curl"]
+    # The gateway's port; without --fail, so its 401 without a token passes.
+    assert check["Test"][-1] == "http://127.0.0.1:3128/status"
+    assert not any(arg.startswith("-") and "f" in arg for arg in check["Test"])
+    assert check["Interval"] >= 10**9 and check["Timeout"] >= 10**9
+
+
 def test_the_gateway_configuration_is_a_bounded_object() -> None:
     with pytest.raises(PolicyError):
         gateway_config_json({"blob": "x" * GATEWAY_MAX_CONFIG})
@@ -294,6 +305,35 @@ async def test_a_kept_routed_add_on_is_taken_off_the_egress_network(
     await supervisor.apply("browser", _routed())
     assert EGRESS_NETWORK not in _networks(fake_docker, "palaia-addon-browser")
     assert "palaia-addon-browser" in _networks(fake_docker, GATEWAY_CONTAINER)
+
+
+@pytest.mark.parametrize("running", [True, False])
+async def test_a_cut_off_add_on_has_no_direct_way_out_until_it_is_applied_again(
+    engine: DockerEngine, fake_docker: FakeDocker, tmp_path: Path, running: bool
+) -> None:
+    """#1259: also for a stopped container, whose networks Docker keeps for
+    its next start, palaia's or anybody's."""
+    supervisor = await _supervisor(engine, fake_docker)
+    await supervisor.apply("browser", _spec())
+    container = fake_docker.containers["palaia-addon-browser"]
+    if not running:
+        await supervisor.stop_addon("browser")
+    app = build_supervisor_app(supervisor, token=TOKEN)
+    (tmp_path / "token").write_text(TOKEN, encoding="utf-8")
+    client = SupervisorClient(tmp_path, transport=httpx.ASGITransport(app=app))
+    status = await client.cut_off("browser")
+    assert status.network is False
+    assert (status.state == "running") is running
+    await engine.start_container(container["Id"])  # docker start
+    assert set(_networks(fake_docker, "palaia-addon-browser")) == {"palaia-addon-browser"}
+    # Again, and for one that is not there: nothing to do.
+    assert (await client.cut_off("browser")).network is False
+    assert (await client.cut_off("other")).state == "missing"
+
+    # Applied on the direct route again: the same container gets it back.
+    status = await supervisor.apply("browser", _spec())
+    assert status.network is True
+    assert fake_docker.containers["palaia-addon-browser"]["Id"] == container["Id"]
 
 
 async def test_removing_a_routed_add_on_detaches_the_gateway(
