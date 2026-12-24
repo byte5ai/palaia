@@ -581,6 +581,22 @@ class EngineVaultService:
         assert result.note is not None  # write_note always returns a note
         return _note_to_record(result.note)
 
+    async def captured_before(self, delivery: str) -> bool:
+        """Whether the capture of ``delivery`` was made in this vault, also
+        when the curator has filed it and deleted it since.
+
+        The caller writes each delivery as a session of its own (``session``
+        of its :class:`~palaia_hub.vault.models.Attribution`), so the commit
+        that adds the note says so for good, and the note itself does where
+        a stop came before that commit."""
+        if await self._engine.session_in_history(delivery):
+            return True
+        return any(
+            isinstance(origin := note.frontmatter.get("origin"), dict)
+            and origin.get("session") == delivery
+            for note in await self._inbox_captures()
+        )
+
     async def capture(
         self,
         *,

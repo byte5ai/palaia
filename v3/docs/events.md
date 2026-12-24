@@ -484,7 +484,17 @@ Delivery is durable and retried with the exact backoff/dead-letter policy
 §4 describes for webhooks (`palaia_hub.automations.outbox`, a separate
 hub-level SQLite database from the hooks one) — an event match commits a
 row before the action ever runs, so a crash between "matched" and
-"executed" loses nothing. A delivery whose action kind has no backing
+"executed" loses nothing. A hub stopped between "executed" and "noted as
+delivered" hands the delivery over again after the restart, under the same
+delivery id. Everything palaia receives itself then acts once: the
+messenger (all copies of a broadcast together), the notification center,
+the stash and a palaia agent keep the id in the same transaction as what
+they store, and a capture carries it as its `origin.session` and in the
+commit that adds it. So a message that was read, an entry an agent took
+and deleted, or a capture the curator has filed does not come back. Those
+receipts stay for at least 30 days, and always as long as the outbox still
+holds the delivery. A receiver outside palaia (a webhook, a `target`)
+follows its own rule: §4 and [targets.md](targets.md) §4. A delivery whose action kind has no backing
 service configured on this hub (no vault registry for `memory_write`, no
 stash for `stash_set`) fails with a plain-language error rather than
 crashing the worker.

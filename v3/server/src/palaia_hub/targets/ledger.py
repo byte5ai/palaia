@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..security.files import harden_sqlite_database
+from ..sqlite_columns import AddedColumn, add_missing_columns
 
 LEDGER_RELATIVE_PATH = "targets.sqlite3"
 
@@ -97,6 +98,20 @@ CREATE TABLE IF NOT EXISTS generations (
 );
 """
 
+_ADDED_COLUMNS: tuple[AddedColumn, ...] = (
+    # A ledger from before issue #1198: its operations count as pending,
+    # which refuses a redelivery as before.
+    ("operations", "state", "TEXT NOT NULL DEFAULT 'pending'"),
+    # A ledger from before rc24: what an operation was admitted for is not
+    # known, so resuming one checks the limits again.
+    ("operations", "target", "TEXT NOT NULL DEFAULT ''"),
+    ("operations", "rule", "TEXT NOT NULL DEFAULT ''"),
+    ("operations", "call", "INTEGER"),
+    # A ledger from before issue #1154: its sessions have no generation yet
+    # ('') and are adopted by the target's first one.
+    ("conversations", "generation", "TEXT NOT NULL DEFAULT ''"),
+)
+
 
 @dataclass(frozen=True)
 class Admission:
@@ -128,26 +143,7 @@ class TargetLedger:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
-        operation_columns = {row[1] for row in self._conn.execute("PRAGMA table_info(operations)")}
-        if "state" not in operation_columns:
-            # A ledger from before issue #1198: its operations count as
-            # pending, which refuses a redelivery as before.
-            self._conn.execute(
-                "ALTER TABLE operations ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'"
-            )
-        if "target" not in operation_columns:
-            # A ledger from before rc24: what an operation was admitted for is
-            # not known, so resuming one checks the limits again.
-            self._conn.execute("ALTER TABLE operations ADD COLUMN target TEXT NOT NULL DEFAULT ''")
-            self._conn.execute("ALTER TABLE operations ADD COLUMN rule TEXT NOT NULL DEFAULT ''")
-            self._conn.execute("ALTER TABLE operations ADD COLUMN call INTEGER")
-        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(conversations)")}
-        if "generation" not in columns:
-            # A ledger from before issue #1154: its sessions have no
-            # generation yet ('') and are adopted by the target's first one.
-            self._conn.execute(
-                "ALTER TABLE conversations ADD COLUMN generation TEXT NOT NULL DEFAULT ''"
-            )
+        add_missing_columns(self._conn, _ADDED_COLUMNS)
         self._conn.commit()
         harden_sqlite_database(self.path)
 

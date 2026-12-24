@@ -126,7 +126,8 @@ to do with the content.
   palaia stops during a call, the call is made again after the restart
   only for a kind that recognises a retry (HTTP with `retry` on, ChatGPT);
   for a routine or a Managed Agent the delivery is marked `unclear` and
-  not sent again.
+  not sent again. The same holds when palaia keeps running but could not
+  write the outcome down (a full disk).
 - A Telegram message that Telegram delivers again is handed over again only
   when no attempt before can have arrived: one that may have arrived counts,
   also when later attempts never connected. When its rule was changed
@@ -271,10 +272,13 @@ are not documented. Runs use the workspace's shared credits.
   with a password or a token) shows as `***` in every view; the file keeps
   it until the target is saved with a secret instead. This fails closed: a
   header whose name is not a clean token (`Authorization ` with a trailing
-  space) shows `***` for its name, value and prefix, and an address that does
+  space) shows `***` for its name, value and prefix, also when it names a
+  secret; a credential header shows its prefix only when the header breaks no
+  rule; and an address that does
   not parse cleanly (an unbalanced IPv6 bracket, a port out of range, user
   info, a space or backslash) shows as `***` as a whole. Such an address is
-  also refused when a target is saved. A record
+  also refused when a target is saved, and so is `***` itself as an address,
+  a header name or a prefix. A record
   palaia cannot read at all (an unknown `kind`, a missing field) is kept in
   the file unchanged and named in the hub log; the other targets work.
 

@@ -21,6 +21,11 @@ trigger → condition → action editor in the dashboard.
    into a chosen vault's inbox, templated), `stash_set` (namespace/key/
    value template), `notification` (dashboard notification center — a new,
    small `/api/notifications` + bell in the shell; no email/push in v1).
+   Every delivery has a durable id, the same on each attempt. Where palaia
+   itself receives it (memory, stash, notification, messenger, agent), the
+   receiver keeps that id in the same transaction as what it stores, so a
+   delivery handed over again after a stop acts once; the receipt stays at
+   least as long as the outbox still holds the delivery.
 2. Conditions: a small, safe expression form — field equals/contains/
    prefix on the envelope (`event`, `origin`, `vault`, `data.<key>`),
    AND-combined. **No general expression language** (fixed decision: a

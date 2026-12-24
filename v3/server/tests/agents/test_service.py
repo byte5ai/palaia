@@ -682,6 +682,46 @@ async def test_an_order_delivered_again_after_a_crash_runs_once(
         outbox.close()
 
 
+@pytest.mark.parametrize("since", ["31 days", "agent recreated", "agent deleted"])
+async def test_an_order_taken_long_ago_is_not_taken_again(harness: Harness, since: str) -> None:
+    """rc24 review, M10: the outbox still holds the delivery, because the hub
+    was off for more than 30 days or the agent changed meanwhile. The receipt
+    went after 30 days and with the agent, and the order ran a second time."""
+    service = harness.service
+    await service.create("watcher", spec())
+    assert await service.on_automation("watcher", "rule", "text", delivery="d1") == "started"
+    await until(lambda: len(harness.runner.requests) == 1 and _idle(service))
+    if since == "31 days":
+        service.journal._conn.execute(
+            "UPDATE taken_deliveries SET at = ?",
+            ((datetime.now(UTC) - timedelta(days=31)).isoformat(),),
+        )
+        service.journal._conn.commit()
+    else:
+        await service.delete("watcher")
+        if since == "agent recreated":
+            await service.create("watcher", spec())
+    assert await service.on_automation("watcher", "rule", "text", delivery="d1") == "queued"
+    if since != "agent deleted":
+        await until(lambda: _idle(service))
+    assert len(harness.runner.requests) == 1
+
+
+async def test_the_receipts_of_orders_nothing_can_send_again_are_cleaned_up(
+    harness: Harness,
+) -> None:
+    service = harness.service
+    await service.create("watcher", spec())
+    for delivery in ("open", "settled"):
+        await service.on_automation("watcher", "rule", "text", delivery=delivery)
+    journal = service.journal
+    journal._conn.execute("UPDATE taken_deliveries SET at = '2020-01-01T00:00:00Z'")
+    journal._conn.commit()
+    await service.on_automation("watcher", "rule", "text", delivery="recent")
+    assert await service.forget_deliveries({"open"}) == 1
+    assert [journal.is_taken(d) for d in ("open", "settled", "recent")] == [True, False, True]
+
+
 async def test_an_order_refused_once_is_taken_when_it_comes_again(harness: Harness) -> None:
     """Only a taken order counts as taken: the automation offers a refused
     one again under the same id."""

@@ -25,7 +25,7 @@ import contextvars
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -39,6 +39,7 @@ from ..stash.service import StashService
 from ..targets.framing import Forward, new_marker
 from ..targets.service import TargetService
 from ..vault import VaultNotFoundError, VaultRegistry
+from ..vault.models import Attribution
 from . import conditions
 from .models import (
     Action,
@@ -165,6 +166,8 @@ class AgentStarter(Protocol):
         for every attempt at one order, so it is taken once (#1260)."""
         ...
 
+    async def forget_deliveries(self, keep: Collection[str]) -> int: ...
+
 
 class OwnerMessenger(Protocol):
     """What a ``messenger`` action needs of the messenger (SPEC-403)."""
@@ -178,7 +181,13 @@ class OwnerMessenger(Protocol):
         body: str = "",
         urgency: Any = "normal",
         expects_reply: bool = False,
-    ) -> Any: ...
+        delivery: str = "",
+    ) -> Any:
+        """``delivery`` is the same for every attempt at one message, so it
+        is stored once, a broadcast's copies together."""
+        ...
+
+    async def forget_deliveries(self, keep: Collection[str]) -> int: ...
 
 
 def _age_seconds(created_at: str) -> float:
@@ -389,6 +398,12 @@ class AutomationDispatcher:
         return len(rows)
 
     async def _attempt(self, row: DeliveryRow) -> None:
+        interrupted = row.attempt_state in ("interrupted", "sending")
+        if row.attempt_state == "sending":
+            # One worker sends, so nothing sends this row now: its attempt
+            # ended and the outcome could not be written (a full disk). It
+            # may have arrived, like one a stop cut off.
+            self._outbox.mark_interrupted(row.id)
         automation = self._store.get(row.automation_id)
         if automation is None:
             self._outbox.mark_dead(row.id, error="automation was removed")
@@ -410,7 +425,6 @@ class AutomationDispatcher:
                 )
             return
         attempt = row.attempts + 1
-        interrupted = row.attempt_state == "interrupted"
         if interrupted and not self._may_resend(row):
             target = row.rendered_action.get("target", "?")
             error = (
@@ -475,8 +489,9 @@ class AutomationDispatcher:
 
     def _may_resend(self, row: DeliveryRow) -> bool:
         """Whether ``row``'s action may be handed over again after an attempt
-        that may have arrived: everything palaia does itself may, a target
-        only where its kind recognises a retry (issue #1153)."""
+        that may have arrived: everything palaia does itself may, because its
+        receiver keeps the delivery's id with what it stored and takes it
+        once; a target only where its kind recognises a retry (issue #1153)."""
         if row.action_kind != "target" or self._targets is None:
             return True
         return self._targets.resend_safe(str(row.rendered_action.get("target", "")))
@@ -577,17 +592,19 @@ class AutomationDispatcher:
         test: bool,
     ) -> None:
         if action_kind == "memory_write":
-            await self._execute_memory_write(rendered)
+            await self._execute_memory_write(
+                rendered, delivery=delivery, first_attempt=first_attempt
+            )
         elif action_kind == "stash_set":
-            await self._execute_stash_set(rendered)
+            await self._execute_stash_set(rendered, delivery=delivery)
         elif action_kind == "notification":
-            self._execute_notification(rendered)
+            self._execute_notification(rendered, delivery=delivery)
         elif action_kind == "target":
             await self._execute_target(automation, rendered, first_attempt=first_attempt, test=test)
         elif action_kind == "agent":
             await self._execute_agent(automation, rendered, delivery=delivery)
         elif action_kind == "messenger":
-            await self._execute_messenger(rendered)
+            await self._execute_messenger(rendered, delivery=delivery)
         else:  # pragma: no cover - closed union enforced at store level
             raise ActionError(f"unknown action kind {action_kind!r}")
 
@@ -658,7 +675,7 @@ class AutomationDispatcher:
             )
         raise ActionError(f"agent {name!r} did not take this automation's run ({state}).")
 
-    async def _execute_messenger(self, rendered: dict[str, Any]) -> None:
+    async def _execute_messenger(self, rendered: dict[str, Any], *, delivery: str) -> None:
         if self._messenger is None:
             raise PermanentActionError(
                 "this automation sends a message, but this hub has no messenger."
@@ -671,13 +688,16 @@ class AutomationDispatcher:
                 body=str(rendered.get("body", "")),
                 urgency=rendered.get("urgency", "normal"),
                 expects_reply=False,
+                delivery=delivery,
             )
         except MessengerError as exc:
             # The messenger's own refusals (no such recipient, a body over
             # its limit) say what to fix; no retry changes them.
             raise PermanentActionError(str(exc)) from exc
 
-    async def _execute_memory_write(self, rendered: dict[str, Any]) -> None:
+    async def _execute_memory_write(
+        self, rendered: dict[str, Any], *, delivery: str, first_attempt: bool
+    ) -> None:
         if self._vault_registry is None:
             raise ActionError(
                 "this automation writes to a vault, but this hub has no vault "
@@ -687,8 +707,12 @@ class AutomationDispatcher:
             engine = await self._vault_registry.get(rendered["vault"])
         except VaultNotFoundError as exc:
             raise ActionError(str(exc)) from exc
-        service = EngineVaultService(engine)
+        # Each delivery writes as a session of its own: the commit that adds
+        # the capture is its receipt.
+        service = EngineVaultService(engine, attribution=lambda: Attribution(session=delivery))
         try:
+            if not first_attempt and await service.captured_before(delivery):
+                return
             await service.capture(
                 what_it_concerns=rendered["what_it_concerns"],
                 why_keep=rendered["why_keep"],
@@ -698,22 +722,27 @@ class AutomationDispatcher:
         except VaultServiceError as exc:
             raise ActionError(str(exc)) from exc
 
-    async def _execute_stash_set(self, rendered: dict[str, Any]) -> None:
+    async def _execute_stash_set(self, rendered: dict[str, Any], *, delivery: str) -> None:
         if self._stash_service is None:
             raise ActionError(
                 "this automation sets a stash entry, but this hub has no stash "
                 "configured — stash_set actions cannot run here."
             )
-        await self._stash_service.set(rendered["namespace"], rendered["key"], rendered["value"])
+        await self._stash_service.set_once(
+            rendered["namespace"], rendered["key"], rendered["value"], delivery=delivery
+        )
 
-    def _execute_notification(self, rendered: dict[str, Any]) -> None:
+    def _execute_notification(self, rendered: dict[str, Any], *, delivery: str) -> None:
         if self._notification_store is None:
             raise ActionError(
                 "this automation posts a notification, but this hub has no "
                 "notification center configured."
             )
-        self._notification_store.create(
-            title=rendered["title"], body=rendered.get("body", ""), source="automation"
+        self._notification_store.create_once(
+            delivery=delivery,
+            title=rendered["title"],
+            body=rendered.get("body", ""),
+            source="automation",
         )
 
     # --------------------------------------------------------------- test-fire
@@ -782,6 +811,25 @@ class AutomationDispatcher:
 
     # --------------------------------------------------------------- lifecycle
 
+    async def _prune(self) -> None:
+        """Drop resolved rows past retention, and with them the receipts of
+        deliveries this outbox can no longer send. A receiver whose clean-up
+        fails is tried again next time and holds up no delivery."""
+        self._outbox.prune()
+        keep = frozenset(_delivery_id(*key) for key in self._outbox.pending_keys())
+        for receiver in (self.agents, self._messenger, self._stash_service):
+            if receiver is None:
+                continue
+            try:
+                await receiver.forget_deliveries(keep)
+            except Exception:  # noqa: BLE001 - see above
+                logger.exception("could not clean up the receipts of automation deliveries")
+        if self._notification_store is not None:
+            try:
+                self._notification_store.forget_deliveries(keep)
+            except Exception:  # noqa: BLE001 - see above
+                logger.exception("could not clean up the receipts of automation deliveries")
+
     async def run_forever(
         self, *, poll_seconds: float = 2.0, prune_every_seconds: float = 300.0
     ) -> None:
@@ -799,7 +847,7 @@ class AutomationDispatcher:
         while True:
             try:
                 if time.monotonic() - last_prune >= prune_every_seconds:
-                    self._outbox.prune()
+                    await self._prune()
                     last_prune = time.monotonic()
                 delivered_any = await self.deliver_due()
                 if not delivered_any:

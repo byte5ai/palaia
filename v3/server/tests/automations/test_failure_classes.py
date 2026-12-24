@@ -54,10 +54,10 @@ def _build(
 def _over_limit_stash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StashService:
     service = StashService(StashStore(tmp_path / "stash.sqlite3"))
 
-    async def _refuse(namespace: str, key: str, value: str) -> None:
+    async def _refuse(namespace: str, key: str, value: str, *, delivery: str) -> None:
         raise StashError("value is 3 MB, over the 1 MB limit")
 
-    monkeypatch.setattr(service, "set", _refuse)
+    monkeypatch.setattr(service, "set_once", _refuse)
     return service
 
 

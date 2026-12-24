@@ -651,6 +651,43 @@ async def test_an_attempt_that_may_have_arrived_is_not_forgotten_by_a_later_one(
     assert admit().duplicate
 
 
+@pytest.mark.parametrize("present", range(6))
+def test_a_ledger_left_half_migrated_works_again(tmp_path: Path, present: int) -> None:
+    """rc24 review, M2: one check stood for three columns, each added in a
+    commit of its own. A hub stopped after the first left a ledger every
+    later start took for migrated, and no operation was admitted again.
+    ``present``: how many of the added columns the earlier start got to."""
+    path = tmp_path / "targets.sqlite3"
+    added = [
+        ("operations", "state", "TEXT NOT NULL DEFAULT 'pending'"),
+        ("conversations", "generation", "TEXT NOT NULL DEFAULT ''"),
+        ("operations", "target", "TEXT NOT NULL DEFAULT ''"),
+        ("operations", "rule", "TEXT NOT NULL DEFAULT ''"),
+        ("operations", "call", "INTEGER"),
+    ]
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE operations (key TEXT PRIMARY KEY, at REAL NOT NULL)")
+    old.execute(
+        "CREATE TABLE conversations (target TEXT NOT NULL, conversation TEXT NOT NULL, "
+        "session TEXT NOT NULL, updated_at REAL NOT NULL, PRIMARY KEY (target, conversation))"
+    )
+    for table, column, declaration in added[:present]:
+        old.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+    old.execute("INSERT INTO operations (key, at) VALUES ('kept', ?)", (time.time(),))
+    old.commit()
+    old.close()
+
+    ledger = TargetLedger(path)
+    try:
+        assert _admit(ledger, "a", "route-1", "kept").duplicate
+        assert _admit(ledger, "a", "route-1", "update-1").allowed
+        ledger.mark_operation("update-1", UNDELIVERED)
+        assert _admit(ledger, "a", "route-1", "update-1").resumed
+        assert ledger.remember_session("a", "chat", "sesn", "g1")
+    finally:
+        ledger.close()
+
+
 def _admit(ledger: TargetLedger, target: str, rule: str, key: str, **limits: int) -> Admission:
     return ledger.admit(
         target=target,

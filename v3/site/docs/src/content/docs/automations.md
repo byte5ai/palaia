@@ -27,6 +27,10 @@ Every automation has the same three parts:
    [Agent targets](#agent-targets). To send every event to another system,
    use a [webhook](#webhooks).
 
+What palaia does itself for a rule happens once per event. If palaia stops
+right in the middle, it finishes the rule after the restart, without a
+second message, notification, note or agent run.
+
 <!-- screenshot: the automations editor, three cards (when / if / then)
      stacked in a rule -->
 

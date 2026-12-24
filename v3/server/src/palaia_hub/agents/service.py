@@ -29,7 +29,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -827,6 +827,9 @@ class AgentService:
         Raises:
             LookupError: there is no agent of that name.
         """
+        if self.journal.is_taken(delivery):
+            logger.info("agents: %r took %s before; not started again", agent, delivery)
+            return "queued"
         try:
             self.store.require(agent)
         except AgentNotFound as exc:
@@ -836,7 +839,6 @@ class AgentService:
         # restart before its run starts queues it again.
         order = self.journal.add_order(agent, automation, text, delivery)
         if order is None:
-            logger.info("agents: %r took %s before; not started again", agent, delivery)
             return "queued"
         state: TriggerState | None = None
         try:
@@ -845,6 +847,11 @@ class AgentService:
             if state not in ("started", "queued"):
                 self.journal.drop_order(order)
         return state
+
+    async def forget_deliveries(self, keep: Collection[str]) -> int:
+        """Drop the old receipts of automations' orders, except for those the
+        automations' outbox can still send again (``keep``)."""
+        return await asyncio.to_thread(self.journal.forget_deliveries, keep)
 
     def _drop_order(self, pending: _Pending) -> None:
         """``pending`` never runs: a restart does not queue its order again."""
