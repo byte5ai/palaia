@@ -208,9 +208,25 @@ following a proxy named in the hub's own environment, issue #1045). For
   now: a stopped one, one palaia did not approve, one with an unfinished
   change, one it has to stop. So a container started outside palaia
   (`docker start`) has no direct way out, also while the hub is down. Every
-  minute the hub looks at the add-ons not yet confirmed on their route and
-  puts those that run by then on it; back on `direct`, that gives a cut-off
-  add-on its egress again.
+  minute the hub asks the supervisor for the real network state of every
+  container add-on, confirmed or not, and puts those that are not on their
+  route on it. One with an install, update or settings change under way is
+  left to that.
+- `GET /v1/addons/<key>/container`: `{"container": "<id>", "started_at":
+  "<time>"}|null`, which container is the add-on's now and its last start.
+- `POST /v1/addons/<key>/reconnect` `{"container": "<id>"}`: put exactly
+  that container back on the egress network, without starting it; 400 when
+  it is not the add-on's container any more or was created with a route.
+  The hub notes in the install record which container it cut off
+  (`cut_off_container`). Back on `direct`, that one gets its egress again,
+  also when palaia cannot apply it again (a record from before rc16);
+  another container, or one palaia never cut off, does not.
+- The hub also notes which container it stopped itself because of the route,
+  with its start time (`route_stopped`), so it starts it on its route after a
+  restart of the hub too. The mark ends when the add-on is on its route
+  again or is removed, and does not count once somebody else started the
+  container: a stop after that is the owner's. An add-on palaia cannot
+  rebuild runs again as it is once its route is `direct`.
 - `AddonSpec.route: {"env": {…}} | null`. With a route the container gets
   that env on top of its own, is not joined to the egress network, and the
   gateway is joined to its network with the alias `palaia-route`. The route
@@ -242,7 +258,10 @@ step, a restart):
    A gateway the supervisor does not confirm is removed. An add-on whose
    container still has its direct way out but cannot be put on its route
    loses it and is stopped until it can. One that does not run loses it
-   too, so it has none when something other than palaia starts it.
+   too, so it has none when something other than palaia starts it. What
+   keeps add-ons on their route needs only the install records and the
+   supervisor's answers, never the add-on catalog, and a failure with one
+   add-on or with the gateway never keeps the others from it.
 2. **The status never claims more than is applied.** A supervisor answer
    that arrives after a change or apply started is about an earlier route
    and is dropped; so is a gateway status read across a change. An add-on
@@ -322,6 +341,10 @@ and whether the component's own traffic went through it.
   `ROUTE=proxy` with the gateway as the proxy), `"ignored"` (known not to
   honour the variables). An update records the new version's value in its
   unfinished change, so a start that completes a cut-off update uses it.
+  A record without the value (installed before this change) gets it from the
+  listing at the start. While the catalog cannot be read nothing is written
+  down: the browser entry takes the route as `settings`, any other add-on as
+  `env`, and the next start asks again.
 - The browser entry drops its six route fields from its settings form and
   declares `"network_route": "settings"`.
 - Migration (once, at start): an installed browser add-on with `ROUTE`

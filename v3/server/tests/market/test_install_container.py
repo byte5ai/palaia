@@ -25,7 +25,7 @@ from palaia_hub.config import load_config
 from palaia_hub.market.supervisor_client import SupervisorRequestError, SupervisorUnavailable
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.supervisor.policy import AddonSpec
-from palaia_hub.supervisor.service import AddonStatus, SupervisorInfo
+from palaia_hub.supervisor.service import AddonStatus, ContainerIdentity, SupervisorInfo
 from palaia_hub.vault import VaultRegistry
 
 from .conftest import HttpUpstream
@@ -69,9 +69,24 @@ class FakeSupervisor:
     stopped: set[str] = field(default_factory=set)
     #: Add-ons taken off the egress network until they are applied again.
     without_egress: set[str] = field(default_factory=set)
+    #: Add-ons somebody connected to the egress network with Docker.
+    by_hand: set[str] = field(default_factory=set)
+    #: Which container each add-on has, and how often it was started: Docker
+    #: gives a recreated one a new id and each start a new start time.
+    container_ids: dict[str, int] = field(default_factory=dict)
+    start_counts: dict[str, int] = field(default_factory=dict)
+    #: ``False``: an older supervisor that cannot name containers.
+    names_containers: bool = True
+
+    def docker_start(self, key: str) -> None:
+        """Somebody starts the container with Docker, not palaia."""
+        self.stopped.discard(key)
+        self.start_counts[key] = self.start_counts.get(key, 0) + 1
 
     def _direct(self, key: str, spec: AddonSpec) -> bool:
         """On the egress network, as the supervisor reports it."""
+        if key in self.by_hand:
+            return True
         return spec.network and spec.route is None and key not in self.without_egress
 
     def _check(self) -> None:
@@ -133,10 +148,21 @@ class FakeSupervisor:
     async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
         self._check()
         self.applied.append((key, spec))
+        before = self.running.get(key)
+        if (
+            before is None
+            or before.fingerprint() != spec.fingerprint()
+            or before.route_fingerprint() != spec.route_fingerprint()
+        ):
+            self.container_ids[key] = self.container_ids.get(key, 0) + 1
+            self.start_counts[key] = 1
+        elif key in self.stopped or key in self.created:
+            self.docker_start(key)
         self.running[key] = spec
         self.created.discard(key)
         self.stopped.discard(key)
         self.without_egress.discard(key)
+        self.by_hand.discard(key)
         self.volumes.add(key)
         return self._status(key)
 
@@ -159,10 +185,34 @@ class FakeSupervisor:
             self.stopped.add(key)
         return self._status(key)
 
+    async def start(self, key: str) -> AddonStatus:
+        self._check()
+        if key in self.stopped:
+            self.docker_start(key)
+        return self._status(key)
+
     async def cut_off(self, key: str) -> AddonStatus:
         self._check()
         if key in self.running:
             self.without_egress.add(key)
+            self.by_hand.discard(key)
+        return self._status(key)
+
+    async def container(self, key: str) -> ContainerIdentity | None:
+        self._check()
+        if key not in self.running or not self.names_containers:
+            return None
+        return ContainerIdentity(
+            container=f"{key}-{self.container_ids.get(key, 0)}",
+            started_at=str(self.start_counts.get(key, 0)),
+        )
+
+    async def reconnect(self, key: str, container: str) -> AddonStatus:
+        self._check()
+        existing = await self.container(key)
+        if existing is None or existing.container != container or self.running[key].route:
+            raise SupervisorRequestError(f"{key!r}: not the one that was cut off.", status=400)
+        self.without_egress.discard(key)
         return self._status(key)
 
     async def volume_exists(self, key: str) -> bool | None:

@@ -801,6 +801,30 @@ def _helper(
     return Helper()
 
 
+async def test_one_add_on_that_cannot_be_moved_does_not_keep_the_others(tmp_path: Path) -> None:
+    """rc24 review B5: the next start tries the one again."""
+    service = _service(
+        tmp_path,
+        NetworkSettings(),
+        addons=FakeAddons([_addon("first", "settings"), _addon("second", "settings")]),
+    )
+    dropped: list[str] = []
+
+    async def take() -> list[Any]:
+        return [
+            SimpleNamespace(addon_key=key, route="proxy", proxy_url="http://proxy.example.net:3128")
+            for key in ("first", "second")
+        ]
+
+    async def drop(key: str, copied: bool) -> None:
+        if key == "first":
+            raise RuntimeError("the add-on supervisor is not running")
+        dropped.append(key)
+
+    assert await migrate_addon_routes(service, take, drop, lambda name: None) == 1
+    assert dropped == ["second"]
+
+
 async def _until(condition: Any) -> None:
     for _ in range(500):
         if condition():
@@ -836,6 +860,31 @@ async def test_a_supervisor_that_comes_up_after_the_hub_still_gets_the_gateway(
         await _until(lambda: runtime.running is not None)
         # Add-ons started outside palaia are looked for all the while.
         await _until(lambda: addons.rechecked > 0)
+    finally:
+        await background.aclose()
+
+
+async def test_add_ons_are_checked_whatever_the_gateway_s_state_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rc24 review B5: an error about the gateway, or a change that still
+    waits, never keeps the minute check from the add-ons."""
+    monkeypatch.setattr(NetworkRouteRuntime, "REFRESH_SECONDS", 0.02)
+    addons = FakeAddons([_addon("browser")])
+    service = _service(tmp_path, NetworkSettings(), addons=addons)
+
+    async def fails() -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(service, "refresh_gateway", fails)
+    monkeypatch.setattr(service, "reapply_if_needed", fails)
+    background = NetworkRouteRuntime(service)
+    await background.start()
+    try:
+        await _until(lambda: addons.rechecked > 0)
+        service._reapply = True
+        seen = addons.rechecked
+        await _until(lambda: addons.rechecked > seen + 1)
     finally:
         await background.aclose()
 

@@ -48,6 +48,7 @@ class FakeDocker:
     job_stderr: str = ""
     job_exit_code: int = 0
     _ids: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
+    _starts: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
 
     def add_hub(self, *, mode: str) -> None:
         self.containers["palaia"] = {
@@ -149,15 +150,29 @@ class FakeDocker:
                 ]
                 if missing:
                     return httpx.Response(404, json={"message": f"network {missing[0]} not found"})
-                item["State"] = {"Status": "running", "Running": True}
+                item["State"] = {
+                    "Status": "running",
+                    "Running": True,
+                    "StartedAt": f"2026-12-24T00:00:{next(self._starts):02}Z",
+                }
                 for index, net in enumerate(item["NetworkSettings"]["Networks"].values()):
                     net["IPAddress"] = f"172.30.{index}.2"
                 return httpx.Response(204)
             if action == "stop":
-                item["State"] = {"Status": "exited", "Running": False, "ExitCode": 0}
+                item["State"] = {
+                    **item["State"],
+                    "Status": "exited",
+                    "Running": False,
+                    "ExitCode": 0,
+                }
                 return httpx.Response(204)
             if action == "wait":
-                item["State"] = {"Status": "exited", "Running": False, "ExitCode": 0}
+                item["State"] = {
+                    **item["State"],
+                    "Status": "exited",
+                    "Running": False,
+                    "ExitCode": 0,
+                }
                 return httpx.Response(200, json={"StatusCode": self.job_exit_code})
             if action == "logs":
                 if JOB_LABEL in item["Config"]["Labels"]:

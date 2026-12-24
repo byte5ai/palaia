@@ -3,11 +3,13 @@
 Removing an add-on keeps its data unless the owner chooses to delete it:
 a container add-on's named volume (its portfolio, watchlists, browser
 sign-ins …) outlives the add-on. Installing the same add-on again uses it
-again, because the volume is named by the add-on's key, which comes from
-the entry id (:func:`palaia_hub.market.install._derive_upstream_key`). This
-store remembers which removed add-on a kept volume belongs to, so the
-dashboard can name it and delete it later. The volume itself is the
-truth: a record whose volume is gone is dropped when listed.
+again. The volume is named by the add-on's key, which several entry ids can
+share (``acme.tool`` and ``acme-tool``), so the name says nothing about whose
+data it holds. This store does: it remembers which removed add-on a kept
+volume belongs to, by its entry id and where it came from. Only that add-on
+gets it again (:meth:`KeptData.belongs_to`); for every other one the owner
+deletes it first. The volume itself is the truth: a record whose volume is
+gone is dropped when listed.
 
 The file is a SPEC-707 state file like the list of installed add-ons.
 """
@@ -17,12 +19,58 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from ..config import palaia_home
 from ..state import StateFile
+from .models import MarketEntry
+from .official import OFFICIAL_IMAGE_PREFIX
 
 KEPT_DATA_RELATIVE_PATH = "market_kept_data.json"
+
+
+def _repository(image: str) -> str:
+    """An image reference without its tag and digest."""
+    name = image.partition("@")[0]
+    folder, slash, last = name.rpartition("/")
+    return f"{folder}{slash}{last.partition(':')[0]}"
+
+
+def _same_image(installed_ref: str | None, entry: MarketEntry) -> bool:
+    return installed_ref is not None and _repository(installed_ref) == _repository(
+        entry.source.value
+    )
+
+
+class _Installed(Protocol):
+    @property
+    def provenance(self) -> str | None: ...
+    @property
+    def installed_ref(self) -> str | None: ...
+
+
+def was_official(add_on: _Installed) -> bool:
+    """Until rc23 palaia's own add-ons were recorded as ``curated``."""
+    return add_on.provenance == "curated" and (add_on.installed_ref or "").startswith(
+        OFFICIAL_IMAGE_PREFIX
+    )
+
+
+def same_source(add_on: _Installed, entry: MarketEntry) -> bool:
+    """Whether ``entry`` lists the installed ``add_on`` itself and not
+    something else under the same id: from the source it was installed from
+    (which may move it to another image), or the same image."""
+    return (
+        add_on.provenance == entry.provenance
+        or _same_image(add_on.installed_ref, entry)
+        or (entry.provenance == "official" and was_official(add_on))
+    )
+
+
+def _optional_text(value: object) -> str | None:
+    if value is not None and not isinstance(value, str):
+        raise ValueError("where it came from is not text")
+    return value
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +83,23 @@ class KeptData:
     #: The add-on's name when it was removed.
     name: str
     removed_at: float
+    #: Where the add-on came from (its install record's provenance and the
+    #: image it ran). ``None`` when palaia cannot tell whose data it is; then
+    #: ``entry_id`` may be empty too.
+    provenance: str | None = None
+    installed_ref: str | None = None
+
+    def belongs_to(self, entry: MarketEntry) -> bool:
+        """Whether this is ``entry``'s own data: the same entry id from the
+        same source. palaia's own add-ons are the ones its signed catalog
+        lists; any other source could give the same id to something else, so
+        there the image must be the same too, whatever its version."""
+        if self.provenance is None or self.entry_id != entry.id:
+            return False
+        same_image = _same_image(self.installed_ref, entry)
+        if entry.provenance == "official":
+            return self.provenance == "official" or same_image or was_official(self)
+        return self.provenance == entry.provenance and same_image
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -42,6 +107,8 @@ class KeptData:
             "entry_id": self.entry_id,
             "name": self.name,
             "removed_at": self.removed_at,
+            "provenance": self.provenance,
+            "installed_ref": self.installed_ref,
         }
 
     @classmethod
@@ -54,6 +121,8 @@ class KeptData:
                 entry_id=str(data["entry_id"]),
                 name=str(data["name"]),
                 removed_at=float(data["removed_at"]),
+                provenance=_optional_text(data.get("provenance")),
+                installed_ref=_optional_text(data.get("installed_ref")),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"a record is incomplete ({exc})") from exc
@@ -87,8 +156,9 @@ class KeptDataStore:
             parse=_parse,
             dump=_dump,
             default=dict,
-            fix="Fix: restore the file from a backup, or remove it; the data stays on the "
-            "server, and installing the add-on again uses it again.",
+            fix="Fix: restore the file from a backup. Without one, remove it: the data stays "
+            "on the server, but palaia no longer knows whose it is and asks you to delete it "
+            "before you install that add-on again.",
         )
         with self._state.lock:
             self._state.sweep()
@@ -118,4 +188,10 @@ class KeptDataStore:
         return True
 
 
-__all__ = ["KEPT_DATA_RELATIVE_PATH", "KeptData", "KeptDataStore"]
+__all__ = [
+    "KEPT_DATA_RELATIVE_PATH",
+    "KeptData",
+    "KeptDataStore",
+    "same_source",
+    "was_official",
+]

@@ -1316,6 +1316,7 @@ export interface InstalledAddon {
 /** The data of a removed add-on, kept for a later install. */
 export interface KeptAddonData {
   addon_key: string;
+  /** Empty when palaia does not know which add-on left the data. */
   entry_id: string;
   name: string;
   removed_at: number;
