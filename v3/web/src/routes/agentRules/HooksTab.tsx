@@ -84,15 +84,34 @@ function HookOnComputers({ hook, devices }: { hook: AgentHook; devices: AgentDev
         <span className="t-sm t-muted">{t.noReport}</span>
       ) : (
         <ul className="agentrules-states">
-          {reports.map(({ device, entry }) => (
-            <li key={`${device.id}-${entry.app}`} className="row row--wrap row--tight">
-              <span className="t-sm">{t.stateWhere(device.name, appName(entry.app))}</span>
-              <StatusPill tone={hookStateTone(entry.state)}>{t.hookState(entry.state)}</StatusPill>
-              {entry.state === "waiting" && entry.approved_version ? (
-                <span className="t-meta">{t.olderApproved(entry.approved_version)}</span>
-              ) : null}
-            </li>
-          ))}
+          {reports.map(({ device, entry }) => {
+            // What the computer said about an earlier version says nothing
+            // about the command shown above.
+            const reported = entry.pending_version ?? entry.approved_version;
+            const older = typeof reported === "number" && reported !== hook.version;
+            return (
+              <li key={`${device.id}-${entry.app}`} className="row row--wrap row--tight">
+                <span className="t-sm">{t.stateWhere(device.name, appName(entry.app))}</span>
+                {older ? (
+                  <>
+                    <StatusPill tone="neutral">{t.notSynced}</StatusPill>
+                    <span className="t-meta">
+                      {t.newerVersion(hook.version, entry.approved_version ?? null)}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <StatusPill tone={hookStateTone(entry.state)} title={entry.detail || undefined}>
+                      {t.hookState(entry.state)}
+                    </StatusPill>
+                    {entry.state === "waiting" && entry.approved_version ? (
+                      <span className="t-meta">{t.olderApproved(entry.approved_version)}</span>
+                    ) : null}
+                  </>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

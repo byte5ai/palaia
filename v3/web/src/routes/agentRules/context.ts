@@ -218,6 +218,7 @@ export function hookStateTone(state: AgentHookState): StatusTone {
   if (state === "approved") return "ok";
   if (state === "waiting") return "info";
   if (state === "not_supported") return "neutral";
+  if (state === "error") return "error";
   return "warn";
 }
 

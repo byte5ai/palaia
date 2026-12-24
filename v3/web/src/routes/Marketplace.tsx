@@ -1417,12 +1417,15 @@ function BrowseView({
   initialOpenId,
   profiles,
   onInstalled,
+  onCatalogChecked,
   installedIds,
   onManage,
 }: {
   initialOpenId: string | null;
   profiles: GatewayProfile[];
   onInstalled: (addon: InstalledAddon) => void;
+  /** The catalog was loaded again: it may have updates for what is installed. */
+  onCatalogChecked: () => void;
   /** Entry ids installed here (issue 1219). */
   installedIds: Set<string>;
   onManage: (entryId: string) => void;
@@ -1528,7 +1531,13 @@ function BrowseView({
       </p>
 
       {catalog ? (
-        <CatalogStatus catalog={catalog} onChecked={() => setAttempt((n) => n + 1)} />
+        <CatalogStatus
+          catalog={catalog}
+          onChecked={() => {
+            setAttempt((n) => n + 1);
+            onCatalogChecked();
+          }}
+        />
       ) : null}
 
       {stale ? (
@@ -1774,6 +1783,7 @@ export function Marketplace() {
             initialOpenId={installId}
             profiles={profiles}
             onInstalled={onInstalled}
+            onCatalogChecked={refreshInstalled}
             installedIds={new Set((installed ?? []).map((addon) => addon.entry_id))}
             onManage={manage}
           />

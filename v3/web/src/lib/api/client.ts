@@ -910,7 +910,7 @@ export type AgentFileState =
   | "declined"
   | "error";
 
-export type AgentHookState = "approved" | "waiting" | "not_supported" | "changed" | "damaged";
+export type AgentHookState = "approved" | "waiting" | "not_supported" | "changed" | "damaged" | "error";
 
 /** What the `palaia` program on a computer last reported (SPEC-710
  * "Device endpoints"); kept by the hub as it came, so every field may be
@@ -934,6 +934,8 @@ export interface AgentDeviceReport {
     approved_version: number | null;
     pending_version: number | null;
     state: AgentHookState;
+    /** Why, for `error`. */
+    detail?: string;
   }[];
 }
 

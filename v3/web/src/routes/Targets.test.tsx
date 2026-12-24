@@ -542,6 +542,31 @@ describe("Agent targets tab (issue 1103)", () => {
     await waitFor(() => expect(drop).toHaveBeenCalledWith("target-zap-header-1"));
   });
 
+  it.each([
+    ["the longest name", "k".repeat(128), "k".repeat(120)],
+    ["the longest name with an earlier version", `${"k".repeat(120)}-vabc123`, "k".repeat(120)],
+  ])("gives a new key a name the store takes: %s", async (_what, held, stem) => {
+    const target: TargetConfig = { ...ROUTINE, token_secret: held };
+    vi.spyOn(api, "listAutomations").mockResolvedValue([]);
+    vi.spyOn(api, "listTargets").mockResolvedValue([ok(target)]);
+    const store = vi
+      .spyOn(api, "storeSecret")
+      .mockResolvedValue({ name: "x", created_at: 1, updated_at: 1 });
+    const replace = vi.spyOn(api, "replaceTarget").mockResolvedValue(ok(target));
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit triage" });
+    type(dialog, "Routine token", "fresh");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    const name = store.mock.calls[0]![0];
+    expect(name).toMatch(new RegExp(`^${stem}-v[0-9a-z]{6}$`));
+    expect(name).not.toBe(held);
+    expect(name.length).toBeLessThanOrEqual(128);
+  });
+
   it("leaves the old key and the old address as they were when the hub refuses the change (issue 1158)", async () => {
     const zap: TargetConfig = {
       ...HTTP,

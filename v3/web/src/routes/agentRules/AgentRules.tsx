@@ -153,17 +153,24 @@ export function AgentRules() {
     [doc, refresh, signInNeeded, open],
   );
 
+  // The last read failed, so what is on screen may be older than what palaia
+  // has (a save just before). Every save sends a whole rule, project or hook
+  // and could take a newer one back: nothing can be changed until a read
+  // succeeds. The computers and the list of apps save nothing of it.
+  const stale = doc !== null && load === "error";
+  const locked = stale && view !== "computers" && view !== "apps";
+
   const primary =
     context === null ? null : view === "rules" ? (
-      <Button variant="primary" onClick={() => context.openRule(null)}>
+      <Button variant="primary" disabled={locked} onClick={() => context.openRule(null)}>
         {rulesText.addRule}
       </Button>
     ) : view === "projects" ? (
-      <Button variant="primary" onClick={() => context.openProject(null)}>
+      <Button variant="primary" disabled={locked} onClick={() => context.openProject(null)}>
         {projectsText.addProject}
       </Button>
     ) : view === "hooks" ? (
-      <Button variant="primary" onClick={() => context.openHook(null)}>
+      <Button variant="primary" disabled={locked} onClick={() => context.openHook(null)}>
         {hooksText.addHook}
       </Button>
     ) : null;
@@ -191,6 +198,22 @@ export function AgentRules() {
             reason={t.needsSignInReason}
           />
         ) : null}
+        {stale ? (
+          <div role="alert">
+            <Callout
+              tone="warn"
+              title={t.staleTitle}
+              actions={
+                <Button size="sm" onClick={() => void refresh()}>
+                  {t.staleReload}
+                </Button>
+              }
+            >
+              <p>{t.staleBody}</p>
+              {error ? <p className="t-sm">{error}</p> : null}
+            </Callout>
+          </div>
+        ) : null}
         <Tabs<View>
           label={t.tabsLabel}
           idPrefix="agent-rules"
@@ -206,19 +229,21 @@ export function AgentRules() {
           ]}
         />
         <TabPanel idPrefix="agent-rules" id={view}>
-          {view === "rules" ? (
-            <RulesTab onImport={() => open({ kind: "import" })} />
-          ) : view === "projects" ? (
-            <ProjectsTab />
-          ) : view === "files" ? (
-            <FilesTab />
-          ) : view === "hooks" ? (
-            <HooksTab />
-          ) : view === "computers" ? (
-            <ComputersTab />
-          ) : (
-            <AppsTab />
-          )}
+          <fieldset className="agentrules-lock" disabled={locked}>
+            {view === "rules" ? (
+              <RulesTab onImport={() => open({ kind: "import" })} />
+            ) : view === "projects" ? (
+              <ProjectsTab />
+            ) : view === "files" ? (
+              <FilesTab />
+            ) : view === "hooks" ? (
+              <HooksTab />
+            ) : view === "computers" ? (
+              <ComputersTab />
+            ) : (
+              <AppsTab />
+            )}
+          </fieldset>
         </TabPanel>
         {dialog?.kind === "rule" ? (
           <RuleDialog rule={dialog.rule} onClose={close} />

@@ -34,8 +34,13 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
         not_supported: "Not available in this app",
         changed: "Changed on the computer",
         damaged: "Settings file damaged",
+        error: "Settings file could not be written",
       })[state] ?? state,
     olderApproved: (version: number) => `Version ${version} keeps running until then.`,
+    notSynced: "Not synced yet",
+    newerVersion: (version: number, approved: number | null) =>
+      `Version ${version} reaches this computer at its next sync; a changed command then needs approval there.` +
+      (approved === null ? "" : ` Version ${approved} is approved there now.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Delete",
     deleteTitle: (name: string) => `Delete ${name}?`,
@@ -101,8 +106,13 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
         not_supported: "In dieser App nicht verfügbar",
         changed: "Auf dem Computer geändert",
         damaged: "Einstellungsdatei beschädigt",
+        error: "Einstellungsdatei nicht beschreibbar",
       })[state] ?? state,
     olderApproved: (version: number) => `Bis dahin läuft Version ${version} weiter.`,
+    notSynced: "Noch nicht abgeglichen",
+    newerVersion: (version: number, approved: number | null) =>
+      `Version ${version} kommt beim nächsten Abgleich auf diesen Computer; ein geänderter Befehl muss dort dann freigegeben werden.` +
+      (approved === null ? "" : ` Dort ist jetzt Version ${approved} freigegeben.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Löschen",
     deleteTitle: (name: string) => `${name} löschen?`,
@@ -169,8 +179,13 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
         not_supported: "No disponible en esta app",
         changed: "Cambiado en el ordenador",
         damaged: "Archivo de ajustes dañado",
+        error: "No se pudo escribir el archivo de ajustes",
       })[state] ?? state,
     olderApproved: (version: number) => `Hasta entonces sigue la versión ${version}.`,
+    notSynced: "Aún sin sincronizar",
+    newerVersion: (version: number, approved: number | null) =>
+      `La versión ${version} llega a este ordenador en su próxima sincronización; un comando modificado necesita entonces aprobación allí.` +
+      (approved === null ? "" : ` Ahora está aprobada allí la versión ${approved}.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Eliminar",
     deleteTitle: (name: string) => `¿Eliminar ${name}?`,
@@ -237,8 +252,13 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
         not_supported: "Indisponible dans cette app",
         changed: "Modifié sur l'ordinateur",
         damaged: "Fichier de réglages abîmé",
+        error: "Le fichier de réglages n'a pas pu être écrit",
       })[state] ?? state,
     olderApproved: (version: number) => `D'ici là, la version ${version} continue de tourner.`,
+    notSynced: "Pas encore synchronisé",
+    newerVersion: (version: number, approved: number | null) =>
+      `La version ${version} arrive sur cet ordinateur à sa prochaine synchronisation ; une commande modifiée doit alors y être approuvée.` +
+      (approved === null ? "" : ` La version ${approved} y est approuvée pour le moment.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Supprimer",
     deleteTitle: (name: string) => `Supprimer ${name} ?`,
@@ -305,8 +325,13 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
         not_supported: "Non disponibile in questa app",
         changed: "Modificato sul computer",
         damaged: "File di impostazioni danneggiato",
+        error: "Impossibile scrivere il file di impostazioni",
       })[state] ?? state,
     olderApproved: (version: number) => `Fino ad allora continua la versione ${version}.`,
+    notSynced: "Non ancora sincronizzato",
+    newerVersion: (version: number, approved: number | null) =>
+      `La versione ${version} arriva su questo computer alla prossima sincronizzazione; un comando modificato va poi approvato lì.` +
+      (approved === null ? "" : ` Ora lì è approvata la versione ${approved}.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Elimina",
     deleteTitle: (name: string) => `Eliminare ${name}?`,
