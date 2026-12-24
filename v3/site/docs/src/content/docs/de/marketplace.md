@@ -4,7 +4,7 @@ description: Füg jeder verbundenen KI-App auf einmal ein neues Tool hinzu, aus 
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "118e78c93d"
+  browsing-and-installing: "a590067af0"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
@@ -96,6 +96,12 @@ Entfernen-Dialog hat ein Kästchen **Auch seine Daten … endgültig löschen**,
 wenn die Daten auch weg sollen. Aufbewahrte Daten stehen im Reiter
 Installiert unter **Aufbewahrte Daten**, mit **Wieder installieren** und
 einem Papierkorb-Knopf, um sie endgültig zu löschen.
+
+Nur dasselbe Add-on aus derselben Quelle bekommt die Daten wieder, egal in
+welcher Version. Würde ein anderes Add-on denselben Platz nutzen oder weiß
+palaia nicht, wem die Daten gehören, bricht die Installation ab und nennt die
+Daten, die im Weg sind. Brauchst du sie nicht mehr, lösche sie unter
+**Aufbewahrte Daten** und installiere dann erneut.
 
 ## Die Einstellungen eines Tools ändern {#changing-a-tools-settings}
 

@@ -15,7 +15,12 @@ from typing import Any, Protocol
 import httpx
 
 from ..supervisor.policy import AddonSpec, JobResult, JobSpec
-from ..supervisor.service import AddonStatus, RouteGatewayStatus, SupervisorInfo
+from ..supervisor.service import (
+    AddonStatus,
+    ContainerIdentity,
+    RouteGatewayStatus,
+    SupervisorInfo,
+)
 
 DEFAULT_CONTROL_DIR = "/run/palaia-addons"
 SOCKET_NAME = "supervisor.sock"
@@ -58,7 +63,10 @@ class AddonRuntime(Protocol):
     async def status(self, key: str) -> AddonStatus: ...
     async def remove(self, key: str, *, keep_data: bool = False) -> None: ...
     async def stop(self, key: str) -> AddonStatus: ...
+    async def start(self, key: str) -> AddonStatus: ...
     async def cut_off(self, key: str) -> AddonStatus: ...
+    async def reconnect(self, key: str, container: str) -> AddonStatus: ...
+    async def container(self, key: str) -> ContainerIdentity | None: ...
     async def volume_exists(self, key: str) -> bool | None: ...
     async def health_output(self, key: str) -> str | None: ...
     async def logs(self, key: str, *, tail: int) -> str: ...
@@ -175,6 +183,31 @@ class SupervisorClient:
         """Stop the add-on's container (it stays, with its labels)."""
         response = await self._call("POST", f"/v1/addons/{key}/stop", timeout=120.0)
         return AddonStatus.model_validate(response.json())
+
+    async def start(self, key: str) -> AddonStatus:
+        """Start the add-on's stopped container again, as it is."""
+        response = await self._call("POST", f"/v1/addons/{key}/start", timeout=120.0)
+        return AddonStatus.model_validate(response.json())
+
+    async def reconnect(self, key: str, container: str) -> AddonStatus:
+        """Give ``container``, which :meth:`cut_off` took off the egress
+        network, its way out back; refused for any other one."""
+        response = await self._call(
+            "POST", f"/v1/addons/{key}/reconnect", body={"container": container}, timeout=60.0
+        )
+        return AddonStatus.model_validate(response.json())
+
+    async def container(self, key: str) -> ContainerIdentity | None:
+        """Which container is the add-on's now; ``None`` without one, or
+        when this supervisor cannot say (an older one)."""
+        try:
+            response = await self._call("GET", f"/v1/addons/{key}/container")
+        except SupervisorRequestError as exc:
+            if exc.status in (404, 405):
+                return None
+            raise
+        found = response.json()
+        return None if found is None else ContainerIdentity.model_validate(found)
 
     async def cut_off(self, key: str) -> AddonStatus:
         """Take the add-on's container off the egress network, running or

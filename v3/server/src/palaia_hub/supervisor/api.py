@@ -16,7 +16,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .docker_api import DockerAPIError
 from .policy import (
@@ -27,7 +27,13 @@ from .policy import (
     PolicyError,
     gateway_config_json,
 )
-from .service import AddonStatus, AddonSupervisor, RouteGatewayStatus, SupervisorInfo
+from .service import (
+    AddonStatus,
+    AddonSupervisor,
+    ContainerIdentity,
+    RouteGatewayStatus,
+    SupervisorInfo,
+)
 
 
 class ResolveRequest(BaseModel):
@@ -79,6 +85,14 @@ class RouteRequest(BaseModel):
             except PolicyError as exc:
                 raise ValueError(str(exc)) from None
         return value
+
+
+class ReconnectRequest(BaseModel):
+    """``POST /v1/addons/{key}/reconnect``: the container that was cut off."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    container: str = Field(min_length=1, max_length=128)
 
 
 class VolumeOut(BaseModel):
@@ -137,6 +151,15 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     async def cut_off(key: str) -> AddonStatus:
         """SPEC-709: take the add-on off the egress network, running or not."""
         return await supervisor.cut_off(key)
+
+    @app.post("/v1/addons/{key}/reconnect", dependencies=guard)
+    async def reconnect(key: str, body: ReconnectRequest) -> AddonStatus:
+        """SPEC-709: give exactly the container that was cut off its way out back."""
+        return await supervisor.reconnect(key, body.container)
+
+    @app.get("/v1/addons/{key}/container", dependencies=guard)
+    async def container(key: str) -> ContainerIdentity | None:
+        return await supervisor.container(key)
 
     @app.delete("/v1/addons/{key}", dependencies=guard, status_code=204)
     async def remove(key: str, keep_data: bool = Query(default=False)) -> None:

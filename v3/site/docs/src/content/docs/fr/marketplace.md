@@ -4,7 +4,7 @@ description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un cou
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "118e78c93d"
+  browsing-and-installing: "a590067af0"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
@@ -97,6 +97,12 @@ définitivement** si tu veux aussi les faire disparaître. Les données
 conservées sont listées dans l'onglet Installés sous **Données conservées**,
 avec **Réinstaller** et un bouton corbeille pour les supprimer
 définitivement.
+
+Seul le même module de la même source retrouve ses données, quelle que soit
+sa version. Si un autre module devait utiliser le même emplacement, ou si
+palaia ne sait pas à qui sont les données, l'installation s'arrête et indique
+quelles données gênent ; si tu n'en as plus besoin, supprime-les sous
+**Données conservées**, puis réinstalle.
 
 ## Modifier les réglages d'un outil {#changing-a-tools-settings}
 

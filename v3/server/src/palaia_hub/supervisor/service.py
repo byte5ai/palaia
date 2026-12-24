@@ -127,6 +127,17 @@ class AddonStatus(BaseModel):
     error: str | None = None
 
 
+class ContainerIdentity(BaseModel):
+    """``GET /v1/addons/{key}/container``: which container is the add-on's
+    now, and since when. A container that was recreated has another id, one
+    that was started again another start time."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    container: str
+    started_at: str = ""
+
+
 class RouteGatewayStatus(BaseModel):
     """``GET /v1/route``: the route gateway (SPEC-709)."""
 
@@ -457,6 +468,32 @@ class AddonSupervisor:
                 if EGRESS_NETWORK in networks:
                     await self.engine.disconnect_network(EGRESS_NETWORK, str(existing["Id"]))
                     await self._release_egress()
+            return await self._status(key)
+
+    async def container(self, key: str) -> ContainerIdentity | None:
+        """The add-on's container, running or not; ``None`` without one."""
+        async with self._locks[check_key(key)]:
+            existing = await self._managed_container(key)
+            if existing is None:
+                return None
+            started = (existing.get("State") or {}).get("StartedAt")
+            return ContainerIdentity(container=str(existing["Id"]), started_at=str(started or ""))
+
+    async def reconnect(self, key: str, container: str) -> AddonStatus:
+        """Give a container :meth:`cut_off` took off the egress network its
+        way out back (SPEC-709), without starting it. Only exactly the
+        container the hub names, and never one created with a route."""
+        async with self._locks[check_key(key)]:
+            existing = await self._managed_container(key)
+            if existing is None or str(existing["Id"]) != container:
+                raise PolicyError(f"the container of {key!r} is not the one that was cut off.")
+            if ((existing.get("Config") or {}).get("Labels") or {}).get(ROUTE_LABEL) is not None:
+                raise PolicyError(f"the container of {key!r} was created for a network route.")
+            networks = (existing.get("NetworkSettings") or {}).get("Networks") or {}
+            if EGRESS_NETWORK not in networks:
+                async with self._egress_lock:
+                    await self._ensure_egress()
+                    await self.engine.connect_network(EGRESS_NETWORK, container)
             return await self._status(key)
 
     async def remove(self, key: str, *, keep_data: bool = False) -> None:
@@ -948,6 +985,7 @@ class AddonSupervisor:
 __all__ = [
     "AddonStatus",
     "AddonSupervisor",
+    "ContainerIdentity",
     "RouteGatewayStatus",
     "SupervisorInfo",
     "own_container_ids",

@@ -20,6 +20,7 @@ import pytest
 from palaia_hub.config import load_config
 from palaia_hub.market import install as install_module
 from palaia_hub.market.install import _secret_name
+from palaia_hub.market.kept_data import KeptData
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.startup import PROBLEMS
 from palaia_hub.state import faults
@@ -28,6 +29,7 @@ from palaia_hub.supervisor.policy import AddonSpec
 from .conftest import HttpUpstream
 from .test_install_container import (
     DIGEST_2,
+    IMAGE,
     FakeSupervisor,
     _consent,
     _entry,
@@ -162,9 +164,14 @@ async def test_a_failed_install_keeps_data_an_earlier_install_left(
     production = await _hub(tmp_path, fake)
     async with _running(production) as http:
         _follow(production, _entry("acme.tool", http_upstream))
+        assert production.install_service is not None
+        kept = KeptData(KEY, "acme.tool", "Addon Tool", 1.0, "curated", IMAGE)
+        production.install_service.kept_data.put(kept)
         consent = await _consent(http, "acme.tool")
         failed = await _install(http, "acme.tool", consent["token"])
         assert failed.status_code in (400, 500), failed.text
+        # Still known as this add-on's, for the next try.
+        assert production.install_service.kept_data.get(KEY) == kept
     assert fake.kept == [True]
     assert KEY in fake.volumes
 

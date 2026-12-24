@@ -4,7 +4,7 @@ description: Añade una herramienta nueva a todas las apps de IA conectadas a la
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "118e78c93d"
+  browsing-and-installing: "a590067af0"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
@@ -95,6 +95,11 @@ borrar sus datos … para siempre** por si quieres que desaparezcan también. Lo
 datos conservados aparecen en la pestaña Instalados bajo **Datos
 conservados**, con **Volver a instalar** y un botón de papelera para
 borrarlos para siempre.
+
+Solo el mismo complemento de la misma fuente recupera los datos, sea cual sea
+su versión. Si otro complemento fuera a usar el mismo lugar, o palaia no sabe
+de quién son los datos, la instalación se detiene y dice qué datos estorban;
+si ya no los necesitas, bórralos en **Datos conservados** e instala de nuevo.
 
 ## Cambiar los ajustes de una herramienta {#changing-a-tools-settings}
 

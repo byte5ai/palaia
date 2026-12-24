@@ -1401,6 +1401,64 @@ def _credential_belongs(new: NetworkSettings, item: Any, source_attr: str) -> bo
     return exit_node is None or _same_field(new, "tailscale_exit_node", exit_node)
 
 
+async def _migrate_addon_route(
+    service: NetworkRouteService,
+    item: Any,
+    route: RouteKind,
+    drop: Callable[[str, bool], Awaitable[None]],
+    secrets_get: Callable[[str], str | None],
+) -> bool:
+    """:func:`migrate_addon_routes` for one add-on: whether it was adopted."""
+    try:
+        new = adopt_settings(
+            service.settings,
+            addon_key=item.addon_key,
+            route=route,
+            proxy_url=getattr(item, "proxy_url", None),
+            proxy_username=getattr(item, "proxy_username", None),
+            tailscale_exit_node=getattr(item, "tailscale_exit_node", None),
+        )
+    except ValueError:
+        # Its own route settings stay: dropped, the add-on would go out
+        # directly. It keeps its own route, and the next start tries
+        # again (an owner may correct the settings meanwhile).
+        logger.warning(
+            "the add-on %s has a %s route palaia cannot adopt; it keeps its own route "
+            "settings until they are corrected",
+            item.addon_key,
+            route,
+        )
+        return False
+    copied = True
+    credentials: dict[str, str | None] = {}
+    expected: dict[str, str] = {}
+    for source_attr, target in (
+        ("proxy_password_secret", PROXY_PASSWORD_SECRET),
+        ("tailscale_auth_key_secret", TAILSCALE_AUTH_KEY_SECRET),
+    ):
+        source = getattr(item, source_attr, None)
+        if not source:
+            continue
+        value = secrets_get(source)
+        if value is None:
+            continue
+        if not _credential_belongs(new, item, source_attr):
+            copied = False
+            continue
+        if service.credential(target) is None:
+            credentials[target] = value
+        expected[target] = value
+    await service.change(new, credentials)
+    # The add-on's own secret is deleted only once its copy reads back
+    # as the route's (#1242); one that differs stays.
+    for target, value in expected.items():
+        if service.credential(target) != value:
+            copied = False
+    await drop(item.addon_key, copied)
+    logger.info("the add-on %s now uses the network route (%s)", item.addon_key, route)
+    return True
+
+
 async def migrate_addon_routes(
     service: NetworkRouteService,
     take: Callable[[], Awaitable[list[Any]]],
@@ -1427,53 +1485,9 @@ async def migrate_addon_routes(
         if route not in ("direct", "proxy", "tailscale"):
             continue
         try:
-            new = adopt_settings(
-                service.settings,
-                addon_key=item.addon_key,
-                route=route,
-                proxy_url=getattr(item, "proxy_url", None),
-                proxy_username=getattr(item, "proxy_username", None),
-                tailscale_exit_node=getattr(item, "tailscale_exit_node", None),
-            )
-        except ValueError:
-            # Its own route settings stay: dropped, the add-on would go out
-            # directly. It keeps its own route, and the next start tries
-            # again (an owner may correct the settings meanwhile).
-            logger.warning(
-                "the add-on %s has a %s route palaia cannot adopt; it keeps its own route "
-                "settings until they are corrected",
-                item.addon_key,
-                route,
-            )
-            continue
-        copied = True
-        credentials: dict[str, str | None] = {}
-        expected: dict[str, str] = {}
-        for source_attr, target in (
-            ("proxy_password_secret", PROXY_PASSWORD_SECRET),
-            ("tailscale_auth_key_secret", TAILSCALE_AUTH_KEY_SECRET),
-        ):
-            source = getattr(item, source_attr, None)
-            if not source:
-                continue
-            value = secrets_get(source)
-            if value is None:
-                continue
-            if not _credential_belongs(new, item, source_attr):
-                copied = False
-                continue
-            if service.credential(target) is None:
-                credentials[target] = value
-            expected[target] = value
-        await service.change(new, credentials)
-        # The add-on's own secret is deleted only once its copy reads back
-        # as the route's (#1242); one that differs stays.
-        for target, value in expected.items():
-            if service.credential(target) != value:
-                copied = False
-        await drop(item.addon_key, copied)
-        adopted += 1
-        logger.info("the add-on %s now uses the network route (%s)", item.addon_key, route)
+            adopted += await _migrate_addon_route(service, item, route, drop, secrets_get)
+        except Exception:  # noqa: BLE001 - the others still move; tried again at the next start
+            logger.exception("could not move the route settings of the add-on %s", item.addon_key)
     return adopted
 
 
@@ -1538,9 +1552,13 @@ class NetworkRouteRuntime:
                     await self.service.reapply_if_needed()
                 else:
                     await self.service.refresh_gateway()
-                    await self.service.recheck_addons()
             except Exception:  # noqa: BLE001
                 logger.exception("could not refresh the route gateway's state")
+            try:
+                # Whatever became of the gateway: no add-on goes out another way.
+                await self.service.recheck_addons()
+            except Exception:  # noqa: BLE001
+                logger.exception("could not check the add-ons' network route")
 
     async def secret_changed(self, name: str) -> None:
         await self.service.secret_changed(name)

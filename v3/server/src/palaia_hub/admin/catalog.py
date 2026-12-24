@@ -1527,8 +1527,8 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "palaia_addon_remove",
             "add-ons",
             "Remove an installed add-on: its tools leave every tool set and its container stops. "
-            "Its data stays on the server, and installing it again uses it again, unless "
-            "delete_data is true.",
+            "Its data stays on the server, unless delete_data is true, and the same add-on "
+            "from the same source uses it when it is installed again.",
             "DELETE",
             "/api/market/installed/{upstream_key}",
             params={"upstream_key": "The installed add-on's key."},
@@ -1546,7 +1546,10 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "palaia_addon_kept_data",
             "add-ons",
             "The data removed add-ons left on this server (kept when they were removed): "
-            "addon_key, entry_id, name and removed_at of each.",
+            "addon_key, entry_id, name and removed_at of each. Only the add-on that left the "
+            "data gets it again. An empty entry_id means palaia does not know whose data it is. "
+            "An install refused because of such data goes through once it is deleted with "
+            "palaia_addon_delete_kept_data.",
             "GET",
             "/api/market/kept-data",
             read_only=True,

@@ -4,7 +4,7 @@ description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un co
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "118e78c93d"
+  browsing-and-installing: "a590067af0"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
@@ -88,6 +88,11 @@ nuovo il componente, sono di nuovo lì. La finestra di rimozione ha una casella 
 anche i suoi dati … per sempre** se vuoi che spariscano anche quelli. I dati conservati
 sono elencati nella scheda Installati sotto **Dati conservati**, con **Installa di
 nuovo** e un pulsante cestino per eliminarli per sempre.
+
+Solo lo stesso componente dalla stessa fonte riceve di nuovo i dati, in qualunque
+versione. Se un altro componente dovesse usare lo stesso posto, o palaia non sa di chi
+sono i dati, l'installazione si ferma e dice quali dati sono di intralcio; se non ti
+servono più, eliminali in **Dati conservati** e installa di nuovo.
 
 ## Cambiare le impostazioni di uno strumento {#changing-a-tools-settings}
 

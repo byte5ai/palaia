@@ -779,7 +779,10 @@ and [`palaia-updater.service`](pi-image/systemd/palaia-updater.service)).
   socket or path unit that ran before and does not run any more, or a stop
   of the updater. The old files are kept next to the new ones
   (`.palaia-updater-old-*`) until the update is through and come back by a
-  rename, which needs no free space.
+  rename, which needs no free space and no log. Units that ran before are
+  started again even if the update left them stopped or failed; units that
+  were off stay off. When systemd does not answer which of them run, the
+  update ends before it changes anything.
 - **What it reports.** Progress and result go to `host/update-status.json`
   (`running`, `done`, `failed` or `rejected`, the versions, one plain
   sentence and the last log lines), which the dashboard shows. Every end

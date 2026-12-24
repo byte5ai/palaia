@@ -110,10 +110,27 @@ Owner decisions after the second review of the Add-ons page.
   `false`). The container and its network go either way, and so do the keys
   and secrets the install stored (a new install asks for them again); the
   add-on's volume stays unless `delete_data`. Installing the same add-on
-  again uses it again: the volume is named by the add-on's key, which comes
-  from the entry id.
+  again uses it again.
+- **Whose data it is.** The volume is named by the add-on's key, which
+  several entry ids share (`acme.tool`, `acme-tool`), so the name decides
+  nothing. A kept volume belongs to the entry id that left it **and** where
+  that add-on came from: palaia's official catalog, or else the same source
+  (`provenance`) with the same image repository, whatever its version. An
+  add-on recorded as `curated` by rc23 or earlier with an image of palaia's
+  own counts as official. An install that would mount data of another
+  add-on, or data nobody is recorded for (left behind by an earlier
+  version, or the lists were lost), is refused with 409 before anything
+  starts; the message names the data and where to delete it. Data nobody is
+  recorded for is then listed as kept data with an empty `entry_id`, so it
+  can be deleted; it is never handed out. When the supervisor cannot say
+  whether there is data, the install is refused with 503, unless the kept
+  data is known to be the add-on's own. An update to an entry with the
+  installed add-on's id from another source is refused the same way and not
+  offered. Install, removal and deletion of the data under one key run one
+  after the other.
 - **Kept data.** The hub remembers the data a removal kept
   (`market_kept_data.json` in the hub home, a SPEC-707 state file).
+  Each record also has the add-on's `provenance` and `installed_ref`.
   `GET /api/market/kept-data` lists `{addon_key, entry_id, name,
   removed_at}` for every removed add-on whose volume is still there (a
   record whose volume is gone is dropped); `DELETE
@@ -147,6 +164,8 @@ Owner decisions after the second review of the Add-ons page.
       ends the record, kept data is deleted on request and never while in
       use (`tests/market/test_kept_data.py`); an ordered-list value takes
       only its choices, once, in order (`test_trust_and_languages.py`)
+- [x] kept data goes only to the add-on that left it
+      (`tests/market/test_kept_data_owner.py`)
 
 ## Non-goals
 Auto-updates; third-party submission flow; ratings/reviews; MCPB authoring

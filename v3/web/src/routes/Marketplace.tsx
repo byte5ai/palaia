@@ -1072,12 +1072,18 @@ function KeptDataRow({ kept, onChanged }: { kept: KeptAddonData; onChanged: () =
       <ListRow
         icon={<AddonMark name={kept.name} />}
         title={kept.name}
-        description={t.keptSince(shortDate(new Date(kept.removed_at * 1000).toISOString(), locale))}
+        description={
+          kept.entry_id
+            ? t.keptSince(shortDate(new Date(kept.removed_at * 1000).toISOString(), locale))
+            : t.keptUnknown
+        }
         trailing={
           <span className="addons-row__actions">
-            <LinkButton size="sm" to={`/add-ons?install=${encodeURIComponent(kept.entry_id)}`}>
-              {t.installAgain}
-            </LinkButton>
+            {kept.entry_id ? (
+              <LinkButton size="sm" to={`/add-ons?install=${encodeURIComponent(kept.entry_id)}`}>
+                {t.installAgain}
+              </LinkButton>
+            ) : null}
             <IconButton
               title={t.keptDeleteOf(kept.name)}
               className="iconbtn--danger"

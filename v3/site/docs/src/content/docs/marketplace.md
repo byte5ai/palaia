@@ -77,6 +77,11 @@ install the add-on again. The remove dialog has a box **Also delete its data
 Installed tab under **Kept data**, with **Install again** and a trash button
 to delete it for good.
 
+Only the same add-on from the same source gets the data again, in whatever
+version. If another add-on would use the same place, or palaia does not know
+whose data it is, the install stops and says which data is in the way; delete
+it under **Kept data** if you no longer need it, then install again.
+
 ## Changing a tool's settings
 
 You never need to remove a tool to change what you entered for it. On the

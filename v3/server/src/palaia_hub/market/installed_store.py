@@ -271,6 +271,14 @@ class InstalledAddonRecord:
     #: listing at install or update: ``env``, ``settings`` or ``ignored``.
     #: ``None`` in a record written before; filled in at the next start.
     network_route: str | None = None
+    #: The container whose direct way out palaia took away because the route
+    #: is not direct (SPEC-709): back on direct, exactly this one gets it
+    #: back. ``None``: none, or it was put on its route since.
+    cut_off_container: str | None = None
+    #: The container palaia stopped because it could not be put on its route
+    #: and would still have gone out directly, with its start time: palaia
+    #: starts it again once it can, unless somebody started it meanwhile.
+    route_stopped: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -293,6 +301,8 @@ class InstalledAddonRecord:
             "unused_secrets": list(self.unused_secrets),
             "auth_env": self.auth_env,
             "network_route": self.network_route,
+            "cut_off_container": self.cut_off_container,
+            "route_stopped": self.route_stopped,
         }
 
     @classmethod
@@ -327,6 +337,8 @@ class InstalledAddonRecord:
             unused_secrets=_list_of_names(data, "unused_secrets"),
             auth_env=_text(data, "auth_env", optional=True),
             network_route=_route_mode(data),
+            cut_off_container=_text(data, "cut_off_container", optional=True),
+            route_stopped=_text(data, "route_stopped", optional=True),
         )
 
 
@@ -374,8 +386,9 @@ class InstalledAddonStore:
             parse=_parse,
             dump=_dump,
             default=dict,
-            fix="Fix: restore the file from a backup, or remove it; palaia then lists no "
-            "add-on as installed, and each one is installed again from Add-ons.",
+            fix="Fix: restore the file from a backup. Without one, remove it: palaia then "
+            "lists no add-on as installed and no longer knows whose data is on the server, so "
+            "it asks you to delete an add-on's data before you install that add-on again.",
         )
         # A new version a process end left aside is never published: it goes
         # at the start (SPEC-707), under the lock every write holds.

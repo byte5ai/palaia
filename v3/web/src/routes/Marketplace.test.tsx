@@ -1487,6 +1487,22 @@ describe("removing keeps the data unless the owner says otherwise", () => {
     await waitFor(() => expect(remove).toHaveBeenCalledWith("palaia-finance"));
     await waitFor(() => expect(screen.queryByTestId("kept-data")).toBeNull());
   });
+
+  it("offers only to delete data palaia does not know the add-on of", async () => {
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    vi.spyOn(api, "listKeptAddonData").mockResolvedValue([
+      { addon_key: "acme-tool", entry_id: "", name: "acme-tool", removed_at: 1_766_000_000 },
+    ]);
+
+    mount("/add-ons");
+
+    const section = await screen.findByTestId("kept-data");
+    expect(within(section).getByText(/^palaia does not know which add-on left this data/)).toBeInTheDocument();
+    expect(within(section).queryByText(/^Removed on /)).toBeNull();
+    expect(within(section).queryByRole("link", { name: "Install again" })).toBeNull();
+    expect(within(section).getByRole("button", { name: "Delete the data of acme-tool" })).toBeInTheDocument();
+  });
 });
 
 describe("where an add-on comes from (owner decision 2026-12-12)", () => {

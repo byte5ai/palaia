@@ -347,10 +347,10 @@ async def test_an_add_on_started_outside_palaia_never_has_a_direct_way_out_on_a_
         assert fake.applied[-1][1].route is not None
         assert service.applied_routes()[KEY] == fake.applied[-1][1].route_fingerprint()
 
-        # All confirmed: the next look asks the supervisor about none.
-        fake.available = False
+        # On its route: the next look changes nothing.
+        applied = len(fake.applied)
         await service.recheck_routes()
-        assert service.route_failures() == {}
+        assert len(fake.applied) == applied and service.route_failures() == {}
 
 
 async def test_back_on_direct_a_cut_off_add_on_gets_its_way_out_again(
@@ -365,13 +365,12 @@ async def test_back_on_direct_a_cut_off_add_on_gets_its_way_out_again(
         routes = Routes()
         service.route_provider = routes
         await service.apply_routes()
+        assert fake._status(KEY).network is False
         routes.direct = True
         await service.apply_routes()
-        fake.stopped.discard(KEY)
-        # It runs with the labels of the direct route, but was cut off.
-        assert fake._status(KEY).network is False
-        await service.recheck_routes()
+        # At once, however it is started next; still not by palaia.
         assert fake._status(KEY).network is True
+        assert KEY in fake.stopped
 
 
 async def test_a_direct_add_on_that_is_stopped_keeps_its_way_out(
