@@ -8,14 +8,19 @@ is the service's own.
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from palaia_hub.agents.runtime import AskingChat
-from palaia_hub.agents.service import AgentService
+from palaia_hub.agents.service import MAX_WAITING_RUNS, AgentService
 from palaia_hub.agents.store import AgentError, AgentJournal, AgentStore
+from palaia_hub.automations.dispatcher import AutomationDispatcher
+from palaia_hub.automations.models import AgentAction
+from palaia_hub.automations.outbox import AutomationOutbox
+from palaia_hub.automations.store import AutomationStore
 from palaia_hub.curator.models import SessionResult
 from palaia_hub.curator.session import SessionRequest
 from palaia_hub.events.schema import Envelope
@@ -591,3 +596,202 @@ async def test_asking_chat_is_part_of_the_run_context(harness: Harness) -> None:
     await service.on_telegram_message(["watcher"], _message("hi", message_id=9))
     await until(lambda: bool(contexts))
     assert contexts == [AskingChat(bot="ops", chat="-555", message_id=9)]
+
+
+# ------------------------------------------- automations' orders (#1260)
+
+
+def _reopened(harness: Harness, tmp_path: Path) -> tuple[AgentService, ScriptedRunner]:
+    """The hub's agents after a restart, on the same files."""
+    runner = ScriptedRunner()
+    return (
+        AgentService(
+            AgentStore(tmp_path / "agents"),
+            AgentJournal(tmp_path / "agents" / "journal.sqlite3"),
+            profiles=harness.host,
+            runner_factory=runner.factory,
+            tokens=harness.tokens,
+            local_base_url="http://127.0.0.1:8765",
+            agents_home=tmp_path / "agents",
+            jobs=harness.jobs,
+            hub_model=lambda: harness.hub_model[0],
+            clock=harness.clock,
+        ),
+        runner,
+    )
+
+
+def _blocked(harness: Harness) -> asyncio.Event:
+    gate = asyncio.Event()
+
+    async def model(request: SessionRequest) -> SessionResult:
+        await gate.wait()
+        return SessionResult(exit_code=0)
+
+    harness.runner.behaviour = model
+    return gate
+
+
+def _idle(service: AgentService) -> bool:
+    return not service.view(service.store.require("watcher"))["running"]
+
+
+async def test_an_order_delivered_again_after_a_crash_runs_once(
+    harness: Harness, tmp_path: Path
+) -> None:
+    """#1260 item 1: the hub stopped after the order was kept and before the
+    automations' outbox noted it as delivered. The journal restores the order
+    and the outbox delivers it again: one run, also when the redelivery comes
+    after that run ended."""
+    outbox = AutomationOutbox(tmp_path / "outbox.sqlite3")
+    rules = AutomationStore(tmp_path / "automations")
+    service = harness.service
+    _blocked(harness)
+    await service.create("watcher", spec())
+    await service.run_now("watcher")
+    await until(lambda: bool(harness.runner.requests))
+    rules.create(
+        name="nightly", trigger_event="inbox.captured", action=AgentAction(agent="watcher")
+    )
+    crashed = AutomationDispatcher(rules, outbox, agents=service)
+
+    def stop(row_id: int) -> None:
+        raise asyncio.CancelledError
+
+    outbox.mark_delivered = stop  # type: ignore[method-assign]
+    crashed.on_event(Envelope(event="inbox.captured", data={"title": "Hi"}, origin="test"))
+    with pytest.raises(asyncio.CancelledError):
+        await crashed.deliver_due()
+    await service.aclose()
+    outbox.close()
+
+    restarted, runner = _reopened(harness, tmp_path)
+    outbox = AutomationOutbox(tmp_path / "outbox.sqlite3")
+    try:
+        await restarted.start()
+        await until(lambda: len(runner.requests) == 1)
+        await until(lambda: _idle(restarted))
+        outbox.recover_interrupted()
+        await AutomationDispatcher(rules, outbox, agents=restarted).deliver_due()
+        assert [row.status for row in outbox.all_rows()] == ["delivered"]
+        await until(lambda: _idle(restarted))
+        assert len(runner.requests) == 1
+    finally:
+        await restarted.aclose()
+        restarted.journal.close()
+        outbox.close()
+
+
+async def test_an_order_refused_once_is_taken_when_it_comes_again(harness: Harness) -> None:
+    """Only a taken order counts as taken: the automation offers a refused
+    one again under the same id."""
+    service = harness.service
+    await service.create("watcher", spec(enabled=False))
+    assert await service.on_automation("watcher", "rule", "text", delivery="d1") == "disabled"
+    await service.set_enabled("watcher", True)
+    assert await service.on_automation("watcher", "rule", "text", delivery="d1") == "started"
+    await until(lambda: len(harness.runner.requests) == 1)
+
+
+async def test_an_order_is_in_the_journal_until_its_run_is(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1260 item 2: whatever moment the hub stops at, the journal holds the
+    order or its run. Looked at from outside at every commit."""
+    service = harness.service
+    await service.create("watcher", spec())
+    seen: list[tuple[int, int]] = []
+    other = sqlite3.connect(service.journal.path)
+
+    def look(statement: str) -> None:
+        orders = other.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
+        runs = other.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+        seen.append((orders, runs))
+
+    try:
+        assert await service.on_automation("watcher", "rule", "text") == "started"
+        service.journal._conn.set_trace_callback(look)
+        await until(lambda: _idle(service))
+    finally:
+        service.journal._conn.set_trace_callback(None)
+        other.close()
+    assert (1, 0) in seen and (0, 1) in seen
+    assert (0, 0) not in seen
+
+
+async def test_orders_that_find_the_queue_full_after_a_restart_still_run(
+    harness: Harness, tmp_path: Path
+) -> None:
+    """#1260 item 3: eleven orders were taken; after the restart a message
+    takes the running slot first, ten orders fill the queue and the eleventh
+    was deleted."""
+    service = harness.service
+    _blocked(harness)
+    await service.create("watcher", spec(limits={"max_runs_per_day": 50}))
+    for n in range(MAX_WAITING_RUNS + 1):
+        assert await service.on_automation("watcher", "rule", f"order-{n:02d}") in (
+            "started",
+            "queued",
+        )
+    await service.aclose()  # before the first one's run started
+
+    restarted, runner = _reopened(harness, tmp_path)
+    gate = asyncio.Event()
+
+    async def model(request: SessionRequest) -> SessionResult:
+        await gate.wait()
+        return SessionResult(exit_code=0)
+
+    runner.behaviour = model
+    try:
+        assert len(restarted.journal.orders()) == MAX_WAITING_RUNS + 1
+        await restarted._mount(restarted.store.require("watcher"))
+        await restarted.on_telegram_message(["watcher"], _message("hello", message_id=1))
+        await restarted.start()
+        assert len(restarted.journal.orders()) == MAX_WAITING_RUNS + 1
+        gate.set()
+        await until(lambda: len(runner.requests) == MAX_WAITING_RUNS + 2)
+        await until(lambda: _idle(restarted))
+        prompts = [r.prompt for r in runner.requests]
+        for n in range(MAX_WAITING_RUNS + 1):
+            assert sum(f"order-{n:02d}" in p for p in prompts) == 1
+        assert restarted.journal.orders() == []
+    finally:
+        await restarted.aclose()
+        restarted.journal.close()
+
+
+async def test_switching_an_agent_off_drops_the_orders_without_room_too(
+    harness: Harness,
+) -> None:
+    service = harness.service
+    gate = _blocked(harness)
+    await service.create("watcher", spec())
+    await service.run_now("watcher")
+    await until(lambda: bool(harness.runner.requests))
+    assert await service.on_automation("watcher", "rule", "one") == "queued"
+    service.journal.add_order("watcher", "rule", "two")  # kept, no room in the queue
+    await service.set_enabled("watcher", False)
+    assert service.journal.orders() == []
+    gate.set()
+    await until(lambda: _idle(service))
+    assert len(harness.runner.requests) == 1
+
+
+def test_a_journal_from_rc23_keeps_its_orders(tmp_path: Path) -> None:
+    path = tmp_path / "journal.sqlite3"
+    old = sqlite3.connect(path)
+    old.execute(
+        "CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, "
+        "automation TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL)"
+    )
+    old.execute("INSERT INTO orders VALUES (1, 'watcher', 'rule', 'kept', '2026-12-24T10:00:00Z')")
+    old.commit()
+    old.close()
+    journal = AgentJournal(path)
+    try:
+        assert [o.text for o in journal.orders()] == ["kept"]
+        assert journal.add_order("watcher", "rule", "new", "d1") == 2
+        assert journal.add_order("watcher", "rule", "new", "d1") is None
+    finally:
+        journal.close()

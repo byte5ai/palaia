@@ -258,12 +258,21 @@ class AutomationOutbox:
             ).fetchall()
         return [_row_to_delivery(row) for row in rows]
 
-    def mark_sending(self, row_id: int) -> None:
+    def mark_sending(self, row_id: int, *, rendered_action: dict[str, Any] | None = None) -> None:
         """Record, durably and before anything is sent, that an attempt is
         being handed over now (issue #1153): a stop before its outcome is
         written leaves the row ``interrupted`` (:meth:`recover_interrupted`)
-        instead of looking as if nothing had been tried."""
+        instead of looking as if nothing had been tried.
+
+        ``rendered_action`` replaces the row's payload in the same commit:
+        a row an earlier version queued without everything its request is
+        made of, so that every attempt sends the same (issues #1258, #1260)."""
         with self._lock:
+            if rendered_action is not None:
+                self._conn.execute(
+                    "UPDATE deliveries SET rendered_action = ? WHERE id = ?",
+                    (json.dumps(rendered_action), row_id),
+                )
             self._conn.execute(
                 "UPDATE deliveries SET attempt_state = 'sending' WHERE id = ?", (row_id,)
             )

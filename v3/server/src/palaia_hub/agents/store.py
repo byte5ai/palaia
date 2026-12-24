@@ -16,7 +16,7 @@ import sqlite3
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -200,9 +200,19 @@ CREATE TABLE IF NOT EXISTS orders (
     agent TEXT NOT NULL,
     automation TEXT NOT NULL,
     text TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    delivery TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS taken_deliveries (
+    delivery TEXT PRIMARY KEY,
+    agent TEXT NOT NULL,
+    at TEXT NOT NULL
 );
 """
+
+#: How long the journal remembers which automation deliveries an agent took
+#: (#1260): longer than the automations' outbox keeps one waiting.
+TAKEN_DELIVERIES_DAYS = 30
 
 
 @dataclass(frozen=True)
@@ -227,6 +237,9 @@ class AgentJournal:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(_SCHEMA)
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(orders)")}
+        if "delivery" not in columns:  # a journal from before rc24
+            self._conn.execute("ALTER TABLE orders ADD COLUMN delivery TEXT NOT NULL DEFAULT ''")
         self._conn.commit()
         harden_file(self.path)
 
@@ -237,15 +250,26 @@ class AgentJournal:
     # ------------------------------------------------------------------ runs
 
     def start_run(
-        self, agent: str, trigger: TriggerKind, detail: str, *, day: str, test: bool
+        self,
+        agent: str,
+        trigger: TriggerKind,
+        detail: str,
+        *,
+        day: str,
+        test: bool,
+        order: int | None = None,
     ) -> int:
-        with self._lock:
+        """Journal a run as running. ``order``: the automation's order it
+        carries out, taken off the waiting orders in the same transaction, so
+        a stop at any moment leaves either the order or its run (#1260)."""
+        with self._lock, self._conn:
             cursor = self._conn.execute(
                 "INSERT INTO runs (agent, trigger, trigger_detail, started_at, outcome, test, "
                 "day) VALUES (?, ?, ?, ?, 'running', ?, ?)",
                 (agent, trigger, detail[:300], now_iso(), int(test), day),
             )
-            self._conn.commit()
+            if order is not None:
+                self._conn.execute("DELETE FROM orders WHERE id = ?", (order,))
             return int(cursor.lastrowid or 0)
 
     def record_skipped(
@@ -257,8 +281,9 @@ class AgentJournal:
         *,
         day: str,
         test: bool = False,
+        order: int | None = None,
     ) -> int:
-        run_id = self.start_run(agent, trigger, detail, day=day, test=test)
+        run_id = self.start_run(agent, trigger, detail, day=day, test=test, order=order)
         self.finish_run(run_id, outcome="skipped", detail=reason, duration=0.0)
         return run_id
 
@@ -370,25 +395,52 @@ class AgentJournal:
 
     def forget(self, agent: str) -> None:
         with self._lock:
-            for table in ("runs", "proactive", "schedule_state", "step_data", "orders"):
+            for table in (
+                "runs",
+                "proactive",
+                "schedule_state",
+                "step_data",
+                "orders",
+                "taken_deliveries",
+            ):
                 self._conn.execute(f"DELETE FROM {table} WHERE agent = ?", (agent,))  # noqa: S608
             self._conn.commit()
 
     # ------------------------------------------------------------- orders
 
-    def add_order(self, agent: str, automation: str, text: str) -> int:
-        with self._lock:
+    def add_order(self, agent: str, automation: str, text: str, delivery: str = "") -> int | None:
+        """Keep an order, and that ``delivery`` (the automation's durable id
+        for it) was taken; ``None`` when that delivery was taken before."""
+        with self._lock, self._conn:
+            if delivery:
+                self._conn.execute(
+                    "DELETE FROM taken_deliveries WHERE at < ?",
+                    (now_iso(datetime.now(UTC) - timedelta(days=TAKEN_DELIVERIES_DAYS)),),
+                )
+                taken = self._conn.execute(
+                    "INSERT INTO taken_deliveries (delivery, agent, at) VALUES (?, ?, ?) "
+                    "ON CONFLICT (delivery) DO NOTHING",
+                    (delivery, agent, now_iso()),
+                )
+                if not taken.rowcount:
+                    return None
             cursor = self._conn.execute(
-                "INSERT INTO orders (agent, automation, text, created_at) VALUES (?, ?, ?, ?)",
-                (agent, automation, text, now_iso()),
+                "INSERT INTO orders (agent, automation, text, created_at, delivery) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (agent, automation, text, now_iso(), delivery),
             )
-            self._conn.commit()
             return int(cursor.lastrowid or 0)
 
-    def remove_order(self, order_id: int) -> None:
-        with self._lock:
+    def drop_order(self, order_id: int) -> None:
+        """Remove an order no run carries out. Its delivery counts as not
+        taken again: handed over once more, it gets an honest answer."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM taken_deliveries WHERE delivery != '' AND delivery = "
+                "(SELECT delivery FROM orders WHERE id = ?)",
+                (order_id,),
+            )
             self._conn.execute("DELETE FROM orders WHERE id = ?", (order_id,))
-            self._conn.commit()
 
     def orders(self) -> list[Order]:
         """The orders taken and not started yet, oldest first."""

@@ -641,8 +641,8 @@ export class Channel {
     this.pending = new Map();
     /** Every answer code shown in this session, oldest first. */
     this.codes = new Set();
-    /** Issue #1084: envelope id → {from, subject, handle, secret, acked}
-     * of the envelopes pushed into the session, newest last: whom
+    /** Issue #1084: envelope id → {from, subject, handle, secret, expiresAt,
+     * acked, closed} of the envelopes pushed into the session, newest last: whom
      * answer_message answers, from the session the envelope reached, and so
      * that none is pushed twice. */
     this.envelopes = new Map();
@@ -659,8 +659,22 @@ export class Channel {
       subject: String(item.envelope.subject || ""),
       handle: this.handle,
       secret: this.secret,
+      // Seconds since 1970, by the hub's clock.
+      expiresAt: Number(item.envelope.expires_at) || Infinity,
       acked: false,
+      closed: false,
     });
+    this._forgetAcknowledged();
+  }
+
+  /** The hub's word that envelopes named as pushed are no longer open in
+   * the inbox — they expired, or were acknowledged some other way (issue
+   * #1260): they are named no more, and make room like acknowledged ones. */
+  _closeEnvelopes(ids) {
+    for (const id of ids) {
+      const envelope = this.envelopes.get(String(id));
+      if (envelope && envelope.handle === this.handle) envelope.closed = true;
+    }
     this._forgetAcknowledged();
   }
 
@@ -671,20 +685,24 @@ export class Channel {
     if (this.envelopes.size <= REMEMBERED_ENVELOPES) return;
     for (const [id, envelope] of this.envelopes) {
       if (this.envelopes.size <= REMEMBERED_ENVELOPES) break;
-      if (envelope.acked) this.envelopes.delete(id);
+      if (envelope.acked || envelope.closed) this.envelopes.delete(id);
     }
   }
 
   /** The envelopes of the current session pushed but not acknowledged: the
    * hub leaves them out of the next wait's batch (issue #1125). At most the
-   * hub's limit; it hands over no more open ones than that (issue #1168). */
-  pushedIds() {
-    const ids = [];
+   * hub's limit; it hands over no more open ones than that (issue #1168).
+   * Ones past their expiry come last, so they never crowd out one that is
+   * still open (issue #1260); they are named while there is room, because
+   * this computer's clock may be ahead of the hub's. */
+  pushedIds(now = Date.now() / 1000) {
+    const open = [];
+    const expired = [];
     for (const [id, envelope] of this.envelopes) {
-      if (ids.length >= REMEMBERED_ENVELOPES) break;
-      if (envelope.handle === this.handle && !envelope.acked) ids.push(id);
+      if (envelope.handle !== this.handle || envelope.acked || envelope.closed) continue;
+      (envelope.expiresAt > now ? open : expired).push(id);
     }
-    return ids;
+    return [...open, ...expired].slice(0, REMEMBERED_ENVELOPES);
   }
 
   /** Acknowledges a pushed envelope in the inbox of the session it reached,
@@ -940,8 +958,15 @@ export class Channel {
 
   async run() {
     let attempt = 0;
+    // Whether the last wait brought envelopes, so more may follow at once.
+    let mail = false;
     while (!this.stopped) {
       try {
+        if (this.handle && this.superseded && this.takeover && !mail) {
+          // Superseded, and only waiting for room for the rest of its mail
+          // (issue #1260): the person wants the channel back now.
+          this.handle = null;
+        }
         if (!this.handle && !(await this._open())) {
           await this._pause(this.busyRetryMs);
           continue;
@@ -975,6 +1000,12 @@ export class Channel {
           throw new Error("reopening the channel");
         }
         attempt = 0;
+        if (result.structuredContent?.superseded === true && !this.superseded) {
+          this.superseded = true;
+          this._forgetPrompts();
+        }
+        mail = (result.structuredContent?.envelopes ?? []).length > 0;
+        this._closeEnvelopes(result.structuredContent?.closed ?? []);
         for (const message of result.structuredContent?.messages ?? []) {
           this._deliver(message);
         }

@@ -183,6 +183,11 @@ class TargetService:
         #: Operations with an attempt running in this process: a redelivery
         #: of one of them is a duplicate, whatever its state (issue #1198).
         self._running: set[str] = set()
+        for target in store.records():
+            # One loaded invalid takes no call; what its identity really is
+            # shows once it is saved valid.
+            if store.problem(target.name) is None:
+                ledger.sync_generation(target.name, target.session_generation())
 
     # -------------------------------------------------------------- queries
 
@@ -431,7 +436,9 @@ class TargetService:
             wait_for_reply=wait_for_reply,
             operation=operation,
         )
-        self._note(operation, result)
+        #: Whether an attempt so far may have reached the target. Kept across
+        #: the attempts: a later one that surely failed says nothing about it.
+        unclear = self._note(operation, result)
         for delay in _BACKGROUND_BACKOFF[: BACKGROUND_ATTEMPTS - 1]:
             if result.ok or not result.retryable:
                 return result
@@ -448,19 +455,22 @@ class TargetService:
                 first_attempt=False,
                 wait_for_reply=wait_for_reply,
             )
-            self._note(operation, result)
+            unclear = self._note(operation, result, unclear=unclear)
         return result
 
-    def _note(self, operation: str | None, result: CallResult) -> None:
-        """Keep what an attempt of ``operation`` did, so a redelivery after
-        a restart resumes it only if it certainly never arrived (issue
-        #1198). A duplicate refusal changes nothing."""
+    def _note(self, operation: str | None, result: CallResult, *, unclear: bool = False) -> bool:
+        """Keep what the attempts of ``operation`` did, so a redelivery after
+        a restart resumes it only if none of them can have arrived (issues
+        #1198, #1260). ``unclear``: an earlier one may have; returns whether
+        one may have by now. A duplicate refusal changes nothing."""
+        unclear = unclear or not (result.ok or result.not_arrived or result.duplicate)
         if operation is None or result.duplicate:
-            return
+            return unclear
         if result.ok:
             self.ledger.mark_operation(operation, DONE)
-        elif result.not_arrived:
+        elif not unclear:
             self.ledger.mark_operation(operation, UNDELIVERED)
+        return unclear
 
     def call_in_background(
         self,

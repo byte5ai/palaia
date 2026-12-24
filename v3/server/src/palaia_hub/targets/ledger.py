@@ -16,7 +16,10 @@ admission under the same key is refused as a duplicate and takes no slot,
 unless every attempt so far certainly did not reach the target and none is
 running (:data:`UNDELIVERED`): then it resumes under the same key and slot,
 so a message whose in-memory retries a restart cut off is still delivered
-once Telegram hands it over again (issue #1198). Kept for
+once Telegram hands it over again (issue #1198). The key also keeps which
+target and rule it was admitted for: resumed for another one (its route
+changed meanwhile), it needs a slot under that one's limits (issue #1260).
+Kept for
 :data:`OPERATION_WINDOW_SECONDS`: an id and its state, never content.
 
 **Conversations**, for targets that continue a session: ``(target,
@@ -75,7 +78,10 @@ CREATE INDEX IF NOT EXISTS idx_target_calls_rule ON calls(rule, at);
 CREATE TABLE IF NOT EXISTS operations (
     key TEXT PRIMARY KEY,
     at REAL NOT NULL,
-    state TEXT NOT NULL DEFAULT 'pending'
+    state TEXT NOT NULL DEFAULT 'pending',
+    target TEXT NOT NULL DEFAULT '',
+    rule TEXT NOT NULL DEFAULT '',
+    call INTEGER
 );
 CREATE TABLE IF NOT EXISTS conversations (
     target TEXT NOT NULL,
@@ -104,7 +110,8 @@ class Admission:
     #: Refused because this operation was admitted before.
     duplicate: bool = False
     #: Allowed as the resumption of an operation whose earlier attempts
-    #: certainly did not arrive; it took no new slot.
+    #: certainly did not arrive; it took no new slot, unless it now goes to
+    #: another target or belongs to another rule.
     resumed: bool = False
 
 
@@ -128,6 +135,12 @@ class TargetLedger:
             self._conn.execute(
                 "ALTER TABLE operations ADD COLUMN state TEXT NOT NULL DEFAULT 'pending'"
             )
+        if "target" not in operation_columns:
+            # A ledger from before rc24: what an operation was admitted for is
+            # not known, so resuming one checks the limits again.
+            self._conn.execute("ALTER TABLE operations ADD COLUMN target TEXT NOT NULL DEFAULT ''")
+            self._conn.execute("ALTER TABLE operations ADD COLUMN rule TEXT NOT NULL DEFAULT ''")
+            self._conn.execute("ALTER TABLE operations ADD COLUMN call INTEGER")
         columns = {row[1] for row in self._conn.execute("PRAGMA table_info(conversations)")}
         if "generation" not in columns:
             # A ledger from before issue #1154: its sessions have no
@@ -159,7 +172,9 @@ class TargetLedger:
         and, when ``operation`` names it, only if that operation was never
         admitted before. With ``resume`` (the caller runs no attempt of it
         now), an operation whose attempts so far certainly did not arrive is
-        allowed again, under its first slot.
+        allowed again, under its first slot; for another target or rule than
+        it was admitted for, only if their limits allow it, and its slot moves
+        there.
 
         The checks, the count and the operation's key are one transaction,
         so two calls racing for the last slot cannot both get it, and a
@@ -167,6 +182,9 @@ class TargetLedger:
         """
         now = self._now()
         since = now - WINDOW_SECONDS
+        #: The slot a resumed operation gives up for its new one.
+        moved: int | None = None
+        resumed = False
         with self._lock:
             self._conn.execute("DELETE FROM calls WHERE at < ?", (since,))
             if operation is not None:
@@ -174,40 +192,50 @@ class TargetLedger:
                     "DELETE FROM operations WHERE at < ?", (now - OPERATION_WINDOW_SECONDS,)
                 )
                 seen = self._conn.execute(
-                    "SELECT state FROM operations WHERE key = ?", (operation,)
+                    "SELECT state, target, rule, call FROM operations WHERE key = ?", (operation,)
                 ).fetchone()
                 if seen is not None:
-                    if resume and seen[0] == UNDELIVERED:
+                    if not resume or seen[0] != UNDELIVERED:
+                        self._conn.commit()
+                        return Admission(False, duplicate=True)
+                    if (seen[1], seen[2]) == (target, rule):
                         self._conn.execute(
                             "UPDATE operations SET state = ? WHERE key = ?", (PENDING, operation)
                         )
                         self._conn.commit()
                         return Admission(True, resumed=True)
-                    self._conn.commit()
-                    return Admission(False, duplicate=True)
+                    resumed, moved = True, seen[3]
+            # ``IS NOT``: with no slot to give up, every call counts.
             (target_count,) = self._conn.execute(
-                "SELECT COUNT(*) FROM calls WHERE target = ? AND at >= ?", (target, since)
+                "SELECT COUNT(*) FROM calls WHERE target = ? AND at >= ? AND id IS NOT ?",
+                (target, since, moved),
             ).fetchone()
             if int(target_count) >= target_limit:
                 self._conn.commit()
                 return Admission(False, "target", target_limit)
             if rule_limit is not None:
                 (rule_count,) = self._conn.execute(
-                    "SELECT COUNT(*) FROM calls WHERE rule = ? AND at >= ?", (rule, since)
+                    "SELECT COUNT(*) FROM calls WHERE rule = ? AND at >= ? AND id IS NOT ?",
+                    (rule, since, moved),
                 ).fetchone()
                 if int(rule_count) >= rule_limit:
                     self._conn.commit()
                     return Admission(False, "rule", rule_limit)
-            self._conn.execute(
+            if moved is not None:
+                self._conn.execute("DELETE FROM calls WHERE id = ?", (moved,))
+            slot = self._conn.execute(
                 "INSERT INTO calls(target, rule, at) VALUES (?, ?, ?)", (target, rule, now)
-            )
+            ).lastrowid
             if operation is not None:
                 self._conn.execute(
-                    "INSERT INTO operations(key, at, state) VALUES (?, ?, ?)",
-                    (operation, now, PENDING),
+                    "INSERT INTO operations(key, at, state, target, rule, call) "
+                    "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+                    "state = excluded.state, target = excluded.target, rule = excluded.rule, "
+                    "call = excluded.call",
+                    (operation, now, PENDING, target, rule, slot),
                 )
             self._conn.commit()
-        return Admission(True)
+        return Admission(True, resumed=resumed)
 
     def mark_operation(self, operation: str, state: str) -> None:
         """Record what the attempts of ``operation`` did so far
@@ -313,6 +341,16 @@ class TargetLedger:
                 (target, generation),
             )
             self._conn.commit()
+
+    def sync_generation(self, target: str, generation: str) -> None:
+        """At the hub's start: ``generation`` is the target's as loaded. When
+        ``targets.yaml`` was changed by hand while the hub was stopped, the
+        kept sessions belong to the old one and are dropped, as after a change
+        in the dashboard (issue #1260)."""
+        with self._lock:
+            stored = self._stored_generation(target)
+        if stored is not None and stored != generation:
+            self.set_generation(target, generation, previous=stored)
 
     def forget_target(self, target: str) -> None:
         """Drop the sessions kept for a deleted target. Its calls stay

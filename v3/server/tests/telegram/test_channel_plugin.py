@@ -1286,3 +1286,92 @@ def test_a_messenger_envelope_reaches_the_session_and_the_answer_goes_back(
         assert state(note.id) == "acked"
     finally:
         _stop(plugin.process)
+
+
+def test_an_expired_envelope_does_not_crowd_out_a_new_one() -> None:
+    """#1260 item 5: one of the 500 open envelopes expired and the hub handed
+    over a new one. The plugin still named the first 500, so the new one came
+    again with every wait. Expired ones come last, and what the hub reports
+    closed is named no more."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const limit = m.REMEMBERED_ENVELOPES;"
+        "  const now = Date.now() / 1000;"
+        "  const item = (i, ttl) => ({ envelope: { id: `e${i}`, from: 'peer', type: 'inform',"
+        "    subject: 's', body: 'b', created_at: now, expires_at: now + ttl }, thread: 't' });"
+        "  const waits = [];"
+        "  let channel;"
+        "  const answers = ["
+        "    { messages: [], envelopes: [item(limit, 600)] },"
+        "    { messages: [], envelopes: [], closed: ['e0', 'e1'] },"
+        "    { messages: [], envelopes: [] },"
+        "  ];"
+        "  const hub = { callTool: async (name, args) => {"
+        "    if (name !== 'telegram_channel_wait') return { structuredContent: {} };"
+        "    waits.push(args.pushed || []);"
+        "    if (waits.length === answers.length) channel.stopped = true;"
+        "    return { structuredContent: answers[waits.length - 1] };"
+        "  } };"
+        "  channel = new m.Channel(hub, { name: 'laptop', emit: () => {} });"
+        "  channel.handle = 'h'; channel.secret = 's';"
+        "  for (let i = 0; i < limit; i++) channel._deliverEnvelope(item(i, i ? 600 : -1));"
+        "  await channel.run();"
+        "  console.log(JSON.stringify({ limit, sizes: waits.map((w) => w.length),"
+        "    named: waits.map((w) => ['e0', 'e1', `e${limit}`].filter((id) => w.includes(id))),"
+        "    last: `e${limit}` }));"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    out = json.loads(result.stdout)
+    limit = out["limit"]
+    assert out["sizes"] == [limit, limit, limit - 1]
+    # With room, a locally expired one is still named: clocks may differ.
+    assert out["named"] == [["e0", "e1"], ["e1", out["last"]], [out["last"]]]
+
+
+def test_a_superseded_session_waiting_for_room_can_take_the_channel_back() -> None:
+    """#1260 item 4: the hub keeps a superseded session going while envelopes
+    are held back. It says so, and take_over_channel then takes the name back
+    instead of answering that the session already receives it."""
+    assert _NODE is not None
+    script = (
+        "import(process.argv[1]).then(async (m) => {"
+        "  const calls = [];"
+        "  let waits = 0; let took; let channel;"
+        "  const hub = { callTool: async (name, args) => {"
+        "    calls.push([name, args.handle ?? null, args.takeover === true]);"
+        "    if (name === 'telegram_channel_open')"
+        "      return { structuredContent: { handle: 'h2', session_secret: 's2' } };"
+        "    if (++waits === 2) took = channel.requestTakeover();"
+        "    if (waits === 3) channel.stopped = true;"
+        "    return { structuredContent: { messages: [], envelopes: [],"
+        "      superseded: waits < 3 } };"
+        "  } };"
+        "  channel = new m.Channel(hub, { name: 'laptop', emit: () => {} });"
+        "  channel.handle = 'h1'; channel.secret = 's1';"
+        "  await channel.run();"
+        "  console.log(JSON.stringify({ took, calls, superseded: channel.superseded }));"
+        "});"
+    )
+    result = subprocess.run(  # noqa: S603 - fixed argv, no shell
+        [_NODE, "-e", script, _PLUGIN.as_uri()],
+        capture_output=True,
+        timeout=_TIMEOUT,
+        check=True,
+    )
+    assert json.loads(result.stdout) == {
+        "took": True,
+        "calls": [
+            ["telegram_channel_wait", "h1", False],
+            ["telegram_channel_wait", "h1", False],
+            ["telegram_channel_open", None, True],
+            ["telegram_channel_wait", "h2", False],
+        ],
+        "superseded": False,
+    }

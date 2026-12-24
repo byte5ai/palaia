@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -278,7 +279,9 @@ async def test_an_automation_starts_a_palaia_agent_and_messages_the_messenger(
     sent: list[dict[str, Any]] = []
 
     class Agents:
-        async def on_automation(self, agent: str, automation: str, text: str) -> str:
+        async def on_automation(
+            self, agent: str, automation: str, text: str, *, delivery: str = ""
+        ) -> str:
             if agent != "scout":
                 raise LookupError(f"there is no agent {agent!r}")
             started.append((agent, automation, text))
@@ -318,7 +321,9 @@ class _Agents:
         self.state = state
         self.orders: list[str] = []
 
-    async def on_automation(self, agent: str, automation: str, text: str) -> str:
+    async def on_automation(
+        self, agent: str, automation: str, text: str, *, delivery: str = ""
+    ) -> str:
         self.orders.append(text)
         return self.state
 
@@ -829,3 +834,37 @@ def test_sessions_kept_before_generations_existed_are_adopted(tmp_path: Path) ->
     generation = parse_target(MANAGED).session_generation()
     assert ledger.session_for("support", "telegram:ops:-1", generation) == "sesn_old"
     ledger.close()
+
+
+@pytest.mark.parametrize("missing", [(), ("source",), ("marker", "source")])
+async def test_a_retry_after_a_rename_sends_the_same_request(
+    tmp_path: Path, missing: tuple[str, ...]
+) -> None:
+    """The automation is renamed between two attempts (#1260 item 10): the
+    retry has the same ``Idempotency-Key``, so it must have the same body. A
+    row an earlier version queued without the marker (#1258 item 7: rc22) or
+    the source gets them once, kept before the first attempt."""
+    answers = iter([httpx.Response(503), httpx.Response(503), httpx.Response(200)])
+    svc, fake = service(tmp_path, lambda r: next(answers))
+    svc.store.create(
+        parse_target({"kind": "http", "name": "hook", "url": "https://h.example.com/"})
+    )
+    store, outbox, dispatcher = _dispatcher(tmp_path, svc)
+    automation = store.create(
+        name="old name", trigger_event="inbox.captured", action=TargetAction(target="hook")
+    )
+    dispatcher.on_event(_event())
+    [row] = outbox.all_rows()
+    rendered = {k: v for k, v in row.rendered_action.items() if k not in missing}
+    outbox._conn.execute("UPDATE deliveries SET rendered_action = ?", (json.dumps(rendered),))
+    await dispatcher.deliver_due()
+    store.update(automation.id, name="new name")
+    for _ in range(2):
+        outbox._conn.execute("UPDATE deliveries SET next_attempt_at = 0")
+        await dispatcher.deliver_due()
+    [row] = outbox.all_rows()
+    assert row.status == "delivered"
+    assert len(fake.requests) == 3
+    assert len({r.headers["idempotency-key"] for r in fake.requests}) == 1
+    assert len({r.content for r in fake.requests}) == 1
+    assert "'old name'" in fake.json()["source"]

@@ -460,3 +460,39 @@ async def test_a_compressed_answer_is_read_decoded(tmp_path: Path) -> None:
     result = await svc.test("r")
     assert result.ok, result.detail
     assert result.link == "https://claude.ai/x"
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "<!-- no <![CDATA[ here -->",
+        "<?note <![CDATA[ ?>",
+        "<!-- <![CDATA[ --><a><![CDATA[<!-- ]]></a>",
+    ],
+)
+async def test_a_cdata_marker_in_an_xml_comment_opens_no_section(
+    tmp_path: Path, before: str
+) -> None:
+    """#1260 item 12: the marker inside a comment is text; the placeholder
+    after it is escaped as usual."""
+    from xml.etree import ElementTree
+
+    svc, fake = service(tmp_path, lambda r: httpx.Response(200))
+    svc.store.create(
+        parse_target(
+            {
+                "kind": "http",
+                "name": "xml",
+                "url": "https://h.example/",
+                "content_type": "application/xml",
+                "body_template": (
+                    f"<msg>{before}<text>{{{{text}}}}</text>"
+                    "<raw><![CDATA[{{text}}]]></raw></msg>"
+                ),
+            }
+        )
+    )
+    assert (await svc.test("xml", "Meyer & Partner <x>")).ok
+    root = ElementTree.fromstring(fake.requests[-1].content.decode())
+    assert "Meyer & Partner <x>" in (root.findtext("text") or "")
+    assert "Meyer & Partner <x>" in (root.findtext("raw") or "")

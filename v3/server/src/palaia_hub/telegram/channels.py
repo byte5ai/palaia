@@ -261,6 +261,12 @@ class ChannelBatch(BaseModel):
     #: Messenger envelopes for this session not acked yet (issue #1084),
     #: without the ones the plugin said it already pushed (issue #1125).
     envelopes: list[ChannelEnvelope] = Field(default_factory=list)
+    #: The ids the plugin named as pushed that are no longer open in the
+    #: inbox (acknowledged or expired): it stops naming them (issue #1260).
+    closed: list[str] = Field(default_factory=list)
+    #: A newer session holds the channel; this one only still gets the
+    #: envelopes left in its own inbox (issue #1260).
+    superseded: bool = False
 
 
 class ChannelInfo(BaseModel):
@@ -447,6 +453,19 @@ class _Listener:
         )
         while len(self.relay_chats) > MAX_RELAY_CHATS:
             del self.relay_chats[next(iter(self.relay_chats))]
+
+
+@dataclass
+class _Mail:
+    """One look into a channel session's messenger inbox."""
+
+    envelopes: list[ChannelEnvelope] = field(default_factory=list)
+    #: Whether envelopes stay behind because the session has as many open
+    #: ones as it may (:data:`MAX_OPEN_ENVELOPES`): nothing handed over then
+    #: does not mean the inbox is empty (issue #1260).
+    held_back: bool = False
+    #: Ids named as pushed that are not open any more.
+    closed: list[str] = field(default_factory=list)
 
 
 class SessionChannels:
@@ -663,9 +682,7 @@ class SessionChannels:
         if listener is not None:
             listener.arrived.set()
 
-    async def _mail(
-        self, listener: _Listener, secret: str, pushed: Collection[str]
-    ) -> list[ChannelEnvelope]:
+    async def _mail(self, listener: _Listener, secret: str, pushed: Collection[str]) -> _Mail:
         """The session's envelopes not acked yet, as ``messenger_check``
         hands them over — new ones marked delivered, the ones handed over
         before flagged redelivered — except the ones the plugin already
@@ -673,7 +690,7 @@ class SessionChannels:
         :data:`MAX_OPEN_ENVELOPES` open ones (issue #1168): the rest wait,
         oldest first, until Claude acknowledged some."""
         if self._inbox is None:
-            return []
+            return _Mail()
         handle = listener.handle
         try:
             result = await self._inbox.check(handle, secret)
@@ -681,15 +698,16 @@ class SessionChannels:
             logger.warning(
                 "channel session %s: could not read its messenger inbox: %s", handle, exc
             )
-            return []
+            return _Mail()
         unacked = {envelope.id for envelope in result.envelopes}
         listener.handed &= unacked
         room = MAX_OPEN_ENVELOPES - len(unacked & set(pushed))
-        mail: list[ChannelEnvelope] = []
+        mail = _Mail(closed=[id_ for id_ in pushed if id_ not in unacked])
         for envelope in result.envelopes:
             if envelope.id in pushed:
                 continue
-            if len(mail) >= room:
+            if len(mail.envelopes) >= room:
+                mail.held_back = True
                 break
             thread = envelope.id
             if envelope.reply_to:
@@ -697,12 +715,12 @@ class SessionChannels:
                     thread = (await self._inbox.thread(handle, secret, envelope.id)).root_id
                 except MessengerError:
                     thread = envelope.reply_to
-            mail.append(
+            mail.envelopes.append(
                 ChannelEnvelope(
                     envelope=envelope, thread=thread, redelivered=envelope.id in listener.handed
                 )
             )
-        listener.handed.update(item.envelope.id for item in mail)
+        listener.handed.update(item.envelope.id for item in mail.envelopes)
         return mail
 
     async def wait(
@@ -728,37 +746,23 @@ class SessionChannels:
         over before but not named in ``pushed`` (its answer was lost) comes
         along with the batch. A superseded session is told so only once no
         envelope is left that the plugin did not name in ``pushed``
-        (issue #1167). ``envelopes`` may be a callable: it is asked before
-        every inbox read, so a wait in flight stops reading mail once the
-        profile's messenger is switched off (issue #1193).
+        (issue #1167); while some are held back for lack of room, it keeps
+        waiting for Claude to make some (issue #1260). ``envelopes`` may be a
+        callable: it is asked before every inbox read, so a wait in flight
+        stops reading mail once the profile's messenger is switched off
+        (issue #1193).
         """
         listener = await self._verified(profile, handle, session_secret)
         held = frozenset(pushed)
 
-        async def collect() -> list[ChannelEnvelope]:
+        async def collect() -> _Mail:
             allowed = envelopes() if callable(envelopes) else envelopes
-            return await self._mail(listener, session_secret, held) if allowed else []
+            return await self._mail(listener, session_secret, held) if allowed else _Mail()
 
-        def news(mail: list[ChannelEnvelope]) -> bool:
-            return any(not item.redelivered for item in mail)
+        def news(mail: _Mail) -> bool:
+            return any(not item.redelivered for item in mail.envelopes)
 
-        if listener.superseded and not listener.queue:
-            # Envelopes addressed to this session's handle are still its own:
-            # handed over first, then the session hears it was superseded.
-            # Every one the plugin did not name as pushed counts, handed
-            # over before or not: an earlier answer may have been lost on
-            # the way, and nothing else would ever bring it (issue #1167).
-            mail = await collect()
-            if not mail:
-                raise self._superseded(listener)
-            return ChannelBatch(name=listener.name, handle=handle, envelopes=mail)
-        timeout = min(max(float(wait_seconds), 0.0), MAX_WAIT_SECONDS)
-        listener.waited = True
-        # Cleared before the inbox is read, so an envelope that lands while
-        # it is being read still ends the wait below.
-        listener.arrived.clear()
-        mail = await collect()
-        if not listener.queue and not news(mail) and not listener.superseded and timeout > 0:
+        async def pause() -> None:
             listener.waiting += 1
             try:
                 with contextlib.suppress(TimeoutError):
@@ -766,11 +770,42 @@ class SessionChannels:
             finally:
                 listener.waiting -= 1
                 listener.last_seen_at = self._now()
-            if not listener.superseded:
+
+        timeout = min(max(float(wait_seconds), 0.0), MAX_WAIT_SECONDS)
+        if listener.superseded and not listener.queue:
+            # Envelopes addressed to this session's handle are still its own:
+            # handed over first, then the session hears it was superseded.
+            # Every one the plugin did not name as pushed counts, handed
+            # over before or not: an earlier answer may have been lost on
+            # the way, and nothing else would ever bring it (issue #1167).
+            listener.arrived.clear()
+            mail = await collect()
+            if mail.held_back and not mail.envelopes and timeout > 0:
+                await pause()
                 mail = await collect()
+            if not mail.envelopes and not mail.held_back:
+                raise self._superseded(listener)
+            listener.last_seen_at = self._now()
+            return ChannelBatch(
+                name=listener.name,
+                handle=handle,
+                envelopes=mail.envelopes,
+                closed=mail.closed,
+                superseded=True,
+            )
+        listener.waited = True
+        # Cleared before the inbox is read, so an envelope that lands while
+        # it is being read still ends the wait below.
+        listener.arrived.clear()
+        mail = await collect()
+        if not listener.queue and not news(mail) and not listener.superseded and timeout > 0:
+            await pause()
+            # Also when superseded meanwhile: an envelope may have landed in
+            # the same moment.
+            mail = await collect()
         else:
             listener.last_seen_at = self._now()
-        if listener.superseded and not listener.queue and not mail:
+        if listener.superseded and not listener.queue and not mail.envelopes and not mail.held_back:
             raise self._superseded(listener)
         queued = list(listener.queue)
         listener.queue.clear()
@@ -797,7 +832,14 @@ class SessionChannels:
                 handle,
                 listener.profile,
             )
-        return ChannelBatch(name=listener.name, handle=handle, messages=messages, envelopes=mail)
+        return ChannelBatch(
+            name=listener.name,
+            handle=handle,
+            messages=messages,
+            envelopes=mail.envelopes,
+            closed=mail.closed,
+            superseded=listener.superseded,
+        )
 
     async def relay_recipients(
         self, *, profile: str, handle: str, session_secret: str

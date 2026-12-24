@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +14,7 @@ import httpx
 import pytest
 
 from palaia_hub.targets import Forward
-from palaia_hub.targets.ledger import TargetLedger
+from palaia_hub.targets.ledger import UNDELIVERED, Admission, TargetLedger
 from palaia_hub.targets.service import TargetService, default_client_factory
 from palaia_hub.targets.store import TargetStore, parse_target
 
@@ -590,3 +592,118 @@ async def test_no_secret_value_reaches_a_result_an_event_or_the_log(
         assert secret not in seen
     assert "hello from Anna" not in json.dumps(events)
     assert {name for name, _ in events} == {"target.failed"}
+
+
+async def test_a_target_changed_in_the_file_keeps_its_new_sessions(tmp_path: Path) -> None:
+    """#1260 item 9: the agent's id was changed in ``targets.yaml`` while the
+    hub was stopped. The ledger still held the old generation and refused
+    every new session, so each message started another one."""
+    fake = FakeManagedAgents()
+    svc, _ = service(tmp_path, fake, secrets={"anthropic": API_KEY})
+    _managed(svc, agent_id="agent_022old")
+    old = svc.store.require("support").session_generation()
+    assert svc.ledger.remember_session("support", "telegram:support:-100123", "sesn_old", old)
+    svc.ledger.close()
+    path = svc.store.store_path
+    path.write_text(path.read_text().replace("agent_022old", "agent_011abc"))
+
+    svc, _ = service(tmp_path, fake, secrets={"anthropic": API_KEY})
+    for n in range(3):
+        assert (await svc.call("support", _forward(call_id=f"call-{n}"), rule="r")).ok
+    assert list(fake.sessions) == ["sesn_001"]
+    # A start without a change keeps them.
+    svc.ledger.close()
+    svc, _ = service(tmp_path, fake, secrets={"anthropic": API_KEY})
+    assert (await svc.call("support", _forward(call_id="call-9"), rule="r")).ok
+    assert list(fake.sessions) == ["sesn_001"]
+
+
+async def test_an_attempt_that_may_have_arrived_is_not_forgotten_by_a_later_one(
+    tmp_path: Path,
+) -> None:
+    """#1260 item 7: the first attempt timed out and may have arrived; the
+    later ones never connected. The operation stays unclear, so a redelivery
+    does not hand the message over a second time."""
+    calls: list[int] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("slow", request=request)
+        raise httpx.ConnectError("refused", request=request)
+
+    svc, _ = service(tmp_path, answer)
+    _add(svc, {"kind": "http", "name": "hook", "url": "https://h.example.com/"})
+    result = await svc.call_with_retries("hook", _forward(), rule="r", operation="update-1")
+    assert not result.ok and result.not_arrived
+    assert len(calls) == 4
+
+    def admit() -> Admission:
+        return svc.ledger.admit(
+            target="hook",
+            rule="r",
+            target_limit=20,
+            rule_limit=None,
+            operation="update-1",
+            resume=True,
+        )
+
+    assert admit().duplicate
+
+
+def _admit(ledger: TargetLedger, target: str, rule: str, key: str, **limits: int) -> Admission:
+    return ledger.admit(
+        target=target,
+        rule=rule,
+        target_limit=limits.get("target_limit", 1),
+        rule_limit=limits.get("rule_limit", 1),
+        operation=key,
+        resume=True,
+    )
+
+
+def test_a_message_resumed_for_another_target_needs_a_slot_there(tmp_path: Path) -> None:
+    """#1260 item 8: an update never reached target A; its route was changed
+    to B, whose hourly limit is used up, and the redelivery went to B on A's
+    slot."""
+    ledger = TargetLedger(tmp_path / "targets.sqlite3")
+    try:
+        assert _admit(ledger, "a", "route-1", "update-1").allowed
+        ledger.mark_operation("update-1", UNDELIVERED)
+        assert _admit(ledger, "b", "route-2", "update-2").allowed
+        refused = _admit(ledger, "b", "route-1", "update-1")
+        assert (refused.allowed, refused.limit) == (False, "target")
+        # Its rule's own slot moves along, it is not counted twice.
+        moved = _admit(ledger, "b", "route-1", "update-1", target_limit=2)
+        assert moved.allowed and moved.resumed
+        assert (ledger.calls_last_hour("a"), ledger.calls_last_hour("b")) == (0, 2)
+        # Under way now: a duplicate. Undelivered again: resumes on its slot.
+        assert _admit(ledger, "b", "route-1", "update-1").duplicate
+        ledger.mark_operation("update-1", UNDELIVERED)
+        assert _admit(ledger, "b", "route-1", "update-1").resumed
+        assert ledger.calls_last_hour("b") == 2
+        # Another rule for the same target: that rule's limit counts.
+        ledger.mark_operation("update-1", UNDELIVERED)
+        over = _admit(ledger, "b", "route-2", "update-1", target_limit=5)
+        assert (over.allowed, over.limit) == (False, "rule")
+    finally:
+        ledger.close()
+
+
+def test_an_operation_from_rc23_is_checked_against_the_limits(tmp_path: Path) -> None:
+    path = tmp_path / "targets.sqlite3"
+    old = sqlite3.connect(path)
+    old.execute(
+        "CREATE TABLE operations (key TEXT PRIMARY KEY, at REAL NOT NULL, "
+        "state TEXT NOT NULL DEFAULT 'pending')"
+    )
+    old.execute("INSERT INTO operations VALUES ('update-1', ?, 'undelivered')", (time.time(),))
+    old.commit()
+    old.close()
+    ledger = TargetLedger(path)
+    try:
+        assert _admit(ledger, "b", "route-1", "update-2").allowed
+        assert _admit(ledger, "b", "route-2", "update-1").limit == "target"
+        assert _admit(ledger, "b", "route-2", "update-1", target_limit=2).resumed
+    finally:
+        ledger.close()
