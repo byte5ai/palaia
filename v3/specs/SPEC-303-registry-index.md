@@ -111,7 +111,17 @@ Owner decisions after the second review of the Add-ons page.
   consent and the install resolve an id in palaia's catalog and the
   configured index first, then among the entries added by hand: an entry
   added by hand never stands in for a listed one. `POST /api/market/manual`
-  refuses (409, in the request's language) an id a listed entry uses.
+  refuses (409, in the request's language) an id a listed entry uses. The
+  search applies the same order before it matches the text, whatever
+  `?source=` says, so it never offers an entry its id does not resolve to.
+- **Hidden entries added by hand.** An entry added before a listing took its
+  id is not offered, but stays manageable: the default search and
+  `?source=manual` return it in `hidden` as `{entry, hidden_by, revision}`
+  (`hidden_by` is the name of the listed entry), and Browse lists it at the
+  end. `DELETE /api/market/manual/{id}?revision=` (admin tool
+  `palaia_marketplace_remove_entry`) forgets an entry added by hand, hidden
+  or not: 404 when there is none, 409 when `revision` is not the one of the
+  entry stored now. An add-on installed from it stays installed.
 - **Install records from before.** Until rc23 palaia's own add-ons were
   `curated`, and their install records keep that word. `GET
   /api/market/installed` reports the provenance of the current listing; for

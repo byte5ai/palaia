@@ -4,16 +4,16 @@ description: Añade una herramienta nueva a todas las apps de IA conectadas a la
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "118e78c93d"
+  browsing-and-installing: "fc3d773edb"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "6aa677926b"
+  keeping-tools-current: "f8c4670d7a"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
   finance: "1c92a61705"
   x: "ff2af41569"
-  if-nothing-here-fits: "5c3242a45a"
+  if-nothing-here-fits: "8849d7032a"
 ---
 
 Tu memoria es un tipo de herramienta que una IA puede usar. En
@@ -66,7 +66,9 @@ ahí.
 
 Para una herramienta que se ejecuta en un contenedor, la confirmación muestra
 la versión exacta que ejecutaría; si cambia después de que la miraras, palaia
-no instala nada y te enseña la nueva.
+no instala nada y te enseña la nueva. Lo mismo vale para cualquier
+complemento si cambió su dirección, su acceso o su procedencia: la tarjeta
+vuelve a decir quién está detrás antes de que confirmes.
 
 <!-- screenshot: the install confirmation screen for a container-based tool,
      showing its declared permissions -->
@@ -76,7 +78,8 @@ cuenta, el ID de un proyecto), el panel crea un formulario sencillo a partir
 de lo que la herramienta dice necesitar. Todo lo que normalmente llamarías un
 secreto se guarda aparte y cifrado. palaia solo se lo pasa a esa herramienta o
 al servicio al que se conecta, y nunca vuelve a mostrártelo ni a ti ni a tus
-apps de IA.
+apps de IA. Si desmarcas un servicio antes de confirmar, se descarta lo que
+escribiste para él.
 
 En la pestaña **Instalados**, cada complemento muestra cuántas herramientas
 ofrece y su versión mientras funciona (si no funciona, el motivo que da el
@@ -95,6 +98,9 @@ borrar sus datos … para siempre** por si quieres que desaparezcan también. Lo
 datos conservados aparecen en la pestaña Instalados bajo **Datos
 conservados**, con **Volver a instalar** y un botón de papelera para
 borrarlos para siempre.
+Si el complemento se instaló o se quitó de nuevo mientras un cuadro de
+diálogo de eliminación estaba abierto, palaia no borra nada y muestra la lista
+actual.
 
 ## Cambiar los ajustes de una herramienta {#changing-a-tools-settings}
 
@@ -205,7 +211,8 @@ la ejecuta en esa dirección.
 
 La confirmación muestra el acceso que recibe la nueva versión y lista qué
 ajustes tuyos conserva, cuáles ya no usa (palaia los borra) y cuáles
-guardaría de otra forma. Un ajuste que la nueva versión guarda de otra forma
+guardaría de otra forma. También dice de dónde viene la nueva versión y si
+palaia la ha revisado. Un ajuste que la nueva versión guarda de otra forma
 (por ejemplo, una clave que pasó a ser un ajuste normal) no se puede
 trasladar: solo en ese caso, quita la herramienta y vuelve a instalarla. Para
 un complemento que se ejecuta en su propio contenedor, la confirmación también
@@ -221,7 +228,8 @@ borran las claves que escribiste para él. Una instalación o actualización que
 un reinicio o un corte de luz dejó a medias se termina o se deshace cuando
 palaia vuelve a arrancar. Una actualización que falla mantiene abierto su
 cuadro de diálogo, con el motivo y una confirmación nueva, lista para volver
-a intentarlo. Un complemento cuya versión en marcha no aprobaste
+a intentarlo. Si palaia tampoco puede cargar una nueva, el cuadro de diálogo
+también lo dice y ofrece **Comprobar de nuevo**. Un complemento cuya versión en marcha no aprobaste
 no se conecta, y palaia te dice qué hacer.
 
 ## Versiones nuevas de complementos sin actualizar palaia {#new-add-on-versions-without-a-palaia-update}
@@ -375,7 +383,9 @@ Cualquier herramienta con una dirección en internet se puede añadir a mano.
 En **Explorar**, haz clic en **Añadir una herramienta**, escribe un nombre y
 la dirección https del servidor MCP de la herramienta e instálala como
 cualquier otro complemento. Aparece marcada como **Añadido por ti**: palaia
-no la ha revisado.
+no la ha revisado. Si más tarde un complemento de una lista usa el mismo ID,
+Explorar ofrece ese y muestra el tuyo al final, en **Añadidos por ti, no
+ofrecidos**, donde puedes eliminarlo.
 
 También puedes pedírselo a una app de IA a la que hayas permitido
 [administrar palaia](/manage-palaia/) (**Apps de IA › Administrar palaia**):

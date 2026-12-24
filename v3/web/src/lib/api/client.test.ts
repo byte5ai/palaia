@@ -47,7 +47,7 @@ describe("the double-submit token", () => {
     await api.updateAutomation("a1", { name: "renamed" });
     await api.setHookEnabled("h1", false);
     await api.revokeToken("t1");
-    await api.uninstallAddon("u1");
+    await api.uninstallAddon("u1", 1);
     await api.deleteGatewayProfile("default");
 
     expect(fetchMock).toHaveBeenCalledTimes(6);

@@ -61,7 +61,12 @@ Assistant's add-on store."
    the property of the key that option uses, or lists several (a key and its
    secret, 2026-12-24), so the form shows those fields next to its choice; a
    hub without ordered lists (rc23 and older) shows the setting as text and
-   ignores `options`. Titles, descriptions and option texts come in the
+   ignores `options`. Unticking an option drops what was typed since the form
+   opened into the fields no ticked option uses any more (a plain field goes
+   back to its value from before); a field another ticked option shares keeps
+   it, and a stored key stays until the owner removes it. An install sends
+   only the plan's fields the form shows, and never an empty secret or
+   number. Titles, descriptions and option texts come in the
    owner's language (SPEC-303, amendment 2026-12-23).
 3. **Consent screen before every install** (dashboard-only, per §5.7's
    "security-sensitive administration stays dashboard-only"): shows kind,
@@ -69,11 +74,15 @@ Assistant's add-on store."
    the image pinned to its digest (ADR-008); the confirm button names the action ("Install and
    connect"). An unverified/manual entry gets a visibly stronger warning.
    The consent token is bound to the hash of what would run (the address or
-   the pinned image), the declared permissions and which `config_schema`
-   fields are secrets or folders (rc16 review, for every installable kind);
+   the pinned image), the declared permissions, which `config_schema`
+   fields are secrets or folders (rc16 review, for every installable kind) and
+   who stands behind the entry (`provenance`, `verified`, `maintainer`; rc24
+   review). Translated texts are not part of it;
    an install whose plan changed in between is refused. The consent screen
    renders target, permissions and the form from that plan, not from the
-   list entry, and shows a changed plan again (typed secrets cleared) before
+   list entry; the plan, the consent and the update preview carry `entry`,
+   the listing they were made from, and the review badge, the "not reviewed"
+   notice and the texts come from it alone. It shows a changed plan again (typed secrets cleared) before
    it installs.
    Browse says in plain words what it offers and how to add a tool by hand
    (an AI app allowed to manage palaia, SPEC-703), in the dashboard's five
@@ -81,6 +90,9 @@ Assistant's add-on store."
 4. Update surface: `addon.update_available` event (curated index version vs
    installed), one-click update for containers after the owner confirmed
    the newly pinned image (ADR-008), dashboard badge. No auto-update in v1.
+   When an update fails, its dialog stays open with the reason and a fresh
+   preview. When that preview fails too, both reasons stay, the used consent
+   token is not sent again and the button asks for a new preview.
    **Settings after install** (#844): `POST /api/market/installed/{key}/settings`
    takes new values for the fields of the installed version's form (kept in
    the install record), validated like an install, and the form's required
@@ -111,14 +123,18 @@ Owner decisions after the second review of the Add-ons page.
   and secrets the install stored (a new install asks for them again); the
   add-on's volume stays unless `delete_data`. Installing the same add-on
   again uses it again: the volume is named by the add-on's key, which comes
-  from the entry id.
+  from the entry id. `installed_at` names the installation the owner saw:
+  409 when the add-on was installed anew since, and nothing is removed;
+  required with `delete_data=true` (rc24 review).
 - **Kept data.** The hub remembers the data a removal kept
   (`market_kept_data.json` in the hub home, a SPEC-707 state file).
   `GET /api/market/kept-data` lists `{addon_key, entry_id, name,
-  removed_at}` for every removed add-on whose volume is still there (a
+  removed_at, removal_id}` for every removed add-on whose volume is still there (a
   record whose volume is gone is dropped); `DELETE
-  /api/market/kept-data/{addon_key}` deletes that volume, 404 for data
-  palaia does not keep, 409 while the add-on is installed again and uses it,
+  /api/market/kept-data/{addon_key}?removal_id=` deletes that volume, 404 for
+  data palaia does not keep, 409 while the add-on is installed again and uses
+  it or when `removal_id` is missing or names another removal (every removal
+  gets its own id, so a dialog opened earlier cannot delete newer data),
   503 when the supervisor cannot do it now. An install of the add-on ends
   its record.
 - **The installed list** (`GET /api/market/installed`) also says

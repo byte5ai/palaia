@@ -143,7 +143,7 @@ from .installed_store import (
     PendingChange,
 )
 from .kept_data import KeptData, KeptDataStore
-from .localize import ORDERED_LIST, localized_schema, translation_for
+from .localize import ORDERED_LIST, localized_entry, localized_schema, translation_for
 from .models import ContainerRuntime, EntryKind, MarketEntry, NetworkRouteMode
 from .official import OFFICIAL_IMAGE_PREFIX
 from .screen import (
@@ -306,6 +306,16 @@ _T = define_messages(
             ),
             "repeated_option": "{value!r} is chosen twice in the setting {key!r} of {name!r}.",
             "no_kept_data": "palaia keeps no data of a removed add-on under {key!r}.",
+            "kept_data_changed": (
+                "The kept data of {name!r} is no longer the data you were shown: the add-on was "
+                "installed and removed again since. Nothing was deleted. Look at the kept data "
+                "again and confirm once more."
+            ),
+            "addon_replaced": (
+                "{name!r} is no longer the installation you were shown: it was removed and "
+                "installed again since. Nothing was removed. Look at the installed add-ons "
+                "again and confirm once more."
+            ),
             "kept_data_in_use": (
                 "{name!r} is installed again and uses this data. Remove it and choose to "
                 "delete its data, or keep both."
@@ -481,6 +491,16 @@ _T = define_messages(
             ),
             "no_kept_data": (
                 "palaia bewahrt unter {key!r} keine Daten eines entfernten Add-ons auf."
+            ),
+            "kept_data_changed": (
+                "Die aufbewahrten Daten von {name!r} sind nicht mehr die, die du gesehen hast: "
+                "Das Add-on wurde seitdem installiert und wieder entfernt. Es wurde nichts "
+                "gelöscht. Sieh dir die aufbewahrten Daten noch einmal an und bestätige erneut."
+            ),
+            "addon_replaced": (
+                "{name!r} ist nicht mehr die Installation, die du gesehen hast: Es wurde seitdem "
+                "entfernt und neu installiert. Es wurde nichts entfernt. Sieh dir die "
+                "installierten Add-ons noch einmal an und bestätige erneut."
             ),
             "kept_data_in_use": (
                 "{name!r} ist wieder installiert und nutzt diese Daten. Entferne es und lösche "
@@ -658,6 +678,16 @@ _T = define_messages(
             ),
             "repeated_option": "{value!r} está elegido dos veces en el ajuste {key!r} de {name!r}.",
             "no_kept_data": ("palaia no guarda datos de un complemento eliminado bajo {key!r}."),
+            "kept_data_changed": (
+                "Los datos conservados de {name!r} ya no son los que viste: desde entonces el "
+                "complemento se instaló y se eliminó otra vez. No se ha borrado nada. Mira de "
+                "nuevo los datos conservados y confirma otra vez."
+            ),
+            "addon_replaced": (
+                "{name!r} ya no es la instalación que viste: desde entonces se eliminó y se "
+                "instaló de nuevo. No se ha eliminado nada. Mira de nuevo los complementos "
+                "instalados y confirma otra vez."
+            ),
             "kept_data_in_use": (
                 "{name!r} vuelve a estar instalado y usa estos datos. Elimínalo y elige borrar "
                 "sus datos, o conserva ambos."
@@ -832,6 +862,16 @@ _T = define_messages(
                 "{value!r} est choisi deux fois dans le réglage {key!r} de {name!r}."
             ),
             "no_kept_data": ("palaia ne conserve aucune donnée d'un module retiré sous {key!r}."),
+            "kept_data_changed": (
+                "Les données conservées de {name!r} ne sont plus celles que tu as vues : le "
+                "module a été installé puis retiré de nouveau depuis. Rien n'a été supprimé. "
+                "Regarde de nouveau les données conservées et confirme encore une fois."
+            ),
+            "addon_replaced": (
+                "{name!r} n'est plus l'installation que tu as vue : le module a été retiré puis "
+                "réinstallé depuis. Rien n'a été retiré. Regarde de nouveau les modules "
+                "installés et confirme encore une fois."
+            ),
             "kept_data_in_use": (
                 "{name!r} est de nouveau installé et utilise ces données. Retire-le en choisissant "
                 "de supprimer ses données, ou garde les deux."
@@ -1011,6 +1051,16 @@ _T = define_messages(
                 "{value!r} è scelto due volte nell'impostazione {key!r} di {name!r}."
             ),
             "no_kept_data": ("palaia non conserva dati di un componente rimosso con {key!r}."),
+            "kept_data_changed": (
+                "I dati conservati di {name!r} non sono più quelli che hai visto: da allora il "
+                "componente è stato installato e rimosso di nuovo. Non è stato eliminato nulla. "
+                "Guarda di nuovo i dati conservati e conferma ancora una volta."
+            ),
+            "addon_replaced": (
+                "{name!r} non è più l'installazione che hai visto: da allora è stato rimosso e "
+                "installato di nuovo. Non è stato rimosso nulla. Guarda di nuovo i componenti "
+                "installati e conferma ancora una volta."
+            ),
             "kept_data_in_use": (
                 "{name!r} è di nuovo installato e usa questi dati. Rimuovilo scegliendo di "
                 "eliminare i suoi dati, oppure tieni entrambi."
@@ -1988,6 +2038,16 @@ def _provenance_of(record: InstalledAddonRecord, entry: MarketEntry | None) -> s
     return record.provenance
 
 
+def _same_source(record: InstalledAddonRecord, entry: MarketEntry) -> bool:
+    """Whether ``entry`` lists the add-on ``record`` installed, and not one
+    another source lists under its id by now (rc24 review B11), whose texts
+    say nothing about what runs. Records until rc23 say ``curated`` for
+    palaia's own add-ons."""
+    return entry.provenance == record.provenance or (
+        record.provenance == "curated" and entry.provenance == "official"
+    )
+
+
 def _derive_upstream_key(entry_id: str) -> str:
     lowered = entry_id.lower()
     cleaned = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in lowered)
@@ -2015,10 +2075,18 @@ class PlanPreview(BaseModel):
     for a container the ports and path it runs with, for every kind: the
     same image with more rights, a screen on another port, or a key field
     that is no longer a secret, is shown again before anything runs.
+
+    ``entry`` is the listing the plan was made from (rc24 review B11): who
+    stands behind it, whether palaia reviewed it, and its texts. The page
+    shows those, never a listing it read at another time, and the hash
+    covers who stands behind it: an id that another source lists by now is
+    another plan, even with the same address or image.
     """
 
     model_config = ConfigDict(extra="forbid")
 
+    #: The listing this plan was made from, in the request's language.
+    entry: MarketEntry
     kind: PlanKind
     #: For ``http``: the address the hub will connect to.
     url: str | None = None
@@ -2050,6 +2118,11 @@ def _plan_hash(
 ) -> str:
     canonical = json.dumps(
         {
+            # Who stands behind it (rc24 review B11). Names and descriptions
+            # are left out: they come in the language of the request.
+            "provenance": entry.provenance,
+            "verified": entry.verified,
+            "maintainer": entry.maintainer,
             "kind": kind,
             "url": url,
             "sign_in": sign_in,
@@ -2077,6 +2150,7 @@ def _preview(
     sign_in: bool = False,
 ) -> PlanPreview:
     return PlanPreview(
+        entry=localized_entry(entry),
         kind=kind,
         url=url,
         image=image,
@@ -2207,6 +2281,8 @@ class KeptDataOut(BaseModel):
     entry_id: str
     name: str
     removed_at: float
+    #: Names this removal: ``DELETE /api/market/kept-data/{key}`` takes it.
+    removal_id: str
 
 
 @dataclass
@@ -2873,10 +2949,11 @@ class InstallService:
             current_ref = entry.source.value
         schema = _installed_schema(record, entry)
         classes = _field_classes(schema)
-        translation = translation_for(entry) if entry is not None else None
+        own = entry if entry is not None and _same_source(record, entry) else None
+        translation = translation_for(own) if own is not None else None
         data_note = None
-        if entry is not None:
-            data_note = (translation.data_note if translation else None) or entry.data_note
+        if own is not None:
+            data_note = (translation.data_note if translation else None) or own.data_note
         if record.addon_key is None:
             screen = False
         elif record.approved is not None:
@@ -3080,6 +3157,9 @@ class InstallService:
         )
         new_record = replace(
             base,
+            # The listing the owner agreed to, which may be another source's
+            # than the one it was installed from (rc24 review B11).
+            provenance=entry.provenance,
             installed_ref=entry.source.value,
             image=preview.image,
             plain_env=carried.plain_env,
@@ -3753,7 +3833,13 @@ class InstallService:
         )
         return await self._out(record)
 
-    async def uninstall(self, upstream_key: str, *, delete_data: bool = False) -> None:
+    async def uninstall(
+        self,
+        upstream_key: str,
+        *,
+        delete_data: bool = False,
+        installed_at: float | None = None,
+    ) -> None:
         """Remove an installed add-on.
 
         Its data stays unless ``delete_data`` (owner decision 2026-12-23):
@@ -3761,14 +3847,24 @@ class InstallService:
         :attr:`kept_data`, and installing the add-on again uses it again.
         The keys and secrets its install stored are always deleted; a new
         install asks for them again.
+
+        ``installed_at`` names the installation the owner was shown (rc24
+        review M5): the key comes back with every install, so an old dialog
+        could otherwise remove a newer one. Deleting data needs it.
         """
         async with self._lock_for(upstream_key):
-            await self._uninstall_locked(upstream_key, delete_data=delete_data)
+            await self._uninstall_locked(
+                upstream_key, delete_data=delete_data, installed_at=installed_at
+            )
 
-    async def _uninstall_locked(self, upstream_key: str, *, delete_data: bool) -> None:
+    async def _uninstall_locked(
+        self, upstream_key: str, *, delete_data: bool, installed_at: float | None
+    ) -> None:
         record = self.installed_store.get(upstream_key)
         if record is None:
             raise HTTPException(status_code=404, detail=_T("not_installed", key=upstream_key))
+        if installed_at != record.installed_at and (delete_data or installed_at is not None):
+            raise HTTPException(status_code=409, detail=_T("addon_replaced", name=record.name))
         if record.addon_key is not None:
             # The container goes first: an add-on palaia forgot but that
             # still runs would be invisible to the owner.
@@ -3827,7 +3923,9 @@ class InstallService:
             except (SupervisorUnavailable, SupervisorRequestError):
                 exists = None
             if exists is False:
-                self.kept_data.delete(record.addon_key)
+                # Only this removal's record: another may have replaced it
+                # while the supervisor was asked.
+                self.kept_data.delete(record.addon_key, removal_id=record.removal_id)
                 continue
             kept.append(
                 KeptDataOut(
@@ -3835,13 +3933,15 @@ class InstallService:
                     entry_id=record.entry_id,
                     name=record.name,
                     removed_at=record.removed_at,
+                    removal_id=record.removal_id,
                 )
             )
         return kept
 
-    async def delete_kept_data(self, addon_key: str) -> None:
+    async def delete_kept_data(self, addon_key: str, *, removal_id: str | None) -> None:
         """Delete the data a removed add-on left behind. Refused (409) while
-        the add-on is installed again and uses it."""
+        the add-on is installed again and uses it, and unless ``removal_id``
+        names the removal whose data it is now (rc24 review M5)."""
         known = self.kept_data.get(addon_key)
         if known is None:
             raise HTTPException(status_code=404, detail=_T("no_kept_data", key=addon_key))
@@ -3854,6 +3954,10 @@ class InstallService:
             if any(r.addon_key == addon_key for r in self.installed_store.list()):
                 raise HTTPException(
                     status_code=409, detail=_T("kept_data_in_use", name=record.name)
+                )
+            if removal_id != record.removal_id:
+                raise HTTPException(
+                    status_code=409, detail=_T("kept_data_changed", name=record.name)
                 )
             try:
                 # Nothing of the add-on runs any more: this removes its volume.
@@ -4955,14 +5059,20 @@ def build_market_install_router(service: InstallService) -> APIRouter:
 
     @router.delete("/installed/{upstream_key}", status_code=204)
     async def uninstall_installed(
-        upstream_key: str, request: Request, delete_data: bool = False
+        upstream_key: str,
+        request: Request,
+        delete_data: bool = False,
+        installed_at: float | None = None,
     ) -> None:
         # Uninstalling ends the add-on's sign-in: the owner's step, like
         # signing out (SPEC-706). Its data stays unless ``delete_data``
-        # (owner decision 2026-12-23).
+        # (owner decision 2026-12-23), which needs the ``installed_at`` of the
+        # installation the owner was shown (rc24 review M5).
         refuse_unless_owner_for_sign_in(request, service.upstream_service.oauth, upstream_key)
         with _state_errors():
-            await service.uninstall(upstream_key, delete_data=delete_data)
+            await service.uninstall(
+                upstream_key, delete_data=delete_data, installed_at=installed_at
+            )
 
     @router.get("/kept-data", response_model=list[KeptDataOut])
     async def kept_data() -> list[KeptDataOut]:
@@ -4970,9 +5080,9 @@ def build_market_install_router(service: InstallService) -> APIRouter:
             return await service.list_kept_data()
 
     @router.delete("/kept-data/{addon_key}", status_code=204)
-    async def delete_kept_data(addon_key: str) -> None:
+    async def delete_kept_data(addon_key: str, removal_id: str | None = None) -> None:
         with _state_errors():
-            await service.delete_kept_data(addon_key)
+            await service.delete_kept_data(addon_key, removal_id=removal_id)
 
     @router.websocket("/installed/{upstream_key}/screen")
     async def screen(websocket: WebSocket, upstream_key: str) -> None:

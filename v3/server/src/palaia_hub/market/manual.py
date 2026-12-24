@@ -9,10 +9,12 @@ style of :mod:`palaia_hub.stash.store`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 
 from ..config import palaia_home
@@ -35,6 +37,10 @@ class ManualEntryError(RuntimeError):
     """A manual-entry request was rejected (e.g. a duplicate id)."""
 
 
+class ManualEntryChanged(ManualEntryError):
+    """The entry under this id is not the one the caller was shown."""
+
+
 class ListedIdError(ManualEntryError):
     """The id belongs to an entry of palaia's catalog or the configured index
     (owner decision 2026-12-23): an entry added by hand cannot take it."""
@@ -49,6 +55,11 @@ class ListedIdError(ManualEntryError):
 #: Ids of abolished rows already logged in this process: the rows are read
 #: on every marketplace request (#913).
 _REPORTED: set[object] = set()
+
+
+def _revision(entry_json: str) -> str:
+    """Names exactly this content of a row: an id can be used again."""
+    return hashlib.sha256(entry_json.encode("utf-8")).hexdigest()[:32]
 
 
 def _row_to_entry(entry_json: str) -> MarketEntry | None:
@@ -129,12 +140,38 @@ class ManualEntryStore:
         return _row_to_entry(row["entry_json"]) if row is not None else None
 
     def list(self) -> list[MarketEntry]:
+        return [entry for entry, _revision in self.list_revisions()]
+
+    def list_revisions(self) -> Sequence[tuple[MarketEntry, str]]:
+        """Every entry with the revision :meth:`remove` takes."""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT entry_json FROM manual_entries ORDER BY id"
             ).fetchall()
-        entries = (_row_to_entry(row["entry_json"]) for row in rows)
-        return [entry for entry in entries if entry is not None]
+        found = ((_row_to_entry(row["entry_json"]), row["entry_json"]) for row in rows)
+        return [(entry, _revision(raw)) for entry, raw in found if entry is not None]
+
+    def remove(self, entry_id: str, *, revision: str | None) -> bool:
+        """Remove the entry ``revision`` names; ``False`` when there is none
+        under this id. Raises :class:`ManualEntryChanged` when the entry under
+        it is another one by now."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT entry_json FROM manual_entries WHERE id = ?", (entry_id,)
+            ).fetchone()
+            if row is None or is_abolished_entry(json.loads(row["entry_json"])):
+                return False
+            if revision != _revision(row["entry_json"]):
+                raise ManualEntryChanged(f"the manual entry {entry_id!r} changed")
+            self._conn.execute("DELETE FROM manual_entries WHERE id = ?", (entry_id,))
+            self._conn.commit()
+        return True
 
 
-__all__ = ["DB_RELATIVE_PATH", "ListedIdError", "ManualEntryError", "ManualEntryStore"]
+__all__ = [
+    "DB_RELATIVE_PATH",
+    "ListedIdError",
+    "ManualEntryChanged",
+    "ManualEntryError",
+    "ManualEntryStore",
+]

@@ -336,6 +336,8 @@ def _listed(entry_body: dict[str, Any]) -> Any:
     [
         # More rights for the same image (rc16 review Blocker F2.2).
         {"permissions": ["network", "filesystem"]},
+        # The same image, but someone else stands behind it (rc24 review B11).
+        {"maintainer": "someone else"},
         # The setting the key is typed into is no longer kept as a secret.
         {
             "config_schema": {
@@ -347,7 +349,7 @@ def _listed(entry_body: dict[str, Any]) -> Any:
         # the hub opens and connects to is part of the plan too.
         {"container": {"port": 1, "path": "/mcp", "web_port": 6081}},
     ],
-    ids=["rights", "secret-field", "ports"],
+    ids=["rights", "origin", "secret-field", "ports"],
 )
 async def test_an_entry_that_changed_what_it_asks_for_after_consent_starts_nothing(
     tmp_path: Path, http_upstream: HttpUpstream, changed: dict[str, Any]

@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from ..i18n import define_messages
 from .localize import localized_entry
-from .manual import ListedIdError, ManualEntryError
+from .manual import ListedIdError, ManualEntryChanged, ManualEntryError
 from .models import ManualEntryCreate, MarketEntry, Provenance
 from .official import OfficialCatalogStatus
 from .service import MarketService, unknown_entry_message
@@ -21,7 +21,19 @@ from .service import MarketService, unknown_entry_message
 SOURCES: tuple[str, ...] = get_args(Provenance)
 
 
+class HiddenEntryOut(BaseModel):
+    """An entry added by hand that is not offered, because a listed add-on
+    uses its id by now."""
+
+    entry: MarketEntry
+    #: The name of the listed add-on the id stands for.
+    hidden_by: str
+    #: ``DELETE /api/market/manual/{id}`` takes it.
+    revision: str
+
+
 class SearchResponse(BaseModel):
+    #: Each is the add-on its id installs.
     entries: list[MarketEntry]
     stale: bool
     notes: dict[str, str]
@@ -29,6 +41,9 @@ class SearchResponse(BaseModel):
     #: the last verified online copy, or the catalog bundled with the
     #: release, and why. ``null`` when the search left the curated source out.
     catalog: OfficialCatalogStatus | None = None
+    #: Entries added by hand that match but are not offered: only for the
+    #: owner to see and remove.
+    hidden: list[HiddenEntryOut] = []
 
 
 class RefreshResponse(BaseModel):
@@ -48,6 +63,11 @@ _T = define_messages(
                 "'manual'); it does not offer servers from the public MCP registry."
             ),
             "manual_exists": "a manual entry with id {entry_id!r} already exists",
+            "manual_unknown": "There is no add-on added by hand with the id {entry_id!r}.",
+            "manual_changed": (
+                "The add-on added by hand with the id {entry_id!r} is not the one you were "
+                "shown. Nothing was removed. Search again and confirm once more."
+            ),
             "id_listed": (
                 "The id {entry_id!r} already belongs to an add-on in {listed_by}. An add-on "
                 "added by hand needs an id of its own."
@@ -63,6 +83,13 @@ _T = define_messages(
                 "(Quelle 'manual'); Server aus der öffentlichen MCP-Registry bietet er nicht an."
             ),
             "manual_exists": "Es gibt schon einen manuellen Eintrag mit der ID {entry_id!r}.",
+            "manual_unknown": (
+                "Es gibt kein von Hand hinzugefügtes Add-on mit der ID {entry_id!r}."
+            ),
+            "manual_changed": (
+                "Das von Hand hinzugefügte Add-on mit der ID {entry_id!r} ist nicht das, das du "
+                "gesehen hast. Es wurde nichts entfernt. Such noch einmal und bestätige erneut."
+            ),
             "id_listed": (
                 "Die ID {entry_id!r} gehört schon zu einem Add-on in {listed_by}. Ein von Hand "
                 "hinzugefügtes Add-on braucht eine eigene ID."
@@ -78,6 +105,11 @@ _T = define_messages(
                 "'manual'); no ofrece servidores del registro público de MCP."
             ),
             "manual_exists": "Ya existe una entrada manual con el id {entry_id!r}.",
+            "manual_unknown": "No hay ningún complemento añadido a mano con el id {entry_id!r}.",
+            "manual_changed": (
+                "El complemento añadido a mano con el id {entry_id!r} no es el que viste. No se "
+                "ha eliminado nada. Busca de nuevo y confirma otra vez."
+            ),
             "id_listed": (
                 "El id {entry_id!r} ya pertenece a un complemento de {listed_by}. Un complemento "
                 "añadido a mano necesita un id propio."
@@ -93,6 +125,11 @@ _T = define_messages(
                 "'manual') ; elle ne propose pas de serveurs du registre MCP public."
             ),
             "manual_exists": "Une entrée manuelle avec l'identifiant {entry_id!r} existe déjà.",
+            "manual_unknown": ("Aucun module ajouté à la main n'a l'identifiant {entry_id!r}."),
+            "manual_changed": (
+                "Le module ajouté à la main avec l'identifiant {entry_id!r} n'est pas celui que "
+                "tu as vu. Rien n'a été retiré. Refais la recherche et confirme de nouveau."
+            ),
             "id_listed": (
                 "L'identifiant {entry_id!r} appartient déjà à un module de {listed_by}. Un "
                 "module ajouté à la main a besoin de son propre identifiant."
@@ -108,6 +145,11 @@ _T = define_messages(
                 "non offre server del registro MCP pubblico."
             ),
             "manual_exists": "Esiste già una voce manuale con l'id {entry_id!r}.",
+            "manual_unknown": "Nessun componente aggiunto a mano ha l'id {entry_id!r}.",
+            "manual_changed": (
+                "Il componente aggiunto a mano con l'id {entry_id!r} non è quello che hai visto. "
+                "Non è stato rimosso nulla. Cerca di nuovo e conferma ancora una volta."
+            ),
             "id_listed": (
                 "L'id {entry_id!r} appartiene già a un componente presente nel{listed_by}. "
                 "Un componente aggiunto a mano ha bisogno di un id proprio."
@@ -134,6 +176,14 @@ def build_market_router(service: MarketService) -> APIRouter:
             stale=result.stale,
             notes=result.notes,
             catalog=result.catalog,
+            hidden=[
+                HiddenEntryOut(
+                    entry=localized_entry(item.entry),
+                    hidden_by=localized_entry(item.hidden_by).name,
+                    revision=item.revision,
+                )
+                for item in result.hidden
+            ],
         )
 
     @router.get("/entry/{entry_id:path}", response_model=MarketEntry)
@@ -161,6 +211,19 @@ def build_market_router(service: MarketService) -> APIRouter:
                 status_code=409, detail=_T("manual_exists", entry_id=payload.id)
             ) from exc
 
+    @router.delete("/manual/{entry_id:path}", status_code=204)
+    async def remove_manual_entry(entry_id: str, revision: str | None = None) -> None:
+        """Remove an entry added by hand, also one that is not offered any
+        more. An add-on installed from it stays installed."""
+        try:
+            removed = service.remove_manual_entry(entry_id, revision=revision)
+        except ManualEntryChanged as exc:
+            raise HTTPException(
+                status_code=409, detail=_T("manual_changed", entry_id=entry_id)
+            ) from exc
+        if not removed:
+            raise HTTPException(status_code=404, detail=_T("manual_unknown", entry_id=entry_id))
+
     @router.post("/curated/refresh", status_code=202, response_model=RefreshResponse)
     async def refresh_curated_index() -> RefreshResponse:
         result = await service.refresh_curated_index()
@@ -169,4 +232,10 @@ def build_market_router(service: MarketService) -> APIRouter:
     return router
 
 
-__all__ = ["SOURCES", "RefreshResponse", "SearchResponse", "build_market_router"]
+__all__ = [
+    "SOURCES",
+    "HiddenEntryOut",
+    "RefreshResponse",
+    "SearchResponse",
+    "build_market_router",
+]

@@ -1200,8 +1200,19 @@ export interface OfficialCatalogStatus {
   summary: string;
 }
 
+/** An entry added by hand that is not offered, because a listed add-on uses
+ * its id by now; the owner can still remove it. */
+export interface HiddenMarketEntry {
+  entry: MarketEntry;
+  /** The name of the listed add-on the id stands for. */
+  hidden_by: string;
+  /** Names this entry when it is removed. */
+  revision: string;
+}
+
 export interface MarketSearchResult {
   entries: MarketEntry[];
+  hidden?: HiddenMarketEntry[];
   stale: boolean;
   notes: Record<string, string>;
   /** `null` when the search left palaia's own add-ons out. */
@@ -1211,9 +1222,12 @@ export interface MarketSearchResult {
 /** What installing an entry would actually run or connect to (issue 349) —
  * the consent screen shows it before asking, and the token the hub issues
  * is bound to `plan_hash`: an install whose plan no longer matches is
- * refused with a 409. The hash covers the target, the permissions and which
- * settings are secrets, so the consent screen renders all three from here. */
+ * refused with a 409. The hash covers the target, the permissions, which
+ * settings are secrets and who stands behind the listing, so the consent
+ * screen renders all of them from here. */
 export interface PlanPreview {
+  /** The listing this plan was made from: its origin, review and texts. */
+  entry: MarketEntry;
   kind: "http" | "container";
   /** `http`: the address the hub will connect to. */
   url: string | null;
@@ -1319,6 +1333,8 @@ export interface KeptAddonData {
   entry_id: string;
   name: string;
   removed_at: number;
+  /** Names this removal, and no later one of the same add-on. */
+  removal_id: string;
 }
 
 /** Issue 1204: an add-on's route, in the add-on's own words (plain text). */
@@ -2993,13 +3009,24 @@ export const api = {
       body,
     ),
   /** Remove an add-on; its data stays unless `deleteData`. */
-  uninstallAddon: (upstreamKey: string, deleteData = false) =>
+  /** `installedAt` names the installation the owner was shown: the hub
+   * refuses with a 409 when the add-on was installed again since. */
+  uninstallAddon: (upstreamKey: string, installedAt: number, deleteData = false) =>
     deleteRequest(
-      `/api/market/installed/${seg(upstreamKey)}${deleteData ? "?delete_data=true" : ""}`,
+      `/api/market/installed/${seg(upstreamKey)}${queryString({
+        installed_at: String(installedAt),
+        delete_data: deleteData ? "true" : undefined,
+      })}`,
     ),
   listKeptAddonData: () => getJson<KeptAddonData[]>("/api/market/kept-data"),
-  deleteKeptAddonData: (addonKey: string) =>
-    deleteRequest(`/api/market/kept-data/${seg(addonKey)}`),
+  /** `removalId` names the removal whose data the owner was shown (409 when
+   * another one took its place). */
+  deleteKeptAddonData: (addonKey: string, removalId: string) =>
+    deleteRequest(
+      `/api/market/kept-data/${seg(addonKey)}${queryString({ removal_id: removalId })}`,
+    ),
+  removeManualMarketEntry: (entryId: string, revision: string) =>
+    deleteRequest(`/api/market/manual/${seg(entryId)}${queryString({ revision })}`),
 
   // ---- SPEC-706: signing in to outside servers ----
   getUpstreamSignIn: (key: string) =>

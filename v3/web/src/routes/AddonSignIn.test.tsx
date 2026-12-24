@@ -409,6 +409,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
       permissions: [],
       config_schema: null,
       sign_in: true,
+      entry: entry,
       plan_hash: "h",
     };
     vi.spyOn(api, "getMarketPlan").mockResolvedValue(plan);
