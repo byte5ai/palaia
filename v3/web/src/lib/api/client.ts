@@ -1148,12 +1148,12 @@ export interface MarketConfigProperty {
 }
 
 /** One choice of an `ordered-list` setting; `secret` names the key field
- * the choice uses, shown with it. */
+ * the choice uses, or several (a key and its secret), shown with it. */
 export interface MarketConfigOption {
   value: string;
   title?: string;
   description?: string;
-  secret?: string;
+  secret?: string | string[];
 }
 
 export interface MarketConfigSchema {

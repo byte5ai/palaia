@@ -2,7 +2,7 @@
  * `missingRequiredFields` here from `ConfigSchemaForm.tsx`, which exports a
  * component). */
 import type { ConfigFormValue, ConfigFormValues } from "../components/ConfigSchemaForm";
-import type { MarketConfigSchema } from "./api/client";
+import type { MarketConfigOption, MarketConfigSchema } from "./api/client";
 
 /** The values an install form starts with: each field's `default`, except
  * for a secret, which is always typed in. */
@@ -37,4 +37,12 @@ export function orderedValues(value: ConfigFormValue | undefined): string[] {
     .split(",")
     .map((part) => part.trim())
     .filter(Boolean);
+}
+
+/** The key fields an `ordered-list` choice uses (SPEC-304): `secret` is one
+ * field name or a list of them; anything else names none. */
+export function optionSecrets(option: MarketConfigOption): string[] {
+  const named: unknown = option.secret;
+  const names = Array.isArray(named) ? named : [named];
+  return names.filter((name): name is string => typeof name === "string" && name !== "");
 }

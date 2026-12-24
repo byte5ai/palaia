@@ -14,8 +14,8 @@
  *
  * An `ordered-list` string (SPEC-304) is a list of choices to tick and put
  * in order; the value stays one comma-separated string. A choice that needs
- * a key names that secret field (`option.secret`), and the field is shown
- * with the ticked choice instead of on its own. `collapseOptional` keeps
+ * a key names that secret field, or several (`option.secret`), and they are
+ * shown with the ticked choice instead of on their own. `collapseOptional` keeps
  * the required fields in view and folds the rest under "More settings", so
  * an install with the defaults is one step.
  */
@@ -25,7 +25,7 @@ import { useMessages } from "../lib/i18n";
 import { ChevronDownIcon, ChevronUpIcon } from "../shell/icons";
 import { IconButton } from "./Button";
 import { Disclosure } from "./Disclosure";
-import { orderedValues } from "../lib/configSchema";
+import { optionSecrets, orderedValues } from "../lib/configSchema";
 import { Field, LabeledInput, SwitchRow } from "./Field";
 import { fieldMessages } from "./Field.messages";
 import { sharedComponentsMessages } from "./SharedComponents.messages";
@@ -121,9 +121,13 @@ function OrderedList({
                   </span>
                 ) : null}
               </div>
-              {on && option.secret ? (
-                <div className="orderlist__secret">{renderSecret(option.secret)}</div>
-              ) : null}
+              {on
+                ? optionSecrets(option).map((secret) => (
+                    <div key={secret} className="orderlist__secret">
+                      {renderSecret(secret)}
+                    </div>
+                  ))
+                : null}
             </li>
           );
         })}
@@ -161,8 +165,8 @@ export function ConfigSchemaForm({
   const linked = new Set(
     keys.flatMap((key) =>
       (properties[key]?.format === "ordered-list" ? (properties[key]?.options ?? []) : [])
-        .map((option) => option.secret)
-        .filter((name): name is string => Boolean(name) && name! in properties),
+        .flatMap(optionSecrets)
+        .filter((name) => name in properties),
     ),
   );
 
@@ -321,7 +325,7 @@ export function ConfigSchemaForm({
       const prop = properties[key];
       if (prop?.format !== "ordered-list") return false;
       const on = orderedValues(values[key]);
-      return (prop.options ?? []).some((option) => option.secret === secret && on.includes(option.value));
+      return (prop.options ?? []).some((option) => optionSecrets(option).includes(secret) && on.includes(option.value));
     });
   }
 

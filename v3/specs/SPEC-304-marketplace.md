@@ -58,8 +58,10 @@ Assistant's add-on store."
    value stays one comma-separated string of option values in that order,
    which is what the add-on reads; the hub stores it as `a, b, c` and
    refuses a value that is not an option or is chosen twice. `secret` names
-   the property of the key that option uses, so the form shows the key field
-   next to its choice. Titles, descriptions and option texts come in the
+   the property of the key that option uses, or lists several (a key and its
+   secret, 2026-12-24), so the form shows those fields next to its choice; a
+   hub without ordered lists (rc23 and older) shows the setting as text and
+   ignores `options`. Titles, descriptions and option texts come in the
    owner's language (SPEC-303, amendment 2026-12-23).
 3. **Consent screen before every install** (dashboard-only, per §5.7's
    "security-sensitive administration stays dashboard-only"): shows kind,
