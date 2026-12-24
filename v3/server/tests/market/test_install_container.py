@@ -67,6 +67,12 @@ class FakeSupervisor:
     #: Add-ons stopped through the supervisor (SPEC-709: an add-on that
     #: could still go out another way than its route, #1269).
     stopped: set[str] = field(default_factory=set)
+    #: Add-ons taken off the egress network until they are applied again.
+    without_egress: set[str] = field(default_factory=set)
+
+    def _direct(self, key: str, spec: AddonSpec) -> bool:
+        """On the egress network, as the supervisor reports it."""
+        return spec.network and spec.route is None and key not in self.without_egress
 
     def _check(self) -> None:
         if not self.available:
@@ -97,7 +103,7 @@ class FakeSupervisor:
                 exit_code=0,
                 web_port=spec.web_port,
                 image=spec.image,
-                network=spec.network,
+                network=self._direct(key, spec),
                 spec=spec.fingerprint(),
                 route=spec.route_fingerprint(),
             )
@@ -108,7 +114,7 @@ class FakeSupervisor:
                 port=spec.port,
                 web_port=spec.web_port,
                 image=spec.image,
-                network=spec.network,
+                network=self._direct(key, spec),
                 spec=spec.fingerprint(),
                 route=spec.route_fingerprint(),
             )
@@ -119,7 +125,7 @@ class FakeSupervisor:
             port=spec.port,
             web_port=spec.web_port,
             image=spec.image,
-            network=spec.network,
+            network=self._direct(key, spec),
             spec=spec.fingerprint(),
             route=spec.route_fingerprint(),
         )
@@ -130,6 +136,7 @@ class FakeSupervisor:
         self.running[key] = spec
         self.created.discard(key)
         self.stopped.discard(key)
+        self.without_egress.discard(key)
         self.volumes.add(key)
         return self._status(key)
 
@@ -150,6 +157,12 @@ class FakeSupervisor:
         self._check()
         if key in self.running:
             self.stopped.add(key)
+        return self._status(key)
+
+    async def cut_off(self, key: str) -> AddonStatus:
+        self._check()
+        if key in self.running:
+            self.without_egress.add(key)
         return self._status(key)
 
     async def volume_exists(self, key: str) -> bool | None:

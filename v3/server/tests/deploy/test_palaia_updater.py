@@ -10,6 +10,7 @@ unit's own environment can set. A real run on a VM is in the PR.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -252,7 +253,19 @@ s["calls"].append("systemctl " + " ".join(args))
 with open(state, "w") as f:
     json.dump(s, f)
 if args[:1] == ["is-active"]:
-    sys.exit(3 if s.get("watcher_down") else 0)
+    down = s.get("watcher_down") or args[-1] in s.get("units_down", [])
+    sys.exit(3 if down else 0)
+# `broken_units`: {unit: marker}: a unit whose file holds the marker is
+# refused when it is restarted, and does not run then.
+for unit, marker in s.get("broken_units", {}).items():
+    if args == ["try-restart", unit]:
+        with open(os.path.join(s["unit_dir"], unit)) as f:
+            broken = marker in f.read()
+        s["units_down"] = [unit] if broken else []
+        with open(state, "w") as f:
+            json.dump(s, f)
+        if broken:
+            sys.exit(1)
 # Both units read PALAIA_IMAGE from the same environment file.
 CONTAINERS = {"palaia.service": "palaia", "palaia-addons.service": "palaia-addons"}
 if args[:1] == ["restart"]:
@@ -1221,7 +1234,12 @@ HELPER_RESTART = [
 
 
 def _systemctl(calls: list[str]) -> list[str]:
-    return [call for call in calls if call.startswith("systemctl")]
+    """The systemctl calls that change something (not ``is-active``)."""
+    return [
+        call
+        for call in calls
+        if call.startswith("systemctl") and not call.startswith("systemctl is-active")
+    ]
 
 
 def test_a_pi_update_brings_the_ai_tools_helper_to_the_new_version(pi: Host) -> None:
@@ -1379,6 +1397,125 @@ def test_a_pi_roll_back_puts_the_old_updater_back(pi: Host) -> None:
     assert pi.updater_state() == before
     for name in UPDATER_FILES:
         assert stat.S_IMODE(pi.updater_path(name).stat().st_mode) == modes[name], name
+
+
+def test_a_version_setting_that_cannot_be_written_puts_every_host_file_back(pi: Host) -> None:
+    """#1259: on a full disk the helper and the updater were already replaced
+    when writing palaia.env failed; they stayed, next to the old hub."""
+    state = pi.state()
+    state["images"][NEW_ID]["pi_updater"]["palaia-updater.path"] += "# rc14\n"
+    pi.write_state(state)
+    # A folder the environment file cannot be written into: its parent is a file.
+    blocker = pi.tmp / "etc" / "blocked"
+    blocker.write_text("", encoding="utf-8")
+    cfg = json.loads(pi.config.read_text(encoding="utf-8"))
+    cfg["env_file"] = str(blocker / "palaia.env")
+    pi.config.write_text(json.dumps(cfg), encoding="utf-8")
+    tools, updater = pi.tools_files(), pi.updater_state()
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["state"] == "failed", status
+    assert status["message"] == (
+        "Could not store version 3.0.0-rc14 as the one to run; nothing was changed, "
+        "palaia still runs 3.0.0-rc13."
+    )
+    assert pi.tools_files() == tools
+    assert pi.updater_state() == updater
+    path_unit = "systemctl try-restart palaia-updater.path"
+    # The old units are the ones systemd runs again; palaia never restarted.
+    assert _systemctl(pi.calls()) == [*HELPER_RESTART, path_unit] * 2
+    assert not list(pi.tmp.rglob(".palaia-updater-*"))
+
+
+def test_a_roll_back_needs_no_free_space(pi: Host, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The old files come back by a rename: a full disk, the likely reason
+    for the roll-back, takes no new copy of them."""
+    namespace: dict[str, Any] = {"__name__": "palaia_updater"}
+    exec(compile(UPDATER.read_text(encoding="utf-8"), str(UPDATER), "exec"), namespace)  # noqa: S102
+    old = {name: path.read_bytes() for name in pi.tools_files() for path in [pi.tools_path(name)]}
+
+    class Notes:
+        def note(self, line: str) -> None:
+            raise AssertionError(line)
+
+    files = namespace["HostFiles"](
+        Notes(), "helper", "", {name: (str(pi.tools_path(name)), 0o644) for name in old}
+    )
+    assert files.install(dict.fromkeys(old, b"new\n"))
+
+    def full(*_args: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setitem(namespace, "_write_root_file", full)
+    assert files.restore()
+    assert {name: pi.tools_path(name).read_bytes() for name in old} == old
+    assert not list(pi.tmp.rglob(".palaia-updater-*"))
+
+
+def test_a_helper_socket_that_does_not_come_back_undoes_the_update(pi: Host) -> None:
+    """#1259: palaia ran, but the AI tools helper's socket, which ran before,
+    did not start with the new unit; the updater still reported success."""
+    state = pi.state()
+    state["unit_dir"] = str(pi.unit_dir)
+    state["broken_units"] = {"palaia-tools.socket": "rc14"}
+    pi.write_state(state)
+    tools, updater = pi.tools_files(), pi.updater_state()
+    pi.request()
+    pi.run()
+    status = pi.status()
+    assert status["state"] == "failed", status
+    assert status["message"] == (
+        "palaia's helper services did not start with version 3.0.0-rc14; nothing was "
+        "changed, palaia still runs 3.0.0-rc13."
+    )
+    assert any("palaia-tools.socket" in line for line in status["log_tail"]), status
+    assert pi.tools_files() == tools
+    assert pi.updater_state() == updater
+    assert not pi.env_file.exists()
+    assert pi.state()["units_down"] == []
+    assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
+
+
+def test_a_helper_socket_that_was_off_stays_off_and_does_not_fail_the_update(pi: Host) -> None:
+    state = pi.state()
+    state["units_down"] = ["palaia-tools.socket"]
+    pi.write_state(state)
+    pi.request()
+    pi.run()
+    assert pi.status()["state"] == "done", pi.status()
+
+
+def test_a_stopped_pi_update_puts_the_host_files_back(pi: Host) -> None:
+    """A stop signal while the new version is awaited is a failure too: the
+    old files, the old version setting and the old palaia come back."""
+    pi.env_file.write_text(f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n", encoding="utf-8")
+    state = pi.state()
+    state["images"][NEW_ID]["crash"] = True
+    pi.write_state(state)
+    tools, updater = pi.tools_files(), pi.updater_state()
+    pi.request()
+    proc = subprocess.Popen(
+        [sys.executable, "-I", str(UPDATER), "run"],
+        env=pi.env(PALAIA_UPDATER_HEALTH_TIMEOUT="60"),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    for _ in range(400):
+        with contextlib.suppress(json.JSONDecodeError):
+            if pi.state()["containers"]["palaia"]["image"] == NEW_ID:
+                break
+        time.sleep(0.05)
+    proc.send_signal(signal.SIGTERM)
+    out, _ = proc.communicate(timeout=30)
+    assert proc.returncode == 1, out
+    assert "was stopped (SIGTERM)" in pi.status()["message"]
+    assert pi.tools_files() == tools
+    assert pi.updater_state() == updater
+    assert pi.env_file.read_text(encoding="utf-8") == f"PALAIA_IMAGE={REPO}:3.0.0-rc13\n"
+    assert pi.state()["containers"]["palaia"] == {"image": OLD_ID, "running": True}
 
 
 def test_a_changed_path_unit_watches_again(pi: Host) -> None:

@@ -3107,6 +3107,7 @@ class InstallService:
                         plain_env=carried.plain_env,
                         secret_env=carried.secret_env,
                         config_schema=entry.config_schema or {},
+                        network_route=entry.network_route,
                     ),
                 )
             )
@@ -4175,9 +4176,12 @@ class InstallService:
             and status.image == pending.image
             and status.spec == pending.spec
         ):
+            # The new version may take the route another way than the one
+            # before it.
+            started = replace(record, network_route=pending.network_route or record.network_route)
             try:
                 await self._start(
-                    record.addon_key, new_spec, name=record.name, mode=await self._mode_of(record)
+                    record.addon_key, new_spec, name=record.name, mode=await self._mode_of(started)
                 )
             except MarketInstallError:
                 logger.exception(
@@ -4286,6 +4290,7 @@ class InstallService:
             plain_env=pending.plain_env,
             secret_env=pending.secret_env,
             spec=pending.spec if record.addon_key is not None else record.spec,
+            network_route=pending.network_route or record.network_route,
             config_schema=(
                 pending.config_schema if pending.config_schema is not None else record.config_schema
             ),
@@ -4401,8 +4406,10 @@ class InstallService:
         ``network`` permission is applied again under its key's lock, from
         its record, with the route as it is now, unless its container
         already runs on that route. One that does not run, runs
-        a version palaia did not approve, or has a change open is left as
-        it is (the next start or change puts it on its route).
+        a version palaia did not approve, or has a change open is not
+        started or replaced (the next start or change puts it on its
+        route); while its route is not direct it only loses its direct way
+        out, so it has none however it is started (``docker start``).
 
         Each one that could not be put on its route is listed by
         :meth:`route_failures` until it is.
@@ -4436,6 +4443,27 @@ class InstallService:
                 "palaia could not put these add-ons on the network route: " + "; ".join(failed)
             )
 
+    async def recheck_routes(self) -> None:
+        """Put add-ons on their route that were started outside palaia since
+        the last :meth:`apply_routes` (SPEC-709). Asks the supervisor only
+        about those not confirmed on a route, so once all are, about none."""
+        for record in self.installed_store.list():
+            if (
+                record.addon_key is None
+                or record.approved is None
+                or not record.approved.network
+                or record.addon_key in self._route_applied
+            ):
+                continue
+            async with self._lock_for(record.upstream_key):
+                try:
+                    await self._apply_route_one(record.upstream_key, None)
+                except Exception as exc:  # noqa: BLE001 - the others still get theirs
+                    logger.exception("could not put %s on its network route", record.name)
+                    self._route_failures[record.addon_key] = str(exc)
+                else:
+                    self._route_failures.pop(record.addon_key, None)
+
     def route_failures(self) -> dict[str, str]:
         """Add-ons whose container could not be put on its current route
         yet (the last :meth:`apply_routes` failed for them, and nothing
@@ -4463,6 +4491,12 @@ class InstallService:
         is not direct (#1269): it is put on its route, and so started, once
         that is possible."""
         assert record.addon_key is not None
+        try:
+            # First, so that it has no direct way out even if the stop fails
+            # or something else starts it again.
+            await self._cut_off(record.addon_key)
+        except Exception:  # noqa: BLE001 - it is stopped all the same
+            logger.exception("could not take away the direct way out of %s", record.name)
         stop = getattr(self.runtime, "stop", None)
         if stop is None:
             logger.error(
@@ -4482,16 +4516,45 @@ class InstallService:
             record.name,
         )
 
-    async def _apply_route_one(self, key: str, curated: CuratedIndexResult) -> None:
+    async def _cut_off(self, addon_key: str) -> None:
+        """Take away the container's direct way out; a supervisor too old to
+        do that is no failure (it is updated together with the hub)."""
+        try:
+            await self.runtime.cut_off(addon_key)
+        except SupervisorRequestError as exc:
+            if exc.status not in (404, 405):
+                raise
+            logger.warning("this supervisor cannot take away an add-on's direct way out")
+
+    async def _close_direct_way_out(
+        self, record: InstalledAddonRecord, status: AddonStatus, mode: AddonRouteMode
+    ) -> None:
+        """An add-on that is not put on its route now keeps no direct way out
+        while its route is not direct: started outside palaia, it would use
+        it until the next change."""
+        assert record.addon_key is not None
+        if status.network and await self._wants_route(record.addon_key, mode):
+            await self._cut_off(record.addon_key)
+
+    async def _apply_route_one(self, key: str, curated: CuratedIndexResult | None) -> None:
         record = self.installed_store.get(key)
-        if record is None or record.addon_key is None or record.pending is not None:
+        if record is None or record.addon_key is None:
             return
-        if record.image is None or record.approved is None or not record.approved.network:
-            # No way out to route, or (a record from before rc16) no approved
-            # runtime to start it again with.
+        if record.pending is None and (
+            record.image is None or (record.approved is not None and not record.approved.network)
+        ):
+            # No way out to route.
             return
         addon_key = record.addon_key
         status = await self.runtime.status(addon_key)
+        if record.pending is not None or record.approved is None:
+            # An open change is settled by the next start; a record from
+            # before rc16 has no approved runtime to start it again with.
+            self._route_applied.pop(addon_key, None)
+            await self._close_direct_way_out(
+                record, status, await self._mode_of(record, curated=curated)
+            )
+            return
         stopped_here = addon_key in self._route_stopped and status.state in ("exited", "created")
         if (status.state != "running" and not stopped_here) or not self._runs_approved(
             record, status
@@ -4502,6 +4565,9 @@ class InstallService:
             # palaia stopped itself because it was off its route is started
             # on it now.
             self._route_applied.pop(addon_key, None)
+            await self._close_direct_way_out(
+                record, status, await self._mode_of(record, curated=curated)
+            )
             return
         mode = await self._mode_of(record, curated=curated)
         try:
@@ -4516,7 +4582,12 @@ class InstallService:
                     "settings is missing or changed), so it cannot put it on its network route"
                 )
             routed = await self._with_route(spec, addon_key, mode, name=record.name)
-            if status.state == "running" and status.route == routed.route_fingerprint():
+            if (
+                status.state == "running"
+                and status.route == routed.route_fingerprint()
+                # Without a route it needs the direct way out a cut-off took.
+                and status.network == (routed.route is None)
+            ):
                 # Already on this route: nothing to apply, nothing to reconnect.
                 self._route_applied[addon_key] = status.route
                 return

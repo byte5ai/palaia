@@ -103,6 +103,12 @@ deliverable 4 as written.
      (its own health check: it listens on its control socket, so a socket
      file an earlier container left does not count). Otherwise the
      updater goes back to the version before, supervisor included.
+   - On a Pi the same holds for every failure from the first replaced host
+     file on (the AI tools helper, the updater, their units, the version
+     setting): a write error, a refused `systemctl` step, a helper socket
+     or path unit that ran before and does not run afterwards, a stop
+     signal. All of them are put back, by renaming the kept old files, so
+     a full disk does not prevent it.
    - Progress and result go to `host/update-status.json`
      (`running|done|failed`, version, message, last log lines); the
      dashboard (and the restarted hub) shows them. A failed pull or start

@@ -133,6 +133,11 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     async def stop(key: str) -> AddonStatus:
         return await supervisor.stop_addon(key)
 
+    @app.post("/v1/addons/{key}/cut-off", dependencies=guard)
+    async def cut_off(key: str) -> AddonStatus:
+        """SPEC-709: take the add-on off the egress network, running or not."""
+        return await supervisor.cut_off(key)
+
     @app.delete("/v1/addons/{key}", dependencies=guard, status_code=204)
     async def remove(key: str, keep_data: bool = Query(default=False)) -> None:
         await supervisor.remove(key, keep_data=keep_data)

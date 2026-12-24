@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
 
 from palaia_hub.netroute.common import (
+    AI_TOOLS,
     GATEWAY_ALIAS,
     NO_PROXY,
     PROXY_PASSWORD_SECRET,
@@ -21,10 +24,12 @@ from palaia_hub.netroute.common import (
     route_binding,
     status_token,
 )
+from palaia_hub.netroute.gateway import parse_config
 from palaia_hub.netroute.provider import ProcessRoute, RouteUnavailable
 from palaia_hub.netroute.service import (
     CONTAINER_NO_PROXY,
     KEY_FILENAME,
+    NetworkRouteRuntime,
     NetworkRouteService,
     migrate_addon_routes,
     parse_address,
@@ -72,6 +77,7 @@ class FakeRuntime:
 class FakeAddons:
     components: list[Any] = field(default_factory=list)
     applied: int = 0
+    rechecked: int = 0
     #: Add-ons apply_routes could not put on their route, with the reason.
     failures: dict[str, str] = field(default_factory=dict)
     #: The provider whose routes apply_routes puts the add-ons on.
@@ -81,6 +87,9 @@ class FakeAddons:
 
     def route_components(self) -> list[Any]:
         return self.components
+
+    async def recheck_routes(self) -> None:
+        self.rechecked += 1
 
     async def apply_routes(self) -> None:
         from palaia_hub.supervisor.policy import AddonRoute
@@ -790,3 +799,76 @@ def _helper(
             )
 
     return Helper()
+
+
+async def _until(condition: Any) -> None:
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("it did not happen in time")
+
+
+async def test_a_supervisor_that_comes_up_after_the_hub_still_gets_the_gateway(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1259: the hub starts with a stored proxy route before the supervisor
+    is ready; the background work applies it once the supervisor answers,
+    and again when the gateway is gone later."""
+    monkeypatch.setattr(NetworkRouteRuntime, "REFRESH_SECONDS", 0.02)
+    runtime = FakeRuntime(fail=True)
+    addons = FakeAddons([_addon("browser")])
+    service = _service(
+        tmp_path,
+        NetworkSettings(route="proxy", proxy_url="http://a.example.net:3128"),
+        runtime=runtime,
+        addons=addons,
+    )
+    background = NetworkRouteRuntime(service)
+    await background.start()
+    try:
+        await _until(lambda: addons.applied >= 2)
+        assert runtime.running is None and service.hub_route().proxy_url is None
+        runtime.fail = False
+        await _until(lambda: service.hub_route().proxy_url is not None)
+        assert runtime.running is not None
+        runtime.running = None  # the gateway's container is gone
+        await _until(lambda: runtime.running is not None)
+        # Add-ons started outside palaia are looked for all the while.
+        await _until(lambda: addons.rechecked > 0)
+    finally:
+        await background.aclose()
+
+
+@pytest.mark.parametrize("server_wide", ["proxy", "tailscale"])
+async def test_overrides_for_every_component_still_make_a_configuration_the_gateway_takes(
+    tmp_path: Path, server_wide: str
+) -> None:
+    """#1259: the server-wide route is the configuration's default also when
+    no component uses it, so its section must be there."""
+    other = "tailscale" if server_wide == "proxy" else "proxy"
+    service = _service(
+        tmp_path,
+        NetworkSettings.model_validate(
+            {
+                "route": server_wide,
+                "proxy_url": "http://a.example.net:3128",
+                "proxy_username": "alice",
+                "tailscale_exit_node": "home-router",
+                "overrides": {"hub": other, **{f"aitool:{t}": "direct" for t in AI_TOOLS}},
+            }
+        ),
+    )
+    config = service.gateway_config()
+    assert config is not None
+    parsed = parse_config(json.dumps(config))
+    assert parsed.route_of("hub") == other
+    # A component added later is on the server-wide route, and its credential
+    # is bound to the same section the gateway has.
+    assert parsed.route_of("addon-new") == server_wide
+    env = await service.addon_route_env("new", "env")
+    assert env is not None
+    password = urlsplit(env["HTTPS_PROXY"]).password
+    assert password == gateway_password(
+        service.key, "addon-new", parsed.bindings[parsed.route_of("addon-new")]
+    )

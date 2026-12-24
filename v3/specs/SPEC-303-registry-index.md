@@ -66,8 +66,9 @@ no community index (#903 stays parked): only official add-ons are listed.
   settable over REST), every entry installs an image under
   `ghcr.io/byte5ai/`, every entry can be read by the hub, and its
   `generated_at` (UTC to the second) is not older than the bundled catalog's
-  nor the last verified online copy's. A replayed older catalog never rolls
-  add-ons back.
+  nor the last verified online copy's. The hub compares with the saved copy
+  again right before it saves, so of two checks at the same time the newer
+  catalog stays. A replayed older catalog never rolls add-ons back.
 - **In use.** The newest trusted catalog: the last verified online copy or
   the bundled one, whichever is newer. An entry whose `min_hub_version` is
   above the hub's version is replaced by the bundled entry for that add-on

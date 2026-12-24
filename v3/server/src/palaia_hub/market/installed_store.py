@@ -162,6 +162,10 @@ class PendingChange:
     #: not delete (#1242): an add-on's own route credentials whose copy in
     #: the network route was not confirmed stay in the store.
     keep_secrets: tuple[str, ...] = ()
+    #: An update's new version takes the network route this way (SPEC-709);
+    #: ``None``: as the record says (a settings change, or an update an
+    #: older palaia began).
+    network_route: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -178,6 +182,7 @@ class PendingChange:
             "previous": self.previous,
             "undo": self.undo,
             "keep_secrets": list(self.keep_secrets),
+            "network_route": self.network_route,
         }
 
     @classmethod
@@ -209,6 +214,7 @@ class PendingChange:
             previous=previous,
             undo=undo,
             keep_secrets=_list_of_names(data, "keep_secrets"),
+            network_route=_route_mode(data),
         )
 
 

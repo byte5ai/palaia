@@ -68,17 +68,48 @@ const PASSWORD_WORDS =
 const NOT_THE_PASSWORD =
   /(?<![\p{L}\p{N}])(?:one[- ]?time|otp|totp|hotp|oath|codes?|codigo|codice|kod|token|passcode|pin|tan|verif\p{L}*|2fa|mfa|two[- ]?factor|second factor|authenticator|duo|yubikey|einmal\p{L}*|new|neu\p{L}*|nouve\p{L}*|nuev\p{L}*|nuov\p{L}*|again|retype|re-?enter|repeat|confirm\p{L}*)(?![\p{L}\p{N}])/u;
 
+/** `user@host`, the host by name, IPv4 or bracketed IPv6 address. */
+const USER_AT_HOST = /[\p{L}\p{N}._-]+@(?:\[[0-9a-f:.%]+\]|[\p{L}\p{N}._-]+)/gu;
+
+/** Words that introduce the account a prompt is about: "Password for tester:". */
+const FOR_ACCOUNT =
+  "(?:for|für|fuer|pour|para|per|voor|för|til|dla|pro)\\s+(?:(?:user|login|account|benutzer|utilisateur|usuario|utente)\\s+)?";
+
 /**
- * The text in lower case, and the same without accents (é -> e). The login's
- * own user and server names and any `user@host` are left out first: they are
- * no words of the prompt (a server named `code.example.com` still asks for
- * the password with "tester@code.example.com's password:").
+ * `lower` without the login's own `name` (a user or server name), taken out
+ * only where it can be nothing but that name: in front of `'s`, at the end
+ * of "for <name>", and, for a server name or address with a dot or colon,
+ * wherever it stands on its own. Everything else stays as the server wrote
+ * it: a user called `new`, `pin` or `pass` changes no word of the prompt.
+ */
+function withoutName(lower, name) {
+  const word = String(name || "").toLowerCase();
+  if (!word) return lower;
+  const literal = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const alone = `(?<![\\p{L}\\p{N}._-])${literal}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`;
+  let text = lower
+    .replace(new RegExp(`${alone}(?=['’]s(?![\\p{L}\\p{N}]))`, "gu"), " ")
+    .replace(
+      new RegExp(
+        `(?<![\\p{L}\\p{N}])(${FOR_ACCOUNT}["'\`‘’“„«]?)${alone}(?=["'´\`‘’”“»]?\\s*(?:[:.,)\\]]|$|(?:on|at|auf|sur|en|su)\\s))`,
+        "gu",
+      ),
+      "$1 ",
+    );
+  if (/[.:]/.test(word)) text = text.replace(new RegExp(alone, "gu"), " ");
+  return text;
+}
+
+/**
+ * The text in lower case, and the same without accents (é -> e). Any
+ * `user@host` and the login's own user and server names, where they stand
+ * as names (`withoutName`), are left out first: they are no words of the
+ * prompt (a server named `code.example.com` still asks for the password with
+ * "tester@code.example.com's password:").
  */
 function forms(text, names = []) {
-  let lower = String(text || "").toLowerCase().replace(/\S*@\S*/g, " ");
-  for (const word of names) {
-    if (word) lower = lower.split(String(word).toLowerCase()).join(" ");
-  }
+  let lower = String(text || "").toLowerCase().replace(USER_AT_HOST, " ");
+  for (const name of names) lower = withoutName(lower, name);
   return [lower, lower.normalize("NFKD").replace(/\p{M}/gu, "")];
 }
 

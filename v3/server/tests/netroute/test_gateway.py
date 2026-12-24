@@ -35,7 +35,12 @@ from palaia_hub.netroute.gateway import (
     read_own_networks,
     run_gateway,
 )
-from palaia_hub.netroute.tailscale_node import TailscaleNode, TailscaleSettings
+from palaia_hub.netroute.tailscale_node import (
+    TailscaleNode,
+    TailscaleSettings,
+    read_http_reply,
+    unix_local_api,
+)
 
 KEY = "ab" * 32
 OWNER_PASSWORD = "owner-proxy-secret-9f2"
@@ -1267,3 +1272,67 @@ def test_the_hub_image_carries_pinned_tailscale_binaries() -> None:
     assert "sha256sum -c -" in stage
     runtime = text[text.index("AS runtime") :]
     assert "COPY --from=tailscale /out/tailscale /out/tailscaled /usr/local/bin/" in runtime
+
+
+# ------------------------------------------------- tailscaled's LocalAPI reply
+
+
+async def _reply_in(*parts: bytes, end: bool = True) -> tuple[bytes, bytes]:
+    """The reply read while ``parts`` arrive one after another."""
+    reader = asyncio.StreamReader(limit=1 << 20)
+    task = asyncio.create_task(read_http_reply(reader))
+    for part in parts:
+        reader.feed_data(part)
+        for _ in range(3):
+            await asyncio.sleep(0)
+    if end:
+        reader.feed_eof()
+    return await asyncio.wait_for(task, 5)
+
+
+def test_a_local_api_reply_is_read_whole_however_it_arrives() -> None:
+    """#1259: the head and the JSON body came in separate reads, and only the
+    head was read."""
+    head = b"HTTP/1.0 200 OK\r\nContent-Type: application/json"
+    body = b'{"BackendState": "Running"}'
+    assert asyncio.run(_reply_in(head + b"\r\n\r\n", body[:9], body[9:])) == (head, body)
+    assert asyncio.run(_reply_in(head[:5], head[5:] + b"\r\n", b"\r\n" + body)) == (head, body)
+    # A named length ends the body without waiting for the connection's end.
+    sized = head + b"\r\ncontent-length: %d" % len(body)
+    assert asyncio.run(_reply_in(sized + b"\r\n\r\n", body, end=False)) == (sized, body)
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [
+        (b"HTTP/1.0 200 OK\r\n",),
+        (b"HTTP/1.0 200 OK\r\nContent-Length: 10\r\n\r\n", b"{}"),
+        (b"HTTP/1.0 200 OK\r\nContent-Length: 9999999\r\n\r\n",),
+        (b"HTTP/1.0 200 OK\r\nContent-Length: x\r\n\r\n",),
+        (b"HTTP/1.0 200 OK\r\n\r\n", b"x" * (1 << 19), b"x" * (1 << 19)),
+    ],
+)
+def test_a_local_api_reply_cut_short_or_too_large_is_refused(
+    parts: tuple[bytes, ...],
+) -> None:
+    with pytest.raises(OSError):
+        asyncio.run(_reply_in(*parts))
+
+
+def test_the_local_api_answers_over_a_socket_that_sends_head_and_body_apart(
+    tmp_path: Path,
+) -> None:
+    async def tailscaled(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n")
+        await writer.drain()
+        await asyncio.sleep(0.05)
+        writer.write(b'{"BackendState": "Running"}')
+        writer.close()
+
+    async def ask() -> Any:
+        path = str(tmp_path / "tailscaled.sock")
+        async with await asyncio.start_unix_server(tailscaled, path):
+            return await unix_local_api(path)("GET", "/localapi/v0/status", 5)
+
+    assert asyncio.run(ask()) == {"BackendState": "Running"}

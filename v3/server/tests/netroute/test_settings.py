@@ -36,6 +36,10 @@ def test_proxy_urls_are_normalised(given: str, stored: str) -> None:
         "http://proxy.example.net:3128/path",
         "http://proxy.example.net:3128?x=1",
         "http://bad_host!:3128",
+        # The gateway refuses port 0, so it is not stored either (#1259).
+        "http://192.0.2.1:0",
+        "socks5://proxy.example.net:0",
+        "http://192.0.2.1:65536",
     ],
 )
 def test_bad_proxy_urls_are_refused(given: str) -> None:
