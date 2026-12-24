@@ -35,6 +35,17 @@ class ManualEntryError(RuntimeError):
     """A manual-entry request was rejected (e.g. a duplicate id)."""
 
 
+class ListedIdError(ManualEntryError):
+    """The id belongs to an entry of palaia's catalog or the configured index
+    (owner decision 2026-12-23): an entry added by hand cannot take it."""
+
+    def __init__(self, entry_id: str, *, listed_by: str) -> None:
+        super().__init__(f"the id {entry_id!r} is already listed ({listed_by})")
+        self.entry_id = entry_id
+        #: ``official`` or ``curated``.
+        self.listed_by = listed_by
+
+
 #: Ids of abolished rows already logged in this process: the rows are read
 #: on every marketplace request (#913).
 _REPORTED: set[object] = set()
@@ -126,4 +137,4 @@ class ManualEntryStore:
         return [entry for entry in entries if entry is not None]
 
 
-__all__ = ["DB_RELATIVE_PATH", "ManualEntryError", "ManualEntryStore"]
+__all__ = ["DB_RELATIVE_PATH", "ListedIdError", "ManualEntryError", "ManualEntryStore"]

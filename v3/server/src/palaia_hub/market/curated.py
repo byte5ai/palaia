@@ -59,7 +59,7 @@ from ..netroute.transport import routed_client
 from ..security.bounded_fetch import ResponseTooLargeError, get_bounded
 from ..security.files import harden_file
 from .cache import DiskCache
-from .models import MarketEntry, SourceLocator, is_abolished_entry
+from .models import MarketEntry, Provenance, SourceLocator, is_abolished_entry
 
 if TYPE_CHECKING:
     from .official import OfficialCatalogClient, OfficialCatalogResult, OfficialCatalogStatus
@@ -172,7 +172,7 @@ def canonical_bytes(document: dict[str, Any]) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def _entry_from_raw(raw: dict[str, Any], *, provenance: str) -> MarketEntry:
+def _entry_from_raw(raw: dict[str, Any], *, provenance: Provenance) -> MarketEntry:
     source = raw["source"]
     if not isinstance(source, dict):
         # A bare-string source in a starter/manual index is treated as a
@@ -190,13 +190,24 @@ def _entry_from_raw(raw: dict[str, Any], *, provenance: str) -> MarketEntry:
         # SPEC-709: how a container add-on takes the network route.
         network_route=raw.get("network_route", "env"),
         maintainer=raw["maintainer"],
-        verified=bool(raw.get("verified", False)),
-        provenance=provenance,  # type: ignore[arg-type]
+        # palaia vouches only for its official add-ons (owner decision
+        # 2026-12-23): an index the owner configured cannot mark its own
+        # entries as reviewed by palaia.
+        verified=provenance == "official" and bool(raw.get("verified", False)),
+        provenance=provenance,
+        data_note=raw.get("data_note"),
+        translations=raw.get("translations") or {},
     )
 
 
-def index_entries(document: dict[str, Any]) -> tuple[MarketEntry, ...]:
+def index_entries(
+    document: dict[str, Any], *, provenance: Provenance = "curated"
+) -> tuple[MarketEntry, ...]:
     """The entries of an index document, each checked against the entry shape.
+
+    ``provenance`` is ``official`` for palaia's signed catalog
+    (:mod:`palaia_hub.market.official`) and ``curated`` for an index the
+    owner configured; only official entries can be ``verified``.
 
     An entry that points at a listing of the official MCP registry
     (``registry_ref``, valid up to rc15 and abolished since rc16, SPEC-303)
@@ -222,7 +233,7 @@ def index_entries(document: dict[str, Any]) -> tuple[MarketEntry, ...]:
         try:
             if not isinstance(raw, dict):
                 raise TypeError("it is not a JSON object")
-            entries.append(_entry_from_raw(raw, provenance="curated"))
+            entries.append(_entry_from_raw(raw, provenance=provenance))
         except ValidationError as exc:
             problem = "; ".join(
                 f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"

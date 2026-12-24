@@ -113,8 +113,8 @@ export function HealthIcon(props: SVGProps<SVGSVGElement>) {
 export function SettingsIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props}>
-      <circle cx="12" cy="12" r="3.1" />
-      <path d="M12 4v2M12 18v2M4 12h2M18 12h2M6.7 6.7l1.4 1.4M15.9 15.9l1.4 1.4M17.3 6.7l-1.4 1.4M8.1 15.9l-1.4 1.4" />
+      <path d="M10.43 5.18 10.75 3.09h2.5l.32 2.09 2.14.88 1.71-1.25 1.77 1.77-1.25 1.71.88 2.14 2.09.32v2.5l-2.09.32-.88 2.14 1.25 1.71-1.77 1.77-1.71-1.25-2.14.88-.32 2.09h-2.5l-.32-2.09-2.14-.88-1.71 1.25-1.77-1.77 1.25-1.71-.88-2.14-2.09-.32v-2.5l2.09-.32.88-2.14-1.25-1.71 1.77-1.77 1.71 1.25z" />
+      <circle cx="12" cy="12" r="3" />
     </Icon>
   );
 }
@@ -263,6 +263,22 @@ export function ChevronLeftIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function ChevronUpIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M6.5 14.5 12 9l5.5 5.5" />
+    </Icon>
+  );
+}
+
+export function ChevronDownIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M6.5 9.5 12 15l5.5-5.5" />
+    </Icon>
+  );
+}
+
 export function MenuIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props}>
@@ -279,8 +295,15 @@ export function CloseIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-
-
+export function TrashIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M4.5 6.5h15M9.5 6.5V4.5h5v2" />
+      <path d="M6.5 6.5l.9 12.6a1 1 0 0 0 1 .9h7.2a1 1 0 0 0 1-.9l.9-12.6" />
+      <path d="M10 10.5v6M14 10.5v6" />
+    </Icon>
+  );
+}
 
 export function KeyIcon(props: SVGProps<SVGSVGElement>) {
   return (

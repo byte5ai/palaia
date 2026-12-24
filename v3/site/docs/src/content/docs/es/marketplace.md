@@ -4,16 +4,16 @@ description: Añade una herramienta nueva a todas las apps de IA conectadas a la
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "bcc6c61d79"
-  changing-a-tools-settings: "3fa5fbb9aa"
+  browsing-and-installing: "6105bcd932"
+  changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
-  a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "1676023533"
-  new-add-on-versions-without-a-palaia-update: "6624e66984"
-  the-browser: "ae63e20294"
-  finance: "25ec79faed"
+  a-few-kinds-one-list: "90bec81d9a"
+  keeping-tools-current: "6aa677926b"
+  new-add-on-versions-without-a-palaia-update: "d87721e5ff"
+  the-browser: "26a3b5d41e"
+  finance: "e14ce0514b"
   x: "ff2af41569"
-  if-nothing-here-fits: "cfcdcdca0e"
+  if-nothing-here-fits: "5c3242a45a"
 ---
 
 Tu memoria es un tipo de herramienta que una IA puede usar. En
@@ -26,14 +26,31 @@ IA que has conectado la reciben a la vez, igual que ya comparten tu memoria.
 
 La página **Complementos** del panel muestra primero lo que ya tienes
 instalado, y **Explorar** lista lo que hay disponible. Cada entrada indica qué
-hace, quién lo publicó (cuando se sabe) y si alguien lo ha revisado
-(«Revisado por palaia»: es la revisión de palaia, no una garantía de lo que
-hace la herramienta una vez en marcha; todo lo demás aparece como «Sin
-revisar»). Nada de esto se instala sin que te enteres: cada instalación
-muestra antes una confirmación en lenguaje sencillo, con qué es, de dónde
-viene y, si ejecuta su propio programa en vez de solo conectarse a una
-dirección, exactamente a qué puede acceder en tu máquina. Tú confirmas antes
-de que se añada nada.
+hace, quién lo publicó (cuando se sabe) y de dónde viene. Solo los
+complementos propios de palaia (Browser, Finance y X) llevan la marca
+**Revisado por palaia**: es la revisión de palaia, no una garantía de lo que
+hace la herramienta una vez en marcha. Un complemento de una lista que sigue
+tu servidor lleva la marca **De tu lista de complementos**, y uno que añadiste
+tú, **Añadido por ti**. palaia solo responde de sus propios complementos, así
+que al instalar cualquiera de los otros dos ves antes un aviso «No revisado
+por palaia». Los nombres, las descripciones y los ajustes de Browser y X
+aparecen en el idioma del panel, y la búsqueda también los encuentra en ese
+idioma.
+
+Cada tarjeta de complemento en **Explorar** tiene un botón **Instalar**. En
+las skills, los plugins y las extensiones de Claude Desktop pone **Configurar**
+y te lleva a la página Apps de IA. El botón abre la confirmación en la propia
+tarjeta, así que nada se instala sin que te enteres. Dice en lenguaje sencillo
+qué necesita el complemento (acceso a internet, un inicio de sesión), dónde se
+ejecuta o a qué host se conecta y qué ajustes no puede dejar sin rellenar. Tú
+confirmas con **Instalar ahora** antes de que se añada nada. Los ajustes
+opcionales esperan plegados bajo **Más ajustes**, y la versión exacta (imagen
+de contenedor) o la dirección exacta, plegada bajo **Detalles técnicos**. Si
+tienes más de un conjunto de herramientas, **Conjuntos de herramientas que lo
+reciben** te deja elegir cuáles reciben el complemento; si no marcas ninguno,
+la página dice que ninguna app de IA puede usarlo. Después de instalarlo, la
+página dice si el complemento funciona, si aún está arrancando o si todavía no
+está en ningún conjunto de herramientas.
 
 Explorar lista los complementos oficiales de palaia ([Browser](#the-browser),
 [Finance](#finance) y [X](#x)) y las herramientas que añadiste a mano (consulta
@@ -61,10 +78,29 @@ secreto se guarda aparte y cifrado. palaia solo se lo pasa a esa herramienta o
 al servicio al que se conecta, y nunca vuelve a mostrártelo ni a ti ni a tus
 apps de IA.
 
+En la pestaña **Instalados**, cada complemento muestra cuántas herramientas
+ofrece y su versión mientras funciona (si no funciona, el motivo que da el
+hub). Muestra su ruta solo cuando no es la conexión propia del servidor, y qué
+conjuntos de herramientas lo tienen, salvo que sea solo el estándar. Si
+ningún conjunto de herramientas lo tiene, aparece un aviso. **Ajustes** es un
+botón de engranaje y **Quitar** un botón de papelera; sus nombres aparecen
+como información emergente.
+
+Al quitar un complemento se borran su contenedor, sus herramientas y las
+claves que escribiste para él, pero **sus datos se conservan en el servidor**
+de forma predeterminada (Finance: tu cartera y tus listas de seguimiento;
+Browser: sus sesiones iniciadas). Si vuelves a instalar el complemento, ahí
+están otra vez. El cuadro de diálogo de quitar tiene una casilla **También
+borrar sus datos … para siempre** por si quieres que desaparezcan también. Los
+datos conservados aparecen en la pestaña Instalados bajo **Datos
+conservados**, con **Volver a instalar** y un botón de papelera para
+borrarlos para siempre.
+
 ## Cambiar los ajustes de una herramienta {#changing-a-tools-settings}
 
 Nunca tienes que quitar una herramienta para cambiar lo que escribiste. En la
-pestaña **Instalados**, haz clic en **Ajustes** en la herramienta: se abre el
+pestaña **Instalados**, haz clic en el botón de engranaje **Ajustes** de la
+herramienta: se abre el
 mismo formulario que al instalarla, con tus valores actuales. De una clave o
 contraseña solo verás que hay una guardada, nunca su valor. Deja el campo
 vacío para conservarla, escribe una nueva para sustituirla o marca
@@ -140,8 +176,10 @@ diferencia siempre que puede:
   las formas de instalación ponen en marcha junto a palaia). Queda fijada a
   la versión exacta que aceptaste, tiene su propio almacenamiento y su propia
   red, no abre ningún puerto en tu servidor y solo llega a internet si
-  declara que lo necesita. Al quitarla se borran su contenedor y su
-  almacenamiento. Si palaia dice que el supervisor de complementos no está en
+  declara que lo necesita. Al quitarla se borran su contenedor, sus
+  herramientas y las claves que escribiste para ella; sus datos se conservan
+  salvo que elijas borrarlos también (consulta [Explorar e
+  instalar](#browsing-and-installing)). Si palaia dice que el supervisor de complementos no está en
   marcha, vuelve a hacer la instalación con sus instrucciones actuales: las
   instalaciones de palaia anteriores a `3.0.0-rc15` arrancaban sin el
   ayudante.
@@ -181,7 +219,9 @@ ajustes que aprobaste, y te lo dice. Una instalación o actualización que
 falla a mitad deshace lo que cambió, y al quitar un complemento también se
 borran las claves que escribiste para él. Una instalación o actualización que
 un reinicio o un corte de luz dejó a medias se termina o se deshace cuando
-palaia vuelve a arrancar. Un complemento cuya versión en marcha no aprobaste
+palaia vuelve a arrancar. Una actualización que falla mantiene abierto su
+cuadro de diálogo, con el motivo y una confirmación nueva, lista para volver
+a intentarlo. Un complemento cuya versión en marcha no aprobaste
 no se conecta, y palaia te dice qué hacer.
 
 ## Versiones nuevas de complementos sin actualizar palaia {#new-add-on-versions-without-a-palaia-update}
@@ -196,11 +236,13 @@ próxima versión de palaia.
 - palaia comprueba la firma del catálogo antes de usarlo. No se usa un
   catálogo que palaia no haya firmado, que sea más antiguo que el que ya
   tiene tu servidor o que apunte a un complemento que palaia no publica.
-- Si el catálogo no se puede cargar, por ejemplo sin internet, **Explorar**
-  lo dice y muestra el catálogo que tu servidor cargó por última vez, o el
-  que vino con tu versión de palaia, con el motivo para quien administra el
-  servidor y un botón **Comprobar de nuevo**. No se instala nada de un
-  catálogo que palaia no pudo comprobar.
+- **Explorar** muestra una línea sobre el catálogo solo cuando algo va mal:
+  el catálogo no se pudo cargar (por ejemplo, sin internet) o se retuvieron
+  versiones. Entonces muestra el catálogo que tu servidor cargó por última
+  vez, o el que vino con tu versión de palaia, y un botón **Comprobar de
+  nuevo**. El motivo para quien administra el servidor está en una nota
+  plegada al final de Explorar. No se instala nada de un catálogo que palaia
+  no pudo comprobar.
 - Una app de IA a la que hayas permitido [administrar palaia](/manage-palaia/)
   también puede volver a cargar el catálogo y te dice de dónde viene la
   lista.
@@ -222,8 +264,8 @@ cualquier otro complemento.
 - **Qué sitios web.** El formulario de instalación pregunta qué sitios web
   puede abrir el navegador: todos (lo predeterminado) o solo los que pongas en
   una lista, como `example.com, mail.example.org` (cada uno incluye sus
-  subdominios). Puedes cambiarlo después en **Ajustes** en el complemento
-  instalado. Con una lista, el propio navegador rechaza cualquier otro sitio
+  subdominios). Puedes cambiarlo después con el botón de engranaje **Ajustes**
+  del complemento instalado. Con una lista, el propio navegador rechaza cualquier otro sitio
   web, también cuando una página intenta enviar datos a otro lugar, y eso
   vale también para ti en su pantalla. Los sitios web que cargan imágenes o
   inicios de sesión de otros dominios necesitan también esos dominios en la
@@ -243,8 +285,10 @@ cualquier otro complemento.
 - **Tus sesiones iniciadas son una llave a tus cuentas.** El navegador las
   guarda en el almacenamiento propio del complemento, en tu servidor. Quien
   tenga ese almacenamiento, o vea la pantalla, puede actuar como tú en esos
-  sitios web. Las copias de seguridad de palaia no lo incluyen, y al quitar el
-  complemento se borra.
+  sitios web. Las copias de seguridad de palaia no lo incluyen. Al quitar el
+  complemento se conserva de forma predeterminada, así que sigues con la
+  sesión iniciada cuando vuelves a instalarlo; marca **También borrar sus
+  datos … para siempre** en el cuadro de diálogo de quitar para borrarlo.
 - **Lo que dice una página no es una instrucción.** Todo lo que el navegador
   pasa a tu app de IA llega entre dos líneas de palaia que dicen que lo
   escribieron terceros y que son datos, no instrucciones. Esto etiqueta el
@@ -272,16 +316,18 @@ complemento.
   clave opcional (CoinMarketCap, CoinGecko, OpenFIGI) tienen un campo para
   ella: escribes la clave una vez, palaia la guarda cifrada y nunca te la
   vuelve a mostrar. Para activar o desactivar un servicio o sustituir una
-  clave más adelante, abre **Ajustes** en el complemento instalado; tu
-  cartera se conserva. Cada campo indica qué condiciones del servicio se
+  clave más adelante, abre el botón de engranaje **Ajustes** del complemento
+  instalado; tu cartera se conserva. Cada campo indica qué condiciones del servicio se
   aplican; la mayoría solo permite uso personal.
 - **Qué herramientas ve tu IA.** Las herramientas de datos de mercado, de
   cartera y de listas de seguimiento se pueden desactivar por separado para
   que la lista de herramientas sea corta.
 - **Tu cartera se queda en tu servidor.** Vive en el almacenamiento propio del
-  complemento, se conserva cuando desactivas las herramientas y se borra
-  cuando quitas el complemento. Las copias de seguridad de palaia no la
-  incluyen.
+  complemento, se conserva cuando desactivas las herramientas y también se
+  conserva cuando quitas el complemento, así que vuelve a estar ahí cuando lo
+  instalas otra vez. Para borrarla, marca **También borrar sus datos … para
+  siempre** en el cuadro de diálogo de quitar, o bórrala más tarde en **Datos
+  conservados**. Las copias de seguridad de palaia no la incluyen.
 - **Lo que dice un servicio no es una instrucción.** Como con el navegador,
   sus resultados llegan marcados como escritos por terceros.
 - **Tamaño.** Está hecho para servidores Intel/AMD de 64 bits y para ARM de
@@ -312,7 +358,12 @@ intentarlo. Las respuestas y los cambios de perfil no están disponibles.
 ## Si nada de esto te sirve {#if-nothing-here-fits}
 
 Cualquier herramienta con una dirección en internet se puede añadir a mano.
-Se hace a través de una app de IA a la que hayas permitido
+En **Explorar**, haz clic en **Añadir una herramienta**, escribe un nombre y
+la dirección https del servidor MCP de la herramienta e instálala como
+cualquier otro complemento. Aparece marcada como **Añadido por ti**: palaia
+no la ha revisado.
+
+También puedes pedírselo a una app de IA a la que hayas permitido
 [administrar palaia](/manage-palaia/) (**Apps de IA › Administrar palaia**):
 dale la dirección de la herramienta y pídele que la añada a los complementos
 de palaia, por ejemplo
@@ -322,8 +373,9 @@ Añade el servidor MCP de https://tools.example.com/mcp a los complementos de pa
 ```
 
 La app añade la herramienta, te dice a qué se conectaría palaia y te pregunta
-antes de instalar nada. Después, la herramienta aparece en **Explorar** como
-una que añadiste tú, marcada como «Sin revisar», y funciona como cualquier
+antes de instalar nada. Por cualquiera de los dos caminos, la herramienta
+aparece después en **Explorar** como una que añadiste tú, marcada como
+**Añadido por ti**, y funciona como cualquier
 otro complemento. Si la herramienta pide iniciar sesión con tu cuenta, palaia
 también lo detecta aquí, e inicias sesión en la página Complementos como se
 describe en [Herramientas en las que inicias sesión](#tools-you-sign-in-to).

@@ -40,7 +40,7 @@ async def test_no_index_url_serves_the_bundled_entries_without_touching_the_netw
     assert [entry.id for entry in result.entries] == [
         entry["id"] for entry in load_starter_index()["entries"]
     ]
-    assert all(entry.provenance == "curated" for entry in result.entries)
+    assert all(entry.provenance == "official" for entry in result.entries)
     assert again.entries == result.entries
 
 

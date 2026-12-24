@@ -421,9 +421,9 @@ describe("signing in to an outside server (SPEC-706)", () => {
     vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue(OPTIONS);
 
     mount("/add-ons?view=browse");
-    fireEvent.click(await screen.findByRole("button", { name: /details/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /^install$/i }));
     expect(await screen.findByTestId("install-sign-in")).toHaveTextContent(/acts as you/);
-    fireEvent.click(screen.getByRole("button", { name: /install add-on/i }));
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
 
     expect(await screen.findByRole("dialog", { name: "Sign in to Notes" })).toBeInTheDocument();
     expect(screen.getByText("Notes is installed. Sign in to it to use it.")).toBeInTheDocument();
@@ -435,11 +435,13 @@ describe("signing in to an outside server (SPEC-706)", () => {
     );
   });
 
-  it("says so once when the service's page returned here", async () => {
+  it("says so once when the service's page returned here, as the hub reports it", async () => {
     mockPage([{ ...NOTES, up: true, sign_in: SIGNED_IN }]);
+    const ask = vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue(SIGNED_IN);
 
     mount("/add-ons?signed_in=notes");
-    expect(await screen.findByText("Signed in. Its tools work now.")).toBeInTheDocument();
+    expect(await screen.findByText("Signed in.")).toBeInTheDocument();
+    expect(ask).toHaveBeenCalledWith("notes");
   });
 
   it("speaks German in the sign-in dialog", async () => {

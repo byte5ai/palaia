@@ -296,6 +296,22 @@ def _quoted(value: Any) -> str:
     return f"“{value}”"
 
 
+async def _remove_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+    """What removing an add-on does, with or without its data (2026-12-23)."""
+    key = _quoted(arguments.get("upstream_key"))
+    if arguments.get("delete_data"):
+        return (
+            f"remove the add-on {key} and delete its data: its tools leave every tool set, a "
+            "container it runs is stopped and removed with what it keeps on the server, and "
+            "its settings and keys are forgotten."
+        )
+    return (
+        f"remove the add-on {key}: its tools leave every tool set, a container it runs is "
+        "stopped and removed, and its settings and keys are forgotten. Its data stays on the "
+        "server; installing it again uses it again."
+    )
+
+
 def _static(text: str) -> Any:
     async def preview(context: CallContext, arguments: dict[str, Any]) -> str:
         return text.format(**{k: _quoted(v) for k, v in arguments.items()})
@@ -1437,8 +1453,9 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                         "type": "string",
                         "enum": list(MARKET_SOURCES),
                         "description": (
-                            "Optional: only this source — curated (palaia's official "
-                            "add-ons and the reviewed list) or manual (added by hand)."
+                            "Optional: only this source — official (palaia's own "
+                            "add-ons), curated (the list of add-ons this server follows) "
+                            "or manual (added by hand)."
                         ),
                     },
                 }
@@ -1509,14 +1526,43 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_addon_remove",
             "add-ons",
-            "Remove an installed add-on: its tools leave every tool set and its container stops.",
+            "Remove an installed add-on: its tools leave every tool set and its container stops. "
+            "Its data stays on the server, and installing it again uses it again, unless "
+            "delete_data is true.",
             "DELETE",
             "/api/market/installed/{upstream_key}",
             params={"upstream_key": "The installed add-on's key."},
+            query={
+                "delete_data": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Also delete what the add-on keeps on the server.",
+                }
+            },
+            confirm="always",
+            preview=_remove_preview,
+        ),
+        route_tool(
+            "palaia_addon_kept_data",
+            "add-ons",
+            "The data removed add-ons left on this server (kept when they were removed): "
+            "addon_key, entry_id, name and removed_at of each.",
+            "GET",
+            "/api/market/kept-data",
+            read_only=True,
+        ),
+        route_tool(
+            "palaia_addon_delete_kept_data",
+            "add-ons",
+            "Delete the data a removed add-on left on this server. Not possible while the "
+            "add-on is installed again and uses it.",
+            "DELETE",
+            "/api/market/kept-data/{addon_key}",
+            params={"addon_key": "The key palaia_addon_kept_data names."},
             confirm="always",
             preview=_static(
-                "remove the add-on {upstream_key}: its tools leave every tool set, a "
-                "container it runs is stopped and removed, and its settings are forgotten."
+                "delete the data the removed add-on {addon_key} left on this server; it cannot "
+                "be brought back."
             ),
         ),
         route_tool(

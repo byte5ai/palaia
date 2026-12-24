@@ -69,7 +69,13 @@ async def test_a_validly_signed_document_is_accepted_fresh(
     assert len(configured(result)) == 1
     assert configured(result)[0].id == "acme.tool"
     assert configured(result)[0].provenance == "curated"
-    assert configured(result)[0].verified is True
+    # The index says its entry is reviewed; palaia vouches only for its own
+    # add-ons (owner decision 2026-12-23), so it is not.
+    assert document["entries"][0].get("verified") is True
+    assert configured(result)[0].verified is False
+    # palaia's own add-ons next to it are official and reviewed.
+    official = [e for e in result.entries if e.provenance == "official"]
+    assert official and all(e.verified for e in official)
 
 
 @pytest.mark.anyio
@@ -588,7 +594,9 @@ async def test_a_configured_index_keeps_palaias_own_add_ons(
         result = await client.fetch()
 
     assert [entry.id for entry in configured(result)] == ["team.tool"]
-    bundled = {entry.id: entry for entry in index_entries(load_starter_index())}
+    bundled = {
+        entry.id: entry for entry in index_entries(load_starter_index(), provenance="official")
+    }
     assert result.entries[0] == bundled[OFFICIAL[0]]
 
 

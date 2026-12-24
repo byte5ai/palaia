@@ -24,7 +24,7 @@
  * secret shows only that a value is saved, and is replaced or removed.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 
 import {
   Button,
@@ -37,6 +37,8 @@ import {
   Disclosure,
   EmptyState,
   ErrorState,
+  IconButton,
+  LabeledInput,
   LinkButton,
   ListRow,
   LoadingState,
@@ -53,6 +55,7 @@ import type {
   GatewayProfile,
   GatewayUpstream,
   InstalledAddon,
+  KeptAddonData,
   MarketConfigSchema,
   MarketEntry,
   MarketEntryKind,
@@ -65,7 +68,13 @@ import { describeApiError } from "../lib/errors";
 import { shortDate } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
-import { MarketplaceIcon, SearchIcon } from "../shell/icons";
+import {
+  CloseIcon,
+  MarketplaceIcon,
+  SearchIcon,
+  SettingsIcon,
+  TrashIcon,
+} from "../shell/icons";
 import { SignInControls, SignInDialog } from "./AddonSignIn";
 import { needsSignIn, type SignInTarget } from "./addonSignInState";
 import { marketplaceMessages } from "./Marketplace.messages";
@@ -98,13 +107,44 @@ function plain(text: string): string {
   return text.replace(/`/g, "");
 }
 
-function ReviewPill({ entry }: { entry: MarketEntry }) {
-  const t = useMessages(marketplaceMessages);
-  return entry.verified ? (
-    <StatusPill tone="ok">{t.reviewed}</StatusPill>
-  ) : (
-    <StatusPill tone="neutral">{t.unreviewed}</StatusPill>
+/** Two letters that stand for an add-on. Not a logo: palaia shows no
+ * third-party marks (system.md §1.5). */
+function monogram(name: string): string {
+  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  if (words.length === 0) return "+";
+  const letters = words.length > 1 ? words[0]![0]! + words[1]![0]! : words[0]!.slice(0, 2);
+  return letters.charAt(0).toUpperCase() + letters.charAt(1);
+}
+
+function AddonMark({ name }: { name: string }) {
+  return (
+    <span className="monogram" aria-hidden="true">
+      {monogram(name)}
+    </span>
   );
+}
+
+/** Where an entry comes from. palaia vouches only for its official add-ons
+ * (owner decision 2026-12-12); the hub marks only those `verified`. */
+function OriginPill({ entry }: { entry: MarketEntry }) {
+  const t = useMessages(marketplaceMessages);
+  if (entry.verified && entry.provenance === "official") {
+    return <StatusPill tone="info">{t.reviewed}</StatusPill>;
+  }
+  return (
+    <StatusPill tone="neutral">
+      {entry.provenance === "manual" ? t.originManual : t.originList}
+    </StatusPill>
+  );
+}
+
+/** The host of an address, for the plain "connects to" line. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
 }
 
 /** The form values to keep when another plan replaces the one shown: no
@@ -128,6 +168,12 @@ function valuesForPlan(
   return { ...configDefaults(next.config_schema), ...kept };
 }
 
+/** The tool sets an install starts with: the standard one, where there is
+ * one. */
+function defaultProfiles(profiles: GatewayProfile[]): Set<string> {
+  return new Set(profiles.some((p) => p.path === "default") ? ["default"] : []);
+}
+
 function InstallPanel({
   entry,
   profiles,
@@ -140,9 +186,10 @@ function InstallPanel({
   const t = useMessages(marketplaceMessages);
   const toast = useToast();
   const [config, setConfig] = useState<ConfigFormValues>({});
-  const [selectedProfiles, setSelectedProfiles] = useState<Set<string>>(
-    new Set(profiles.some((p) => p.path === "default") ? ["default"] : []),
-  );
+  // Codex review 2026-12-23: the tool sets may arrive after the panel
+  // opened (a deep link). Until the owner picks, the selection follows them.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const selectedProfiles = picked ?? defaultProfiles(profiles);
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Issue 349, ADR-008 and the rc16 review: everything this panel shows
@@ -151,8 +198,12 @@ function InstallPanel({
   // and the consent is bound to that plan. The list entry may be older.
   const [plan, setPlan] = useState<PlanPreview | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
+  // ADR-008: when what it would run changed, the new version or address is
+  // shown open, not folded under the technical details.
+  const [changed, setChanged] = useState(false);
   const schema = plan?.config_schema ?? null;
   const missing = missingRequiredFields(schema, config);
+  const noToolSet = profiles.length > 0 && selectedProfiles.size === 0;
 
   const showPlan = useCallback((previous: PlanPreview | null, next: PlanPreview) => {
     setConfig((values) => valuesForPlan(values, previous, next));
@@ -175,12 +226,10 @@ function InstallPanel({
   }, [entry.id, showPlan]);
 
   function toggleProfile(path: string, on: boolean) {
-    setSelectedProfiles((prev) => {
-      const next = new Set(prev);
-      if (on) next.add(path);
-      else next.delete(path);
-      return next;
-    });
+    const next = new Set(selectedProfiles);
+    if (on) next.add(path);
+    else next.delete(path);
+    setPicked(next);
   }
 
   async function refreshPlan(previous: PlanPreview | null) {
@@ -205,6 +254,7 @@ function InstallPanel({
       // person decide again instead of installing it unseen.
       if (consent.preview.plan_hash !== plan.plan_hash) {
         showPlan(plan, consent.preview);
+        setChanged(true);
         setError(t.planChanged);
         return;
       }
@@ -213,13 +263,22 @@ function InstallPanel({
         config,
         profiles: [...selectedProfiles],
       });
+      // Codex review 2026-12-23: say only what is true now — signed in,
+      // given to a tool set, running.
       toast.show(
-        needsSignIn(addon.sign_in) ? t.installedSignInToast(entry.name) : t.installedToast(entry.name),
+        needsSignIn(addon.sign_in)
+          ? t.installedSignInToast(addon.name)
+          : addon.profiles.length === 0
+            ? t.installedNoToolSetToast(addon.name)
+            : !addon.up
+              ? t.installedStartingToast(addon.name)
+              : t.installedToast(addon.name),
       );
       onInstalled(addon);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         // It changed between the consent and the install: same as above.
+        setChanged(true);
         setError(t.planChanged);
         await refreshPlan(plan);
       } else {
@@ -249,13 +308,9 @@ function InstallPanel({
                   : t.needsAccess(permissionWords(plan.permissions, t))}
               </li>
               {plan.kind === "container" ? (
-                <li data-testid="install-plan">
-                  {t.runsVersion} <code>{plan.image}</code>
-                </li>
+                <li data-testid="install-plan">{t.runsHere}</li>
               ) : (
-                <li data-testid="install-target">
-                  {t.connectsTo} <code>{plan.url}</code>
-                </li>
+                <li data-testid="install-target">{t.connectsTo(hostOf(plan.url ?? ""))}</li>
               )}
               {plan.sign_in ? <li data-testid="install-sign-in">{t.needsSignIn}</li> : null}
             </>
@@ -270,10 +325,12 @@ function InstallPanel({
         ) : null}
       </div>
 
-      {plan ? <ConfigSchemaForm schema={schema} values={config} onChange={setConfig} /> : null}
+      {plan ? (
+        <ConfigSchemaForm schema={schema} values={config} onChange={setConfig} collapseOptional />
+      ) : null}
 
       {profiles.length > 1 ? (
-        <Disclosure summary={t.toolSets}>
+        <Disclosure summary={t.toolSets} defaultOpen={noToolSet}>
           <div className="stack stack--2">
             {profiles.map((profile) => (
               <label key={profile.path} className="checkrow">
@@ -286,6 +343,22 @@ function InstallPanel({
               </label>
             ))}
           </div>
+        </Disclosure>
+      ) : null}
+      {noToolSet ? (
+        <p className="field__hint" role="status" data-testid="install-no-tool-set">
+          {t.noToolSetHint}
+        </p>
+      ) : null}
+
+      {plan ? (
+        <Disclosure summary={t.technicalDetails} defaultOpen={changed || !entry.verified}>
+          <p className="t-sm">
+            {plan.kind === "container" ? t.exactVersion : t.exactAddress}{" "}
+            <code className="addons-code" data-testid="install-version">
+              {plan.kind === "container" ? plan.image : plan.url}
+            </code>
+          </p>
         </Disclosure>
       ) : null}
 
@@ -302,7 +375,7 @@ function InstallPanel({
           loading={installing}
           disabled={missing.length > 0 || !plan}
         >
-          {installing ? t.installing : t.install}
+          {installing ? t.installing : t.installNow}
         </Button>
       </div>
     </div>
@@ -330,11 +403,22 @@ function EntryCard({
   const t = useMessages(marketplaceMessages);
   const handedOff = HANDED_OFF_KINDS.includes(entry.kind);
   const publisher = publisherOf(entry);
+  const official = entry.provenance === "official";
+  // palaia's own container add-ons need no origin line: the pill says it.
+  const meta = [
+    official && entry.kind === "container" ? null : t[KIND_KEY[entry.kind]],
+    official || !publisher ? null : t.byPublisher(publisher),
+  ].filter(Boolean);
 
   return (
     <Card>
       <CardHeader
-        title={entry.name}
+        title={
+          <span className="addons-title">
+            <AddonMark name={entry.name} />
+            {entry.name}
+          </span>
+        }
         description={entry.one_liner}
         actions={
           installed ? (
@@ -344,36 +428,42 @@ function EntryCard({
                 {t.manage}
               </Button>
             </>
+          ) : open ? (
+            <>
+              <OriginPill entry={entry} />
+              <IconButton title={t.close} onClick={onToggle} aria-expanded="true">
+                <CloseIcon className="icon" />
+              </IconButton>
+            </>
           ) : (
             <>
-              <ReviewPill entry={entry} />
-              <Button size="sm" onClick={onToggle} aria-expanded={open}>
-                {open ? t.close : t.details}
+              <OriginPill entry={entry} />
+              <Button size="sm" onClick={onToggle} aria-expanded="false">
+                {handedOff ? t.setUp : t.install}
               </Button>
             </>
           )
         }
       />
-      <CardBody className="stack stack--3">
-        <p className="t-sm t-muted">
-          {installed ? t.installedHere : t[KIND_KEY[entry.kind]]}
-          {publisher ? t.byPublisher(publisher) : ""}
-        </p>
-        {open && !installed ? (
-          handedOff ? (
-            <div className="stack stack--3">
-              <p className="t-sm">{t.handedOff}</p>
-              <div>
-                <LinkButton variant="primary" to="/apps">
-                  {t.goToApps}
-                </LinkButton>
+      {meta.length > 0 || (open && !installed) ? (
+        <CardBody className="stack stack--3">
+          {meta.length > 0 ? <p className="t-sm t-muted">{meta.join(" · ")}</p> : null}
+          {open && !installed ? (
+            handedOff ? (
+              <div className="stack stack--3">
+                <p className="t-sm">{t.handedOff}</p>
+                <div>
+                  <LinkButton variant="primary" to="/apps">
+                    {t.goToApps}
+                  </LinkButton>
+                </div>
               </div>
-            </div>
-          ) : (
-            <InstallPanel entry={entry} profiles={profiles} onInstalled={onInstalled} />
-          )
-        ) : null}
-      </CardBody>
+            ) : (
+              <InstallPanel entry={entry} profiles={profiles} onInstalled={onInstalled} />
+            )
+          ) : null}
+        </CardBody>
+      ) : null}
     </Card>
   );
 }
@@ -693,13 +783,38 @@ function RouteLine({ route }: { route: AddonRoute }) {
   );
 }
 
+/** The pending update the owner is looking at (ADR-008: the new version
+ * runs only after the owner saw it and agreed). */
+interface PendingUpdate {
+  token: string;
+  image: string;
+  permissions: string[];
+  settings: SettingsChange;
+  schema: MarketConfigSchema | null;
+  reviewed: boolean;
+}
+
+/** The plain line under an installed add-on: its tools and version while it
+ * runs, the hub's reason while it does not. No latency, no route jargon. */
+function rowSummary(addon: InstalledAddon, t: Messages): string {
+  const version = addon.kind === "container" ? imageVersion(addon.installed_ref) : null;
+  if (!addon.up) return addon.status;
+  const parts = [
+    typeof addon.tool_count === "number" ? t.toolCount(addon.tool_count) : null,
+    version ? t.version(version) : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : addon.status;
+}
+
 function InstalledRow({
   addon,
+  profiles,
   onChanged,
   onSignIn,
   focused,
 }: {
   addon: InstalledAddon;
+  profiles: GatewayProfile[];
   onChanged: () => void;
   onSignIn: (target: SignInTarget) => void;
   focused: boolean;
@@ -714,35 +829,37 @@ function InstalledRow({
   const toast = useToast();
   const [busy, setBusy] = useState<"update" | "remove" | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [deleteData, setDeleteData] = useState(false);
   const [editing, setEditing] = useState(false);
   const hasSettings = Object.keys(addon.config_schema?.properties ?? {}).length > 0;
   const route = useAddonRoute(addon);
-  // ADR-008: the new version runs only after the owner saw it and agreed.
-  const [pendingUpdate, setPendingUpdate] = useState<{
-    token: string;
-    image: string;
-    permissions: string[];
-    settings: SettingsChange;
-    schema: MarketConfigSchema | null;
-    reviewed: boolean;
-  } | null>(null);
+  const [pendingUpdate, setPendingUpdate] = useState<PendingUpdate | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+  const keepsData = addon.kind === "container";
+  const labels = new Map(profiles.map((profile) => [profile.path, profile.label ?? profile.path]));
+  const onlyStandard = addon.profiles.length === 1 && addon.profiles[0] === "default";
+
+  async function loadUpdate(): Promise<PendingUpdate> {
+    const [consent, entry] = await Promise.all([
+      api.issueMarketConsent(addon.entry_id),
+      // Whether palaia reviewed it (issue 1223); unknown counts as not.
+      api.getMarketEntry(addon.entry_id).catch(() => null),
+    ]);
+    return {
+      token: consent.token,
+      image: consent.preview.image ?? "",
+      permissions: consent.preview.permissions,
+      settings: compareSettings(addon.settings, consent.preview.config_schema),
+      schema: consent.preview.config_schema,
+      reviewed: entry?.verified === true,
+    };
+  }
 
   async function reviewUpdate() {
     setBusy("update");
+    setUpdateError(null);
     try {
-      const [consent, entry] = await Promise.all([
-        api.issueMarketConsent(addon.entry_id),
-        // Whether palaia reviewed it (issue 1223); unknown counts as not.
-        api.getMarketEntry(addon.entry_id).catch(() => null),
-      ]);
-      setPendingUpdate({
-        token: consent.token,
-        image: consent.preview.image ?? "",
-        permissions: consent.preview.permissions,
-        settings: compareSettings(addon.settings, consent.preview.config_schema),
-        schema: consent.preview.config_schema,
-        reviewed: entry?.verified === true,
-      });
+      setPendingUpdate(await loadUpdate());
     } catch (err) {
       toast.show(describeApiError(err));
     } finally {
@@ -753,13 +870,23 @@ function InstalledRow({
   async function update() {
     if (!pendingUpdate) return;
     setBusy("update");
+    setUpdateError(null);
     try {
       await api.updateInstalledAddon(addon.upstream_key, pendingUpdate.token);
       toast.show(t.updatedToast(addon.name));
       setPendingUpdate(null);
       onChanged();
     } catch (err) {
-      toast.show(describeApiError(err));
+      // Codex review 2026-12-23: the consent is used up. Keep the dialog
+      // open with the reason, and ask for a fresh preview and consent, so
+      // "Update" works again — or shows what changed.
+      setUpdateError(describeApiError(err));
+      try {
+        setPendingUpdate(await loadUpdate());
+      } catch {
+        setPendingUpdate(null);
+        toast.show(describeApiError(err));
+      }
     } finally {
       setBusy(null);
     }
@@ -768,8 +895,10 @@ function InstalledRow({
   async function uninstall() {
     setBusy("remove");
     try {
-      await api.uninstallAddon(addon.upstream_key);
-      toast.show(t.removedToast(addon.name));
+      await api.uninstallAddon(addon.upstream_key, keepsData && deleteData);
+      toast.show(
+        keepsData && !deleteData ? t.removedKeptToast(addon.name) : t.removedToast(addon.name),
+      );
       setConfirming(false);
       onChanged();
     } catch (err) {
@@ -782,19 +911,24 @@ function InstalledRow({
   return (
     <>
       <ListRow
-        icon={<MarketplaceIcon className="icon" />}
+        icon={<AddonMark name={addon.name} />}
         title={addon.name}
         labelId={titleId}
         selected={focused}
         description={
-          route ? (
-            <>
-              {addon.status}
-              <RouteLine route={route} />
-            </>
-          ) : (
-            addon.status
-          )
+          <>
+            <span data-testid="addon-summary">{rowSummary(addon, t)}</span>
+            {route && route.route !== "direct" ? <RouteLine route={route} /> : null}
+            {addon.profiles.length === 0 ? (
+              <span className="addons-row__warn" data-testid="addon-no-tool-set">
+                {t.noToolSetRow}
+              </span>
+            ) : !onlyStandard ? (
+              <span className="addons-row__line" data-testid="addon-tool-sets">
+                {t.usedBy(addon.profiles.map((path) => labels.get(path) ?? path).join(", "))}
+              </span>
+            ) : null}
+          </>
         }
         trailing={
           <span className="addons-row__actions">
@@ -817,11 +951,6 @@ function InstalledRow({
                 {t.openScreen}
               </LinkButton>
             ) : null}
-            {hasSettings ? (
-              <Button size="sm" onClick={() => setEditing(true)} disabled={busy !== null}>
-                {t.settings}
-              </Button>
-            ) : null}
             {addon.update_available ? (
               <Button
                 size="sm"
@@ -832,20 +961,35 @@ function InstalledRow({
                 {t.update}
               </Button>
             ) : null}
-            <Button
-              size="sm"
-              variant="destructive"
-              onClick={() => setConfirming(true)}
+            {hasSettings ? (
+              <IconButton
+                title={t.settingsTitle(addon.name)}
+                onClick={() => setEditing(true)}
+                disabled={busy !== null}
+              >
+                <SettingsIcon className="icon" />
+              </IconButton>
+            ) : null}
+            <IconButton
+              title={t.removeOf(addon.name)}
+              className="iconbtn--danger"
+              onClick={() => {
+                setDeleteData(false);
+                setConfirming(true);
+              }}
               disabled={busy !== null}
             >
-              {t.remove}
-            </Button>
+              <TrashIcon className="icon" />
+            </IconButton>
           </span>
         }
       />
       <ConfirmDialog
         open={pendingUpdate !== null}
-        onCancel={() => setPendingUpdate(null)}
+        onCancel={() => {
+          setPendingUpdate(null);
+          setUpdateError(null);
+        }}
         onConfirm={() => void update()}
         title={t.updateTitle(addon.name)}
         confirmLabel={t.updateConfirm}
@@ -853,6 +997,11 @@ function InstalledRow({
         confirmDisabled={(pendingUpdate?.settings.changed.length ?? 0) > 0}
       >
         {pendingUpdate ? <UpdateSummary addon={addon} update={pendingUpdate} t={t} /> : null}
+        {updateError ? (
+          <p className="field__error" role="alert" data-testid="update-error">
+            {t.updateFailed(updateError)}
+          </p>
+        ) : null}
       </ConfirmDialog>
       {editing ? (
         <SettingsDialog
@@ -869,11 +1018,87 @@ function InstalledRow({
         onCancel={() => setConfirming(false)}
         onConfirm={() => void uninstall()}
         title={t.removeTitle(addon.name)}
-        confirmLabel={t.removeConfirm}
+        confirmLabel={keepsData && deleteData ? t.removeWithDataConfirm : t.removeConfirm}
         destructive
         busy={busy === "remove"}
       >
-        <p>{t.removeText}</p>
+        <div className="stack stack--3" data-testid="remove-dialog">
+          <p>{t.removeText}</p>
+          {keepsData ? (
+            <>
+              <p>{t.removeKeepsData(addon.data_note || t.dataGeneric)}</p>
+              <label className="checkrow">
+                <input
+                  type="checkbox"
+                  checked={deleteData}
+                  onChange={(event) => setDeleteData(event.target.checked)}
+                />
+                <span>{t.removeDeleteData(addon.data_note || t.dataGeneric)}</span>
+              </label>
+            </>
+          ) : null}
+        </div>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/** The data a removed add-on left on this server, kept for a later
+ * install (owner decision 2026-12-23: removing keeps the data unless the
+ * owner chooses otherwise). */
+function KeptDataRow({ kept, onChanged }: { kept: KeptAddonData; onChanged: () => void }) {
+  const t = useMessages(marketplaceMessages);
+  const locale = useLocale();
+  const toast = useToast();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await api.deleteKeptAddonData(kept.addon_key);
+      toast.show(t.keptDeletedToast(kept.name));
+      setConfirming(false);
+      onChanged();
+    } catch (err) {
+      toast.show(describeApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <ListRow
+        icon={<AddonMark name={kept.name} />}
+        title={kept.name}
+        description={t.keptSince(shortDate(new Date(kept.removed_at * 1000).toISOString(), locale))}
+        trailing={
+          <span className="addons-row__actions">
+            <LinkButton size="sm" to={`/add-ons?install=${encodeURIComponent(kept.entry_id)}`}>
+              {t.installAgain}
+            </LinkButton>
+            <IconButton
+              title={t.keptDeleteOf(kept.name)}
+              className="iconbtn--danger"
+              onClick={() => setConfirming(true)}
+              disabled={busy}
+            >
+              <TrashIcon className="icon" />
+            </IconButton>
+          </span>
+        }
+      />
+      <ConfirmDialog
+        open={confirming}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => void remove()}
+        title={t.keptDeleteTitle(kept.name)}
+        confirmLabel={t.keptDeleteConfirm}
+        destructive
+        busy={busy}
+      >
+        <p>{t.keptDeleteText}</p>
       </ConfirmDialog>
     </>
   );
@@ -920,6 +1145,8 @@ function OtherSignInRow({
 function InstalledView({
   installed,
   others,
+  kept,
+  profiles,
   error,
   onRetry,
   onChanged,
@@ -930,6 +1157,9 @@ function InstalledView({
   installed: InstalledAddon[] | null;
   /** Servers connected by hand that use a sign-in (SPEC-706). */
   others: GatewayUpstream[];
+  /** Data removed add-ons left on this server. */
+  kept: KeptAddonData[];
+  profiles: GatewayProfile[];
   error: string | null;
   onRetry: () => void;
   onChanged: () => void;
@@ -949,31 +1179,64 @@ function InstalledView({
     }
     return <LoadingState label={t.installedLoading} />;
   }
+  const keptData =
+    kept.length > 0 ? (
+      <section className="stack stack--2 addons-kept" aria-labelledby="addons-kept">
+        <h2 className="t-title-2" id="addons-kept">
+          {t.keptTitle}
+        </h2>
+        <p className="t-sm t-muted">{t.keptText}</p>
+        <Card className="addons-installed" data-testid="kept-data">
+          {kept.map((item) => (
+            <KeptDataRow key={item.addon_key} kept={item} onChanged={onChanged} />
+          ))}
+        </Card>
+      </section>
+    ) : null;
   if (installed.length === 0 && others.length === 0) {
     return (
-      <EmptyState
-        mark={<MarketplaceIcon className="icon icon--xl" />}
-        title={t.noneInstalledTitle}
-        actions={
-          <Button variant="primary" onClick={onBrowse}>
-            {t.browseButton}
-          </Button>
-        }
-      >
-        {t.noneInstalledText}
-      </EmptyState>
+      <div className="stack stack--4">
+        <EmptyState
+          mark={<MarketplaceIcon className="icon icon--xl" />}
+          title={t.noneInstalledTitle}
+          actions={
+            <Button variant="primary" onClick={onBrowse}>
+              {t.browseButton}
+            </Button>
+          }
+        >
+          {t.noneInstalledText}
+        </EmptyState>
+        {keptData}
+      </div>
     );
   }
   const updates = installed.filter((addon) => addon.update_available).length;
   return (
     <div className="stack stack--3">
-      <p className="t-muted">{t.installedSummary(installed.length, updates)}</p>
+      {/* Codex review 2026-12-23: a failed refresh says so instead of
+          leaving an old "Running" on screen as if it were current. */}
+      {error ? (
+        <Callout
+          tone="warn"
+          title={t.refreshFailedTitle}
+          actions={
+            <Button size="sm" onClick={onRetry}>
+              {t.catalogCheckAgain}
+            </Button>
+          }
+        >
+          <p>{t.refreshFailedText}</p>
+        </Callout>
+      ) : null}
+      {updates > 0 ? <p className="t-muted">{t.updatesSummary(updates)}</p> : null}
       {installed.length > 0 ? (
         <Card className="addons-installed">
           {installed.map((addon) => (
             <InstalledRow
               key={addon.upstream_key}
               addon={addon}
+              profiles={profiles}
               onChanged={onChanged}
               onSignIn={onSignIn}
               focused={addon.upstream_key === focusKey}
@@ -993,6 +1256,7 @@ function InstalledView({
           ))}
         </Card>
       ) : null}
+      {keptData}
     </div>
   );
 }
@@ -1029,19 +1293,14 @@ function CatalogStatus({
   const heldBack =
     catalog.held_back.length > 0 ? <p>{t.catalogHeldBack(catalog.held_back.join(", "))}</p> : null;
 
+  // A current catalog needs no line of its own (review 2026-12-23): only
+  // what the owner should know about shows.
   if (catalog.ok) {
-    return (
-      <>
-        <p className="t-muted" data-testid="catalog-status">
-          {catalog.source === "online" ? t.catalogOnline(date) : t.catalogBundledCurrent(date)}
-        </p>
-        {heldBack ? (
-          <Callout tone="info" title={t.catalogHeldBackTitle}>
-            {heldBack}
-          </Callout>
-        ) : null}
-      </>
-    );
+    return heldBack ? (
+      <Callout tone="info" title={t.catalogHeldBackTitle}>
+        {heldBack}
+      </Callout>
+    ) : null;
   }
   return (
     <Callout
@@ -1069,6 +1328,91 @@ function CatalogStatus({
   );
 }
 
+/** A tool added by hand: its name and the address of its MCP server
+ * (SPEC-303 manual entries), then installed like any other add-on. */
+function AddToolDialog({
+  open,
+  onClose,
+  onAdded,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdded: (entry: MarketEntry) => void;
+}) {
+  const t = useMessages(marketplaceMessages);
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  let host = "";
+  try {
+    host = /^https:\/\//.test(url.trim()) ? new URL(url.trim()).host : "";
+  } catch {
+    host = "";
+  }
+  const slug = name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+  async function add() {
+    setBusy(true);
+    setError(null);
+    try {
+      const entry = await api.createManualMarketEntry({
+        id: `manual.${slug}`,
+        name: name.trim(),
+        one_liner: t.addedByYouLine(host),
+        kind: "remote",
+        source: { type: "url", value: url.trim() },
+        maintainer: host,
+      });
+      setName("");
+      setUrl("");
+      onAdded(entry);
+    } catch (err) {
+      setError(describeApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open={open}
+      onCancel={onClose}
+      onConfirm={() => void add()}
+      title={t.addToolTitle}
+      confirmLabel={t.addToolConfirm}
+      busy={busy}
+      confirmDisabled={!slug || !host}
+    >
+      <div className="stack stack--3" data-testid="add-tool">
+        <p>{t.addToolText}</p>
+        <LabeledInput
+          label={t.addToolName}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <LabeledInput
+          label={t.addToolUrl}
+          hint={t.addToolUrlHint}
+          type="url"
+          inputMode="url"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+        />
+        {error ? (
+          <p className="field__error" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </ConfirmDialog>
+  );
+}
+
 function BrowseView({
   initialOpenId,
   profiles,
@@ -1093,6 +1437,10 @@ function BrowseView({
   // The add-on MCP App's "Install and connect" deep-links here instead of
   // installing anything itself (MASTERPLAN §5.7).
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
+  // Every entry seen so far: the one whose install panel is open stays on
+  // screen while the search changes, so what the owner typed into it is not
+  // lost (Codex review 2026-12-23).
+  const [known, setKnown] = useState<Record<string, MarketEntry>>({});
   const [query, setQuery] = useState("");
   const [entries, setEntries] = useState<MarketEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1100,6 +1448,7 @@ function BrowseView({
   const [stale, setStale] = useState(false);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [catalog, setCatalog] = useState<OfficialCatalogStatus | null>(null);
+  const [adding, setAdding] = useState(false);
 
   // Issue 384: one request per pause in typing, not per keystroke — and the
   // previous one is cancelled, so a slow answer for a shorter query can
@@ -1112,6 +1461,10 @@ function BrowseView({
       .then((result) => {
         if (controller.signal.aborted) return;
         setEntries(result.entries);
+        setKnown((prev) => ({
+          ...prev,
+          ...Object.fromEntries(result.entries.map((entry) => [entry.id, entry])),
+        }));
         setError(null);
         setStale(result.stale);
         setNotes(result.notes ?? {});
@@ -1123,18 +1476,34 @@ function BrowseView({
     return () => controller.abort();
   }, [debouncedQuery, attempt]);
 
-  // The deep-linked entry might not be in the current results at all (a
-  // reviewed entry reached from outside any query) — fetch it once and fold
-  // it in, so its install panel (already open) has something real to show.
+  // The deep-linked entry might not be in the list (an entry reached from
+  // outside any query): fetch it once, for the link only — not for an entry
+  // the owner opened and a search then left out (Codex review 2026-12-23).
+  const [linked, setLinked] = useState<MarketEntry | null>(null);
+  const linkListed = initialOpenId !== null && (entries ?? []).some((e) => e.id === initialOpenId);
+  const deepLinkFetched = useRef(false);
   useEffect(() => {
-    if (!openId || entries === null || entries.some((e) => e.id === openId)) return;
+    if (deepLinkFetched.current || !initialOpenId || entries === null || linkListed) return;
+    deepLinkFetched.current = true;
     api
-      .getMarketEntry(openId)
-      .then((entry) => setEntries((prev) => [entry, ...(prev ?? [])]))
+      .getMarketEntry(initialOpenId)
+      .then(setLinked)
       .catch(() => {
         // The linked entry no longer exists; the list says nothing matched.
       });
-  }, [openId, entries]);
+  }, [initialOpenId, entries, linkListed]);
+
+  const pinned = openId === null ? null : (known[openId] ?? (linked?.id === openId ? linked : null));
+  const shown =
+    entries === null
+      ? null
+      : pinned && openId === pinned.id && !entries.some((e) => e.id === pinned.id)
+        ? [pinned, ...entries]
+        : entries;
+
+  function toggle(entry: MarketEntry) {
+    setOpenId((current) => (current === entry.id ? null : entry.id));
+  }
 
   return (
     <div className="stack stack--4">
@@ -1148,7 +1517,15 @@ function BrowseView({
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
+        <Button onClick={() => setAdding(true)}>{t.addTool}</Button>
       </div>
+
+      <p className="t-sm t-muted" data-testid="browse-intro">
+        {notes.curated && !stale ? t.offerOfficial : t.offerIndex}{" "}
+        <a href={docsUrl("/marketplace/", locale)} target="_blank" rel="noreferrer">
+          {t.learnMore}
+        </a>
+      </p>
 
       {catalog ? (
         <CatalogStatus catalog={catalog} onChecked={() => setAttempt((n) => n + 1)} />
@@ -1160,31 +1537,7 @@ function BrowseView({
         </Callout>
       ) : null}
 
-      {/* What Browse offers and how to add a tool it does not list. Issue 409:
-          the hub's note on a missing reviewed index stays for whoever runs
-          the server. */}
-      <Callout
-        tone="info"
-        title={t.offerTitle}
-        actions={
-          <>
-            <Link to="/apps">{t.manageLink}</Link>
-            <a href={docsUrl("/marketplace/", locale)} target="_blank" rel="noreferrer">
-              {t.learnMore}
-            </a>
-          </>
-        }
-      >
-        <p>{notes.curated && !stale ? t.offerOfficial : t.offerIndex}</p>
-        <p>{t.addByHand}</p>
-        {notes.curated && !stale ? (
-          <Disclosure summary={t.forAdmin}>
-            <p>{plain(notes.curated)}</p>
-          </Disclosure>
-        ) : null}
-      </Callout>
-
-      {entries === null ? (
+      {shown === null ? (
         error ? (
           <ErrorState
             title={t.loadErrorTitle}
@@ -1208,16 +1561,20 @@ function BrowseView({
             setAttempt((n) => n + 1);
           }}
         />
-      ) : entries.length === 0 ? (
-        <EmptyState mark={<MarketplaceIcon className="icon icon--xl" />} title={t.noMatchTitle}>
+      ) : shown.length === 0 ? (
+        <EmptyState
+          mark={<MarketplaceIcon className="icon icon--xl" />}
+          title={t.noMatchTitle}
+          actions={<Button onClick={() => setAdding(true)}>{t.addTool}</Button>}
+        >
           {t.noMatchText}
         </EmptyState>
       ) : (
         <div className="stack stack--3">
           {[
             // What is not installed yet first; the installed ones follow, marked.
-            ...entries.filter((entry) => !listedLast(entry)),
-            ...entries.filter(listedLast),
+            ...shown.filter((entry) => !listedLast(entry)),
+            ...shown.filter(listedLast),
           ].map((entry) => (
             <EntryCard
               key={entry.id}
@@ -1225,7 +1582,7 @@ function BrowseView({
               installed={installedIds.has(entry.id)}
               onManage={() => onManage(entry.id)}
               open={openId === entry.id}
-              onToggle={() => setOpenId((current) => (current === entry.id ? null : entry.id))}
+              onToggle={() => toggle(entry)}
               profiles={profiles}
               onInstalled={(addon) => {
                 setOpenId(null);
@@ -1236,6 +1593,25 @@ function BrowseView({
           ))}
         </div>
       )}
+
+      {/* Issue 409: the hub's note on a missing reviewed index stays for
+          whoever runs the server, at the end and folded. */}
+      {notes.curated && !stale ? (
+        <Disclosure summary={t.forAdmin}>
+          <p className="t-sm">{plain(notes.curated)}</p>
+        </Disclosure>
+      ) : null}
+
+      <AddToolDialog
+        open={adding}
+        onClose={() => setAdding(false)}
+        onAdded={(entry) => {
+          setAdding(false);
+          setEntries((prev) => [entry, ...(prev ?? []).filter((e) => e.id !== entry.id)]);
+          setKnown((prev) => ({ ...prev, [entry.id]: entry }));
+          setOpenId(entry.id);
+        }}
+      />
     </div>
   );
 }
@@ -1252,6 +1628,7 @@ export function Marketplace() {
   const [installed, setInstalled] = useState<InstalledAddon[] | null>(null);
   const [installedError, setInstalledError] = useState<string | null>(null);
   const [upstreams, setUpstreams] = useState<GatewayUpstream[]>([]);
+  const [kept, setKept] = useState<KeptAddonData[]>([]);
   const [signInFor, setSignInFor] = useState<SignInTarget | null>(null);
   const toast = useToast();
 
@@ -1282,18 +1659,29 @@ export function Marketplace() {
       })
       .catch((err: unknown) => setInstalledError(describeApiError(err)));
     // SPEC-706: a server connected by hand that uses a sign-in is signed in
-    // here too, though Browse did not install it.
+    // here too, though Browse did not install it. A failed refresh keeps
+    // the rows already shown (Codex review 2026-12-23).
     api
       .listGatewayUpstreams()
       .then((list) => setUpstreams(list.filter((upstream) => upstream.sign_in)))
-      .catch(() => setUpstreams([]));
+      .catch(() => undefined);
+    api
+      .listKeptAddonData()
+      .then(setKept)
+      .catch(() => undefined);
   }, []);
 
-  // The service's sign-in page came back here (SPEC-706): say so once.
+  // The service's sign-in page came back here (SPEC-706): say once what
+  // the hub reports now, not what it should be (Codex review 2026-12-23).
   const signedIn = params.get("signed_in");
   useEffect(() => {
     if (!signedIn) return;
-    toast.show(t.signedInBackToast);
+    api
+      .getUpstreamSignIn(signedIn)
+      .then((state) =>
+        toast.show(state.state === "signed_in" ? t.signedInBackToast : t.signInUnfinishedToast),
+      )
+      .catch(() => toast.show(t.signInUnfinishedToast));
     setParams(
       (prev) => {
         const updated = new URLSearchParams(prev);
@@ -1302,7 +1690,7 @@ export function Marketplace() {
       },
       { replace: true },
     );
-  }, [signedIn, setParams, toast, t.signedInBackToast]);
+  }, [signedIn, setParams, toast, t.signedInBackToast, t.signInUnfinishedToast]);
 
   const onInstalled = useCallback(
     (addon: InstalledAddon) => {
@@ -1368,6 +1756,8 @@ export function Marketplace() {
           <InstalledView
             installed={installed}
             others={installed === null ? [] : others}
+            kept={kept}
+            profiles={profiles}
             error={installedError}
             onRetry={() => {
               setInstalledError(null);

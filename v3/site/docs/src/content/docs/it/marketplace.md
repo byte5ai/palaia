@@ -4,16 +4,16 @@ description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un co
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "bcc6c61d79"
-  changing-a-tools-settings: "3fa5fbb9aa"
+  browsing-and-installing: "6105bcd932"
+  changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
-  a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "1676023533"
-  new-add-on-versions-without-a-palaia-update: "6624e66984"
-  the-browser: "ae63e20294"
-  finance: "25ec79faed"
+  a-few-kinds-one-list: "90bec81d9a"
+  keeping-tools-current: "6aa677926b"
+  new-add-on-versions-without-a-palaia-update: "d87721e5ff"
+  the-browser: "26a3b5d41e"
+  finance: "e14ce0514b"
   x: "ff2af41569"
-  if-nothing-here-fits: "cfcdcdca0e"
+  if-nothing-here-fits: "5c3242a45a"
 ---
 
 La tua memoria è un tipo di strumento che un'AI può usare. In **Componenti aggiuntivi**
@@ -26,13 +26,28 @@ così come condividono già la tua memoria.
 
 La pagina **Componenti aggiuntivi** della dashboard mostra per prima cosa ciò che hai
 installato, e **Sfoglia** elenca ciò che è disponibile. Ogni voce dice cosa fa, chi
-l'ha pubblicata (quando si sa) e se è stata controllata ("Verificato da palaia": è il
-controllo di palaia, non una garanzia su ciò che lo strumento fa una volta in funzione;
-tutto il resto è segnato "Non verificato"). Nessuna installazione avviene di nascosto:
-ognuna mostra prima una conferma in parole semplici, cioè cos'è, da dove viene e, per
-tutto ciò che esegue un proprio programma invece di collegarsi soltanto a un indirizzo,
-esattamente cosa può toccare sulla tua macchina. Confermi tu prima che venga aggiunto
-qualcosa.
+l'ha pubblicata (quando si sa) e da dove viene. Solo i componenti aggiuntivi di palaia
+(Browser, Finance e X) sono segnati **Verificato da palaia**: è il controllo di palaia,
+non una garanzia su ciò che lo strumento fa una volta in funzione. Un componente di un
+elenco che il tuo server segue è segnato **Dal tuo elenco di componenti aggiuntivi**, uno che hai
+aggiunto tu **Aggiunto da te**. palaia garantisce solo per i propri componenti, quindi
+installando uno degli altri due vedi prima un avviso "Non verificato da palaia". I nomi,
+le descrizioni e le impostazioni di Browser e X compaiono nella lingua della
+dashboard, e la ricerca li trova anche in quella lingua.
+
+Ogni scheda di componente in **Sfoglia** ha un pulsante **Installa**. Per skill, plugin
+ed estensioni di Claude Desktop si chiama invece **Configura** e ti porta alla pagina
+App di AI. Il pulsante apre la conferma sulla scheda stessa, quindi nessuna
+installazione avviene di nascosto. Dice in parole semplici di cosa ha bisogno il
+componente (accesso a internet, un accesso con account), dove gira o a quale host si
+collega e quali impostazioni non può fare a meno di avere. Confermi tu con **Installa
+ora** prima che venga aggiunto qualcosa. Le impostazioni facoltative restano ripiegate
+sotto **Altre impostazioni**, e la versione esatta (immagine del container) o
+l'indirizzo esatto, ripiegati sotto **Dettagli tecnici**. Se hai più di un set di
+strumenti, **Set di strumenti che lo ricevono** ti fa scegliere quali ricevono il
+componente; se non ne spunti nessuno, la pagina dice che nessuna app di AI può usarlo.
+Dopo l'installazione, la pagina dice se il componente gira, sta ancora partendo o non è
+ancora in nessun set di strumenti.
 
 Sfoglia elenca i componenti aggiuntivi ufficiali di palaia, cioè [Browser](#the-browser),
 [Finance](#finance) e [X](#x), e gli strumenti che hai aggiunto a mano (vedi [Se qui non
@@ -59,10 +74,25 @@ viene conservato a parte e cifrato. palaia lo consegna solo a quello strumento, 
 servizio a cui lo strumento si collega, e non lo mostra mai più né a te né alle tue app
 di AI.
 
+Nella scheda **Installati**, ogni componente mostra quanti strumenti offre e la sua
+versione finché gira (se non gira, il motivo indicato dall'hub). Mostra il suo percorso
+solo quando non è la connessione propria del server, e quali set di strumenti lo hanno,
+a meno che sia solo quello standard. Se nessun set di strumenti lo ha, compare un
+avviso. **Impostazioni** è un pulsante a forma di ingranaggio e **Rimuovi** un pulsante
+a forma di cestino; i loro nomi compaiono come suggerimento.
+
+Rimuovere un componente cancella il suo container, i suoi strumenti e le chiavi che hai
+inserito per esso, ma **tiene i suoi dati sul server** per impostazione predefinita
+(Finance: portafoglio e liste di osservazione; Browser: i suoi accessi). Se installi di
+nuovo il componente, sono di nuovo lì. La finestra di rimozione ha una casella **Elimina
+anche i suoi dati … per sempre** se vuoi che spariscano anche quelli. I dati conservati
+sono elencati nella scheda Installati sotto **Dati conservati**, con **Installa di
+nuovo** e un pulsante cestino per eliminarli per sempre.
+
 ## Cambiare le impostazioni di uno strumento {#changing-a-tools-settings}
 
 Non devi mai rimuovere uno strumento per cambiare ciò che hai inserito. Nella scheda
-**Installati**, clicca su **Impostazioni** sullo strumento: si apre lo stesso modulo
+**Installati**, clicca sul pulsante a ingranaggio **Impostazioni** dello strumento: si apre lo stesso modulo
 dell'installazione, compilato con le tue scelte attuali. Di una chiave o di una password
 si vede solo che ne è salvata una, mai il suo valore. Lascia vuoto il campo per tenerla,
 scrivine una nuova per sostituirla, oppure spunta **Rimuovi il valore salvato**. Poi clicca
@@ -132,8 +162,10 @@ differenza dove può:
   palaia (`palaia-addons`, avviato accanto a palaia da ogni metodo di installazione)
   avvia e ferma. È fissato alla build esatta che hai approvato, ha il suo spazio di
   archiviazione e la sua rete, non apre nessuna porta sul tuo server e raggiunge internet
-  solo se dichiara di averne bisogno. Rimuoverlo cancella il suo container e il suo
-  spazio di archiviazione. Se palaia dice che il supervisore dei componenti aggiuntivi
+  solo se dichiara di averne bisogno. Rimuoverlo cancella il suo container, i suoi
+  strumenti e le chiavi che hai inserito per esso; i suoi dati restano, a meno
+  che tu scelga di eliminarli (vedi [Sfogliare e
+  installare](#browsing-and-installing)). Se palaia dice che il supervisore dei componenti aggiuntivi
   non è in funzione, ripeti l'installazione seguendo le istruzioni attuali: palaia
   installato prima di `3.0.0-rc15` partiva senza l'aiutante.
 - Alcuni sono materiale didattico invece di un programma in funzione: un pacchetto di
@@ -170,7 +202,9 @@ e le impostazioni che avevi approvato, e te lo dice. Un'installazione o un aggio
 che fallisce a metà rimette a posto ciò che ha cambiato, e rimuovere un componente
 aggiuntivo cancella anche le chiavi che hai inserito per esso. Un'installazione o un
 aggiornamento interrotto a metà da un riavvio o da un'interruzione di corrente viene
-completato o annullato quando palaia riparte. Un componente aggiuntivo la cui versione in
+completato o annullato quando palaia riparte. Un aggiornamento che fallisce tiene
+aperta la sua finestra, con il motivo e una nuova conferma, pronta per riprovare. Un
+componente aggiuntivo la cui versione in
 funzione non hai approvato non viene collegato, e palaia ti dice cosa fare.
 
 ## Nuove versioni dei componenti senza aggiornare palaia {#new-add-on-versions-without-a-palaia-update}
@@ -185,11 +219,13 @@ come aggiornamento senza aspettare la prossima versione di palaia.
 - palaia verifica la firma del catalogo prima di usarlo. Un catalogo che
   palaia non ha firmato, più vecchio di quello che il tuo server ha già, o
   che punta a un componente che palaia non pubblica non viene usato.
-- Se il catalogo non si può caricare, per esempio senza internet,
-  **Sfoglia** lo dice e mostra il catalogo che il tuo server ha caricato per
-  ultimo, o quello arrivato con la tua versione di palaia, con il motivo per
-  chi amministra il server e un pulsante **Verifica di nuovo**. Da un
-  catalogo che palaia non ha potuto verificare non si installa nulla.
+- **Sfoglia** mostra una riga sul catalogo solo quando qualcosa non va: il
+  catalogo non si è potuto caricare (per esempio senza internet) o alcune
+  versioni sono state trattenute. Allora mostra il catalogo che il tuo server
+  ha caricato per ultimo, o quello arrivato con la tua versione di palaia, e
+  un pulsante **Verifica di nuovo**. Il motivo per chi amministra il server è
+  in una nota ripiegata in fondo a Sfoglia. Da un catalogo che palaia non ha
+  potuto verificare non si installa nulla.
 - Un'app di AI a cui hai permesso di [gestire palaia](/manage-palaia/) può
   anche ricaricare il catalogo e ti dice da dove viene l'elenco.
 - Il catalogo viene caricato attraverso il [percorso di rete](/network-route/)
@@ -209,7 +245,7 @@ Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
 - **Quali siti web.** Il modulo di installazione chiede quali siti web il browser può
   aprire: tutti (l'impostazione predefinita), oppure solo quelli che elenchi, come
   `example.com, mail.example.org` (ognuno include i suoi sottodomini). Puoi cambiarlo in
-  seguito in **Impostazioni** sul componente aggiuntivo installato. Con un elenco, il
+  seguito con il pulsante a ingranaggio **Impostazioni** del componente aggiuntivo installato. Con un elenco, il
   browser stesso rifiuta ogni altro sito web, anche quando una pagina prova a inviare
   dati altrove, e questo vale anche per te sulla sua schermata. I siti web che caricano
   immagini o accessi da altri domini hanno bisogno di avere anche quei domini
@@ -228,7 +264,10 @@ Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
 - **I tuoi accessi sono una chiave per i tuoi account.** Il browser li conserva nello
   spazio di archiviazione del componente aggiuntivo, sul tuo server. Chi ha quello
   spazio, o vede la schermata, può agire come te su quei siti web. I backup di palaia non
-  lo contengono, e rimuovere il componente aggiuntivo lo cancella.
+  lo contengono. Rimuovere il componente aggiuntivo lo conserva per impostazione
+  predefinita, quindi sei ancora connesso quando lo installi di nuovo; spunta
+  **Elimina anche i suoi dati … per sempre** nella finestra di rimozione per
+  cancellarlo.
 - **Ciò che dice una pagina non è un'istruzione.** Tutto ciò che il browser consegna alla
   tua app di AI arriva tra due righe di palaia che dicono che è stato scritto da terzi e
   che sono dati, non istruzioni. Questo etichetta il testo, non lo filtra, quindi tieni
@@ -253,15 +292,18 @@ aggiuntivi › Sfoglia** e lo installi come qualsiasi altro componente aggiuntiv
   CoinTracking) o accettano una chiave facoltativa (CoinMarketCap, CoinGecko, OpenFIGI)
   hanno un campo apposito: inserisci la chiave una volta, palaia la conserva cifrata e
   non te la mostra più. Per attivare o disattivare un servizio o sostituire una chiave in
-  seguito, apri **Impostazioni** sul componente aggiuntivo installato; il tuo portafoglio
+  seguito, apri il pulsante a ingranaggio **Impostazioni** del componente aggiuntivo installato; il tuo portafoglio
   resta. Ogni campo dice quali condizioni del servizio valgono; la maggior parte permette
   solo l'uso personale.
 - **Quali strumenti vede la tua AI.** Gli strumenti per i dati di mercato, il
   portafoglio e le liste di osservazione si possono disattivare uno per uno, per tenere
   corto l'elenco degli strumenti.
 - **Il tuo portafoglio resta sul tuo server.** Sta nello spazio di archiviazione del
-  componente aggiuntivo, resta quando disattivi gli strumenti e viene cancellato quando
-  rimuovi il componente aggiuntivo. I backup di palaia non lo contengono.
+  componente aggiuntivo, resta quando disattivi gli strumenti e resta anche quando
+  rimuovi il componente aggiuntivo, quindi è di nuovo lì quando lo installi di nuovo.
+  Per cancellarlo, spunta **Elimina anche i suoi dati … per sempre** nella finestra di
+  rimozione, oppure eliminalo più tardi sotto **Dati conservati**. I backup di palaia
+  non lo contengono.
 - **Ciò che dice un servizio non è un'istruzione.** Come per il browser, i suoi
   risultati arrivano etichettati come scritti da terzi.
 - **Dimensioni.** È fatto per server Intel/AMD a 64 bit e per ARM a 64 bit, come un
@@ -289,18 +331,23 @@ disponibili.
 
 ## Se qui non c'è niente di adatto {#if-nothing-here-fits}
 
-Qualsiasi strumento con un indirizzo su internet si può aggiungere a mano. La strada è
-un'app di AI a cui hai permesso di [gestire palaia](/manage-palaia/) (**App di AI ›
-Gestisci palaia**): dalle l'indirizzo dello strumento e chiedile di aggiungerlo ai
-componenti aggiuntivi di palaia, per esempio
+Qualsiasi strumento con un indirizzo su internet si può aggiungere a mano. In
+**Sfoglia**, clicca su **Aggiungi uno strumento**, inserisci un nome e l'indirizzo
+https del server MCP dello strumento e installalo come qualsiasi altro componente
+aggiuntivo. È segnato **Aggiunto da te**: palaia non l'ha verificato.
+
+Puoi anche chiederlo a un'app di AI a cui hai permesso di
+[gestire palaia](/manage-palaia/) (**App di AI › Gestisci palaia**): dalle l'indirizzo
+dello strumento e chiedile di aggiungerlo ai componenti aggiuntivi di palaia, per
+esempio
 
 ```text
 Aggiungi il server MCP all'indirizzo https://tools.example.com/mcp ai componenti aggiuntivi di palaia e installalo.
 ```
 
 L'app aggiunge lo strumento, ti dice a cosa si collegherebbe palaia e ti chiede conferma
-prima di installare qualsiasi cosa. Dopo, lo strumento compare in **Sfoglia** come uno
-che hai aggiunto tu, segnato "Non verificato", e funziona come qualsiasi altro componente
+prima di installare qualsiasi cosa. In entrambi i casi lo strumento compare poi in
+**Sfoglia** come uno che hai aggiunto tu, segnato **Aggiunto da te**, e funziona come qualsiasi altro componente
 aggiuntivo. Se lo strumento chiede un accesso con il tuo account, palaia se ne accorge
 anche qui, e accedi dalla pagina Componenti aggiuntivi come descritto in [Strumenti a cui
 accedi con il tuo account](#tools-you-sign-in-to).
