@@ -218,6 +218,33 @@ describe("ConfigSchemaForm ordered-list (SPEC-304)", () => {
     expect(screen.getByRole("checkbox", { name: /remove the saved value/i })).toBeInTheDocument();
   });
 
+  it("shows every key a service names with the service (a key and its secret)", () => {
+    const schema: MarketConfigSchema = {
+      type: "object",
+      properties: {
+        services: {
+          type: "string",
+          format: "ordered-list",
+          options: [
+            { value: "kraken", title: "Kraken" },
+            { value: "cointracking", title: "CoinTracking", secret: ["ct_key", "ct_secret"] },
+          ],
+        },
+        ct_key: { type: "secret", title: "CoinTracking key" },
+        ct_secret: { type: "secret", title: "CoinTracking secret" },
+      },
+    };
+    render(<Harness schema={schema} initial={{ services: "kraken" }} />);
+    expect(screen.queryByLabelText(/cointracking key/i)).toBeNull();
+    expect(screen.queryByLabelText(/cointracking secret/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: /coinTracking/i }));
+    const row = screen.getByRole("checkbox", { name: /cointracking/i }).closest("li")!;
+    expect(within(row).getByLabelText(/coinTracking key/i)).toBeInTheDocument();
+    expect(within(row).getByLabelText(/coinTracking secret/i)).toBeInTheDocument();
+    expect(screen.getAllByLabelText(/coinTracking secret/i)).toHaveLength(1);
+  });
+
   it("folds the fields that are not required under More settings", () => {
     const schema: MarketConfigSchema = { ...SERVICES, required: ["region"] };
     render(<Harness schema={schema} collapseOptional />);
