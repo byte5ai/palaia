@@ -54,6 +54,7 @@ from ..messenger.models import (
     DEFAULT_TTL_SECONDS,
     MAX_BODY_BYTES,
     MAX_BROADCAST_RECIPIENTS,
+    MAX_REFS_CHARS,
     MAX_SUBJECT_CHARS,
     MAX_TTL_SECONDS,
     Envelope,
@@ -171,7 +172,8 @@ def register_messenger_send_tool(server: FastMCP, service: MessengerService) -> 
             "sent) above that. Keep body short — the cap is "
             f"{MAX_BODY_BYTES} UTF-8 bytes; put long content in memory and "
             "pass its memory:// permalink in refs, which is validated to "
-            "actually resolve. Set reply_to to an envelope id to answer it "
+            f"actually resolve and holds at most {MAX_REFS_CHARS} characters "
+            "together. Set reply_to to an envelope id to answer it "
             "(that is what links a thread)."
         ),
         annotations=ToolAnnotations(
@@ -233,7 +235,9 @@ def register_messenger_send_tool(server: FastMCP, service: MessengerService) -> 
                 description=(
                     "memory:// references into a vault you can read, e.g. "
                     "['memory://projects/api-gateway']. Each one is checked to "
-                    "resolve; a dangling reference is refused."
+                    "resolve; a dangling reference is refused. All of them together may "
+                    f"have at most {MAX_REFS_CHARS} characters; to point at more notes, list "
+                    "them in one memory note and reference that."
                 )
             ),
         ] = None,
