@@ -433,7 +433,7 @@ func (x *cmd) setup(ctx context.Context, args []string) error {
 	syncErr := x.doSync(ctx, l, p, sess, false)
 	hooksErr := x.hookWriteErrors(l, p)
 	if hf := l.HookFiles[p.hookFile(appCodex)]; l.Apps[appCodex] != nil && l.Apps[appCodex].Mode == modeHook && (syncErr != nil || hf != nil && hf.State == stInSync) {
-		x.out("Codex asks you once to trust palaia's hook: open /hooks in Codex and trust it. The hook's command line never changes, so this is needed once on this computer.")
+		x.out("Codex runs palaia's session-start hook only after you trust it: open /hooks in Codex and trust it. Its entry stays the same when your rules or hooks change, so this is needed once on this computer. The entries of your own hooks change with what you approve; Codex asks you to trust those again each time.")
 	}
 	if syncErr != nil {
 		return fmt.Errorf("your choices are saved, but the first sync failed: %v; run `palaia agents sync` once the hub can be reached", syncErr)

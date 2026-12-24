@@ -8,7 +8,7 @@ translated_from:
   write-your-rules: "ff254554a4"
   how-each-app-gets-them: "ab909a35b6"
   keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
-  hooks-for-every-app: "583e53b909"
+  hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
   let-your-ai-manage-the-rules: "bcc5a300be"
 ---
@@ -161,10 +161,18 @@ palaia agents approve
 ```
 
 zeigt dir jeden wartenden Hook mit seinem Befehl und fragt dich. Bis dahin
-läuft die Version weiter, die du zuvor freigegeben hast, oder keine. Codex
-fragt dich außerdem einmal, ob du dem Hook-Eintrag von palaia vertraust; das
-passiert einmal pro Computer, weil der Eintrag gleich bleibt, wenn sich
-deine Hooks ändern.
+läuft die Version weiter, die du zuvor freigegeben hast, oder keine.
+
+Codex führt einen Hook-Eintrag außerdem erst aus, wenn du ihm in `/hooks`
+vertraust, und fragt erneut, wenn sich der Eintrag ändert:
+
+- **Der eigene Eintrag von palaia**, der die Regeln zu Beginn einer Sitzung
+  bringt, bleibt gleich, wenn sich deine Regeln, Texte oder Hooks ändern. Du
+  vertraust ihm einmal pro Computer.
+- **Der Eintrag jedes deiner eigenen Hooks** ändert sich, wenn du für ihn ein
+  neues Ereignis, einen neuen Tool-Filter, einen neuen Befehl oder ein
+  neues Zeitlimit freigibst. Codex fragt dich dann erneut und führt den Hook
+  erst aus, wenn du dem neuen Eintrag vertraust.
 
 ## Einen Computer einrichten {#set-up-a-computer}
 

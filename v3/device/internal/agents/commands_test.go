@@ -106,8 +106,8 @@ func TestSetupSyncAndRemoveLeaveNoTrace(t *testing.T) {
 		a.ProjectContent["palaia"] = map[string]string{"agents": "Project text.", "claude-local": "Project text."}
 	})
 	out := w.must("", "setup", "--app", "claude-code-cli", "--app", "codex", "--hook", "--files", "--yes")
-	if !strings.Contains(out, "/hooks") {
-		t.Errorf("setup does not tell about trusting the hook in Codex:\n%s", out)
+	if !strings.Contains(out, "/hooks") || !strings.Contains(out, "session-start hook") || !strings.Contains(out, "your own hooks change") {
+		t.Errorf("setup does not tell which hooks Codex asks to trust once and which again:\n%s", out)
 	}
 	if got := read(t, filepath.Join(w.claude, "CLAUDE.md")); got != "# My own rules\n- be brief\n\n"+block("Global agent text.") {
 		t.Errorf("CLAUDE.md:\n%s", got)

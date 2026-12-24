@@ -210,14 +210,21 @@ end and taken out again exactly, the person's entries, their order and
 formatting stay.
 
 **Approval.** Your own hooks from the dashboard run as
-`"<palaia>" agents hook <id>`, which runs the command approved on this
+`"<palaia>" agents hook <id> --app <app> --sha <binding>`, which runs the command approved on this
 computer (`sh -c`, Windows `cmd /c`) with the app's stdin, stdout, stderr
 and exit code. A new or changed hook (event, matcher, command, timeout or
 apps) waits for `palaia agents approve`, which shows all of it; until then
 the version approved before keeps running, or nothing. The command is never
 fetched at run time, so a changed hub cannot run anything new here. Events
-an app does not have are reported as not supported. Codex asks once to
-trust palaia's hook in `/hooks`; the command line never changes.
+an app does not have are reported as not supported.
+
+Codex runs a hook entry only after the person trusted it in `/hooks`, and
+asks again when the entry changes. The briefing entry is the same whatever
+changes in rules, texts or hooks (only another path of the palaia program
+changes it), so that is once per computer. The entry of one of your own hooks
+changes with its binding, a hash over the hook's id, the app, event, matcher,
+command and timeout: Codex asks again after each approved change of one of
+these. A new name, or another choice of apps, leaves the entry as it is.
 
 **Stop.** "Stop on this computer" on the dashboard removes everything palaia
 put here at the next sync, forgets the approvals and saved briefings and

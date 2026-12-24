@@ -8,7 +8,7 @@ translated_from:
   write-your-rules: "ff254554a4"
   how-each-app-gets-them: "ab909a35b6"
   keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
-  hooks-for-every-app: "583e53b909"
+  hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
   let-your-ai-manage-the-rules: "bcc5a300be"
 ---
@@ -158,9 +158,17 @@ palaia agents approve
 
 mostra ogni hook in attesa con il suo comando e te lo chiede. Fino ad
 allora continua a girare la versione che avevi approvato prima, oppure
-nessuna. Codex ti chiede inoltre una volta di fidarti della voce di hook di
-palaia; succede una volta per computer, perché la voce resta uguale quando
-i tuoi hook cambiano.
+nessuna.
+
+Inoltre Codex esegue una voce di hook solo dopo che le hai dato fiducia in
+`/hooks`, e te lo chiede di nuovo quando la voce cambia:
+
+- **La voce propria di palaia**, che porta le regole all'inizio di una
+  sessione, resta uguale quando cambiano le tue regole, i testi o gli hook.
+  Le dai fiducia una volta per computer.
+- **La voce di ognuno dei tuoi hook** cambia quando approvi per esso un nuovo
+  evento, filtro degli strumenti, comando o tempo massimo. Codex allora te lo
+  chiede di nuovo e non esegue l'hook finché non dai fiducia alla nuova voce.
 
 ## Configurare un computer {#set-up-a-computer}
 

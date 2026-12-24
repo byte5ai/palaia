@@ -301,10 +301,11 @@ a file to someone's commits.
   that is no change by hand; the order within one event counts. A file that
   cannot be read or written is reported as `error` for its hooks, and
   `setup`, `sync` and `approve` fail with its name.
-- Codex asks the person to trust a new hook in `/hooks`. The briefing
-  entry's command line never changes with rule updates, so that is once per
-  app and computer; an entry of the person's hooks changes with every newly
-  approved version (its binding), so Codex asks again after each one.
+- Codex asks the person to trust a new or changed hook entry in `/hooks`.
+  The briefing entry never changes with rules, texts or hooks, so that is
+  once per computer; the entry of one of the person's hooks changes with its
+  binding, so Codex asks again after each approved change of its event,
+  matcher, command or timeout.
   `palaia agents setup` and `palaia agents approve` say so.
 
 ## On a computer (`palaia agents …`)

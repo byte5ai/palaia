@@ -138,9 +138,17 @@ palaia agents approve
 ```
 
 shows each waiting hook with its command and asks you. Until then, the
-version you approved before keeps running, or none. Codex also asks you
-once to trust palaia's hook entry; that happens once per computer, because
-the entry stays the same when your hooks change.
+version you approved before keeps running, or none.
+
+Codex also runs a hook entry only after you trust it in `/hooks`, and asks
+again when the entry changes:
+
+- **palaia's own entry**, which brings the rules at the start of a session,
+  stays the same when your rules, texts or hooks change. You trust it once
+  per computer.
+- **The entry of each of your own hooks** changes when you approve a new
+  event, tool filter, command or timeout for it. Codex then asks you again,
+  and does not run the hook until you trust the new entry.
 
 ## Set up a computer
 

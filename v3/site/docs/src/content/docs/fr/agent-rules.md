@@ -8,7 +8,7 @@ translated_from:
   write-your-rules: "ff254554a4"
   how-each-app-gets-them: "ab909a35b6"
   keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
-  hooks-for-every-app: "583e53b909"
+  hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
   let-your-ai-manage-the-rules: "bcc5a300be"
 ---
@@ -164,10 +164,18 @@ palaia agents approve
 ```
 
 montre chaque hook en attente avec sa commande et te demande. D'ici là, la
-version que tu avais approuvée continue de s'exécuter, ou aucune. Codex te
-demande aussi une fois de faire confiance à l'entrée de hook de palaia ;
-cela arrive une fois par ordinateur, car l'entrée reste la même quand tes
-hooks changent.
+version que tu avais approuvée continue de s'exécuter, ou aucune.
+
+De plus, Codex n'exécute une entrée de hook qu'une fois que tu lui fais
+confiance dans `/hooks`, et te redemande quand l'entrée change :
+
+- **L'entrée propre à palaia**, qui apporte les règles au début d'une session,
+  reste la même quand tes règles, textes ou hooks changent. Tu lui fais
+  confiance une fois par ordinateur.
+- **L'entrée de chacun de tes propres hooks** change quand tu approuves pour
+  lui un autre événement, un autre filtre d'outils, une autre commande ou un
+  autre délai maximal. Codex te redemande alors et n'exécute pas le hook tant
+  que tu ne fais pas confiance à la nouvelle entrée.
 
 ## Configurer un ordinateur {#set-up-a-computer}
 
