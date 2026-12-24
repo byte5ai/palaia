@@ -78,11 +78,12 @@ network:
   release before it can read the file.
 - Validation: `proxy_url` is `http://` or `socks5://` (`socks5h://` is
   accepted and stored as `socks5://`; the gateway always lets the proxy
-  resolve names), host and port (1 to 65535) required, no user info, no
-  path. `proxy`
-  needs `proxy_url`; `tailscale` needs `tailscale_exit_node` and, until the
-  gateway has signed in once, the auth key. A route a component uses that is
-  missing its fields is refused with the field's name.
+  resolve names), host and port required, no user info, no path. Saving
+  refuses port 0; a hub that has it stored (rc23 took it) still starts,
+  with the proxy route down. `proxy` needs `proxy_url`; `tailscale` needs
+  `tailscale_exit_node` and, until the gateway has signed in once, the auth
+  key. A route a component uses that is missing its fields is refused with
+  the field's name.
 - Overrides for components that do not exist (an add-on that was removed)
   are dropped when the add-on is removed.
 

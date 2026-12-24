@@ -24,7 +24,7 @@ from .common import (
     RouteKind,
 )
 from .service import TOOL_LABELS, NetworkRouteService
-from .settings import NetworkSettings
+from .settings import NetworkSettings, unusable_proxy_port
 
 logger = logging.getLogger(__name__)
 
@@ -246,6 +246,8 @@ def build_network_router(
             new = NetworkSettings.model_validate(body.settings_fields())
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=_plain(exc)) from None
+        if (problem := unusable_proxy_port(new)) is not None:
+            raise HTTPException(status_code=422, detail=problem)
         known = set(service.component_ids())
         unknown = sorted(c for c in new.overrides if c not in known)
         if unknown:

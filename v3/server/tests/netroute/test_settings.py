@@ -10,6 +10,7 @@ from palaia_hub.netroute.settings import (
     NetworkSettings,
     normalize_proxy_url,
     render_network_section,
+    unusable_proxy_port,
 )
 
 
@@ -36,15 +37,22 @@ def test_proxy_urls_are_normalised(given: str, stored: str) -> None:
         "http://proxy.example.net:3128/path",
         "http://proxy.example.net:3128?x=1",
         "http://bad_host!:3128",
-        # The gateway refuses port 0, so it is not stored either (#1259).
-        "http://192.0.2.1:0",
-        "socks5://proxy.example.net:0",
         "http://192.0.2.1:65536",
     ],
 )
 def test_bad_proxy_urls_are_refused(given: str) -> None:
     with pytest.raises(ValueError):
         normalize_proxy_url(given)
+
+
+def test_a_hub_with_a_saved_port_0_still_starts() -> None:
+    """rc23 saved port 0 (#1259): refusing it when the config is read would
+    keep the whole hub from starting after the update."""
+    settings = HubConfig.model_validate(
+        {"network": {"route": "proxy", "proxy_url": "http://192.0.2.1:0"}}
+    ).network
+    assert settings.proxy_url == "http://192.0.2.1:0"
+    assert unusable_proxy_port(settings) is not None
 
 
 def test_credentials_in_the_proxy_url_are_refused_without_echoing_them() -> None:

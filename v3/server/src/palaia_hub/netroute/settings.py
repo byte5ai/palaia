@@ -80,9 +80,6 @@ def normalize_proxy_url(value: str) -> str:
         raise ValueError("The proxy address needs a host name or IP address.")
     if port is None:
         raise ValueError("The proxy address needs a port, for example socks5://host:1080.")
-    if port == 0:
-        # urlsplit refuses a port above 65535, but takes 0; the gateway does not.
-        raise ValueError("The proxy's port must be between 1 and 65535.")
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
@@ -92,6 +89,19 @@ def normalize_proxy_url(value: str) -> str:
     else:
         shown = f"[{ip}]" if ip.version == 6 else str(ip)
     return f"{scheme}://{shown}:{port}"
+
+
+def unusable_proxy_port(settings: NetworkSettings) -> str | None:
+    """Why the proxy's port cannot work, or ``None``. ``urlsplit`` refuses a
+    port above 65535 but takes 0, which the gateway does not (#1259).
+
+    Checked when settings are saved, not when they are read: up to rc23
+    port 0 could be saved, and a hub must still start with it (the route
+    then stays down and says so).
+    """
+    if settings.proxy_url and urlsplit(settings.proxy_url).port == 0:
+        return "The proxy's port must be between 1 and 65535."
+    return None
 
 
 class NetworkSettings(BaseModel):
@@ -212,4 +222,5 @@ __all__ = [
     "NetworkSettings",
     "normalize_proxy_url",
     "render_network_section",
+    "unusable_proxy_port",
 ]

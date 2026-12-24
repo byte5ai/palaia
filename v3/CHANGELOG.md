@@ -45,6 +45,10 @@ capability a user would notice.
   palaia version.
 - **"Check again" now also shows new versions of the add-ons you have
   installed** (#1261), without reloading the page.
+- **The add-on catalog can no longer go back to an older version** (#1259)
+  when two checks run at once.
+- **An add-on update cut off by a restart keeps the new version's way of
+  using the network route.**
 
 ### Network route
 
@@ -71,6 +75,16 @@ capability a user would notice.
   started.
 - **The network page now keeps a secret that an agent target uses
   owner-only**, as the secrets page already did.
+- **An add-on started outside palaia no longer gets a direct way out**
+  (#1259) while its route is a proxy or Tailscale. palaia puts it on its
+  route within a minute. An add-on installed before rc16 has no internet
+  access on such a route until you update it.
+- **A route chosen for every part of palaia separately now works** when the
+  server-wide choice is another one.
+- **A proxy address with port 0 is refused** when you save it.
+- **Docker no longer calls a working route gateway unhealthy**, the
+  Tailscale status no longer fails when its answer arrives in pieces, and
+  Grok no longer shows the sign-in of a route it does not use any more.
 
 ### Agent targets
 
@@ -107,6 +121,16 @@ capability a user would notice.
 - **Expired messages no longer hold up new ones.**
 - **A tool approval no longer goes to Telegram from a session that has just
   lost the channel.**
+
+### Install and update
+
+- **A failed update on a Raspberry Pi is undone completely** (#1259), also
+  when the disk is full, the update is stopped, or the AI tools helper does
+  not come back. Before, new and old files could be left mixed, or the
+  update was reported as done.
+- **The setup extension recognises password prompts more exactly.** A user
+  name such as `tim` or `pi` no longer makes it take a one-time-code prompt
+  for a password prompt, or refuse a real one.
 
 ### Backups
 

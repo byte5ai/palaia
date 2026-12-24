@@ -250,6 +250,20 @@ class ProcessEnd(BaseException):
     """The hub's process ending in the middle of a save."""
 
 
+async def test_a_proxy_with_port_0_is_not_saved(tmp_path: Path) -> None:
+    """#1259: the gateway refuses port 0, so it is not stored either."""
+    store = SecretStore(tmp_path)
+    service = _network_service(tmp_path, store, FakeRuntime())
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_router_app(service, store)), base_url="http://hub"
+    ) as http:
+        refused = await http.put("/api/network", json=_body("http://192.0.2.1:0", "password-a"))
+    assert refused.status_code == 422
+    assert "between 1 and 65535" in refused.json()["detail"]
+    assert service.settings.proxy_url is None
+    assert service.credential("network-proxy-password") is None
+
+
 async def test_a_save_cut_off_between_its_writes_keeps_address_and_password_together(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
