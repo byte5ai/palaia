@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from ..curator.apply import Written, supersede_note, written_by
@@ -58,7 +58,7 @@ from .ops import (
     path_alias,
     retitled_aliases,
 )
-from .store import ConsolidationStore
+from .store import ConsolidationStore, UndoStep
 from .texts import TEXTS as _T
 
 logger = logging.getLogger("palaia_hub.consolidation.apply")
@@ -375,20 +375,29 @@ class PlanApplier:
         restored only when it is byte for byte what this run's own last
         commit wrote for it (the step's own post-state) — an edit made
         while the hub was stopped, also one not committed yet, is never
-        adopted and never overwritten.
+        adopted and never overwritten. When the stop interrupted an undo of
+        the change, its journaled steps say where that undo left each note
+        (issue #1258): a note moved back but still with the change's text is
+        finished from there, and one it was finished with is left alone.
 
         Raises:
             UndoRefused: a note was edited after the interruption.
         """
         fixed: list[TouchedNote] = []
+        steps = self._store.undo_steps(change.run_id, change.index)
         for item in change.touched:
+            step = steps.get(item.permalink)
+            if step is not None and step.done:
+                continue  # restored; an earlier change's undo may have gone on
             current = self._current(item.permalink)
             if current is None:
                 raise UndoRefused(_T.later("gone", note=item.permalink))
             if current == (item.path_before, checksum_of(item.text_before)):
                 continue  # never reached
-            if current != (item.path_after, item.checksum_after) and not (
-                await self._own_post_state(item.permalink, change.run_id)
+            if (
+                current != (item.path_after, item.checksum_after)
+                and not _between_undo_writes(step, current)
+                and not await self._own_post_state(item.permalink, change.run_id)
             ):
                 raise UndoRefused(
                     _T.later(
@@ -466,7 +475,9 @@ class PlanApplier:
         note an earlier, interrupted undo already restored to its pre-image
         counts as restored, so a retry does not fail on it. That holds only
         for a change still pending in the journal: a closed change needs
-        every note exactly as it left it.
+        every note exactly as it left it. The same goes for a note such an
+        undo had moved back but not yet given its text: before the move the
+        state between the two writes is journaled (issue #1258).
 
         Raises:
             UndoRefused: a touched note changed after the change it would
@@ -481,7 +492,14 @@ class PlanApplier:
         expected: dict[str, tuple[str, str]] = {}
         restored: set[tuple[str, int, str]] = set()
         for change in pending:
+            steps = self._store.undo_steps(change.run_id, change.index) if change.pending else {}
             for touched in change.touched:
+                step = steps.get(touched.permalink)
+                if step is not None and step.done:
+                    # An earlier attempt finished with this note; what it is
+                    # now is for the older changes of this undo to check.
+                    restored.add((change.run_id, change.index, touched.permalink))
+                    continue
                 if touched.permalink in expected:
                     path, checksum = expected[touched.permalink]
                 else:
@@ -507,7 +525,10 @@ class PlanApplier:
                     and (path, checksum) != (touched.path_after, touched.checksum_after)
                 ):
                     restored.add((change.run_id, change.index, touched.permalink))
-                elif (path, checksum) != (touched.path_after, touched.checksum_after):
+                elif (path, checksum) != (
+                    touched.path_after,
+                    touched.checksum_after,
+                ) and not _between_undo_writes(step, (path, checksum)):
                     raise UndoRefused(self._blocker(change, touched.permalink, undo_set))
                 expected[touched.permalink] = before
         if not pending:
@@ -574,8 +595,19 @@ class PlanApplier:
         current = await self._engine.read_note(touched.permalink)
         if current.checksum != expected:
             raise UndoRefused(self._blocker(change, touched.permalink, set()))
-        undone = _Restored(touched.permalink, current.path, current.text, expected)
+        step = UndoStep(path=touched.path_before, checksum=expected, done=False)
+        undone = _Restored(
+            touched.permalink,
+            current.path,
+            current.text,
+            expected,
+            change=(change.run_id, change.index),
+            step=step,
+        )
         done.append(undone)
+        # Before the first write: a stop between the two writes is finished
+        # from this record (:meth:`recover`).
+        self._store.note_undo_step(change.run_id, change.index, touched.permalink, step)
         summary = f"consolidation undo: run {change.run_id} change {change.index + 1}"
         try:
             if current.path != touched.path_before:
@@ -605,6 +637,9 @@ class PlanApplier:
             undone.checksum = result.note.checksum
         else:  # pragma: no cover - a restore always returns its note
             undone.checksum = (await self._engine.read_note(touched.permalink)).checksum
+        self._store.note_undo_step(
+            change.run_id, change.index, touched.permalink, replace(step, done=True)
+        )
         return undone.checksum
 
     async def _put_back(self, done: Sequence[_Restored]) -> bool:
@@ -620,6 +655,7 @@ class PlanApplier:
                     )
                     whole = False
                     continue
+                self._store.note_undo_step(*item.change, item.permalink, item.step)
                 checksum = item.checksum
                 if current.text != item.text_before_undo:
                     result = await self._engine.restore_text(
@@ -654,6 +690,15 @@ class _Restored:
     text_before_undo: str
     #: Its checksum now (the restored text's once written).
     checksum: str
+    #: The change undone (run id, index), and the note's journaled step.
+    change: tuple[str, int]
+    step: UndoStep
+
+
+def _between_undo_writes(step: UndoStep | None, current: tuple[str, str]) -> bool:
+    """Whether a note is as an interrupted undo left it between its move
+    back and its text: exactly the path and checksum journaled for that."""
+    return step is not None and not step.done and current == (step.path, step.checksum)
 
 
 def _moved_on(touched: Sequence[TouchedNote]) -> list[TouchedNote]:
