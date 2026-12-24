@@ -51,7 +51,9 @@ added by hand.
 
 For a tool that runs in a container, the confirmation shows the exact build
 it would run; if that changes after you looked, palaia installs nothing and
-shows you the new one.
+shows you the new one. The same holds for every add-on when its address, its
+access or where it comes from changed: the card then says again who stands
+behind it before you confirm.
 
 <!-- screenshot: the install confirmation screen for a container-based tool,
      showing its declared permissions -->
@@ -60,7 +62,8 @@ If a tool needs something from you to work — an account key, a project ID —
 the dashboard builds a plain form for it from what the tool declares it
 needs. Anything you'd normally call a secret is stored separately and
 encrypted. palaia hands it only to that tool, or to the service the tool
-connects to, and never shows it to you or to your AI apps again.
+connects to, and never shows it to you or to your AI apps again. If you untick
+a service again before you confirm, what you typed for it is discarded.
 
 On the **Installed** tab, each add-on shows how many tools it offers and its
 version while it runs (when it does not run, the reason the hub gives). It
@@ -75,7 +78,9 @@ portfolio and watchlists; Browser: its sign-ins), so it is back when you
 install the add-on again. The remove dialog has a box **Also delete its data
 … for good** if you want the data gone too. Kept data is listed on the
 Installed tab under **Kept data**, with **Install again** and a trash button
-to delete it for good.
+to delete it for good. If the add-on was installed or removed again while a
+remove or delete dialog was open, palaia deletes nothing and shows the current
+list.
 
 Only the same add-on from the same source gets the data again, in whatever
 version. If another add-on would use the same place, or palaia does not know
@@ -183,7 +188,8 @@ update notice; whoever runs it updates it at that address.
 
 The confirmation shows the access the new version gets and lists which of
 your settings it keeps, which it no longer uses (palaia deletes them) and
-which it would keep differently. A setting the new version keeps
+which it would keep differently. It also says where the new version comes from
+and whether palaia has reviewed it. A setting the new version keeps
 differently (a key that became a plain setting, for example) cannot be
 carried over: in that one case, remove the tool and install it again. For an add-on that runs in its own container, the confirmation also
 shows the new version, and says so when it comes from another source than
@@ -195,7 +201,8 @@ previous one again with exactly the rights, ports and settings you approved
 for it, and says so. An install or update that fails halfway puts back what
 it changed, and removing an add-on also deletes the keys you entered for it.
 An update that fails keeps its dialog open with the reason and a fresh
-confirmation, ready to try again.
+confirmation, ready to try again. If palaia cannot load a fresh one either,
+the dialog says that too and offers **Check again**.
 An install or update that a restart or a power cut stopped halfway is
 finished or undone when palaia starts again. An add-on whose running version
 you did not approve is not connected, and palaia says what to do.
@@ -333,7 +340,9 @@ timeline before trying again. Replies and profile changes are unavailable.
 Any tool with an address on the internet can be added by hand. In
 **Browse**, click **Add a tool**, enter a name and the https address of the
 tool's MCP server, and install it like any other add-on. It is marked
-**Added by you**: palaia has not reviewed it.
+**Added by you**: palaia has not reviewed it. If an add-on from a list uses
+the same ID later, Browse offers that one and shows yours at the end under
+**Added by you, not offered**, where you can remove it.
 
 You can also ask an AI app you allowed to [manage palaia](/manage-palaia/)
 (**AI apps › Manage palaia**): give it the tool's address and ask it to add

@@ -263,7 +263,9 @@ a file to someone's commits.
   and project, marked with its date; with none, nothing. The project is the
   one the hub last named for exactly that working folder with the same
   remotes; any other folder gets the copy without a project, never a
-  neighbour's. When the last sync
+  neighbour's. An answer is kept as that copy only while the setup still
+  runs, still serves the app and is for the sign-in that was asked. When the
+  last sync
   is older than 10 minutes it also syncs (within the same budget; a slow hub
   never delays a session by more than the budget). It always exits 0.
 - **Your hooks**: each enabled hook is written, for each of its apps that

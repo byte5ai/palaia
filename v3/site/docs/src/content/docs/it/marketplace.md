@@ -4,16 +4,16 @@ description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un co
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "a590067af0"
+  browsing-and-installing: "489175971b"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "6aa677926b"
+  keeping-tools-current: "f8c4670d7a"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
   finance: "1c92a61705"
   x: "ff2af41569"
-  if-nothing-here-fits: "5c3242a45a"
+  if-nothing-here-fits: "8849d7032a"
 ---
 
 La tua memoria è un tipo di strumento che un'AI può usare. In **Componenti aggiuntivi**
@@ -62,7 +62,9 @@ pena installarle. Uno strumento da lì si può comunque aggiungere a mano.
 
 Per uno strumento che gira in un container, la conferma mostra la build esatta che
 eseguirebbe; se questa cambia dopo che l'hai vista, palaia non installa nulla e ti
-mostra quella nuova.
+mostra quella nuova. Lo stesso vale per ogni componente aggiuntivo se sono cambiati il
+suo indirizzo, il suo accesso o la sua provenienza: la scheda dice di nuovo chi c'è
+dietro prima che tu confermi.
 
 <!-- screenshot: the install confirmation screen for a container-based tool,
      showing its declared permissions -->
@@ -72,7 +74,8 @@ account o l'ID di un progetto, la dashboard crea un semplice modulo a partire da
 lo strumento dichiara di aver bisogno. Tutto ciò che di solito chiameresti un segreto
 viene conservato a parte e cifrato. palaia lo consegna solo a quello strumento, o al
 servizio a cui lo strumento si collega, e non lo mostra mai più né a te né alle tue app
-di AI.
+di AI. Se togli la spunta a un servizio prima di confermare, ciò che hai inserito per
+esso viene scartato.
 
 Nella scheda **Installati**, ogni componente mostra quanti strumenti offre e la sua
 versione finché gira (se non gira, il motivo indicato dall'hub). Mostra il suo percorso
@@ -88,6 +91,8 @@ nuovo il componente, sono di nuovo lì. La finestra di rimozione ha una casella 
 anche i suoi dati … per sempre** se vuoi che spariscano anche quelli. I dati conservati
 sono elencati nella scheda Installati sotto **Dati conservati**, con **Installa di
 nuovo** e un pulsante cestino per eliminarli per sempre.
+Se il componente è stato installato o rimosso di nuovo mentre una finestra di
+rimozione era aperta, palaia non elimina nulla e mostra l'elenco attuale.
 
 Solo lo stesso componente dalla stessa fonte riceve di nuovo i dati, in qualunque
 versione. Se un altro componente dovesse usare lo stesso posto, o palaia non sa di chi
@@ -194,7 +199,8 @@ avvisi di aggiornamento; lo aggiorna chi lo gestisce, a quell'indirizzo.
 
 La conferma mostra l'accesso che riceve la nuova versione ed elenca quali delle tue
 impostazioni tiene, quali non usa più (palaia le cancella) e quali conserverebbe in modo
-diverso. Un'impostazione che la nuova versione conserva in modo diverso (per esempio una
+diverso. Dice anche da dove arriva la nuova versione e se palaia l'ha verificata.
+Un'impostazione che la nuova versione conserva in modo diverso (per esempio una
 chiave diventata un'impostazione normale) non si può trasferire: solo in questo caso,
 rimuovi lo strumento e installalo di nuovo. Per un componente aggiuntivo che gira in un
 proprio container, la conferma mostra anche la nuova versione, e lo dice quando arriva
@@ -208,7 +214,8 @@ che fallisce a metà rimette a posto ciò che ha cambiato, e rimuovere un compon
 aggiuntivo cancella anche le chiavi che hai inserito per esso. Un'installazione o un
 aggiornamento interrotto a metà da un riavvio o da un'interruzione di corrente viene
 completato o annullato quando palaia riparte. Un aggiornamento che fallisce tiene
-aperta la sua finestra, con il motivo e una nuova conferma, pronta per riprovare. Un
+aperta la sua finestra, con il motivo e una nuova conferma, pronta per riprovare. Se palaia non riesce
+a caricarne una nuova, la finestra dice anche questo e propone **Verifica di nuovo**. Un
 componente aggiuntivo la cui versione in
 funzione non hai approvato non viene collegato, e palaia ti dice cosa fare.
 
@@ -353,7 +360,9 @@ disponibili.
 Qualsiasi strumento con un indirizzo su internet si può aggiungere a mano. In
 **Sfoglia**, clicca su **Aggiungi uno strumento**, inserisci un nome e l'indirizzo
 https del server MCP dello strumento e installalo come qualsiasi altro componente
-aggiuntivo. È segnato **Aggiunto da te**: palaia non l'ha verificato.
+aggiuntivo. È segnato **Aggiunto da te**: palaia non l'ha verificato. Se in seguito un
+componente di un elenco usa lo stesso ID, Sfoglia propone quello e mostra il tuo alla
+fine, sotto **Aggiunti da te, non proposti**, dove puoi rimuoverlo.
 
 Puoi anche chiederlo a un'app di AI a cui hai permesso di
 [gestire palaia](/manage-palaia/) (**App di AI › Gestisci palaia**): dalle l'indirizzo

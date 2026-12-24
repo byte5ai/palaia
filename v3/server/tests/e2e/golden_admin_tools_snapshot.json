@@ -7,7 +7,7 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Delete the data a removed add-on left on this server. Not possible while the add-on is installed again and uses it.",
+    "description": "Delete the data a removed add-on left on this server. removal_id names the removal whose data goes; if the add-on was installed and removed again since, nothing is deleted. Not possible while the add-on is installed again and uses it.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -19,6 +19,10 @@
           "default": false,
           "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
           "type": "boolean"
+        },
+        "removal_id": {
+          "description": "The removal_id palaia_addon_kept_data gives for it. Needed with confirm.",
+          "type": "string"
         }
       },
       "required": [
@@ -91,7 +95,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "The data removed add-ons left on this server (kept when they were removed): addon_key, entry_id, name and removed_at of each. Only the add-on that left the data gets it again. An empty entry_id means palaia does not know whose data it is. An install refused because of such data goes through once it is deleted with palaia_addon_delete_kept_data.",
+    "description": "The data removed add-ons left on this server (kept when they were removed): addon_key, entry_id, name, removed_at and removal_id of each. Only the add-on that left the data gets it again. An empty entry_id means palaia does not know whose data it is. An install refused because of such data goes through once it is deleted with palaia_addon_delete_kept_data.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {},
@@ -120,6 +124,10 @@
           "description": "Also delete what the add-on keeps on the server.",
           "type": "boolean"
         },
+        "installed_at": {
+          "description": "installed_at of the add-on in palaia_addons_list: names the installation the user agreed to remove. Needed with delete_data.",
+          "type": "number"
+        },
         "upstream_key": {
           "description": "The installed add-on's key.",
           "type": "string"
@@ -139,7 +147,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Search palaia's marketplace for add-ons: palaia's official add-ons, the reviewed list this server follows if it has one, and servers added by hand. It does not list servers from the public MCP registry; add one of those by hand with palaia_marketplace_add_entry. catalog in the answer says whether the official add-ons' catalog is current (catalog.summary).",
+    "description": "Search palaia's marketplace for add-ons: palaia's official add-ons, the reviewed list this server follows if it has one, and servers added by hand. It does not list servers from the public MCP registry; add one of those by hand with palaia_marketplace_add_entry. catalog in the answer says whether the official add-ons' catalog is current (catalog.summary). hidden lists entries added by hand that are not offered, because a listed add-on uses their id.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -3743,6 +3751,38 @@
     "input_schema": {
       "additionalProperties": false,
       "properties": {},
+      "type": "object"
+    }
+  },
+  "palaia_marketplace_remove_entry": {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": null
+    },
+    "description": "Remove an MCP server added by hand from the marketplace that is no longer offered because a listed add-on uses its id: hidden in palaia_addon_search names it and its revision. An add-on installed from it stays installed.",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "confirm": {
+          "default": false,
+          "description": "true to really do it. Without it nothing changes: you get a plain description of what would happen, to show the user before asking them.",
+          "type": "boolean"
+        },
+        "entry_id": {
+          "description": "The id of the entry added by hand.",
+          "type": "string"
+        },
+        "revision": {
+          "description": "The revision palaia_addon_search gives for it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry_id"
+      ],
       "type": "object"
     }
   },

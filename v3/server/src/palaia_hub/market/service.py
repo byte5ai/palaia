@@ -15,7 +15,7 @@ and its listings could steer what the package runner loads.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -101,7 +101,20 @@ def unknown_entry_message(entry_id: str) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class HiddenEntry:
+    """An entry added by hand whose id a listed add-on uses by now. It is
+    never offered (one id, one add-on); the owner can still see and remove it."""
+
+    entry: MarketEntry
+    #: The listed add-on its id stands for.
+    hidden_by: MarketEntry
+    #: Names this entry when it is removed.
+    revision: str
+
+
+@dataclass(frozen=True, slots=True)
 class MarketSearchResult:
+    #: Each is what :meth:`MarketService.get_entry` answers for its id.
     entries: tuple[MarketEntry, ...]
     stale: bool
     #: Per-source honest notes (empty string when that source had none),
@@ -110,6 +123,18 @@ class MarketSearchResult:
     #: Where palaia's official add-ons come from (issue #409); ``None`` when
     #: the search did not include the curated source.
     catalog: OfficialCatalogStatus | None = None
+    #: Entries added by hand that match but are not offered, because a listed
+    #: add-on uses their id.
+    hidden: tuple[HiddenEntry, ...] = ()
+
+
+def _by_id(entries: Iterable[MarketEntry]) -> dict[str, MarketEntry]:
+    """One entry per id, the first one listed: the rule the search and the
+    lookup by id share."""
+    found: dict[str, MarketEntry] = {}
+    for entry in entries:
+        found.setdefault(entry.id, entry)
+    return found
 
 
 class MarketService:
@@ -132,18 +157,26 @@ class MarketService:
         self, query: str = "", *, source: Provenance | None = None
     ) -> MarketSearchResult:
         """Search across whichever sources ``source`` selects (all of them
-        when omitted), merged into one list, one shape."""
+        when omitted), merged into one list, one shape.
+
+        Every entry is the one :meth:`get_entry` resolves its id to, before
+        any word is looked for (rc24 review M8): a card never leads to another
+        add-on's plan. An entry added by hand under an id that is listed by
+        now comes back in ``hidden`` instead.
+        """
         entries: list[MarketEntry] = []
+        hidden: list[HiddenEntry] = []
         stale = False
         notes: dict[str, str] = {}
         catalog: OfficialCatalogStatus | None = None
 
+        curated = await self.curated_client.fetch()
+        listed = _by_id(curated.entries)
         if source in (None, "official", "curated"):
-            curated = await self.curated_client.fetch()
             catalog = curated.catalog
             # One client serves both: palaia's official add-ons and the
             # index the owner configured, told apart by ``provenance``.
-            entries.extend(e for e in curated.entries if source in (None, e.provenance))
+            entries.extend(e for e in listed.values() if source in (None, e.provenance))
             if curated.warning and not curated.stale:
                 # Issue #409: "no index configured" is a note, not staleness.
                 notes["curated"] = curated.warning
@@ -152,17 +185,31 @@ class MarketService:
                 notes["curated"] = curated.warning or "serving last verified copy"
 
         if source in (None, "manual"):
-            entries.extend(self.manual_store.list())
+            for entry, revision in self.manual_store.list_revisions():
+                hidden_by = listed.get(entry.id)
+                if hidden_by is None:
+                    entries.append(entry)
+                else:
+                    hidden.append(HiddenEntry(entry, hidden_by, revision))
 
         if query:
             # Owner decision 2026-12-23: the words the owner reads match too,
             # so "Aktien" finds Finance in a German dashboard.
             needle = query.lower()
-            entries = [
-                e for e in entries if any(needle in text.lower() for text in search_texts(e))
-            ]
 
-        return MarketSearchResult(entries=tuple(entries), stale=stale, notes=notes, catalog=catalog)
+            def matches(entry: MarketEntry) -> bool:
+                return any(needle in text.lower() for text in search_texts(entry))
+
+            entries = [e for e in entries if matches(e)]
+            hidden = [h for h in hidden if matches(h.entry)]
+
+        return MarketSearchResult(
+            entries=tuple(entries),
+            stale=stale,
+            notes=notes,
+            catalog=catalog,
+            hidden=tuple(hidden),
+        )
 
     async def get_entry(
         self, entry_id: str, *, curated: CuratedIndexResult | None = None
@@ -181,10 +228,7 @@ class MarketService:
         """
         if curated is None:
             curated = await self.curated_client.fetch()
-        for entry in curated.entries:
-            if entry.id == entry_id:
-                return entry
-        return self.manual_store.get(entry_id)
+        return _by_id(curated.entries).get(entry_id) or self.manual_store.get(entry_id)
 
     async def refresh_curated_index(self) -> CuratedIndexResult:
         """Force a fetch of palaia's official catalog and the curated index
@@ -217,5 +261,18 @@ class MarketService:
             raise ListedIdError(payload.id, listed_by=listed.provenance)
         return self.manual_store.add(payload)
 
+    def remove_manual_entry(self, entry_id: str, *, revision: str | None) -> bool:
+        """Remove an entry added by hand, also one that is not offered any
+        more; an add-on installed from it stays. ``False`` when there is none;
+        raises :class:`~palaia_hub.market.manual.ManualEntryChanged` when it is
+        not the one ``revision`` names."""
+        return self.manual_store.remove(entry_id, revision=revision)
 
-__all__ = ["MarketSearchResult", "MarketService", "PublishHook", "unknown_entry_message"]
+
+__all__ = [
+    "HiddenEntry",
+    "MarketSearchResult",
+    "MarketService",
+    "PublishHook",
+    "unknown_entry_message",
+]

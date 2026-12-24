@@ -21,6 +21,7 @@ import base64
 import binascii
 import dataclasses
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, get_args
 
 from ..agent_rules.routes import (
@@ -300,15 +301,44 @@ async def _remove_preview(context: CallContext, arguments: dict[str, Any]) -> st
     """What removing an add-on does, with or without its data (2026-12-23)."""
     key = _quoted(arguments.get("upstream_key"))
     if arguments.get("delete_data"):
+        installed = await context.route("GET", "/api/market/installed") or []
+        now = next(
+            (a for a in installed if a.get("upstream_key") == arguments.get("upstream_key")), None
+        )
+        if now is None:
+            raise AdminToolError(f"No add-on is installed under {key}.")
         return (
             f"remove the add-on {key} and delete its data: its tools leave every tool set, a "
             "container it runs is stopped and removed with what it keeps on the server, and "
-            "its settings and keys are forgotten."
+            f"its settings and keys are forgotten. Pass installed_at {now.get('installed_at')} "
+            "with confirm: it names this installation, and palaia removes no other."
         )
     return (
         f"remove the add-on {key}: its tools leave every tool set, a container it runs is "
         "stopped and removed, and its settings and keys are forgotten. Its data stays on the "
         "server; installing it again uses it again."
+    )
+
+
+async def _delete_kept_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+    """Which kept data would go: the one ``removal_id`` names, or the way to
+    name it (rc24 review M5)."""
+    key = arguments.get("addon_key")
+    kept = await context.route("GET", "/api/market/kept-data") or []
+    now = next((item for item in kept if item.get("addon_key") == key), None)
+    if now is None:
+        raise AdminToolError(f"palaia keeps no data of a removed add-on under {_quoted(key)}.")
+    removed = datetime.fromtimestamp(float(now["removed_at"]), UTC).strftime("%Y-%m-%d %H:%M UTC")
+    if arguments.get("removal_id") not in (None, now.get("removal_id")):
+        raise AdminToolError(
+            f"The data kept under {_quoted(key)} is not the one removal_id names: the add-on was "
+            f"installed and removed again, last on {removed}. Nothing was deleted. Read "
+            "palaia_addon_kept_data again and ask the user again."
+        )
+    return (
+        f"delete the data the removed add-on {_quoted(now.get('name'))} left on this server when "
+        f"it was removed on {removed}; it cannot be brought back. Pass removal_id "
+        f"{now.get('removal_id')} with confirm."
     )
 
 
@@ -1254,6 +1284,20 @@ def _describe_settings_request(addon: dict[str, Any], arguments: dict[str, Any])
     return f"change the settings of the add-on {_quoted(addon.get('name'))}: {what}.{restart}"
 
 
+def _describe_source(entry: Any) -> str:
+    """Who stands behind the listing a plan was made from (rc24 review B11)."""
+    listed = entry if isinstance(entry, dict) else {}
+    name = _quoted(listed.get("name") or "it")
+    if listed.get("verified") and listed.get("provenance") == "official":
+        return f"{name} is one of palaia's official add-ons, reviewed by palaia"
+    if listed.get("provenance") == "manual":
+        return f"{name} was added by hand; palaia has not reviewed it"
+    return (
+        f"{name} comes from the add-on list this server follows, by "
+        f"{_quoted(listed.get('maintainer') or 'unknown')}; palaia has not reviewed it"
+    )
+
+
 def _describe_plan(plan: dict[str, Any]) -> str:
     if plan.get("kind") == "container":
         what = f"run the container image {plan.get('image')} on this server"
@@ -1269,7 +1313,7 @@ def _describe_plan(plan: dict[str, Any]) -> str:
     )
     if secrets:
         what += f", keeping {', '.join(secrets)} as a secret"
-    return f"{what} (plan_hash {plan.get('plan_hash')})"
+    return f"{what} ({_describe_source(plan.get('entry'))}; plan_hash {plan.get('plan_hash')})"
 
 
 def _describe_settings_change(installed: Any, plan: dict[str, Any]) -> str:
@@ -1444,7 +1488,9 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                 "reviewed list this server follows if it has one, and servers added by hand. "
                 "It does not list servers from the public MCP registry; add one of those by "
                 "hand with palaia_marketplace_add_entry. catalog in the answer says whether "
-                "the official add-ons' catalog is current (catalog.summary)."
+                "the official add-ons' catalog is current (catalog.summary). hidden lists "
+                "entries added by hand that are not offered, because a listed add-on uses "
+                "their id."
             ),
             parameters=object_schema(
                 {
@@ -1537,7 +1583,14 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                     "type": "boolean",
                     "default": False,
                     "description": "Also delete what the add-on keeps on the server.",
-                }
+                },
+                "installed_at": {
+                    "type": "number",
+                    "description": (
+                        "installed_at of the add-on in palaia_addons_list: names the "
+                        "installation the user agreed to remove. Needed with delete_data."
+                    ),
+                },
             },
             confirm="always",
             preview=_remove_preview,
@@ -1546,10 +1599,10 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "palaia_addon_kept_data",
             "add-ons",
             "The data removed add-ons left on this server (kept when they were removed): "
-            "addon_key, entry_id, name and removed_at of each. Only the add-on that left the "
-            "data gets it again. An empty entry_id means palaia does not know whose data it is. "
-            "An install refused because of such data goes through once it is deleted with "
-            "palaia_addon_delete_kept_data.",
+            "addon_key, entry_id, name, removed_at and removal_id of each. Only the add-on "
+            "that left the data gets it again. An empty entry_id means palaia does not know "
+            "whose data it is. An install refused because of such data goes through once it "
+            "is deleted with palaia_addon_delete_kept_data.",
             "GET",
             "/api/market/kept-data",
             read_only=True,
@@ -1557,16 +1610,19 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_addon_delete_kept_data",
             "add-ons",
-            "Delete the data a removed add-on left on this server. Not possible while the "
-            "add-on is installed again and uses it.",
+            "Delete the data a removed add-on left on this server. removal_id names the removal "
+            "whose data goes; if the add-on was installed and removed again since, nothing is "
+            "deleted. Not possible while the add-on is installed again and uses it.",
             "DELETE",
             "/api/market/kept-data/{addon_key}",
             params={"addon_key": "The key palaia_addon_kept_data names."},
+            query={
+                "removal_id": string_param(
+                    "The removal_id palaia_addon_kept_data gives for it. Needed with confirm."
+                )
+            },
             confirm="always",
-            preview=_static(
-                "delete the data the removed add-on {addon_key} left on this server; it cannot "
-                "be brought back."
-            ),
+            preview=_delete_kept_preview,
         ),
         route_tool(
             "palaia_addons_check_updates",
@@ -1595,6 +1651,22 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "POST",
             "/api/market/manual",
             body=ManualEntryCreate,
+        ),
+        route_tool(
+            "palaia_marketplace_remove_entry",
+            "add-ons",
+            "Remove an MCP server added by hand from the marketplace that is no longer offered "
+            "because a listed add-on uses its id: hidden in palaia_addon_search names it and its "
+            "revision. An add-on installed from it stays installed.",
+            "DELETE",
+            "/api/market/manual/{entry_id:path}",
+            params={"entry_id": "The id of the entry added by hand."},
+            query={"revision": string_param("The revision palaia_addon_search gives for it.")},
+            confirm="always",
+            preview=_static(
+                "remove the entry {entry_id} that was added by hand from the marketplace; an "
+                "add-on installed from it stays installed."
+            ),
         ),
     ]
     return [_routes_left_out(spec) for spec in specs]

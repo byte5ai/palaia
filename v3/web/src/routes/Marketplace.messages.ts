@@ -145,6 +145,13 @@ export const marketplaceMessages = defineMessages("marketplace", {
     removeWithDataConfirm: "Remove with its data",
     dataGeneric: "everything it saved",
     removedKeptToast: (name: string) => `${name} is removed. Its data stays on this server.`,
+    updatePreviewFailed: (reason: string) =>
+      `palaia couldn't load the current version either, so check again before you update: ${reason}`,
+    hiddenTitle: "Added by you, not offered",
+    hiddenText: "An add-on from a list now uses the same ID, so Browse offers that one instead.",
+    hiddenBecause: (name: string, address: string) => `${address} · ${name} uses its ID.`,
+    hiddenRemoveConfirm: "Remove entry",
+    hiddenRemoveText: "palaia forgets this entry. An add-on you installed from it stays installed.",
     updateFailed: (reason: string) => `The update didn't go through: ${reason}`,
     keptTitle: "Kept data",
     keptText: "Data of add-ons you removed. It is used again when you install the add-on again.",
@@ -311,6 +318,14 @@ export const marketplaceMessages = defineMessages("marketplace", {
     removeWithDataConfirm: "Mit Daten entfernen",
     dataGeneric: "alles, was es gespeichert hat",
     removedKeptToast: (name: string) => `${name} ist entfernt. Seine Daten bleiben auf diesem Server.`,
+    updatePreviewFailed: (reason: string) =>
+      `palaia konnte auch die aktuelle Version nicht laden. Prüfe erneut, bevor du aktualisierst: ${reason}`,
+    hiddenTitle: "Von dir hinzugefügt, nicht angeboten",
+    hiddenText: "Ein Add-on aus einer Liste nutzt jetzt dieselbe ID, deshalb bietet Entdecken dieses an.",
+    hiddenBecause: (name: string, address: string) => `${address} · ${name} nutzt die ID.`,
+    hiddenRemoveConfirm: "Eintrag entfernen",
+    hiddenRemoveText:
+      "palaia vergisst diesen Eintrag. Ein Add-on, das du daraus installiert hast, bleibt installiert.",
     updateFailed: (reason: string) => `Das Update hat nicht geklappt: ${reason}`,
     keptTitle: "Aufbewahrte Daten",
     keptText: "Daten von Add-ons, die du entfernt hast. Sie werden wieder genutzt, wenn du das Add-on neu installierst.",
@@ -477,6 +492,14 @@ export const marketplaceMessages = defineMessages("marketplace", {
     removeWithDataConfirm: "Quitar con sus datos",
     dataGeneric: "todo lo que guardó",
     removedKeptToast: (name: string) => `${name} se ha quitado. Sus datos se quedan en este servidor.`,
+    updatePreviewFailed: (reason: string) =>
+      `palaia tampoco pudo cargar la versión actual. Compruébala de nuevo antes de actualizar: ${reason}`,
+    hiddenTitle: "Añadidos por ti, no ofrecidos",
+    hiddenText: "Un complemento de una lista usa ahora el mismo ID, así que Explorar ofrece ese.",
+    hiddenBecause: (name: string, address: string) => `${address} · ${name} usa su ID.`,
+    hiddenRemoveConfirm: "Eliminar entrada",
+    hiddenRemoveText:
+      "palaia olvida esta entrada. Un complemento que instalaste desde ella sigue instalado.",
     updateFailed: (reason: string) => `La actualización no se completó: ${reason}`,
     keptTitle: "Datos conservados",
     keptText:
@@ -644,6 +667,13 @@ export const marketplaceMessages = defineMessages("marketplace", {
     removeWithDataConfirm: "Retirer avec ses données",
     dataGeneric: "tout ce qu'il a enregistré",
     removedKeptToast: (name: string) => `${name} est retiré. Ses données restent sur ce serveur.`,
+    updatePreviewFailed: (reason: string) =>
+      `palaia n'a pas pu charger la version actuelle non plus. Vérifie à nouveau avant de mettre à jour : ${reason}`,
+    hiddenTitle: "Ajoutés par toi, non proposés",
+    hiddenText: "Un module d'une liste utilise maintenant le même identifiant, donc Parcourir propose celui-là.",
+    hiddenBecause: (name: string, address: string) => `${address} · ${name} utilise son identifiant.`,
+    hiddenRemoveConfirm: "Retirer l'entrée",
+    hiddenRemoveText: "palaia oublie cette entrée. Un module installé à partir d'elle reste installé.",
     updateFailed: (reason: string) => `La mise à jour n'a pas abouti : ${reason}`,
     keptTitle: "Données conservées",
     keptText: "Données des modules que tu as retirés. Elles sont réutilisées quand tu réinstalles le module.",
@@ -812,6 +842,13 @@ export const marketplaceMessages = defineMessages("marketplace", {
     removeWithDataConfirm: "Rimuovi con i dati",
     dataGeneric: "tutto ciò che ha salvato",
     removedKeptToast: (name: string) => `${name} è rimosso. I suoi dati restano su questo server.`,
+    updatePreviewFailed: (reason: string) =>
+      `palaia non è riuscito a caricare nemmeno la versione attuale. Verifica di nuovo prima di aggiornare: ${reason}`,
+    hiddenTitle: "Aggiunti da te, non proposti",
+    hiddenText: "Un componente di un elenco usa ora lo stesso ID, quindi Sfoglia propone quello.",
+    hiddenBecause: (name: string, address: string) => `${address} · ${name} usa il suo ID.`,
+    hiddenRemoveConfirm: "Rimuovi voce",
+    hiddenRemoveText: "palaia dimentica questa voce. Un componente installato da essa resta installato.",
     updateFailed: (reason: string) => `L'aggiornamento non è riuscito: ${reason}`,
     keptTitle: "Dati conservati",
     keptText:

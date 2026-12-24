@@ -4,16 +4,16 @@ description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un cou
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "a590067af0"
+  browsing-and-installing: "489175971b"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "6aa677926b"
+  keeping-tools-current: "f8c4670d7a"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
   finance: "1c92a61705"
   x: "ff2af41569"
-  if-nothing-here-fits: "5c3242a45a"
+  if-nothing-here-fits: "8849d7032a"
 ---
 
 Ta mémoire est une sorte d'outil qu'une IA peut utiliser. **Modules** est
@@ -68,7 +68,9 @@ registre peut quand même être ajouté à la main.
 
 Pour un outil qui tourne dans un conteneur, la confirmation montre la
 version exacte qu'il ferait tourner ; si elle change après que tu l'as
-regardée, palaia n'installe rien et te montre la nouvelle.
+regardée, palaia n'installe rien et te montre la nouvelle. Il en va de même
+pour tout module dont l'adresse, les accès ou la provenance ont changé : la
+carte redit alors qui est derrière avant que tu confirmes.
 
 <!-- screenshot: the install confirmation screen for a container-based tool,
      showing its declared permissions -->
@@ -78,7 +80,9 @@ de compte, un ID de projet), le tableau de bord construit pour lui un
 formulaire simple à partir de ce dont l'outil déclare avoir besoin. Tout ce
 que tu appellerais normalement un secret est stocké à part et chiffré.
 palaia ne le transmet qu'à cet outil, ou au service auquel l'outil se
-connecte, et ne te le montre plus jamais, ni à toi ni à tes apps d'IA.
+connecte, et ne te le montre plus jamais, ni à toi ni à tes apps d'IA. Si tu
+décoches un service avant de confirmer, ce que tu as saisi pour lui est
+abandonné.
 
 Dans l'onglet **Installés**, chaque module indique combien d'outils il
 propose et sa version tant qu'il tourne (s'il ne tourne pas, la raison que
@@ -97,6 +101,9 @@ définitivement** si tu veux aussi les faire disparaître. Les données
 conservées sont listées dans l'onglet Installés sous **Données conservées**,
 avec **Réinstaller** et un bouton corbeille pour les supprimer
 définitivement.
+Si le module a été réinstallé ou retiré à nouveau pendant qu'une boîte de
+dialogue de suppression était ouverte, palaia ne supprime rien et affiche la
+liste actuelle.
 
 Seul le même module de la même source retrouve ses données, quelle que soit
 sa version. Si un autre module devait utiliser le même emplacement, ou si
@@ -217,7 +224,8 @@ cette adresse.
 
 La confirmation montre l'accès que reçoit la nouvelle version et liste
 lesquels de tes réglages elle garde, lesquels elle n'utilise plus (palaia
-les supprime) et lesquels elle garderait autrement. Un réglage que la
+les supprime) et lesquels elle garderait autrement. Elle dit aussi d'où vient
+la nouvelle version et si palaia l'a vérifiée. Un réglage que la
 nouvelle version garde autrement (par exemple une clé devenue un simple
 réglage) ne peut pas être repris : dans ce seul cas, retire l'outil et
 réinstalle-le. Pour un module qui tourne dans son propre conteneur, la
@@ -234,7 +242,9 @@ les clés que tu as saisies pour lui. Une installation ou une mise à jour
 interrompue à mi-chemin par un redémarrage ou une coupure de courant est
 terminée ou annulée au redémarrage de palaia. Une mise à jour qui échoue
 garde sa boîte de dialogue ouverte, avec la raison et une confirmation
-neuve, prête pour un nouvel essai. Un module dont la version en
+neuve, prête pour un nouvel essai. Si palaia ne peut pas en charger une neuve
+non plus, la boîte de dialogue le dit aussi et propose **Vérifier à
+nouveau**. Un module dont la version en
 cours n'a pas été approuvée par toi n'est pas connecté, et palaia indique
 quoi faire.
 
@@ -396,7 +406,9 @@ N'importe quel outil qui a une adresse sur internet peut être ajouté à la
 main. Sous **Parcourir**, clique sur **Ajouter un outil**, saisis un nom et
 l'adresse https du serveur MCP de l'outil, puis installe-le comme n'importe
 quel autre module. Il est marqué **Ajouté par toi** : palaia ne l'a pas
-vérifié.
+vérifié. Si un module d'une liste utilise plus tard le même identifiant,
+Parcourir propose celui-là et affiche le tien à la fin, sous **Ajoutés par
+toi, non proposés**, où tu peux le retirer.
 
 Tu peux aussi le demander à une app d'IA que tu as autorisée à
 [gérer palaia](/manage-palaia/) (**Apps d'IA › Gérer palaia**) : donne-lui

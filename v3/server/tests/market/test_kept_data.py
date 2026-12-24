@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import httpx
 import pytest
 
 from palaia_hub.market.kept_data import KeptData
@@ -82,7 +83,10 @@ async def test_removing_with_its_data_deletes_the_data(
         consent = await _consent(http, "acme.tool")
         assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
 
-        removed = await http.delete(f"/api/market/installed/{KEY}", params={"delete_data": "true"})
+        removed = await http.delete(
+            f"/api/market/installed/{KEY}",
+            params={"delete_data": "true", "installed_at": await _installed_at(http)},
+        )
         assert removed.status_code == 204
         assert fake.kept[-1] is False
         assert KEY not in fake.volumes
@@ -113,7 +117,9 @@ async def test_kept_data_is_deleted_on_request_and_never_while_in_use(
         assert KEY in fake.volumes
 
         assert (await http.delete(f"/api/market/installed/{KEY}")).status_code == 204
-        assert (await http.delete(f"/api/market/kept-data/{KEY}")).status_code == 204
+        shown = {"removal_id": await _removal_id(http)}
+        url = f"/api/market/kept-data/{KEY}"
+        assert (await http.delete(url, params=shown)).status_code == 204
         assert KEY not in fake.volumes
         assert (await http.get("/api/market/kept-data")).json() == []
         assert (await http.delete(f"/api/market/kept-data/{KEY}")).status_code == 404
@@ -133,6 +139,114 @@ async def test_kept_data_whose_volume_is_gone_is_not_listed(
         assert (await http.get("/api/market/kept-data")).json() == []
         assert production.install_service is not None
         assert production.install_service.kept_data.get(KEY) is None
+
+
+async def test_an_old_dialog_never_deletes_the_data_of_a_later_removal(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """rc24 review M5: the key comes back with every install, so it does not
+    say whose data a dialog opened earlier showed."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    url = f"/api/market/kept-data/{KEY}"
+    async with _running(production) as http:
+        _follow(production, _entry("acme.tool", http_upstream))
+        await _install_and_remove(http)
+        old = await _removal_id(http)
+        assert (await http.delete(url, params={"removal_id": old})).status_code == 204
+
+        await _install_and_remove(http)
+        for named in ({"removal_id": old}, {}):
+            refused = await http.delete(url, params=named)
+            assert refused.status_code == 409, refused.text
+            assert "Nothing was deleted" in refused.json()["detail"]
+        assert KEY in fake.volumes
+        new = await _removal_id(http)
+        assert new != old
+        assert (await http.delete(url, params={"removal_id": new})).status_code == 204
+        assert KEY not in fake.volumes
+
+
+async def test_an_old_remove_dialog_never_removes_a_later_installation(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """The same for "Remove with its data" of an add-on installed again since."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    url = f"/api/market/installed/{KEY}"
+    async with _running(production) as http:
+        _follow(production, _entry("acme.tool", http_upstream))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        old = await _installed_at(http)
+        assert (await http.delete(url)).status_code == 204
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+
+        for named in (
+            {"delete_data": "true", "installed_at": old},
+            {"installed_at": old},
+            {"delete_data": "true"},
+        ):
+            refused = await http.delete(url, params=named)
+            assert refused.status_code == 409, refused.text
+            assert "Nothing was removed" in refused.json()["detail"]
+        assert KEY in fake.volumes
+        assert [a["upstream_key"] for a in (await http.get("/api/market/installed")).json()] == [
+            KEY
+        ]
+        assert (
+            await http.delete(
+                url, params={"delete_data": "true", "installed_at": await _installed_at(http)}
+            )
+        ).status_code == 204
+        assert KEY not in fake.volumes
+
+
+async def test_listing_never_drops_the_record_of_a_later_removal(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The supervisor says the volume of an old record is gone; meanwhile the
+    add-on was installed and removed again."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        assert production.install_service is not None
+        kept = production.install_service.kept_data
+        kept.put(_record())
+        later = _record()
+
+        async def volume_exists(addon_key: str) -> bool:
+            kept.put(later)
+            return False
+
+        monkeypatch.setattr(fake, "volume_exists", volume_exists)
+        assert (await http.get("/api/market/kept-data")).json() == []
+        assert kept.get(KEY) == later
+
+
+def test_a_record_without_an_id_gets_a_lasting_one() -> None:
+    """rc23 wrote none, and drops it when it writes the file after a downgrade."""
+    raw = {k: v for k, v in _record().to_json().items() if k != "removal_id"}
+    first = KeptData.from_json(raw)
+    assert first.removal_id and KeptData.from_json(raw) == first
+    assert KeptData.from_json({**raw, "removed_at": 2.0}).removal_id != first.removal_id
+
+
+async def _install_and_remove(http: httpx.AsyncClient) -> None:
+    consent = await _consent(http, "acme.tool")
+    assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+    assert (await http.delete(f"/api/market/installed/{KEY}")).status_code == 204
+
+
+async def _removal_id(http: httpx.AsyncClient) -> str:
+    kept = (await http.get("/api/market/kept-data")).json()
+    return str(next(item["removal_id"] for item in kept if item["addon_key"] == KEY))
+
+
+async def _installed_at(http: httpx.AsyncClient) -> str:
+    installed = (await http.get("/api/market/installed")).json()
+    return repr(next(item["installed_at"] for item in installed if item["upstream_key"] == KEY))
 
 
 def _record() -> KeptData:

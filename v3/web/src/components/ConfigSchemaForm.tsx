@@ -15,7 +15,8 @@
  * An `ordered-list` string (SPEC-304) is a list of choices to tick and put
  * in order; the value stays one comma-separated string. A choice that needs
  * a key names that secret field, or several (`option.secret`), and they are
- * shown with the ticked choice instead of on their own. `collapseOptional` keeps
+ * shown with the ticked choice instead of on their own; unticking it drops
+ * what was typed there, unless another ticked choice uses the field. `collapseOptional` keeps
  * the required fields in view and folds the rest under "More settings", so
  * an install with the defaults is one step.
  */
@@ -25,7 +26,7 @@ import { useMessages } from "../lib/i18n";
 import { ChevronDownIcon, ChevronUpIcon } from "../shell/icons";
 import { IconButton } from "./Button";
 import { Disclosure } from "./Disclosure";
-import { optionSecrets, orderedValues } from "../lib/configSchema";
+import { choiceFields, dropUnusedInput, optionSecrets, orderedValues } from "../lib/configSchema";
 import { Field, LabeledInput, SwitchRow } from "./Field";
 import { fieldMessages } from "./Field.messages";
 import { sharedComponentsMessages } from "./SharedComponents.messages";
@@ -140,6 +141,7 @@ export function ConfigSchemaForm({
   schema,
   values,
   onChange,
+  saved,
   storedSecrets = [],
   cleared = [],
   onClearedChange,
@@ -148,6 +150,8 @@ export function ConfigSchemaForm({
   schema: MarketConfigSchema | null | undefined;
   values: ConfigFormValues;
   onChange: (values: ConfigFormValues) => void;
+  /** The plain values in use now (changing settings). */
+  saved?: ConfigFormValues;
   /** Secret fields that already hold a saved value (changing settings). */
   storedSecrets?: readonly string[];
   /** Secret fields whose saved value is to be removed. */
@@ -162,13 +166,7 @@ export function ConfigSchemaForm({
   const required = new Set(schema?.required ?? []);
   const keys = Object.keys(properties);
   // Key fields shown with the choice that uses them.
-  const linked = new Set(
-    keys.flatMap((key) =>
-      (properties[key]?.format === "ordered-list" ? (properties[key]?.options ?? []) : [])
-        .flatMap(optionSecrets)
-        .filter((name) => name in properties),
-    ),
-  );
+  const { linked, unused } = choiceFields(schema, values);
 
   if (keys.length === 0) {
     return (
@@ -196,7 +194,7 @@ export function ConfigSchemaForm({
           optional={optional}
           options={prop.options}
           value={value}
-          onChange={(next) => setValue(key, next)}
+          onChange={(next) => onChange(dropUnusedInput(schema, values, { ...values, [key]: next }, saved))}
           renderSecret={renderField}
         />
       );
@@ -318,16 +316,8 @@ export function ConfigSchemaForm({
   // A linked key field stays on its own only while it holds a saved value
   // its choice no longer shows, so it can still be removed.
   const shown = keys.filter(
-    (key) => !linked.has(key) || (storedSecrets.includes(key) && !choiceShows(key)),
+    (key) => !linked.has(key) || (storedSecrets.includes(key) && unused.has(key)),
   );
-  function choiceShows(secret: string): boolean {
-    return keys.some((key) => {
-      const prop = properties[key];
-      if (prop?.format !== "ordered-list") return false;
-      const on = orderedValues(values[key]);
-      return (prop.options ?? []).some((option) => optionSecrets(option).includes(secret) && on.includes(option.value));
-    });
-  }
 
   if (!collapseOptional) {
     return <div className="stack stack--3">{shown.map(renderField)}</div>;

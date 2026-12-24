@@ -34,6 +34,25 @@ type world struct {
 	// of the sign-in (Identity or Connect): a second session that signs in
 	// elsewhere while a command runs.
 	afterRead func()
+	// answered, when set, runs once after the hub answered a briefing and
+	// before the program has the answer: what another session does meanwhile.
+	answered func()
+}
+
+// slowHub is the hub client of a session, whose briefings take as long as
+// w.answered does.
+type slowHub struct {
+	Hub
+	w *world
+}
+
+func (s slowHub) AgentsBriefing(ctx context.Context, req *hub.AgentsBriefingRequest) (*hub.AgentsBriefing, error) {
+	b, err := s.Hub.AgentsBriefing(ctx, req)
+	if f := s.w.answered; f != nil {
+		s.w.answered = nil
+		f()
+	}
+	return b, err
 }
 
 // readDone is called by every read of the sign-in; it runs afterRead once.
@@ -112,7 +131,7 @@ func (w *world) run(stdin string, args ...string) (code int, stdout, stderr stri
 			if w.offline {
 				return nil, ErrNotSignedIn
 			}
-			return &Session{Hub: w.c, HubURL: w.c.Base, Device: w.device}, nil
+			return &Session{Hub: slowHub{w.c, w}, HubURL: w.c.Base, Device: w.device}, nil
 		},
 		Identity: w.identity}
 	code = Main(context.Background(), args, env)

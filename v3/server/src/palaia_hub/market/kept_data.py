@@ -11,13 +11,20 @@ gets it again (:meth:`KeptData.belongs_to`); for every other one the owner
 deletes it first. The volume itself is the truth: a record whose volume is
 gone is dropped when listed.
 
+Every removal has an id of its own (``removal_id``). The key and the volume
+name come back with every install of the same add-on, so they do not say
+*which* data an old view shows; the id does, and only the removal it names
+is ever deleted (rc24 review M5).
+
 The file is a SPEC-707 state file like the list of installed add-ons.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import dataclass
+import secrets
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -73,6 +80,16 @@ def _optional_text(value: object) -> str | None:
     return value
 
 
+def _new_removal_id() -> str:
+    return secrets.token_hex(16)
+
+
+def _older_removal_id(addon_key: str, removed_at: float) -> str:
+    """The id of a record written without one (rc23, or rc23 after a
+    downgrade): the same at every read, another one for another removal."""
+    return hashlib.sha256(f"{addon_key}\0{removed_at!r}".encode()).hexdigest()[:32]
+
+
 @dataclass(frozen=True, slots=True)
 class KeptData:
     """The data volume a removed add-on left behind."""
@@ -88,6 +105,8 @@ class KeptData:
     #: ``entry_id`` may be empty too.
     provenance: str | None = None
     installed_ref: str | None = None
+    #: Names this removal, and no other of the same add-on.
+    removal_id: str = field(default_factory=_new_removal_id)
 
     def belongs_to(self, entry: MarketEntry) -> bool:
         """Whether this is ``entry``'s own data: the same entry id from the
@@ -109,6 +128,7 @@ class KeptData:
             "removed_at": self.removed_at,
             "provenance": self.provenance,
             "installed_ref": self.installed_ref,
+            "removal_id": self.removal_id,
         }
 
     @classmethod
@@ -116,13 +136,16 @@ class KeptData:
         if not isinstance(data, dict):
             raise ValueError("a record is not a JSON object")
         try:
+            addon_key = str(data["addon_key"])
+            removed_at = float(data["removed_at"])
             return cls(
-                addon_key=str(data["addon_key"]),
+                addon_key=addon_key,
                 entry_id=str(data["entry_id"]),
                 name=str(data["name"]),
-                removed_at=float(data["removed_at"]),
+                removed_at=removed_at,
                 provenance=_optional_text(data.get("provenance")),
                 installed_ref=_optional_text(data.get("installed_ref")),
+                removal_id=str(data.get("removal_id") or _older_removal_id(addon_key, removed_at)),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"a record is incomplete ({exc})") from exc
@@ -178,10 +201,13 @@ class KeptDataStore:
             records = self._state.load()
         return sorted(records.values(), key=lambda record: (-record.removed_at, record.addon_key))
 
-    def delete(self, addon_key: str) -> bool:
+    def delete(self, addon_key: str, *, removal_id: str | None = None) -> bool:
+        """Forget the record of ``addon_key``; with ``removal_id`` only if it
+        is still that removal's."""
         with self._state.lock:
             records = self._state.load()
-            if addon_key not in records:
+            record = records.get(addon_key)
+            if record is None or removal_id not in (None, record.removal_id):
                 return False
             del records[addon_key]
             self._state.save(records)

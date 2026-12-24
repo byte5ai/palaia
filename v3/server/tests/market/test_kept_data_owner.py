@@ -30,6 +30,7 @@ from .test_install_container import (
     _update,
 )
 
+DATA = "/api/market/kept-data/acme-tool"
 pytestmark = [pytest.mark.anyio, pytest.mark.integration]
 
 KEY = "acme-tool"
@@ -99,7 +100,10 @@ async def test_an_add_on_with_the_same_key_does_not_get_another_one_s_data(
         assert (await http.delete(f"/api/market/installed/{KEY}")).status_code == 204
 
         # Deleted by the owner, the place is free.
-        assert (await http.delete(f"/api/market/kept-data/{KEY}")).status_code == 204
+        (kept,) = (await http.get("/api/market/kept-data")).json()
+        assert (
+            await http.delete(DATA, params={"removal_id": kept["removal_id"]})
+        ).status_code == 204
         assert (await _add(http, "acme-tool")).status_code == 200
 
 
@@ -165,7 +169,9 @@ async def test_data_nobody_is_known_for_is_refused_listed_and_deletable(
         assert KEY in message
         (kept,) = (await http.get("/api/market/kept-data")).json()
         assert (kept["addon_key"], kept["entry_id"], kept["name"]) == (KEY, "", KEY)
-        assert (await http.delete(f"/api/market/kept-data/{KEY}")).status_code == 204
+        assert (
+            await http.delete(DATA, params={"removal_id": kept["removal_id"]})
+        ).status_code == 204
         assert (await _add(http, "acme.tool")).status_code == 200
 
 

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import io
 import zipfile
 from collections.abc import Callable
@@ -27,6 +28,8 @@ from palaia_hub.admin import AdminToolkit
 from palaia_hub.admin.guard import REFUSED
 from palaia_hub.admin.invoker import RouteResponse
 from palaia_hub.admin.tools import CONFIRM_ARG, route_tool
+from palaia_hub.market.kept_data import KeptData
+from palaia_hub.market.models import ManualEntryCreate, SourceLocator
 from palaia_hub.serve import ProductionApp
 from palaia_hub.telegram.models import TelegramRoute
 
@@ -83,7 +86,9 @@ CONFIRM_CASES: dict[str, tuple[dict[str, Any], str]] = {
     "palaia_addon_update": ({"upstream_key": "nothing-installed"}, "failed"),
     "palaia_addon_settings": ({"upstream_key": "nothing-installed"}, "failed"),
     "palaia_addon_remove": ({"upstream_key": "nothing-installed"}, "preview"),
-    "palaia_addon_delete_kept_data": ({"addon_key": "nothing-kept"}, "preview"),
+    # palaia keeps nothing here, so there is no data to describe.
+    "palaia_addon_delete_kept_data": ({"addon_key": "nothing-kept"}, "failed"),
+    "palaia_marketplace_remove_entry": ({"entry_id": "nothing.added"}, "preview"),
     # Confirm only because of the lock-out: it hides admin tools from the
     # caller's own tool set.
     "palaia_tool_set_update": (
@@ -418,6 +423,59 @@ async def test_the_add_on_update_preview_says_which_settings_carry_over(
     assert "It keeps the settings REGION." in text
     assert "no longer uses API_KEY; palaia deletes them" in text
     assert "keeps TOKEN differently, so palaia refuses this update" in text
+
+
+async def test_kept_data_is_deleted_over_mcp_only_for_the_removal_named(
+    production: ProductionApp,
+    as_caller: Callable[[AccessToken | None], None],
+) -> None:
+    """rc24 review M5: the preview names the removal, and a confirm for an
+    earlier one deletes nothing."""
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    assert production.install_service is not None
+    kept = production.install_service.kept_data
+    record = KeptData(addon_key="acme-tool", entry_id="acme.tool", name="Tool", removed_at=1.0)
+    kept.put(record)
+    delete = toolkit.specs["palaia_addon_delete_kept_data"]
+
+    preview = await toolkit.run_tool(delete, {"addon_key": "acme-tool"})
+    assert record.removal_id in str(preview.content)
+    later = dataclasses.replace(record, removed_at=2.0, removal_id="later")
+    kept.put(later)
+    stale = {"addon_key": "acme-tool", "removal_id": record.removal_id}
+    for arguments in (
+        stale,
+        {**stale, CONFIRM_ARG: True},
+        {"addon_key": "acme-tool", CONFIRM_ARG: True},
+    ):
+        answer = await toolkit.run_tool(delete, arguments)
+        assert "Nothing was deleted" in str(answer.content)
+    assert kept.get("acme-tool") == later
+
+
+async def test_the_add_on_preview_says_who_stands_behind_it(
+    production: ProductionApp, as_caller: Callable[[AccessToken | None], None]
+) -> None:
+    """rc24 review B11: over MCP too, the origin comes with the plan."""
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    assert production.install_service is not None
+    production.install_service.market_service.manual_store.add(
+        ManualEntryCreate(
+            id="me.weather",
+            name="Weather",
+            one_liner="Weather.",
+            kind="remote",
+            source=SourceLocator(type="url", value="https://weather.example.com/mcp"),
+            config_schema={"type": "object", "properties": {"key": {"type": "secret"}}},
+            maintainer="me",
+        )
+    )
+    answer = await toolkit.run_tool(
+        toolkit.specs["palaia_addon_install"], {"entry_id": "me.weather"}
+    )
+    assert "was added by hand; palaia has not reviewed it" in str(answer.content)
 
 
 async def test_the_add_on_settings_preview_names_the_fields_never_a_value(

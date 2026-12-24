@@ -4,16 +4,16 @@ description: Füg jeder verbundenen KI-App auf einmal ein neues Tool hinzu, aus 
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "a590067af0"
+  browsing-and-installing: "489175971b"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "6aa677926b"
+  keeping-tools-current: "f8c4670d7a"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
   finance: "1c92a61705"
   x: "ff2af41569"
-  if-nothing-here-fits: "5c3242a45a"
+  if-nothing-here-fits: "8849d7032a"
 ---
 
 Dein Gedächtnis ist eine Art Tool, das eine KI nutzen kann. Unter
@@ -68,7 +68,10 @@ du trotzdem von Hand hinzufügen.
 
 Bei einem Tool, das in einem Container läuft, zeigt die Bestätigung genau
 den Build, den es ausführen würde; ändert der sich, nachdem du nachgesehen
-hast, installiert palaia nichts und zeigt dir den neuen.
+hast, installiert palaia nichts und zeigt dir den neuen. Dasselbe gilt für
+jedes Add-on, wenn sich seine Adresse, sein Zugriff oder seine Herkunft
+geändert hat: Die Karte sagt dann neu, wer dahintersteht, bevor du
+bestätigst.
 
 <!-- screenshot: the install confirmation screen for a container-based tool,
      showing its declared permissions -->
@@ -78,7 +81,9 @@ eine Projekt-ID —, baut das Dashboard dafür ein einfaches Formular aus dem,
 was das Tool als Bedarf angibt. Alles, was du normalerweise ein Geheimnis
 nennen würdest, wird getrennt und verschlüsselt gespeichert. palaia gibt es
 nur diesem Tool oder dem Dienst, mit dem sich das Tool verbindet, und zeigt
-es weder dir noch deinen KI-Apps je wieder an.
+es weder dir noch deinen KI-Apps je wieder an. Nimmst du den Haken bei einem
+Dienst vor dem Bestätigen wieder heraus, wird verworfen, was du dafür
+eingegeben hast.
 
 Im Reiter **Installiert** zeigt jedes Add-on, wie viele Tools es anbietet und
 welche Version es hat, solange es läuft (läuft es nicht, den Grund, den der
@@ -96,6 +101,9 @@ Entfernen-Dialog hat ein Kästchen **Auch seine Daten … endgültig löschen**,
 wenn die Daten auch weg sollen. Aufbewahrte Daten stehen im Reiter
 Installiert unter **Aufbewahrte Daten**, mit **Wieder installieren** und
 einem Papierkorb-Knopf, um sie endgültig zu löschen.
+Wurde das Add-on neu installiert oder erneut entfernt, während ein
+Entfernen- oder Löschen-Dialog offen war, löscht palaia nichts und zeigt den
+aktuellen Stand.
 
 Nur dasselbe Add-on aus derselben Quelle bekommt die Daten wieder, egal in
 welcher Version. Würde ein anderes Add-on denselben Platz nutzen oder weiß
@@ -214,7 +222,8 @@ aktualisiert es unter dieser Adresse.
 
 Die Bestätigung zeigt den Zugriff, den die neue Version bekommt, und listet,
 welche deiner Einstellungen sie behält, welche sie nicht mehr nutzt (palaia
-löscht sie) und welche sie anders aufbewahren würde. Eine Einstellung, die
+löscht sie) und welche sie anders aufbewahren würde. Sie sagt auch, woher die
+neue Version kommt und ob palaia sie geprüft hat. Eine Einstellung, die
 die neue Version anders aufbewahrt (zum Beispiel ein Schlüssel, der zu einer
 normalen Einstellung geworden ist), lässt sich nicht übernehmen: In diesem
 einen Fall entfernst du das Tool und installierst es neu. Bei einem Add-on,
@@ -232,7 +241,8 @@ eingegeben hast. Eine Installation oder ein Update, das ein Neustart oder
 Stromausfall auf halbem Weg angehalten hat, wird abgeschlossen oder
 rückgängig gemacht, wenn palaia wieder startet. Ein Update, das scheitert,
 lässt seinen Dialog offen, mit dem Grund und einer frischen Bestätigung,
-bereit für einen neuen Versuch. Ein Add-on, dessen laufende
+bereit für einen neuen Versuch. Kann palaia auch keine frische laden, sagt
+der Dialog das ebenfalls und bietet **Erneut prüfen** an. Ein Add-on, dessen laufende
 Version du nicht genehmigt hast, wird nicht verbunden, und palaia sagt, was
 zu tun ist.
 
@@ -387,7 +397,9 @@ Jedes Tool mit einer Adresse im Internet lässt sich von Hand hinzufügen.
 Klick unter **Entdecken** auf **Tool hinzufügen**, gib einen Namen und die
 https-Adresse des MCP-Servers des Tools ein und installiere es wie jedes
 andere Add-on. Es ist als **Von dir hinzugefügt** markiert: palaia hat es
-nicht geprüft.
+nicht geprüft. Nutzt später ein Add-on aus einer Liste dieselbe ID, bietet
+Entdecken dieses an und zeigt deines am Ende unter **Von dir hinzugefügt,
+nicht angeboten**, wo du es entfernen kannst.
 
 Du kannst auch eine KI-App bitten, der du erlaubt hast,
 [palaia zu verwalten](/manage-palaia/) (**KI-Apps › palaia verwalten**): Gib
