@@ -67,14 +67,21 @@ how long it is.
 | Codex | at session start, through its hook (or in `AGENTS.md`) |
 | Gemini CLI | at session start, through its hook (or in `GEMINI.md`) |
 | Antigravity | at session start, through its hook (or in `GEMINI.md` or `AGENTS.md`) |
-| Claude Desktop, claude.ai, ChatGPT, Grok, LM Studio and other connections | the rules for every app in the server's instructions, and the full set with the `rules_briefing` tool |
+| Claude Desktop, claude.ai, ChatGPT, Grok, LM Studio and other connections | a short summary of the general rules in the server's instructions, and every rule that applies with the `rules_briefing` tool |
 
 The first four apps run on your computer and need the `palaia` program
-there (see below). The others read no files on your computer; they get the
-rules for every app with the instructions palaia sends when they connect,
-and can fetch the rest, including the rules for one project, with the
-`rules_briefing` tool. Whether an app follows the server's instructions is
-up to that app.
+there (see below). The others read no files on your computer. For them there
+are two ways:
+
+- **A short summary when they connect.** The instructions palaia sends then
+  contain your *always* rules for every app and every project, as many as
+  fit, and ask the agent to fetch the rest. You can switch this off on the
+  **Rules** tab with **Send the rules for every app when an AI app
+  connects**; the instructions then contain no rules.
+- **The `rules_briefing` tool.** It returns every rule that applies, also
+  the situational ones and those for one app or one project.
+
+Whether an app follows the server's instructions is up to that app.
 
 If an agent still starts without its rules, tell it once: "Get your rules
 from palaia." The palaia skill tells it the same.
@@ -155,7 +162,8 @@ palaia agents repo add ~/code/my-project
 ```
 
 For an app that gets its rules by hook, palaia also brings the files up to
-date when a session starts. Otherwise, and whenever you like, run
+date when a session starts, if the last sync was more than ten minutes ago.
+Otherwise, and whenever you like, run
 `palaia agents sync`, by hand or from your own scheduler;
 `palaia agents status` shows each file and hook with its state. `palaia agents remove` takes out everything palaia
 added on that computer.
@@ -164,11 +172,13 @@ To stop palaia on a computer without going to it, use **Stop on this
 computer** on the **Computers** tab: at its next sync palaia takes its
 blocks and hooks out there, and the computer gets no rules, files or hooks
 until you choose **Resume**. Then run `palaia agents sync` on it once, to
-set everything up again.
+set everything up again. Stopping also removes your approvals there, so
+approve your own hooks again with `palaia agents approve`.
 
 ## Let your AI manage the rules
 
-With the admin tools on, an AI app can list, add, change and restore rules,
-projects, agent texts and hooks for you, and import rules from your old
-notes. Each change shows you first what will change, and waits for your
+With the admin tools on, an AI app can list, add, change and remove rules,
+projects and hooks for you, write the agent texts, and import rules from
+your old notes. It can bring back an earlier version of a rule or an agent
+text, but not of a project or a hook. Each change shows you first what will change, and waits for your
 confirmation. See [Let your AI manage palaia](/manage-palaia/).

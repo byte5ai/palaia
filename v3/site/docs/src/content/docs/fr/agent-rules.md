@@ -6,11 +6,11 @@ translated_from:
   _intro: "23e0e9d05f"
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
-  how-each-app-gets-them: "93fe229222"
+  how-each-app-gets-them: "ab909a35b6"
   keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
   hooks-for-every-app: "583e53b909"
-  set-up-a-computer: "3ab0c7cf35"
-  let-your-ai-manage-the-rules: "a4c007d83f"
+  set-up-a-computer: "444570c954"
+  let-your-ai-manage-the-rules: "bcc5a300be"
 ---
 
 Tu répètes sans cesse la même chose à tes agents d'IA : messages de commit
@@ -86,14 +86,22 @@ et sa longueur.
 | Codex | au début de la session, par son hook (ou dans `AGENTS.md`) |
 | Gemini CLI | au début de la session, par son hook (ou dans `GEMINI.md`) |
 | Antigravity | au début de la session, par son hook (ou dans `GEMINI.md` ou `AGENTS.md`) |
-| Claude Desktop, claude.ai, ChatGPT, Grok, LM Studio et autres connexions | les règles de toutes les apps dans les instructions du serveur, et l'ensemble complet avec l'outil `rules_briefing` |
+| Claude Desktop, claude.ai, ChatGPT, Grok, LM Studio et autres connexions | un court résumé des règles générales dans les instructions du serveur, et toutes les règles applicables avec l'outil `rules_briefing` |
 
 Les quatre premières apps tournent sur ton ordinateur et y ont besoin du
 programme `palaia` (voir plus bas). Les autres ne lisent aucun fichier de
-ton ordinateur ; elles reçoivent les règles de toutes les apps avec les
-instructions que palaia envoie à la connexion, et peuvent récupérer le
-reste, y compris les règles d'un projet, avec l'outil `rules_briefing`. Que
-l'app suive ou non les instructions du serveur, c'est à elle de le
+ton ordinateur. Pour elles, il y a deux voies :
+
+- **Un court résumé à la connexion.** Les instructions que palaia envoie
+  alors contiennent tes règles *toujours* pour toutes les apps et
+  tous les projets, autant qu'il en tient, et demandent à l'agent de
+  récupérer le reste. Tu peux le désactiver dans l'onglet **Règles** avec
+  **Envoyer les règles pour toutes les apps quand une app d'IA se
+  connecte** ; les instructions ne contiennent alors aucune règle.
+- **L'outil `rules_briefing`.** Il renvoie toutes les règles applicables, y
+  compris celles de situation et celles d'une app ou d'un projet.
+
+Que l'app suive ou non les instructions du serveur, c'est à elle de le
 décider.
 
 Si un agent démarre quand même sans ses règles, dis-le-lui une fois :
@@ -183,7 +191,8 @@ palaia agents repo add ~/code/my-project
 ```
 
 Pour une app qui reçoit ses règles par hook, palaia met aussi les fichiers
-à jour au début d'une session. Sinon, et quand tu veux, lance
+à jour au début d'une session, si la dernière synchronisation date de plus
+de dix minutes. Sinon, et quand tu veux, lance
 `palaia agents sync`, à la main ou depuis ton propre planificateur ;
 `palaia agents status` montre chaque fichier et chaque hook avec son état.
 `palaia agents remove` retire tout ce que palaia a ajouté sur cet
@@ -194,12 +203,16 @@ Pour arrêter palaia sur un ordinateur sans aller jusqu'à lui, utilise
 prochaine synchronisation, palaia y retire ses blocs et ses hooks, et
 l'ordinateur ne reçoit ni règles, ni fichiers, ni hooks tant que tu n'as pas
 choisi **Reprendre**. Lance ensuite une fois `palaia agents sync` sur
-celui-ci, pour tout reconfigurer.
+celui-ci, pour tout reconfigurer. L'arrêt y supprime aussi tes
+approbations : approuve de nouveau tes propres hooks avec
+`palaia agents approve`.
 
 ## Laisser ton IA gérer les règles {#let-your-ai-manage-the-rules}
 
 Avec les outils d'administration activés, une app d'IA peut lister,
-ajouter, modifier et restaurer pour toi des règles, des projets, des textes
-d'agent et des hooks, et importer des règles depuis tes anciennes notes.
+ajouter, modifier et retirer pour toi des règles, des projets et des hooks,
+écrire les textes d'agent et importer des règles depuis tes anciennes notes.
+Elle peut rétablir une version antérieure d'une règle ou d'un texte d'agent,
+mais pas d'un projet ni d'un hook.
 Chaque modification te montre d'abord ce qui va changer, et attend ta
 confirmation. Voir [Laisser ton IA gérer palaia](/manage-palaia/).

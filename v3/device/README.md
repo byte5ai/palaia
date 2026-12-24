@@ -150,7 +150,9 @@ palaia agents hook briefing --app A | HOOK-ID     (run by the apps)
   (readable only by you, like `device.json`), then a first sync runs.
 - `sync` tells the hub which apps and modes, file slots and registered repos
   (with their git remotes) this computer serves, writes what comes back, and
-  reports each file's and hook's state to the hub. `--dry-run` only says
+  reports each file's and hook's state to the hub. The remotes are read
+  again each time. It fails when a hook config could not be written.
+  `--dry-run` only says
   what would change. Run it by hand or from your own scheduler; the
   session-start hook also syncs when the last sync is older than 10 minutes.
 - `status` shows apps, files, hooks and repos from the last sync; `diff`
@@ -183,7 +185,8 @@ when a non-empty `AGENTS.override.md` next to Codex's `AGENTS.md` would win.
 at the end of an existing file after one blank line; line endings (CRLF),
 the file's mode and a link to a dotfiles folder are kept. A file palaia
 creates in a repo gets one line in that repo's `.git/info/exclude` (the
-shared one for worktrees), so it never lands in a commit.
+shared one for worktrees, where it stays until the last registered worktree
+goes), so it never lands in a commit.
 
 **Local edits.** palaia remembers a hash of each block as it wrote it. A
 block changed by hand is left as it is and shown as changed here and on the
@@ -199,6 +202,9 @@ remotes from the session's folder (reading `.git` itself, no `git` needed),
 asks the hub for the briefing within 5 seconds and prints it in the app's
 format. When the hub cannot be reached it prints the last copy it got for
 that app and project, marked with its date, or nothing; it always exits 0.
+Which project a folder belongs to is remembered for each working folder with
+its remotes; a folder the hub was never asked about gets the copy without a
+project.
 JSON hook configs are edited in place: palaia's entries are added at the
 end and taken out again exactly, the person's entries, their order and
 formatting stay.
@@ -214,8 +220,9 @@ an app does not have are reported as not supported. Codex asks once to
 trust palaia's hook in `/hooks`; the command line never changes.
 
 **Stop.** "Stop on this computer" on the dashboard removes everything palaia
-put here at the next sync and keeps the choices; after "Resume", run
-`palaia agents sync`.
+put here at the next sync, forgets the approvals and saved briefings and
+keeps the choices; after "Resume", run `palaia agents sync`, then
+`palaia agents approve` for your own hooks.
 
 ## Development
 
