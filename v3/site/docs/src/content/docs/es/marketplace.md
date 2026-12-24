@@ -11,7 +11,7 @@ translated_from:
   keeping-tools-current: "6aa677926b"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
-  finance: "e14ce0514b"
+  finance: "e393acc458"
   x: "ff2af41569"
   if-nothing-here-fits: "5c3242a45a"
 ---
@@ -304,7 +304,8 @@ cualquier otro complemento.
 **Finance** es el segundo complemento propio de palaia, publicado desde
 [byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
 Da a tus apps de IA precios, históricos e indicadores de acciones, ETF,
-divisas y criptomonedas, y guarda tu cartera y tus listas de seguimiento. Lo
+divisas y criptomonedas, guarda tu cartera y tus listas de seguimiento, y
+puede leer tus cuentas y depósitos de valores en bancos alemanes (beta). Lo
 encontrarás en **Complementos › Explorar** y se instala como cualquier otro
 complemento.
 
@@ -319,8 +320,19 @@ complemento.
   clave más adelante, abre el botón de engranaje **Ajustes** del complemento
   instalado; tu cartera se conserva. Cada campo indica qué condiciones del servicio se
   aplican; la mayoría solo permite uso personal.
+- **Tu banco, solo lectura (beta).** Si introduces en los ajustes una conexión
+  bancaria y su PIN, tus apps de IA pueden leer saldos, movimientos y depósitos
+  de valores de bancos alemanes por FinTS. Nunca pueden transferir dinero ni
+  operar. Hasta ahora solo se ha probado con un banco inventado, todavía no
+  con uno real, así que compara los primeros resultados con tu banco. El PIN
+  se queda en tu servidor para que la lectura funcione sin ti; comprueba que
+  tu banco permite guardarlo, lee antes las
+  [condiciones](https://github.com/byte5ai/palaia-finance/blob/main/BANK-ACCESS-TERMS.md)
+  y nunca des el PIN a una IA. La
+  [guía de acceso al banco](https://github.com/byte5ai/palaia-finance/blob/main/docs/banking.md)
+  dice qué introducir. Sin una conexión no se contacta con ningún banco.
 - **Qué herramientas ve tu IA.** Las herramientas de datos de mercado, de
-  cartera y de listas de seguimiento se pueden desactivar por separado para
+  cartera, de listas de seguimiento y del banco se pueden desactivar por separado para
   que la lista de herramientas sea corta.
 - **Tu cartera se queda en tu servidor.** Vive en el almacenamiento propio del
   complemento, se conserva cuando desactivas las herramientas y también se

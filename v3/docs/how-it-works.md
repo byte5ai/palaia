@@ -172,7 +172,8 @@ ships in `3.0.0-rc23` unless it says it is planned; the full list is in
 - **Finance for your AI.** palaia's second own add-on, in the bundled catalog:
   prices, history and indicators for stocks, ETFs, currencies and crypto from
   market data services you choose, plus your portfolio and watchlists, kept on your
-  palaia host ([finance](../site/docs/src/content/docs/marketplace.md#finance)).
+  palaia host, and read-only access to German bank accounts and depots as a beta
+  ([finance](../site/docs/src/content/docs/marketplace.md#finance)).
 - **X research and publishing.** Connected apps can read posts and profiles,
   search with source links and publish standalone posts you approve on your
   own device ([X](../site/docs/src/content/docs/marketplace.md#x)).

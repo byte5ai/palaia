@@ -103,11 +103,12 @@
     {
       "id": "palaia.finance",
       "name": "Finance",
-      "one_liner": "Prices, history and indicators for stocks, ETFs, currencies and crypto, from market data services you choose, and your portfolio and watchlists kept in palaia, for all your AI apps.",
+      "one_liner": "Prices for stocks, funds, currencies and coins, your own portfolio and watchlists, and a read-only view of your German bank accounts and depots, for your AI apps.",
+      "data_note": "your portfolio, your watchlists and what it last read from your bank",
       "kind": "container",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-finance:0.1.0"
+        "value": "ghcr.io/byte5ai/palaia-finance:0.2.0-rc3"
       },
       "permissions": [
         "network"
@@ -121,27 +122,82 @@
         "properties": {
           "services": {
             "type": "string",
+            "format": "ordered-list",
             "default": "frankfurter, openfigi, kraken, coinmarketcap",
             "title": "Market data services",
-            "description": "The services the add-on asks, in this order, separated by commas. Without a key: frankfurter (ECB exchange rates), openfigi (find stocks and ETFs by name, ISIN or WKN), kraken (crypto prices and history for coins traded on Kraken), coinmarketcap (prices of nearly every coin; better with a key, entered below). Add only if you want it: coingecko (prices and daily close prices of nearly every coin; without a key only for occasional requests, a free Demo key entered below is recommended). With a key: eodhd (stock and ETF prices and history), massive (US stock and ETF closing prices and history), alphavantage (stock and ETF end-of-day prices and daily history), cointracking (your own CoinTracking portfolio)."
+            "description": "Where the add-on gets prices, asked in this order. The services ticked at first need no key and cover exchange rates, crypto and finding a stock or fund by name, ISIN or WKN, but no stock or ETF prices. For those, tick one with a key: EODHD for Germany and Europe, Massive, EODHD or Alpha Vantage for the US. No service covers Eurex options and futures or German certificates, warrants and knock-outs; your AI or your bank's depot can supply those prices.",
+            "options": [
+              {
+                "value": "frankfurter",
+                "title": "Frankfurter",
+                "description": "Exchange rates of the European Central Bank. No key."
+              },
+              {
+                "value": "openfigi",
+                "title": "OpenFIGI",
+                "description": "Finds stocks and ETFs by name, ISIN or WKN; no prices. Works without a key; a free key allows more lookups.",
+                "secret": "openfigi_api_key"
+              },
+              {
+                "value": "kraken",
+                "title": "Kraken",
+                "description": "Prices and history of the coins traded on Kraken. No key."
+              },
+              {
+                "value": "coinmarketcap",
+                "title": "CoinMarketCap",
+                "description": "Prices of nearly every coin. Works without a key, better with one.",
+                "secret": "coinmarketcap_api_key"
+              },
+              {
+                "value": "coingecko",
+                "title": "CoinGecko",
+                "description": "Prices and daily close prices of nearly every coin. Without a key only for occasional requests; a free Demo key is recommended.",
+                "secret": "coingecko_api_key"
+              },
+              {
+                "value": "eodhd",
+                "title": "EODHD",
+                "description": "Prices and history of stocks and ETFs in Germany, Europe and the US. Needs a key: free for 20 calls a day, paid from 19.99 USD a month.",
+                "secret": "eodhd_api_key"
+              },
+              {
+                "value": "massive",
+                "title": "Massive",
+                "description": "Closing prices and history of stocks and ETFs, US only. Needs a key; there is a free plan.",
+                "secret": "massive_api_key"
+              },
+              {
+                "value": "alphavantage",
+                "title": "Alpha Vantage",
+                "description": "End-of-day prices and daily history of stocks and ETFs, for a few quotes a day. Needs a key; there is a free one.",
+                "secret": "alphavantage_api_key"
+              },
+              {
+                "value": "cointracking",
+                "title": "CoinTracking",
+                "description": "Your own CoinTracking portfolio. Needs a key and its secret, entered under the other settings.",
+                "secret": "cointracking_api_key"
+              }
+            ]
           },
           "market_data_tools": {
             "type": "boolean",
             "default": true,
-            "title": "Market data tools",
-            "description": "Offer the market data tools (coverage, search_instrument, quote, history, indicators, fx_convert, crypto_quote, crypto_history, crypto_portfolio) to your AI apps. Switch off to keep the tool list short; the portfolio still asks the services for prices."
+            "title": "Market data",
+            "description": "Your AI apps can look up prices, histories, indicators and exchange rates. Switch off to keep their tool list short; the portfolio still gets its prices."
           },
           "portfolio_tools": {
             "type": "boolean",
             "default": true,
-            "title": "Portfolio tools",
-            "description": "Offer the portfolio tools (portfolio_*, price_supply) to your AI apps. The portfolio is stored in the add-on's data volume on your palaia host and kept when this is switched off."
+            "title": "Portfolio",
+            "description": "Your AI apps can keep your portfolio: book transactions, value positions and supply prices no service has. It is stored on your palaia server and kept when this is switched off."
           },
           "watchlist_tools": {
             "type": "boolean",
             "default": true,
-            "title": "Watchlist tools",
-            "description": "Offer the watchlist tools (watchlist_*) to your AI apps. Watchlists are stored in the add-on's data volume on your palaia host and kept when this is switched off."
+            "title": "Watchlists",
+            "description": "Your AI apps can keep lists of securities and coins you follow. They are stored on your palaia server and kept when this is switched off."
           },
           "supplied_price_max_age": {
             "type": "number",
@@ -164,32 +220,32 @@
           "eodhd_api_key": {
             "type": "secret",
             "title": "EODHD API key",
-            "description": "For the service eodhd. Personal use only: the data and results are for you alone, not for business purposes, and the key may not be shared. The free plan allows 20 calls a day, enough for a few quotes but not for a portfolio of a few dozen positions with history; paid plans start at 19.99 USD a month."
+            "description": "For the service EODHD. Personal use only: the data and results are for you alone, not for business purposes, and the key may not be shared. The free plan allows 20 calls a day, enough for a few quotes but not for a portfolio of a few dozen positions with history; paid plans start at 19.99 USD a month."
           },
           "massive_api_key": {
             "type": "secret",
             "title": "Massive API key",
-            "description": "For the service massive (US stocks and ETFs only). Personal, non-commercial use only, with non-professional status: the data and results are for you alone, and the key may not be shared. Your AI provider must not train on your conversations; turn that off in your AI app. The free Stocks Basic plan allows 5 calls a minute, end-of-day data from 8:15 PM New York time and two years of history; paid plans start at 29 USD a month without a call limit."
+            "description": "For the service Massive (US stocks and ETFs only). Personal, non-commercial use only, with non-professional status: the data and results are for you alone, and the key may not be shared. Your AI provider must not train on your conversations; turn that off in your AI app. The free Stocks Basic plan allows 5 calls a minute, end-of-day data from 8:15 PM New York time and two years of history; paid plans start at 29 USD a month without a call limit."
           },
           "alphavantage_api_key": {
             "type": "secret",
             "title": "Alpha Vantage API key",
-            "description": "For the service alphavantage. Personal, non-commercial use only: the data is for you alone, not for a company or anyone else, and not if you work for or are affiliated with a financial adviser, bank, broker or money manager. The free key allows 25 calls a day (a search, a quote or a daily history costs 1 call each), enough for a few quotes but not for a portfolio of a few dozen positions; quotes are end-of-day and the history covers the latest 100 trading days. Premium plans lift the daily limit."
+            "description": "For the service Alpha Vantage. Personal, non-commercial use only: the data is for you alone, not for a company or anyone else, and not if you work for or are affiliated with a financial adviser, bank, broker or money manager. The free key allows 25 calls a day (a search, a quote or a daily history costs 1 call each), enough for a few quotes but not for a portfolio of a few dozen positions; quotes are end-of-day and the history covers the latest 100 trading days. Premium plans lift the daily limit."
           },
           "coinmarketcap_api_key": {
             "type": "secret",
             "title": "CoinMarketCap API key (optional)",
-            "description": "For the service coinmarketcap, which also works without a key through CoinMarketCap's public API (personal, non-commercial use; prices may not be stored). With a key the API terms apply: personal use only, the data may not be passed on, the key may not be shared. The free Basic plan allows 15,000 call credits a month (one per price) and 50 calls a minute."
+            "description": "For the service CoinMarketCap, which also works without a key through CoinMarketCap's public API (personal, non-commercial use; prices may not be stored). With a key the API terms apply: personal use only, the data may not be passed on, the key may not be shared. The free Basic plan allows 15,000 call credits a month (one per price) and 50 calls a minute."
           },
           "coingecko_api_key": {
             "type": "secret",
             "title": "CoinGecko Demo API key (optional)",
-            "description": "For the service coingecko. Without a key it uses CoinGecko's keyless API, which is meant for testing: about 5 calls a minute shared by the host, not for scheduled polling. The free Demo key allows 10,000 calls a month and 100 a minute. Every result carries the line \"Powered by Coingecko\", which must be shown with the data; CoinGecko data may not be stored. History: daily close prices of the last 365 days."
+            "description": "For the service CoinGecko. Without a key it uses CoinGecko's keyless API, which is meant for testing: about 5 calls a minute shared by the host, not for scheduled polling. The free Demo key allows 10,000 calls a month and 100 a minute. Every result carries the line \"Powered by Coingecko\", which must be shown with the data; CoinGecko data may not be stored. History: daily close prices of the last 365 days."
           },
           "cointracking_api_key": {
             "type": "secret",
             "title": "CoinTracking API key",
-            "description": "For the service cointracking: reads your own CoinTracking portfolio. Needs the PRO plan or higher. CoinTracking allows 20 calls an hour (UNLIMITED: 60) and blocks the account above that; the add-on keeps to 20 an hour."
+            "description": "For the service CoinTracking: reads your own CoinTracking portfolio. Needs the PRO plan or higher. CoinTracking allows 20 calls an hour (UNLIMITED: 60) and blocks the account above that; the add-on keeps to 20 an hour."
           },
           "cointracking_api_secret": {
             "type": "secret",
@@ -199,12 +255,505 @@
           "openfigi_api_key": {
             "type": "secret",
             "title": "OpenFIGI API key (optional)",
-            "description": "For the service openfigi; it works without a key. A free key raises the limits from 25 to 250 lookups and from 5 to 20 searches a minute."
+            "description": "For the service OpenFIGI; it works without a key. A free key raises the limits from 25 to 250 lookups and from 5 to 20 searches a minute."
+          },
+          "bank_tools": {
+            "type": "boolean",
+            "default": true,
+            "title": "Bank access",
+            "description": "Your AI apps can read balances, bookings and depots of the banks entered below, but never transfer money or trade. Depot prices may fill in prices in your portfolio; holdings and bookings change only when you want it. Read the terms in BANK-ACCESS-TERMS.md in the add-on's repository first."
+          },
+          "bank_connections": {
+            "type": "secret",
+            "title": "Bank connections (JSON)",
+            "description": "Beta: this read-only bank access has been tested with an invented bank only, not yet with a real one. A JSON array of connections, each with id, label, blz, url (the bank's HTTPS FinTS endpoint), user_id and optional customer_id, tan_method (decoupled app approval code) and tan_media. Several banks are supported. Example: [{\"id\":\"example\",\"label\":\"Example Bank\",\"blz\":\"00000000\",\"url\":\"https://bank.example/fints\",\"user_id\":\"example-login\"}]. Credentials belong only in these settings, never in an AI conversation. See docs/banking.md."
+          },
+          "bank_pins": {
+            "type": "secret",
+            "title": "Bank PINs (JSON)",
+            "description": "A JSON object mapping connection IDs from bank_connections to their PINs. The PIN is stored on your palaia server so fetches can run unattended; the add-on can only read, never pay. palaia encrypts the secret store, but the encryption key lies next to the data: it protects a lost backup, not a compromised server. Your bank's conditions may prohibit unsecured electronic PIN storage. Never give a PIN to an AI or pass it in a tool call."
+          },
+          "bank_unlocked": {
+            "type": "string",
+            "default": "",
+            "title": "Bank access unlocked again",
+            "description": "Only needed if your bank had locked the access and you unlocked it there without changing the PIN: enter the id of the connection and any new value, for example \"mybank 2026-12-24\"; separate several connections with commas. The add-on then tries that connection's stored PIN again; before that it blocks a rejected PIN, so that repeated reads cannot lock the access."
+          },
+          "fints_product_id": {
+            "type": "secret",
+            "title": "Own FinTS product registration (optional)",
+            "description": "Your own 25-character product registration number from fints.org. Overrides the number encoded in official unmodified release images. Required for source builds, forks and hosting for others. A build without either registration contacts no bank. See BANK-ACCESS-TERMS.md."
           }
         }
       },
       "maintainer": "palaia",
-      "verified": true
+      "verified": true,
+      "translations": {
+        "de": {
+          "name": "Finanzen",
+          "one_liner": "Kurse für Aktien, Fonds, Währungen und Coins, dein eigenes Portfolio und Beobachtungslisten sowie ein reiner Lesezugriff auf deine deutschen Bankkonten und Depots, für deine KI-Apps.",
+          "data_note": "dein Portfolio, deine Beobachtungslisten und was es zuletzt von deiner Bank gelesen hat",
+          "config": {
+            "services": {
+              "title": "Marktdatendienste",
+              "description": "Woher das Add-on Kurse holt, in dieser Reihenfolge. Die anfangs angehakten Dienste brauchen keinen Schlüssel und decken Wechselkurse, Krypto und die Suche nach Aktien und Fonds per Name, ISIN oder WKN ab, aber keine Kurse von Aktien oder ETFs. Dafür hak einen Dienst mit Schlüssel an: EODHD für Deutschland und Europa; Massive, EODHD oder Alpha Vantage für die USA. Kein Dienst deckt Eurex-Optionen und -Futures oder deutsche Zertifikate, Optionsscheine und Knock-outs ab; deren Kurse können deine KI oder das Depot deiner Bank liefern.",
+              "options": {
+                "frankfurter": {
+                  "description": "Wechselkurse der Europäischen Zentralbank. Ohne Schlüssel."
+                },
+                "openfigi": {
+                  "description": "Findet Aktien und ETFs nach Name, ISIN oder WKN; keine Kurse. Geht ohne Schlüssel; ein kostenloser Schlüssel erlaubt mehr Abfragen."
+                },
+                "kraken": {
+                  "description": "Kurse und Verläufe der Coins, die auf Kraken gehandelt werden. Ohne Schlüssel."
+                },
+                "coinmarketcap": {
+                  "description": "Kurse fast aller Coins. Geht ohne Schlüssel, mit Schlüssel besser."
+                },
+                "coingecko": {
+                  "description": "Kurse und Tagesschlusskurse fast aller Coins. Ohne Schlüssel nur für gelegentliche Abfragen; ein kostenloser Demo-Schlüssel wird empfohlen."
+                },
+                "eodhd": {
+                  "description": "Kurse und Verläufe von Aktien und ETFs in Deutschland, Europa und den USA. Braucht einen Schlüssel: kostenlos für 20 Abfragen am Tag, kostenpflichtig ab 19,99 USD im Monat."
+                },
+                "massive": {
+                  "description": "Schlusskurse und Verläufe von Aktien und ETFs, nur USA. Braucht einen Schlüssel; es gibt einen kostenlosen Tarif."
+                },
+                "alphavantage": {
+                  "description": "Tagesschlusskurse und historische Tageskurse von Aktien und ETFs, für wenige Kurse am Tag. Braucht einen Schlüssel; es gibt einen kostenlosen."
+                },
+                "cointracking": {
+                  "description": "Dein eigenes CoinTracking-Portfolio. Braucht einen Schlüssel und sein Geheimnis, das du bei den übrigen Einstellungen einträgst."
+                }
+              }
+            },
+            "market_data_tools": {
+              "title": "Marktdaten",
+              "description": "Deine KI-Apps können Kurse, Verläufe, Indikatoren und Wechselkurse abfragen. Abschalten hält ihre Werkzeugliste kurz; das Portfolio bekommt seine Kurse weiterhin."
+            },
+            "portfolio_tools": {
+              "title": "Portfolio",
+              "description": "Deine KI-Apps können dein Portfolio führen: Transaktionen buchen, Positionen bewerten und Kurse nachtragen, die kein Dienst hat. Es liegt auf deinem palaia-Server und bleibt beim Abschalten erhalten."
+            },
+            "watchlist_tools": {
+              "title": "Beobachtungslisten",
+              "description": "Deine KI-Apps können Listen der Wertpapiere und Coins führen, die du verfolgst. Sie liegen auf deinem palaia-Server und bleiben beim Abschalten erhalten."
+            },
+            "supplied_price_max_age": {
+              "title": "Alter, ab dem ein nachgetragener Kurs als veraltet gilt (Handelstage)",
+              "description": "Ein Kurs, der von deiner KI oder deiner Bank stammt und nicht von einem Kursdienst, gilt nach so vielen Handelstagen als veraltet (Montag bis Freitag; Börsenfeiertage sind nicht bekannt). Summen, die ihn enthalten, werden als unvollständig gekennzeichnet."
+            },
+            "provisional_match_days": {
+              "title": "Tage für den Ersatz einer vorläufigen Transaktion",
+              "description": "Eine Buchung mit externer Referenz (etwa einer Bestätigungsnummer) ersetzt die eine vorläufige Transaktion im selben Portfolio mit gleichem Instrument, gleicher Transaktionsart und gleicher Menge, deren Datum höchstens so viele Tage abweicht."
+            },
+            "jump_thresholds": {
+              "title": "Schwellen für Kurssprünge (Prozent)",
+              "description": "Weicht ein Bewertungskurs um mehr als diesen Wert von seinem Vergleichswert ab (Schlusskurs des Vortags, letzter Bewertungskurs oder letzter Transaktionskurs), wird er gekennzeichnet und wird bis zur Bestätigung bei der Summenbildung nicht berücksichtigt. Eine bloße Zahl gilt für alle Arten; „<Art> <Prozent>“ gilt für eine Art (stock, etf, fund, index, bond, certificate, warrant, crypto, currency, commodity, other)."
+            },
+            "eodhd_api_key": {
+              "title": "EODHD-API-Schlüssel",
+              "description": "Für den Dienst EODHD. Nur zur persönlichen Nutzung: Daten und Ergebnisse sind nur für dich, nicht für geschäftliche Zwecke, und der Schlüssel darf nicht weitergegeben werden. Der kostenlose Tarif erlaubt 20 Abfragen am Tag; das reicht für einige Kurse, aber nicht für ein Portfolio mit ein paar Dutzend Positionen samt Verlauf. Bezahlte Tarife beginnen bei 19,99 USD im Monat."
+            },
+            "massive_api_key": {
+              "title": "Massive-API-Schlüssel",
+              "description": "Für den Dienst Massive (nur US-Aktien und -ETFs). Nur zur persönlichen, nicht kommerziellen Nutzung und nur als nicht professioneller Nutzer: Daten und Ergebnisse sind nur für dich, und der Schlüssel darf nicht weitergegeben werden. Dein KI-Anbieter darf deine Unterhaltungen nicht zum Training verwenden; schalte das in deiner KI-App ab. Der kostenlose Tarif Stocks Basic erlaubt 5 Abfragen pro Minute, Tagesschlussdaten ab 20:15 Uhr New Yorker Zeit und zwei Jahre Verlauf; bezahlte Tarife beginnen bei 29 USD im Monat ohne Abfragelimit."
+            },
+            "alphavantage_api_key": {
+              "title": "Alpha-Vantage-API-Schlüssel",
+              "description": "Für den Dienst Alpha Vantage. Nur zur persönlichen, nicht kommerziellen Nutzung: Die Daten sind nur für dich, nicht für ein Unternehmen oder andere, und nicht, wenn du für einen Finanzberater, eine Bank, einen Broker oder Vermögensverwalter arbeitest oder mit ihnen verbunden bist. Der kostenlose Schlüssel erlaubt 25 Abfragen am Tag (eine Suche, ein Kurs oder eine Abfrage historischer Tageskurse kostet je 1 Abfrage); das reicht für einige Kurse, aber nicht für ein Portfolio mit ein paar Dutzend Positionen. Kurse sind Tagesschlusskurse, der Verlauf umfasst die letzten 100 Handelstage. Premium-Tarife heben das Tageslimit auf."
+            },
+            "coinmarketcap_api_key": {
+              "title": "CoinMarketCap-API-Schlüssel (optional)",
+              "description": "Für den Dienst CoinMarketCap, der über dessen öffentliche API auch ohne Schlüssel funktioniert (persönliche, nicht kommerzielle Nutzung; Kurse dürfen nicht gespeichert werden). Mit Schlüssel gelten die API-Bedingungen: nur persönliche Nutzung, die Daten dürfen nicht weitergegeben und der Schlüssel nicht geteilt werden. Der kostenlose Basic-Tarif erlaubt 15.000 Credits im Monat (einer pro Kurs) und 50 Abfragen pro Minute."
+            },
+            "coingecko_api_key": {
+              "title": "CoinGecko-Demo-API-Schlüssel (optional)",
+              "description": "Für den Dienst CoinGecko. Ohne Schlüssel nutzt er CoinGeckos schlüssellose API, die zum Testen gedacht ist: insgesamt etwa 5 Abfragen pro Minute für den gesamten Server, nicht für regelmäßige Abfragen. Der kostenlose Demo-Schlüssel erlaubt 10.000 Abfragen im Monat und 100 pro Minute. Jedes Ergebnis trägt die Zeile „Powered by Coingecko“, die mit den Daten angezeigt werden muss; CoinGecko-Daten dürfen nicht gespeichert werden. Verlauf: Tagesschlusskurse der letzten 365 Tage."
+            },
+            "cointracking_api_key": {
+              "title": "CoinTracking-API-Schlüssel",
+              "description": "Für den Dienst CoinTracking: liest dein eigenes CoinTracking-Portfolio. Braucht den PRO-Tarif oder höher. CoinTracking erlaubt 20 Abfragen pro Stunde (UNLIMITED: 60) und sperrt das Konto bei Überschreitung dieses Limits; das Add-on bleibt bei 20 pro Stunde."
+            },
+            "cointracking_api_secret": {
+              "title": "CoinTracking-API-Geheimnis",
+              "description": "Das Geheimnis, das zum CoinTracking-API-Schlüssel gehört."
+            },
+            "openfigi_api_key": {
+              "title": "OpenFIGI-API-Schlüssel (optional)",
+              "description": "Für den Dienst OpenFIGI; er funktioniert ohne Schlüssel. Ein kostenloser Schlüssel erhöht die Grenzen von 25 auf 250 Abfragen und von 5 auf 20 Suchen pro Minute."
+            },
+            "bank_tools": {
+              "title": "Bankzugriff",
+              "description": "Deine KI-Apps können Salden, Umsätze und Depots der unten eingetragenen Banken lesen, aber nie überweisen oder handeln. Fehlende Kurse im Portfolio können mit Depotkursen ergänzt werden; Bestände und Buchungen ändern sich nur, wenn du es willst. Lies vorher die Bedingungen in BANK-ACCESS-TERMS.md im Repository des Add-ons."
+            },
+            "bank_connections": {
+              "title": "Bankverbindungen (JSON)",
+              "description": "Beta: Der rein lesende Bankzugriff wurde bisher nur mit einer erfundenen Bank getestet, noch nicht mit einer echten. Eine JSON-Liste der Verbindungen, jede mit id, label, blz, url (der HTTPS-FinTS-Adresse der Bank), user_id und optional customer_id, tan_method (Verfahrenscode für die entkoppelte Freigabe per Banking-App) und tan_media. Mehrere Banken sind möglich. Beispiel: [{\"id\":\"example\",\"label\":\"Beispielbank\",\"blz\":\"00000000\",\"url\":\"https://bank.example/fints\",\"user_id\":\"example-login\"}]. Zugangsdaten gehören nur in diese Einstellungen, nie in eine Unterhaltung mit einer KI. Siehe docs/banking.md."
+            },
+            "bank_pins": {
+              "title": "Bank-PINs (JSON)",
+              "description": "Ein JSON-Objekt, das jeder id aus den Bankverbindungen ihre PIN zuordnet. Die PIN liegt auf deinem palaia-Server, damit Abrufe ohne dich laufen können; das Add-on kann nur lesen, nie zahlen. palaia verschlüsselt den Geheimnisspeicher, aber der Schlüssel liegt neben den Daten: Das schützt eine verlorene Sicherung, nicht einen übernommenen Server. Die Bedingungen deiner Bank können ungesichertes elektronisches Speichern der PIN verbieten. Gib eine PIN nie einer KI und nie in einem Werkzeugaufruf an."
+            },
+            "bank_unlocked": {
+              "title": "Bankzugang wieder entsperrt",
+              "description": "Nur nötig, wenn deine Bank den Zugang gesperrt hatte und du ihn dort entsperrt hast, ohne die PIN zu ändern: Trag die id der Verbindung und einen beliebigen neuen Wert ein, etwa \"meinebank 2026-12-24\"; mehrere Verbindungen trennst du mit Kommas. Das Add-on versucht die gespeicherte PIN dieser Verbindung dann wieder; vorher sperrt es eine abgelehnte PIN, damit wiederholte Abrufe den Zugang nicht sperren."
+            },
+            "fints_product_id": {
+              "title": "Eigene FinTS-Produktregistrierung (optional)",
+              "description": "Deine eigene 25-stellige Produktregistrierungsnummer von fints.org. Sie ersetzt die Nummer in den offiziellen, unveränderten Images. Nötig für Builds aus dem Quellcode, Forks und den Betrieb für andere. Ohne eine der beiden Registrierungen wird keine Bank kontaktiert. Siehe BANK-ACCESS-TERMS.md."
+            }
+          }
+        },
+        "es": {
+          "name": "Finanzas",
+          "one_liner": "Precios de acciones, fondos, divisas y criptomonedas, tu propia cartera y tus listas de seguimiento, y una vista de solo lectura de tus cuentas y depósitos de valores en bancos alemanes, para tus apps de IA.",
+          "data_note": "tu cartera, tus listas de seguimiento y lo último que leyó de tu banco",
+          "config": {
+            "services": {
+              "title": "Servicios de datos de mercado",
+              "description": "De dónde saca los precios el complemento, en este orden. Los servicios marcados al principio no necesitan clave y cubren tipos de cambio, criptomonedas y la búsqueda de acciones y fondos por nombre, ISIN o WKN, pero no precios de acciones ni de ETF. Para eso, marca uno con clave: EODHD para Alemania y Europa; Massive, EODHD o Alpha Vantage para EE. UU. Ningún servicio cubre las opciones y los futuros de Eurex ni los certificados, warrants y knock-outs alemanes; esos precios los puede aportar tu IA o el depósito de valores de tu banco.",
+              "options": {
+                "frankfurter": {
+                  "description": "Tipos de cambio del Banco Central Europeo. Sin clave."
+                },
+                "openfigi": {
+                  "description": "Encuentra acciones y ETF por nombre, ISIN o WKN; no da precios. Funciona sin clave; una clave gratuita permite más consultas."
+                },
+                "kraken": {
+                  "description": "Precios e historial de las criptomonedas que se negocian en Kraken. Sin clave."
+                },
+                "coinmarketcap": {
+                  "description": "Precios de casi todas las criptomonedas. Funciona sin clave, y mejor con ella."
+                },
+                "coingecko": {
+                  "description": "Precios y cierres diarios de casi todas las criptomonedas. Sin clave, solo para consultas ocasionales; se recomienda una clave Demo gratuita."
+                },
+                "eodhd": {
+                  "description": "Precios e historial de acciones y ETF de Alemania, Europa y EE. UU. Necesita una clave: gratis para 20 consultas al día, de pago desde 19,99 USD al mes."
+                },
+                "massive": {
+                  "description": "Precios de cierre e historial de acciones y ETF, solo de EE. UU. Necesita una clave; hay un plan gratuito."
+                },
+                "alphavantage": {
+                  "description": "Precios de cierre e historial diario de acciones y ETF, para unas pocas consultas al día. Necesita una clave; hay una gratuita."
+                },
+                "cointracking": {
+                  "description": "Tu propia cartera de CoinTracking. Necesita una clave y su secreto, que se introduce en los demás ajustes."
+                }
+              }
+            },
+            "market_data_tools": {
+              "title": "Datos de mercado",
+              "description": "Tus apps de IA pueden consultar precios, historiales, indicadores y tipos de cambio. Desactívalo para acortar su lista de herramientas; la cartera sigue recibiendo sus precios."
+            },
+            "portfolio_tools": {
+              "title": "Cartera",
+              "description": "Tus apps de IA pueden llevar tu cartera: registrar operaciones, valorar posiciones y aportar precios que ningún servicio tiene. Se guarda en tu servidor palaia y se conserva al desactivar esto."
+            },
+            "watchlist_tools": {
+              "title": "Listas de seguimiento",
+              "description": "Tus apps de IA pueden llevar listas de los valores y criptomonedas que sigues. Se guardan en tu servidor palaia y se conservan al desactivar esto."
+            },
+            "supplied_price_max_age": {
+              "title": "Antigüedad a partir de la cual un precio aportado se considera desactualizado (días de negociación)",
+              "description": "Un precio aportado por tu IA o tu banco, y no por un servicio de precios, se marca como desactualizado tras este número de días de negociación (de lunes a viernes; no se conocen los festivos bursátiles). Los totales que lo incluyen se marcan como incompletos."
+            },
+            "provisional_match_days": {
+              "title": "Días para sustituir una operación provisional",
+              "description": "Un registro con referencia externa (por ejemplo, un número de confirmación) sustituye a la única operación provisional de la misma cartera con el mismo instrumento, el mismo tipo de operación y la misma cantidad cuya fecha difiera como mucho en este número de días."
+            },
+            "jump_thresholds": {
+              "title": "Umbrales de salto de precio (porcentaje)",
+              "description": "Un precio de valoración que se desvía de su valor de referencia en más del porcentaje indicado (cierre anterior, último precio de valoración o precio de la última operación) se marca y queda fuera de los totales hasta que se confirme. Un número sin especificar el tipo se aplica a todos los tipos de instrumento; «<tipo> <porcentaje>» se aplica a uno (stock, etf, fund, index, bond, certificate, warrant, crypto, currency, commodity, other)."
+            },
+            "eodhd_api_key": {
+              "title": "Clave API de EODHD",
+              "description": "Para el servicio EODHD. Solo para uso personal: los datos y resultados son solo para ti, no para fines comerciales, y la clave no se puede compartir. El plan gratuito permite 20 consultas al día, suficiente para algunos precios, pero no para una cartera de varias decenas de posiciones con historial; los planes de pago empiezan en 19,99 USD al mes."
+            },
+            "massive_api_key": {
+              "title": "Clave API de Massive",
+              "description": "Para el servicio Massive (solo acciones y ETF de EE. UU.). Solo para uso personal y no comercial, con condición de usuario no profesional: los datos y resultados son solo para ti, y la clave no se puede compartir. Tu proveedor de IA no debe usar tus conversaciones para entrenar sus modelos; desactívalo en tu app de IA. El plan gratuito Stocks Basic permite 5 consultas por minuto, datos de cierre desde las 20:15, hora de Nueva York, y dos años de historial; los planes de pago empiezan en 29 USD al mes sin límite de consultas."
+            },
+            "alphavantage_api_key": {
+              "title": "Clave API de Alpha Vantage",
+              "description": "Para el servicio Alpha Vantage. Solo para uso personal y no comercial: los datos son solo para ti, no para una empresa ni para otras personas, y no si trabajas para un asesor financiero, banco, bróker o gestor de patrimonio o estás vinculado a uno. La clave gratuita permite 25 consultas al día (una búsqueda, un precio o un historial diario cuestan 1 consulta cada uno), suficiente para algunos precios, pero no para una cartera de varias decenas de posiciones; los precios son de cierre y el historial cubre los últimos 100 días de negociación. Los planes Premium eliminan el límite diario."
+            },
+            "coinmarketcap_api_key": {
+              "title": "Clave API de CoinMarketCap (opcional)",
+              "description": "Para el servicio CoinMarketCap, que también funciona sin clave mediante su API pública (uso personal y no comercial; los precios no se pueden guardar). Con clave se aplican las condiciones de la API: solo uso personal, los datos no se pueden ceder y la clave no se puede compartir. El plan gratuito Basic permite 15.000 créditos al mes (uno por precio) y 50 consultas por minuto."
+            },
+            "coingecko_api_key": {
+              "title": "Clave API Demo de CoinGecko (opcional)",
+              "description": "Para el servicio CoinGecko. Sin clave usa la API sin clave de CoinGecko, pensada para pruebas: unas 5 consultas por minuto compartidas por todo el servidor, no para consultas periódicas. La clave Demo gratuita permite 10.000 consultas al mes y 100 por minuto. Cada resultado lleva la línea «Powered by Coingecko», que debe mostrarse con los datos; los datos de CoinGecko no se pueden guardar. Historial: cierres diarios de los últimos 365 días."
+            },
+            "cointracking_api_key": {
+              "title": "Clave API de CoinTracking",
+              "description": "Para el servicio CoinTracking: lee tu propia cartera de CoinTracking. Necesita el plan PRO o superior. CoinTracking permite 20 consultas por hora (UNLIMITED: 60) y bloquea la cuenta si se superan; el complemento se queda en 20 por hora."
+            },
+            "cointracking_api_secret": {
+              "title": "Secreto API de CoinTracking",
+              "description": "El secreto que corresponde a la clave API de CoinTracking."
+            },
+            "openfigi_api_key": {
+              "title": "Clave API de OpenFIGI (opcional)",
+              "description": "Para el servicio OpenFIGI; funciona sin clave. Una clave gratuita sube los límites de 25 a 250 consultas y de 5 a 20 búsquedas por minuto."
+            },
+            "bank_tools": {
+              "title": "Acceso al banco",
+              "description": "Tus apps de IA pueden leer saldos, movimientos y depósitos de valores de los bancos indicados abajo, pero nunca hacer transferencias ni operar. Los precios del depósito pueden completar precios en la cartera; las posiciones y los registros solo cambian si tú quieres. Lee antes las condiciones en BANK-ACCESS-TERMS.md, en el repositorio del complemento."
+            },
+            "bank_connections": {
+              "title": "Conexiones bancarias (JSON)",
+              "description": "Beta: este acceso bancario de solo lectura se ha probado únicamente con un banco inventado, todavía no con uno real. Una lista JSON de conexiones, cada una con id, label, blz, url (la dirección FinTS HTTPS del banco), user_id y, opcionalmente, customer_id, tan_method (código del método de autorización desacoplada mediante la app del banco) y tan_media. Se admiten varios bancos. Ejemplo: [{\"id\":\"example\",\"label\":\"Banco de ejemplo\",\"blz\":\"00000000\",\"url\":\"https://bank.example/fints\",\"user_id\":\"example-login\"}]. Los datos de acceso van solo en estos ajustes, nunca en una conversación con una IA. Consulta docs/banking.md."
+            },
+            "bank_pins": {
+              "title": "PIN bancarios (JSON)",
+              "description": "Un objeto JSON que asigna a cada id de las conexiones bancarias su PIN. El PIN se guarda en tu servidor palaia para que las consultas puedan funcionar sin ti; el complemento solo puede leer, nunca pagar. palaia cifra el almacén de secretos, pero la clave de cifrado está junto a los datos: protege una copia de seguridad perdida, no un servidor comprometido. Las condiciones de tu banco pueden prohibir guardar el PIN de forma electrónica sin protección. Nunca des un PIN a una IA ni lo pases en una llamada a una herramienta."
+            },
+            "bank_unlocked": {
+              "title": "Acceso al banco desbloqueado de nuevo",
+              "description": "Solo hace falta si tu banco había bloqueado el acceso y lo desbloqueaste allí sin cambiar el PIN: introduce el id de la conexión y cualquier valor nuevo, por ejemplo \"mibanco 2026-12-24\"; separa varias conexiones con comas. El complemento vuelve entonces a probar el PIN guardado de esa conexión; antes de eso bloquea un PIN rechazado, para que las consultas repetidas no bloqueen el acceso."
+            },
+            "fints_product_id": {
+              "title": "Registro de producto FinTS propio (opcional)",
+              "description": "Tu propio número de registro de producto de 25 caracteres de fints.org. Sustituye al número incluido en las imágenes oficiales sin modificar. Es necesario para compilaciones a partir del código fuente, forks y alojamiento para terceros. Sin ninguno de los dos registros no se contacta con ningún banco. Consulta BANK-ACCESS-TERMS.md."
+            }
+          }
+        },
+        "fr": {
+          "name": "Finances",
+          "one_liner": "Cours d'actions, de fonds, de devises et de cryptomonnaies, ton propre portefeuille et tes listes de suivi, et un accès en lecture seule à tes comptes et comptes-titres dans des banques allemandes, pour tes apps d'IA.",
+          "data_note": "ton portefeuille, tes listes de suivi et ce qu'il a lu en dernier auprès de ta banque",
+          "config": {
+            "services": {
+              "title": "Services de données de marché",
+              "description": "Où le module trouve les cours, dans cet ordre. Les services cochés au départ n'ont pas besoin de clé et couvrent les taux de change, les cryptomonnaies et la recherche d'actions et de fonds par nom, ISIN ou WKN, mais pas les cours d'actions ni d'ETF. Pour ceux-ci, coche un service avec clé : EODHD pour l'Allemagne et l'Europe ; Massive, EODHD ou Alpha Vantage pour les États-Unis. Aucun service ne couvre les options et futures Eurex ni les certificats, warrants et knock-outs allemands ; ton IA ou ton compte-titres auprès de ta banque peut fournir ces cours.",
+              "options": {
+                "frankfurter": {
+                  "description": "Taux de change de la Banque centrale européenne. Sans clé."
+                },
+                "openfigi": {
+                  "description": "Trouve actions et ETF par nom, ISIN ou WKN ; pas de cours. Fonctionne sans clé ; une clé gratuite permet plus de requêtes."
+                },
+                "kraken": {
+                  "description": "Cours et historique des cryptomonnaies échangées sur Kraken. Sans clé."
+                },
+                "coinmarketcap": {
+                  "description": "Cours de presque toutes les cryptomonnaies. Fonctionne sans clé, mieux avec."
+                },
+                "coingecko": {
+                  "description": "Cours et clôtures quotidiennes de presque toutes les cryptomonnaies. Sans clé, seulement pour des requêtes occasionnelles ; une clé Demo gratuite est recommandée."
+                },
+                "eodhd": {
+                  "description": "Cours et historique d'actions et d'ETF en Allemagne, en Europe et aux États-Unis. Nécessite une clé : gratuite pour 20 requêtes par jour, payante à partir de 19,99 USD par mois."
+                },
+                "massive": {
+                  "description": "Cours de clôture et historique d'actions et d'ETF, États-Unis seulement. Nécessite une clé ; il existe une offre gratuite."
+                },
+                "alphavantage": {
+                  "description": "Cours de clôture et historique quotidien d'actions et d'ETF, pour quelques cours par jour. Nécessite une clé ; il en existe une gratuite."
+                },
+                "cointracking": {
+                  "description": "Ton propre portefeuille CoinTracking. Nécessite une clé et son secret, à saisir dans les autres réglages."
+                }
+              }
+            },
+            "market_data_tools": {
+              "title": "Données de marché",
+              "description": "Tes apps d'IA peuvent consulter cours, historiques, indicateurs et taux de change. Désactive cette option pour raccourcir leur liste d'outils ; le portefeuille reçoit toujours ses cours."
+            },
+            "portfolio_tools": {
+              "title": "Portefeuille",
+              "description": "Tes apps d'IA peuvent tenir ton portefeuille : enregistrer des transactions, valoriser les positions et fournir des cours qu'aucun service n'a. Il est stocké sur ton serveur palaia et conservé si tu désactives ce réglage."
+            },
+            "watchlist_tools": {
+              "title": "Listes de suivi",
+              "description": "Tes apps d'IA peuvent tenir des listes des titres et cryptomonnaies que tu suis. Elles sont stockées sur ton serveur palaia et conservées si tu désactives ce réglage."
+            },
+            "supplied_price_max_age": {
+              "title": "Âge à partir duquel un cours fourni est considéré comme périmé (jours de bourse)",
+              "description": "Un cours fourni par ton IA ou ta banque, et non par un service de cours, est signalé comme périmé après ce nombre de jours de bourse (du lundi au vendredi ; les jours fériés boursiers ne sont pas connus). Les totaux qui le contiennent sont marqués comme incomplets."
+            },
+            "provisional_match_days": {
+              "title": "Jours pour remplacer une transaction provisoire",
+              "description": "Une écriture avec une référence externe (par exemple un numéro de confirmation) remplace l'unique transaction provisoire du même portefeuille portant sur le même instrument et la même quantité et correspondant au même type d'opération, dont la date diffère au plus de ce nombre de jours."
+            },
+            "jump_thresholds": {
+              "title": "Seuils de saut de cours (pourcentage)",
+              "description": "Un cours de valorisation qui s'écarte de plus du pourcentage indiqué de sa valeur de référence (clôture précédente, dernier cours de valorisation ou cours de la dernière transaction) est signalé et exclu des totaux jusqu'à confirmation. Un nombre seul vaut pour tous les types ; « <type> <pourcentage> » vaut pour un type (stock, etf, fund, index, bond, certificate, warrant, crypto, currency, commodity, other)."
+            },
+            "eodhd_api_key": {
+              "title": "Clé API EODHD",
+              "description": "Pour le service EODHD. Usage personnel uniquement : les données et résultats sont pour toi seul, pas à des fins professionnelles, et la clé ne doit pas être partagée. L'offre gratuite permet 20 requêtes par jour, assez pour quelques cours, mais pas pour un portefeuille de quelques dizaines de positions avec historique ; les offres payantes commencent à 19,99 USD par mois."
+            },
+            "massive_api_key": {
+              "title": "Clé API Massive",
+              "description": "Pour le service Massive (actions et ETF américains seulement). Usage personnel et non commercial uniquement, avec un statut non professionnel : les données et résultats sont pour toi seul, et la clé ne doit pas être partagée. Ton fournisseur d'IA ne doit pas utiliser tes conversations pour entraîner ses modèles ; désactive cela dans ton app d'IA. L'offre gratuite Stocks Basic permet 5 requêtes par minute, des données de clôture à partir de 20 h 15, heure de New York, et deux ans d'historique ; les offres payantes commencent à 29 USD par mois, sans limite de requêtes."
+            },
+            "alphavantage_api_key": {
+              "title": "Clé API Alpha Vantage",
+              "description": "Pour le service Alpha Vantage. Usage personnel et non commercial uniquement : les données sont pour toi seul, pas pour une entreprise ni pour d'autres personnes, et pas si tu travailles pour un conseiller financier, une banque, un courtier ou un gestionnaire de fortune, ou si tu leur es lié. La clé gratuite permet 25 requêtes par jour (une recherche, un cours ou un historique quotidien coûte 1 requête), assez pour quelques cours, mais pas pour un portefeuille de quelques dizaines de positions ; les cours sont des cours de clôture et l'historique couvre les 100 derniers jours de bourse. Les offres Premium lèvent la limite quotidienne."
+            },
+            "coinmarketcap_api_key": {
+              "title": "Clé API CoinMarketCap (facultative)",
+              "description": "Pour le service CoinMarketCap, qui fonctionne aussi sans clé par son API publique (usage personnel et non commercial ; les cours ne doivent pas être stockés). Avec une clé, les conditions de l'API s'appliquent : usage personnel uniquement, les données ne doivent pas être transmises et la clé ne doit pas être partagée. L'offre gratuite Basic permet 15 000 crédits par mois (un par cours) et 50 requêtes par minute."
+            },
+            "coingecko_api_key": {
+              "title": "Clé API Demo CoinGecko (facultative)",
+              "description": "Pour le service CoinGecko. Sans clé, il utilise l'API sans clé de CoinGecko, prévue pour des tests : environ 5 requêtes par minute partagées par tout le serveur, pas pour des requêtes régulières. La clé Demo gratuite permet 10 000 requêtes par mois et 100 par minute. Chaque résultat porte la ligne « Powered by Coingecko », qui doit être affichée avec les données ; les données de CoinGecko ne doivent pas être stockées. Historique : clôtures quotidiennes des 365 derniers jours."
+            },
+            "cointracking_api_key": {
+              "title": "Clé API CoinTracking",
+              "description": "Pour le service CoinTracking : lit ton propre portefeuille CoinTracking. Nécessite l'offre PRO ou supérieure. CoinTracking permet 20 requêtes par heure (UNLIMITED : 60) et bloque le compte au-delà ; le module s'en tient à 20 par heure."
+            },
+            "cointracking_api_secret": {
+              "title": "Secret API CoinTracking",
+              "description": "Le secret qui va avec la clé API CoinTracking."
+            },
+            "openfigi_api_key": {
+              "title": "Clé API OpenFIGI (facultative)",
+              "description": "Pour le service OpenFIGI ; il fonctionne sans clé. Une clé gratuite relève les limites de 25 à 250 requêtes et de 5 à 20 recherches par minute."
+            },
+            "bank_tools": {
+              "title": "Accès bancaire",
+              "description": "Tes apps d'IA peuvent lire les soldes, opérations et comptes-titres des banques indiquées ci-dessous, mais jamais faire de virement ni passer d'ordre. Les cours du compte-titres peuvent compléter ceux du portefeuille ; positions et écritures ne changent que si tu le veux. Lis d'abord les conditions dans BANK-ACCESS-TERMS.md, dans le dépôt du module."
+            },
+            "bank_connections": {
+              "title": "Connexions bancaires (JSON)",
+              "description": "Bêta : cet accès bancaire en lecture seule n'a été testé qu'avec une banque fictive, pas encore avec une vraie. Une liste JSON de connexions, chacune avec id, label, blz, url (l'adresse FinTS HTTPS de la banque), user_id et, en option, customer_id, tan_method (code de la méthode de validation découplée via l'app de la banque) et tan_media. Plusieurs banques sont possibles. Exemple : [{\"id\":\"example\",\"label\":\"Banque exemple\",\"blz\":\"00000000\",\"url\":\"https://bank.example/fints\",\"user_id\":\"example-login\"}]. Les identifiants vont uniquement dans ces réglages, jamais dans une conversation avec une IA. Voir docs/banking.md."
+            },
+            "bank_pins": {
+              "title": "Codes PIN bancaires (JSON)",
+              "description": "Un objet JSON qui associe à chaque id des connexions bancaires son code PIN. Le code est stocké sur ton serveur palaia pour que les lectures fonctionnent sans toi ; le module peut seulement lire, jamais payer. palaia chiffre le coffre des secrets, mais la clé de chiffrement se trouve à côté des données : cela protège une sauvegarde perdue, pas un serveur compromis. Les conditions de ta banque peuvent interdire de stocker le code sous forme électronique non sécurisée. Ne donne jamais un code PIN à une IA et ne le passe jamais dans un appel d'outil."
+            },
+            "bank_unlocked": {
+              "title": "Accès bancaire de nouveau débloqué",
+              "description": "Nécessaire seulement si ta banque avait bloqué l'accès et que tu l'as débloqué auprès d'elle sans changer le code PIN : saisis l'id de la connexion et n'importe quelle nouvelle valeur, par exemple \"mabanque 2026-12-24\" ; sépare plusieurs connexions par des virgules. Le module réessaie alors le code enregistré de cette connexion ; avant cela, il bloque un code refusé, pour que des lectures répétées ne bloquent pas l'accès."
+            },
+            "fints_product_id": {
+              "title": "Enregistrement de produit FinTS personnel (facultatif)",
+              "description": "Ton propre numéro d'enregistrement de produit à 25 caractères de fints.org. Il remplace le numéro contenu dans les images officielles non modifiées. Nécessaire pour les compilations à partir du code source, les forks et l'hébergement pour d'autres. Sans l'un des deux enregistrements, aucune banque n'est contactée. Voir BANK-ACCESS-TERMS.md."
+            }
+          }
+        },
+        "it": {
+          "name": "Finanza",
+          "one_liner": "Prezzi di azioni, fondi, valute e criptovalute, il tuo portafoglio e le tue liste di titoli da seguire, e un accesso in sola lettura ai tuoi conti e depositi titoli presso banche tedesche, per le tue app di AI.",
+          "data_note": "il tuo portafoglio, le tue liste di titoli da seguire e gli ultimi dati che il componente ha recuperato dalla tua banca",
+          "config": {
+            "services": {
+              "title": "Servizi di dati di mercato",
+              "description": "Da dove il componente prende i prezzi, in questo ordine. I servizi selezionati all'inizio non richiedono chiave e coprono tassi di cambio, criptovalute e la ricerca di azioni e fondi per nome, ISIN o WKN, ma non i prezzi di azioni o ETF. Per quelli seleziona un servizio con chiave: EODHD per la Germania e l'Europa; Massive, EODHD o Alpha Vantage per gli Stati Uniti. Nessun servizio copre opzioni e future Eurex né certificati, warrant e knock-out tedeschi; quei prezzi può fornirli la tua AI o il deposito titoli della tua banca.",
+              "options": {
+                "frankfurter": {
+                  "description": "Tassi di cambio della Banca centrale europea. Senza chiave."
+                },
+                "openfigi": {
+                  "description": "Trova azioni ed ETF per nome, ISIN o WKN; nessun prezzo. Funziona senza chiave; una chiave gratuita permette più ricerche."
+                },
+                "kraken": {
+                  "description": "Prezzi e storico delle criptovalute scambiate su Kraken. Senza chiave."
+                },
+                "coinmarketcap": {
+                  "description": "Prezzi di quasi tutte le criptovalute. Funziona senza chiave, meglio con una chiave."
+                },
+                "coingecko": {
+                  "description": "Prezzi e chiusure giornaliere di quasi tutte le criptovalute. Senza chiave solo per richieste occasionali; è consigliata una chiave Demo gratuita."
+                },
+                "eodhd": {
+                  "description": "Prezzi e storico di azioni ed ETF in Germania, Europa e Stati Uniti. Richiede una chiave: gratuita per 20 richieste al giorno, a pagamento da 19,99 USD al mese."
+                },
+                "massive": {
+                  "description": "Prezzi di chiusura e storico di azioni ed ETF, solo Stati Uniti. Richiede una chiave; c'è un piano gratuito."
+                },
+                "alphavantage": {
+                  "description": "Prezzi di chiusura e storico giornaliero di azioni ed ETF, per poche quotazioni al giorno. Richiede una chiave; ce n'è una gratuita."
+                },
+                "cointracking": {
+                  "description": "Il tuo portafoglio CoinTracking. Richiede una chiave e il suo segreto, da inserire nelle altre impostazioni."
+                }
+              }
+            },
+            "market_data_tools": {
+              "title": "Dati di mercato",
+              "description": "Le tue app di AI possono consultare prezzi, storici, indicatori e tassi di cambio. Disattiva per accorciare il loro elenco di strumenti; il portafoglio continua a ricevere i suoi prezzi."
+            },
+            "portfolio_tools": {
+              "title": "Portafoglio",
+              "description": "Le tue app di AI possono gestire il tuo portafoglio: registrare operazioni, valutare le posizioni e fornire prezzi che nessun servizio ha. È salvato sul tuo server palaia e resta anche se disattivi questa opzione."
+            },
+            "watchlist_tools": {
+              "title": "Liste di titoli da seguire",
+              "description": "Le tue app di AI possono gestire liste dei titoli e delle criptovalute che segui. Sono salvate sul tuo server palaia e restano anche se disattivi questa opzione."
+            },
+            "supplied_price_max_age": {
+              "title": "Età oltre la quale un prezzo fornito è considerato non aggiornato (giorni di borsa)",
+              "description": "Un prezzo fornito dalla tua AI o dalla tua banca, e non da un servizio di prezzi, è segnalato come non aggiornato dopo questo numero di giorni di borsa (da lunedì a venerdì; le festività di borsa non sono note). I totali che lo includono sono contrassegnati come incompleti."
+            },
+            "provisional_match_days": {
+              "title": "Giorni per sostituire un'operazione provvisoria",
+              "description": "Una registrazione con un riferimento esterno (per esempio un numero di conferma) sostituisce l'unica operazione provvisoria dello stesso portafoglio con lo stesso strumento, lo stesso tipo di operazione e la stessa quantità, la cui data differisce al massimo di questo numero di giorni."
+            },
+            "jump_thresholds": {
+              "title": "Soglie per i salti di prezzo (percentuale)",
+              "description": "Un prezzo di valutazione che si discosta dal suo valore di riferimento di oltre la percentuale indicata (chiusura precedente, ultimo prezzo di valutazione o prezzo dell'ultima operazione) è segnalato ed escluso dai totali fino alla conferma. Un numero da solo vale per tutti i tipi; «<tipo> <percentuale>» vale per un tipo (stock, etf, fund, index, bond, certificate, warrant, crypto, currency, commodity, other)."
+            },
+            "eodhd_api_key": {
+              "title": "Chiave API EODHD",
+              "description": "Per il servizio EODHD. Solo per uso personale: dati e risultati sono solo per te, non per scopi professionali, e la chiave non può essere condivisa. Il piano gratuito permette 20 richieste al giorno, sufficienti per qualche prezzo ma non per un portafoglio di qualche decina di posizioni con storico; i piani a pagamento partono da 19,99 USD al mese."
+            },
+            "massive_api_key": {
+              "title": "Chiave API Massive",
+              "description": "Per il servizio Massive (solo azioni ed ETF statunitensi). Solo per uso personale e non commerciale, con stato di utente non professionale: dati e risultati sono solo per te, e la chiave non può essere condivisa. Il tuo fornitore di AI non deve usare le tue conversazioni per l'addestramento; disattivalo nella tua app di AI. Il piano gratuito Stocks Basic permette 5 richieste al minuto, dati di chiusura dalle 20:15, ora di New York, e due anni di storico; i piani a pagamento partono da 29 USD al mese senza limite di richieste."
+            },
+            "alphavantage_api_key": {
+              "title": "Chiave API Alpha Vantage",
+              "description": "Per il servizio Alpha Vantage. Solo per uso personale e non commerciale: i dati sono solo per te, non per un'azienda o per altre persone, e non se lavori per un consulente finanziario, una banca, un broker o un gestore patrimoniale o sei legato a uno di essi. La chiave gratuita permette 25 richieste al giorno (una ricerca, un prezzo o uno storico giornaliero costano 1 richiesta ciascuno), sufficienti per qualche prezzo ma non per un portafoglio di qualche decina di posizioni; i prezzi sono di chiusura e lo storico copre gli ultimi 100 giorni di borsa. I piani Premium eliminano il limite giornaliero."
+            },
+            "coinmarketcap_api_key": {
+              "title": "Chiave API CoinMarketCap (facoltativa)",
+              "description": "Per il servizio CoinMarketCap, che funziona anche senza chiave tramite la sua API pubblica (uso personale e non commerciale; i prezzi non possono essere salvati). Con una chiave valgono le condizioni dell'API: solo uso personale, i dati non possono essere ceduti e la chiave non può essere condivisa. Il piano gratuito Basic permette 15.000 crediti al mese (uno per prezzo) e 50 richieste al minuto."
+            },
+            "coingecko_api_key": {
+              "title": "Chiave API Demo CoinGecko (facoltativa)",
+              "description": "Per il servizio CoinGecko. Senza chiave usa l'API senza chiave di CoinGecko, pensata per le prove: circa 5 richieste al minuto condivise da tutto il server, non per richieste periodiche. La chiave Demo gratuita permette 10.000 richieste al mese e 100 al minuto. Ogni risultato riporta la riga «Powered by Coingecko», che va mostrata con i dati; i dati di CoinGecko non possono essere salvati. Storico: chiusure giornaliere degli ultimi 365 giorni."
+            },
+            "cointracking_api_key": {
+              "title": "Chiave API CoinTracking",
+              "description": "Per il servizio CoinTracking: legge il tuo portafoglio CoinTracking. Richiede il piano PRO o superiore. CoinTracking permette 20 richieste all'ora (UNLIMITED: 60) e blocca l'account oltre quel limite; il componente si ferma a 20 all'ora."
+            },
+            "cointracking_api_secret": {
+              "title": "Segreto API CoinTracking",
+              "description": "Il segreto che accompagna la chiave API CoinTracking."
+            },
+            "openfigi_api_key": {
+              "title": "Chiave API OpenFIGI (facoltativa)",
+              "description": "Per il servizio OpenFIGI; funziona senza chiave. Una chiave gratuita alza i limiti da 25 a 250 richieste e da 5 a 20 ricerche al minuto."
+            },
+            "bank_tools": {
+              "title": "Accesso alla banca",
+              "description": "Le tue app di AI possono leggere saldi, movimenti e depositi titoli delle banche indicate sotto, ma mai fare bonifici o operare. I prezzi del deposito possono completare quelli del portafoglio; posizioni e registrazioni cambiano solo se lo vuoi tu. Leggi prima le condizioni in BANK-ACCESS-TERMS.md, nel repository del componente."
+            },
+            "bank_connections": {
+              "title": "Connessioni bancarie (JSON)",
+              "description": "Beta: questo accesso bancario in sola lettura è stato provato solo con una banca inventata, non ancora con una vera. Un elenco JSON di connessioni, ciascuna con id, label, blz, url (l'indirizzo FinTS HTTPS della banca), user_id e, facoltativi, customer_id, tan_method (codice del metodo di autorizzazione disaccoppiata tramite l'app della banca) e tan_media. Sono possibili più banche. Esempio: [{\"id\":\"example\",\"label\":\"Banca di esempio\",\"blz\":\"00000000\",\"url\":\"https://bank.example/fints\",\"user_id\":\"example-login\"}]. Le credenziali vanno solo in queste impostazioni, mai in una conversazione con un'AI. Vedi docs/banking.md."
+            },
+            "bank_pins": {
+              "title": "PIN bancari (JSON)",
+              "description": "Un oggetto JSON che associa a ogni id delle connessioni bancarie il suo PIN. Il PIN è salvato sul tuo server palaia perché le letture possano funzionare senza di te; il componente può solo leggere, mai pagare. palaia cifra l'archivio dei segreti, ma la chiave di cifratura si trova accanto ai dati: protegge un backup perso, non un server compromesso. Le condizioni della tua banca possono vietare di salvare il PIN in forma elettronica non protetta. Non dare mai un PIN a un'AI e non passarlo mai in una chiamata a uno strumento."
+            },
+            "bank_unlocked": {
+              "title": "Accesso alla banca di nuovo sbloccato",
+              "description": "Serve solo se la tua banca aveva bloccato l'accesso e l'hai sbloccato lì senza cambiare il PIN: inserisci l'id della connessione e un qualsiasi valore nuovo, per esempio \"miabanca 2026-12-24\"; separa più connessioni con virgole. Il componente riprova allora il PIN salvato di quella connessione; prima di ciò blocca un PIN rifiutato, perché letture ripetute non blocchino l'accesso."
+            },
+            "fints_product_id": {
+              "title": "Registrazione del proprio prodotto FinTS (facoltativa)",
+              "description": "Il tuo numero di registrazione di prodotto di 25 caratteri di fints.org. Sostituisce il numero contenuto nelle immagini ufficiali non modificate. Necessario per le compilazioni dal codice sorgente, i fork e l'hosting per conto terzi. Senza una delle due registrazioni non viene contattata alcuna banca. Vedi BANK-ACCESS-TERMS.md."
+            }
+          }
+        }
+      }
     },
     {
       "id": "palaia.x",
@@ -380,7 +929,7 @@
       }
     }
   ],
-  "generated_at": "2026-12-24T11:28:09Z",
+  "generated_at": "2026-12-24T14:32:26Z",
   "schema_version": 1,
-  "signature": "/T1Gh9F1nY2pnmBKO7tpORx+B/gqnb1x0IOf+wmb3DOiCYAKn6eWk/MHwaLD7L3tRpu/b4LUw/0hEUEjDmw+Dg=="
+  "signature": "Zu4ILnqwounf+GZzLwq2xz359awjf4+Cv63q9x7iQSh1M5hUj04rJR6UkFJtxJKhwHJpDE7iIzMVO7srY5uTDg=="
 }

@@ -11,7 +11,7 @@ translated_from:
   keeping-tools-current: "6aa677926b"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
-  finance: "e14ce0514b"
+  finance: "e393acc458"
   x: "ff2af41569"
   if-nothing-here-fits: "5c3242a45a"
 ---
@@ -313,8 +313,9 @@ comme n'importe quel autre module.
 **Finance** est le deuxième module propre à palaia, publié depuis
 [byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
 Il donne à tes apps d'IA des cours, des historiques et des indicateurs pour
-les actions, les ETF, les devises et les cryptomonnaies, et garde ton
-portefeuille et tes listes de suivi. Tu le trouves sous
+les actions, les ETF, les devises et les cryptomonnaies, garde ton
+portefeuille et tes listes de suivi, et peut lire tes comptes et dépôts de
+titres dans des banques allemandes (bêta). Tu le trouves sous
 **Modules › Parcourir** et tu l'installes comme n'importe quel autre
 module.
 
@@ -331,8 +332,20 @@ module.
   portefeuille reste. Chaque
   champ indique quelles conditions du service s'appliquent ; la plupart
   n'autorisent qu'un usage personnel.
+- **Ta banque, en lecture seule (bêta).** Si tu saisis dans les réglages une
+  connexion bancaire et son PIN, tes apps d'IA peuvent lire les soldes, les
+  opérations et les dépôts de titres de banques allemandes par FinTS. Elles ne
+  peuvent jamais virer d'argent ni passer d'ordre. Cela n'a été testé qu'avec
+  une banque inventée, pas encore avec une vraie : compare donc les premiers
+  résultats avec ta banque. Le PIN reste sur ton serveur pour que la lecture
+  fonctionne sans toi ; vérifie que ta banque permet de le stocker, lis
+  d'abord les
+  [conditions](https://github.com/byte5ai/palaia-finance/blob/main/BANK-ACCESS-TERMS.md)
+  et ne donne jamais le PIN à une IA. Le
+  [guide de l'accès bancaire](https://github.com/byte5ai/palaia-finance/blob/main/docs/banking.md)
+  dit quoi saisir. Sans connexion, aucune banque n'est contactée.
 - **Quels outils ton IA voit.** Les outils de données de marché, de
-  portefeuille et de listes de suivi peuvent chacun être désactivés, pour
+  portefeuille, de listes de suivi et de banque peuvent chacun être désactivés, pour
   garder une liste d'outils courte.
 - **Ton portefeuille reste sur ton serveur.** Il vit dans le stockage
   propre au module, est conservé quand tu désactives les outils, et reste

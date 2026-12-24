@@ -267,8 +267,9 @@ something up, fill in a form or read a page behind your login. Find it under
 **Finance** is palaia's second own add-on, published from
 [byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
 It gives your AI apps prices, history and indicators for stocks, ETFs,
-currencies and crypto, and keeps your portfolio and watchlists. Find it
-under **Add-ons › Browse** and install it like any other add-on.
+currencies and crypto, keeps your portfolio and watchlists, and can read
+your German bank accounts and depots (beta). Find it under
+**Add-ons › Browse** and install it like any other add-on.
 
 - **Market data services.** The install form lists the services the add-on
   asks, in order. The default needs no key: exchange rates from the ECB,
@@ -279,8 +280,18 @@ under **Add-ons › Browse** and install it like any other add-on.
   back. To switch a service on or off or replace a key later, open
   the gear button **Settings** on the installed add-on; your portfolio stays. Each field says
   which terms of the service apply; most allow personal use only.
-- **Which tools your AI sees.** Market data, portfolio and watchlist tools
-  can each be switched off to keep the tool list short.
+- **Your bank, read-only (beta).** If you enter a bank connection and its PIN
+  in the settings, your AI apps can read balances, bookings and depots of
+  German banks over FinTS. They can never transfer money or trade. This has
+  been tested with an invented bank only, not yet with a real one, so compare
+  the first results with your bank. The PIN stays on your server so that
+  reading works without you; check that your bank allows storing it, read the
+  [terms](https://github.com/byte5ai/palaia-finance/blob/main/BANK-ACCESS-TERMS.md)
+  first, and never give the PIN to an AI. The
+  [bank setup guide](https://github.com/byte5ai/palaia-finance/blob/main/docs/banking.md)
+  says what to enter. Without a connection, no bank is contacted.
+- **Which tools your AI sees.** Market data, portfolio, watchlist and bank
+  tools can each be switched off to keep the tool list short.
 - **Your portfolio stays on your server.** It lives in the add-on's own
   storage, is kept when you switch the tools off, and is kept when you
   remove the add-on, so it is back when you install it again. To delete it,
