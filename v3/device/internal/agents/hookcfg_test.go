@@ -256,3 +256,26 @@ func TestNotJSONIsDamaged(t *testing.T) {
 		}
 	}
 }
+
+// A hash an earlier palaia remembered (events in the file's order) does not
+// turn into a local change with the update to this one.
+func TestRememberedFileOrderHashIsNoLocalChange(t *testing.T) {
+	w := newWorld(t)
+	e := &engine{l: newLocal(), p: places{home: w.home, claudeDir: w.claude}, program: prog}
+	ed := hookEditor{app: appClaude, programs: []string{prog}}
+	old := []hookSpec{specFor(appClaude, "briefing", "SessionStart", "", 10), specFor(appClaude, "h-1", "PostToolUse", "", 5)}
+	text, _, err := ed.add("{}\n", old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := e.p.hookFile(appClaude)
+	write(t, path, text)
+	hf := &HookFileState{App: appClaude, State: stInSync, LastWritten: ed.fileOrderSHA(text)}
+	if now, _ := ed.ownedSHA(text); now == hf.LastWritten {
+		t.Fatal("the two orders give one hash; this test shows nothing")
+	}
+	e.applyHooks(path, hf, append(old, specFor(appClaude, "h-2", "Stop", "", 5)), false)
+	if hf.State != stInSync || !strings.Contains(read(t, path), "agents hook h-2") {
+		t.Errorf("state %q (%s):\n%s", hf.State, hf.Detail, read(t, path))
+	}
+}

@@ -139,6 +139,7 @@ func replaceBlock(text string, s blockScan, content string) string {
 
 // cutBlock removes the block s found in text, and before it the separator
 // palaia put there when it added the block (sep; unknown: one blank line).
+// Text the person wrote after the block keeps starting on its own line.
 func cutBlock(text string, s blockScan, sep string, sepKnown bool) string {
 	before, after := text[:s.start], text[s.end:]
 	switch {
@@ -148,6 +149,9 @@ func cutBlock(text string, s blockScan, sep string, sepKnown bool) string {
 		if strings.HasSuffix(before, s.eol+s.eol) {
 			before = before[:len(before)-len(s.eol)]
 		}
+	}
+	if before != "" && !strings.HasSuffix(before, "\n") && after != "" && !strings.HasPrefix(after, "\n") && !strings.HasPrefix(after, "\r\n") {
+		before += s.eol
 	}
 	return before + after
 }

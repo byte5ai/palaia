@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -155,13 +156,35 @@ func (e hookEditor) owned(text string) ([]string, error) {
 }
 
 // ownedSHA is the hash of palaia's entries in text; "" when it has none.
+// The events are taken in the order of their names, whatever order the file
+// has them in (the person's own events may come first); the order of the
+// entries within one event counts.
 func (e hookEditor) ownedSHA(text string) (string, error) {
 	entries, err := e.owned(text)
-	if err != nil || len(entries) == 0 {
+	if err != nil {
 		return "", err
 	}
+	event := func(entry string) string { ev, _, _ := strings.Cut(entry, "\x00"); return ev }
+	sort.SliceStable(entries, func(i, j int) bool { return event(entries[i]) < event(entries[j]) })
+	return entriesSHA(entries), nil
+}
+
+// fileOrderSHA is ownedSHA as palaia computed it before it ordered the
+// events: a hash remembered from then still says that nothing was changed.
+func (e hookEditor) fileOrderSHA(text string) string {
+	entries, err := e.owned(text)
+	if err != nil {
+		return ""
+	}
+	return entriesSHA(entries)
+}
+
+func entriesSHA(entries []string) string {
+	if len(entries) == 0 {
+		return ""
+	}
 	sum := sha256.Sum256([]byte(strings.Join(entries, "\n")))
-	return hex.EncodeToString(sum[:]), nil
+	return hex.EncodeToString(sum[:])
 }
 
 // strip removes palaia's entries from text. A matcher group or event list

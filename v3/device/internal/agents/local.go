@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,12 +42,13 @@ type Local struct {
 	// Briefings is the last briefing per app and project ("<app>|<project
 	// id>", "" = no project), printed when the hub cannot be reached.
 	Briefings map[string]*CachedBriefing `json:"briefings"`
-	// RepoProjects is which project the hub said a repo folder belongs to,
-	// so the cache can be used offline.
-	RepoProjects map[string]string `json:"repo_projects"`
-	LastSync     *time.Time        `json:"last_sync,omitempty"`
-	Revision     *int64            `json:"revision"`
-	Stopped      bool              `json:"stopped"`
+	// FolderProjects is which project the hub said a working folder belongs
+	// to, by its exact path, so the cache can be used offline. Two folders
+	// of one repo can belong to different projects.
+	FolderProjects map[string]*FolderProject `json:"folder_projects"`
+	LastSync       *time.Time                `json:"last_sync,omitempty"`
+	Revision       *int64                    `json:"revision"`
+	Stopped        bool                      `json:"stopped"`
 }
 
 // FileState is palaia's record of one agent file.
@@ -142,6 +144,43 @@ type CachedBriefing struct {
 	At   time.Time `json:"at"`
 }
 
+// FolderProject is the project the hub named for a working folder with the
+// repo remotes it had then ("" = no project).
+type FolderProject struct {
+	Project string    `json:"project"`
+	Remotes []string  `json:"remotes"`
+	At      time.Time `json:"at"`
+}
+
+// maxFolders is how many working folders palaia remembers the project of;
+// the ones seen longest ago go first.
+const maxFolders = 500
+
+// rememberFolder notes the project the hub named for folder.
+func (l *Local) rememberFolder(folder, project string, remotes []string, at time.Time) {
+	l.FolderProjects[filepath.Clean(folder)] = &FolderProject{Project: project, Remotes: append([]string{}, remotes...), At: at.UTC()}
+	for len(l.FolderProjects) > maxFolders {
+		oldest := ""
+		for path, f := range l.FolderProjects {
+			if oldest == "" || f.At.Before(l.FolderProjects[oldest].At) {
+				oldest = path
+			}
+		}
+		delete(l.FolderProjects, oldest)
+	}
+}
+
+// folderProject is the project the hub last named for exactly this folder
+// with these remotes; "" when it named none or was never asked, so a folder
+// never gets the rules of a neighbour's project.
+func (l *Local) folderProject(folder string, remotes []string) string {
+	f := l.FolderProjects[filepath.Clean(folder)]
+	if f == nil || !slices.Equal(f.Remotes, remotes) {
+		return ""
+	}
+	return f.Project
+}
+
 const localSchema = 1
 
 func newLocal() *Local {
@@ -169,8 +208,8 @@ func (l *Local) init() {
 	if l.Briefings == nil {
 		l.Briefings = map[string]*CachedBriefing{}
 	}
-	if l.RepoProjects == nil {
-		l.RepoProjects = map[string]string{}
+	if l.FolderProjects == nil {
+		l.FolderProjects = map[string]*FolderProject{}
 	}
 	if l.Repos == nil {
 		l.Repos = []Repo{}

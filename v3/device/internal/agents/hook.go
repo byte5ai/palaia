@@ -93,13 +93,13 @@ func (x *cmd) briefing(ctx context.Context, app string) {
 			if b.Project != nil {
 				project = b.Project.ID
 			}
-			x.cacheBriefing(app, project, root, text)
+			x.cacheBriefing(app, project, cwd, remotes, text)
 		}
 	}
 	if !reached {
 		project := ""
-		if root != "" {
-			project = l.RepoProjects[root]
+		if cwd != "" {
+			project = l.folderProject(cwd, remotes)
 		}
 		c := l.Briefings[briefingKey(app, project)]
 		if c == nil && project != "" {
@@ -130,7 +130,7 @@ func (x *cmd) briefing(ctx context.Context, app string) {
 
 // cacheBriefing keeps the briefing for offline starts. It never waits for
 // the agents lock: when a sync holds it, the copy is simply not updated.
-func (x *cmd) cacheBriefing(app, project, root, text string) {
+func (x *cmd) cacheBriefing(app, project, cwd string, remotes []string, text string) {
 	unlock, ok, err := state.TryLock(state.AgentsLock)
 	if err != nil || !ok {
 		return
@@ -146,8 +146,8 @@ func (x *cmd) cacheBriefing(app, project, root, text string) {
 	} else {
 		l.Briefings[key] = &CachedBriefing{Text: text, At: x.env.Now().UTC()}
 	}
-	if root != "" {
-		l.RepoProjects[root] = project
+	if cwd != "" {
+		l.rememberFolder(cwd, project, remotes, x.env.Now())
 	}
 	_ = l.save()
 }

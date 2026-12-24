@@ -89,13 +89,23 @@ func gitDirs(root string) (gitDir, commonDir string, err error) {
 // repoRemotes reads the remote URLs from the repo's config, normalised, in
 // the order they are written, without duplicates.
 func repoRemotes(root string) []string {
-	_, common, err := gitDirs(root)
+	remotes, err := readRemotes(root)
 	if err != nil {
 		return []string{}
 	}
+	return remotes
+}
+
+// readRemotes is repoRemotes that tells a repo without remotes from one
+// that cannot be read now.
+func readRemotes(root string) ([]string, error) {
+	_, common, err := gitDirs(root)
+	if err != nil {
+		return nil, err
+	}
 	f, err := os.Open(filepath.Join(common, "config"))
 	if err != nil {
-		return []string{}
+		return nil, err
 	}
 	defer f.Close()
 	out := []string{}
@@ -121,7 +131,7 @@ func repoRemotes(root string) []string {
 			out = append(out, n)
 		}
 	}
-	return out
+	return out, sc.Err()
 }
 
 // NormalizeRemote turns a git remote URL into host/path: lower-case host,
@@ -220,6 +230,31 @@ func addExclude(root, name string, f *FileState) error {
 	return nil
 }
 
+// excludeLine is the line palaia added to f's info/exclude.
+func excludeLine(f *FileState) string { return strings.Trim(f.ExcludeAdded, "\r\n") }
+
+// takeOverExclude gives f's record of its info/exclude line to another file
+// in files that still needs the line: one of the same name palaia keeps in
+// another worktree of the repo (they share info/exclude). It returns false
+// when f was the last one, so the line can go.
+func takeOverExclude(files map[string]*FileState, f *FileState) bool {
+	line := excludeLine(f)
+	for _, path := range sortedKeys(files) {
+		o := files[path]
+		if o == f || o.Repo == "" || !o.CreatedByPalaia || o.LastWritten == "" || "/"+filepath.Base(path) != line {
+			continue
+		}
+		shared, err := excludeFile(filepath.Dir(path))
+		if err != nil || resolveLink(shared) != resolveLink(f.ExcludedInGit) {
+			continue
+		}
+		o.ExcludedInGit, o.ExcludeAdded, o.ExcludeCreated, o.ExcludeDirCreated = f.ExcludedInGit, f.ExcludeAdded, f.ExcludeCreated, f.ExcludeDirCreated
+		f.ExcludedInGit, f.ExcludeAdded, f.ExcludeCreated, f.ExcludeDirCreated = "", "", false, false
+		return true
+	}
+	return false
+}
+
 // removeExclude takes out what addExclude added: the exact text when it is
 // still at the end, else the line itself. A file (and folder) palaia created
 // goes when nothing else is left in it.
@@ -240,7 +275,7 @@ func removeExclude(f *FileState) error {
 	if strings.HasSuffix(text, f.ExcludeAdded) {
 		text = text[:len(text)-len(f.ExcludeAdded)]
 	} else {
-		line := strings.TrimRight(strings.TrimLeft(f.ExcludeAdded, "\r\n"), "\r\n")
+		line := excludeLine(f)
 		lines := strings.SplitAfter(text, "\n")
 		for i, l := range lines {
 			if strings.TrimRight(l, "\r\n") == line {

@@ -273,7 +273,7 @@ func (x *cmd) loadOwn() (*Local, error) {
 }
 
 func (x *cmd) engine(l *Local, p places, dryRun bool) *engine {
-	return &engine{l: l, p: p, program: x.env.Program, dryRun: dryRun, out: x.env.Stdout}
+	return &engine{l: l, p: p, program: x.env.Program, dryRun: dryRun, out: x.env.Stdout, now: x.env.Now}
 }
 
 // adoptProgram records the program path the hook commands name now; the
@@ -430,15 +430,34 @@ func (x *cmd) setup(ctx context.Context, args []string) error {
 		return err
 	}
 	x.warnings(p, l)
-	if l.Apps[appCodex] != nil && l.Apps[appCodex].Mode == modeHook {
+	syncErr := x.doSync(ctx, l, p, sess, false)
+	hooksErr := x.hookWriteErrors(l, p)
+	if hf := l.HookFiles[p.hookFile(appCodex)]; l.Apps[appCodex] != nil && l.Apps[appCodex].Mode == modeHook && (syncErr != nil || hf != nil && hf.State == stInSync) {
 		x.out("Codex asks you once to trust palaia's hook: open /hooks in Codex and trust it. The hook's command line never changes, so this is needed once on this computer.")
 	}
-	if err := x.doSync(ctx, l, p, sess, false); err != nil {
-		return fmt.Errorf("your choices are saved, but the first sync failed: %v; run `palaia agents sync` once the hub can be reached", err)
+	if syncErr != nil {
+		return fmt.Errorf("your choices are saved, but the first sync failed: %v; run `palaia agents sync` once the hub can be reached", syncErr)
 	}
 	x.out("")
 	x.printSummary(l, p)
-	return nil
+	return hooksErr
+}
+
+// hookWriteErrors names the hook configs of the apps set up here that
+// palaia could not read or write at the last sync, so its hooks do not run
+// there; nil when there are none.
+func (x *cmd) hookWriteErrors(l *Local, p places) error {
+	e := x.engine(l, p, true)
+	var failed []string
+	for _, path := range sortedKeys(l.HookFiles) {
+		if hf := l.HookFiles[path]; hf.State == stError && !hf.Paused {
+			failed = append(failed, fmt.Sprintf("%s (%s)", e.display(path), hf.Detail))
+		}
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	return fmt.Errorf("palaia's hooks could not be written into %s; run `palaia agents sync` once that is fixed", strings.Join(failed, ", "))
 }
 
 // askConsent asks, for every existing file palaia would add its block to
@@ -535,7 +554,7 @@ func (x *cmd) syncCmd(ctx context.Context, args []string) error {
 	if !*quiet {
 		x.printSummary(l, p)
 	}
-	return nil
+	return x.hookWriteErrors(l, p)
 }
 
 func (x *cmd) dryRun(ctx context.Context, l *Local, p places, sess *Session) error {
@@ -546,6 +565,7 @@ func (x *cmd) dryRun(ctx context.Context, l *Local, p places, sess *Session) err
 	trial := l.clone()
 	x.adoptProgram(trial)
 	e := x.engine(trial, p, true)
+	e.refreshRemotes()
 	plan := e.plan()
 	resp, err := hubc.AgentsSync(ctx, e.request(plan))
 	if err != nil {
@@ -591,6 +611,7 @@ func (x *cmd) syncWith(ctx context.Context, l *Local, p places, sess *Session, t
 	x.adoptProgram(l)
 	e := x.engine(l, p, false)
 	e.take = take
+	e.refreshRemotes()
 	plan := e.plan()
 	resp, err := hubc.AgentsSync(ctx, e.request(plan))
 	if err != nil {
@@ -766,6 +787,7 @@ func (x *cmd) diff(ctx context.Context, args []string) error {
 		return err
 	}
 	e := x.engine(l.clone(), p, true)
+	e.refreshRemotes()
 	plan := e.plan()
 	resp, err := hubc.AgentsSync(ctx, e.request(plan))
 	if err != nil {
@@ -1028,6 +1050,17 @@ var eventWords = map[string]string{
 	"session_end":   "when a session ends",
 }
 
+// unique is list without repeated entries, in its order.
+func unique(list []string) []string {
+	var out []string
+	for _, s := range list {
+		if !contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func (x *cmd) approve(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("approve", flag.ContinueOnError)
 	yes := fs.Bool("yes", false, "")
@@ -1048,6 +1081,7 @@ func (x *cmd) approve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	ids = unique(ids)
 	for _, id := range ids {
 		if l.Pending[id] == nil {
 			return fmt.Errorf("no hook %q waits for approval here; `palaia agents status` lists the hooks", id)
@@ -1315,7 +1349,7 @@ func (x *cmd) repoRemove(ctx context.Context, p places, folder string) error {
 			break
 		}
 	}
-	delete(l.RepoProjects, root)
+	delete(l.FolderProjects, root)
 	if err := l.save(); err != nil {
 		return err
 	}
