@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -334,3 +335,74 @@ def test_a_report_keeps_the_latest_state_and_flags_only_new_conflicts(tmp_path: 
     assert svc.device("dev-1").stopped
     svc.forget_device("dev-1")
     assert "dev-1" not in svc.load().devices
+
+
+def test_removing_a_rule_checks_the_budget_too(tmp_path: Path) -> None:
+    """#1258 item 4: a short rule overrides two long ones; without it they
+    apply again next to the project's own, and the briefing was cut."""
+    svc = make_service(tmp_path)
+    add_project(svc)
+    svc.set_settings(briefing_max_chars=1500, instructions_digest=None, by=OWNER)
+    longs = [rule(svc, letter * 400, apps=["codex"]) for letter in "ab"]
+    short = rule(svc, "Short.", project="web", apps=["codex"], overrides=longs)
+    rule(svc, "c" * 700, project="web")
+    before = svc.load()
+
+    with pytest.raises(AgentRulesError) as exc:
+        svc.remove_rule(short, by=OWNER)
+
+    assert "Codex / web" in _refused(exc, 400)
+    assert svc.load() == before
+
+
+def test_a_briefing_already_over_the_limit_can_be_shortened(tmp_path: Path) -> None:
+    """rc23 let a removal push a briefing over the limit: the way back,
+    shorter rules and removals, must stay open; longer stays refused."""
+    svc = make_service(tmp_path)
+    first, second = rule(svc, "a" * 900), rule(svc, "b" * 900)
+    stored = json.loads(svc.path.read_text(encoding="utf-8"))
+    stored["settings"]["briefing_max_chars"] = 1000
+    svc.path.write_text(json.dumps(stored), encoding="utf-8")
+
+    with pytest.raises(AgentRulesError):
+        rule(svc, "One more.")
+    svc.update_rule(first, RuleInput(text="a" * 850), by=OWNER)
+    svc.remove_rule(second, by=OWNER)
+    assert [r.id for r in svc.load().live_rules()] == [first]
+
+
+def test_removing_an_override_bumps_and_records_every_rule_it_changes(tmp_path: Path) -> None:
+    """#1258 item 5."""
+    svc = make_service(tmp_path)
+    general = rule(svc, "General.")
+    specific = rule(svc, "For Codex.", apps=["codex"], overrides=[general])
+    svc.remove_rule(general, by="someone")
+    changed = svc.load().rule(specific)
+    assert changed is not None and changed.overrides == []
+    assert changed.version == 2 and changed.updated.by == "someone"
+    assert [(v.version, v.change, v.snapshot["overrides"]) for v in changed.history] == [
+        (1, "created", [general]),
+        (2, "edited", []),
+    ]
+
+    # Restoring a version in which the rule was removed changes others alike.
+    svc.restore_rule(general, 1, by=OWNER)
+    svc.update_rule(
+        specific, RuleInput(text="For Codex.", apps=["codex"], overrides=[general]), by=OWNER
+    )
+    svc.restore_rule(general, 2, by=OWNER)
+    again = svc.load().rule(specific)
+    assert again is not None and again.overrides == [] and again.version == 4
+    assert again.history[-1].version == 4
+
+
+def test_a_stored_report_with_invalid_entries_does_not_block_the_next_one(tmp_path: Path) -> None:
+    """#1258 item 6: rc23 stored whatever a computer sent; the next report
+    failed on an entry whose slot is a list."""
+    svc = make_service(tmp_path)
+    svc.record_report("dev-1", {"files": [{"slot": ["x"], "state": "changed"}, "junk"]})
+    good = {"slot": "claude-md", "level": "user", "state": "changed"}
+
+    entry, conflicts = svc.record_report("dev-1", {"files": [good]})
+
+    assert conflicts == [good] and entry.report == {"files": [good]}

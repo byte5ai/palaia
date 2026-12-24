@@ -303,3 +303,45 @@ async def test_a_report_shows_on_the_dashboard_and_a_new_conflict_is_announced(
         listed = {d["id"]: d for d in (await owner.get("/api/agent-rules/devices")).json()}
     assert listed["dev-1"]["report"]["files"][0]["state"] == "changed"
     assert listed["dev-2"]["report"] is None
+
+
+async def test_a_malformed_report_is_refused_and_later_ones_still_work(tmp_path: Path) -> None:
+    """#1258 item 6: a list as ``slot`` was stored, and every later report
+    of that computer failed."""
+    svc = make_service(tmp_path)
+    headers = {DEVICE_HEADER: "dev-1"}
+    good = {"slot": "claude-md", "level": "user", "apps": None, "state": "in_sync", "new": 1}
+    async with _client(_app(svc), owner=False) as client:
+        for bad in ({**good, "slot": ["x"]}, {**good, "repo": {}}, {**good, "state": 3}):
+            refused = await client.post(
+                "/gateway/v1/agents/report", json={"files": [bad]}, headers=headers
+            )
+            assert refused.status_code == 422, refused.text
+        sent = await client.post(
+            "/gateway/v1/agents/report", json={"files": [good]}, headers=headers
+        )
+        assert sent.status_code == 204, sent.text
+    report = svc.device("dev-1").report
+    assert report is not None and report["files"] == [good]  # kept as it came
+
+
+async def test_no_owner_hook_can_have_the_id_of_the_briefing_entry(tmp_path: Path) -> None:
+    """#1271 item 2: ``briefing`` is the id of palaia's own session-start
+    entry. A hook's id is only ever made by palaia (``h-…``): a request
+    cannot name one, and a hook called "briefing" gets an id like any."""
+    svc = make_service(tmp_path)
+    hook = {"name": "briefing", "event": "stop", "command": "true", "apps": ["codex"]}
+    async with _client(_app(svc)) as owner:
+        named = await owner.post("/api/agent-rules/hooks", json={**hook, "id": "briefing"})
+        assert named.status_code == 422, named.text
+        created = await owner.post("/api/agent-rules/hooks", json=hook)
+        assert created.status_code == 200, created.text
+        hook_id = created.json()["id"]
+        assert hook_id.startswith("h-")
+        renamed = await owner.put(
+            f"/api/agent-rules/hooks/{hook_id}", json={**hook, "id": "briefing"}
+        )
+        assert renamed.status_code == 422, renamed.text
+        other = await owner.put("/api/agent-rules/hooks/briefing", json=hook)
+        assert other.status_code == 404, other.text
+    assert [h.id for h in svc.load().hooks] == [hook_id]
