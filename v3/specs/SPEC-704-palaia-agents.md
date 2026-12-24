@@ -250,7 +250,9 @@ the dashboard (more via spec change).
   its own, kept in the journal from the moment the agent takes it until the
   transaction that journals its run. The automation's delivery id is kept
   with it, so the same delivery handed over again after a crash starts
-  nothing more. After a restart an order that finds the queue full stays in
+  nothing more, for as long as the automation's outbox can still hand it
+  over, however long the hub was off, and also when the agent was deleted
+  or created anew since. After a restart an order that finds the queue full stays in
   the journal and takes the next free slot (#1189, #1260). An event an agent's own run caused (its token,
   its memory writes, its failure finding) never starts it; any other
   matching event does, also during a run. Memory events reach only an

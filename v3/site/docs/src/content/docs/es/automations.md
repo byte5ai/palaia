@@ -4,7 +4,7 @@ description: "Cuando pase esto, haz aquello: pequeñas reglas que reaccionan a l
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "0e820bd7ec"
+  the-shape-of-a-rule: "7e195a1607"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
   agent-targets: "d0ba6f44e7"
@@ -35,6 +35,10 @@ Todas las automatizaciones tienen las mismas tres partes:
    agente externo (destino de agente)**; mira
    [Destinos de agentes](#agent-targets). Para enviar cada evento a otro
    sistema, usa un [webhook](#webhooks).
+
+Lo que palaia hace por sí mismo para una regla ocurre una vez por evento.
+Si palaia se detiene justo en medio, termina la regla después del reinicio,
+sin un segundo mensaje, notificación, nota o ejecución de un agente.
 
 <!-- screenshot: the automations editor, three cards (when / if / then)
      stacked in a rule -->

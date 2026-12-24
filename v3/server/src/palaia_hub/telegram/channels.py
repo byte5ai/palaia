@@ -701,10 +701,11 @@ class SessionChannels:
             return _Mail()
         unacked = {envelope.id for envelope in result.envelopes}
         listener.handed &= unacked
-        room = MAX_OPEN_ENVELOPES - len(unacked & set(pushed))
+        held = frozenset(pushed)
+        room = MAX_OPEN_ENVELOPES - len(unacked & held)
         mail = _Mail(closed=[id_ for id_ in pushed if id_ not in unacked])
         for envelope in result.envelopes:
-            if envelope.id in pushed:
+            if envelope.id in held:
                 continue
             if len(mail.envelopes) >= room:
                 mail.held_back = True
@@ -753,7 +754,8 @@ class SessionChannels:
         (issue #1193).
         """
         listener = await self._verified(profile, handle, session_secret)
-        held = frozenset(pushed)
+        # In the order named: the answer lists the closed ones the same way.
+        held = tuple(dict.fromkeys(pushed))
 
         async def collect() -> _Mail:
             allowed = envelopes() if callable(envelopes) else envelopes
