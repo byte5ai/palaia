@@ -4,16 +4,16 @@ description: Añade una herramienta nueva a todas las apps de IA conectadas a la
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "bcc6c61d79"
-  changing-a-tools-settings: "3fa5fbb9aa"
+  browsing-and-installing: "6105bcd932"
+  changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
-  a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "1676023533"
-  new-add-on-versions-without-a-palaia-update: "6624e66984"
-  the-browser: "ae63e20294"
-  finance: "25ec79faed"
+  a-few-kinds-one-list: "90bec81d9a"
+  keeping-tools-current: "6aa677926b"
+  new-add-on-versions-without-a-palaia-update: "d87721e5ff"
+  the-browser: "26a3b5d41e"
+  finance: "e14ce0514b"
   x: "ff2af41569"
-  if-nothing-here-fits: "cfcdcdca0e"
+  if-nothing-here-fits: "5c3242a45a"
 ---
 
 Tu memoria es un tipo de herramienta que una IA puede usar. En
@@ -33,9 +33,9 @@ hace la herramienta una vez en marcha. Un complemento de una lista que sigue
 tu servidor lleva la marca **De tu lista de complementos**, y uno que añadiste
 tú, **Añadido por ti**. palaia solo responde de sus propios complementos, así
 que al instalar cualquiera de los otros dos ves antes un aviso «No revisado
-por palaia». Los nombres, las descripciones y los ajustes de los complementos
-propios de palaia aparecen en el idioma del panel (inglés, alemán o español),
-y la búsqueda los encuentra en ese idioma.
+por palaia». Los nombres, las descripciones y los ajustes de Browser y X
+aparecen en el idioma del panel, y la búsqueda también los encuentra en ese
+idioma.
 
 Cada tarjeta de complemento en **Explorar** tiene un botón **Instalar**. En
 las skills, los plugins y las extensiones de Claude Desktop pone **Configurar**
@@ -308,10 +308,8 @@ divisas y criptomonedas, y guarda tu cartera y tus listas de seguimiento. Lo
 encontrarás en **Complementos › Explorar** y se instala como cualquier otro
 complemento.
 
-- **Servicios de datos de mercado.** Este ajuste es una lista: marca los
-  servicios que quieras y ordénalos con los botones de subir y bajar. El
-  complemento les pregunta en ese orden. Un servicio que necesita clave
-  muestra su campo de clave justo debajo. Lo predeterminado
+- **Servicios de datos de mercado.** El formulario de instalación lista los
+  servicios a los que pregunta el complemento, por orden. Lo predeterminado
   no necesita clave: tipos de cambio del BCE, búsqueda de acciones y ETF por
   nombre, ISIN o WKN, y precios de criptomonedas. Los servicios que necesitan
   tu propia cuenta (EODHD, Massive, Alpha Vantage, CoinTracking) o admiten una

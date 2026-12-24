@@ -4,16 +4,16 @@ description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un co
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "bcc6c61d79"
-  changing-a-tools-settings: "3fa5fbb9aa"
+  browsing-and-installing: "6105bcd932"
+  changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
-  a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "1676023533"
-  new-add-on-versions-without-a-palaia-update: "6624e66984"
-  the-browser: "ae63e20294"
-  finance: "25ec79faed"
+  a-few-kinds-one-list: "90bec81d9a"
+  keeping-tools-current: "6aa677926b"
+  new-add-on-versions-without-a-palaia-update: "d87721e5ff"
+  the-browser: "26a3b5d41e"
+  finance: "e14ce0514b"
   x: "ff2af41569"
-  if-nothing-here-fits: "cfcdcdca0e"
+  if-nothing-here-fits: "5c3242a45a"
 ---
 
 La tua memoria è un tipo di strumento che un'AI può usare. In **Componenti aggiuntivi**
@@ -32,8 +32,8 @@ non una garanzia su ciò che lo strumento fa una volta in funzione. Un component
 elenco che il tuo server segue è segnato **Dal tuo elenco di componenti aggiuntivi**, uno che hai
 aggiunto tu **Aggiunto da te**. palaia garantisce solo per i propri componenti, quindi
 installando uno degli altri due vedi prima un avviso "Non verificato da palaia". I nomi,
-le descrizioni e le impostazioni dei componenti di palaia compaiono nella lingua della
-dashboard (inglese, tedesco o spagnolo), e la ricerca li trova in quella lingua.
+le descrizioni e le impostazioni di Browser e X compaiono nella lingua della
+dashboard, e la ricerca li trova anche in quella lingua.
 
 Ogni scheda di componente in **Sfoglia** ha un pulsante **Installa**. Per skill, plugin
 ed estensioni di Claude Desktop si chiama invece **Configura** e ti porta alla pagina
@@ -285,10 +285,8 @@ Dà alle tue app di AI prezzi, storico e indicatori per azioni, ETF, valute e cr
 tiene il tuo portafoglio e le tue liste di osservazione. Lo trovi in **Componenti
 aggiuntivi › Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
 
-- **Servizi di dati di mercato.** Questa impostazione è un elenco: spunta i servizi che
-  vuoi e mettili in ordine con i pulsanti su e giù. Il componente aggiuntivo li
-  interroga in quell'ordine. Un servizio che richiede una chiave mostra il suo campo
-  per la chiave subito sotto. Quello predefinito non richiede chiavi:
+- **Servizi di dati di mercato.** Il modulo di installazione elenca i servizi che il
+  componente aggiuntivo interroga, in ordine. Quello predefinito non richiede chiavi:
   tassi di cambio dalla BCE, ricerca di azioni ed ETF per nome, ISIN o WKN, e prezzi
   delle cripto. I servizi che richiedono un tuo account (EODHD, Massive, Alpha Vantage,
   CoinTracking) o accettano una chiave facoltativa (CoinMarketCap, CoinGecko, OpenFIGI)

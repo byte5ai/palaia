@@ -4,16 +4,16 @@ description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un cou
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "bcc6c61d79"
-  changing-a-tools-settings: "3fa5fbb9aa"
+  browsing-and-installing: "6105bcd932"
+  changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
-  a-few-kinds-one-list: "3465cb0923"
-  keeping-tools-current: "1676023533"
-  new-add-on-versions-without-a-palaia-update: "6624e66984"
-  the-browser: "ae63e20294"
-  finance: "25ec79faed"
+  a-few-kinds-one-list: "90bec81d9a"
+  keeping-tools-current: "6aa677926b"
+  new-add-on-versions-without-a-palaia-update: "d87721e5ff"
+  the-browser: "26a3b5d41e"
+  finance: "e14ce0514b"
   x: "ff2af41569"
-  if-nothing-here-fits: "cfcdcdca0e"
+  if-nothing-here-fits: "5c3242a45a"
 ---
 
 Ta mémoire est une sorte d'outil qu'une IA peut utiliser. **Modules** est
@@ -35,9 +35,8 @@ ton serveur suit porte la mention **De ta liste de modules**, et un module
 que tu as ajouté toi-même **Ajouté par toi**. palaia ne se porte garant que
 de ses propres modules : installer l'un des deux autres affiche d'abord une
 note « Non vérifié par palaia ». Les noms, les descriptions et les réglages
-des modules propres à palaia apparaissent dans la langue du tableau de bord
-(anglais, allemand ou espagnol), et la recherche les trouve dans cette
-langue.
+de Browser et X apparaissent dans la langue du tableau de bord, et la
+recherche les trouve aussi dans cette langue.
 
 Chaque carte de module sous **Parcourir** a un bouton **Installer**. Pour les
 skills, les plugins et les extensions Claude Desktop, il s'appelle
@@ -319,10 +318,8 @@ portefeuille et tes listes de suivi. Tu le trouves sous
 **Modules › Parcourir** et tu l'installes comme n'importe quel autre
 module.
 
-- **Services de données de marché.** Ce réglage est une liste : coche les
-  services que tu veux et ordonne-les avec les boutons haut et bas. Le module
-  les interroge dans cet ordre. Un service qui demande une clé affiche son
-  champ de clé juste en dessous. Le choix par défaut
+- **Services de données de marché.** Le formulaire d'installation liste
+  les services que le module interroge, dans l'ordre. Le choix par défaut
   ne demande aucune clé : les taux de change de la BCE, la recherche
   d'actions et d'ETF par nom, ISIN ou WKN, et les cours des cryptomonnaies.
   Les services qui demandent ton propre compte (EODHD, Massive, Alpha
