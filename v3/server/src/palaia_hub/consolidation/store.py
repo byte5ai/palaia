@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..security.files import harden_sqlite_database
+from ..sqlite_columns import AddedColumn, add_missing_columns
 from .models import ChangeRecord, ConsolidationSettings, RunCounts, RunRecord
 
 FILENAME = "consolidation.db"
@@ -103,7 +104,7 @@ CREATE TABLE IF NOT EXISTS state (
 
 #: ``(table, column, declaration)`` added after the first build: what
 #: :meth:`ConsolidationStore._migrate` adds to an older database.
-_ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+_ADDED_COLUMNS: tuple[AddedColumn, ...] = (
     ("changes", "pending", "INTEGER NOT NULL DEFAULT 0"),
     ("runs", "memory_id", "TEXT"),
 )
@@ -151,10 +152,7 @@ class ConsolidationStore:
         ``CREATE TABLE IF NOT EXISTS`` leaves an existing table as it is, so
         a column added later (``changes.pending``, ``runs.memory_id``) is
         added here, with the default every row of that build had."""
-        for table, column, declaration in _ADDED_COLUMNS:
-            present = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}
-            if column not in present:
-                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+        add_missing_columns(self._conn, _ADDED_COLUMNS)
         # Until rc23 a finished undo left its change marked pending.
         self._conn.execute(
             "UPDATE changes SET pending = 0, data = json_set(data, '$.pending', json('false')) "

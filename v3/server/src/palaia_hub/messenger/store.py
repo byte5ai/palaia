@@ -43,10 +43,11 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 from typing import cast
 
+from .. import taken_deliveries
 from ..i18n import define_messages
 from ..security.files import harden_sqlite_database
 from .models import (
@@ -212,7 +213,7 @@ class MessengerStore:
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.executescript(_SCHEMA_SQL)
+        self._conn.executescript(_SCHEMA_SQL + taken_deliveries.SCHEMA_SQL)
         self._conn.commit()
         # SPEC-502: envelope bodies are whatever one agent said to another —
         # the most sensitive plaintext the hub stores outside a vault. The
@@ -271,9 +272,17 @@ class MessengerStore:
         refs: list[str] | None = None,
         reply_to: str | None = None,
         ttl_seconds: float | None = None,
+        delivery: str = "",
         now: float | None = None,
     ) -> tuple[list[InboxItem], list[EnvelopeMetadata]]:
         """Mint one envelope per recipient. Returns ``(items, expired)``.
+
+        ``delivery`` is a sender's durable id for this message, the same on
+        every attempt at it: it is noted in the transaction that stores the
+        envelopes, all of a broadcast's together, and a delivery noted before
+        stores nothing and returns no items. The note does not depend on the
+        envelopes: one that was acknowledged or has expired since was still
+        delivered.
 
         The caps are enforced *here*, at the storage boundary, not only in
         the service: :func:`~palaia_hub.messenger.models.check_body` and
@@ -291,34 +300,50 @@ class MessengerStore:
         ids = [uuid.uuid4().hex for _ in recipients]
         with self._lock:
             expired = self._sweep_locked(current)
-            self._conn.executemany(
-                "INSERT INTO messenger_envelopes "
-                "(id, type, sender, addressed_to, recipient, subject, urgency, "
-                " expects_reply, body, refs_json, reply_to, created_at, expires_at, "
-                " state, delivered_at, acked_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL)",
-                [
-                    (
-                        envelope_id,
-                        type,
-                        sender,
-                        addressed_to,
-                        recipient,
-                        clean_subject,
-                        urgency,
-                        int(expects_reply),
-                        clean_body,
-                        refs_json,
-                        reply_to,
-                        current,
-                        expires_at,
-                    )
-                    for envelope_id, recipient in zip(ids, recipients, strict=True)
-                ],
-            )
-            self._conn.commit()
+            # Everything or nothing: a write that fails halfway must leave no
+            # receipt for the next commit to keep.
+            with self._conn:
+                if delivery and not taken_deliveries.take(self._conn, delivery, current):
+                    return [], expired
+                self._conn.executemany(
+                    "INSERT INTO messenger_envelopes "
+                    "(id, type, sender, addressed_to, recipient, subject, urgency, "
+                    " expects_reply, body, refs_json, reply_to, created_at, expires_at, "
+                    " state, delivered_at, acked_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NULL, NULL)",
+                    [
+                        (
+                            envelope_id,
+                            type,
+                            sender,
+                            addressed_to,
+                            recipient,
+                            clean_subject,
+                            urgency,
+                            int(expects_reply),
+                            clean_body,
+                            refs_json,
+                            reply_to,
+                            current,
+                            expires_at,
+                        )
+                        for envelope_id, recipient in zip(ids, recipients, strict=True)
+                    ],
+                )
             items = [_row_to_item(row) for row in self._rows_by_ids_locked(ids)]
         return items, expired
+
+    def is_taken(self, delivery: str) -> bool:
+        """Whether the message of ``delivery`` was stored before."""
+        with self._lock:
+            return bool(delivery) and taken_deliveries.is_taken(self._conn, delivery)
+
+    def forget_deliveries(self, keep: Collection[str], *, now: float | None = None) -> int:
+        """Drop the old receipts except those of the deliveries in ``keep``,
+        which their sender can still send again; how many went."""
+        before = self._now(now) - taken_deliveries.RETENTION_SECONDS
+        with self._lock, self._conn:
+            return taken_deliveries.forget(self._conn, before=before, keep=keep)
 
     def _rows_by_ids_locked(self, ids: Sequence[str]) -> list[sqlite3.Row]:
         if not ids:

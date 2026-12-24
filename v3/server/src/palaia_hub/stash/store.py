@@ -35,10 +35,11 @@ import json
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
+from .. import taken_deliveries
 from ..i18n import define_messages
 from ..security.files import harden_sqlite_database
 from .models import StashEntry, StashError
@@ -136,7 +137,7 @@ class StashStore:
         self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.executescript(_SCHEMA_SQL)
+        self._conn.executescript(_SCHEMA_SQL + taken_deliveries.SCHEMA_SQL)
         self._conn.commit()
         # SPEC-502: stash entries are hand-off payloads between agents —
         # nothing about them is public. The database and its write-ahead
@@ -209,6 +210,45 @@ class StashStore:
         Raises :class:`StashError` if the JSON-encoded value exceeds
         ``entry_limit_bytes``. Returns ``(size_bytes, evicted_labels)``.
         """
+        written = self._write(
+            namespace,
+            key,
+            value,
+            ttl_seconds=ttl_seconds,
+            stale_after_seconds=stale_after_seconds,
+            now=now,
+        )
+        assert written is not None  # only a delivery can have been taken before
+        return written
+
+    def set_once(
+        self, namespace: str, key: str, value: Any, *, delivery: str, now: float | None = None
+    ) -> tuple[int, list[str]] | None:
+        """:meth:`set`, once per ``delivery`` (an automation's durable id for
+        it): ``None``, and nothing written, when that delivery was written
+        before. A second write would undo what happened to the entry since:
+        a newer value, or an agent that took it and deleted it. The entry and
+        the receipt are one transaction."""
+        return self._write(namespace, key, value, delivery=delivery, now=now)
+
+    def forget_deliveries(self, keep: Collection[str], *, now: float | None = None) -> int:
+        """Drop the old receipts except those of the deliveries in ``keep``,
+        which the outbox can still send again; how many went."""
+        before = self._now(now) - taken_deliveries.RETENTION_SECONDS
+        with self._lock, self._conn:
+            return taken_deliveries.forget(self._conn, before=before, keep=keep)
+
+    def _write(
+        self,
+        namespace: str,
+        key: str,
+        value: Any,
+        *,
+        ttl_seconds: float | None = None,
+        stale_after_seconds: float | None = None,
+        delivery: str = "",
+        now: float | None = None,
+    ) -> tuple[int, list[str]] | None:
         current = self._now(now)
         encoded = json.dumps(value)
         size_bytes = len(encoded.encode("utf-8"))
@@ -230,7 +270,9 @@ class StashStore:
         # overwrite of the store's only (or largest) entry.
         expires_at = current + ttl_seconds if ttl_seconds is not None else None
         stale_at = current + stale_after_seconds if stale_after_seconds is not None else None
-        with self._lock:
+        with self._lock, self._conn:
+            if delivery and not taken_deliveries.take(self._conn, delivery, current):
+                return None
             self._purge_hard_expired_locked(current)
             existing = self._conn.execute(
                 "SELECT size_bytes, created_at FROM stash_entries WHERE namespace = ? AND key = ?",
@@ -262,7 +304,6 @@ class StashStore:
                     size_bytes,
                 ),
             )
-            self._conn.commit()
         return size_bytes, evicted
 
     def get(self, namespace: str, key: str, *, now: float | None = None) -> StashEntry | None:

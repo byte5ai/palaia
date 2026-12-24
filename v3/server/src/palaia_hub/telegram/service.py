@@ -228,6 +228,17 @@ class SecretReader(Protocol):
         ...
 
 
+def _update_id(message: InboundMessage) -> str:
+    """One Telegram update's durable id: a redelivered update keeps it (so
+    its receiver takes it once), every edit of a message is an update of its
+    own and gets its own."""
+    edited = "-edited" if message.edited else ""
+    return (
+        f"palaia-telegram-{message.bot}-{message.chat_ref}-{message.message_id}{edited}"
+        f"-u{message.update_id}"
+    )
+
+
 class MessengerSink(Protocol):
     """What a ``kind: messenger`` destination needs of the messenger.
 
@@ -250,6 +261,7 @@ class MessengerSink(Protocol):
         reply_to: str | None = None,
         ttl_seconds: float | None = None,
         readable_vaults: frozenset[str] | None = None,
+        delivery: str = "",
     ) -> Any: ...
 
 
@@ -818,6 +830,7 @@ class TelegramService:
             body=self._body(message),
             urgency=destination.urgency,
             expects_reply=False,
+            delivery=_update_id(message),
         )
         return f"relayed to messenger recipient {destination.to!r} as the owner"
 
@@ -886,14 +899,7 @@ class TelegramService:
                 "needs a Telegram send permission for this chat)."
             )
         )
-        # One key per Telegram update: a redelivered update keeps it (the
-        # target is handed it once), every edit of a message is an update
-        # of its own and gets its own.
-        edited = "-edited" if message.edited else ""
-        call_id = (
-            f"palaia-telegram-{message.bot}-{message.chat_ref}-{message.message_id}{edited}"
-            f"-u{message.update_id}"
-        )
+        call_id = _update_id(message)
 
         async def relay(answer: str) -> None:
             await self.reply_to_origin(message, answer, sender=f"target:{name}")

@@ -14,7 +14,7 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,7 +23,9 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
+from .. import taken_deliveries
 from ..security.files import harden_file
+from ..sqlite_columns import add_missing_columns
 from ..vault.atomic import atomic_write_text
 from .models import AgentDefinition, AgentSpec, RunOutcome, RunRecord, TriggerKind, check_name
 from .texts import T
@@ -211,7 +213,7 @@ CREATE TABLE IF NOT EXISTS taken_deliveries (
 """
 
 #: How long the journal remembers which automation deliveries an agent took
-#: (#1260): longer than the automations' outbox keeps one waiting.
+#: (#1260) once the automations' outbox can no longer send them again.
 TAKEN_DELIVERIES_DAYS = 30
 
 
@@ -237,9 +239,8 @@ class AgentJournal:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(_SCHEMA)
-        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(orders)")}
-        if "delivery" not in columns:  # a journal from before rc24
-            self._conn.execute("ALTER TABLE orders ADD COLUMN delivery TEXT NOT NULL DEFAULT ''")
+        # A journal from before rc24.
+        add_missing_columns(self._conn, (("orders", "delivery", "TEXT NOT NULL DEFAULT ''"),))
         self._conn.commit()
         harden_file(self.path)
 
@@ -394,17 +395,17 @@ class AgentJournal:
         return [str(row["outcome"]) for row in rows]
 
     def forget(self, agent: str) -> None:
-        with self._lock:
-            for table in (
-                "runs",
-                "proactive",
-                "schedule_state",
-                "step_data",
-                "orders",
-                "taken_deliveries",
-            ):
+        """Remove everything about ``agent``, except that the orders it ran
+        were taken: the outbox may still send one of them again, and a new
+        agent of the same name must not run it a second time."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "DELETE FROM taken_deliveries WHERE delivery IN "
+                "(SELECT delivery FROM orders WHERE agent = ? AND delivery != '')",
+                (agent,),
+            )
+            for table in ("runs", "proactive", "schedule_state", "step_data", "orders"):
                 self._conn.execute(f"DELETE FROM {table} WHERE agent = ?", (agent,))  # noqa: S608
-            self._conn.commit()
 
     # ------------------------------------------------------------- orders
 
@@ -413,10 +414,6 @@ class AgentJournal:
         for it) was taken; ``None`` when that delivery was taken before."""
         with self._lock, self._conn:
             if delivery:
-                self._conn.execute(
-                    "DELETE FROM taken_deliveries WHERE at < ?",
-                    (now_iso(datetime.now(UTC) - timedelta(days=TAKEN_DELIVERIES_DAYS)),),
-                )
                 taken = self._conn.execute(
                     "INSERT INTO taken_deliveries (delivery, agent, at) VALUES (?, ?, ?) "
                     "ON CONFLICT (delivery) DO NOTHING",
@@ -430,6 +427,18 @@ class AgentJournal:
                 (agent, automation, text, now_iso(), delivery),
             )
             return int(cursor.lastrowid or 0)
+
+    def is_taken(self, delivery: str) -> bool:
+        """Whether an agent took the order of ``delivery`` before."""
+        with self._lock:
+            return bool(delivery) and taken_deliveries.is_taken(self._conn, delivery)
+
+    def forget_deliveries(self, keep: Collection[str]) -> int:
+        """Drop the old receipts except those of the deliveries in ``keep``,
+        which the outbox can still send again (rc24 review); how many went."""
+        before = now_iso(datetime.now(UTC) - timedelta(days=TAKEN_DELIVERIES_DAYS))
+        with self._lock, self._conn:
+            return taken_deliveries.forget(self._conn, before=before, keep=keep)
 
     def drop_order(self, order_id: int) -> None:
         """Remove an order no run carries out. Its delivery counts as not

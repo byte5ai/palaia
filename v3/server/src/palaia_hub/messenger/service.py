@@ -45,7 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any, Protocol
 
 from ..directory.models import (
@@ -609,13 +609,14 @@ class MessengerService:
         reply_to: str | None = None,
         ttl_seconds: float | None = None,
         readable_vaults: frozenset[str] | None = None,
+        delivery: str = "",
     ) -> SendResult:
         """Owner control: send as the hub's owner (SPEC-405 deliverable #2,
         MASTERPLAN §5.4 trust rule #7 — "the human can ... join in").
 
         No SPEC-402 session secret is checked here — there is no session to
         prove one for. This is safe only because of who calls it, and there
-        are exactly two callers, neither of which lets an MCP client choose
+        are exactly three callers, none of which lets an MCP client choose
         what gets sent as the owner:
 
         1. :mod:`palaia_hub.messenger_api`'s ``POST /api/messenger/send``,
@@ -634,12 +635,22 @@ class MessengerService:
            chat to one recipient, and the relayed words are a human's, not
            the owner's own; the threat model's Telegram section (B7) is
            where that residual risk is stated.
+        3. An automation's ``messenger`` action
+           (:class:`palaia_hub.automations.dispatcher.AutomationDispatcher`,
+           issue #1103): the recipient, type and urgency are the ones the
+           owner saved in the automation; the event fills the subject and the
+           body.
+
+        ``delivery`` is the caller's durable id for this one message, the
+        same on every attempt at it. A message stored under it before is not
+        stored again, whatever became of it or of its recipients since, and
+        the result then names no envelope.
 
         The sender is always :data:`~palaia_hub.messenger.models.OWNER_HANDLE`,
         and a reply is not fenced to a thread the owner already took part in
         — reading along and then answering is exactly trust rule #7's "join
         in", so the fence :meth:`send` applies to an ordinary session does
-        not apply here. A third caller needs the same kind of argument
+        not apply here. A fourth caller needs the same kind of argument
         written down here before it is added.
         """
         return await self._send(
@@ -655,6 +666,7 @@ class MessengerService:
             ttl_seconds=ttl_seconds,
             readable_vaults=readable_vaults,
             fence_reply=False,
+            delivery=delivery,
         )
 
     async def _send(
@@ -672,6 +684,7 @@ class MessengerService:
         ttl_seconds: float | None,
         readable_vaults: frozenset[str] | None,
         fence_reply: bool,
+        delivery: str = "",
     ) -> SendResult:
         """The validate-address-store pipeline shared by :meth:`send` (an
         authenticated session, fenced to threads it took part in) and
@@ -680,6 +693,12 @@ class MessengerService:
         implementation of "what a send actually does", not two copies that
         could drift.
         """
+        taken = await asyncio.to_thread(self._store.is_taken, delivery) if delivery else False
+        if taken:
+            # Before anything is checked: the recipient may be gone by now,
+            # and the message was delivered all the same.
+            logger.info("messenger: %s was delivered before; not sent again", delivery)
+            return SendResult(envelopes=[], recipients=[], broadcast_query=None)
         clean_refs = check_refs(refs)
         self._check_refs_resolve(clean_refs, readable_vaults)
         parent = await self._reply_target(reply_to)
@@ -724,6 +743,7 @@ class MessengerService:
             refs=clean_refs,
             reply_to=reply_to,
             ttl_seconds=ttl_seconds,
+            delivery=delivery,
         )
         self._emit_expired(expired)
         for item in items:
@@ -737,6 +757,11 @@ class MessengerService:
             recipients=[item.recipient for item in items],
             broadcast_query=broadcast,
         )
+
+    async def forget_deliveries(self, keep: Collection[str]) -> int:
+        """Drop the old receipts of messages sent under a ``delivery`` id,
+        except for those that can still be sent again (``keep``)."""
+        return await asyncio.to_thread(self._store.forget_deliveries, keep)
 
     def _check_refs_resolve(self, refs: list[str], readable_vaults: frozenset[str] | None) -> None:
         if not refs:
