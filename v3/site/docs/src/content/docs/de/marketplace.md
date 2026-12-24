@@ -11,7 +11,7 @@ translated_from:
   keeping-tools-current: "6aa677926b"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
-  finance: "e14ce0514b"
+  finance: "e393acc458"
   x: "ff2af41569"
   if-nothing-here-fits: "5c3242a45a"
 ---
@@ -309,8 +309,8 @@ ihn wie jedes andere Add-on.
 **Finance** ist palaias zweites eigenes Add-on, veröffentlicht unter
 [byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
 Es gibt deinen KI-Apps Kurse, Verläufe und Indikatoren für Aktien, ETFs,
-Währungen und Krypto und führt dein Portfolio und deine Watchlists. Du
-findest es unter **Add-ons › Entdecken** und installierst es wie jedes
+Währungen und Krypto, führt dein Portfolio und deine Watchlists und kann
+deine deutschen Bankkonten und Depots lesen (Beta). Du findest es unter **Add-ons › Entdecken** und installierst es wie jedes
 andere Add-on.
 
 - **Marktdaten-Dienste.** Das Installationsformular listet die Dienste auf,
@@ -326,8 +326,19 @@ andere Add-on.
   Portfolio bleibt. Jedes
   Feld sagt, welche Bedingungen des Dienstes gelten; die meisten erlauben
   nur die private Nutzung.
-- **Welche Tools deine KI sieht.** Die Tools für Marktdaten, Portfolio und
-  Watchlist lassen sich jeweils ausschalten, damit die Tool-Liste kurz
+- **Deine Bank, nur lesend (Beta).** Wenn du in den Einstellungen eine
+  Bankverbindung und ihre PIN einträgst, können deine KI-Apps Salden,
+  Buchungen und Depots deutscher Banken über FinTS lesen. Überweisen oder
+  handeln können sie nie. Getestet ist das bisher nur mit einer erfundenen
+  Bank, noch nicht mit einer echten; vergleich die ersten Ergebnisse also mit
+  deiner Bank. Die PIN bleibt auf deinem Server, damit das Lesen ohne dich
+  funktioniert; prüf, ob deine Bank das Speichern erlaubt, lies zuerst die
+  [Bedingungen](https://github.com/byte5ai/palaia-finance/blob/main/BANK-ACCESS-TERMS.md)
+  und gib die PIN nie einer KI. Was du eintragen musst, steht in der
+  [Anleitung zum Bankzugang](https://github.com/byte5ai/palaia-finance/blob/main/docs/banking.md).
+  Ohne Bankverbindung wird keine Bank kontaktiert.
+- **Welche Tools deine KI sieht.** Die Tools für Marktdaten, Portfolio,
+  Watchlist und Bank lassen sich jeweils ausschalten, damit die Tool-Liste kurz
   bleibt.
 - **Dein Portfolio bleibt auf deinem Server.** Es liegt im eigenen Speicher
   des Add-ons, bleibt erhalten, wenn du die Tools ausschaltest, und bleibt

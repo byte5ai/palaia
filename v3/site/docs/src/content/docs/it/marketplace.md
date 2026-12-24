@@ -11,7 +11,7 @@ translated_from:
   keeping-tools-current: "6aa677926b"
   new-add-on-versions-without-a-palaia-update: "d87721e5ff"
   the-browser: "26a3b5d41e"
-  finance: "e14ce0514b"
+  finance: "e393acc458"
   x: "ff2af41569"
   if-nothing-here-fits: "5c3242a45a"
 ---
@@ -281,8 +281,9 @@ Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
 
 **Finance** è il secondo componente aggiuntivo di palaia, pubblicato da
 [byte5ai/palaia-finance](https://github.com/byte5ai/palaia-finance#readme).
-Dà alle tue app di AI prezzi, storico e indicatori per azioni, ETF, valute e cripto, e
-tiene il tuo portafoglio e le tue liste di osservazione. Lo trovi in **Componenti
+Dà alle tue app di AI prezzi, storico e indicatori per azioni, ETF, valute e cripto,
+tiene il tuo portafoglio e le tue liste di osservazione, e può leggere i tuoi conti e
+depositi titoli presso banche tedesche (beta). Lo trovi in **Componenti
 aggiuntivi › Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
 
 - **Servizi di dati di mercato.** Il modulo di installazione elenca i servizi che il
@@ -295,8 +296,19 @@ aggiuntivi › Sfoglia** e lo installi come qualsiasi altro componente aggiuntiv
   seguito, apri il pulsante a ingranaggio **Impostazioni** del componente aggiuntivo installato; il tuo portafoglio
   resta. Ogni campo dice quali condizioni del servizio valgono; la maggior parte permette
   solo l'uso personale.
+- **La tua banca, in sola lettura (beta).** Se inserisci nelle impostazioni una
+  connessione bancaria e il suo PIN, le tue app di AI possono leggere saldi, movimenti e
+  depositi titoli di banche tedesche tramite FinTS. Non possono mai trasferire denaro né
+  fare operazioni di borsa. Finora è stato provato solo con una banca inventata, non
+  ancora con una vera: confronta quindi i primi risultati con la tua banca. Il PIN resta
+  sul tuo server perché la lettura funzioni senza di te; verifica che la tua banca
+  permetta di conservarlo, leggi prima le
+  [condizioni](https://github.com/byte5ai/palaia-finance/blob/main/BANK-ACCESS-TERMS.md)
+  e non dare mai il PIN a un'AI. La
+  [guida all'accesso bancario](https://github.com/byte5ai/palaia-finance/blob/main/docs/banking.md)
+  dice che cosa inserire. Senza una connessione non viene contattata nessuna banca.
 - **Quali strumenti vede la tua AI.** Gli strumenti per i dati di mercato, il
-  portafoglio e le liste di osservazione si possono disattivare uno per uno, per tenere
+  portafoglio, le liste di osservazione e la banca si possono disattivare uno per uno, per tenere
   corto l'elenco degli strumenti.
 - **Il tuo portafoglio resta sul tuo server.** Sta nello spazio di archiviazione del
   componente aggiuntivo, resta quando disattivi gli strumenti e resta anche quando

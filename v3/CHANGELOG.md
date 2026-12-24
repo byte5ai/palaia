@@ -36,6 +36,13 @@ capability a user would notice.
   Remove and Close are icons.
 - **An update that fails keeps its dialog open** with the reason, ready
   to try again.
+- **Finance 0.2.0-rc3 in the catalog, with read-only access to German
+  banks as a beta** (#1276). Your AI apps can read balances, bookings and
+  depots, never transfer money or trade. It has been tested with an
+  invented bank only, not yet with a real one. Finance also speaks your
+  language now, and you tick its market data services in a list. Every
+  server with the online catalog gets it as an update, without a new
+  palaia version.
 
 ### Network route
 
