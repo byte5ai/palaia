@@ -20,7 +20,7 @@ running. An add-on from a list your server follows is marked **From your
 add-on list**, and one you added yourself **Added by you**. palaia vouches
 only for its own add-ons, so installing either of the other two shows a "Not
 reviewed by palaia" note first. The names, descriptions and settings of
-Browser and X appear in the dashboard's language, and search finds them in
+palaia's own add-ons appear in the dashboard's language, and search finds them in
 that language too.
 
 Every add-on card in **Browse** has an **Install** button. For skills,
@@ -271,8 +271,10 @@ currencies and crypto, keeps your portfolio and watchlists, and can read
 your German bank accounts and depots (beta). Find it under
 **Add-ons › Browse** and install it like any other add-on.
 
-- **Market data services.** The install form lists the services the add-on
-  asks, in order. The default needs no key: exchange rates from the ECB,
+- **Market data services.** This setting is a list: tick the services you
+  want and order them with the up and down buttons. The add-on asks them in
+  that order. A service that needs a key shows its key field right under it.
+  The default needs no key: exchange rates from the ECB,
   stock and ETF lookup by name, ISIN or WKN, and crypto prices. Services that
   need your own account (EODHD, Massive, Alpha Vantage, CoinTracking) or take
   an optional key (CoinMarketCap, CoinGecko, OpenFIGI) have a field for it:
