@@ -14,10 +14,10 @@ capability a user would notice.
 
 ### Add-ons
 
-- **Removing an add-on keeps its data.** Its tools and the keys you entered
-  for it go; what it saved on your server (for Finance, your portfolio and
-  watchlists) stays and is back when you install it again. You can delete
-  it with the add-on, or later under "Kept data".
+- **Removing an add-on keeps its data** (#1275). Its tools and the keys
+  you entered for it go; what it saved on your server (for Finance, your
+  portfolio and watchlists) stays and is back when you install it again.
+  You can delete it with the add-on, or later under "Kept data".
 - **"Reviewed by palaia" now marks only palaia's own add-ons.** An add-on
   from another list says where it comes from, and one you added says so.
 - **The add-on page no longer claims more than is true.** After an install

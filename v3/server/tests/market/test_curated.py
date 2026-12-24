@@ -595,8 +595,7 @@ async def test_a_configured_index_keeps_palaias_own_add_ons(
 
     assert [entry.id for entry in configured(result)] == ["team.tool"]
     bundled = {
-        entry.id: entry
-        for entry in index_entries(load_starter_index(), provenance="official")
+        entry.id: entry for entry in index_entries(load_starter_index(), provenance="official")
     }
     assert result.entries[0] == bundled[OFFICIAL[0]]
 
