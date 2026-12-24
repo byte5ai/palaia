@@ -63,6 +63,10 @@ capability a user would notice.
   being left on its direct way out, and starts again once the route works.
 - **A stopped browser add-on with its own route settings from rc22 stays
   stopped** when palaia moves those settings.
+- **You can go back to rc23 without restoring a backup first** (#1271).
+  What palaia needs to remember about the route's password and auth key is
+  no longer in `config.yaml`, where rc23 would have refused it and not
+  started.
 - **The network page now keeps a secret that an agent target uses
   owner-only**, as the secrets page already did.
 
@@ -80,7 +84,30 @@ capability a user would notice.
 ### Messenger
 
 - **A long messenger message to a palaia agent is no longer cut off.** A
-  message with too many references is refused with what to do instead.
+  message with too many references is refused with what to do instead, and
+  AI apps are told the limit beforehand.
+
+### Backups
+
+- **A backup taken after a restore that was cut off uses the restored
+  backup password** (#1258), no longer the one from before the restore.
+
+### Tidying up memories
+
+- **Undoing a move that was cut off by a restart is now finished** (#1258)
+  instead of leaving the note at its old place with the changed text.
+- **An undone change is no longer also shown as in progress.**
+
+### Agent rules
+
+- **Removing a rule can no longer cut your agents' briefing short**
+  (#1258). If the rules it replaced would then be too long together,
+  palaia says so instead.
+- **Every rule changed by removing another one gets its own version** you
+  can go back to.
+- **A faulty report from a computer no longer blocks its later ones.**
+- **A folder such as `/rootdata` is no longer taken for one in root's home
+  folder**, so it no longer gets another project's rules.
 
 ### palaia agents
 
