@@ -209,17 +209,24 @@ class ArchivePlan:
     A plain archive checks the decision again when it starts reading the
     home, under :func:`~palaia_hub.backup_crypto.plain_archive_lease`, and
     holds that lease until the last file is read: a password set in between
-    refuses the archive, and one set while it is written waits for it.
+    refuses the archive, and one set while it is written waits for it. An
+    encrypted archive checks its key again too, under the restore lock it
+    reads the home with: one restored or changed in between refuses the
+    archive (:func:`~palaia_hub.backup_crypto.require_same_key`).
     """
 
     def __init__(self, home: Path) -> None:
         self.home = home
         try:
-            self.sealing = backup_crypto.load_sealing(home)
-        except backup_crypto.BackupKeyFileError as exc:
+            # Under the restore lock, which first finishes a restore a
+            # process end cut off (issue #1258): that restore can bring
+            # another key file, and the archive must be encrypted with it.
+            with restore.backup_lease(home):
+                self.sealing = backup_crypto.load_sealing(home)
+                if self.sealing is None and backup_crypto.credentials_stored(home):
+                    raise BackupError(str(backup_crypto.plain_archive_refusal(home)))
+        except (backup_crypto.BackupKeyFileError, restore.RestoreError) as exc:
             raise BackupError(str(exc)) from exc
-        if self.sealing is None and backup_crypto.credentials_stored(home):
-            raise BackupError(str(backup_crypto.plain_archive_refusal(home)))
 
     @property
     def encrypted(self) -> bool:
@@ -911,6 +918,7 @@ def _build_in_thread(
     sink: queue.Queue[bytes | BaseException | None],
     cancelled: threading.Event,
     leased: bool,
+    sealing: backup_crypto.Sealing | None,
 ) -> None:
     writer = _QueueWriter(sink, cancelled)
     try:
@@ -925,6 +933,11 @@ def _build_in_thread(
                 try:
                     stack.enter_context(backup_crypto.plain_archive_lease(home))
                 except backup_crypto.PlainArchiveRefusedError as exc:
+                    raise BackupError(str(exc)) from exc
+            if sealing is not None:
+                try:
+                    backup_crypto.require_same_key(home, sealing)
+                except backup_crypto.BackupKeyFileError as exc:
                     raise BackupError(str(exc)) from exc
             readback = _ReadBack()
             stack.callback(readback.close)
@@ -957,13 +970,17 @@ def iter_archive_bytes(home: Path) -> Iterator[bytes]:
     return ArchivePlan(home).iter_bytes()
 
 
-def _iter_plain_archive_bytes(home: Path, *, leased: bool) -> Iterator[bytes]:
+def _iter_plain_archive_bytes(
+    home: Path, *, leased: bool, sealing: backup_crypto.Sealing | None = None
+) -> Iterator[bytes]:
     """Yield the ``tar.gz`` of ``home`` in chunks, building it on a worker
     thread as it goes.
 
     ``leased``: the ``tar.gz`` is the archive itself (no backup password),
     so the build holds :func:`~palaia_hub.backup_crypto.plain_archive_lease`
-    while it reads the home. Inside an encrypted archive it needs none.
+    while it reads the home. Inside an encrypted archive it needs none;
+    ``sealing`` is then what that archive is encrypted with, checked to be
+    still the home's before anything is read.
 
     A synchronous generator on purpose: FastAPI/Starlette hand a sync
     generator's ``content`` to
@@ -979,7 +996,7 @@ def _iter_plain_archive_bytes(home: Path, *, leased: bool) -> Iterator[bytes]:
     cancelled = threading.Event()
     builder = threading.Thread(
         target=_build_in_thread,
-        args=(home, sink, cancelled, leased),
+        args=(home, sink, cancelled, leased, sealing),
         daemon=True,
         name="palaia-backup-build",
     )
@@ -1016,7 +1033,7 @@ def _iter_sealed_archive_bytes(home: Path, sealing: backup_crypto.Sealing) -> It
 
     def _seal() -> None:
         writer = _QueueWriter(sink, cancelled)
-        plain = _iter_plain_archive_bytes(home, leased=False)
+        plain = _iter_plain_archive_bytes(home, leased=False, sealing=sealing)
         try:
             backup_crypto.write_sealed_archive(plain, sealing, writer)  # type: ignore[arg-type]
             writer.close_out()

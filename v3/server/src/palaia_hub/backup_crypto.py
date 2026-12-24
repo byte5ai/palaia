@@ -121,6 +121,9 @@ _T = define_messages(
             "is lost.",
             "enter_current": "Enter the current backup password.",
             "not_set": "No backup password is set yet.",
+            "key_changed_meanwhile": "the backup password changed while this backup was "
+            "being prepared, so it "
+            "was not written with the old one. Start the backup again.",
             "password_set_meanwhile": "a backup password was set while this backup was being "
             "prepared, so it is written encrypted from now on. Start the backup again.",
             "key_missing": "this hub stores credentials or sign-ins to outside servers, but "
@@ -159,6 +162,10 @@ _T = define_messages(
             "wenn es verloren ist.",
             "enter_current": "Gib das aktuelle Backup-Passwort ein.",
             "not_set": "Es ist noch kein Backup-Passwort gesetzt.",
+            "key_changed_meanwhile": "Während dieses Backup vorbereitet wurde, "
+            "hat sich das Backup-Passwort "
+            "geändert, deshalb wurde es nicht mit dem alten geschrieben. Starte das "
+            "Backup noch einmal.",
             "password_set_meanwhile": "Während dieses Backup vorbereitet wurde, wurde ein "
             "Backup-Passwort gesetzt, deshalb wird es ab jetzt verschlüsselt geschrieben. "
             "Starte das Backup noch einmal.",
@@ -201,6 +208,10 @@ _T = define_messages(
             "reemplázala si la perdiste.",
             "enter_current": "Escribe la contraseña actual de las copias de seguridad.",
             "not_set": "Todavía no hay contraseña de copias de seguridad.",
+            "key_changed_meanwhile": "La contraseña de las copias de seguridad "
+            "cambió mientras se preparaba "
+            "esta copia, así que no se escribió con la anterior. Vuelve a iniciar la "
+            "copia.",
             "password_set_meanwhile": "Se fijó una contraseña mientras se preparaba esta "
             "copia, así que desde ahora se escribe cifrada. Vuelve a iniciar la copia.",
             "key_missing": "Este hub guarda credenciales o inicios de sesión en servidores "
@@ -241,6 +252,10 @@ _T = define_messages(
             "remplace-le s'il est perdu.",
             "enter_current": "Saisis le mot de passe actuel des sauvegardes.",
             "not_set": "Aucun mot de passe de sauvegarde n'est encore défini.",
+            "key_changed_meanwhile": "Le mot de passe des sauvegardes a changé pendant "
+            "la préparation de cette "
+            "sauvegarde, elle n'a donc pas été écrite avec l'ancien. Relance la "
+            "sauvegarde.",
             "password_set_meanwhile": "Un mot de passe de sauvegarde a été défini pendant la "
             "préparation de cette sauvegarde, elle est donc écrite chiffrée à partir de "
             "maintenant. Relance la sauvegarde.",
@@ -280,6 +295,9 @@ _T = define_messages(
             "sostituiscila se l'hai persa.",
             "enter_current": "Inserisci la password attuale dei backup.",
             "not_set": "Non è ancora impostata nessuna password dei backup.",
+            "key_changed_meanwhile": "La password dei backup è cambiata mentre "
+            "questo backup veniva preparato, "
+            "quindi non è stato scritto con quella vecchia. Avvia di nuovo il backup.",
             "password_set_meanwhile": "Mentre questo backup veniva preparato è stata "
             "impostata una password, quindi da ora viene scritto cifrato. Avvia di nuovo il "
             "backup.",
@@ -541,6 +559,14 @@ def load_sealing(home: Path) -> Sealing | None:
     except (ValueError, KeyError, TypeError, pyrage.RecipientError) as exc:
         raise BackupKeyFileError(_T("key_damaged", path=path)) from exc
     return Sealing(recipient=recipient, key_file=key_file, set_at=set_at)
+
+
+def require_same_key(home: Path, sealing: Sealing) -> None:
+    """Refuse an encrypted archive whose key is no longer the hub's (issue
+    #1258): the password set now would not open it. Raises
+    :class:`BackupKeyFileError`."""
+    if load_sealing(home) != sealing:
+        raise BackupKeyFileError(_T("key_changed_meanwhile"))
 
 
 def _check_new_password(password: object) -> str:

@@ -29,8 +29,8 @@ from typing import Any
 
 import pytest
 
-from palaia_hub import restore
-from palaia_hub.backup import BackupError, write_archive_file
+from palaia_hub import backup_crypto, restore
+from palaia_hub.backup import ArchivePlan, BackupError, write_archive_file
 from palaia_hub.restore import JOURNAL_NAME, RestoreError, finish_interrupted, restore_archive
 from palaia_hub.state.harness import Scenario, run_matrix
 
@@ -500,3 +500,67 @@ def test_a_start_leaves_a_restore_an_earlier_build_runs_alone(
     finish_interrupted(into)
     assert not (into / JOURNAL_NAME).exists()
     assert not staging.exists()
+
+
+# ------------------- #1258: a backup's key and a cut-off restore
+
+
+OLD_PASSWORD = "the old backup password"
+NEW_PASSWORD = "the restored backup password"
+
+
+def _cut_off_before_the_first_move(
+    archive: Path, into: Path, password: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A restore whose process ends once its journal says ``moving``."""
+
+    def gone(src: Path, dst: Path) -> None:
+        raise _Gone()
+
+    real = restore._move
+    monkeypatch.setattr(restore, "_move", gone)
+    with pytest.raises(_Gone):
+        restore_archive(archive, into, password=lambda: password, replace=True)
+    monkeypatch.setattr(restore, "_move", real)
+    assert json.loads((into / JOURNAL_NAME).read_bytes())["state"] == "moving"
+
+
+def _hub_with_an_unfinished_restore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    source = tmp_path / "source"
+    _home(source, "backup")
+    backup_crypto.set_password(source, NEW_PASSWORD)
+    archive, _ = write_archive_file(source, tmp_path / "palaia-backup.zip", mode=0o600)
+    into = tmp_path / "home"
+    _home(into, "old")
+    backup_crypto.set_password(into, OLD_PASSWORD)
+    _cut_off_before_the_first_move(archive, into, NEW_PASSWORD, monkeypatch)
+    return into
+
+
+def test_a_backup_after_a_cut_off_restore_uses_the_restored_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The backup read the key first and finished the restore after: the
+    restored data was encrypted with the password from before it."""
+    into = _hub_with_an_unfinished_restore(tmp_path, monkeypatch)
+
+    taken, _ = write_archive_file(into, tmp_path / "taken.zip", mode=0o600)
+
+    again = tmp_path / "again"
+    restore_archive(taken, again, password=lambda: NEW_PASSWORD)
+    assert (again / "config.yaml").read_text() == "version: backup\n"
+
+
+def test_a_backup_whose_key_changed_before_it_reads_the_home_is_refused(tmp_path: Path) -> None:
+    """The key is checked again under the lock the home is read with."""
+    home = tmp_path / "home"
+    _home(home, "one")
+    backup_crypto.set_password(home, OLD_PASSWORD)
+    plan = ArchivePlan(home)
+    backup_crypto.replace_password(home, NEW_PASSWORD)
+    target = tmp_path / "taken.zip"
+
+    with pytest.raises(BackupError, match="password changed"):
+        write_archive_file(home, target, mode=0o600, plan=plan)
+
+    assert not target.exists() and not list(tmp_path.glob("*.part"))
