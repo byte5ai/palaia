@@ -6,11 +6,11 @@ translated_from:
   _intro: "23e0e9d05f"
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
-  how-each-app-gets-them: "93fe229222"
+  how-each-app-gets-them: "ab909a35b6"
   keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
-  hooks-for-every-app: "583e53b909"
-  set-up-a-computer: "3ab0c7cf35"
-  let-your-ai-manage-the-rules: "a4c007d83f"
+  hooks-for-every-app: "635609a053"
+  set-up-a-computer: "444570c954"
+  let-your-ai-manage-the-rules: "bcc5a300be"
 ---
 
 Ripeti ai tuoi agenti AI sempre le stesse cose: messaggi di commit in
@@ -82,14 +82,22 @@ progetto, e quanto è lungo.
 | Codex | all'inizio della sessione, tramite il suo hook (o in `AGENTS.md`) |
 | Gemini CLI | all'inizio della sessione, tramite il suo hook (o in `GEMINI.md`) |
 | Antigravity | all'inizio della sessione, tramite il suo hook (o in `GEMINI.md` o `AGENTS.md`) |
-| Claude Desktop, claude.ai, ChatGPT, Grok, LM Studio e altre connessioni | le regole per ogni app nelle istruzioni del server, e l'insieme completo con lo strumento `rules_briefing` |
+| Claude Desktop, claude.ai, ChatGPT, Grok, LM Studio e altre connessioni | un breve riassunto delle regole generali nelle istruzioni del server, e tutte le regole che valgono con lo strumento `rules_briefing` |
 
 Le prime quattro app girano sul tuo computer e lì hanno bisogno del
 programma `palaia` (vedi sotto). Le altre non leggono alcun file sul tuo
-computer; ricevono le regole per ogni app con le istruzioni che palaia
-invia al momento della connessione, e possono recuperare il resto, comprese
-le regole di un progetto, con lo strumento `rules_briefing`. Se un'app
-segua o no le istruzioni del server, dipende dall'app.
+computer. Per loro ci sono due vie:
+
+- **Un breve riassunto alla connessione.** Le istruzioni che palaia invia in
+  quel momento contengono le tue regole di tipo *sempre* per ogni app e ogni
+  progetto, quante ce ne stanno, e chiedono all'agente di recuperare il
+  resto. Puoi disattivarlo nella scheda **Regole** con **Invia le regole per
+  tutte le app quando un'app di AI si collega**; allora le istruzioni non
+  contengono regole.
+- **Lo strumento `rules_briefing`.** Restituisce tutte le regole che valgono,
+  anche quelle per una situazione e quelle per un'app o un progetto.
+
+Se un'app segua o no le istruzioni del server, dipende dall'app.
 
 Se un agente parte comunque senza le sue regole, diglielo una volta:
 «Prendi le tue regole da palaia.» Te lo dice anche la skill di palaia.
@@ -150,9 +158,17 @@ palaia agents approve
 
 mostra ogni hook in attesa con il suo comando e te lo chiede. Fino ad
 allora continua a girare la versione che avevi approvato prima, oppure
-nessuna. Codex ti chiede inoltre una volta di fidarti della voce di hook di
-palaia; succede una volta per computer, perché la voce resta uguale quando
-i tuoi hook cambiano.
+nessuna.
+
+Inoltre Codex esegue una voce di hook solo dopo che le hai dato fiducia in
+`/hooks`, e te lo chiede di nuovo quando la voce cambia:
+
+- **La voce propria di palaia**, che porta le regole all'inizio di una
+  sessione, resta uguale quando cambiano le tue regole, i testi o gli hook.
+  Le dai fiducia una volta per computer.
+- **La voce di ognuno dei tuoi hook** cambia quando approvi per esso un nuovo
+  evento, filtro degli strumenti, comando o tempo massimo. Codex allora te lo
+  chiede di nuovo e non esegue l'hook finché non dai fiducia alla nuova voce.
 
 ## Configurare un computer {#set-up-a-computer}
 
@@ -176,7 +192,8 @@ palaia agents repo add ~/code/my-project
 ```
 
 Per un'app che riceve le sue regole tramite hook, palaia aggiorna i file
-anche all'inizio di una sessione. Altrimenti, e quando vuoi, esegui
+anche all'inizio di una sessione, se l'ultima sincronizzazione risale a più
+di dieci minuti prima. Altrimenti, e quando vuoi, esegui
 `palaia agents sync`, a mano o dal tuo scheduler;
 `palaia agents status` mostra ogni file e ogni hook con il suo stato.
 `palaia agents remove` toglie tutto ciò che palaia ha aggiunto su quel
@@ -187,11 +204,15 @@ questo computer** nella scheda **Computer**: alla sua prossima
 sincronizzazione palaia vi toglie i suoi blocchi e hook, e il computer non
 riceve regole, file né hook finché non scegli **Riprendi**. Poi esegui una
 volta `palaia agents sync` su di esso, per configurare di nuovo tutto.
+Fermandolo si cancellano lì anche le tue approvazioni: approva di nuovo i
+tuoi hook con `palaia agents approve`.
 
 ## Fai gestire le regole alla tua AI {#let-your-ai-manage-the-rules}
 
 Con gli strumenti di amministrazione attivi, un'app AI può elencare,
-aggiungere, modificare e ripristinare per te regole, progetti, testi per
-l'agente e hook, e importare regole dai tuoi vecchi appunti. Ogni modifica
+aggiungere, modificare e togliere per te regole, progetti e hook, scrivere i
+testi per l'agente e importare regole dai tuoi vecchi appunti. Può riportare
+una versione precedente di una regola o di un testo per l'agente, ma non di
+un progetto o di un hook. Ogni modifica
 ti mostra prima cosa cambierà e attende la tua conferma. Vedi
 [Fai gestire palaia alla tua AI](/manage-palaia/).

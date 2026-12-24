@@ -655,6 +655,25 @@ describe("signing in with the palaia account (issue 703)", () => {
     expect(await screen.findByText("Already set up Test Client? Then try it")).toBeInTheDocument();
   });
 
+  it("shows a replaced key at once, though the app is signed in too", async () => {
+    const used = { ...KEY, last_used_at: new Date(Date.now() - 120_000).toISOString() };
+    vi.spyOn(api, "listTokens").mockResolvedValue([used]);
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listSignIns").mockResolvedValue([]);
+    vi.spyOn(api, "createToken").mockResolvedValue({
+      info: { ...KEY, id: "tok_new", last_used_at: null },
+      token: "plt_new",
+    });
+    vi.spyOn(api, "revokeToken").mockResolvedValue(undefined);
+
+    mount({ client: SIGNING_CLIENT, signInIssuer: ISSUER });
+    fireEvent.click(await screen.findByRole("button", { name: "Replace access key" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Replace access key" }));
+
+    expect(await screen.findByText(/--token plt_new$/)).toBeInTheDocument();
+    expect(screen.queryByText(/^add /)).not.toBeInTheDocument();
+  });
+
   it("stays with a key the app already has", async () => {
     vi.spyOn(api, "listTokens").mockResolvedValue([
       { ...KEY, last_used_at: new Date(Date.now() - 120_000).toISOString() },

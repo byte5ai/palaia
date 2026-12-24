@@ -1353,6 +1353,22 @@ describe("the official add-on catalog's status (issue 409)", () => {
     await waitFor(() => expect(search).toHaveBeenCalledTimes(2));
   });
 
+  it("shows the updates a newly checked catalog has for installed add-ons", async () => {
+    browse({ ...CATALOG, source: "saved", ok: false, problem: "HTTP 502" });
+    const installed = vi
+      .spyOn(api, "listInstalledAddons")
+      .mockResolvedValue([{ ...INSTALLED_FETCH, update_available: false }]);
+    vi.spyOn(api, "refreshMarketCatalog").mockImplementation(async () => {
+      installed.mockResolvedValue([{ ...INSTALLED_FETCH, update_available: true }]);
+      return { status: "refreshed", catalog: CATALOG };
+    });
+
+    const check = await screen.findByRole("button", { name: "Check again" });
+    expect(screen.getByRole("tab", { name: /Installed/ })).not.toHaveTextContent("1");
+    fireEvent.click(check);
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Installed/ })).toHaveTextContent("1"));
+  });
+
   it("names the bundled catalog when nothing was ever loaded online", async () => {
     browse({ ...CATALOG, source: "bundled", ok: false, problem: "network error" });
     expect(await screen.findByText(/shows the one that came with this palaia version/)).toBeInTheDocument();

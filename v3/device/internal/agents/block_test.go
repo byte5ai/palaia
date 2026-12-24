@@ -223,3 +223,20 @@ func TestSpliceRefusesContentWithAMarker(t *testing.T) {
 		t.Errorf("state %s", fw.f.State)
 	}
 }
+
+func TestCutKeepsTheLineBreakBeforeTextAddedAfterTheBlock(t *testing.T) {
+	for _, c := range []struct{ name, before, after, want string }{
+		{"text after", "A", "B\n", "A\nB\n"},
+		{"text after, CRLF", "X\r\nA", "B\r\n", "X\r\nA\r\nB\r\n"},
+		{"blank line after", "A", "\nB\n", "A\nB\n"},
+		{"nothing after", "A", "", "A"},
+		{"final line break before", "A\n", "B\n", "A\nB\n"},
+		{"empty file before", "", "B\n", "B\n"},
+	} {
+		text, sep := appendBlock(c.before, "palaia")
+		text += c.after
+		if got := cutBlock(text, scanBlock(text), sep, true); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

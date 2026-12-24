@@ -41,6 +41,7 @@ type engine struct {
 	program string
 	dryRun  bool
 	out     io.Writer // what a dry run would do, and notices
+	now     func() time.Time
 	// take names the files `resolve --take-palaia` writes palaia's version
 	// into, whatever was changed there.
 	take map[string]bool
@@ -235,6 +236,18 @@ func (e *engine) makeParents(dir string) ([]string, error) {
 	return missing, nil
 }
 
+// refreshRemotes reads the registered repos' remotes again, so a sync asks
+// for the project a repo belongs to now, as the session-start hook does. A
+// repo that cannot be read now (its drive is not mounted) keeps the ones
+// read last.
+func (e *engine) refreshRemotes() {
+	for i := range e.l.Repos {
+		if remotes, err := readRemotes(e.l.Repos[i].Path); err == nil {
+			e.l.Repos[i].Remotes = remotes
+		}
+	}
+}
+
 func strPtr(s string) *string { return &s }
 
 // syncFile brings one agent file to the hub's content (nil: palaia has
@@ -383,7 +396,7 @@ func (e *engine) cut(path, real, text string, s blockScan, f *FileState) error {
 }
 
 func (e *engine) dropExclude(f *FileState) {
-	if e.dryRun || f.ExcludedInGit == "" {
+	if e.dryRun || f.ExcludedInGit == "" || takeOverExclude(e.l.Files, f) {
 		return
 	}
 	if err := removeExclude(f); err != nil {
@@ -540,7 +553,7 @@ func (e *engine) applyHooks(path string, hf *HookFileState, specs []hookSpec, fo
 		hf.LastWritten, hf.State = want, stInSync
 		return want != "" || hf.CreatedByPalaia
 	}
-	if !missing && hf.LastWritten != "" && cur != hf.LastWritten && !force {
+	if !missing && hf.LastWritten != "" && cur != hf.LastWritten && ed.fileOrderSHA(text) != hf.LastWritten && !force {
 		hf.State, hf.Detail = stChanged, "palaia's hook entries were changed here; `palaia agents resolve "+e.display(path)+" --take-palaia` or `--keep-mine` decides"
 		return true
 	}
@@ -580,6 +593,10 @@ func (e *engine) applyHooks(path string, hf *HookFileState, specs []hookSpec, fo
 	}
 	if next != text || missing {
 		if err := e.writeFile(real, next, "write palaia's hooks into"); err != nil {
+			if missing && !e.dryRun {
+				removeDirs(hf.CreatedDirs)
+				hf.CreatedByPalaia, hf.CreatedDirs = false, nil
+			}
 			hf.State, hf.Detail = stError, err.Error()
 			return true
 		}
@@ -681,7 +698,7 @@ func (e *engine) apply(plan []plannedFile, resp *hub.AgentsSync) {
 				if r.Project != nil {
 					id = r.Project.ID
 				}
-				e.l.RepoProjects[e.l.Repos[i].Path] = id
+				e.l.rememberFolder(e.l.Repos[i].Path, id, e.l.Repos[i].Remotes, e.now())
 			}
 		}
 	}
@@ -704,7 +721,8 @@ func (e *engine) dropUnserved(served map[string]bool, force bool) {
 }
 
 // stop removes everything palaia put on this computer and keeps the
-// choices, so a later sync can put it back.
+// choices, so a later sync can put it back. The approvals go: after
+// "Resume" every hook waits for a person here again.
 func (e *engine) stop() {
 	e.l.Stopped = true
 	for path, f := range e.l.Files {
@@ -717,7 +735,8 @@ func (e *engine) stop() {
 			delete(e.l.HookFiles, path)
 		}
 	}
-	e.l.Briefings = map[string]*CachedBriefing{}
+	e.l.Approved, e.l.Pending = map[string]*HookVersion{}, map[string]*HookVersion{}
+	e.l.Briefings, e.l.FolderProjects = map[string]*CachedBriefing{}, map[string]*FolderProject{}
 }
 
 // report is what the hub is told after a sync.
@@ -749,19 +768,21 @@ func (e *engine) report(plan []plannedFile) *hub.AgentsReport {
 			continue
 		}
 		hf := e.l.HookFiles[e.p.hookFile(app)]
-		fileState := ""
+		fileState, detail := "", ""
 		switch {
 		case hf != nil && hf.Paused:
 			fileState = stChanged // the person keeps their own entries
 		case hf != nil && (hf.State == stChanged || hf.State == stDamaged):
 			fileState = hf.State
+		case hf != nil && hf.State == stError:
+			fileState, detail = stError, hf.Detail // palaia's entries are not in it
 		}
 		if c.Mode == modeHook {
 			st := stApproved
 			if fileState != "" {
 				st = fileState
 			}
-			r.Hooks = append(r.Hooks, hub.AgentsHookReport{ID: "briefing", App: app, State: st})
+			r.Hooks = append(r.Hooks, hub.AgentsHookReport{ID: "briefing", App: app, State: st, Detail: detail})
 		}
 		_, unsupported := e.desiredHooks(app)
 		for _, id := range e.hookIDs() {
@@ -788,7 +809,7 @@ func (e *engine) report(plan []plannedFile) *hub.AgentsReport {
 			case appEvent(event, app) == "" || contains(unsupported, id):
 				hr.State = stNotSupported
 			case fileState != "":
-				hr.State = fileState
+				hr.State, hr.Detail = fileState, detail
 			case p != nil:
 				hr.State = stWaiting
 			default:

@@ -327,13 +327,18 @@ function secretsOf(config: TargetConfig): string[] {
  * letters or digits. */
 const VERSION_SUFFIX = /-v[0-9a-z]{6}$/;
 
+/** The longest secret name the hub's store takes. */
+const SECRET_NAME_MAX = 128;
+
 /** A new name for a new value of the secret `name`: its name without an
- * earlier version suffix, plus a fresh one. */
+ * earlier version suffix, cut where the whole would get too long, plus a
+ * fresh one. */
 function newSecretVersion(name: string): string {
   const random = new Uint32Array(1);
   crypto.getRandomValues(random);
   const suffix = random[0]!.toString(36).padStart(6, "0").slice(-6);
-  return `${name.replace(VERSION_SUFFIX, "")}-v${suffix}`;
+  const ending = `-v${suffix}`;
+  return name.replace(VERSION_SUFFIX, "").slice(0, SECRET_NAME_MAX - ending.length) + ending;
 }
 
 /** `config` with the secret names in `renamed` replaced. */

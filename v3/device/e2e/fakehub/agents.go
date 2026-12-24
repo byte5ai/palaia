@@ -89,6 +89,7 @@ type AgentsReport struct {
 		ApprovedVersion *int   `json:"approved_version"`
 		PendingVersion  *int   `json:"pending_version"`
 		State           string `json:"state"`
+		Detail          string `json:"detail"`
 	} `json:"hooks"`
 }
 
@@ -104,7 +105,10 @@ type Agents struct {
 	UserRules   map[string]string
 	// Projects maps a normalised remote to its project; ProjectContent and
 	// ProjectRules are the text and the rules per project id and slot.
-	Projects       map[string]AgentsProject
+	Projects map[string]AgentsProject
+	// Folders maps a folder to its project, for a request whose remotes
+	// name none (the longest folder above the working folder wins).
+	Folders        map[string]AgentsProject
 	ProjectContent map[string]map[string]string
 	ProjectRules   map[string]map[string]string
 	Hooks          []AgentsHook
@@ -158,11 +162,21 @@ func (h *Hub) AgentsReports() []AgentsReport {
 	return append([]AgentsReport(nil), h.agentsState().reports...)
 }
 
-func (a *Agents) project(remotes []string) *AgentsProject {
+func (a *Agents) project(remotes []string, cwd string) *AgentsProject {
 	for _, r := range remotes {
 		if p, ok := a.Projects[r]; ok {
 			return &p
 		}
+	}
+	best := ""
+	for folder := range a.Folders {
+		if (cwd == folder || strings.HasPrefix(cwd, folder+"/")) && len(folder) > len(best) {
+			best = folder
+		}
+	}
+	if best != "" {
+		p := a.Folders[best]
+		return &p
 	}
 	return nil
 }
@@ -208,7 +222,7 @@ func (h *Hub) agentsBriefing(w http.ResponseWriter, r *http.Request) {
 	a := h.agentsState()
 	a.briefings = append(a.briefings, in)
 	text := a.Briefing[in.App]
-	p := a.project(in.Remotes)
+	p := a.project(in.Remotes, in.Cwd)
 	if p != nil && a.BriefingProject[p.ID] != "" {
 		text += a.BriefingProject[p.ID]
 	}
@@ -246,7 +260,7 @@ func (h *Hub) agentsSync(w http.ResponseWriter, r *http.Request) {
 	}
 	repos := []map[string]any{}
 	for _, rp := range in.Repos {
-		p := a.project(rp.Remotes)
+		p := a.project(rp.Remotes, rp.Path)
 		slots := []map[string]any{}
 		for _, s := range rp.Slots {
 			var c any

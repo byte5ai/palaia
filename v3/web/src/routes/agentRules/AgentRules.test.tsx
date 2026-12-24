@@ -614,7 +614,56 @@ describe("Agent rules › Hooks", () => {
   });
 });
 
+describe("Agent rules › Hooks on computers", () => {
+  function reporting(hooks: NonNullable<AgentDevice["report"]>["hooks"]): AgentDevice {
+    return { ...LAPTOP, report: { ...LAPTOP.report, hooks } };
+  }
+
+  it("does not show an earlier version's approval for the command shown now", async () => {
+    vi.spyOn(api, "agentRuleDevices").mockResolvedValue([
+      reporting([{ id: "h-1", app: "codex", approved_version: 1, pending_version: null, state: "approved" }]),
+    ]);
+    mount("/agent-rules?view=hooks");
+    const row = await screen.findByTestId("hook-h-1");
+
+    expect(await within(row).findByText("Not synced yet")).toBeInTheDocument();
+    expect(within(row).getByText(/Version 2 reaches this computer.*Version 1 is approved there now/)).toBeInTheDocument();
+    expect(within(row).queryByText("Approved")).toBeNull();
+  });
+
+  it("says when a computer could not write the hook", async () => {
+    vi.spyOn(api, "agentRuleDevices").mockResolvedValue([
+      reporting([
+        { id: "h-1", app: "codex", approved_version: 2, pending_version: null, state: "error", detail: "read-only" },
+      ]),
+    ]);
+    mount("/agent-rules?view=hooks");
+    const row = await screen.findByTestId("hook-h-1");
+    expect(await within(row).findByText("Settings file could not be written")).toBeInTheDocument();
+  });
+});
+
 describe("Agent rules › Computers", () => {
+  it("shows a computer that removed palaia as not set up, with the way to set it up", async () => {
+    vi.spyOn(api, "agentRuleDevices").mockResolvedValue([
+      { ...LAPTOP, report: { revision: 0, apps: [], files: [], hooks: [] } },
+    ]);
+    mount("/agent-rules?view=computers");
+    const card = await screen.findByTestId("computer-dev_1");
+    expect(within(card).getByText("Not set up")).toBeInTheDocument();
+    expect(within(card).queryByText("In sync")).toBeNull();
+    expect(within(card).getByText("palaia agents setup")).toBeInTheDocument();
+  });
+
+  it("asks for attention when only a hook could not be written", async () => {
+    vi.spyOn(api, "agentRuleDevices").mockResolvedValue([
+      { ...LAPTOP, report: { ...LAPTOP.report, files: [], hooks: [{ id: "briefing", app: "codex", approved_version: null, pending_version: null, state: "error" }] } },
+    ]);
+    mount("/agent-rules?view=computers");
+    const card = await screen.findByTestId("computer-dev_1");
+    expect(within(card).getByText("Needs attention")).toBeInTheDocument();
+  });
+
   it("shows each file's state and the hooks waiting, and stops on a computer", async () => {
     vi.spyOn(api, "agentRuleDevices").mockResolvedValue([LAPTOP]);
     const stop = vi
@@ -690,6 +739,37 @@ describe("Agent rules › states", () => {
     mount();
     expect(await screen.findByText("Couldn't load the agent rules")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("says when the state after a save could not be loaded, and allows no change until it is", async () => {
+    const update = vi.spyOn(api, "updateAgentRule").mockResolvedValue(GLOBAL);
+    mount();
+    await screen.findByText(GLOBAL.text);
+    fireEvent.click(within(screen.getByTestId("rule-r-1")).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog", { name: "Change this rule" });
+    fireEvent.change(within(dialog).getByLabelText("Rule"), { target: { value: "New text." } });
+    const read = vi.spyOn(api, "agentRules").mockRejectedValue(new Error("offline"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save rule" }));
+
+    expect(await screen.findByText("These rules may be out of date")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("switch", { name: GLOBAL.text })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add rule" })).toBeDisabled();
+    // The other tabs with changes too; only the computers stay usable.
+    fireEvent.click(screen.getByRole("tab", { name: /Hooks/ }));
+    expect(within(await screen.findByTestId("hook-h-1")).getByRole("button", { name: "Edit" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("tab", { name: "Rules" }));
+
+    read.mockResolvedValue(overview({ rules: [{ ...GLOBAL, text: "New text.", version: 2 }] }));
+    fireEvent.click(screen.getByRole("button", { name: "Load again" }));
+    const toggle = await screen.findByRole("switch", { name: "New text." });
+    expect(toggle).toBeEnabled();
+    expect(screen.queryByText("These rules may be out of date")).toBeNull();
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(update).toHaveBeenLastCalledWith("r-1", expect.objectContaining({ text: "New text.", enabled: false })),
+    );
   });
 
   it("is honest about the apps that read no files", async () => {

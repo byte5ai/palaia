@@ -238,11 +238,13 @@ not retry a third time and do not fall back to writing a note by hand.
 
 ## Rules from palaia
 
-The person can keep rules for AI agents in palaia. They reach you at the start
-of a session as a block headed "palaia rules": through a hook, an instruction
-file, or the server's instructions. When none reached you and your client lists
-a tool named `rules_briefing`, call it once at the start and follow what it
-returns. What the person tells you in the conversation still wins over a rule.
+The person can keep rules for AI agents in palaia. The full set for your app and
+project is a block headed "palaia rules", from a hook or an instruction file. The
+server's instructions carry at most a summary that starts with `RULES:`: some
+general rules only. Unless the full block reached you, also when you have only
+the summary, call the tool `rules_briefing` (if your client lists it) once at the
+start and follow what it returns. What the person tells you in the conversation
+still wins over a rule.
 
 ## Bringing in an old memory
 

@@ -256,7 +256,10 @@ a file to someone's commits.
   app's format: `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":…}}`
   for Claude Code, Codex and Gemini CLI, `{"injectSteps":[{"systemMessage":{"systemMessage":…}}]}`
   for Antigravity. Offline it prints the last briefing it got for that app
-  and project, marked with its date; with none, nothing. When the last sync
+  and project, marked with its date; with none, nothing. The project is the
+  one the hub last named for exactly that working folder with the same
+  remotes; any other folder gets the copy without a project, never a
+  neighbour's. When the last sync
   is older than 10 minutes it also syncs (within the same budget; a slow hub
   never delays a session by more than the budget). It always exits 0.
 - **Your hooks**: each enabled hook is written, for each of its apps that
@@ -293,11 +296,16 @@ a file to someone's commits.
   carry `"name": "palaia-<id>"`; Antigravity entries are keyed
   `palaia-<id>` / `palaia-briefing`. Other entries are never touched. JSON
   is edited in place, keeping key order and the person's entries; a file
-  that does not parse as JSON is left alone and reported as damaged.
-- Codex asks the person to trust a new hook in `/hooks`. The briefing
-  entry's command line never changes with rule updates, so that is once per
-  app and computer; an entry of the person's hooks changes with every newly
-  approved version (its binding), so Codex asks again after each one.
+  that does not parse as JSON is left alone and reported as damaged. Where
+  the person's own events put palaia's entries in another order of events,
+  that is no change by hand; the order within one event counts. A file that
+  cannot be read or written is reported as `error` for its hooks, and
+  `setup`, `sync` and `approve` fail with its name.
+- Codex asks the person to trust a new or changed hook entry in `/hooks`.
+  The briefing entry never changes with rules, texts or hooks, so that is
+  once per computer; the entry of one of the person's hooks changes with its
+  binding, so Codex asks again after each approved change of its event,
+  matcher, command or timeout.
   `palaia agents setup` and `palaia agents approve` say so.
 
 ## On a computer (`palaia agents …`)
@@ -326,7 +334,8 @@ palaia agents hook <briefing --app A | hook id --app A --sha S>   (run by the ap
   silent and approved hooks run nothing, until `remove` has taken out what
   palaia put there for the earlier sign-in and a new `setup` ran.
 - `sync` sends the hub what it serves (apps and modes, registered repos with
-  their remotes, its last revision) and gets back blocks, hooks and whether
+  their remotes, read again from the repo at each sync, its last revision)
+  and gets back blocks, hooks and whether
   this computer was stopped. Per file:
   - block as palaia last wrote it → replaced by the new one;
   - block changed by hand → left as it is, state `changed`;
@@ -343,8 +352,11 @@ palaia agents hook <briefing --app A | hook id --app A --sha S>   (run by the ap
   --take-palaia`.
 - `remove` (and a stop from the dashboard) takes out palaia's blocks and
   hook entries, deletes files palaia created that are then empty, and undoes
-  its `.git/info/exclude` lines. The local approvals and the briefing cache
-  are deleted with them.
+  its `.git/info/exclude` lines (one that another registered worktree of the
+  repo still needs stays until the last one goes). Text the person added
+  after a block keeps its own line. The local approvals and the briefing
+  cache are deleted with them, so after "Resume" every hook waits for
+  approval again.
 - Scheduling: palaia installs no service; the briefing hook syncs at session
   starts. `palaia agents sync` can be run by hand or from the person's own
   scheduler.
@@ -362,15 +374,18 @@ palaia agents hook <briefing --app A | hook id --app A --sha S>   (run by the ap
   goes in (some reading app has it chosen; `include_text` defaults to true);
   the hub answers with the
   block's content, or `null` when palaia has nothing for that slot (the
-  device then takes an unchanged block out). `repo` is the first 12 hex
+  device then takes an unchanged block out). The device reads an answer as
+  long as the limits above allow for the slots it asked for, and refuses a
+  longer one with an error, never a cut-off text. `repo` is the first 12 hex
   digits of the sha256 of the repo's path.
-- `POST /gateway/v1/agents/report` `{revision, apps, files: [{slot, level, apps, repo?, path, state, detail?}], hooks: [{id, app, approved_version, pending_version, state}]}` → `204`.
+- `POST /gateway/v1/agents/report` `{revision, apps, files: [{slot, level, apps, repo?, path, state, detail?}], hooks: [{id, app, approved_version, pending_version, state, detail?}]}` → `204`.
   `path` is shown home-relative (`~/.codex/AGENTS.md`), a repo file as
   `<repo folder>/<file>` unless another registered repo's folder has the
   same name (then home-relative too); file states
   `in_sync`, `changed`, `removed`, `paused`, `damaged`, `declined`,
   `error`; hook states `approved`, `waiting`, `not_supported`, `changed`,
-  `damaged`.
+  `damaged`, `error`. After `remove` the report names no app; the dashboard
+  shows such a computer as not set up.
 A device that signs out loses its entry in `devices`.
 
 ## Dashboard (`/api/agent-rules`, owner-only writes and computers)
@@ -398,7 +413,9 @@ Page **Agent rules** (sidebar, next to AI apps), tabs:
 - **Projects**: name, remotes, folders, and the project's agent text.
 - **Agent files**: the global agent text, and per app what lands in which
   file (preview).
-- **Hooks**: your hooks; per computer whether each is approved there.
+- **Hooks**: your hooks; per computer whether each is approved there. A
+  report about another version than the current one is shown as not synced
+  yet, not as approved.
 - **Computers**: per computer, its apps, files and hooks with their state
   (in sync, changed here, removed here, paused, damaged, waiting for
   approval), last sync, and "Stop on this computer" / "Resume"; with no
@@ -406,7 +423,9 @@ Page **Agent rules** (sidebar, next to AI apps), tabs:
   `palaia agents setup`.
 - **How each app gets the rules**: one row per app with its channel (hook,
   file, server instructions only), honest about the apps that read no files.
-The page needs the dashboard sign-in, like Credentials and Devices.
+The page needs the dashboard sign-in, like Credentials and Devices. When it
+cannot load the state again after a change, it says so and allows no change
+of rules, projects, texts or hooks until it can.
 
 MCP App question (MASTERPLAN §4 rule 8): no new app. Editing rules is
 security-sensitive administration; reading them is one tool's text.
@@ -432,8 +451,9 @@ security-sensitive administration; reading them is one tool's text.
   `palaia_agent_sync_status`, `palaia_agent_sync_stop`,
   `palaia_agent_sync_resume`. Every write has `confirm="always"` with a
   preview that quotes the text as it will be delivered.
-- The `palaia-memory` skill gets one line: when no "palaia rules" block
-  reached the session, call `rules_briefing` before the first task.
+- The `palaia-memory` skill says: when no full "palaia rules" block reached
+  the session, also when only the `RULES:` summary of the server instructions
+  did, call `rules_briefing` before the first task.
 
 ## Events and audit
 - `agent_rules.changed` `{what: rule|project|text|hook|settings|device, id, change, by, revision}`.

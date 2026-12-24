@@ -24,7 +24,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia takes out its blocks and hooks there at the next sync and sends nothing more until you resume.",
     resumeNote:
-      "After resuming, run palaia agents sync on that computer once: its hooks were taken out while it was stopped.",
+      "After resuming, run palaia agents sync on that computer once: its hooks were taken out while it was stopped. Your own hooks need a new approval there: palaia agents approve.",
     appsTitle: "Apps",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"
@@ -53,7 +53,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stop: "Stop on this computer",
     stopTitle: (name: string) => `Stop agent rules on ${name}?`,
     stopBody:
-      "At its next sync, palaia takes out everything it put there: its blocks in instruction files and its hooks. Nothing else on that computer changes.",
+      "At its next sync, palaia takes out everything it put there: its blocks in instruction files and its hooks, with your approvals of them. Nothing else on that computer changes.",
     stopConfirm: "Stop on this computer",
     stopped: (name: string) => `palaia stops on ${name} at its next sync.`,
     resume: "Resume",
@@ -81,7 +81,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia nimmt dort beim nächsten Abgleich seine Blöcke und Hooks heraus und schickt nichts mehr, bis du fortsetzt.",
     resumeNote:
-      "Führe nach dem Fortsetzen einmal palaia agents sync auf diesem Computer aus: Seine Hooks wurden entfernt, solange er gestoppt war.",
+      "Führe nach dem Fortsetzen einmal palaia agents sync auf diesem Computer aus: Seine Hooks wurden entfernt, solange er gestoppt war. Deine eigenen Hooks musst du dort neu freigeben: palaia agents approve.",
     appsTitle: "Apps",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"
@@ -110,7 +110,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stop: "Auf diesem Computer stoppen",
     stopTitle: (name: string) => `Agent-Regeln auf ${name} stoppen?`,
     stopBody:
-      "Beim nächsten Abgleich nimmt palaia alles heraus, was es dort eingetragen hat: seine Blöcke in Anweisungsdateien und seine Hooks. Sonst ändert sich auf diesem Computer nichts.",
+      "Beim nächsten Abgleich nimmt palaia alles heraus, was es dort eingetragen hat: seine Blöcke in Anweisungsdateien und seine Hooks samt deinen Freigaben dafür. Sonst ändert sich auf diesem Computer nichts.",
     stopConfirm: "Auf diesem Computer stoppen",
     stopped: (name: string) => `palaia stoppt auf ${name} beim nächsten Abgleich.`,
     resume: "Fortsetzen",
@@ -138,7 +138,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia quita allí sus bloques y hooks en la próxima sincronización y no envía nada más hasta que lo reanudes.",
     resumeNote:
-      "Después de reanudar, ejecuta palaia agents sync una vez en ese ordenador: sus hooks se quitaron mientras estaba detenido.",
+      "Después de reanudar, ejecuta palaia agents sync una vez en ese ordenador: sus hooks se quitaron mientras estaba detenido. Tus propios hooks necesitan allí una nueva aprobación: palaia agents approve.",
     appsTitle: "Apps",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"
@@ -167,7 +167,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stop: "Detener en este ordenador",
     stopTitle: (name: string) => `¿Detener las reglas de agentes en ${name}?`,
     stopBody:
-      "En su próxima sincronización, palaia quita todo lo que puso allí: sus bloques en los archivos de instrucciones y sus hooks. Nada más cambia en ese ordenador.",
+      "En su próxima sincronización, palaia quita todo lo que puso allí: sus bloques en los archivos de instrucciones y sus hooks, con tus aprobaciones. Nada más cambia en ese ordenador.",
     stopConfirm: "Detener en este ordenador",
     stopped: (name: string) => `palaia se detiene en ${name} en su próxima sincronización.`,
     resume: "Reanudar",
@@ -195,7 +195,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia y retire ses blocs et ses hooks à la prochaine synchronisation et n'envoie plus rien jusqu'à ce que tu reprennes.",
     resumeNote:
-      "Après la reprise, lance une fois palaia agents sync sur cet ordinateur : ses hooks ont été retirés pendant l'arrêt.",
+      "Après la reprise, lance une fois palaia agents sync sur cet ordinateur : ses hooks ont été retirés pendant l'arrêt. Tes propres hooks doivent y être approuvés de nouveau : palaia agents approve.",
     appsTitle: "Apps",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"
@@ -224,7 +224,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stop: "Arrêter sur cet ordinateur",
     stopTitle: (name: string) => `Arrêter les règles des agents sur ${name} ?`,
     stopBody:
-      "À sa prochaine synchronisation, palaia retire tout ce qu'il y a mis : ses blocs dans les fichiers d'instructions et ses hooks. Rien d'autre ne change sur cet ordinateur.",
+      "À sa prochaine synchronisation, palaia retire tout ce qu'il y a mis : ses blocs dans les fichiers d'instructions et ses hooks, avec tes approbations. Rien d'autre ne change sur cet ordinateur.",
     stopConfirm: "Arrêter sur cet ordinateur",
     stopped: (name: string) => `palaia s'arrête sur ${name} à sa prochaine synchronisation.`,
     resume: "Reprendre",
@@ -252,7 +252,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stoppedBody:
       "palaia toglie lì i suoi blocchi e i suoi hook alla prossima sincronizzazione e non invia altro finché non riprendi.",
     resumeNote:
-      "Dopo la ripresa, esegui una volta palaia agents sync su quel computer: i suoi hook sono stati tolti mentre era interrotto.",
+      "Dopo la ripresa, esegui una volta palaia agents sync su quel computer: i suoi hook sono stati tolti mentre era interrotto. I tuoi hook vanno approvati di nuovo lì: palaia agents approve.",
     appsTitle: "App",
     appMode: (app: string, mode: string, files: boolean) =>
       mode === "file"
@@ -281,7 +281,7 @@ export const computersTabMessages = defineMessages("agentRulesComputers", {
     stop: "Ferma su questo computer",
     stopTitle: (name: string) => `Fermare le regole degli agenti su ${name}?`,
     stopBody:
-      "Alla prossima sincronizzazione, palaia toglie tutto ciò che ha messo lì: i suoi blocchi nei file di istruzioni e i suoi hook. Nient'altro cambia su quel computer.",
+      "Alla prossima sincronizzazione, palaia toglie tutto ciò che ha messo lì: i suoi blocchi nei file di istruzioni e i suoi hook, con le tue approvazioni. Nient'altro cambia su quel computer.",
     stopConfirm: "Ferma su questo computer",
     stopped: (name: string) => `palaia si ferma su ${name} alla prossima sincronizzazione.`,
     resume: "Riprendi",

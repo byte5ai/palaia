@@ -147,3 +147,26 @@ func TestProxyChild(t *testing.T) {
 	_, err = c.Config(ctx)
 	t.Logf("config: %v", err)
 }
+
+func TestAnswersOverTheLimitAreNamed(t *testing.T) {
+	size := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"text": "`+strings.Repeat("x", size)+`"}`)
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, "pld_x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	size = maxAnswer
+	if _, err := c.AgentsBriefing(t.Context(), &AgentsBriefingRequest{}); err == nil || !strings.Contains(err.Error(), "more than 1 MiB") {
+		t.Errorf("briefing: %v", err)
+	}
+	if _, err := c.AgentsSync(t.Context(), &AgentsSyncRequest{}); err != nil {
+		t.Errorf("sync within its limit: %v", err)
+	}
+	size = syncBase
+	if _, err := c.AgentsSync(t.Context(), &AgentsSyncRequest{}); err == nil || !strings.Contains(err.Error(), "more than 8 MiB") {
+		t.Errorf("sync: %v", err)
+	}
+}
