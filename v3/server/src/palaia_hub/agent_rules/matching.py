@@ -14,9 +14,10 @@ from typing import Final
 
 from .models import AgentRulesDoc, Project, normalize_remote
 
-#: A home directory at the start of an absolute path, on Linux, macOS or Windows.
+#: A home directory at the start of an absolute path, on Linux, macOS or
+#: Windows: whole folder names only, so ``/rootdata`` is not in ``/root``.
 _HOME_RE: Final = re.compile(
-    r"^(?:/home/[^/]+|/Users/[^/]+|/root|/var/root|[A-Za-z]:[\\/]Users[\\/][^\\/]+)"
+    r"^(?:/home/[^/]+|/Users/[^/]+|/root|/var/root|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=[\\/]|$)"
 )
 
 
@@ -32,7 +33,7 @@ def _home_relative(path: str) -> str | None:
     if match is None:
         return None
     rest = path.strip()[match.end() :].replace("\\", "/")
-    return "~" + (rest if rest.startswith("/") or not rest else "/" + rest)
+    return "~" + rest
 
 
 def _under(path: str, folder: str) -> bool:

@@ -63,11 +63,19 @@ network:
 - `proxy_password_id` and `tailscale_auth_key_id` say which stored value of
   each credential belongs to these settings: a keyed hash
   (`hex(HMAC-SHA256(route key, "palaia-route-credential:" + value))[:32]`),
-  never the value; `-` means none on purpose. Only palaia writes them, in
-  the same `config.yaml` write as the address the credential belongs to;
-  no request sets them and no response shows them. Settings from before
-  rc24 have none and are pinned to the stored credentials at the next
-  start.
+  never the value; `-` and the removed value's hash means none on purpose.
+  Only palaia writes them; no request sets them and no response shows
+  them. They live in `network-credentials.json` next to `config.yaml`
+  (0600), never in the `network:` section: rc23 refuses a section with a
+  field it does not know and does not start, so a downgrade would need the
+  backup from before the update (issue #1271). The file has one entry per
+  address: `{sha256 of [proxy_url, proxy_username, tailscale_exit_node]:
+  {field: id}}`. rc24 test builds wrote the ids to `config.yaml`; the next
+  start moves them. Settings without an entry (from before rc24, or whose
+  address an earlier version or a person changed) are pinned to the stored
+  credentials at the next start, and so is a credential an earlier version
+  stored since. `config.yaml` may only get a new field here once the
+  release before it can read the file.
 - Validation: `proxy_url` is `http://` or `socks5://` (`socks5h://` is
   accepted and stored as `socks5://`; the gateway always lets the proxy
   resolve names), host and port required, no user info, no path. `proxy`
@@ -229,13 +237,15 @@ step, a restart):
 3. **A credential always matches its address.** Every change runs under
    one lock, from the first write to the add-ons being put on their route,
    rollback included. A new credential is stored under the staged name
-   `<name>.staged`; it becomes the route's in the one `config.yaml` write
-   that also holds the address and the credential's id; only then does the
-   owner-facing secret take the value and the staged copy go. The route
-   uses only the stored value whose id the settings name. A process end
-   before the `config.yaml` write leaves the old address with the old
-   credential; after it, the staged copy is the new one's, and the next
-   start finishes the move.
+   `<name>.staged`, then its id is recorded for its address, next to the
+   entry of the address in use. A new address becomes the route's in the
+   one `config.yaml` write that follows; with an unchanged address the
+   record itself is that step. Only then does the owner-facing secret take
+   the value, the staged copy go and the old address's entry with it. The
+   route uses only the stored value whose id is recorded for the address
+   in `config.yaml`. A process end before the deciding write leaves the
+   old address with the old credential; after it, the staged copy is the
+   new one's, and the next start finishes the move.
 
 ## Host helper (SPEC-701 amendment, helper 1.1.0)
 - `detect`, `run`, `install` and `login` take a required `route` key:

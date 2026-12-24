@@ -86,6 +86,8 @@ and is said so on the dashboard.
 - **Every change is a new version**; nothing is rewritten. Each rule, agent
   text and hook keeps its versions with time, author and kind of change.
   Restoring an old version makes a new one. A removed rule stays restorable.
+  Removing a rule takes it out of the overrides of other rules, and each
+  rule changed that way gets its own new version in the same write.
 - **Precedence is fixed and visible.** Four levels, from general to
   specific: (1) global, all apps; (2) global, some apps; (3) project, all
   apps; (4) project, some apps. The briefing lists them in that order under
@@ -99,7 +101,9 @@ and is said so on the dashboard.
 - **Budgets are enforced when writing, not by cutting later.** A save that
   would make any briefing (every app × every project and "no project")
   longer than the budget is refused with the app, project and length it
-  would reach. The budget setting cannot be lowered below the longest
+  would reach; a removal too, since the rules it overrode apply again. Only
+  a briefing that already is over the budget may still be made shorter.
+  The budget setting cannot be lowered below the longest
   current briefing. Rendering still cuts defensively (whole rules only, with
   a line naming how many were left out and the tool that has them).
 - **A session gets each rule once.** Per app and computer the briefing comes
@@ -383,7 +387,9 @@ palaia agents hook <briefing --app A | hook id --app A --sha S>   (run by the ap
   `<repo folder>/<file>` unless another registered repo's folder has the
   same name (then home-relative too); file states
   `in_sync`, `changed`, `removed`, `paused`, `damaged`, `declined`,
-  `error`; hook states `approved`, `waiting`, `not_supported`, `changed`,
+  `error`; the fields of a file entry are text (`apps` a list of text or
+  `null`), and a report with any other type there is refused with 422 and
+  not kept; hook states `approved`, `waiting`, `not_supported`, `changed`,
   `damaged`, `error`. After `remove` the report names no app; the dashboard
   shows such a computer as not set up.
 A device that signs out loses its entry in `devices`.

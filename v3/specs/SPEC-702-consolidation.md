@@ -269,7 +269,12 @@ Where the build differs from or settles what is written above:
   pre-image back unchanged (frontmatter comments and formatting included),
   with the checksum the journal recorded, so an edit made while it runs is
   kept; when one of its writes fails, the notes it already restored are
-  put back, so a merge is never left half undone.
+  put back, so a merge is never left half undone. Undoing a move takes two
+  writes (the path, then the text): the state between them is journaled
+  before the first, and a note found exactly there by path and checksum is
+  finished from it, at the next start or when undo is run again. A
+  finished undo is closed (`undone_at` set, `pending` off) in one
+  transaction.
 - **Memory identity.** Runs, the after-import timer of one-shot MCP
   imports, undo and recovery are bound to the memory's durable identity
   (its first git commit, which carries a random `Palaia-Vault-Id`

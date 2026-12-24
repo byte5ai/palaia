@@ -545,6 +545,21 @@ class SyncRequest(_Body):
     repos: list[RepoRequest] = Field(default_factory=list, max_length=200)
 
 
+class FileReport(BaseModel):
+    """One agent file in a report. The fields palaia compares and shows are
+    typed (issue #1258); anything else a program sends is kept as it came."""
+
+    model_config = ConfigDict(extra="allow")
+
+    slot: str | None = None
+    level: str | None = None
+    apps: list[str] | None = None
+    repo: str | None = None
+    path: str | None = None
+    state: str | None = None
+    detail: str | None = None
+
+
 class ReportRequest(BaseModel):
     """What a computer did; kept as it came, within limits (shown, never run)."""
 
@@ -552,7 +567,7 @@ class ReportRequest(BaseModel):
 
     revision: int | None = None
     apps: list[dict[str, Any]] = Field(default_factory=list, max_length=len(APPS))
-    files: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
+    files: list[FileReport] = Field(default_factory=list, max_length=500)
     hooks: list[dict[str, Any]] = Field(default_factory=list, max_length=500)
 
 
@@ -696,7 +711,9 @@ def build_agent_rules_device_router(
         device = await device_of(request)
         if device is None:
             return unauthenticated()
-        _, conflicts = service.record_report(device.id, body.model_dump(mode="json"))
+        sent = body.model_dump(mode="json")
+        sent["files"] = [f.model_dump(mode="json", exclude_unset=True) for f in body.files]
+        _, conflicts = service.record_report(device.id, sent)
         if on_conflict is not None:
             for conflict in conflicts:
                 on_conflict(device.id, conflict)

@@ -356,7 +356,8 @@ def build_backup_router(
             raise HTTPException(status_code=403, detail=_T("ungated_download"))
         # SPEC-705: encrypted from the moment a backup password is set.
         try:
-            plan = ArchivePlan(home)
+            # On a worker thread: it first finishes a cut-off restore.
+            plan = await run_in_threadpool(ArchivePlan, home)
         except BackupError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
         filename = plan.filename()
