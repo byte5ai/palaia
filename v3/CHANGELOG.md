@@ -43,6 +43,8 @@ capability a user would notice.
   language now, and you tick its market data services in a list. Every
   server with the online catalog gets it as an update, without a new
   palaia version.
+- **"Check again" now also shows new versions of the add-ons you have
+  installed** (#1261), without reloading the page.
 
 ### Network route
 
@@ -75,6 +77,17 @@ capability a user would notice.
 - **An agent target with a malformed header name or address no longer shows
   its token in the targets list.** Anything that does not parse cleanly is
   masked.
+- **A call that may have arrived is never sent a second time** (#1260)
+  because a later attempt could not connect.
+- **Changing a rule's target no longer gets around the new target's hourly
+  limit.**
+- **A target changed directly in `targets.yaml` keeps its chats' sessions**
+  instead of starting a new one for every message.
+- **A retry sends exactly the same request**, also when the automation was
+  renamed meanwhile or the call was queued by rc22.
+- **An XML body with a comment in it keeps its placeholders escaped**, so
+  "Meyer & Partner" arrives as valid XML.
+- **A key with a very long name can be replaced in the dashboard** (#1261).
 
 ### Secrets and servers
 
@@ -86,6 +99,14 @@ capability a user would notice.
 - **A long messenger message to a palaia agent is no longer cut off.** A
   message with too many references is refused with what to do instead, and
   AI apps are told the limit beforehand.
+
+### Telegram and Claude Code sessions
+
+- **When another session takes a channel over, the last waiting messages
+  are no longer left behind** (#1260), also with more than 500 open.
+- **Expired messages no longer hold up new ones.**
+- **A tool approval no longer goes to Telegram from a session that has just
+  lost the channel.**
 
 ### Backups
 
@@ -108,6 +129,14 @@ capability a user would notice.
 - **A faulty report from a computer no longer blocks its later ones.**
 - **A folder such as `/rootdata` is no longer taken for one in root's home
   folder**, so it no longer gets another project's rules.
+- **After a save whose result could not be loaded, the page says so** and
+  allows no change until it is up to date (#1261). Before, the next change
+  could overwrite the text you had just saved.
+- **The approval shown for a hook belongs to the command you see.** After a
+  change, the page no longer shows the old command's approval.
+- **A computer that has removed palaia is shown as not set up**, with the
+  way to set it up again.
+- **A replaced Codex key is shown at once**, also when Codex is signed in.
 
 ### palaia agents
 
@@ -119,6 +148,21 @@ capability a user would notice.
 - **Signing in to another hub while `palaia agents remove` or a session
   start is running no longer sends that hub your repository folders and
   remotes.**
+- **Orders to a palaia agent survive a restart** (#1260): none starts
+  twice, and none is lost when the queue is full at that moment.
+- **Stopping a computer on the dashboard now drops its hook approvals**
+  (#1261). When you resume it, approve your hooks there again.
+- **A hook file that cannot be written is reported as an error**, in the
+  program and on the dashboard, instead of as installed.
+- **Rules follow your repositories more exactly.** A changed Git remote
+  counts from the next sync, two projects in one repository no longer get
+  each other's rules while offline, and removing palaia from one worktree
+  no longer shows its files in the others' `git status`.
+- **Many repositories sync again.** With about 50 or more, a large answer
+  was cut off and the whole sync failed.
+- **Smaller fixes:** existing hooks in a Claude settings file no longer
+  count as a change of yours, approving the same hook twice no longer
+  crashes, and removing palaia's block no longer joins your own lines.
 
 ## 3.0.0-rc23 — 2026-12-22 (release candidate)
 
