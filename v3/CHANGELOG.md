@@ -21,9 +21,13 @@ review is fixed. Still a pre-release — the `:beta` channel.
 - **Removing an add-on keeps its data** (#1275). Its tools and the keys
   you entered for it go; what it saved on your server (for Finance, your
   portfolio and watchlists) stays and is back when you install it again.
-  You can delete it with the add-on, or later under "Kept data".
+  You can delete it with the add-on, or later under "Kept data". Only the
+  same add-on from the same source gets it back: if another one would use
+  it, the install stops and says which data to delete.
 - **"Reviewed by palaia" now marks only palaia's own add-ons.** An add-on
   from another list says where it comes from, and one you added says so.
+  The mark always belongs to the version you confirm; if who stands behind
+  an add-on changed, palaia shows it again first.
 - **The add-on page no longer claims more than is true.** After an install
   it says whether the add-on runs and whether an AI app can use it yet; a
   sign-in says whether it went through; a status that could not be
@@ -39,7 +43,7 @@ review is fixed. Still a pre-release — the `:beta` channel.
   away, the catalog line shows only when something is wrong, and Settings,
   Remove and Close are icons.
 - **An update that fails keeps its dialog open** with the reason, ready
-  to try again.
+  to try again, also when the new preview fails too.
 - **Finance 0.2.0-rc3 in the catalog, with read-only access to German
   banks as a beta** (#1276). Your AI apps can read balances, bookings and
   depots, never transfer money or trade. It has been tested with an
@@ -53,6 +57,12 @@ review is fixed. Still a pre-release — the `:beta` channel.
   when two checks run at once.
 - **An add-on update cut off by a restart keeps the new version's way of
   using the network route.**
+- **A key you typed for a service and then unticked is no longer sent** to
+  the add-on.
+- **A remove or delete dialog left open can no longer delete a newer
+  installation or newer data.**
+- **Browse shows one add-on per ID.** A tool you added yourself whose ID a
+  listed add-on now uses is at the end of the page, where you can remove it.
 
 ### Network route
 
@@ -89,6 +99,11 @@ review is fixed. Still a pre-release — the `:beta` channel.
 - **Docker no longer calls a working route gateway unhealthy**, the
   Tailscale status no longer fails when its answer arrives in pieces, and
   Grok no longer shows the sign-in of a route it does not use any more.
+- **Add-ons stay on their route even when the catalog cannot be read**, and
+  a problem with one add-on no longer affects the others. palaia checks all
+  of them every minute.
+- **An add-on palaia stopped because of its route starts again** once the
+  cause is fixed, also after a restart of palaia.
 
 ### Agent targets
 
@@ -106,6 +121,15 @@ review is fixed. Still a pre-release — the `:beta` channel.
 - **An XML body with a comment in it keeps its placeholders escaped**, so
   "Meyer & Partner" arrives as valid XML.
 - **A key with a very long name can be replaced in the dashboard** (#1261).
+- **When palaia cannot write down the outcome of a call**, for example
+  because the disk is full, it no longer makes the call again.
+- **An invalid header no longer shows its prefix** in the targets list.
+
+### Automations
+
+- **An automation palaia was carrying out when it stopped no longer acts
+  twice** after the restart (#1260): no second message, notification, note
+  or agent run, however long palaia was off.
 
 ### Secrets and servers
 
@@ -125,6 +149,8 @@ review is fixed. Still a pre-release — the `:beta` channel.
 - **Expired messages no longer hold up new ones.**
 - **A tool approval no longer goes to Telegram from a session that has just
   lost the channel.**
+- **A Telegram message that Telegram delivers twice reaches the messenger
+  once.**
 
 ### Install and update
 
@@ -191,7 +217,8 @@ review is fixed. Still a pre-release — the `:beta` channel.
 - **Smaller fixes:** existing hooks in a Claude settings file no longer
   count as a change of yours, approving the same hook twice no longer
   crashes, and removing palaia's block no longer joins your own lines.
-
+- **Rules from the hub a computer used before are no longer kept** for
+  offline starts after you signed it in to another one.
 ## 3.0.0-rc23 — 2026-12-22 (release candidate)
 
 palaia keeps the rules for your AI agents and hands them to every session,
