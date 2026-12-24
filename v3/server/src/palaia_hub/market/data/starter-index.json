@@ -108,7 +108,7 @@
       "kind": "container",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-finance:0.2.0-rc3"
+        "value": "ghcr.io/byte5ai/palaia-finance:0.2.0"
       },
       "permissions": [
         "network"
@@ -176,8 +176,11 @@
               {
                 "value": "cointracking",
                 "title": "CoinTracking",
-                "description": "Your own CoinTracking portfolio. Needs a key and its secret, entered under the other settings.",
-                "secret": "cointracking_api_key"
+                "description": "Your own CoinTracking portfolio. Needs an API key and its secret.",
+                "secret": [
+                  "cointracking_api_key",
+                  "cointracking_api_secret"
+                ]
               }
             ]
           },
@@ -323,7 +326,7 @@
                   "description": "Tagesschlusskurse und historische Tageskurse von Aktien und ETFs, für wenige Kurse am Tag. Braucht einen Schlüssel; es gibt einen kostenlosen."
                 },
                 "cointracking": {
-                  "description": "Dein eigenes CoinTracking-Portfolio. Braucht einen Schlüssel und sein Geheimnis, das du bei den übrigen Einstellungen einträgst."
+                  "description": "Dein eigenes CoinTracking-Portfolio. Braucht einen API-Schlüssel und das zugehörige Geheimnis."
                 }
               }
             },
@@ -439,7 +442,7 @@
                   "description": "Precios de cierre e historial diario de acciones y ETF, para unas pocas consultas al día. Necesita una clave; hay una gratuita."
                 },
                 "cointracking": {
-                  "description": "Tu propia cartera de CoinTracking. Necesita una clave y su secreto, que se introduce en los demás ajustes."
+                  "description": "Tu propia cartera de CoinTracking. Necesita una clave API y su secreto."
                 }
               }
             },
@@ -555,7 +558,7 @@
                   "description": "Cours de clôture et historique quotidien d'actions et d'ETF, pour quelques cours par jour. Nécessite une clé ; il en existe une gratuite."
                 },
                 "cointracking": {
-                  "description": "Ton propre portefeuille CoinTracking. Nécessite une clé et son secret, à saisir dans les autres réglages."
+                  "description": "Ton propre portefeuille CoinTracking. Nécessite une clé API et son secret."
                 }
               }
             },
@@ -671,7 +674,7 @@
                   "description": "Prezzi di chiusura e storico giornaliero di azioni ed ETF, per poche quotazioni al giorno. Richiede una chiave; ce n'è una gratuita."
                 },
                 "cointracking": {
-                  "description": "Il tuo portafoglio CoinTracking. Richiede una chiave e il suo segreto, da inserire nelle altre impostazioni."
+                  "description": "Il tuo portafoglio CoinTracking. Richiede una chiave API e il suo segreto."
                 }
               }
             },
@@ -929,7 +932,7 @@
       }
     }
   ],
-  "generated_at": "2026-12-24T14:32:26Z",
+  "generated_at": "2026-12-24T19:45:12Z",
   "schema_version": 1,
-  "signature": "Zu4ILnqwounf+GZzLwq2xz359awjf4+Cv63q9x7iQSh1M5hUj04rJR6UkFJtxJKhwHJpDE7iIzMVO7srY5uTDg=="
+  "signature": "uTxljDshHipRmfg8goUeMi9xH+8MWYSkUztCEely2//mdu6JSKOycucGvEbfQ1vBYKasAdR52dT/OnfLofUXCw=="
 }
