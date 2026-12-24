@@ -26,10 +26,14 @@ _USERNAME = re.compile(r"^[!-9;-~]{1,255}$")
 #: Tailscale IPv4 address; an IPv6 address is checked by :func:`_exit_node_ip`.
 _EXIT_NODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")
 #: Which stored value of a route credential belongs to these settings: a
-#: keyed hash of it, or :data:`NO_CREDENTIAL`.
-_CREDENTIAL_ID = re.compile(r"^[0-9a-f]{32}$")
-#: A credential id meaning "none stored on purpose".
+#: keyed hash of it, or :data:`NO_CREDENTIAL` and the hash of the one removed.
+_CREDENTIAL_ID = re.compile(r"^-?[0-9a-f]{32}$")
+#: Starts a credential id that means "none on purpose"; the removed value's
+#: hash follows (alone in settings an rc24 test build wrote), so a value
+#: stored later by an earlier version is not taken for the removed one.
 NO_CREDENTIAL = "-"
+#: The settings fields holding the ids (:mod:`.credential_ids` keeps them).
+CREDENTIAL_ID_NAMES = ("proxy_password_id", "tailscale_auth_key_id")
 
 
 def _exit_node_ip(value: str) -> str | None:
@@ -100,11 +104,12 @@ class NetworkSettings(BaseModel):
     #: Per-component overrides; a component not listed uses :attr:`route`.
     overrides: dict[str, RouteKind] = Field(default_factory=dict)
     #: Which stored proxy password and auth key belong to these settings
-    #: (SPEC-709 "Consistency", #1269): a keyed hash of the value, written in
-    #: the same ``config.yaml`` write as the address it belongs to, never
-    #: the value. ``None``: settings from before rc24, pinned at start;
+    #: (SPEC-709 "Consistency", #1269): a keyed hash of the value, never the
+    #: value. ``None``: none known, pinned to what is stored at start;
     #: :data:`NO_CREDENTIAL`: none on purpose. Set only by the network
-    #: service, never by a request.
+    #: service, never by a request, and never written to ``config.yaml``
+    #: (an earlier version would not start, #1271): :mod:`.credential_ids`
+    #: keeps them. Accepted there only because rc24 test builds wrote them.
     proxy_password_id: str | None = None
     tailscale_auth_key_id: str | None = None
 
@@ -188,7 +193,7 @@ class NetworkSettings(BaseModel):
 def render_network_section(settings: NetworkSettings) -> str:
     """The ``network:`` section's body as ``config.yaml`` expects it (header
     excluded; :func:`~palaia_hub.modes.patch.replace_config_section` adds it)."""
-    payload = settings.model_dump(mode="json", exclude_none=True)
+    payload = settings.model_dump(mode="json", exclude_none=True, exclude=set(CREDENTIAL_ID_NAMES))
     if not payload.get("overrides"):
         payload.pop("overrides", None)
     dumped = yaml.safe_dump({"network": payload}, default_flow_style=False, sort_keys=False)
@@ -198,4 +203,10 @@ def render_network_section(settings: NetworkSettings) -> str:
     return body or "  route: direct\n"
 
 
-__all__ = ["NO_CREDENTIAL", "NetworkSettings", "normalize_proxy_url", "render_network_section"]
+__all__ = [
+    "CREDENTIAL_ID_NAMES",
+    "NO_CREDENTIAL",
+    "NetworkSettings",
+    "normalize_proxy_url",
+    "render_network_section",
+]

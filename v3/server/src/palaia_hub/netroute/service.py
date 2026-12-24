@@ -62,6 +62,7 @@ from .common import (
     route_binding,
     status_token,
 )
+from .credential_ids import CredentialIdFile, entry_of
 from .provider import AddonRouteMode, HubRoute, ProcessRoute, RouteUnavailable
 from .settings import NO_CREDENTIAL, NetworkSettings, render_network_section
 from .transport import set_route_provider
@@ -228,7 +229,11 @@ class NetworkRouteService:
         routed_http_factory: Callable[[], httpx.AsyncClient] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self._settings = settings
+        #: Where the ids of the route credentials are kept (#1271).
+        self._ids = CredentialIdFile(home) if config_path is not None else None
+        #: ``config.yaml`` still holds ids an rc24 test build wrote there.
+        self._ids_in_config = bool(entry_of(settings))
+        self._settings = settings if self._ids is None else self._ids.adopt(settings)
         self._config_path = config_path
         self._home = home
         self._secret = secrets_get
@@ -335,9 +340,11 @@ class NetworkRouteService:
         credentials (``None`` as a value: delete it), store them and apply.
 
         Serialised with every other change. Nothing of a refused change
-        stays: a credential is first stored under a staged name and becomes
-        the route's only in the ``config.yaml`` write that also holds the
-        address it belongs to; a process end at any step leaves either the
+        stays: a credential is first stored under a staged name, and its id
+        is recorded for the address it belongs to
+        (:mod:`.credential_ids`). A new address becomes the route's in the
+        one ``config.yaml`` write, a new credential for the same address
+        with the record itself; a process end at any step leaves either the
         old address with the old credential or the new with the new.
 
         Raises:
@@ -359,7 +366,9 @@ class NetworkRouteService:
             for name, field_name in CREDENTIAL_ID_FIELDS.items():
                 if name in credentials:
                     value = credentials[name]
-                    ids[field_name] = NO_CREDENTIAL if value is None else self._credential_id(value)
+                    ids[field_name] = (
+                        self._removed_id(name) if value is None else self._credential_id(value)
+                    )
                 else:
                     ids[field_name] = getattr(self._settings, field_name)
             target = target.model_copy(update=ids)
@@ -381,15 +390,7 @@ class NetworkRouteService:
                             name + STAGED_SUFFIX, value, owner_only=held.get(name, False)
                         )
                         staged.append(name)
-                if self._config_path is not None and target != self._settings:
-                    from ..modes.patch import replace_config_section
-
-                    await asyncio.to_thread(
-                        replace_config_section,
-                        self._config_path,
-                        "network",
-                        render_network_section(target),
-                    )
+                await self._store_settings(target)
             except Exception:
                 for name in staged:
                     self._delete_quietly(name + STAGED_SUFFIX, held.get(name, False))
@@ -405,6 +406,39 @@ class NetworkRouteService:
             self._bindings = None
             self._settle_credentials(credentials, held)
             await self._apply_locked()
+
+    async def _store_settings(self, target: NetworkSettings) -> None:
+        """Write ``target``: the credential ids first, for the old and the
+        new address, then the address itself. Raises with neither changed."""
+        if self._ids is None or self._config_path is None or target == self._settings:
+            return
+        await asyncio.to_thread(self._ids.save, {**entry_of(self._settings), **entry_of(target)})
+        section = render_network_section(target)
+        try:
+            if section != render_network_section(self._settings):
+                await self._write_section(section)
+        except Exception:
+            await self._keep_ids_of(self._settings)
+            raise
+        await self._keep_ids_of(target)
+
+    async def _write_section(self, section: str) -> None:
+        assert self._config_path is not None
+        from ..modes.patch import replace_config_section
+
+        await asyncio.to_thread(replace_config_section, self._config_path, "network", section)
+
+    async def _keep_ids_of(self, settings: NetworkSettings) -> bool:
+        """Drop every entry but the one of ``settings``, those in use. A
+        failure leaves one too many, which the next start drops."""
+        if self._ids is None:
+            return False
+        try:
+            await asyncio.to_thread(self._ids.save, entry_of(settings))
+        except Exception:  # noqa: BLE001 - the entry in use is there already
+            logger.exception("could not record which route credentials are in use")
+            return False
+        return True
 
     async def set_credential(self, name: str, value: str | None, *, owner_only: bool) -> None:
         """Store (or with ``None`` delete) the route credential ``name`` for
@@ -425,7 +459,7 @@ class NetworkRouteService:
         if want is None:
             # Settings from before rc24: pinned to this value at start.
             return public
-        if want == NO_CREDENTIAL:
+        if want.startswith(NO_CREDENTIAL):
             return None
         for value in (public, self._secret(name + STAGED_SUFFIX)):
             if value is not None and hmac.compare_digest(self._credential_id(value), want):
@@ -437,6 +471,12 @@ class NetworkRouteService:
             bytes.fromhex(self._key), b"palaia-route-credential:" + value.encode(), hashlib.sha256
         )
         return digest.hexdigest()[:32]
+
+    def _removed_id(self, name: str) -> str | None:
+        """The id saying that the credential stored now was removed on
+        purpose; ``None`` when none is stored."""
+        stored = self._secret(name) or self._secret(name + STAGED_SUFFIX)
+        return None if stored is None else NO_CREDENTIAL + self._credential_id(stored)
 
     def _delete_quietly(self, name: str, owner_only: bool = False) -> None:
         if self._store is None:
@@ -476,9 +516,15 @@ class NetworkRouteService:
             want = getattr(self._settings, field_name)
             public = self._secret(name)
             staged = self._secret(name + STAGED_SUFFIX)
-            if want == NO_CREDENTIAL:
+            if want is not None and want.startswith(NO_CREDENTIAL):
                 if public is not None:
-                    self._delete_quietly(name)
+                    current = self._credential_id(public)
+                    if want == NO_CREDENTIAL or hmac.compare_digest(NO_CREDENTIAL + current, want):
+                        self._delete_quietly(name)
+                    else:
+                        # Not the removed one: an earlier version, which does
+                        # not know the ids, stored it since.
+                        pins[field_name] = current
             elif want is None or (
                 staged is None
                 and public is not None
@@ -495,23 +541,17 @@ class NetworkRouteService:
                 continue
             if staged is not None:
                 self._delete_quietly(name + STAGED_SUFFIX)
-        if not pins:
-            return
-        pinned = self._settings.model_copy(update=pins)
-        if self._config_path is not None:
-            from ..modes.patch import replace_config_section
-
+        if pins:
+            self._settings = self._settings.model_copy(update=pins)
+            self._bindings = None
+        if await self._keep_ids_of(self._settings) and self._ids_in_config:
+            # Recorded in their own file: out of config.yaml, so an earlier
+            # version can read it (#1271).
             try:
-                await asyncio.to_thread(
-                    replace_config_section,
-                    self._config_path,
-                    "network",
-                    render_network_section(pinned),
-                )
-            except Exception:  # noqa: BLE001 - pinned for this run; tried at the next start
-                logger.exception("could not record which route credentials are in use")
-        self._settings = pinned
-        self._bindings = None
+                await self._write_section(render_network_section(self._settings))
+                self._ids_in_config = False
+            except Exception:  # noqa: BLE001 - tried again at the next start
+                logger.exception("could not take the route credential ids out of config.yaml")
 
     def _pruned(self, settings: NetworkSettings) -> NetworkSettings:
         """``settings`` without overrides of add-ons that are not installed."""

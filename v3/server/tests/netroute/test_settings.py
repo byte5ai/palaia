@@ -105,6 +105,30 @@ def test_an_exit_node_may_be_a_tailscale_ipv6_address() -> None:
             NetworkSettings(tailscale_exit_node=wrong)
 
 
+def test_the_credential_ids_never_reach_config_yaml() -> None:
+    """#1271 item 3: rc23 refuses a section with a field it does not know
+    and does not start; these are all it knows."""
+    settings = NetworkSettings(
+        route="proxy",
+        proxy_url="http://proxy.example.net:3128",
+        proxy_username="alice",
+        tailscale_exit_node="home-router",
+        overrides={"hub": "direct"},
+        proxy_password_id="a" * 32,
+        tailscale_auth_key_id="-" + "b" * 32,
+    )
+    import yaml
+
+    written = yaml.safe_load("network:\n" + render_network_section(settings))["network"]
+    assert set(written) == {
+        "route",
+        "proxy_url",
+        "proxy_username",
+        "tailscale_exit_node",
+        "overrides",
+    }
+
+
 def test_rendered_section_round_trips_and_holds_no_secret_field() -> None:
     settings = NetworkSettings(
         route="tailscale",
