@@ -1008,7 +1008,7 @@ _T = define_messages(
                 "en choisissant si ses données sont supprimées, puis installe l'autre."
             ),
             "data_not_its_own": (
-                "Les données qui se trouvent sur ce serveur à la place de {name!r} ne sont "
+                "Les données qui occupent sur ce serveur l'emplacement de {name!r} ne sont "
                 "pas celles avec lesquelles il a été installé, par exemple parce qu'une "
                 "sauvegarde a été restaurée. palaia ne les utilise pas et ne les supprime "
                 "pas. Rien n'a été modifié. Solution : retire {name!r} en conservant ses "
@@ -1238,7 +1238,7 @@ _T = define_messages(
                 "scegliendo se eliminare i suoi dati, poi installa l'altro."
             ),
             "data_not_its_own": (
-                "I dati che si trovano su questo server al posto di {name!r} non sono quelli "
+                "I dati che su questo server occupano lo spazio di {name!r} non sono quelli "
                 "con cui è stato installato, per esempio perché è stato ripristinato un "
                 "backup. palaia non li usa e non li elimina. Non è stato cambiato nulla. "
                 "Soluzione: rimuovi {name!r} e conserva i suoi dati. I dati compaiono poi in "
