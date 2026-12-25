@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 from palaia_hub.market.addon_route import on_network_route, parse_route
+from palaia_hub.netroute.common import ROUTE_SECRETS
 from palaia_hub.netroute.service import NetworkRouteService
 from palaia_hub.netroute.settings import NetworkSettings
+from palaia_hub.upstream.secrets import SecretStore
 
 REPORT = (
     '{"mcp":"ok","route":{"route":"proxy","target":"proxy http://palaia-route:3128",'
@@ -31,6 +34,9 @@ def test_a_direct_add_on_or_one_not_yet_moved_is_shown_as_it_reports() -> None:
 
 
 def test_the_target_names_the_route_without_a_credential(tmp_path: Path) -> None:
+    store = SecretStore(tmp_path)
+    for name in ROUTE_SECRETS:
+        store.put(name, "s3cret")
     service = NetworkRouteService(
         settings=NetworkSettings.model_validate(
             {
@@ -42,8 +48,10 @@ def test_the_target_names_the_route_without_a_credential(tmp_path: Path) -> None
         ),
         config_path=None,
         home=tmp_path,
-        secrets_get=lambda _name: "s3cret",
+        secret_store=store,
     )
+    asyncio.run(service.start())
+    assert {service.credential(name) for name in ROUTE_SECRETS} == {"s3cret"}
     assert service.route_target("proxy") == "proxy socks5://proxy.example.net:1080"
     assert service.route_target("tailscale") == "exit node home-router"
     assert service.route_target("direct") is None
