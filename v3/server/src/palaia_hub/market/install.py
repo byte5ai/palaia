@@ -4302,13 +4302,16 @@ class InstallService:
                 raise HTTPException(
                     status_code=409, detail=_T("kept_data_in_use", name=record.name)
                 )
+            changed = HTTPException(
+                status_code=409, detail=_T("kept_data_changed", name=record.name)
+            )
+            if removal_id != record.removal_id:
+                raise changed
             try:
                 found = await self.runtime.volume(addon_key)
-                if removal_id != self._kept_now(record, found).removal_id:
-                    # Another removal's data, or (after a restore) another volume.
-                    raise HTTPException(
-                        status_code=409, detail=_T("kept_data_changed", name=record.name)
-                    )
+                if self._kept_now(record, found) is not record:
+                    # After a restore: another volume than the one it names.
+                    raise changed
                 self._refuse_unproven(record.name, record.volume, found)
                 # Nothing of the add-on runs any more: this removes its
                 # volume, and only the one just compared.
