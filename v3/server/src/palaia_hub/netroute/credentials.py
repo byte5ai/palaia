@@ -370,6 +370,8 @@ class RouteCredentials:
                 # Not known to be the route's (#986), or not readable now.
                 settled = False
                 continue
+            if stored.change_open is None and not stored.values and not stored.public_stored:
+                continue  # Nothing was ever stored: nothing to bring in line.
             address = address_key(name, settings)
             if address in stored.values and stored.values[address] is None:
                 if stored.public_stored or stored.change_open is not True:
