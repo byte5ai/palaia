@@ -24,7 +24,6 @@ from fastapi import FastAPI
 
 from palaia_hub.netroute.api import build_network_router
 from palaia_hub.netroute.common import PROXY_PASSWORD_SECRET
-from palaia_hub.netroute.credential_ids import FILENAME
 from palaia_hub.netroute.gateway import RouteGateway, parse_config
 from palaia_hub.netroute.provider import RouteUnavailable
 from palaia_hub.netroute.service import NetworkRouteService
@@ -115,7 +114,10 @@ async def test_containers_cannot_keep_the_old_route_when_a_switch_does_not_get_t
     assert await _gateway_answer(config_a, env_a["HTTPS_PROXY"]) != 407
 
     runtime.refuse = True
-    await service.update(NetworkSettings(route="proxy", proxy_url=B_URL, proxy_username="alice"))
+    await service.change(
+        NetworkSettings(route="proxy", proxy_url=B_URL, proxy_username="alice"),
+        {PROXY_PASSWORD_SECRET: "b-password"},
+    )
     env_b = await service.addon_route_env("browser", "env")
     assert env_b is not None
     # A gateway still running A refuses what the add-on gets for B.
@@ -162,7 +164,9 @@ async def test_a_late_status_answer_does_not_release_the_old_route(tmp_path: Pat
     refresh = asyncio.create_task(service.refresh_gateway())
     await runtime.asked.wait()
     runtime.fail = True
-    await service.update(NetworkSettings(route="proxy", proxy_url=B_URL))
+    await service.change(
+        NetworkSettings(route="proxy", proxy_url=B_URL), {PROXY_PASSWORD_SECRET: "b-password"}
+    )
     runtime.fail = False
     runtime.answer.set()
     await refresh
@@ -190,15 +194,19 @@ def _network_service(tmp_path: Path, store: SecretStore, runtime: FakeRuntime) -
         settings=NetworkSettings.model_validate(raw.get("network") or {}),
         config_path=config,
         home=tmp_path,
-        secrets_get=store.get,
         secret_store=store,
         runtime=runtime,
     )
     return service
 
 
-def _body(url: str, password: str) -> dict[str, Any]:
-    return {"route": "proxy", "proxy_url": url, "proxy_password": password}
+def _body(service: NetworkRouteService, url: str, password: str) -> dict[str, Any]:
+    return {
+        "route": "proxy",
+        "proxy_url": url,
+        "proxy_password": password,
+        "revision": service.revision,
+    }
 
 
 async def test_concurrent_saves_never_pair_one_proxy_with_the_others_password(
@@ -206,7 +214,9 @@ async def test_concurrent_saves_never_pair_one_proxy_with_the_others_password(
 ) -> None:
     """#1269 item 3: two dashboard tabs save different proxies at once. The
     first one's address write is slow; the second must not swap its
-    password in underneath."""
+    password in underneath, and as it starts from settings that are no
+    longer the current ones, it is refused. Two changes that do not say
+    where they start from (the service's own) keep their pairs as well."""
     store = SecretStore(tmp_path)
     runtime = FakeRuntime()
     service = _network_service(tmp_path, store, runtime)
@@ -231,10 +241,18 @@ async def test_concurrent_saves_never_pair_one_proxy_with_the_others_password(
         transport=httpx.ASGITransport(app=_router_app(service, store)), base_url="http://hub"
     ) as http:
         first, other = await asyncio.gather(
-            http.put("/api/network", json=_body(A_URL, "password-a")),
-            http.put("/api/network", json=_body(B_URL, "password-b")),
+            http.put("/api/network", json=_body(service, A_URL, "password-a")),
+            http.put("/api/network", json=_body(service, B_URL, "password-b")),
         )
-    assert first.status_code == other.status_code == 200
+    assert sorted([first.status_code, other.status_code]) == [200, 409]
+    await asyncio.gather(
+        *(
+            service.change(
+                NetworkSettings(route="proxy", proxy_url=url), {PROXY_PASSWORD_SECRET: password}
+            )
+            for url, password in ((B_URL, "password-b"), (A_URL, "password-a"))
+        )
+    )
     pairs = {A_URL: "password-a", B_URL: "password-b"}
     for config in runtime.configs:
         assert config is not None
@@ -257,7 +275,9 @@ async def test_a_proxy_with_port_0_is_not_saved(tmp_path: Path) -> None:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=_router_app(service, store)), base_url="http://hub"
     ) as http:
-        refused = await http.put("/api/network", json=_body("http://192.0.2.1:0", "password-a"))
+        refused = await http.put(
+            "/api/network", json=_body(service, "http://192.0.2.1:0", "password-a")
+        )
     assert refused.status_code == 422
     assert "between 1 and 65535" in refused.json()["detail"]
     assert service.settings.proxy_url is None
@@ -275,7 +295,7 @@ async def test_a_save_cut_off_between_its_writes_keeps_address_and_password_toge
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=_router_app(service, store)), base_url="http://hub"
     ) as http:
-        saved = await http.put("/api/network", json=_body(A_URL, "password-a"))
+        saved = await http.put("/api/network", json=_body(service, A_URL, "password-a"))
         assert saved.status_code == 200, saved.text
         from palaia_hub.modes import patch
 
@@ -284,7 +304,7 @@ async def test_a_save_cut_off_between_its_writes_keeps_address_and_password_toge
 
         monkeypatch.setattr(patch, "replace_config_section", process_end)
         with pytest.raises(ProcessEnd):
-            await http.put("/api/network", json=_body(B_URL, "password-b"))
+            await http.put("/api/network", json=_body(service, B_URL, "password-b"))
 
     restarted = _network_service(tmp_path, SecretStore(tmp_path), FakeRuntime())
     await restarted.start()
@@ -308,7 +328,9 @@ async def test_an_add_on_counts_as_on_its_route_only_once_its_container_is(
     await service.apply()
     stuck = addons.routes["busy"]
 
-    await service.update(NetworkSettings(route="proxy", proxy_url=B_URL))
+    await service.change(
+        NetworkSettings(route="proxy", proxy_url=B_URL), {PROXY_PASSWORD_SECRET: "b-password"}
+    )
     addons.routes["busy"] = stuck  # its container did not change
     rows = {row["id"]: row for row in (await service.status())["components"]}
     assert rows["addon:busy"]["enforced"] is not True
@@ -319,165 +341,3 @@ async def test_an_add_on_counts_as_on_its_route_only_once_its_container_is(
     runtime.running = None
     rows = {row["id"]: row for row in (await service.status())["components"]}
     assert rows["addon:calm"]["enforced"] is not True
-
-
-# ------- #1271: the ids live next to config.yaml, which an rc23 hub reads
-
-
-#: Every field an rc23 ``network:`` section may hold; it refuses any other
-#: and does not start.
-RC23_FIELDS = {"route", "proxy_url", "proxy_username", "tailscale_exit_node", "overrides"}
-
-
-def _section(tmp_path: Path) -> dict[str, Any]:
-    raw = yaml.safe_load((tmp_path / "config.yaml").read_text(encoding="utf-8"))
-    return dict(raw.get("network") or {})
-
-
-def _proxy(service: NetworkRouteService) -> tuple[str, str | None]:
-    proxy = service.gateway_config()["proxy"]
-    return proxy["url"], proxy["password"]
-
-
-def _via_a() -> NetworkSettings:
-    return NetworkSettings(route="proxy", proxy_url=A_URL)
-
-
-async def _restart(tmp_path: Path) -> Any:
-    service = _network_service(tmp_path, SecretStore(tmp_path), FakeRuntime())
-    await service.settle()
-    return service
-
-
-async def test_a_saved_route_leaves_a_config_an_rc23_hub_reads(tmp_path: Path) -> None:
-    """rc24 wrote two new fields there; after a downgrade palaia did not
-    start. The binding they hold still survives a restart."""
-    service = _network_service(tmp_path, SecretStore(tmp_path), FakeRuntime())
-    await service.change(_via_a(), {PROXY_PASSWORD_SECRET: "password-a"})
-    assert set(_section(tmp_path)) <= RC23_FIELDS
-    # A value that is not the recorded one is not used for this address.
-    SecretStore(tmp_path).put(PROXY_PASSWORD_SECRET + ".staged", "password-a")
-    SecretStore(tmp_path).put(PROXY_PASSWORD_SECRET, "someone else's")
-    restarted = _network_service(tmp_path, SecretStore(tmp_path), FakeRuntime())
-    assert _proxy(restarted) == (A_URL, "password-a")
-    await restarted.settle()
-    assert _proxy(restarted) == (A_URL, "password-a")
-    assert SecretStore(tmp_path).get(PROXY_PASSWORD_SECRET) == "password-a"
-
-
-async def test_ids_a_test_build_wrote_to_config_yaml_are_moved_out(tmp_path: Path) -> None:
-    service = _network_service(tmp_path, SecretStore(tmp_path), FakeRuntime())
-    await service.change(_via_a(), {PROXY_PASSWORD_SECRET: "password-a"})
-    kept = service.settings.proxy_password_id
-    assert kept is not None
-    (tmp_path / FILENAME).unlink()
-    config = tmp_path / "config.yaml"
-    section = {**_section(tmp_path), "proxy_password_id": kept, "tailscale_auth_key_id": "-"}
-    config.write_text(yaml.safe_dump({"mode": "open", "network": section}), encoding="utf-8")
-
-    restarted = await _restart(tmp_path)
-
-    assert restarted.settings.proxy_password_id == kept
-    assert restarted.settings.tailscale_auth_key_id == "-"
-    assert _proxy(restarted) == (A_URL, "password-a")
-    assert set(_section(tmp_path)) <= RC23_FIELDS
-    assert (await _restart(tmp_path)).settings == restarted.settings
-
-
-@pytest.mark.parametrize("url", [A_URL, B_URL], ids=["same-address", "new-address"])
-async def test_a_save_cut_off_at_any_write_pairs_each_address_with_its_password(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, url: str
-) -> None:
-    """Every write of a change (staged password, ids, address, ids again,
-    password) is the last one the process makes, in turn."""
-    from palaia_hub.netroute.credential_ids import CredentialIdFile
-
-    pairs = {(A_URL, "password-a"), (url, "password-new")}
-    seen = set()
-    for last in range(8):
-        home = tmp_path / str(last)
-        home.mkdir()
-        service = _network_service(home, SecretStore(home), FakeRuntime())
-        await service.change(_via_a(), {PROXY_PASSWORD_SECRET: "password-a"})
-        from palaia_hub.modes import patch
-
-        writes = {"n": 0}
-
-        def ending(real: Any, writes: dict[str, int] = writes, last: int = last) -> Any:
-            def write(*args: Any, **kwargs: Any) -> Any:
-                if writes["n"] == last:
-                    raise ProcessEnd
-                writes["n"] += 1
-                return real(*args, **kwargs)
-
-            return write
-
-        with monkeypatch.context() as patched:
-            patched.setattr(patch, "replace_config_section", ending(patch.replace_config_section))
-            patched.setattr(CredentialIdFile, "save", ending(CredentialIdFile.save))
-            patched.setattr(SecretStore, "put", ending(SecretStore.put))
-            patched.setattr(SecretStore, "delete", ending(SecretStore.delete))
-            try:
-                await service.change(
-                    NetworkSettings(route="proxy", proxy_url=url),
-                    {PROXY_PASSWORD_SECRET: "password-new"},
-                )
-            except ProcessEnd:
-                pass
-        pair = _proxy(await _restart(home))
-        assert pair in pairs, last
-        assert SecretStore(home).get(PROXY_PASSWORD_SECRET) == pair[1]
-        assert SecretStore(home).get(PROXY_PASSWORD_SECRET + ".staged") is None
-        seen.add(pair)
-    assert seen == pairs
-
-
-async def test_a_refused_config_write_keeps_the_old_address_and_password(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from palaia_hub.modes import patch
-
-    service = _network_service(tmp_path, SecretStore(tmp_path), FakeRuntime())
-    await service.change(_via_a(), {PROXY_PASSWORD_SECRET: "password-a"})
-    before = (tmp_path / FILENAME).read_bytes()
-
-    def full(*_args: Any) -> None:
-        raise OSError("no space left on device")
-
-    with monkeypatch.context() as patched:
-        patched.setattr(patch, "replace_config_section", full)
-        with pytest.raises(OSError, match="no space"):
-            await service.change(
-                NetworkSettings(route="proxy", proxy_url=A_URL, overrides={"hub": "direct"}),
-                {PROXY_PASSWORD_SECRET: "password-new"},
-            )
-    assert (tmp_path / FILENAME).read_bytes() == before
-    assert _proxy(service) == _proxy(await _restart(tmp_path)) == (A_URL, "password-a")
-
-
-async def test_a_password_set_by_an_earlier_version_is_used_after_the_update(
-    tmp_path: Path,
-) -> None:
-    """An rc23 hub, which does not know the ids, changes the password after
-    a downgrade; also one rc24 had removed is not deleted again."""
-    service = _network_service(tmp_path, SecretStore(tmp_path), FakeRuntime())
-    await service.change(_via_a(), {PROXY_PASSWORD_SECRET: "password-a"})
-    SecretStore(tmp_path).put(PROXY_PASSWORD_SECRET, "set by rc23")
-    updated = await _restart(tmp_path)
-    assert _proxy(updated) == (A_URL, "set by rc23")
-
-    await updated.set_credential(PROXY_PASSWORD_SECRET, None, owner_only=False)
-    assert _proxy(updated) == (A_URL, None)
-    # Cut off before the secret itself was deleted: it stays removed.
-    SecretStore(tmp_path).put(PROXY_PASSWORD_SECRET, "set by rc23")
-    assert _proxy(await _restart(tmp_path)) == (A_URL, None)
-    assert SecretStore(tmp_path).get(PROXY_PASSWORD_SECRET) is None
-    SecretStore(tmp_path).put(PROXY_PASSWORD_SECRET, "set by rc23 again")
-    assert _proxy(await _restart(tmp_path)) == (A_URL, "set by rc23 again")
-
-
-async def test_a_damaged_id_file_stops_nothing(tmp_path: Path) -> None:
-    service = _network_service(tmp_path, SecretStore(tmp_path), FakeRuntime())
-    await service.change(_via_a(), {PROXY_PASSWORD_SECRET: "password-a"})
-    (tmp_path / FILENAME).write_bytes(b"{ not json")
-    assert _proxy(await _restart(tmp_path)) == (A_URL, "password-a")

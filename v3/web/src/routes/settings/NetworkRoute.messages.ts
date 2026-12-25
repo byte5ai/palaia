@@ -121,6 +121,15 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     saving: "Saving…",
     saved: "Network route saved.",
     saveFailed: "Couldn't save the network route",
+    decidePassword:
+      "The saved password belongs to the previous proxy address and user name and isn't sent to another one. Enter the password for the new ones, or choose to go on without one.",
+    noPassword: "Go on without a password; the saved one is removed",
+    decideAuthKey:
+      "The saved auth key belongs to the previous exit node. Enter one for the new exit node, or choose to go on without one.",
+    noAuthKey: "Go on without an auth key; the saved one is removed",
+    staleTitle: "The network route was changed elsewhere",
+    staleText:
+      "Nothing was saved. The form now shows the current settings; make your change again.",
   },
   de: {
     title: "Netzwerkroute",
@@ -244,6 +253,15 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     saving: "Wird gespeichert…",
     saved: "Netzwerkroute gespeichert.",
     saveFailed: "Die Netzwerkroute konnte nicht gespeichert werden",
+    decidePassword:
+      "Das gespeicherte Passwort gehört zur bisherigen Proxy-Adresse mit ihrem Benutzernamen und wird an keine andere geschickt. Gib das Passwort für die neuen Angaben ein oder wähle, ohne eins weiterzumachen.",
+    noPassword: "Ohne Passwort weitermachen; das gespeicherte wird entfernt",
+    decideAuthKey:
+      "Der gespeicherte Auth-Key gehört zum bisherigen Exit-Node. Gib einen für den neuen Exit-Node ein oder wähle, ohne einen weiterzumachen.",
+    noAuthKey: "Ohne Auth-Key weitermachen; der gespeicherte wird entfernt",
+    staleTitle: "Die Netzwerkroute wurde anderswo geändert",
+    staleText:
+      "Es wurde nichts gespeichert. Das Formular zeigt jetzt die aktuellen Einstellungen; nimm deine Änderung noch einmal vor.",
   },
   es: {
     title: "Ruta de red",
@@ -367,6 +385,15 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     saving: "Guardando…",
     saved: "Ruta de red guardada.",
     saveFailed: "No se pudo guardar la ruta de red",
+    decidePassword:
+      "La contraseña guardada pertenece a la dirección del proxy y al usuario anteriores y no se envía a otros. Escribe la contraseña de los nuevos o elige seguir sin ninguna.",
+    noPassword: "Seguir sin contraseña; se elimina la guardada",
+    decideAuthKey:
+      "La clave guardada pertenece al nodo de salida anterior. Escribe una para el nuevo o elige seguir sin ninguna.",
+    noAuthKey: "Seguir sin clave de autenticación; se elimina la guardada",
+    staleTitle: "La ruta de red se cambió en otro lugar",
+    staleText:
+      "No se guardó nada. El formulario muestra ahora los ajustes actuales; vuelve a hacer tu cambio.",
   },
   fr: {
     title: "Route réseau",
@@ -490,6 +517,15 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     saving: "Enregistrement…",
     saved: "Route réseau enregistrée.",
     saveFailed: "Impossible d'enregistrer la route réseau",
+    decidePassword:
+      "Le mot de passe enregistré appartient à l'adresse du proxy et au nom d'utilisateur précédents et n'est envoyé à aucun autre. Saisis le mot de passe des nouveaux, ou choisis de continuer sans.",
+    noPassword: "Continuer sans mot de passe ; celui qui est enregistré est supprimé",
+    decideAuthKey:
+      "La clé enregistrée appartient au nœud de sortie précédent. Saisis-en une pour le nouveau, ou choisis de continuer sans.",
+    noAuthKey: "Continuer sans clé d'authentification ; celle qui est enregistrée est supprimée",
+    staleTitle: "La route réseau a été modifiée ailleurs",
+    staleText:
+      "Rien n'a été enregistré. Le formulaire montre maintenant les réglages actuels ; refais ta modification.",
   },
   it: {
     title: "Percorso di rete",
@@ -614,5 +650,14 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     saving: "Salvataggio…",
     saved: "Percorso di rete salvato.",
     saveFailed: "Impossibile salvare il percorso di rete",
+    decidePassword:
+      "La password salvata appartiene all'indirizzo del proxy e al nome utente precedenti e non viene inviata ad altri. Scrivi la password dei nuovi, oppure scegli di continuare senza.",
+    noPassword: "Continua senza password; quella salvata viene rimossa",
+    decideAuthKey:
+      "La chiave salvata appartiene al nodo di uscita precedente. Scrivine una per quello nuovo, oppure scegli di continuare senza.",
+    noAuthKey: "Continua senza chiave di autenticazione; quella salvata viene rimossa",
+    staleTitle: "Il percorso di rete è stato modificato altrove",
+    staleText:
+      "Non è stato salvato nulla. Il modulo mostra ora le impostazioni attuali; rifai la tua modifica.",
   },
 });

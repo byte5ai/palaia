@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from ..netroute.common import PROXY_PASSWORD_SECRET, TAILSCALE_AUTH_KEY_SECRET
 from .guard import AdminCaller
 from .tools import AdminToolError, CallContext, RouteRef
 
@@ -303,7 +304,16 @@ def _network_body(current: dict[str, Any]) -> dict[str, Any]:
         "proxy_username": current.get("proxy_username"),
         "tailscale_exit_node": current.get("tailscale_exit_node"),
         "overrides": overrides,
+        "revision": current.get("revision"),
     }
+
+
+#: What each address field's stored credential is, for :func:`_network_field`.
+_NETWORK_CREDENTIALS: dict[str, tuple[str, str]] = {
+    "proxy_url": ("proxy_password_set", PROXY_PASSWORD_SECRET),
+    "proxy_username": ("proxy_password_set", PROXY_PASSWORD_SECRET),
+    "tailscale_exit_node": ("tailscale_auth_key_set", TAILSCALE_AUTH_KEY_SECRET),
+}
 
 
 def _network_field(
@@ -316,9 +326,22 @@ def _network_field(
         return (await _network_read(context)).get(field)
 
     async def write(context: CallContext, value: Any) -> Any:
-        body = _network_body(await _network_read(context))
+        current = await _network_read(context)
+        body = _network_body(current)
         body[field] = value
-        return await context.route(NETWORK_ROUTE.method, NETWORK_ROUTE.path, json_body=body)
+        try:
+            return await context.route(NETWORK_ROUTE.method, NETWORK_ROUTE.path, json_body=body)
+        except AdminToolError as exc:
+            flag, secret = _NETWORK_CREDENTIALS.get(field, ("", ""))
+            if not current.get(flag) or value == current.get(field):
+                raise
+            # A tool call holds one setting, so the decision is made with
+            # the secret: a credential belongs to exactly one address.
+            raise AdminToolError(
+                f"{exc} With these tools: delete the secret {secret} (palaia_secret_delete), "
+                f"set this again, then store the new one's under the same name "
+                "(palaia_secret_set) if it needs one."
+            ) from exc
 
     return read, write
 
@@ -427,14 +450,17 @@ def network_settings() -> list[Setting]:
         "proxy_url",
         "text",
         "The proxy, as socks5://host:port or http://host:port, without user name or password. "
-        "Its password is the secret network-proxy-password (palaia_secret_set).",
+        "Its password is the secret network-proxy-password (palaia_secret_set), stored for "
+        "exactly this address and user name: set these first. While one is stored, the address "
+        "changes only after palaia_secret_delete.",
         nullable=True,
     )
     add(
         "network_proxy_username",
         "proxy_username",
         "text",
-        "The proxy's user name, if it wants a sign-in.",
+        "The proxy's user name, if it wants a sign-in. Like the address, it changes only "
+        "after palaia_secret_delete while a password is stored.",
         nullable=True,
     )
     add(
@@ -442,7 +468,9 @@ def network_settings() -> list[Setting]:
         "tailscale_exit_node",
         "text",
         "The exit node's name in your tailnet or its Tailscale IP address. The first sign-in "
-        "needs an auth key in the secret network-tailscale-auth-key (palaia_secret_set).",
+        "needs an auth key in the secret network-tailscale-auth-key (palaia_secret_set), stored "
+        "for exactly this exit node: set the node first. While a key is stored, the exit node "
+        "changes only after palaia_secret_delete.",
         nullable=True,
     )
     labels = {

@@ -21,7 +21,7 @@ from fastmcp.server.auth import AccessToken
 
 from palaia_hub.admin import AdminToolkit, AdminToolSpec
 from palaia_hub.admin.journal import HIDDEN
-from palaia_hub.admin.tools import CallContext, object_schema
+from palaia_hub.admin.tools import CONFIRM_ARG, CallContext, object_schema
 from palaia_hub.auth.store import TokenStore
 from palaia_hub.config import load_config
 from palaia_hub.serve import ProductionApp
@@ -322,6 +322,17 @@ async def test_the_network_route_keeps_a_target_s_secret_owner_only(
     as_caller(access_token(created))
     run = toolkit.run_tool
     specs = toolkit.specs
+    proxy = "http://proxy.example.test:3128"
+    early = await run(
+        specs["palaia_secret_set"], {"name": "network-proxy-password", "value": API_KEY}
+    )
+    # A password is stored for an address, so there has to be one.
+    assert "Set the proxy address first" in str(early.content)
+    address = await run(
+        specs["palaia_settings_set"],
+        {"key": "network_proxy_url", "value": proxy, CONFIRM_ARG: True},
+    )
+    assert not getattr(address, "is_error", False), address.content
     stored = await run(
         specs["palaia_secret_set"], {"name": "network-proxy-password", "value": API_KEY}
     )
@@ -342,17 +353,13 @@ async def test_the_network_route_keeps_a_target_s_secret_owner_only(
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=production.app), base_url=BASE_URL
     ) as http:
-        replaced = await http.put(
-            "/api/network",
-            json={
-                "route": "direct",
-                "proxy_url": "http://proxy.example.test:3128",
-                "proxy_password": "attacker-chosen",
-            },
-        )
-        assert replaced.status_code == 403, replaced.text
+        revision = (await http.get("/api/network")).json()["revision"]
+        same = {"route": "direct", "proxy_url": proxy, "revision": revision}
+        for decision in ({"proxy_password": "attacker-chosen"}, {"no_proxy_password": True}):
+            replaced = await http.put("/api/network", json={**same, **decision})
+            assert replaced.status_code == 403, replaced.text
         # Without a credential the settings stay open, as before.
-        plain = await http.put("/api/network", json={"route": "direct"})
+        plain = await http.put("/api/network", json=same)
         assert plain.status_code == 200, plain.text
     secrets = production.secret_store
     assert secrets is not None

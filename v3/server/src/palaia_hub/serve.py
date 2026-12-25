@@ -472,7 +472,6 @@ async def build_production_app(
         settings=config.network,
         config_path=config_file_path(stash_home),
         home=stash_home,
-        secrets_get=secret_store.get,
         secret_store=secret_store,
         runtime=SupervisorClient(),
         helper=helper_client,

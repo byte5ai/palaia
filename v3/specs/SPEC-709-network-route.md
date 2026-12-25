@@ -46,36 +46,43 @@ network:
   tailscale_exit_node: null  # the exit node's name or Tailscale IP address (IPv4 or IPv6)
   overrides:                 # component -> direct | proxy | tailscale
     "aitool:agy": tailscale
-  proxy_password_id: 3f…     # set by palaia only: which stored password belongs here
-  tailscale_auth_key_id: "-" # "-": none on purpose
 ```
 - Secrets, in the secret store (SPEC-302), never in config.yaml, a
   settings response, a log or a tool result:
-  `network-proxy-password`, `network-tailscale-auth-key`. The dashboard
+  `network-proxy-password`, `network-tailscale-auth-key`. Each belongs to
+  one address: the password to `proxy_url` and `proxy_username`, the auth key
+  to `tailscale_exit_node`. The dashboard
   sends a new one write-only with `PUT /api/network`, which stores it only
   together with settings it accepts (a refused proxy address never leaves
   its password with the proxy set before); the write-only
-  `PUT /api/secrets/<name>` (and `palaia_secret_set`) also write them, and
-  a change re-applies the route. Both ways go through the same change of
+  `PUT /api/secrets/<name>` (and `palaia_secret_set`) also write them, for
+  the address set now (refused while there is none), and a change re-applies
+  the route. Both ways go through the same change of
   the network service (see "Consistency") and the same check of who may
   write the name: a secret an agent target names, or a held one, needs the
   owner's session on either way.
-- `proxy_password_id` and `tailscale_auth_key_id` say which stored value of
-  each credential belongs to these settings: a keyed hash
-  (`hex(HMAC-SHA256(route key, "palaia-route-credential:" + value))[:32]`),
-  never the value; `-` and the removed value's hash means none on purpose.
-  Only palaia writes them; no request sets them and no response shows
-  them. They live in `network-credentials.json` next to `config.yaml`
-  (0600), never in the `network:` section: rc23 refuses a section with a
-  field it does not know and does not start, so a downgrade would need the
-  backup from before the update (issue #1271). The file has one entry per
-  address: `{sha256 of [proxy_url, proxy_username, tailscale_exit_node]:
-  {field: id}}`. rc24 test builds wrote the ids to `config.yaml`; the next
-  start moves them. Settings without an entry (from before rc24, or whose
-  address an earlier version or a person changed) are pinned to the stored
-  credentials at the next start, and so is a credential an earlier version
-  stored since. `config.yaml` may only get a new field here once the
-  release before it can read the file.
+- The route keeps its credentials in a table of its own in the secret store,
+  encrypted like every secret: one row per credential and address, found
+  only through a hash of that address. The route uses the row of the address
+  in `config.yaml` and nothing else; without one it has no credential, stays
+  down where it needs one, and says so. The names above stay what the owner,
+  the tools and an earlier version see: palaia writes them as a copy, and the
+  route never reads them. An earlier version reads that copy with the address
+  in `config.yaml`, so the copy is absent while the two could differ.
+- The `network:` section holds only fields the release before knows: rc23
+  refuses a section with an unknown field and does not start (issue #1271).
+  `config.yaml` may get a new field here only once the release before it can
+  read the file. Test builds of rc24 stored ids of the credentials
+  (`network-credentials.json`, or two fields in this section); see
+  "Consistency", "Earlier versions".
+- A change of an address whose credential is stored has to say what the new
+  address gets: a new credential, or none. Without that it is refused (422)
+  and nothing changes. The dashboard's form asks for it; a change of an
+  override, or of the server-wide route, touches neither addresses nor
+  credentials.
+- A change names the settings it starts from (`revision`). One that starts
+  from older ones is refused (409); the dashboard loads the current ones and
+  says so.
 - Validation: `proxy_url` is `http://` or `socks5://` (`socks5h://` is
   accepted and stored as `socks5://`; the gateway always lets the proxy
   resolve names), host and port required, no user info, no path. Saving
@@ -85,7 +92,9 @@ network:
   key. A route a component uses that is missing its fields is refused with
   the field's name.
 - Overrides for components that do not exist (an add-on that was removed)
-  are dropped when the add-on is removed.
+  are dropped when the add-on is removed, and by the next change of the
+  settings. Never by a change of a credential alone, and never while the list
+  of add-ons cannot be read.
 
 ## How the route is applied
 Every component on `direct` behaves as before (the hub's clients keep
@@ -241,7 +250,7 @@ following a proxy named in the hub's own environment, issue #1045). For
 
 ## Consistency (issue #1269)
 Three states are kept apart: what the owner wants (the `network:`
-settings and the credentials their ids name), what the gateway runs (the
+settings and the credentials stored for their addresses), what the gateway runs (the
 configuration the supervisor confirms by its hash), and what each
 component uses (the hub's and the helper's proxy URL, each add-on
 container's route label, each script step's route). The invariant, in
@@ -270,18 +279,42 @@ step, a restart):
    now and the gateway runs it; a failure, a container left as it was
    (palaia could not rebuild how it was started) or one not checked yet is
    never shown as enforced.
-3. **A credential always matches its address.** Every change runs under
-   one lock, from the first write to the add-ons being put on their route,
-   rollback included. A new credential is stored under the staged name
-   `<name>.staged`, then its id is recorded for its address, next to the
-   entry of the address in use. A new address becomes the route's in the
-   one `config.yaml` write that follows; with an unchanged address the
-   record itself is that step. Only then does the owner-facing secret take
-   the value, the staged copy go and the old address's entry with it. The
-   route uses only the stored value whose id is recorded for the address
-   in `config.yaml`. A process end before the deciding write leaves the
-   old address with the old credential; after it, the staged copy is the
-   new one's, and the next start finishes the move.
+3. **A credential always matches its address.** It is stored with its
+   address and found only through it, so no interrupted write, damaged file
+   or restored backup can pair it with another one; the worst outcome is an
+   address without a credential, which the owner enters again. Every change
+   runs under one lock, from the first write to the add-ons being put on
+   their route, rollback included, and goes on when its caller goes away:
+   1. one transaction of the secret store: the new address's row is written
+      next to the old one's, the copy under the public name goes, and the
+      change is marked open;
+   2. `config.yaml` gets the new settings (one atomic replace);
+   3. one transaction: the rows of other addresses go, the copy is written,
+      the mark is removed.
+
+   A process end before step 2 leaves the old address with its credential,
+   one after it the new address with the new one; the next start finishes
+   either. When step 2 fails, `config.yaml` is read again: with the old
+   settings, step 1 is undone; when it cannot be read, the copy stays away
+   and palaia finishes the change itself once it can.
+
+**Earlier versions.** At a start, the public copy becomes the credential of
+the address in `config.yaml` only when nothing says that it belongs to
+another one:
+- no version with the table ever ran here (an update from rc23): it is taken;
+- the last change was finished and the copy is none of the stored rows' value:
+  an earlier version saved it since, for the address now in `config.yaml`, and
+  it is taken. A copy that equals a row belongs to that row's address and is
+  taken for no other. A copy that is gone was removed there: none from now on;
+- a change is still open: it is not taken;
+- a test build of rc24 left its ids: the value is taken only when the id
+  recorded for the address in `config.yaml` is the value's own. A missing or
+  damaged record, or a change the test build did not finish, means it is not.
+  The ids are removed afterwards. A secret named `<name>.staged` is never
+  read, changed or deleted: it may be a person's own.
+
+An earlier version starts on a home this version has written and finds the
+right password: the copy and the address are the ones in use.
 
 ## Host helper (SPEC-701 amendment, helper 1.1.0)
 - `detect`, `run`, `install` and `login` take a required `route` key:
@@ -351,7 +384,8 @@ and whether the component's own traffic went through it.
   `proxy` or `tailscale` becomes the override `addon:<key>` with that
   route; its proxy URL, user name and exit node fill the server's (empty)
   proxy and exit-node fields; its proxy password and auth key move to
-  `network-proxy-password` and `network-tailscale-auth-key`. The six fields
+  `network-proxy-password` and `network-tailscale-auth-key`, stored for the
+  add-on's own address. The six fields
   leave the add-on's own settings. The add-on's former Tailscale device can
   be removed in the Tailscale admin console. Route settings the network
   settings refuse stay with the add-on, which keeps using its own route
@@ -364,7 +398,8 @@ and whether the component's own traffic went through it.
 - The add-on's own password and auth key are deleted only after their copy
   reads back unchanged from the route's secret (the secret store syncs every
   commit); a differing route secret keeps them, and so does a server route
-  with another proxy or exit node than the add-on's (they are not copied). The settings change that
+  with another proxy address, user name or exit node than the add-on's, or an
+  add-on credential without an address (they are not copied). The settings change that
   drops the fields records which secret names it keeps, so a start that
   completes a cut-off change deletes nothing else: at every step either the
   old or the new secrets are in the store.
@@ -375,14 +410,20 @@ and whether the component's own traffic went through it.
 `network_route_hub`, `network_route_claude`, `network_route_codex`,
 `network_route_agy`, `network_route_grok`, `network_route_addon_<key>`
 (override keys take `default`, `direct`, `proxy`, `tailscale`). Secrets with
-`palaia_secret_set` under the two names above.
+`palaia_secret_set` under the two names above, for the address set now. An
+address key is refused while a credential is stored for the present one; the
+answer says how: `palaia_secret_delete`, then the new address, then
+`palaia_secret_set`.
 
 ## REST
 - `GET /api/network` → the settings (secrets only as `*_set: bool`) and the
-  component list with each override and effective route.
+  component list with each override and effective route, and their
+  `revision`.
 - `PUT /api/network` → replaces the settings and, when given, stores a new
   `proxy_password` / `tailscale_auth_key` in the same change (only once the
-  settings are valid; see "Consistency"), applies. Writing a credential
+  settings are valid; see "Consistency"), applies. `no_proxy_password` /
+  `no_tailscale_auth_key`: none from now on. `revision` is required: 409
+  when it is not the current one. Writing a credential
   needs what `PUT /api/secrets/<name>` needs for that name.
 - `GET /api/network/status`, `POST /api/network/check` → verification.
 
@@ -393,6 +434,8 @@ and tailnet, secrets never in responses, logs or the gateway's status,
 migration of the browser's old setting, "ignores the route" detection,
 gateway credential and destination rules, dashboard. The consistency
 invariant: a failed switch, a late supervisor answer, concurrent saves, a
-save cut off between its writes, an add-on that cannot be rebuilt, a
+save cut off or failing at every single write (and the start after it, also
+on homes of rc23 and of the rc24 test builds), an add-on that cannot be
+rebuilt, a
 stopped add-on during the migration, and the owner check on both ways a
 credential is written.

@@ -46,6 +46,9 @@ right away: add-ons that change their route restart once.
 - **User name** and **Password** only if the proxy asks for them. palaia
   keeps the password in its secret store and never shows it again; type a
   new one to replace it, or **Remove password**.
+- The password belongs to the proxy address and user name you saved it with;
+  palaia never sends it to another proxy. When you change either of them,
+  the page asks for the password again, or you choose to go on without one.
 
 ### A Tailscale exit node
 
@@ -54,6 +57,9 @@ right away: add-ons that change their route restart once.
 - **Tailscale auth key**: create one in the Tailscale admin console under
   **Settings › Keys**. palaia needs it once, to join your network, and keeps
   it in its secret store.
+- The auth key belongs to the exit node you saved it with. When you change the
+  exit node, the page asks for a key again, or you choose to go on without
+  one.
 
 palaia's own device in your network forwards only palaia's traffic. The
 server itself, and Tailscale if it runs on the server, keep their own
@@ -119,6 +125,11 @@ way as every other setting (see [Let your AI manage palaia](/manage-palaia/)):
 ask it, for example, "send the AI tools on my palaia server through the
 proxy". It sets the proxy password and the Tailscale auth key as secrets,
 never as a setting, so they never appear in a reply.
+
+Before it changes the proxy address, the user name or the exit node, it
+removes the password or key saved for the old one and then saves the new one.
+If somebody else changed the route in the meantime, the dashboard page saves
+nothing and shows you the current settings first.
 
 ## What the route does not cover
 

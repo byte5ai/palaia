@@ -117,17 +117,19 @@ def test_an_exit_node_may_be_a_tailscale_ipv6_address() -> None:
             NetworkSettings(tailscale_exit_node=wrong)
 
 
-def test_the_credential_ids_never_reach_config_yaml() -> None:
+def test_the_ids_of_a_test_build_are_read_past_and_never_written() -> None:
     """#1271 item 3: rc23 refuses a section with a field it does not know
     and does not start; these are all it knows."""
-    settings = NetworkSettings(
-        route="proxy",
-        proxy_url="http://proxy.example.net:3128",
-        proxy_username="alice",
-        tailscale_exit_node="home-router",
-        overrides={"hub": "direct"},
-        proxy_password_id="a" * 32,
-        tailscale_auth_key_id="-" + "b" * 32,
+    settings = NetworkSettings.model_validate(
+        {
+            "route": "proxy",
+            "proxy_url": "http://proxy.example.net:3128",
+            "proxy_username": "alice",
+            "tailscale_exit_node": "home-router",
+            "overrides": {"hub": "direct"},
+            "proxy_password_id": "a" * 32,
+            "tailscale_auth_key_id": "-" + "b" * 32,
+        }
     )
     import yaml
 
@@ -139,6 +141,8 @@ def test_the_credential_ids_never_reach_config_yaml() -> None:
         "tailscale_exit_node",
         "overrides",
     }
+    with pytest.raises(ValidationError):
+        NetworkSettings.model_validate({"proxy_pasword_id": "a typo is still refused"})
 
 
 def test_rendered_section_round_trips_and_holds_no_secret_field() -> None:

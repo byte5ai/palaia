@@ -305,6 +305,8 @@ class RouteCredentialWriter(Protocol):
 
     async def set_credential(self, name: str, value: str | None, *, owner_only: bool) -> None: ...
 
+    def credential(self, name: str) -> str | None: ...
+
 
 class UpstreamOut(BaseModel):
     """One external server as the dashboard sees it — credential-free.
@@ -531,7 +533,7 @@ def build_secrets_router(
                 )
         if name in route_names:
             assert route_credentials is not None
-            if not secret_store.has(name):
+            if not secret_store.has(name) and route_credentials.credential(name) is None:
                 raise HTTPException(status_code=404, detail=_T("no_secret", name=name))
             try:
                 await route_credentials.set_credential(name, None, owner_only=owner_only)

@@ -5,12 +5,12 @@ translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "8c9810f6a4"
   choose-a-route: "671e496c50"
-  a-proxy: "8f8602cf45"
-  a-tailscale-exit-node: "1f027a30d5"
+  a-proxy: "56a483d635"
+  a-tailscale-exit-node: "39d30dd41a"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
   check-that-it-works: "82db9f2366"
-  let-your-ai-change-the-route: "198851e225"
+  let-your-ai-change-the-route: "28dc7a9f39"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
 ---
@@ -61,6 +61,10 @@ Fülle dann aus, was die Route braucht, und drück **Speichern**. palaia
   bewahrt das Passwort in seinem Geheimnisspeicher auf und zeigt es nie wieder
   an; gib ein neues ein, um es zu ersetzen, oder klick auf **Passwort
   entfernen**.
+- Das Passwort gehört zu der Proxy-Adresse und dem Benutzernamen, mit denen du
+  es gespeichert hast; palaia schickt es nie an einen anderen Proxy. Wenn du
+  eins davon änderst, fragt die Seite noch einmal nach dem Passwort, oder du
+  wählst, ohne eins weiterzumachen.
 
 ### Ein Tailscale-Exit-Node {#a-tailscale-exit-node}
 
@@ -69,6 +73,9 @@ Fülle dann aus, was die Route braucht, und drück **Speichern**. palaia
 - **Tailscale-Auth-Key**: Erstelle einen in der Tailscale-Admin-Konsole unter
   **Settings › Keys**. palaia braucht ihn einmal, um deinem Netz beizutreten,
   und bewahrt ihn in seinem Geheimnisspeicher auf.
+- Der Auth-Key gehört zu dem Exit-Node, mit dem du ihn gespeichert hast. Wenn
+  du den Exit-Node änderst, fragt die Seite noch einmal nach einem Key, oder du
+  wählst, ohne einen weiterzumachen.
 
 palaias eigenes Gerät in deinem Netz leitet nur palaias Verkehr weiter. Der
 Server selbst und Tailscale, falls es auf dem Server läuft, behalten ihre
@@ -137,6 +144,12 @@ wie jede andere Einstellung (siehe
 „Schick die KI-Werkzeuge auf meinem palaia-Server über den Proxy.“ Sie setzt
 das Proxy-Passwort und den Tailscale-Auth-Key als Geheimnisse, nie als
 Einstellung, damit sie nie in einer Antwort auftauchen.
+
+Bevor sie die Proxy-Adresse, den Benutzernamen oder den Exit-Node ändert,
+entfernt sie das Passwort oder den Key, die für die bisherigen Angaben
+gespeichert sind, und speichert danach die neuen. Hat inzwischen jemand anders
+die Route geändert, speichert die Seite im Dashboard nichts und zeigt dir
+zuerst die aktuellen Einstellungen.
 
 ## Was die Route nicht abdeckt {#what-the-route-does-not-cover}
 
