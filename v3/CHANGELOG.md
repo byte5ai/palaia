@@ -86,6 +86,7 @@ review is fixed. Still a pre-release — the `:beta` channel.
   changed elsewhere since you opened the page, palaia saves nothing and
   shows you the current settings.
 - **Routes per add-on survive a failed read** of the add-on list.
+- **The network page shows each part's status without scrolling sideways.**
 - **An add-on palaia cannot move onto the route is stopped** instead of
   being left on its direct way out, and starts again once the route works.
 - **A stopped browser add-on with its own route settings from rc22 stays

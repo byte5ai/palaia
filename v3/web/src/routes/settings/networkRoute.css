@@ -10,8 +10,15 @@
 /* The status column: the pill, then what was seen, one line each. */
 .netroute-state { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); min-width: 0; }
 
+/* What a component is may wrap, so the status column stays in view. */
+.netroute-table .table__name .t-meta { white-space: normal; }
+
 /* Addresses, names and the hub's own details may be long single words. */
 .netroute-break { overflow-wrap: anywhere; }
+
+@media (min-width: 768px) {
+  .netroute-state { min-width: 180px; }
+}
 
 @media (max-width: 767px) {
   .netroute-select { min-width: 0; }
