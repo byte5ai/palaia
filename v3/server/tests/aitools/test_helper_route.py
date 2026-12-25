@@ -598,3 +598,20 @@ def test_route_enforcement_is_reported(helper: HelperClient) -> None:
         assert info["route_enforcement_reason"] is None
     else:
         assert info["route_enforcement"] is None and info["route_enforcement_reason"]
+
+
+async def _grok_status_while_it_runs(helper: h.Helper, route: h.Route | None) -> Any:
+    async with helper.lock("grok"):
+        return await helper.status("grok", "/usr/bin/grok", "1.0", False, route)
+
+
+def test_a_running_grok_never_shows_another_route_s_sign_in(tmp_path: Path) -> None:
+    """#1259: the status stored for the direct route says nothing about the
+    proxy route chosen while a session runs."""
+    helper = _helper(tmp_path)
+    route = h.parse_route(ROUTE)
+    assert route is not None
+    key = ("/usr/bin/grok", "1.0", None)
+    helper.status_cache["grok"] = h.StatusEntry(key, True, None, float("inf"))
+    assert asyncio.run(_grok_status_while_it_runs(helper, route)) == (None, None)
+    assert asyncio.run(_grok_status_while_it_runs(helper, None)) == (True, None)

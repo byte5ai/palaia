@@ -1,13 +1,15 @@
 """The ``network:`` section of ``config.yaml`` (SPEC-709 "Settings").
 
 The route credentials never live here: the proxy password and the Tailscale
-auth key are secrets (:data:`~palaia_hub.netroute.common.ROUTE_SECRETS`).
+auth key are secrets (:data:`~palaia_hub.netroute.common.ROUTE_SECRETS`),
+stored with the address they belong to (:mod:`.credentials`).
 """
 
 from __future__ import annotations
 
 import ipaddress
 import re
+from typing import Any
 from urllib.parse import urlsplit
 
 import yaml
@@ -25,11 +27,9 @@ _USERNAME = re.compile(r"^[!-9;-~]{1,255}$")
 #: An exit node: a Tailscale device name (MagicDNS label or full name) or a
 #: Tailscale IPv4 address; an IPv6 address is checked by :func:`_exit_node_ip`.
 _EXIT_NODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$")
-#: Which stored value of a route credential belongs to these settings: a
-#: keyed hash of it, or :data:`NO_CREDENTIAL`.
-_CREDENTIAL_ID = re.compile(r"^[0-9a-f]{32}$")
-#: A credential id meaning "none stored on purpose".
-NO_CREDENTIAL = "-"
+#: Fields rc24 test builds wrote here; read past, never written. An earlier
+#: version refuses a section with a field it does not know (#1271).
+LEGACY_ID_FIELDS = ("proxy_password_id", "tailscale_auth_key_id")
 
 
 def _exit_node_ip(value: str) -> str | None:
@@ -87,6 +87,19 @@ def normalize_proxy_url(value: str) -> str:
     return f"{scheme}://{shown}:{port}"
 
 
+def unusable_proxy_port(settings: NetworkSettings) -> str | None:
+    """Why the proxy's port cannot work, or ``None``. ``urlsplit`` refuses a
+    port above 65535 but takes 0, which the gateway does not (#1259).
+
+    Checked when settings are saved, not when they are read: up to rc23
+    port 0 could be saved, and a hub must still start with it (the route
+    then stays down and says so).
+    """
+    if settings.proxy_url and urlsplit(settings.proxy_url).port == 0:
+        return "The proxy's port must be between 1 and 65535."
+    return None
+
+
 class NetworkSettings(BaseModel):
     """The owner's route choice (SPEC-709)."""
 
@@ -99,14 +112,13 @@ class NetworkSettings(BaseModel):
     tailscale_exit_node: str | None = None
     #: Per-component overrides; a component not listed uses :attr:`route`.
     overrides: dict[str, RouteKind] = Field(default_factory=dict)
-    #: Which stored proxy password and auth key belong to these settings
-    #: (SPEC-709 "Consistency", #1269): a keyed hash of the value, written in
-    #: the same ``config.yaml`` write as the address it belongs to, never
-    #: the value. ``None``: settings from before rc24, pinned at start;
-    #: :data:`NO_CREDENTIAL`: none on purpose. Set only by the network
-    #: service, never by a request.
-    proxy_password_id: str | None = None
-    tailscale_auth_key_id: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_test_build_ids(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if k not in LEGACY_ID_FIELDS}
+        return data
 
     @field_validator("proxy_url")
     @classmethod
@@ -144,13 +156,6 @@ class NetworkSettings(BaseModel):
             "The exit node is the device's name in your tailnet (such as home-router) or "
             "its Tailscale IP address."
         )
-
-    @field_validator("proxy_password_id", "tailscale_auth_key_id")
-    @classmethod
-    def _credential_id(cls, value: str | None) -> str | None:
-        if value is None or value == NO_CREDENTIAL or _CREDENTIAL_ID.match(value):
-            return value
-        raise ValueError("A route credential id is 32 hexadecimal characters.")
 
     @field_validator("overrides")
     @classmethod
@@ -198,4 +203,10 @@ def render_network_section(settings: NetworkSettings) -> str:
     return body or "  route: direct\n"
 
 
-__all__ = ["NO_CREDENTIAL", "NetworkSettings", "normalize_proxy_url", "render_network_section"]
+__all__ = [
+    "LEGACY_ID_FIELDS",
+    "NetworkSettings",
+    "normalize_proxy_url",
+    "render_network_section",
+    "unusable_proxy_port",
+]

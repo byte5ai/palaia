@@ -510,3 +510,58 @@ async def test_a_watcher_that_fails_does_not_fail_the_send(
     sent = await _send(messenger, sender, recipient.session.handle, "hi")
     assert told == [recipient.session.handle]
     assert _state(store, sent.id) == "pending"
+
+
+async def test_a_superseded_session_waits_for_room_for_the_rest_of_its_mail(
+    service: TelegramService,
+    messenger: MessengerService,
+    directory: DirectoryService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1260 item 4: the session had as many open envelopes as it may and one
+    more waited; taken over, it was told so at once and the last envelope
+    stayed behind. It hears it only when the inbox is handed over."""
+    monkeypatch.setattr("palaia_hub.telegram.channels.MAX_OPEN_ENVELOPES", 2)
+    old = await _open(service)
+    sender = await _agent(directory)
+    sent = [await _send(messenger, sender, old.handle, f"n{i}") for i in range(3)]
+    held = [e.envelope.id for e in (await _wait(service, old)).envelopes]
+    assert held == [sent[0].id, sent[1].id]
+    await _open(service, takeover=True)
+
+    batch = await _wait(service, old, pushed=held)
+    assert batch.envelopes == [] and batch.superseded
+    # Nor does it end in a tight loop: the call is held open.
+    waiting = asyncio.create_task(_wait(service, old, wait_seconds=30, pushed=held))
+    await asyncio.sleep(0.2)
+    assert not waiting.done()
+    waiting.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await waiting
+
+    await messenger.ack(old.handle, old.session_secret, held[0])
+    batch = await _wait(service, old, pushed=held)
+    assert [e.envelope.id for e in batch.envelopes] == [sent[2].id]
+    with pytest.raises(ChannelSupersededError):
+        await _wait(service, old, pushed=[held[1], sent[2].id])
+
+
+async def test_a_wait_says_which_pushed_envelopes_are_no_longer_open(
+    service: TelegramService,
+    messenger: MessengerService,
+    directory: DirectoryService,
+    store: MessengerStore,
+) -> None:
+    """#1260 item 5: the plugin kept naming expired envelopes; the hub's own
+    inbox says which are gone."""
+    opened = await _open(service)
+    sender = await _agent(directory)
+    sent = [await _send(messenger, sender, opened.handle, f"n{i}") for i in range(3)]
+    held = [e.id for e in sent]
+    await _wait(service, opened)
+    store._conn.execute("UPDATE messenger_envelopes SET expires_at = 1 WHERE id = ?", (held[0],))
+    await messenger.ack(opened.handle, opened.session_secret, held[1])
+    batch = await _wait(service, opened, pushed=held)
+    # A set to the plugin: the order says nothing.
+    assert sorted(batch.closed) == sorted(held[:2])
+    assert batch.envelopes == [] and not batch.superseded

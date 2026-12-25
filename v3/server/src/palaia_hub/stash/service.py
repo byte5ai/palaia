@@ -14,7 +14,7 @@ later is a one-line change at the call site, not here.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Any
 
 from .models import DelResult, GetResult, ListResult, SetResult, StashEntry, StatusResult
@@ -59,6 +59,25 @@ class StashService:
             ttl_seconds=ttl_seconds,
             stale_after_seconds=stale_after_seconds,
         )
+        return self._written(namespace, key, size_bytes, evicted)
+
+    async def set_once(
+        self, namespace: str, key: str, value: Any, *, delivery: str
+    ) -> SetResult | None:
+        """Set an entry once per ``delivery``: ``None``, no write and no
+        event when that delivery was written before
+        (:meth:`~palaia_hub.stash.store.StashStore.set_once`)."""
+        written = await asyncio.to_thread(
+            self._store.set_once, namespace, key, value, delivery=delivery
+        )
+        return None if written is None else self._written(namespace, key, *written)
+
+    async def forget_deliveries(self, keep: Collection[str]) -> int:
+        """Drop the old receipts of automations' writes, except for those the
+        automations' outbox can still send again (``keep``)."""
+        return await asyncio.to_thread(self._store.forget_deliveries, keep)
+
+    def _written(self, namespace: str, key: str, size_bytes: int, evicted: list[str]) -> SetResult:
         self._emit(
             "stash.set",
             {"namespace": namespace, "key": key, "size_bytes": size_bytes, "evicted": evicted},

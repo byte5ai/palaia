@@ -29,7 +29,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -71,7 +71,7 @@ from .profile import agent_profile_config, agent_profile_path, agent_scopes
 from .prompt import RunTrigger, UntrustedInput, build_prompt
 from .runtime import ActiveRuns, AgentTelegramFence, AskingChat, RunContext, RunGuardMiddleware
 from .steps import JobRuntime, StepError, job_key, pin_images, run_steps
-from .store import AgentError, AgentJournal, AgentNotFound, AgentStore
+from .store import AgentError, AgentJournal, AgentNotFound, AgentStore, Order
 from .texts import T
 
 logger = logging.getLogger("palaia_hub.agents")
@@ -144,9 +144,9 @@ class _Pending:
     #: folded into another waiting run (that would drop the input while the
     #: automation counts it as taken).
     keep: bool = False
-    #: The journal's record of an automation's order (#1189): removed once
-    #: its run starts or it is dropped; still there after a restart, which
-    #: queues it again.
+    #: The journal's record of an automation's order (#1189): removed in the
+    #: transaction that journals its run (#1260), or when it is dropped;
+    #: still there after a restart, which queues it again.
     order: int | None = None
 
 
@@ -159,6 +159,8 @@ class TestOutcome:
 @dataclass
 class _Queue:
     running: bool = False
+    #: What the queue's task works on now.
+    current: _Pending | None = None
     pending: list[_Pending] = field(default_factory=list)
     task: asyncio.Task[None] | None = None
 
@@ -252,12 +254,29 @@ class AgentService:
         await self._resume_orders()
         self._scheduler = asyncio.create_task(self._schedule_loop(), name="palaia-agents")
 
-    async def _resume_orders(self) -> None:
-        """Queue again the automations' orders the agents took before the
-        last stop and had not started a run for (#1189)."""
+    def _holds_order(self, order: Order) -> bool:
+        """Whether ``order`` waits in memory for its run already."""
+        queue = self._queues.get(order.agent)
+        if queue is None:
+            return False
+        held = [*queue.pending, *([queue.current] if queue.current is not None else [])]
+        return any(pending.order == order.id for pending in held)
+
+    async def _resume_orders(self, name: str | None = None) -> None:
+        """Queue the automations' orders (``name``'s, or every agent's) that
+        wait only in the journal: those taken before the last stop (#1189),
+        and those the queue had no room for then (#1260). An order that still
+        finds the queue full stays in the journal for the next free slot."""
+        full: set[str] = set()
         for order in self.journal.orders():
+            if name not in (None, order.agent) or order.agent in full or self._holds_order(order):
+                continue
             state: TriggerState | None = None
             if self.store.get(order.agent) is not None:
+                queue = self._queues.get(order.agent)
+                if queue is not None and len(queue.pending) >= MAX_WAITING_RUNS:
+                    full.add(order.agent)
+                    continue
                 pending = _automation_pending(order.automation, order.text, order.id)
                 state = await self.trigger(order.agent, pending)
             if state not in ("started", "queued"):
@@ -266,7 +285,7 @@ class AgentService:
                     order.agent,
                     state or "the agent is gone",
                 )
-                self.journal.remove_order(order.id)
+                self.journal.drop_order(order.id)
 
     async def aclose(self) -> None:
         if self._scheduler is not None:
@@ -433,8 +452,12 @@ class AgentService:
             queue = self._queues.get(name)
             if queue is not None:
                 for dropped in [p for p in queue.pending if p.kind in AUTOMATIC]:
-                    self._settle_order(dropped)
+                    self._drop_order(dropped)
                 queue.pending[:] = [p for p in queue.pending if p.kind not in AUTOMATIC]
+            # The orders that had no room in the queue go too.
+            for order in self.journal.orders():
+                if order.agent == name and not self._holds_order(order):
+                    self.journal.drop_order(order.id)
         elif updated.tools.messenger:
             # Messages written to it while it was off are answered now.
             await self._answer_waiting(name)
@@ -695,6 +718,7 @@ class AgentService:
             queue.pending.append(pending)
             return "queued"
         queue.running = True
+        queue.current = pending
         queue.task = asyncio.create_task(self._drain(name, pending), name=f"agent-{name}")
         return "started"
 
@@ -703,10 +727,8 @@ class AgentService:
         current: _Pending | None = first
         try:
             while current is not None:
+                queue.current = current
                 agent = self.store.get(name)
-                # The order's run starts now, or it is dropped: either way
-                # a restart must not queue it again.
-                self._settle_order(current)
                 if agent is not None and (agent.enabled or current.kind not in AUTOMATIC):
                     outcome = await self._execute(name, current)
                     if outcome is not None and current.done is not None and not current.done.done():
@@ -719,9 +741,12 @@ class AgentService:
                     logger.info(
                         "agents: %r is off; a waiting %s run was dropped", name, current.kind
                     )
-                current = queue.pending.pop(0) if queue.pending else None
+                    # A restart must not queue it again.
+                    self._drop_order(current)
+                current = await self._next(name, queue)
         finally:
             queue.running = False
+            queue.current = None
             queue.task = None
             # A stopped queue (hub stopping, agent deleted) must not leave a
             # dry-run caller waiting forever.
@@ -729,6 +754,15 @@ class AgentService:
                 if left.done is not None and not left.done.done():
                     left.done.set_exception(AgentError(f"agent {name!r} stopped before the run"))
             queue.pending.clear()
+
+    async def _next(self, name: str, queue: _Queue) -> _Pending | None:
+        """The run after this one. The orders waiting only in the journal
+        take the free slots, before and after it leaves the queue (#1260)."""
+        await self._resume_orders(name)
+        current = queue.current = queue.pending.pop(0) if queue.pending else None
+        if current is not None:
+            await self._resume_orders(name)
+        return current
 
     async def run_now(self, name: str) -> TriggerState:
         return await self.trigger(name, _Pending(kind="manual", detail="started by hand"))
@@ -775,7 +809,9 @@ class AgentService:
         state = await self.trigger(name, pending)
         return f"agent {name!r}: run {state}"
 
-    async def on_automation(self, agent: str, automation: str, text: str) -> TriggerState:
+    async def on_automation(
+        self, agent: str, automation: str, text: str, *, delivery: str = ""
+    ) -> TriggerState:
         """An automation's ``agent`` action (issue #1103): start a run of
         ``agent`` with ``text`` as its untrusted input.
 
@@ -784,11 +820,16 @@ class AgentService:
         or ``full`` (too many runs wait already; the automation tries again
         later). The order is never collapsed into another waiting run, and a
         taken one is kept in the journal until its run starts, so a restart
-        before that queues it again (#1189).
+        before that queues it again (#1189). ``delivery`` is the automation's
+        durable id for this order: one taken before, whose confirmation a stop
+        cut off, is answered ``queued`` and starts nothing more (#1260).
 
         Raises:
             LookupError: there is no agent of that name.
         """
+        if self.journal.is_taken(delivery):
+            logger.info("agents: %r took %s before; not started again", agent, delivery)
+            return "queued"
         try:
             self.store.require(agent)
         except AgentNotFound as exc:
@@ -796,20 +837,26 @@ class AgentService:
         text = text[:MAX_EVENT_CHARS]
         # On disk before the automation counts it as taken (#1189): a
         # restart before its run starts queues it again.
-        order = self.journal.add_order(agent, automation, text)
+        order = self.journal.add_order(agent, automation, text, delivery)
+        if order is None:
+            return "queued"
         state: TriggerState | None = None
         try:
             state = await self.trigger(agent, _automation_pending(automation, text, order))
         finally:
             if state not in ("started", "queued"):
-                self.journal.remove_order(order)
+                self.journal.drop_order(order)
         return state
 
-    def _settle_order(self, pending: _Pending) -> None:
-        """``pending``'s order is no longer waiting (its run starts, or it
-        was dropped): a restart does not queue it again."""
+    async def forget_deliveries(self, keep: Collection[str]) -> int:
+        """Drop the old receipts of automations' orders, except for those the
+        automations' outbox can still send again (``keep``)."""
+        return await asyncio.to_thread(self.journal.forget_deliveries, keep)
+
+    def _drop_order(self, pending: _Pending) -> None:
+        """``pending`` never runs: a restart does not queue its order again."""
         if pending.order is not None:
-            self.journal.remove_order(pending.order)
+            self.journal.drop_order(pending.order)
             pending.order = None
 
     def on_event(self, envelope: Envelope) -> None:
@@ -935,6 +982,7 @@ class AgentService:
         agent whose schedule is due, and answer messenger mail that is still
         waiting once its agent may run again (#1147)."""
         await self._keep_handles()
+        await self._resume_orders()
         now = self._clock()
         started: list[str] = []
         for agent in self.store.list():
@@ -993,8 +1041,15 @@ class AgentService:
                 "(limits.max_runs_per_day; dry runs count too)"
             )
             run_id = self.journal.record_skipped(
-                name, pending.kind, pending.detail, reason, day=day, test=pending.test
+                name,
+                pending.kind,
+                pending.detail,
+                reason,
+                day=day,
+                test=pending.test,
+                order=pending.order,
             )
+            pending.order = None
             record = self.journal.run(run_id)
             assert record is not None
             return TestOutcome(run=record, messages=[])
@@ -1008,8 +1063,9 @@ class AgentService:
                 logger.info("agents: %r has no messenger message left; no run", name)
                 return None
         run_id = self.journal.start_run(
-            name, pending.kind, pending.detail, day=day, test=pending.test
+            name, pending.kind, pending.detail, day=day, test=pending.test, order=pending.order
         )
+        pending.order = None
         # Acknowledged only now that the run is journaled (#1145): a stop
         # before this leaves them in the inbox, and the run keeps every
         # message it could acknowledge.

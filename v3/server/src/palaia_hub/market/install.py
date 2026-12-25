@@ -109,6 +109,7 @@ from urllib.parse import urlsplit
 
 import yaml
 from fastapi import APIRouter, HTTPException, Request, WebSocket
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..config import HubConfig, config_file_path
@@ -123,7 +124,7 @@ from ..netroute.provider import AddonRouteMode, DirectRoutes, RouteProvider
 from ..startup import report_problem
 from ..state import StateError
 from ..supervisor.policy import AddonSpec, container_name
-from ..supervisor.service import AddonStatus
+from ..supervisor.service import AddonStatus, ContainerIdentity, DataVolume
 from ..upstream.models import (
     UpstreamAuthConfig,
     UpstreamConfig,
@@ -142,10 +143,9 @@ from .installed_store import (
     InstalledAddonStore,
     PendingChange,
 )
-from .kept_data import KeptData, KeptDataStore
-from .localize import ORDERED_LIST, localized_schema, translation_for
+from .kept_data import KeptData, KeptDataStore, is_same_addon, proves_volume, was_official
+from .localize import ORDERED_LIST, localized_entry, localized_schema, translation_for
 from .models import ContainerRuntime, EntryKind, MarketEntry, NetworkRouteMode
-from .official import OFFICIAL_IMAGE_PREFIX
 from .screen import (
     CLOSE_NO_SCREEN,
     CLOSE_UNREACHABLE,
@@ -305,7 +305,54 @@ _T = define_messages(
                 "({choices})."
             ),
             "repeated_option": "{value!r} is chosen twice in the setting {key!r} of {name!r}.",
+            "kept_data_of_other": (
+                "{name!r} would take over data that is not its own: this server still keeps"
+                " the data of the removed add-on {other!r} ({entry_id}, key {key}) in the "
+                "same place. Nothing was installed. Fix: if you no longer need that data, "
+                "delete it under Add-ons › Installed › Kept data, then install {name!r} "
+                "again."
+            ),
+            "kept_data_unknown": (
+                "{name!r} would take over data that may not be its own: this server keeps "
+                "data under the key {key}, and palaia cannot tell which add-on it belongs "
+                "to. Nothing was installed. Fix: if you no longer need that data, delete it"
+                " under Add-ons › Installed › Kept data, then install {name!r} again."
+            ),
+            "kept_data_unchecked": (
+                "palaia cannot check now whether another add-on's data is kept where "
+                "{name!r} would store its own. Nothing was installed. Fix: try again in a "
+                "minute; if that does not help, update palaia with its current installer."
+            ),
+            "update_other_source": (
+                "What the marketplace lists now under the id of {name!r} is another add-on: "
+                "it comes from another source or another image than the one you installed. "
+                "palaia does not update to it, because it would get the data and keys of "
+                "{name!r}. Fix: remove {name!r}, choosing whether to delete its data, then "
+                "install the other one."
+            ),
+            "data_not_its_own": (
+                "The data on this server under the place of {name!r} is not the data it was "
+                "installed with, for example because a backup was restored. palaia neither "
+                "uses nor deletes it. Nothing was changed. Fix: remove {name!r} and keep its "
+                "data. The data then appears under Add-ons › Installed › Kept data, where "
+                "you can delete it; then install {name!r} again."
+            ),
+            "data_unproven": (
+                "palaia cannot check now whether the data on this server is the data of "
+                "{name!r}, so it does not delete it. Nothing was removed. Fix: update palaia "
+                "with its current installer, then try again."
+            ),
             "no_kept_data": "palaia keeps no data of a removed add-on under {key!r}.",
+            "kept_data_changed": (
+                "The kept data of {name!r} is no longer the data you were shown: other data "
+                "is in its place by now. Nothing was deleted. Look at the kept data again "
+                "and confirm once more."
+            ),
+            "addon_replaced": (
+                "{name!r} is no longer the installation you were shown: it was removed and "
+                "installed again since. Nothing was removed. Look at the installed add-ons "
+                "again and confirm once more."
+            ),
             "kept_data_in_use": (
                 "{name!r} is installed again and uses this data. Remove it and choose to "
                 "delete its data, or keep both."
@@ -479,8 +526,60 @@ _T = define_messages(
             "repeated_option": (
                 "{value!r} ist in der Einstellung {key!r} von {name!r} zweimal gewählt."
             ),
+            "kept_data_of_other": (
+                "{name!r} würde fremde Daten übernehmen: Auf diesem Server liegen am selben"
+                " Ort noch die Daten des entfernten Add-ons {other!r} ({entry_id}, "
+                "Schlüssel {key}). Es wurde nichts installiert. Lösung: Wenn du diese Daten"
+                " nicht mehr brauchst, lösche sie unter Add-ons › Installiert › Aufbewahrte"
+                " Daten und installiere {name!r} dann erneut."
+            ),
+            "kept_data_unknown": (
+                "{name!r} würde möglicherweise fremde Daten übernehmen: Auf diesem Server "
+                "liegen Daten unter dem Schlüssel {key}, und palaia kann nicht feststellen,"
+                " zu welchem Add-on sie gehören. Es wurde nichts installiert. Lösung: Wenn "
+                "du diese Daten nicht mehr brauchst, lösche sie unter Add-ons › Installiert"
+                " › Aufbewahrte Daten und installiere {name!r} dann erneut."
+            ),
+            "kept_data_unchecked": (
+                "palaia kann gerade nicht prüfen, ob dort, wo {name!r} seine Daten ablegen "
+                "würde, noch Daten eines anderen Add-ons liegen. Es wurde nichts "
+                "installiert. Lösung: Versuche es in einer Minute erneut; hilft das nicht, "
+                "aktualisiere palaia mit dem aktuellen Installer."
+            ),
+            "update_other_source": (
+                "Was der Marktplatz jetzt unter der ID von {name!r} anbietet, ist ein "
+                "anderes Add-on: Es kommt aus einer anderen Quelle oder von einem anderen "
+                "Image als das, das du installiert hast. palaia aktualisiert nicht darauf, "
+                "weil es die Daten und Schlüssel von {name!r} bekäme. Lösung: Entferne "
+                "{name!r}, entscheide dabei, ob seine Daten gelöscht werden, und installiere "
+                "dann das andere."
+            ),
+            "data_not_its_own": (
+                "Die Daten, die auf diesem Server am Platz von {name!r} liegen, sind nicht "
+                "die, mit denen es installiert wurde, zum Beispiel weil ein Backup "
+                "zurückgespielt wurde. palaia benutzt und löscht sie nicht. Es wurde nichts "
+                "geändert. Lösung: Entferne {name!r} und behalte seine Daten. Die Daten "
+                "stehen dann unter Add-ons › Installiert › Aufbewahrte Daten, dort kannst du "
+                "sie löschen. Installiere {name!r} danach neu."
+            ),
+            "data_unproven": (
+                "palaia kann gerade nicht prüfen, ob die Daten auf diesem Server die von "
+                "{name!r} sind, und löscht sie deshalb nicht. Es wurde nichts entfernt. "
+                "Lösung: Aktualisiere palaia mit dem aktuellen Installationsprogramm und "
+                "versuch es dann noch einmal."
+            ),
             "no_kept_data": (
                 "palaia bewahrt unter {key!r} keine Daten eines entfernten Add-ons auf."
+            ),
+            "kept_data_changed": (
+                "Die aufbewahrten Daten von {name!r} sind nicht mehr die, die du gesehen "
+                "hast: An ihrer Stelle liegen inzwischen andere. Es wurde nichts gelöscht. "
+                "Sieh dir die aufbewahrten Daten noch einmal an und bestätige erneut."
+            ),
+            "addon_replaced": (
+                "{name!r} ist nicht mehr die Installation, die du gesehen hast: Es wurde seitdem "
+                "entfernt und neu installiert. Es wurde nichts entfernt. Sieh dir die "
+                "installierten Add-ons noch einmal an und bestätige erneut."
             ),
             "kept_data_in_use": (
                 "{name!r} ist wieder installiert und nutzt diese Daten. Entferne es und lösche "
@@ -657,7 +756,57 @@ _T = define_messages(
                 "{value!r} no es una de las opciones del ajuste {key!r} de {name!r} ({choices})."
             ),
             "repeated_option": "{value!r} está elegido dos veces en el ajuste {key!r} de {name!r}.",
+            "kept_data_of_other": (
+                "{name!r} se quedaría con datos que no son suyos: este servidor aún guarda "
+                "en el mismo lugar los datos del complemento eliminado {other!r} "
+                "({entry_id}, clave {key}). No se instaló nada. Solución: si ya no "
+                "necesitas esos datos, bórralos en Complementos › Instalados › Datos "
+                "conservados y vuelve a instalar {name!r}."
+            ),
+            "kept_data_unknown": (
+                "{name!r} podría quedarse con datos que no son suyos: este servidor guarda "
+                "datos con la clave {key} y palaia no puede saber a qué complemento "
+                "pertenecen. No se instaló nada. Solución: si ya no necesitas esos datos, "
+                "bórralos en Complementos › Instalados › Datos conservados y vuelve a "
+                "instalar {name!r}."
+            ),
+            "kept_data_unchecked": (
+                "palaia no puede comprobar ahora si hay datos de otro complemento donde "
+                "{name!r} guardaría los suyos. No se instaló nada. Solución: inténtalo de "
+                "nuevo en un minuto; si no ayuda, actualiza palaia con su instalador "
+                "actual."
+            ),
+            "update_other_source": (
+                "Lo que el mercado ofrece ahora con el id de {name!r} es otro complemento: "
+                "viene de otra fuente o de otra imagen que el que instalaste. palaia no lo "
+                "actualiza, porque el otro recibiría los datos y las claves de {name!r}. "
+                "Solución: elimina {name!r}, decide si se borran sus datos y luego instala "
+                "el otro."
+            ),
+            "data_not_its_own": (
+                "Los datos que hay en este servidor en el lugar de {name!r} no son los datos "
+                "con los que se instaló, por ejemplo porque se restauró una copia de "
+                "seguridad. palaia no los usa ni los borra. No se ha cambiado nada. "
+                "Solución: elimina {name!r} y conserva sus datos. Los datos aparecen "
+                "entonces en Complementos › Instalados › Datos conservados, donde puedes "
+                "borrarlos; después instala {name!r} de nuevo."
+            ),
+            "data_unproven": (
+                "palaia no puede comprobar ahora si los datos de este servidor son los de "
+                "{name!r}, así que no los borra. No se ha eliminado nada. Solución: "
+                "actualiza palaia con su instalador actual y vuelve a intentarlo."
+            ),
             "no_kept_data": ("palaia no guarda datos de un complemento eliminado bajo {key!r}."),
+            "kept_data_changed": (
+                "Los datos conservados de {name!r} ya no son los que viste: ahora hay otros "
+                "en su lugar. No se ha borrado nada. Mira de nuevo los datos conservados y "
+                "confirma otra vez."
+            ),
+            "addon_replaced": (
+                "{name!r} ya no es la instalación que viste: desde entonces se eliminó y se "
+                "instaló de nuevo. No se ha eliminado nada. Mira de nuevo los complementos "
+                "instalados y confirma otra vez."
+            ),
             "kept_data_in_use": (
                 "{name!r} vuelve a estar instalado y usa estos datos. Elimínalo y elige borrar "
                 "sus datos, o conserva ambos."
@@ -831,7 +980,58 @@ _T = define_messages(
             "repeated_option": (
                 "{value!r} est choisi deux fois dans le réglage {key!r} de {name!r}."
             ),
+            "kept_data_of_other": (
+                "{name!r} reprendrait des données qui ne sont pas les siennes : ce serveur "
+                "conserve encore au même endroit les données du module retiré {other!r} "
+                "({entry_id}, clé {key}). Rien n'a été installé. Solution : si tu n'as plus"
+                " besoin de ces données, supprime-les dans Modules › Installés › Données "
+                "conservées, puis réinstalle {name!r}."
+            ),
+            "kept_data_unknown": (
+                "{name!r} pourrait reprendre des données qui ne sont pas les siennes : ce "
+                "serveur conserve des données sous la clé {key} et palaia ne peut pas "
+                "savoir à quel module elles appartiennent. Rien n'a été installé. Solution "
+                ": si tu n'as plus besoin de ces données, supprime-les dans Modules › "
+                "Installés › Données conservées, puis réinstalle {name!r}."
+            ),
+            "kept_data_unchecked": (
+                "palaia ne peut pas vérifier pour le moment si les données d'un autre "
+                "module se trouvent là où {name!r} placerait les siennes. Rien n'a été "
+                "installé. Solution : réessaie dans une minute ; si cela ne suffit pas, "
+                "mets palaia à jour avec son installateur actuel."
+            ),
+            "update_other_source": (
+                "Ce que la place de marché propose maintenant sous l'identifiant de {name!r} "
+                "est un autre module : il vient d'une autre source ou d'une autre image que "
+                "celui que tu as installé. palaia ne fait pas cette mise à jour, car l'autre "
+                "recevrait les données et les clés de {name!r}. Solution : retire {name!r} "
+                "en choisissant si ses données sont supprimées, puis installe l'autre."
+            ),
+            "data_not_its_own": (
+                "Les données qui occupent sur ce serveur l'emplacement de {name!r} ne sont "
+                "pas celles avec lesquelles il a été installé, par exemple parce qu'une "
+                "sauvegarde a été restaurée. palaia ne les utilise pas et ne les supprime "
+                "pas. Rien n'a été modifié. Solution : retire {name!r} en conservant ses "
+                "données. Elles apparaissent alors sous Modules › Installés › Données "
+                "conservées, où tu peux les supprimer ; réinstalle ensuite {name!r}."
+            ),
+            "data_unproven": (
+                "palaia ne peut pas vérifier maintenant si les données de ce serveur sont "
+                "celles de {name!r}, donc il ne les supprime pas. Rien n'a été retiré. "
+                "Solution : mets palaia à jour avec son programme d'installation actuel, "
+                "puis réessaie."
+            ),
             "no_kept_data": ("palaia ne conserve aucune donnée d'un module retiré sous {key!r}."),
+            "kept_data_changed": (
+                "Les données conservées de {name!r} ne sont plus celles que tu as vues : "
+                "d'autres ont pris leur place. Rien n'a été supprimé. Regarde de nouveau les "
+                "données conservées et confirme encore une fois."
+            ),
+            "addon_replaced": (
+                "{name!r} n'est plus l'installation que tu as vue : le module a été retiré puis "
+                "réinstallé depuis. Rien n'a été retiré. Regarde de nouveau les modules "
+                "installés et confirme encore une fois."
+            ),
             "kept_data_in_use": (
                 "{name!r} est de nouveau installé et utilise ces données. Retire-le en choisissant "
                 "de supprimer ses données, ou garde les deux."
@@ -1010,7 +1210,57 @@ _T = define_messages(
             "repeated_option": (
                 "{value!r} è scelto due volte nell'impostazione {key!r} di {name!r}."
             ),
+            "kept_data_of_other": (
+                "{name!r} prenderebbe dati non suoi: questo server conserva ancora nello "
+                "stesso posto i dati del componente rimosso {other!r} ({entry_id}, chiave "
+                "{key}). Non è stato installato nulla. Soluzione: se quei dati non ti "
+                "servono più, eliminali in Componenti aggiuntivi › Installati › Dati "
+                "conservati, poi installa di nuovo {name!r}."
+            ),
+            "kept_data_unknown": (
+                "{name!r} potrebbe prendere dati non suoi: questo server conserva dati con "
+                "la chiave {key} e palaia non può sapere a quale componente appartengono. "
+                "Non è stato installato nulla. Soluzione: se quei dati non ti servono più, "
+                "eliminali in Componenti aggiuntivi › Installati › Dati conservati, poi "
+                "installa di nuovo {name!r}."
+            ),
+            "kept_data_unchecked": (
+                "palaia non può controllare ora se dove {name!r} salverebbe i suoi dati ci "
+                "sono quelli di un altro componente. Non è stato installato nulla. "
+                "Soluzione: riprova tra un minuto; se non basta, aggiorna palaia con il suo"
+                " programma di installazione attuale."
+            ),
+            "update_other_source": (
+                "Quello che il marketplace offre ora con l'id di {name!r} è un altro "
+                "componente: viene da un'altra fonte o da un'altra immagine rispetto a "
+                "quello che hai installato. palaia non lo aggiorna, perché l'altro "
+                "riceverebbe i dati e le chiavi di {name!r}. Soluzione: rimuovi {name!r}, "
+                "scegliendo se eliminare i suoi dati, poi installa l'altro."
+            ),
+            "data_not_its_own": (
+                "I dati che su questo server occupano lo spazio di {name!r} non sono quelli "
+                "con cui è stato installato, per esempio perché è stato ripristinato un "
+                "backup. palaia non li usa e non li elimina. Non è stato cambiato nulla. "
+                "Soluzione: rimuovi {name!r} e conserva i suoi dati. I dati compaiono poi in "
+                "Componenti aggiuntivi › Installati › Dati conservati, dove puoi eliminarli; "
+                "poi installa di nuovo {name!r}."
+            ),
+            "data_unproven": (
+                "palaia non può verificare ora se i dati su questo server sono quelli di "
+                "{name!r}, quindi non li elimina. Non è stato rimosso nulla. Soluzione: "
+                "aggiorna palaia con il suo programma di installazione attuale, poi riprova."
+            ),
             "no_kept_data": ("palaia non conserva dati di un componente rimosso con {key!r}."),
+            "kept_data_changed": (
+                "I dati conservati di {name!r} non sono più quelli che hai visto: al loro "
+                "posto ora ce ne sono altri. Non è stato eliminato nulla. Guarda di nuovo i "
+                "dati conservati e conferma ancora una volta."
+            ),
+            "addon_replaced": (
+                "{name!r} non è più l'installazione che hai visto: da allora è stato rimosso e "
+                "installato di nuovo. Non è stato rimosso nulla. Guarda di nuovo i componenti "
+                "installati e conferma ancora una volta."
+            ),
             "kept_data_in_use": (
                 "{name!r} è di nuovo installato e usa questi dati. Rimuovilo scegliendo di "
                 "eliminare i suoi dati, oppure tieni entrambi."
@@ -1594,11 +1844,15 @@ async def _last_words(runtime: AddonRuntime, addon_key: str) -> str | None:
 
 
 async def _start_and_wait(
-    runtime: AddonRuntime, addon_key: str, spec: AddonSpec, *, name: str
+    runtime: AddonRuntime, record: InstalledAddonRecord, spec: AddonSpec, *, name: str
 ) -> AddonStatus:
-    """Apply ``spec`` and wait until the add-on is running (and healthy, if it checks)."""
+    """Apply ``spec`` on ``record``'s data volume and wait until the add-on
+    is running (and healthy, if it checks). The supervisor starts nothing on
+    a volume other than the one on record."""
+    addon_key = record.addon_key
+    assert addon_key is not None
     try:
-        status = await runtime.apply(addon_key, spec)
+        status = await runtime.apply(addon_key, spec, volume=record.volume, owner=record.entry_id)
     except (SupervisorUnavailable, SupervisorRequestError) as exc:
         raise MarketInstallError(_T("could_not_start", name=name, reason=exc)) from exc
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
@@ -1974,8 +2228,14 @@ def _remote_fingerprint(upstream: UpstreamConfig) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
+def _started_container(found: ContainerIdentity) -> str:
+    """The container and its last start: another one, or the same started
+    again since, reads differently."""
+    return f"{found.container}@{found.started_at}"
+
+
 def _provenance_of(record: InstalledAddonRecord, entry: MarketEntry | None) -> str:
-    """Where an installed add-on comes from, as its listing says now.
+    """Where an installed add-on comes from, as its own listing says now.
 
     Until rc23 palaia's own add-ons were listed as ``curated``, and their
     install records keep that word (owner decision 2026-12-23 added
@@ -1983,7 +2243,7 @@ def _provenance_of(record: InstalledAddonRecord, entry: MarketEntry | None) -> s
     whose image palaia publishes is one of palaia's own add-ons."""
     if entry is not None:
         return entry.provenance
-    if record.provenance == "curated" and record.installed_ref.startswith(OFFICIAL_IMAGE_PREFIX):
+    if was_official(record):
         return "official"
     return record.provenance
 
@@ -2015,10 +2275,18 @@ class PlanPreview(BaseModel):
     for a container the ports and path it runs with, for every kind: the
     same image with more rights, a screen on another port, or a key field
     that is no longer a secret, is shown again before anything runs.
+
+    ``entry`` is the listing the plan was made from (rc24 review B11): who
+    stands behind it, whether palaia reviewed it, and its texts. The page
+    shows those, never a listing it read at another time, and the hash
+    covers who stands behind it: an id that another source lists by now is
+    another plan, even with the same address or image.
     """
 
     model_config = ConfigDict(extra="forbid")
 
+    #: The listing this plan was made from, in the request's language.
+    entry: MarketEntry
     kind: PlanKind
     #: For ``http``: the address the hub will connect to.
     url: str | None = None
@@ -2050,6 +2318,11 @@ def _plan_hash(
 ) -> str:
     canonical = json.dumps(
         {
+            # Who stands behind it (rc24 review B11). Names and descriptions
+            # are left out: they come in the language of the request.
+            "provenance": entry.provenance,
+            "verified": entry.verified,
+            "maintainer": entry.maintainer,
             "kind": kind,
             "url": url,
             "sign_in": sign_in,
@@ -2077,6 +2350,7 @@ def _preview(
     sign_in: bool = False,
 ) -> PlanPreview:
     return PlanPreview(
+        entry=localized_entry(entry),
         kind=kind,
         url=url,
         image=image,
@@ -2197,6 +2471,20 @@ class InstalledAddonOut(BaseModel):
     data_note: str | None = None
 
 
+#: Why an install is refused with 409: what it would run is not what the
+#: owner agreed to any more, or data of another add-on is in its place.
+ConflictCode = Literal["plan_changed", "kept_data"]
+
+
+class MarketConflict(HTTPException):
+    """A refusal a caller answers in different ways, so it says which one:
+    ``{"detail": …, "code": …}``."""
+
+    def __init__(self, code: ConflictCode, detail: str) -> None:
+        super().__init__(status_code=409, detail=detail)
+        self.code = code
+
+
 class KeptDataOut(BaseModel):
     """``GET /api/market/kept-data``: the data a removed add-on left on this
     server (owner decision 2026-12-23)."""
@@ -2204,9 +2492,12 @@ class KeptDataOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     addon_key: str
+    #: Empty when palaia cannot tell which add-on the data belongs to.
     entry_id: str
     name: str
     removed_at: float
+    #: Names this removal: ``DELETE /api/market/kept-data/{key}`` takes it.
+    removal_id: str
 
 
 @dataclass
@@ -2345,8 +2636,10 @@ class InstallService:
         #: confirmed each running add-on's container has (#1269).
         self._route_applied: dict[str, str | None] = {}
         #: Add-ons stopped because they could still go out another way than
-        #: their route: put on their route (and so started) once possible.
-        self._route_stopped: set[str] = set()
+        #: their route, and which container that was: put on their route (and
+        #: so started) once possible. Also in the install record, for the
+        #: time after a restart; this is for one that could not be written.
+        self._route_stopped: dict[str, str] = {}
 
     # ---------------------------------------------------------- consent
 
@@ -2400,7 +2693,10 @@ class InstallService:
         # One job at a time per add-on: two installs of the same entry, or an
         # install racing an update or uninstall, would each undo the other.
         async with self._lock_for(key):
-            return await self._install_locked(entry, request, key, consented_hash)
+            if entry.kind != "container":
+                return await self._install_locked(entry, request, key, consented_hash)
+            async with self._volume_lock(_addon_key(key)):
+                return await self._install_locked(entry, request, key, consented_hash)
 
     async def _install_locked(
         self, entry: MarketEntry, request: InstallRequest, key: str, consented_hash: str
@@ -2415,8 +2711,18 @@ class InstallService:
         # Issue #351: a bad profile path used to surface only after the
         # upstream was registered, leaving an orphan behind. Check first.
         self._check_profiles(request.profiles)
+        #: Its data volume was there before this install.
+        has_data = False
+        volume: str | None = None
         if entry.kind == "container":
             await self._check_container_identity(key, display_name, entry.name)
+            data = await self._check_data_owner(_addon_key(key), entry)
+            has_data = data.exists is not False
+            # A new volume gets an id of its own, on record before it is
+            # made. A supervisor that knows no ids makes one without.
+            volume = (
+                secrets_module.token_hex(16) if data.exists is False and data.id == "" else data.id
+            )
 
         # rc16 review H4.1: what the entry would install now — address or
         # digest-pinned image, rights, ports and how each setting is kept —
@@ -2428,10 +2734,7 @@ class InstallService:
         except MarketInstallError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if preview.plan_hash != consented_hash:
-            raise HTTPException(
-                status_code=409,
-                detail=_T("install_changed", name=entry.name),
-            )
+            raise MarketConflict("plan_changed", _T("install_changed", name=entry.name))
         try:
             plan = _plan(
                 entry,
@@ -2456,7 +2759,7 @@ class InstallService:
             if plan.addon_key is not None:
                 # #996: data an earlier install kept is never removed by an
                 # undo of this one; unknown (an older supervisor) keeps it too.
-                done.keep_data = await self.runtime.volume_exists(plan.addon_key) is not False
+                done.keep_data = has_data
             fingerprint = plan.spec.fingerprint() if plan.spec is not None else None
             record = InstalledAddonRecord(
                 upstream_key=key,
@@ -2476,6 +2779,7 @@ class InstallService:
                 config_schema=entry.config_schema or {},
                 auth_env=_auth_env_of(plan.secret_env, plan.upstream),
                 network_route=entry.network_route if plan.addon_key is not None else None,
+                volume=volume,
             )
             # #994: what is about to be started is on disk first, so a
             # process end anywhere below is undone at the next start instead
@@ -2504,7 +2808,7 @@ class InstallService:
                 # created the container on the supervisor's side.
                 done.applied = True
                 status = await self._start(
-                    plan.addon_key, plan.spec, name=entry.name, mode=entry.network_route
+                    record, plan.spec, name=entry.name, mode=entry.network_route
                 )
                 upstream = _container_upstream(
                     entry, key=key, display_name=display_name, url=_addon_url(status, plan.approved)
@@ -2524,7 +2828,7 @@ class InstallService:
             # The commit: the record without its pending change.
             self.installed_store.put(record)
         except BaseException as exc:
-            await _finish(self._undo_install(key, plan, done))
+            await _finish(self._undo_install(key, plan, done, volume=volume))
             if isinstance(exc, (MarketInstallError, GatewayConfigError, SecretStoreError)):
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             if isinstance(exc, _STORAGE_ERRORS):
@@ -2543,7 +2847,9 @@ class InstallService:
         )
         return await self._out(record)
 
-    async def _undo_install(self, key: str, plan: InstallPlan, done: _InstallSteps) -> None:
+    async def _undo_install(
+        self, key: str, plan: InstallPlan, done: _InstallSteps, *, volume: str | None
+    ) -> None:
         """Take back every step of a failed install, in reverse.
 
         The record with its pending change goes last, and only once every
@@ -2565,7 +2871,9 @@ class InstallService:
                     logger.exception("could not write config.yaml back for %s", key)
                     complete = False
         if done.applied:
-            complete = await self._remove_addon(plan, keep_data=done.keep_data) and complete
+            complete = (
+                await self._remove_addon(plan, keep_data=done.keep_data, volume=volume) and complete
+            )
         complete = self._restore_secrets(done.secrets, key=key) and complete
         if not done.recorded:
             return
@@ -2582,6 +2890,12 @@ class InstallService:
             self.installed_store.delete(key)
         except Exception:  # noqa: BLE001 - the original error is what matters
             logger.exception("could not take back the install record of %s", key)
+
+    def _volume_lock(self, addon_key: str) -> asyncio.Lock:
+        """Held while an add-on's data volume gets, loses or changes its
+        owner. Taken after the add-on's own lock (:meth:`_lock_for`), never
+        before: several add-ons can share one volume's name."""
+        return self._lock_for(f"volume:{addon_key}")
 
     def _lock_for(self, key: str) -> asyncio.Lock:
         lock = self._locks.get(key)
@@ -2759,6 +3073,88 @@ class InstallService:
         except (UpstreamConflictError, ValidationError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=_problems(exc)) from exc
 
+    async def _data_volume(self, addon_key: str) -> DataVolume:
+        """The add-on's data volume; ``exists`` is ``None`` when the
+        supervisor cannot be asked."""
+        try:
+            return await self.runtime.volume(addon_key)
+        except (SupervisorUnavailable, SupervisorRequestError):
+            return DataVolume(exists=None)
+
+    async def _with_volume(self, record: InstalledAddonRecord) -> InstalledAddonRecord:
+        """``record`` with the id of the volume its add-on was just started
+        on: one from before ids, or made anew because the old one was gone."""
+        assert record.addon_key is not None
+        found = await self._data_volume(record.addon_key)
+        if not found.exists or found.id is None or found.owner not in ("", record.entry_id):
+            return record
+        return replace(record, volume=found.id)
+
+    async def _check_own_volume(self, record: InstalledAddonRecord) -> None:
+        """Refuse a change of an installed add-on whose data volume is not the
+        one on record: a restored backup may be older than the volume."""
+        assert record.addon_key is not None
+        found = await self._data_volume(record.addon_key)
+        if found.id is not None:
+            self._refuse_unproven(record.name, record.volume, found)
+
+    @staticmethod
+    def _refuse_unproven(name: str, known: str | None, found: DataVolume) -> None:
+        """Nothing is started on, and nothing deletes, a volume that is not
+        shown to be the one on record (``known``)."""
+        if found.exists is False or proves_volume(known, found):
+            return
+        if found.id is None:
+            raise HTTPException(status_code=503, detail=_T("data_unproven", name=name))
+        raise HTTPException(status_code=409, detail=_T("data_not_its_own", name=name))
+
+    def _kept_now(self, kept: KeptData, found: DataVolume) -> KeptData:
+        """``kept`` while the volume is still the one it was written for.
+        Otherwise (after a restore) its record becomes one of data nobody is
+        known for, about the volume that is there."""
+        if not found.exists or found.id is None or proves_volume(kept.volume, found):
+            return kept
+        nobody = KeptData.of_nobody(kept.addon_key, found)
+        self.kept_data.put(nobody, instead_of=kept.removal_id)
+        return nobody
+
+    async def _check_data_owner(self, addon_key: str, entry: MarketEntry) -> DataVolume:
+        """Refuse an install that would mount data of another add-on, or
+        data palaia cannot tell the owner of. The volume's name does not say
+        whose it is (:mod:`.kept_data`), and a record counts only for the
+        very volume it was written for. The volume otherwise: ``entry``'s own
+        data, or none. Held under :meth:`_volume_lock`."""
+        found = await self._data_volume(addon_key)
+        if found.exists is False:
+            return found
+        kept = self.kept_data.get(addon_key)
+        if kept is not None:
+            kept = self._kept_now(kept, found)
+            if is_same_addon(kept, entry) and proves_volume(kept.volume, found):
+                return found
+        if found.exists is None or (
+            found.id is None and kept is not None and kept.volume is not None
+        ):
+            raise HTTPException(status_code=503, detail=_T("kept_data_unchecked", name=entry.name))
+        if kept is None:
+            # Listed from now on, so the owner can delete it.
+            kept = KeptData.of_nobody(addon_key, found)
+            self.kept_data.put(kept)
+        if kept.provenance is None:
+            raise MarketConflict(
+                "kept_data", _T("kept_data_unknown", name=entry.name, key=addon_key)
+            )
+        raise MarketConflict(
+            "kept_data",
+            _T(
+                "kept_data_of_other",
+                name=entry.name,
+                other=kept.name,
+                entry_id=kept.entry_id,
+                key=addon_key,
+            ),
+        )
+
     def _check_profiles(self, profile_paths: list[str]) -> None:
         """Refuse a profile list :meth:`_mount_on` would refuse — before
         anything has been registered (issue #351)."""
@@ -2771,13 +3167,15 @@ class InstallService:
             if not any(p.path == path for p in self.dynamic_gateway.config.profiles):
                 raise HTTPException(status_code=404, detail=_T("no_profile", path=path))
 
-    async def _remove_addon(self, plan: InstallPlan, *, keep_data: bool) -> bool:
+    async def _remove_addon(
+        self, plan: InstallPlan, *, keep_data: bool, volume: str | None
+    ) -> bool:
         """Remove a container add-on whose install did not complete, and its
         data only if this install created it (#996). ``False`` if it failed."""
         if plan.addon_key is None:
             return True
         try:
-            await self.runtime.remove(plan.addon_key, keep_data=keep_data)
+            await self.runtime.remove(plan.addon_key, keep_data=keep_data, volume=volume)
         except Exception:  # noqa: BLE001 - the original error is what matters
             logger.exception("could not remove the add-on container %s", plan.addon_key)
             return False
@@ -2873,10 +3271,13 @@ class InstallService:
             current_ref = entry.source.value
         schema = _installed_schema(record, entry)
         classes = _field_classes(schema)
-        translation = translation_for(entry) if entry is not None else None
+        # Another add-on under the same id says nothing about this one, and is
+        # no newer version of it.
+        own = entry if entry is not None and is_same_addon(record, entry) else None
+        translation = translation_for(own) if own is not None else None
         data_note = None
-        if entry is not None:
-            data_note = (translation.data_note if translation else None) or entry.data_note
+        if own is not None:
+            data_note = (translation.data_note if translation else None) or own.data_note
         if record.addon_key is None:
             screen = False
         elif record.approved is not None:
@@ -2898,13 +3299,14 @@ class InstallService:
             entry_id=record.entry_id,
             name=record.name,
             kind=record.kind,  # type: ignore[arg-type]
-            provenance=_provenance_of(record, entry),
+            provenance=_provenance_of(record, own),
             installed_ref=record.installed_ref,
             current_ref=current_ref,
             update_available=(
                 current_ref is not None
                 and current_ref != record.installed_ref
                 and record.kind == "container"
+                and own is not None
             ),
             up=up,
             status=detail,
@@ -3011,6 +3413,10 @@ class InstallService:
                 status_code=404,
                 detail=_T("no_longer_listed", entry_id=record.entry_id),
             )
+        if not is_same_addon(record, entry):
+            # Something else under the same id would get this one's data and keys.
+            raise HTTPException(status_code=409, detail=_T("update_other_source", name=record.name))
+        await self._check_own_volume(record)
         try:
             consented_hash = self.consent.consume(request.consent_token, record.entry_id)
             preview = await self._preview_for(entry)
@@ -3080,6 +3486,9 @@ class InstallService:
         )
         new_record = replace(
             base,
+            # The listing the owner agreed to (rc24 review B11): the same
+            # add-on's, though it may be listed elsewhere by now.
+            provenance=entry.provenance,
             installed_ref=entry.source.value,
             image=preview.image,
             plain_env=carried.plain_env,
@@ -3107,13 +3516,12 @@ class InstallService:
                         plain_env=carried.plain_env,
                         secret_env=carried.secret_env,
                         config_schema=entry.config_schema or {},
+                        network_route=entry.network_route,
                     ),
                 )
             )
             # The old container is replaced by the first request (#807).
-            status = await self._start(
-                record.addon_key, spec, name=entry.name, mode=entry.network_route
-            )
+            status = await self._start(base, spec, name=entry.name, mode=entry.network_route)
             # The new version's rights decide how its results are marked: one
             # that now reads the internet hands back untrusted content (#493).
             await self._point_upstream_at(
@@ -3121,6 +3529,7 @@ class InstallService:
                 _addon_url(status, new_approved),
                 untrusted_content=_reads_the_internet(entry),
             )
+            new_record = await self._with_volume(new_record)
             # The record is the commit: once it names the new version, the
             # update has happened. Until then every failure goes back.
             self.installed_store.put(new_record)
@@ -3191,7 +3600,7 @@ class InstallService:
         restored = False
         try:
             status = await self._start(
-                record.addon_key, previous, name=record.name, mode=await self._mode_of(record)
+                record, previous, name=record.name, mode=self._mode_of(record)
             )
             url = _addon_url(status, approved)
             restored = True
@@ -3442,6 +3851,7 @@ class InstallService:
             previous = self._previous_secrets(change.written)
         except MarketInstallError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        await self._check_own_volume(record)
         # As for an update: a failure starts exactly what runs now again.
         await self._check_restorable(record, previous_spec)
         # #1092: as for an update, the rights and fingerprint of what runs now
@@ -3479,10 +3889,9 @@ class InstallService:
             written = previous
             self._write_secrets(change.written)
             # The container is replaced; its volume, and so its /data, stays.
-            status = await self._start(
-                record.addon_key, spec, name=record.name, mode=await self._mode_of(record)
-            )
+            status = await self._start(record, spec, name=record.name, mode=self._mode_of(record))
             await self._point_upstream_at(current, _addon_url(status, approved))
+            new_record = await self._with_volume(new_record)
             # The commit: the record names the new settings.
             self.installed_store.put(new_record)
         except BaseException as exc:
@@ -3752,27 +4161,58 @@ class InstallService:
         )
         return await self._out(record)
 
-    async def uninstall(self, upstream_key: str, *, delete_data: bool = False) -> None:
+    async def uninstall(
+        self,
+        upstream_key: str,
+        *,
+        delete_data: bool = False,
+        installed_at: float | None = None,
+    ) -> None:
         """Remove an installed add-on.
 
         Its data stays unless ``delete_data`` (owner decision 2026-12-23):
         a container add-on's volume is kept and remembered in
-        :attr:`kept_data`, and installing the add-on again uses it again.
+        :attr:`kept_data`, and installing the same add-on from the same
+        source again uses it again.
         The keys and secrets its install stored are always deleted; a new
         install asks for them again.
+
+        ``installed_at`` names the installation the owner was shown (rc24
+        review M5): the key comes back with every install, so an old dialog
+        could otherwise remove a newer one. Deleting data needs it.
         """
         async with self._lock_for(upstream_key):
-            await self._uninstall_locked(upstream_key, delete_data=delete_data)
+            await self._uninstall_locked(
+                upstream_key, delete_data=delete_data, installed_at=installed_at
+            )
 
-    async def _uninstall_locked(self, upstream_key: str, *, delete_data: bool) -> None:
+    async def _uninstall_locked(
+        self, upstream_key: str, *, delete_data: bool, installed_at: float | None
+    ) -> None:
         record = self.installed_store.get(upstream_key)
         if record is None:
             raise HTTPException(status_code=404, detail=_T("not_installed", key=upstream_key))
+        if installed_at != record.installed_at and (delete_data or installed_at is not None):
+            raise HTTPException(status_code=409, detail=_T("addon_replaced", name=record.name))
+        if record.addon_key is None:
+            await self._remove_record(record, delete_data=delete_data)
+            return
+        async with self._volume_lock(record.addon_key):
+            await self._remove_record(record, delete_data=delete_data)
+
+    async def _remove_record(self, record: InstalledAddonRecord, *, delete_data: bool) -> None:
+        upstream_key = record.upstream_key
+        found = DataVolume(exists=None)
         if record.addon_key is not None:
             # The container goes first: an add-on palaia forgot but that
             # still runs would be invisible to the owner.
             try:
-                await self.runtime.remove(record.addon_key, keep_data=not delete_data)
+                found = await self.runtime.volume(record.addon_key)
+                if delete_data:
+                    self._refuse_unproven(record.name, record.volume, found)
+                await self.runtime.remove(
+                    record.addon_key, keep_data=not delete_data, volume=found.id
+                )
             except (SupervisorUnavailable, SupervisorRequestError) as exc:
                 raise HTTPException(
                     status_code=503,
@@ -3795,14 +4235,23 @@ class InstallService:
             if delete_data:
                 self.kept_data.delete(record.addon_key)
             else:
-                self.kept_data.put(
-                    KeptData(
-                        addon_key=record.addon_key,
-                        entry_id=record.entry_id,
-                        name=record.name,
-                        removed_at=time.time(),
-                    )
+                kept = KeptData(
+                    addon_key=record.addon_key,
+                    entry_id=record.entry_id,
+                    name=record.name,
+                    removed_at=time.time(),
+                    provenance=record.provenance,
+                    installed_ref=record.installed_ref,
+                    volume=record.volume,
                 )
+                if found.exists and found.id is not None:
+                    # What the volume itself says now, or that it is not its.
+                    kept = (
+                        replace(kept, volume=found.id)
+                        if proves_volume(record.volume, found)
+                        else KeptData.of_nobody(record.addon_key, found)
+                    )
+                self.kept_data.put(kept)
         self.installed_store.delete(upstream_key)
         self._delete_secrets(sorted(set(stored)), key=upstream_key)
         self._publish(
@@ -3821,32 +4270,31 @@ class InstallService:
             if record.addon_key in installed:
                 # Installed again: the data is in use, not left behind.
                 continue
-            try:
-                exists = await self.runtime.volume_exists(record.addon_key)
-            except (SupervisorUnavailable, SupervisorRequestError):
-                exists = None
-            if exists is False:
-                self.kept_data.delete(record.addon_key)
+            found = await self._data_volume(record.addon_key)
+            if found.exists is False:
+                # Only this removal's record: another may have replaced it
+                # while the supervisor was asked.
+                self.kept_data.delete(record.addon_key, removal_id=record.removal_id)
                 continue
+            record = self._kept_now(record, found)
             kept.append(
                 KeptDataOut(
                     addon_key=record.addon_key,
                     entry_id=record.entry_id,
                     name=record.name,
                     removed_at=record.removed_at,
+                    removal_id=record.removal_id,
                 )
             )
         return kept
 
-    async def delete_kept_data(self, addon_key: str) -> None:
+    async def delete_kept_data(self, addon_key: str, *, removal_id: str | None) -> None:
         """Delete the data a removed add-on left behind. Refused (409) while
-        the add-on is installed again and uses it."""
-        known = self.kept_data.get(addon_key)
-        if known is None:
-            raise HTTPException(status_code=404, detail=_T("no_kept_data", key=addon_key))
-        # The add-on's own lock: an install of it may not start on a volume
-        # that is being deleted.
-        async with self._lock_for(_derive_upstream_key(known.entry_id)):
+        the add-on is installed again and uses it, and unless ``removal_id``
+        names the removal whose data it is now (rc24 review M5)."""
+        # The volume's lock: no install may start on a volume that is being
+        # deleted, whichever add-on it is.
+        async with self._volume_lock(addon_key):
             record = self.kept_data.get(addon_key)
             if record is None:
                 raise HTTPException(status_code=404, detail=_T("no_kept_data", key=addon_key))
@@ -3854,9 +4302,20 @@ class InstallService:
                 raise HTTPException(
                     status_code=409, detail=_T("kept_data_in_use", name=record.name)
                 )
+            changed = HTTPException(
+                status_code=409, detail=_T("kept_data_changed", name=record.name)
+            )
+            if removal_id != record.removal_id:
+                raise changed
             try:
-                # Nothing of the add-on runs any more: this removes its volume.
-                await self.runtime.remove(addon_key, keep_data=False)
+                found = await self.runtime.volume(addon_key)
+                if self._kept_now(record, found) is not record:
+                    # After a restore: another volume than the one it names.
+                    raise changed
+                self._refuse_unproven(record.name, record.volume, found)
+                # Nothing of the add-on runs any more: this removes its
+                # volume, and only the one just compared.
+                await self.runtime.remove(addon_key, keep_data=False, volume=found.id)
             except (SupervisorUnavailable, SupervisorRequestError) as exc:
                 raise HTTPException(
                     status_code=503,
@@ -4007,6 +4466,12 @@ class InstallService:
             # approved version was just checked against.
             record = replace(record, spec=status.spec)
             self.installed_store.put(record)
+        if status.state != "missing":
+            # The approved version runs on it: the volume it has is its own.
+            known = await self._with_volume(record)
+            if known != record:
+                record = known
+                self.installed_store.put(record)
         if status.address is None:
             # No container, or one that does not run: where it will listen
             # is not known (#1172). Its recorded address may belong to
@@ -4135,7 +4600,11 @@ class InstallService:
         key = record.upstream_key
         logger.warning("the install of %s was cut off; removing what it had started", record.name)
         if record.addon_key is not None:
-            await self.runtime.remove(record.addon_key, keep_data=pending.keep_data)
+            # Only the volume this install made: a restored backup may name an
+            # install whose place another add-on's data has taken since.
+            found = await self.runtime.volume(record.addon_key)
+            keep_data = pending.keep_data or not proves_volume(record.volume, found)
+            await self.runtime.remove(record.addon_key, keep_data=keep_data, volume=found.id)
         complete = True
         if key in self.upstream_service.configs:
             complete = await self._forget_registration(key)
@@ -4175,10 +4644,11 @@ class InstallService:
             and status.image == pending.image
             and status.spec == pending.spec
         ):
+            # The new version may take the route another way than the one
+            # before it.
+            started = replace(record, network_route=pending.network_route or record.network_route)
             try:
-                await self._start(
-                    record.addon_key, new_spec, name=record.name, mode=await self._mode_of(record)
-                )
+                await self._start(record, new_spec, name=record.name, mode=self._mode_of(started))
             except MarketInstallError:
                 logger.exception(
                     "the %s of %s was cut off, and its new version does not run",
@@ -4207,9 +4677,7 @@ class InstallService:
             )
             return
         try:
-            await self._start(
-                record.addon_key, old_spec, name=record.name, mode=await self._mode_of(record)
-            )
+            await self._start(record, old_spec, name=record.name, mode=self._mode_of(record))
         except MarketInstallError:
             logger.exception(
                 "the %s of %s was cut off, and the version before it does not run",
@@ -4286,6 +4754,7 @@ class InstallService:
             plain_env=pending.plain_env,
             secret_env=pending.secret_env,
             spec=pending.spec if record.addon_key is not None else record.spec,
+            network_route=pending.network_route or record.network_route,
             config_schema=(
                 pending.config_schema if pending.config_schema is not None else record.config_schema
             ),
@@ -4323,20 +4792,30 @@ class InstallService:
 
     # ---------------------------------------------------- network route
 
-    async def _mode_of(
-        self, record: InstalledAddonRecord, *, curated: CuratedIndexResult | None = None
-    ) -> AddonRouteMode:
-        """How ``record``'s add-on takes the route: as recorded, or for a
-        record from before SPEC-709 as its listing says (``env`` when it is
-        no longer listed)."""
+    def _mode_of(self, record: InstalledAddonRecord) -> AddonRouteMode:
+        """How ``record``'s add-on takes the route, from the record alone:
+        keeping an add-on on its route never waits for the catalog or fails
+        with it. A record from before SPEC-709 gets its listing's way at the
+        start (:meth:`take_route_settings`); until then palaia's browser
+        takes it through its settings, as every version of it does, and any
+        other add-on through ``env``. Neither has another way out."""
         if record.network_route in _ROUTE_MODES:
             return record.network_route  # type: ignore[return-value]
+        return "settings" if record.entry_id == ROUTE_SETTINGS_ENTRY else "env"
+
+    async def _listed_mode(
+        self, record: InstalledAddonRecord, curated: CuratedIndexResult | None
+    ) -> AddonRouteMode | None:
+        """How the listing of ``record``'s add-on says it takes the route;
+        ``None`` when it is not listed or that cannot be told now."""
+        if curated is None:
+            return None
         try:
             entry = await self.market_service.get_entry(record.entry_id, curated=curated)
-        except Exception:  # noqa: BLE001 - the default still keeps it on its route
+        except Exception:  # noqa: BLE001 - asked again at the next start
             logger.exception("could not look up how %s takes the network route", record.name)
-            return "env"
-        return entry.network_route if entry is not None else "env"
+            return None
+        return entry.network_route if entry is not None else None
 
     async def _with_route(
         self, spec: AddonSpec, addon_key: str, mode: NetworkRouteMode, *, name: str
@@ -4364,15 +4843,18 @@ class InstallService:
             ) from exc
 
     async def _start(
-        self, addon_key: str, spec: AddonSpec, *, name: str, mode: NetworkRouteMode
+        self, record: InstalledAddonRecord, spec: AddonSpec, *, name: str, mode: NetworkRouteMode
     ) -> AddonStatus:
-        """Apply ``spec`` on the add-on's route and wait until it is ready."""
+        """Apply ``spec`` on ``record``'s data and the add-on's route, and
+        wait until it is ready."""
+        addon_key = record.addon_key
+        assert addon_key is not None
         routed = await self._with_route(spec, addon_key, mode, name=name)
         self._route_applied.pop(addon_key, None)
-        status = await _start_and_wait(self.runtime, addon_key, routed, name=name)
+        status = await _start_and_wait(self.runtime, record, routed, name=name)
         # Started on its current route.
         self._route_failures.pop(addon_key, None)
-        self._route_stopped.discard(addon_key)
+        self._route_stopped.pop(addon_key, None)
         self._route_applied[addon_key] = status.route
         return status
 
@@ -4384,11 +4866,7 @@ class InstallService:
                 addon_key=record.addon_key,
                 upstream_key=record.upstream_key,
                 name=record.name,
-                mode=(
-                    record.network_route  # type: ignore[arg-type]
-                    if record.network_route in _ROUTE_MODES
-                    else "env"
-                ),
+                mode=self._mode_of(record),
             )
             for record in self.installed_store.list()
             if record.addon_key is not None and record.kind == "container"
@@ -4401,8 +4879,15 @@ class InstallService:
         ``network`` permission is applied again under its key's lock, from
         its record, with the route as it is now, unless its container
         already runs on that route. One that does not run, runs
-        a version palaia did not approve, or has a change open is left as
-        it is (the next start or change puts it on its route).
+        a version palaia did not approve, or has a change open is not
+        started or replaced (the next start or change puts it on its
+        route); while its route is not direct it only loses its direct way
+        out, so it has none however it is started (``docker start``), and
+        back on direct it gets it back.
+
+        Everything it needs is in the install records and the supervisor's
+        answers: no catalog is asked, and a failure with one add-on never
+        keeps the others from their route.
 
         Each one that could not be put on its route is listed by
         :meth:`route_failures` until it is.
@@ -4411,20 +4896,13 @@ class InstallService:
             MarketInstallError: naming the add-ons that could not be put on
                 their route; every other one was.
         """
-        records = [r for r in self.installed_store.list() if r.addon_key is not None]
-        try:
-            curated = await self.market_service.curated_client.fetch()
-        except Exception as exc:
-            for record in records:
-                assert record.addon_key is not None
-                self._route_failures[record.addon_key] = str(exc)
-            raise
         failed: list[str] = []
-        for record in records:
-            assert record.addon_key is not None
+        for record in self.installed_store.list():
+            if record.addon_key is None:
+                continue
             async with self._lock_for(record.upstream_key):
                 try:
-                    await self._apply_route_one(record.upstream_key, curated)
+                    await self._apply_route_one(record.upstream_key)
                 except Exception as exc:  # noqa: BLE001 - the others still get theirs
                     logger.exception("could not put %s on its network route", record.name)
                     failed.append(f"{record.name} ({exc})")
@@ -4435,6 +4913,28 @@ class InstallService:
             raise MarketInstallError(
                 "palaia could not put these add-ons on the network route: " + "; ".join(failed)
             )
+
+    async def recheck_routes(self) -> None:
+        """Check every add-on's real network state, as the supervisor sees
+        it, and put it on its route where that is not so: one started
+        outside palaia, connected to another network by hand, or not
+        settled by the last :meth:`apply_routes` (SPEC-709). One with an
+        install, update or settings change under way is left to that, which
+        puts it on its route itself."""
+        for record in self.installed_store.list():
+            if record.addon_key is None or self._lock_for(record.upstream_key).locked():
+                continue
+            async with self._lock_for(record.upstream_key):
+                try:
+                    await self._apply_route_one(record.upstream_key)
+                except (SupervisorUnavailable, SupervisorRequestError) as exc:
+                    logger.warning("could not check the network route of %s: %s", record.name, exc)
+                    self._route_failures[record.addon_key] = str(exc)
+                except Exception as exc:  # noqa: BLE001 - the others still get theirs
+                    logger.exception("could not put %s on its network route", record.name)
+                    self._route_failures[record.addon_key] = str(exc)
+                else:
+                    self._route_failures.pop(record.addon_key, None)
 
     def route_failures(self) -> dict[str, str]:
         """Add-ons whose container could not be put on its current route
@@ -4458,23 +4958,48 @@ class InstallService:
         except Exception:  # noqa: BLE001 - a route it cannot hand out is still a route
             return True
 
-    async def _stop_off_route(self, record: InstalledAddonRecord) -> None:
+    def _note(self, key: str, **marks: str | None) -> None:
+        """Write ``marks`` (``cut_off_container``, ``route_stopped``) into the
+        add-on's record. Never an error: keeping it on its route comes
+        first, and without the mark it only stays offline or stopped."""
+        try:
+            record = self.installed_store.get(key)
+            if record is None or all(getattr(record, k) == v for k, v in marks.items()):
+                return
+            self.installed_store.put(replace(record, **marks))  # type: ignore[arg-type]
+        except _STORAGE_ERRORS:
+            logger.exception("could not update the install record of %s", key)
+
+    async def _container(self, addon_key: str) -> ContainerIdentity | None:
+        """Which container the add-on's is now; ``None`` when there is none
+        or the supervisor does not say."""
+        try:
+            return await self.runtime.container(addon_key)
+        except (SupervisorUnavailable, SupervisorRequestError) as exc:
+            logger.warning("could not ask which container %s runs in: %s", addon_key, exc)
+            return None
+
+    async def _stop_off_route(self, record: InstalledAddonRecord, status: AddonStatus) -> None:
         """Stop an add-on that could still go out directly while its route
         is not direct (#1269): it is put on its route, and so started, once
-        that is possible."""
+        that is possible, also after a restart of the hub."""
         assert record.addon_key is not None
-        stop = getattr(self.runtime, "stop", None)
-        if stop is None:
-            logger.error(
-                "%s may still go out directly and this supervisor cannot stop it", record.name
-            )
-            return
+        # On record first: a process end right after the stop would leave an
+        # add-on nobody starts again.
+        await self._remember_stop(record)
         try:
-            await stop(record.addon_key)
+            # Before the stop, so that it has no direct way out even if that
+            # fails or something else starts it again.
+            await self._take_direct_way_out(record, status)
+        except Exception:  # noqa: BLE001 - it is stopped all the same
+            logger.exception("could not take away the direct way out of %s", record.name)
+        try:
+            await self.runtime.stop(record.addon_key)
         except Exception:  # noqa: BLE001 - shown as failing; tried again with the route
             logger.exception("could not stop %s, which may still go out directly", record.name)
             return
-        self._route_stopped.add(record.addon_key)
+        # Docker may have started it again between the two.
+        await self._remember_stop(record)
         self._route_applied.pop(record.addon_key, None)
         logger.warning(
             "stopped %s: it could not be put on its network route and would otherwise still "
@@ -4482,33 +5007,146 @@ class InstallService:
             record.name,
         )
 
-    async def _apply_route_one(self, key: str, curated: CuratedIndexResult) -> None:
-        record = self.installed_store.get(key)
-        if record is None or record.addon_key is None or record.pending is not None:
+    async def _remember_stop(self, record: InstalledAddonRecord) -> None:
+        """Note that palaia itself keeps the add-on's container, as it is
+        now, stopped."""
+        assert record.addon_key is not None
+        found = await self._container(record.addon_key)
+        if found is None:
+            # This supervisor cannot say which one: known until a restart.
+            if record.route_stopped is None:
+                self._route_stopped.setdefault(record.addon_key, "")
             return
-        if record.image is None or record.approved is None or not record.approved.network:
-            # No way out to route, or (a record from before rc16) no approved
-            # runtime to start it again with.
+        mark = _started_container(found)
+        self._route_stopped[record.addon_key] = mark
+        self._note(record.upstream_key, route_stopped=mark)
+
+    async def _stopped_by_route(self, record: InstalledAddonRecord) -> bool:
+        """Whether palaia stopped the add-on's container because of its
+        route and nobody started it since: then palaia starts it again. One
+        somebody else stopped stays stopped."""
+        assert record.addon_key is not None
+        mark = self._route_stopped.get(record.addon_key, record.route_stopped)
+        if mark is None:
+            return False
+        found = await self.runtime.container(record.addon_key)
+        # "": this supervisor could not say which container it was.
+        return mark == "" or (found is not None and mark == _started_container(found))
+
+    async def _take_direct_way_out(self, record: InstalledAddonRecord, status: AddonStatus) -> None:
+        """Take the container off the egress network and note which one it
+        was, so that one gets it back on direct; a supervisor too old to do
+        that is no failure (it is updated together with the hub)."""
+        assert record.addon_key is not None
+        if status.network:
+            found = await self._container(record.addon_key)
+            if found is not None:
+                self._note(record.upstream_key, cut_off_container=found.container)
+        try:
+            await self.runtime.cut_off(record.addon_key)
+        except SupervisorRequestError as exc:
+            if exc.status not in (404, 405):
+                raise
+            logger.warning("this supervisor cannot take away an add-on's direct way out")
+
+    async def _give_direct_way_out_back(
+        self, record: InstalledAddonRecord, status: AddonStatus
+    ) -> None:
+        """Back on direct, the container palaia took off the egress network
+        is connected to it again: exactly that one, running or not, so
+        nothing gets a right it did not have and nothing is started."""
+        assert record.addon_key is not None
+        if record.cut_off_container is None:
+            return
+        if not status.network:
+            found = await self.runtime.container(record.addon_key)
+            if found is not None and found.container == record.cut_off_container:
+                try:
+                    await self.runtime.reconnect(record.addon_key, found.container)
+                except SupervisorRequestError as exc:
+                    if exc.status != 400:
+                        raise
+                    # Not the container that had it, or one made for a route.
+                    logger.warning("%s does not get a direct way out: %s", record.name, exc)
+        self._note(record.upstream_key, cut_off_container=None)
+
+    async def _settle_way_out(self, record: InstalledAddonRecord, status: AddonStatus) -> None:
+        """An add-on that is not applied again now keeps no direct way out
+        while its route is not direct (started outside palaia, it would use
+        it until the next change), and has it again once it is."""
+        assert record.addon_key is not None
+        if not await self._wants_route(record.addon_key, self._mode_of(record)):
+            await self._give_direct_way_out_back(record, status)
+        elif status.network:
+            await self._take_direct_way_out(record, status)
+
+    def _on_its_route(self, record: InstalledAddonRecord, route: str | None) -> None:
+        """The supervisor confirmed the add-on's container runs on ``route``."""
+        assert record.addon_key is not None
+        self._route_applied[record.addon_key] = route
+        self._route_stopped.pop(record.addon_key, None)
+        self._note(record.upstream_key, cut_off_container=None, route_stopped=None)
+
+    async def _run_direct_as_it_is(self, record: InstalledAddonRecord, status: AddonStatus) -> bool:
+        """For an add-on palaia cannot rebuild (one of its stored settings
+        is gone): on direct its own container, made without a route, needs
+        no rebuilding. It gets its way out back and runs. False when that is
+        not possible."""
+        assert record.addon_key is not None
+        if status.route is not None or await self._wants_route(
+            record.addon_key, self._mode_of(record)
+        ):
+            return False
+        await self._give_direct_way_out_back(record, status)
+        if status.state != "running":
+            # Only one palaia itself stopped gets here.
+            await self.runtime.start(record.addon_key)
+        status = await self.runtime.status(record.addon_key)
+        if status.state != "running" or not status.network:
+            return False
+        self._on_its_route(record, None)
+        return True
+
+    async def _apply_route_one(self, key: str) -> None:
+        record = self.installed_store.get(key)
+        if record is None or record.addon_key is None:
+            return
+        if record.pending is None and (
+            record.image is None or (record.approved is not None and not record.approved.network)
+        ):
+            # No way out to route.
             return
         addon_key = record.addon_key
         status = await self.runtime.status(addon_key)
-        stopped_here = addon_key in self._route_stopped and status.state in ("exited", "created")
-        if (status.state != "running" and not stopped_here) or not self._runs_approved(
-            record, status
-        ):
+        if (
+            # An open change is settled by the next start; a record from
+            # before rc16 has no approved runtime to start it again with.
+            record.pending is not None
+            or record.approved is None
+            or not self._runs_approved(record, status)
             # Only a running container is put on the route here: applying
             # one that does not run would start it, also one the owner
             # stopped on purpose. Its next start puts it on the route. One
             # palaia stopped itself because it was off its route is started
             # on it now.
+            or (
+                status.state != "running"
+                and not (
+                    status.state in ("exited", "created") and await self._stopped_by_route(record)
+                )
+            )
+        ):
             self._route_applied.pop(addon_key, None)
+            await self._settle_way_out(record, status)
             return
-        mode = await self._mode_of(record, curated=curated)
+        mode = self._mode_of(record)
         try:
             spec = self._approved_spec(
                 record.name, record.image, record.approved, record.plain_env, record.secret_env
             )
             if spec is None or (record.spec is not None and spec.fingerprint() != record.spec):
+                if await self._run_direct_as_it_is(record, status):
+                    return
                 # Not a success (#1269): it stays where it is, which may be
                 # a way out the owner no longer wants for it.
                 raise MarketInstallError(
@@ -4516,30 +5154,38 @@ class InstallService:
                     "settings is missing or changed), so it cannot put it on its network route"
                 )
             routed = await self._with_route(spec, addon_key, mode, name=record.name)
-            if status.state == "running" and status.route == routed.route_fingerprint():
-                # Already on this route: nothing to apply, nothing to reconnect.
-                self._route_applied[addon_key] = status.route
-                return
-            self._route_applied.pop(addon_key, None)
-            status = await _start_and_wait(self.runtime, addon_key, routed, name=record.name)
-        except Exception:
-            self._route_applied.pop(addon_key, None)
             if (
                 status.state == "running"
-                and status.route is None
-                and await self._wants_route(addon_key, mode)
+                and status.route == routed.route_fingerprint()
+                # Without a route it needs the direct way out a cut-off took.
+                and status.network == (routed.route is None)
             ):
-                # Its container still has its direct way out.
-                await self._stop_off_route(record)
+                # Already on this route: nothing to apply, nothing to reconnect.
+                self._on_its_route(record, status.route)
+                return
+            self._route_applied.pop(addon_key, None)
+            applied = await _start_and_wait(self.runtime, record, routed, name=record.name)
+        except Exception:
+            self._route_applied.pop(addon_key, None)
+            if status.state != "running":
+                # palaia stopped it and could not bring it back: what is
+                # there now (maybe a new container) is still its to start.
+                with contextlib.suppress(SupervisorUnavailable, SupervisorRequestError):
+                    if (await self.runtime.status(addon_key)).state != "running":
+                        await self._remember_stop(record)
+            elif (status.route is None or status.network) and await self._wants_route(
+                addon_key, mode
+            ):
+                # Its container may still have its direct way out.
+                await self._stop_off_route(record, status)
             raise
-        self._route_applied[addon_key] = status.route
-        self._route_stopped.discard(addon_key)
+        self._on_its_route(record, applied.route)
         try:
             current = self.upstream_service.config(key)
         except UpstreamNotConfiguredError:
             return
         await self._point_upstream_at(
-            current, _addon_url(status, record.approved), untrusted_content=record.approved.network
+            current, _addon_url(applied, record.approved), untrusted_content=record.approved.network
         )
 
     async def take_route_settings(self) -> list[MigratedRoute]:
@@ -4559,43 +5205,30 @@ class InstallService:
         listing takes the route written to them. Idempotent: an add-on
         without route settings is not returned again.
         """
-        curated = await self.market_service.curated_client.fetch()
+        curated: CuratedIndexResult | None = None
+        try:
+            curated = await self.market_service.curated_client.fetch()
+        except Exception:  # noqa: BLE001 - what the records say is enough to go on
+            logger.exception("could not look up how add-ons take the network route")
         found: list[MigratedRoute] = []
         direct: list[str] = []
         for listed in self.installed_store.list():
             if listed.addon_key is None:
                 continue
-            async with self._lock_for(listed.upstream_key):
-                record = self.installed_store.get(listed.upstream_key)
-                if record is None or record.addon_key is None:
-                    continue
-                addon_key = record.addon_key
-                mode = await self._mode_of(record, curated=curated)
-                if record.network_route is None:
-                    record = replace(record, network_route=mode)
-                    self.installed_store.put(record)
-                if record.pending is not None or not _has_route_fields(record):
-                    continue
-                if record.entry_id != ROUTE_SETTINGS_ENTRY and mode != "settings":
-                    continue
-                route = record.plain_env.get("ROUTE")
-                if route not in ("proxy", "tailscale"):
-                    if not any(k in _ROUTE_ENVS for k in record.secret_env):
-                        direct.append(addon_key)
-                        continue
-                    route = "direct"
-                found.append(
-                    MigratedRoute(
-                        addon_key=addon_key,
-                        upstream_key=record.upstream_key,
-                        route=route,  # type: ignore[arg-type]
-                        proxy_url=record.plain_env.get("PROXY_URL") or None,
-                        proxy_username=record.plain_env.get("PROXY_USERNAME") or None,
-                        tailscale_exit_node=record.plain_env.get("TAILSCALE_EXIT_NODE") or None,
-                        proxy_password_secret=record.secret_env.get("PROXY_PASSWORD"),
-                        tailscale_auth_key_secret=record.secret_env.get("TAILSCALE_AUTH_KEY"),
-                    )
-                )
+            try:
+                async with self._lock_for(listed.upstream_key):
+                    settings = await self._route_settings_of(listed.upstream_key, curated)
+            except Exception:  # noqa: BLE001 - tried again at the next start
+                logger.exception("could not read the route settings of %s", listed.name)
+                continue
+            if settings is None:
+                continue
+            if settings.route == "direct" and not (
+                settings.proxy_password_secret or settings.tailscale_auth_key_secret
+            ):
+                direct.append(settings.addon_key)
+            else:
+                found.append(settings)
         for addon_key in direct:
             try:
                 # It names no stored secret: there is nothing to delete.
@@ -4603,6 +5236,36 @@ class InstallService:
             except Exception:  # noqa: BLE001 - tried again at the next start
                 logger.exception("could not drop the route settings of the add-on %s", addon_key)
         return found
+
+    async def _route_settings_of(
+        self, key: str, curated: CuratedIndexResult | None
+    ) -> MigratedRoute | None:
+        """One add-on's own route settings, ``None`` without any; see
+        :meth:`take_route_settings`. The caller holds the add-on's lock."""
+        record = self.installed_store.get(key)
+        if record is None or record.addon_key is None:
+            return None
+        if record.network_route is None:
+            listed_mode = await self._listed_mode(record, curated)
+            if listed_mode is not None:
+                # Only what the listing says is written down.
+                record = replace(record, network_route=listed_mode)
+                self.installed_store.put(record)
+        if record.pending is not None or not _has_route_fields(record):
+            return None
+        if record.entry_id != ROUTE_SETTINGS_ENTRY and self._mode_of(record) != "settings":
+            return None
+        route = record.plain_env.get("ROUTE")
+        return MigratedRoute(
+            addon_key=record.addon_key or key,
+            upstream_key=record.upstream_key,
+            route=route if route in ("proxy", "tailscale") else "direct",  # type: ignore[arg-type]
+            proxy_url=record.plain_env.get("PROXY_URL") or None,
+            proxy_username=record.plain_env.get("PROXY_USERNAME") or None,
+            tailscale_exit_node=record.plain_env.get("TAILSCALE_EXIT_NODE") or None,
+            proxy_password_secret=record.secret_env.get("PROXY_PASSWORD"),
+            tailscale_auth_key_secret=record.secret_env.get("TAILSCALE_AUTH_KEY"),
+        )
 
     async def drop_route_settings(self, addon_key: str, *, delete_secrets: bool = False) -> None:
         """Remove an add-on's own route settings (SPEC-709 "Migration").
@@ -4702,9 +5365,9 @@ class InstallService:
                     ),
                 )
             )
-            mode = await self._mode_of(record)
+            mode = self._mode_of(record)
             try:
-                status = await self._start(addon_key, new_spec, name=record.name, mode=mode)
+                status = await self._start(record, new_spec, name=record.name, mode=mode)
                 await self._point_upstream_at(current, _addon_url(status, record.approved))
                 self.installed_store.put(new_record)
             except BaseException:
@@ -4841,9 +5504,16 @@ def build_market_install_router(service: InstallService) -> APIRouter:
             return await service.issue_consent(entry_id)
 
     @router.post("/entry/{entry_id:path}/install", response_model=InstalledAddonOut)
-    async def install_entry(entry_id: str, body: InstallRequest) -> InstalledAddonOut:
-        with _state_errors():
-            return await service.install(entry_id, body)
+    async def install_entry(
+        entry_id: str, body: InstallRequest
+    ) -> InstalledAddonOut | JSONResponse:
+        try:
+            with _state_errors():
+                return await service.install(entry_id, body)
+        except MarketConflict as exc:
+            return JSONResponse(
+                {"detail": exc.detail, "code": exc.code}, status_code=exc.status_code
+            )
 
     @router.get("/installed", response_model=list[InstalledAddonOut])
     async def list_installed() -> list[InstalledAddonOut]:
@@ -4884,14 +5554,20 @@ def build_market_install_router(service: InstallService) -> APIRouter:
 
     @router.delete("/installed/{upstream_key}", status_code=204)
     async def uninstall_installed(
-        upstream_key: str, request: Request, delete_data: bool = False
+        upstream_key: str,
+        request: Request,
+        delete_data: bool = False,
+        installed_at: float | None = None,
     ) -> None:
         # Uninstalling ends the add-on's sign-in: the owner's step, like
         # signing out (SPEC-706). Its data stays unless ``delete_data``
-        # (owner decision 2026-12-23).
+        # (owner decision 2026-12-23), which needs the ``installed_at`` of the
+        # installation the owner was shown (rc24 review M5).
         refuse_unless_owner_for_sign_in(request, service.upstream_service.oauth, upstream_key)
         with _state_errors():
-            await service.uninstall(upstream_key, delete_data=delete_data)
+            await service.uninstall(
+                upstream_key, delete_data=delete_data, installed_at=installed_at
+            )
 
     @router.get("/kept-data", response_model=list[KeptDataOut])
     async def kept_data() -> list[KeptDataOut]:
@@ -4899,9 +5575,9 @@ def build_market_install_router(service: InstallService) -> APIRouter:
             return await service.list_kept_data()
 
     @router.delete("/kept-data/{addon_key}", status_code=204)
-    async def delete_kept_data(addon_key: str) -> None:
+    async def delete_kept_data(addon_key: str, removal_id: str | None = None) -> None:
         with _state_errors():
-            await service.delete_kept_data(addon_key)
+            await service.delete_kept_data(addon_key, removal_id=removal_id)
 
     @router.websocket("/installed/{upstream_key}/screen")
     async def screen(websocket: WebSocket, upstream_key: str) -> None:
@@ -4950,6 +5626,7 @@ __all__ = [
     "InstallRequest",
     "InstallService",
     "InstalledAddonOut",
+    "MarketConflict",
     "MarketInstallError",
     "SettingsRequest",
     "SupervisorStateOut",

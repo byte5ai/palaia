@@ -127,16 +127,114 @@ async def test_addon_override_keys_and_unknown_addons(
     assert "There is no setting" in str(result.content)
 
 
+async def test_the_address_changes_only_once_its_password_is_dealt_with(
+    production: ProductionApp, as_caller: Callable[[AccessToken | None], None]
+) -> None:
+    """rc24 review B1: a tool call holds one setting, so an assistant is
+    told how to say what becomes of the password."""
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    store = production.secret_store
+    assert store is not None
+    secret = {"name": PROXY_PASSWORD_SECRET}
+    first = {"key": "network_proxy_url", "value": "socks5://a.example.net:1080"}
+    other = {"key": "network_proxy_url", "value": "socks5://b.example.net:1080"}
+
+    async def seen() -> dict[str, str]:
+        """The revision an assistant reads together with the address."""
+        got = _value(await _run(toolkit, "palaia_settings_get", {"key": "network_proxy_url"}))
+        return {"revision": got["revision"]}
+
+    set_first = _value(await _run(toolkit, "palaia_settings_set", first))
+    assert {"revision": set_first["revision"]} == await seen()
+    a_password = {**secret, "value": "password-of-a", "revision": set_first["revision"]}
+    await _run(toolkit, "palaia_secret_set", a_password)
+
+    refused = await toolkit.run_tool(
+        toolkit.specs["palaia_settings_set"], {**other, CONFIRM_ARG: True}
+    )
+    text = str(refused.content)
+    assert "palaia_secret_delete" in text and PROXY_PASSWORD_SECRET in text
+    assert "password-of-a" not in text
+    assert store.get(PROXY_PASSWORD_SECRET) == "password-of-a"
+    # One component's route is not the address.
+    await _run(toolkit, "palaia_settings_set", {"key": "network_route_hub", "value": "proxy"})
+    assert store.get(PROXY_PASSWORD_SECRET) == "password-of-a"
+
+    preview = await toolkit.run_tool(toolkit.specs["palaia_secret_delete"], secret)
+    now = await seen()
+    assert first["value"] in str(preview.content) and now["revision"] in str(preview.content)
+    await _run(toolkit, "palaia_secret_delete", {**secret, **now})
+    await _run(toolkit, "palaia_settings_set", other)
+    assert store.get(PROXY_PASSWORD_SECRET) is None
+    b_password = {**secret, "value": "password-of-b", **await seen()}
+    await _run(toolkit, "palaia_secret_set", b_password)
+    assert store.get(PROXY_PASSWORD_SECRET) == "password-of-b"
+
+
+async def test_a_tool_call_meant_for_another_address_changes_no_password(
+    production: ProductionApp, as_caller: Callable[[AccessToken | None], None]
+) -> None:
+    """rc24 review 2, finding 1: an assistant read A; meanwhile the owner
+    set B with its password."""
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    store = production.secret_store
+    assert store is not None
+
+    async def owner_sets(host: str) -> None:
+        """What the dashboard sends: the address with its password."""
+        from httpx import ASGITransport, AsyncClient
+
+        async with AsyncClient(
+            transport=ASGITransport(app=production.app), base_url="http://127.0.0.1:8420"
+        ) as client:
+            now = (await client.get("/api/network")).json()
+            saved = await client.put(
+                "/api/network",
+                json={
+                    "route": "direct",
+                    "proxy_url": f"socks5://{host}.example.net:1080",
+                    "proxy_password": f"password-of-{host}",
+                    "revision": now["revision"],
+                },
+            )
+            assert saved.status_code == 200, saved.text
+
+    await owner_sets("a")
+    got = _value(await _run(toolkit, "palaia_settings_get", {"key": "network_proxy_url"}))
+    await owner_sets("b")
+    for named in ({}, {"revision": got.get("revision", "of-a")}):
+        for tool, value in (
+            ("palaia_secret_set", {"value": "new-for-a"}),
+            ("palaia_secret_delete", {CONFIRM_ARG: True}),
+        ):
+            refused = await toolkit.run_tool(
+                toolkit.specs[tool], {"name": PROXY_PASSWORD_SECRET, **value, **named}
+            )
+            assert store.get(PROXY_PASSWORD_SECRET) == "password-of-b"
+            assert getattr(refused, "is_error", False), refused.content
+            assert "new-for-a" not in str(refused.content)
+
+
 async def test_the_dashboard_view_shows_only_whether_secrets_are_set(
     production: ProductionApp,
 ) -> None:
-    assert production.secret_store is not None
-    production.secret_store.put(PROXY_PASSWORD_SECRET, "very-secret-proxy-pw")
     from httpx import ASGITransport, AsyncClient
 
     async with AsyncClient(
         transport=ASGITransport(app=production.app), base_url="http://127.0.0.1:8420"
     ) as client:
+        first = (await client.get("/api/network")).json()
+        saved = await client.put(
+            "/api/network",
+            json={
+                "proxy_url": "socks5://proxy.example.net:1080",
+                "proxy_password": "very-secret-proxy-pw",
+                "revision": first["revision"],
+            },
+        )
+        assert saved.status_code == 200, saved.text
         response = await client.get("/api/network")
         assert response.status_code == 200, response.text
         body = response.json()
@@ -147,11 +245,18 @@ async def test_the_dashboard_view_shows_only_whether_secrets_are_set(
         assert ids[:5] == ["hub", "aitool:claude", "aitool:codex", "aitool:agy", "aitool:grok"]
         bad = await client.put(
             "/api/network",
-            json={"route": "proxy", "proxy_url": "http://u:leak-me@h.example:1"},
+            json={
+                "route": "proxy",
+                "proxy_url": "http://u:leak-me@h.example:1",
+                "revision": body["revision"],
+            },
         )
         assert bad.status_code == 422
         assert "leak-me" not in bad.text
-        unknown = await client.put("/api/network", json={"overrides": {"addon:ghost": "direct"}})
+        unknown = await client.put(
+            "/api/network",
+            json={"overrides": {"addon:ghost": "direct"}, "revision": body["revision"]},
+        )
         assert unknown.status_code == 422
         assert "addon:ghost" in unknown.json()["detail"]
         status = await client.get("/api/network/status")
@@ -166,7 +271,6 @@ async def test_a_new_credential_is_stored_only_with_settings_the_hub_accepts(
     with A because the hub refused B's address (pre-rc23 review)."""
     store = production.secret_store
     assert store is not None
-    store.put(PROXY_PASSWORD_SECRET, "password-of-proxy-a")
     from httpx import ASGITransport, AsyncClient
 
     async with AsyncClient(
@@ -174,9 +278,15 @@ async def test_a_new_credential_is_stored_only_with_settings_the_hub_accepts(
     ) as client:
         first = await client.put(
             "/api/network",
-            json={"route": "proxy", "proxy_url": "socks5://proxy-a.example.net:1080"},
+            json={
+                "route": "proxy",
+                "proxy_url": "socks5://proxy-a.example.net:1080",
+                "proxy_password": "password-of-proxy-a",
+                "revision": (await client.get("/api/network")).json()["revision"],
+            },
         )
         assert first.status_code == 200, first.text
+        revision = first.json()["revision"]
 
         refused = await client.put(
             "/api/network",
@@ -184,6 +294,7 @@ async def test_a_new_credential_is_stored_only_with_settings_the_hub_accepts(
                 "route": "proxy",
                 "proxy_url": "http://u:x@proxy-b.example.net:1",
                 "proxy_password": "password-of-proxy-b",
+                "revision": revision,
             },
         )
         assert refused.status_code == 422
@@ -199,11 +310,24 @@ async def test_a_new_credential_is_stored_only_with_settings_the_hub_accepts(
                 "route": "proxy",
                 "proxy_url": "socks5://proxy-b.example.net:1080",
                 "proxy_password": "password-of-proxy-b",
+                "revision": revision,
                 "overrides": {"addon:ghost": "direct"},
             },
         )
         assert unknown.status_code == 422
         assert store.get(PROXY_PASSWORD_SECRET) == "password-of-proxy-a"
+
+        homeless = await client.put(
+            "/api/network",
+            json={
+                "route": "proxy",
+                "proxy_url": "socks5://proxy-a.example.net:1080",
+                "tailscale_auth_key": "tskey-auth-new",
+                "revision": revision,
+            },
+        )
+        assert homeless.status_code == 422
+        assert "exit node" in homeless.json()["detail"]
 
         accepted = await client.put(
             "/api/network",
@@ -211,6 +335,8 @@ async def test_a_new_credential_is_stored_only_with_settings_the_hub_accepts(
                 "route": "proxy",
                 "proxy_url": "socks5://proxy-b.example.net:1080",
                 "proxy_password": "password-of-proxy-b",
+                "revision": revision,
+                "tailscale_exit_node": "home-router",
                 "tailscale_auth_key": "tskey-auth-new",
             },
         )
@@ -229,25 +355,34 @@ async def test_a_failed_settings_write_puts_the_credential_back(
 ) -> None:
     store = production.secret_store
     assert store is not None
-    store.put(PROXY_PASSWORD_SECRET, "password-in-use")
     import palaia_hub.modes.patch as patch
 
     def broken(*_args: Any, **_kwargs: Any) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr(patch, "replace_config_section", broken)
     from httpx import ASGITransport, AsyncClient
 
     async with AsyncClient(
         transport=ASGITransport(app=production.app, raise_app_exceptions=False),
         base_url="http://127.0.0.1:8420",
     ) as client:
+        used = await client.put(
+            "/api/network",
+            json={
+                "proxy_url": "socks5://proxy-a.example.net:1080",
+                "proxy_password": "password-in-use",
+                "revision": (await client.get("/api/network")).json()["revision"],
+            },
+        )
+        assert used.status_code == 200, used.text
+        monkeypatch.setattr(patch, "replace_config_section", broken)
         response = await client.put(
             "/api/network",
             json={
                 "route": "proxy",
                 "proxy_url": "socks5://proxy-b.example.net:1080",
                 "proxy_password": "password-not-applied",
+                "revision": used.json()["revision"],
             },
         )
     assert response.status_code == 500

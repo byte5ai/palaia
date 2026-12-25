@@ -33,3 +33,11 @@
   .agentrules-row { padding: var(--space-4); }
   .agentrules-pickers { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Only there to switch off every control in it at once. */
+.agentrules-lock {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}

@@ -200,7 +200,16 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("the hub answered %d: %s", e.Status, msg)
 }
 
+// maxAnswer is the longest answer palaia reads, except for a sync.
+const maxAnswer = 1 << 20
+
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	return c.doLimit(ctx, method, path, in, out, maxAnswer)
+}
+
+// doLimit is do for an answer of at most limit bytes; a longer one is an
+// error that says so, never a cut-off text.
+func (c *Client) doLimit(ctx context.Context, method, path string, in, out any, limit int64) error {
 	var body io.Reader
 	if in != nil {
 		raw, err := json.Marshal(in)
@@ -225,15 +234,19 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		return fmt.Errorf("cannot reach the hub at %s: %w", c.Base, err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return err
 	}
+	tooLong := int64(len(raw)) > limit
 	if resp.StatusCode/100 != 2 {
 		e := &APIError{Status: resp.StatusCode}
 		_ = json.Unmarshal(raw, e)
 		e.Status = resp.StatusCode
 		return e
+	}
+	if tooLong {
+		return fmt.Errorf("the hub at %s sent an answer of more than %d MiB, the most palaia reads here, so it was not used", c.Base, limit>>20)
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -437,10 +450,40 @@ type AgentsSync struct {
 	Hooks     []AgentsHook `json:"hooks"`
 }
 
+// What the hub's own limits (SPEC-710) let a sync answer grow to: an agent
+// text of 8,000 characters per slot, and rules of 9,000 characters per app
+// that reads it, twice that with the labels naming their apps. A character
+// takes up to 12 bytes as escaped JSON. The rest is for the hooks.
+const (
+	syncBase         = 8 << 20
+	syncTextPerSlot  = 12 * 8000
+	syncRulesPerApp  = 12 * 2 * 9000
+	syncSlotEnvelope = 1024
+)
+
+// syncAnswerLimit is the longest answer to req.
+func syncAnswerLimit(req *AgentsSyncRequest) int64 {
+	limit := int64(syncBase)
+	add := func(slots []AgentsSlotRequest) {
+		for _, s := range slots {
+			limit += syncSlotEnvelope + syncTextPerSlot
+			if s.IncludeRules {
+				limit += int64(len(s.Apps)) * syncRulesPerApp
+			}
+		}
+	}
+	add(req.UserSlots)
+	for _, r := range req.Repos {
+		limit += syncSlotEnvelope
+		add(r.Slots)
+	}
+	return limit
+}
+
 // AgentsSync sends what this computer serves and gets the content back.
 func (c *Client) AgentsSync(ctx context.Context, req *AgentsSyncRequest) (*AgentsSync, error) {
 	var s AgentsSync
-	if err := c.do(ctx, http.MethodPost, "/gateway/v1/agents/sync", req, &s); err != nil {
+	if err := c.doLimit(ctx, http.MethodPost, "/gateway/v1/agents/sync", req, &s, syncAnswerLimit(req)); err != nil {
 		return nil, err
 	}
 	return &s, nil
@@ -464,6 +507,7 @@ type AgentsHookReport struct {
 	ApprovedVersion *int   `json:"approved_version"`
 	PendingVersion  *int   `json:"pending_version"`
 	State           string `json:"state"`
+	Detail          string `json:"detail,omitempty"`
 }
 
 // AgentsReport is what a device tells the hub after a sync.

@@ -93,13 +93,13 @@ func (x *cmd) briefing(ctx context.Context, app string) {
 			if b.Project != nil {
 				project = b.Project.ID
 			}
-			x.cacheBriefing(app, project, root, text)
+			x.cacheBriefing(sess, app, project, cwd, remotes, text)
 		}
 	}
 	if !reached {
 		project := ""
-		if root != "" {
-			project = l.RepoProjects[root]
+		if cwd != "" {
+			project = l.folderProject(cwd, remotes)
 		}
 		c := l.Briefings[briefingKey(app, project)]
 		if c == nil && project != "" {
@@ -128,16 +128,22 @@ func (x *cmd) briefing(ctx context.Context, app string) {
 	_, _ = x.env.Stdout.Write(b.Bytes())
 }
 
-// cacheBriefing keeps the briefing for offline starts. It never waits for
-// the agents lock: when a sync holds it, the copy is simply not updated.
-func (x *cmd) cacheBriefing(app, project, root, text string) {
+// cacheBriefing keeps the briefing sess's hub sent for offline starts. It
+// never waits for the agents lock: when a sync holds it, the copy is simply
+// not updated. While the hub was asked, the setup may have been stopped,
+// removed, or made again for another sign-in: the answer is kept only in a
+// running setup for that same sign-in that still serves app.
+func (x *cmd) cacheBriefing(sess *Session, app, project, cwd string, remotes []string, text string) {
 	unlock, ok, err := state.TryLock(state.AgentsLock)
 	if err != nil || !ok {
 		return
 	}
 	defer unlock()
 	l, err := loadLocal()
-	if err != nil || l == nil || x.checkSignIn(l) != nil {
+	if err != nil || l == nil || l.Stopped || l.Apps[app] == nil || x.checkSignIn(l) != nil {
+		return
+	}
+	if _, err := sess.For(l); err != nil {
 		return
 	}
 	key := briefingKey(app, project)
@@ -146,8 +152,8 @@ func (x *cmd) cacheBriefing(app, project, root, text string) {
 	} else {
 		l.Briefings[key] = &CachedBriefing{Text: text, At: x.env.Now().UTC()}
 	}
-	if root != "" {
-		l.RepoProjects[root] = project
+	if cwd != "" {
+		l.rememberFolder(cwd, project, remotes, x.env.Now())
 	}
 	_ = l.save()
 }

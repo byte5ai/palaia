@@ -119,6 +119,22 @@ async def test_two_bots_two_chats_land_in_two_different_destinations(
 
 
 @pytest.mark.anyio
+async def test_a_redelivered_update_reaches_the_messenger_as_the_same_message(
+    service: TelegramService, messenger: FakeMessenger
+) -> None:
+    """rc24 review, M1's neighbour: Telegram sends an update again when the
+    hub stopped before confirming it. The messenger stores one message per
+    ``delivery``; an edit is a message of its own."""
+    again = message_update(1, chat_id=-1001, text="A")
+    await service.handle_update("support", again)
+    await service.handle_update("support", again)
+    edit = message_update(2, chat_id=-1001, text="A2", key="edited_message")
+    await service.handle_update("support", edit)
+    first, second, edited = [send["delivery"] for send in messenger.sends]
+    assert first and first == second != edited
+
+
+@pytest.mark.anyio
 async def test_the_same_chat_id_on_the_other_bot_does_not_cross_over(
     service: TelegramService, messenger: FakeMessenger, vault: FakeVault
 ) -> None:

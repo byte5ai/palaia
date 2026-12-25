@@ -46,3 +46,69 @@ export function optionSecrets(option: MarketConfigOption): string[] {
   const names = Array.isArray(named) ? named : [named];
   return names.filter((name): name is string => typeof name === "string" && name !== "");
 }
+
+/** The fields a choice of an `ordered-list` setting brings along, and those
+ * of them no ticked choice uses now: the form does not show the latter. A
+ * field several choices use is unused only when none of them is ticked. */
+export function choiceFields(
+  schema: MarketConfigSchema | null | undefined,
+  values: ConfigFormValues,
+): { linked: Set<string>; unused: Set<string> } {
+  const properties = schema?.properties ?? {};
+  const linked = new Set<string>();
+  const used = new Set<string>();
+  for (const [key, prop] of Object.entries(properties)) {
+    if (prop.format !== "ordered-list") continue;
+    const on = orderedValues(values[key]);
+    for (const option of prop.options ?? []) {
+      for (const name of optionSecrets(option)) {
+        if (!(name in properties)) continue;
+        linked.add(name);
+        if (on.includes(option.value)) used.add(name);
+      }
+    }
+  }
+  return { linked, unused: new Set([...linked].filter((name) => !used.has(name))) };
+}
+
+/** `after`, without what was typed into fields that only a choice unticked
+ * since `before` used (rc24 review B10): what the form no longer shows is
+ * not sent. Such a field goes back to its saved value, or its default. */
+export function dropUnusedInput(
+  schema: MarketConfigSchema | null | undefined,
+  before: ConfigFormValues,
+  after: ConfigFormValues,
+  saved: ConfigFormValues = {},
+): ConfigFormValues {
+  const wasUnused = choiceFields(schema, before).unused;
+  const start: ConfigFormValues = { ...configDefaults(schema), ...saved };
+  const kept = { ...after };
+  for (const name of choiceFields(schema, after).unused) {
+    if (wasUnused.has(name)) continue;
+    delete kept[name];
+    const value = start[name];
+    if (value !== undefined) kept[name] = value;
+  }
+  return kept;
+}
+
+/** What an install sends (rc24 review B10): the values of the fields the
+ * form shows, the defaults of those it does not, and nothing for a key or
+ * number left or made empty — an empty key is no key. */
+export function installValues(
+  schema: MarketConfigSchema | null | undefined,
+  values: ConfigFormValues,
+): ConfigFormValues {
+  const properties = schema?.properties ?? {};
+  const { unused } = choiceFields(schema, values);
+  const defaults = configDefaults(schema);
+  const shown = Object.entries(values).filter(([key]) => !unused.has(key));
+  const hidden = Object.entries(defaults).filter(([key]) => unused.has(key));
+  return Object.fromEntries(
+    [...shown, ...hidden].filter(([key, value]) => {
+      const prop = properties[key];
+      if (!prop) return false;
+      return value !== "" || (prop.type !== "secret" && prop.type !== "number");
+    }),
+  );
+}

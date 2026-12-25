@@ -46,6 +46,11 @@ right away: add-ons that change their route restart once.
 - **User name** and **Password** only if the proxy asks for them. palaia
   keeps the password in its secret store and never shows it again; type a
   new one to replace it, or **Remove password**.
+- The password belongs to the proxy address and user name you saved it with;
+  palaia never sends it to another proxy. When you change either of them,
+  the page clears a password you have typed and asks for it again, or you
+  choose to go on without one. So change the address first, then type the
+  password.
 
 ### A Tailscale exit node
 
@@ -54,6 +59,9 @@ right away: add-ons that change their route restart once.
 - **Tailscale auth key**: create one in the Tailscale admin console under
   **Settings › Keys**. palaia needs it once, to join your network, and keeps
   it in its secret store.
+- The auth key belongs to the exit node you saved it with. When you change the
+  exit node, the page clears a key you have typed and asks for it again, or
+  you choose to go on without one.
 
 palaia's own device in your network forwards only palaia's traffic. The
 server itself, and Tailscale if it runs on the server, keep their own
@@ -101,7 +109,9 @@ Each row under **Route per component** says how that part is doing:
 
 A part that is set to a proxy or an exit node never falls back to this
 server's own connection. If the route does not work, that part stays offline
-until it does, and the page says so.
+until it does, and the page says so. That also holds for an add-on you start
+yourself with Docker: it stays offline until palaia has put it on its route,
+within about a minute.
 
 An AI tool is held to its route: it can only connect to the route and to
 palaia itself. That needs a Linux kernel 6.7 or newer; on an older one its
@@ -110,6 +120,20 @@ row says **Not enforced on this server**.
 **Settings › AI tools** shows this for each tool as well, and says when a
 tool's route does not work.
 
+## If palaia asks for the password again
+
+palaia takes over the proxy password and the Tailscale auth key of an earlier
+version once, at the first start after the update. If you go back to the
+earlier version, change one of them there and update again, or if you used a
+test version, palaia can't tell which address it belongs to. It then doesn't
+use it, and the page says **Enter the proxy password again** or **Enter the
+Tailscale auth key again**. Enter it for the address shown, or choose to go
+on without one.
+
+A backup keeps both together with their address. If you restore it with an
+earlier version of palaia, that version finds neither of them; enter them
+there again.
+
 ## Let your AI change the route
 
 Your AI app can read and change the route with the settings tools, the same
@@ -117,6 +141,12 @@ way as every other setting (see [Let your AI manage palaia](/manage-palaia/)):
 ask it, for example, "send the AI tools on my palaia server through the
 proxy". It sets the proxy password and the Tailscale auth key as secrets,
 never as a setting, so they never appear in a reply.
+
+Before it changes the proxy address, the user name or the exit node, it
+removes the password or key saved for the old one and then saves the new one.
+If somebody else changed the route in the meantime, neither the dashboard
+page nor your AI saves or removes anything; the page shows you the current
+settings first.
 
 ## What the route does not cover
 

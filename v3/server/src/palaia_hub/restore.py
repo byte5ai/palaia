@@ -527,8 +527,16 @@ def restore_archive(
     having changed ``into`` when the archive, the folder or the password is
     not right.
     """
-    if not archive.is_file():
-        raise RestoreError(f"There is no file {archive}.")
+    try:
+        if not archive.is_file():
+            raise RestoreError(f"There is no file {archive}.")
+        with archive.open("rb"):
+            pass
+    except OSError as exc:
+        raise RestoreError(
+            f"palaia may not read {archive} ({exc.strerror}). Nothing was changed. Fix: give "
+            "the account that runs this command read access to the file and its folder."
+        ) from exc
     encrypted = backup_crypto.is_sealed_archive(archive)
     if not encrypted and not _is_plain_archive(archive):
         raise RestoreError(
@@ -594,6 +602,10 @@ def _restore_locked(
                     f"The backup could not be unpacked completely ({exc}). Nothing in {into} "
                     "was changed."
                 ) from exc
+            # Imported here: the marketplace is no part of the other commands.
+            from .market.kept_data import doubt_restored
+
+            doubt_restored(staging)
             _swap_in(into, staging, old)
             state_fs.remove_tree(staging)
         except _StrandedError:

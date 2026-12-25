@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from ..security.files import harden_sqlite_database
+from ..sqlite_columns import AddedColumn, add_missing_columns
 
 OUTBOX_RELATIVE_PATH = "automations_outbox.sqlite3"
 
@@ -63,6 +64,11 @@ CREATE INDEX IF NOT EXISTS idx_automation_deliveries_due
 CREATE INDEX IF NOT EXISTS idx_automation_deliveries_automation
     ON deliveries(automation_id, status);
 """
+
+_ADDED_COLUMNS: tuple[AddedColumn, ...] = (
+    ("deliveries", "caused_by", "TEXT NOT NULL DEFAULT '[]'"),  # before rc19
+    ("deliveries", "attempt_state", "TEXT NOT NULL DEFAULT ''"),  # before rc23
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,15 +143,7 @@ class AutomationOutbox:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL)
-        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(deliveries)")}
-        if "caused_by" not in columns:  # an outbox from before rc19
-            self._conn.execute(
-                "ALTER TABLE deliveries ADD COLUMN caused_by TEXT NOT NULL DEFAULT '[]'"
-            )
-        if "attempt_state" not in columns:  # an outbox from before rc23
-            self._conn.execute(
-                "ALTER TABLE deliveries ADD COLUMN attempt_state TEXT NOT NULL DEFAULT ''"
-            )
+        add_missing_columns(self._conn, _ADDED_COLUMNS)
         self._conn.commit()
         # SPEC-502: same reasoning as the hooks outbox — queued rows hold
         # rendered action payloads. Owner-only, siblings included.
@@ -258,14 +256,31 @@ class AutomationOutbox:
             ).fetchall()
         return [_row_to_delivery(row) for row in rows]
 
-    def mark_sending(self, row_id: int) -> None:
+    def mark_sending(self, row_id: int, *, rendered_action: dict[str, Any] | None = None) -> None:
         """Record, durably and before anything is sent, that an attempt is
         being handed over now (issue #1153): a stop before its outcome is
         written leaves the row ``interrupted`` (:meth:`recover_interrupted`)
-        instead of looking as if nothing had been tried."""
+        instead of looking as if nothing had been tried.
+
+        ``rendered_action`` replaces the row's payload in the same commit:
+        a row an earlier version queued without everything its request is
+        made of, so that every attempt sends the same (issues #1258, #1260)."""
         with self._lock:
+            if rendered_action is not None:
+                self._conn.execute(
+                    "UPDATE deliveries SET rendered_action = ? WHERE id = ?",
+                    (json.dumps(rendered_action), row_id),
+                )
             self._conn.execute(
                 "UPDATE deliveries SET attempt_state = 'sending' WHERE id = ?", (row_id,)
+            )
+            self._conn.commit()
+
+    def mark_interrupted(self, row_id: int) -> None:
+        """An attempt whose outcome could not be written: it may have arrived."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE deliveries SET attempt_state = 'interrupted' WHERE id = ?", (row_id,)
             )
             self._conn.commit()
 
@@ -411,6 +426,14 @@ class AutomationOutbox:
                 (automation_id, cutoff),
             ).fetchone()
         return int(row["n"])
+
+    def pending_keys(self) -> list[tuple[str, str]]:
+        """``(automation_id, event_id)`` of every row that may still be sent."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT automation_id, event_id FROM deliveries WHERE status = 'pending'"
+            ).fetchall()
+        return [(str(row["automation_id"]), str(row["event_id"])) for row in rows]
 
     def count_pending(self, automation_id: str | None = None) -> int:
         with self._lock:

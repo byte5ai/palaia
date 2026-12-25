@@ -31,6 +31,7 @@ from palaia_hub.gateway.messenger_tools import (
 from palaia_hub.messenger.models import (
     MAX_BODY_BYTES,
     MAX_BROADCAST_RECIPIENTS,
+    MAX_REFS_CHARS,
     Envelope,
 )
 from palaia_hub.messenger.service import MessengerService
@@ -634,3 +635,16 @@ async def test_check_text_is_compact_for_several_envelopes(hub) -> None:  # noqa
         "body-0-should-not-be-in-the-text",
         "body-1-should-not-be-in-the-text",
     ]
+
+
+@pytest.mark.anyio
+async def test_send_states_the_limit_for_refs_before_an_agent_runs_into_it(
+    service: MessengerService,
+) -> None:
+    """#1271 item 1: only the rejection named the SPEC-403 cap."""
+    async with Client(build_messenger_server(service)) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+    send = tools["messenger_send"]
+    limit = f"{MAX_REFS_CHARS} characters"
+    assert limit in (send.description or "")
+    assert limit in send.inputSchema["properties"]["refs"]["description"]

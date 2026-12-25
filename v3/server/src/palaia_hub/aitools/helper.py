@@ -1963,7 +1963,11 @@ class Helper:
             lock = self.lock(tool)
             if lock.locked():
                 # A run or the restriction check is using the tool right now.
-                return (cached.signed_in, cached.plan) if cached else (None, None)
+                # What is stored counts only for the same program, version and
+                # route: another route's sign-in says nothing about this one.
+                if cached and cached.key == key:
+                    return cached.signed_in, cached.plan
+                return None, None
             async with lock:
                 signed_in = await self._probe(tool, path, route)
         else:

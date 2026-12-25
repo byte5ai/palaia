@@ -4,7 +4,7 @@ description: "Quand ceci arrive, fais cela : de petites règles qui réagissent 
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "0e820bd7ec"
+  the-shape-of-a-rule: "7e195a1607"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
   agent-targets: "d0ba6f44e7"
@@ -36,6 +36,10 @@ Chaque automatisation a les trois mêmes parties :
    Code) ou **Le confier à un agent externe (cible d'agent)** ; voir
    [Cibles d'agents](#agent-targets). Pour envoyer chaque événement à un
    autre système, utilise un [webhook](#webhooks).
+
+Ce que palaia fait lui-même pour une règle n'a lieu qu'une fois par
+événement. Si palaia s'arrête en plein milieu, il termine la règle après le
+redémarrage, sans deuxième message, notification, note ni exécution d'agent.
 
 <!-- screenshot: the automations editor, three cards (when / if / then)
      stacked in a rule -->

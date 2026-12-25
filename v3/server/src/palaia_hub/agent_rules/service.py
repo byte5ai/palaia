@@ -605,7 +605,7 @@ class AgentRulesService:
             stamp = Stamp(at=_now(), by=by)
             item_id, change, result = mutate(work, stamp)
             if check_budget:
-                self._check_budget(work)
+                self._check_budget(work, longest_briefing(doc)[0])
             work.revision = doc.revision + 1
             self._state.save(work)
             digest_after = render_digest(work)
@@ -616,10 +616,13 @@ class AgentRulesService:
         return result
 
     @staticmethod
-    def _check_budget(doc: AgentRulesDoc) -> None:
+    def _check_budget(doc: AgentRulesDoc, chars_before: int) -> None:
+        """Refuse a change that leaves a briefing over the limit. One already
+        over it (rc23 let a removal do that) may still be made shorter: only
+        a change that does not shorten the longest one is refused."""
         chars, app, project = longest_briefing(doc)
         limit = doc.settings.briefing_max_chars
-        if chars > limit:
+        if chars > limit and chars >= chars_before:
             raise _refuse(
                 400,
                 "budget",
@@ -743,13 +746,24 @@ class AgentRulesService:
             rule.updated = stamp
             _push_history(rule, RULE_FIELDS, stamp, "removed")
             # Nothing may keep overriding a rule that is gone.
-            for other in doc.rules:
-                if rule_id in other.overrides:
-                    other.overrides = [o for o in other.overrides if o != rule_id]
+            self._drop_override(doc, rule_id, stamp)
             return rule.id, "removed", rule
 
-        rule: Rule = self._change("rule", by, mutate, check_budget=False)
+        # Checked too (issue #1258): the rules it overrode apply again, and
+        # they can be longer than it was.
+        rule: Rule = self._change("rule", by, mutate)
         return rule
+
+    @staticmethod
+    def _drop_override(doc: AgentRulesDoc, rule_id: str, stamp: Stamp) -> None:
+        """Take ``rule_id`` out of every rule that overrides it; each rule
+        changed that way gets its own new version (issue #1258)."""
+        for other in doc.rules:
+            if rule_id in other.overrides:
+                other.overrides = [o for o in other.overrides if o != rule_id]
+                other.version += 1
+                other.updated = stamp
+                _push_history(other, RULE_FIELDS, stamp, "edited")
 
     def restore_rule(self, rule_id: str, version: int, *, by: str) -> Rule:
         def mutate(doc: AgentRulesDoc, stamp: Stamp) -> tuple[str, str, Rule]:
@@ -782,9 +796,7 @@ class AgentRulesService:
             rule.removed = bool(snap["removed"])
             if rule.removed:
                 # As for a removal: nothing keeps overriding a rule that is gone.
-                for other in doc.rules:
-                    if rule_id in other.overrides:
-                        other.overrides = [o for o in other.overrides if o != rule_id]
+                self._drop_override(doc, rule_id, stamp)
             rule.order = int(snap["order"])
             rule.version += 1
             rule.updated = stamp
@@ -1072,9 +1084,9 @@ class AgentRulesService:
             doc = self._state.load()
             entry = doc.devices.get(device_id) or DeviceEntry()
             before = {
-                (f.get("slot"), f.get("repo"), f.get("level")): f.get("state")
-                for f in (entry.report or {}).get("files", [])
-                if isinstance(f, dict)
+                key: f.get("state")
+                for f in _file_entries(entry.report)
+                if (key := _file_key(f)) is not None
             }
             entry.report = report
             entry.reported_at = _now()
@@ -1083,10 +1095,10 @@ class AgentRulesService:
             self._state.save(doc)
         conflicts = [
             f
-            for f in report.get("files", [])
-            if isinstance(f, dict)
-            and f.get("state") in ("changed", "removed", "damaged")
-            and before.get((f.get("slot"), f.get("repo"), f.get("level"))) != f.get("state")
+            for f in _file_entries(report)
+            if f.get("state") in ("changed", "removed", "damaged")
+            and (key := _file_key(f)) is not None
+            and before.get(key) != f.get("state")
         ]
         return entry, conflicts
 
@@ -1096,6 +1108,20 @@ class AgentRulesService:
             if device_id in doc.devices:
                 del doc.devices[device_id]
                 self._state.save(doc)
+
+
+def _file_entries(report: dict[str, Any] | None) -> list[dict[str, Any]]:
+    files = (report or {}).get("files")
+    return [f for f in files if isinstance(f, dict)] if isinstance(files, list) else []
+
+
+def _file_key(entry: dict[str, Any]) -> tuple[str | None, str | None, str | None] | None:
+    """What tells a reported file from the others; ``None`` for an entry that
+    is no valid one (rc23 stored whatever a computer sent, issue #1258)."""
+    slot, repo, level = entry.get("slot"), entry.get("repo"), entry.get("level")
+    if all(value is None or isinstance(value, str) for value in (slot, repo, level)):
+        return slot, repo, level
+    return None
 
 
 _BULLET_RE: Final = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")

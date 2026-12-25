@@ -49,11 +49,12 @@ import {
   useToast,
   type ConfigFormValues,
 } from "../components";
-import { configDefaults, missingRequiredFields } from "../lib/configSchema";
+import { configDefaults, installValues, missingRequiredFields } from "../lib/configSchema";
 import type {
   AddonRoute,
   GatewayProfile,
   GatewayUpstream,
+  HiddenMarketEntry,
   InstalledAddon,
   KeptAddonData,
   MarketConfigSchema,
@@ -124,17 +125,33 @@ function AddonMark({ name }: { name: string }) {
   );
 }
 
+/** Whether palaia reviewed this listing: only ever its official add-ons. */
+function isReviewed(entry: MarketEntry): boolean {
+  return entry.verified && entry.provenance === "official";
+}
+
 /** Where an entry comes from. palaia vouches only for its official add-ons
  * (owner decision 2026-12-12); the hub marks only those `verified`. */
 function OriginPill({ entry }: { entry: MarketEntry }) {
   const t = useMessages(marketplaceMessages);
-  if (entry.verified && entry.provenance === "official") {
+  if (isReviewed(entry)) {
     return <StatusPill tone="info">{t.reviewed}</StatusPill>;
   }
   return (
     <StatusPill tone="neutral">
       {entry.provenance === "manual" ? t.originManual : t.originList}
     </StatusPill>
+  );
+}
+
+/** Said before anything runs that palaia has not reviewed. */
+function NotReviewed({ entry }: { entry: MarketEntry }) {
+  const t = useMessages(marketplaceMessages);
+  if (isReviewed(entry)) return null;
+  return (
+    <Callout tone="warn" title={t.notReviewedTitle}>
+      {entry.provenance === "manual" ? t.addedByYou : t.notReviewedListed}
+    </Callout>
   );
 }
 
@@ -149,7 +166,8 @@ function hostOf(url: string): string {
 
 /** The form values to keep when another plan replaces the one shown: no
  * secret typed for the old one is carried over (rc16 review: a key typed for
- * one address must not go to another), and the new form's defaults fill in. */
+ * one address must not go to another), nor a value the new form has no field
+ * for, and the new form's defaults fill in. */
 function valuesForPlan(
   values: ConfigFormValues,
   previous: PlanPreview | null,
@@ -162,8 +180,11 @@ function valuesForPlan(
         .map(([key]) => key),
     ),
   );
+  const declared = next.config_schema?.properties ?? {};
   const kept = Object.fromEntries(
-    Object.entries(values).filter(([key]) => previous === null || !secret.has(key)),
+    Object.entries(values).filter(
+      ([key]) => key in declared && (previous === null || !secret.has(key)),
+    ),
   );
   return { ...configDefaults(next.config_schema), ...kept };
 }
@@ -174,12 +195,33 @@ function defaultProfiles(profiles: GatewayProfile[]): Set<string> {
   return new Set(profiles.some((p) => p.path === "default") ? ["default"] : []);
 }
 
+/** What the hub says when it refuses an install: `plan_changed` means there is
+ * another plan to decide on; anything else leaves the plan on screen as it is
+ * (rc24 review M2). */
+function isPlanChanged(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status === 409 &&
+    (err.body as { code?: unknown } | null)?.code === "plan_changed"
+  );
+}
+
 function InstallPanel({
   entry,
+  plan,
+  onPlan,
   profiles,
   onInstalled,
 }: {
   entry: MarketEntry;
+  /** Issue 349, ADR-008 and the rc16 review: everything shown about what
+   * would be installed — the address or the exact version (digest), the
+   * access it gets and the settings form — comes from the hub's plan, and the
+   * consent is bound to that plan. The card holds it, so that its title, its
+   * mark and this panel always show the same one (rc24 review B11 and 8);
+   * `null` while there is none. */
+  plan: PlanPreview | null;
+  onPlan: (plan: PlanPreview | null) => void;
   profiles: GatewayProfile[];
   onInstalled: (addon: InstalledAddon) => void;
 }) {
@@ -192,11 +234,6 @@ function InstallPanel({
   const selectedProfiles = picked ?? defaultProfiles(profiles);
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Issue 349, ADR-008 and the rc16 review: everything this panel shows
-  // about what would be installed — the address or the exact version (digest),
-  // the access it gets and the settings form — comes from the hub's plan,
-  // and the consent is bound to that plan. The list entry may be older.
-  const [plan, setPlan] = useState<PlanPreview | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   // ADR-008: when what it would run changed, the new version or address is
   // shown open, not folded under the technical details.
@@ -205,25 +242,47 @@ function InstallPanel({
   const missing = missingRequiredFields(schema, config);
   const noToolSet = profiles.length > 0 && selectedProfiles.size === 0;
 
-  const showPlan = useCallback((previous: PlanPreview | null, next: PlanPreview) => {
-    setConfig((values) => valuesForPlan(values, previous, next));
-    setPlan(next);
+  // The plan shown last, also while a new one is loaded or could not be:
+  // what was typed for it is never carried over to another.
+  const lastPlan = useRef<PlanPreview | null>(null);
+  const showPlan = useCallback(
+    (next: PlanPreview) => {
+      const previous = lastPlan.current;
+      lastPlan.current = next;
+      setConfig((values) => valuesForPlan(values, previous, next));
+      onPlan(next);
+    },
+    [onPlan],
+  );
+
+  // rc24 review 8: an answer counts only for the question asked last by this
+  // panel. Asking again, or closing the panel, makes every earlier one void.
+  const asked = useRef(0);
+  const ask = useCallback(() => {
+    const mine = ++asked.current;
+    return () => asked.current === mine;
   }, []);
 
+  const loadPlan = useCallback(
+    (counts: () => boolean) =>
+      api
+        .getMarketPlan(entry.id)
+        .then((next) => {
+          if (counts()) showPlan(next);
+        })
+        .catch((err: unknown) => {
+          if (counts()) setPlanError(describeApiError(err));
+        }),
+    [entry.id, showPlan],
+  );
+
   useEffect(() => {
-    let cancelled = false;
-    api
-      .getMarketPlan(entry.id)
-      .then((preview) => {
-        if (!cancelled) showPlan(null, preview);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setPlanError(describeApiError(err));
-      });
+    void loadPlan(ask());
     return () => {
-      cancelled = true;
+      ask();
+      onPlan(null);
     };
-  }, [entry.id, showPlan]);
+  }, [loadPlan, ask, onPlan]);
 
   function toggleProfile(path: string, on: boolean) {
     const next = new Set(selectedProfiles);
@@ -232,35 +291,34 @@ function InstallPanel({
     setPicked(next);
   }
 
-  async function refreshPlan(previous: PlanPreview | null) {
-    setPlan(null);
+  async function refreshPlan(counts: () => boolean) {
+    onPlan(null);
     setPlanError(null);
-    try {
-      showPlan(previous, await api.getMarketPlan(entry.id));
-    } catch (err) {
-      setPlanError(describeApiError(err));
-    }
+    await loadPlan(counts);
   }
 
   async function install() {
     if (!plan) return;
+    const counts = ask();
     setInstalling(true);
     setError(null);
     try {
       const consent = await api.issueMarketConsent(entry.id);
+      // Closed meanwhile: nothing is installed for a panel that is gone.
+      if (!counts()) return;
       // rc16 review: the consent is bound to what the hub would install now.
       // If that is not what this panel showed — another address, another
       // version, other access or settings — show the new plan and let the
       // person decide again instead of installing it unseen.
       if (consent.preview.plan_hash !== plan.plan_hash) {
-        showPlan(plan, consent.preview);
+        showPlan(consent.preview);
         setChanged(true);
         setError(t.planChanged);
         return;
       }
       const addon = await api.installMarketEntry(entry.id, {
         consent_token: consent.token,
-        config,
+        config: installValues(schema, config),
         profiles: [...selectedProfiles],
       });
       // Codex review 2026-12-23: say only what is true now — signed in,
@@ -276,26 +334,23 @@ function InstallPanel({
       );
       onInstalled(addon);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
+      if (!counts()) return;
+      if (isPlanChanged(err)) {
         // It changed between the consent and the install: same as above.
         setChanged(true);
         setError(t.planChanged);
-        await refreshPlan(plan);
+        await refreshPlan(counts);
       } else {
         setError(describeApiError(err));
       }
     } finally {
-      setInstalling(false);
+      if (counts()) setInstalling(false);
     }
   }
 
   return (
     <div className="stack stack--4 addons-install">
-      {!entry.verified ? (
-        <Callout tone="warn" title={t.notReviewedTitle}>
-          {entry.provenance === "manual" ? t.addedByYou : t.notReviewedListed}
-        </Callout>
-      ) : null}
+      {plan ? <NotReviewed entry={plan.entry} /> : null}
 
       <div className="stack stack--2">
         <span className="field__label">{t.needsLabel}</span>
@@ -322,6 +377,13 @@ function InstallPanel({
           <p className="field__error" role="alert">
             {t.cannotInstall(planError)}
           </p>
+        ) : null}
+        {planError ? (
+          <div>
+            <Button size="sm" onClick={() => void refreshPlan(ask())}>
+              {t.catalogCheckAgain}
+            </Button>
+          </div>
         ) : null}
       </div>
 
@@ -352,7 +414,11 @@ function InstallPanel({
       ) : null}
 
       {plan ? (
-        <Disclosure summary={t.technicalDetails} defaultOpen={changed || !entry.verified}>
+        <Disclosure
+          key={plan.plan_hash}
+          summary={t.technicalDetails}
+          defaultOpen={changed || !isReviewed(plan.entry)}
+        >
           <p className="t-sm">
             {plan.kind === "container" ? t.exactVersion : t.exactAddress}{" "}
             <code className="addons-code" data-testid="install-version">
@@ -383,7 +449,7 @@ function InstallPanel({
 }
 
 function EntryCard({
-  entry,
+  entry: listed,
   open,
   onToggle,
   profiles,
@@ -401,7 +467,11 @@ function EntryCard({
   onManage: () => void;
 }) {
   const t = useMessages(marketplaceMessages);
-  const handedOff = HANDED_OFF_KINDS.includes(entry.kind);
+  const handedOff = HANDED_OFF_KINDS.includes(listed.kind);
+  // While the install panel is open, the card says what its plan says.
+  const [plan, setPlan] = useState<PlanPreview | null>(null);
+  const entry = plan?.entry ?? listed;
+  const planning = open && !installed && !handedOff;
   const publisher = publisherOf(entry);
   const official = entry.provenance === "official";
   // palaia's own container add-ons need no origin line: the pill says it.
@@ -430,7 +500,7 @@ function EntryCard({
             </>
           ) : open ? (
             <>
-              <OriginPill entry={entry} />
+              {plan || !planning ? <OriginPill entry={entry} /> : null}
               <IconButton title={t.close} onClick={onToggle} aria-expanded="true">
                 <CloseIcon className="icon" />
               </IconButton>
@@ -459,7 +529,13 @@ function EntryCard({
                 </div>
               </div>
             ) : (
-              <InstallPanel entry={entry} profiles={profiles} onInstalled={onInstalled} />
+              <InstallPanel
+                entry={listed}
+                plan={plan}
+                onPlan={setPlan}
+                profiles={profiles}
+                onInstalled={onInstalled}
+              />
             )
           ) : null}
         </CardBody>
@@ -477,13 +553,7 @@ function UpdateSummary({
   t,
 }: {
   addon: InstalledAddon;
-  update: {
-    image: string;
-    permissions: string[];
-    settings: SettingsChange;
-    schema: MarketConfigSchema | null;
-    reviewed: boolean;
-  };
+  update: PendingUpdate;
   t: Messages;
 }) {
   const version = imageVersion(update.image);
@@ -495,11 +565,16 @@ function UpdateSummary({
   const now = imageRepository(update.image);
   const moved = before !== null && now !== null && before !== now;
   const showImage =
-    moved || !update.reviewed || version === null || version === imageVersion(addon.installed_ref);
+    moved || !isReviewed(update.entry) || version === null || version === imageVersion(addon.installed_ref);
   const { kept, dropped, added, changed } = update.settings;
   const mustSet = requiredNew(added, update.schema);
   return (
     <>
+      <p className="addons-row__actions" data-testid="update-origin">
+        <span>{update.entry.name}</span>
+        <OriginPill entry={update.entry} />
+      </p>
+      <NotReviewed entry={update.entry} />
       <p>{version ? t.updateIntro(addon.name, version) : t.updateIntroNoVersion(addon.name)}</p>
       <div data-testid="update-settings" className="stack stack--2">
         {kept.length > 0 && dropped.length === 0 && changed.length === 0 ? (
@@ -705,6 +780,7 @@ function SettingsDialog({
           schema={schema}
           values={values}
           onChange={setValues}
+          saved={initial}
           storedSecrets={stored}
           cleared={cleared}
           onClearedChange={setCleared}
@@ -786,12 +862,14 @@ function RouteLine({ route }: { route: AddonRoute }) {
 /** The pending update the owner is looking at (ADR-008: the new version
  * runs only after the owner saw it and agreed). */
 interface PendingUpdate {
-  token: string;
+  /** `null` once it was used: only a new preview can be agreed to. */
+  token: string | null;
+  /** The listing the new version comes from, as the preview names it. */
+  entry: MarketEntry;
   image: string;
   permissions: string[];
   settings: SettingsChange;
   schema: MarketConfigSchema | null;
-  reviewed: boolean;
 }
 
 /** The plain line under an installed add-on: its tools and version while it
@@ -828,36 +906,39 @@ function InstalledRow({
   }, [focused, titleId]);
   const toast = useToast();
   const [busy, setBusy] = useState<"update" | "remove" | null>(null);
-  const [confirming, setConfirming] = useState(false);
+  // The installation the remove dialog shows (rc24 review M5): the row's key
+  // stays when the add-on is removed and installed again elsewhere.
+  const [removing, setRemoving] = useState<InstalledAddon | null>(null);
   const [deleteData, setDeleteData] = useState(false);
   const [editing, setEditing] = useState(false);
   const hasSettings = Object.keys(addon.config_schema?.properties ?? {}).length > 0;
   const route = useAddonRoute(addon);
   const [pendingUpdate, setPendingUpdate] = useState<PendingUpdate | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  // Counts the update dialogs: an answer for one closed since is dropped.
+  const updateDialog = useRef(0);
   const keepsData = addon.kind === "container";
   const labels = new Map(profiles.map((profile) => [profile.path, profile.label ?? profile.path]));
   const onlyStandard = addon.profiles.length === 1 && addon.profiles[0] === "default";
 
   async function loadUpdate(): Promise<PendingUpdate> {
-    const [consent, entry] = await Promise.all([
-      api.issueMarketConsent(addon.entry_id),
-      // Whether palaia reviewed it (issue 1223); unknown counts as not.
-      api.getMarketEntry(addon.entry_id).catch(() => null),
-    ]);
+    // Everything shown comes from the one preview the consent is for.
+    const consent = await api.issueMarketConsent(addon.entry_id);
     return {
       token: consent.token,
+      entry: consent.preview.entry,
       image: consent.preview.image ?? "",
       permissions: consent.preview.permissions,
       settings: compareSettings(addon.settings, consent.preview.config_schema),
       schema: consent.preview.config_schema,
-      reviewed: entry?.verified === true,
     };
   }
 
   async function reviewUpdate() {
     setBusy("update");
     setUpdateError(null);
+    setPreviewError(null);
     try {
       setPendingUpdate(await loadUpdate());
     } catch (err) {
@@ -867,42 +948,80 @@ function InstalledRow({
     }
   }
 
+  function closeUpdate() {
+    updateDialog.current += 1;
+    setPendingUpdate(null);
+    setUpdateError(null);
+    setPreviewError(null);
+  }
+
+  /** A fresh preview and consent for the open dialog. Without one the dialog
+   * stays, with both reasons, and its button asks again (rc24 review M9). */
+  async function previewAgain() {
+    const dialog = updateDialog.current;
+    setBusy("update");
+    setPreviewError(null);
+    try {
+      const next = await loadUpdate();
+      if (dialog === updateDialog.current) setPendingUpdate(next);
+    } catch (err) {
+      if (dialog === updateDialog.current) setPreviewError(describeApiError(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function update() {
     if (!pendingUpdate) return;
+    if (pendingUpdate.token === null) {
+      await previewAgain();
+      return;
+    }
+    const dialog = updateDialog.current;
     setBusy("update");
     setUpdateError(null);
     try {
       await api.updateInstalledAddon(addon.upstream_key, pendingUpdate.token);
       toast.show(t.updatedToast(addon.name));
-      setPendingUpdate(null);
+      closeUpdate();
       onChanged();
     } catch (err) {
+      if (dialog !== updateDialog.current) {
+        // Closed meanwhile: say it, but do not open it again.
+        toast.show(t.updateFailed(describeApiError(err)));
+        return;
+      }
       // Codex review 2026-12-23: the consent is used up. Keep the dialog
       // open with the reason, and ask for a fresh preview and consent, so
       // "Update" works again — or shows what changed.
       setUpdateError(describeApiError(err));
-      try {
-        setPendingUpdate(await loadUpdate());
-      } catch {
-        setPendingUpdate(null);
-        toast.show(describeApiError(err));
-      }
+      setPendingUpdate({ ...pendingUpdate, token: null });
+      await previewAgain();
     } finally {
       setBusy(null);
     }
   }
 
   async function uninstall() {
+    if (!removing) return;
     setBusy("remove");
     try {
-      await api.uninstallAddon(addon.upstream_key, keepsData && deleteData);
+      await api.uninstallAddon(
+        removing.upstream_key,
+        removing.installed_at,
+        keepsData && deleteData,
+      );
       toast.show(
         keepsData && !deleteData ? t.removedKeptToast(addon.name) : t.removedToast(addon.name),
       );
-      setConfirming(false);
+      setRemoving(null);
       onChanged();
     } catch (err) {
       toast.show(describeApiError(err));
+      if (isOutdated(err)) {
+        setRemoving(null);
+        onChanged();
+      }
     } finally {
       setBusy(null);
     }
@@ -975,7 +1094,7 @@ function InstalledRow({
               className="iconbtn--danger"
               onClick={() => {
                 setDeleteData(false);
-                setConfirming(true);
+                setRemoving(addon);
               }}
               disabled={busy !== null}
             >
@@ -986,20 +1105,28 @@ function InstalledRow({
       />
       <ConfirmDialog
         open={pendingUpdate !== null}
-        onCancel={() => {
-          setPendingUpdate(null);
-          setUpdateError(null);
-        }}
+        onCancel={closeUpdate}
         onConfirm={() => void update()}
         title={t.updateTitle(addon.name)}
-        confirmLabel={t.updateConfirm}
+        confirmLabel={
+          pendingUpdate?.token === null && busy === null ? t.catalogCheckAgain : t.updateConfirm
+        }
         busy={busy === "update"}
-        confirmDisabled={(pendingUpdate?.settings.changed.length ?? 0) > 0}
+        confirmDisabled={
+          pendingUpdate !== null &&
+          pendingUpdate.token !== null &&
+          pendingUpdate.settings.changed.length > 0
+        }
       >
         {pendingUpdate ? <UpdateSummary addon={addon} update={pendingUpdate} t={t} /> : null}
         {updateError ? (
           <p className="field__error" role="alert" data-testid="update-error">
             {t.updateFailed(updateError)}
+          </p>
+        ) : null}
+        {previewError ? (
+          <p className="field__error" role="alert" data-testid="update-preview-error">
+            {t.updatePreviewFailed(previewError)}
           </p>
         ) : null}
       </ConfirmDialog>
@@ -1014,8 +1141,8 @@ function InstalledRow({
         />
       ) : null}
       <ConfirmDialog
-        open={confirming}
-        onCancel={() => setConfirming(false)}
+        open={removing !== null}
+        onCancel={() => setRemoving(null)}
         onConfirm={() => void uninstall()}
         title={t.removeTitle(addon.name)}
         confirmLabel={keepsData && deleteData ? t.removeWithDataConfirm : t.removeConfirm}
@@ -1043,6 +1170,12 @@ function InstalledRow({
   );
 }
 
+/** The hub's answer that what the dialog showed is not there any more, or is
+ * something else by now: the list is read again before the owner decides. */
+function isOutdated(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 404 || err.status === 409);
+}
+
 /** The data a removed add-on left on this server, kept for a later
  * install (owner decision 2026-12-23: removing keeps the data unless the
  * owner chooses otherwise). */
@@ -1050,18 +1183,25 @@ function KeptDataRow({ kept, onChanged }: { kept: KeptAddonData; onChanged: () =
   const t = useMessages(marketplaceMessages);
   const locale = useLocale();
   const toast = useToast();
-  const [confirming, setConfirming] = useState(false);
+  // The removal the dialog shows: the add-on may be installed and removed
+  // again while it is open (rc24 review M5).
+  const [confirming, setConfirming] = useState<KeptAddonData | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function remove() {
+    if (!confirming) return;
     setBusy(true);
     try {
-      await api.deleteKeptAddonData(kept.addon_key);
-      toast.show(t.keptDeletedToast(kept.name));
-      setConfirming(false);
+      await api.deleteKeptAddonData(confirming.addon_key, confirming.removal_id);
+      toast.show(t.keptDeletedToast(confirming.name));
+      setConfirming(null);
       onChanged();
     } catch (err) {
       toast.show(describeApiError(err));
+      if (isOutdated(err)) {
+        setConfirming(null);
+        onChanged();
+      }
     } finally {
       setBusy(false);
     }
@@ -1072,16 +1212,22 @@ function KeptDataRow({ kept, onChanged }: { kept: KeptAddonData; onChanged: () =
       <ListRow
         icon={<AddonMark name={kept.name} />}
         title={kept.name}
-        description={t.keptSince(shortDate(new Date(kept.removed_at * 1000).toISOString(), locale))}
+        description={
+          kept.entry_id
+            ? t.keptSince(shortDate(new Date(kept.removed_at * 1000).toISOString(), locale))
+            : t.keptUnknown
+        }
         trailing={
           <span className="addons-row__actions">
-            <LinkButton size="sm" to={`/add-ons?install=${encodeURIComponent(kept.entry_id)}`}>
-              {t.installAgain}
-            </LinkButton>
+            {kept.entry_id ? (
+              <LinkButton size="sm" to={`/add-ons?install=${encodeURIComponent(kept.entry_id)}`}>
+                {t.installAgain}
+              </LinkButton>
+            ) : null}
             <IconButton
               title={t.keptDeleteOf(kept.name)}
               className="iconbtn--danger"
-              onClick={() => setConfirming(true)}
+              onClick={() => setConfirming(kept)}
               disabled={busy}
             >
               <TrashIcon className="icon" />
@@ -1090,8 +1236,8 @@ function KeptDataRow({ kept, onChanged }: { kept: KeptAddonData; onChanged: () =
         }
       />
       <ConfirmDialog
-        open={confirming}
-        onCancel={() => setConfirming(false)}
+        open={confirming !== null}
+        onCancel={() => setConfirming(null)}
         onConfirm={() => void remove()}
         title={t.keptDeleteTitle(kept.name)}
         confirmLabel={t.keptDeleteConfirm}
@@ -1099,6 +1245,73 @@ function KeptDataRow({ kept, onChanged }: { kept: KeptAddonData; onChanged: () =
         busy={busy}
       >
         <p>{t.keptDeleteText}</p>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+/** A tool the owner added by hand whose id a listed add-on uses by now:
+ * Browse offers that add-on, and this one can only be removed (rc24 review M8). */
+function HiddenEntryRow({
+  hidden,
+  onChanged,
+}: {
+  hidden: HiddenMarketEntry;
+  onChanged: () => void;
+}) {
+  const t = useMessages(marketplaceMessages);
+  const toast = useToast();
+  const { entry } = hidden;
+  // The entry the dialog shows, as for kept data.
+  const [confirming, setConfirming] = useState<HiddenMarketEntry | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function remove() {
+    if (!confirming) return;
+    setBusy(true);
+    try {
+      await api.removeManualMarketEntry(confirming.entry.id, confirming.revision);
+      toast.show(t.removedToast(confirming.entry.name));
+      setConfirming(null);
+      onChanged();
+    } catch (err) {
+      toast.show(describeApiError(err));
+      if (isOutdated(err)) {
+        setConfirming(null);
+        onChanged();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <ListRow
+        icon={<AddonMark name={entry.name} />}
+        title={entry.name}
+        description={t.hiddenBecause(hidden.hidden_by, entry.source.value)}
+        trailing={
+          <IconButton
+            title={t.removeOf(entry.name)}
+            className="iconbtn--danger"
+            onClick={() => setConfirming(hidden)}
+            disabled={busy}
+          >
+            <TrashIcon className="icon" />
+          </IconButton>
+        }
+      />
+      <ConfirmDialog
+        open={confirming !== null}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => void remove()}
+        title={t.removeTitle(entry.name)}
+        confirmLabel={t.hiddenRemoveConfirm}
+        destructive
+        busy={busy}
+      >
+        <p>{t.hiddenRemoveText}</p>
       </ConfirmDialog>
     </>
   );
@@ -1417,12 +1630,15 @@ function BrowseView({
   initialOpenId,
   profiles,
   onInstalled,
+  onCatalogChecked,
   installedIds,
   onManage,
 }: {
   initialOpenId: string | null;
   profiles: GatewayProfile[];
   onInstalled: (addon: InstalledAddon) => void;
+  /** The catalog was loaded again: it may have updates for what is installed. */
+  onCatalogChecked: () => void;
   /** Entry ids installed here (issue 1219). */
   installedIds: Set<string>;
   onManage: (entryId: string) => void;
@@ -1443,6 +1659,7 @@ function BrowseView({
   const [known, setKnown] = useState<Record<string, MarketEntry>>({});
   const [query, setQuery] = useState("");
   const [entries, setEntries] = useState<MarketEntry[] | null>(null);
+  const [hidden, setHidden] = useState<HiddenMarketEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [stale, setStale] = useState(false);
@@ -1461,6 +1678,7 @@ function BrowseView({
       .then((result) => {
         if (controller.signal.aborted) return;
         setEntries(result.entries);
+        setHidden(result.hidden ?? []);
         setKnown((prev) => ({
           ...prev,
           ...Object.fromEntries(result.entries.map((entry) => [entry.id, entry])),
@@ -1528,7 +1746,13 @@ function BrowseView({
       </p>
 
       {catalog ? (
-        <CatalogStatus catalog={catalog} onChecked={() => setAttempt((n) => n + 1)} />
+        <CatalogStatus
+          catalog={catalog}
+          onChecked={() => {
+            setAttempt((n) => n + 1);
+            onCatalogChecked();
+          }}
+        />
       ) : null}
 
       {stale ? (
@@ -1585,7 +1809,8 @@ function BrowseView({
               onToggle={() => toggle(entry)}
               profiles={profiles}
               onInstalled={(addon) => {
-                setOpenId(null);
+                // A panel opened meanwhile for another add-on stays open.
+                setOpenId((current) => (current === entry.id ? null : current));
                 setInstalledHere((current) => new Set(current).add(entry.id));
                 onInstalled(addon);
               }}
@@ -1593,6 +1818,24 @@ function BrowseView({
           ))}
         </div>
       )}
+
+      {hidden.length > 0 && !error ? (
+        <section className="stack stack--2" aria-labelledby="addons-hidden">
+          <h2 className="t-title-2" id="addons-hidden">
+            {t.hiddenTitle}
+          </h2>
+          <p className="t-sm t-muted">{t.hiddenText}</p>
+          <Card className="addons-installed" data-testid="hidden-entries">
+            {hidden.map((item) => (
+              <HiddenEntryRow
+                key={item.entry.id}
+                hidden={item}
+                onChanged={() => setAttempt((n) => n + 1)}
+              />
+            ))}
+          </Card>
+        </section>
+      ) : null}
 
       {/* Issue 409: the hub's note on a missing reviewed index stays for
           whoever runs the server, at the end and folded. */}
@@ -1774,6 +2017,7 @@ export function Marketplace() {
             initialOpenId={installId}
             profiles={profiles}
             onInstalled={onInstalled}
+            onCatalogChecked={refreshInstalled}
             installedIds={new Set((installed ?? []).map((addon) => addon.entry_id))}
             onManage={manage}
           />

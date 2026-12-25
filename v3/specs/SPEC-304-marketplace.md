@@ -61,7 +61,12 @@ Assistant's add-on store."
    the property of the key that option uses, or lists several (a key and its
    secret, 2026-12-24), so the form shows those fields next to its choice; a
    hub without ordered lists (rc23 and older) shows the setting as text and
-   ignores `options`. Titles, descriptions and option texts come in the
+   ignores `options`. Unticking an option drops what was typed since the form
+   opened into the fields no ticked option uses any more (a plain field goes
+   back to its value from before); a field another ticked option shares keeps
+   it, and a stored key stays until the owner removes it. An install sends
+   only the plan's fields the form shows and the defaults of the others, and
+   never an empty secret or number. Titles, descriptions and option texts come in the
    owner's language (SPEC-303, amendment 2026-12-23).
 3. **Consent screen before every install** (dashboard-only, per §5.7's
    "security-sensitive administration stays dashboard-only"): shows kind,
@@ -69,18 +74,32 @@ Assistant's add-on store."
    the image pinned to its digest (ADR-008); the confirm button names the action ("Install and
    connect"). An unverified/manual entry gets a visibly stronger warning.
    The consent token is bound to the hash of what would run (the address or
-   the pinned image), the declared permissions and which `config_schema`
-   fields are secrets or folders (rc16 review, for every installable kind);
-   an install whose plan changed in between is refused. The consent screen
+   the pinned image), the declared permissions, which `config_schema`
+   fields are secrets or folders (rc16 review, for every installable kind) and
+   who stands behind the entry (`provenance`, `verified`, `maintainer`; rc24
+   review). Translated texts are not part of it;
+   an install whose plan changed in between is refused with 409. A refused
+   install carries a `code` next to `detail`: `plan_changed`, or `kept_data`
+   for data of another add-on or of nobody known (final rc24 review); only
+   `plan_changed` replaces the plan on screen, any other refusal shows its
+   message and keeps what was typed. The consent screen
    renders target, permissions and the form from that plan, not from the
-   list entry, and shows a changed plan again (typed secrets cleared) before
-   it installs.
+   list entry; the plan, the consent and the update preview carry `entry`,
+   the listing they were made from, and the review badge, the "not reviewed"
+   notice and the texts come from it alone. It shows a changed plan again (typed secrets cleared) before
+   it installs. Title, mark and panel show the same plan. An answer counts
+   only for the open panel that asked for it: closing the panel before the
+   consent came installs nothing, and a late answer changes nothing in a
+   panel opened since.
    Browse says in plain words what it offers and how to add a tool by hand
    (an AI app allowed to manage palaia, SPEC-703), in the dashboard's five
    languages (issue #718).
 4. Update surface: `addon.update_available` event (curated index version vs
    installed), one-click update for containers after the owner confirmed
    the newly pinned image (ADR-008), dashboard badge. No auto-update in v1.
+   When an update fails, its dialog stays open with the reason and a fresh
+   preview. When that preview fails too, both reasons stay, the used consent
+   token is not sent again and the button asks for a new preview.
    **Settings after install** (#844): `POST /api/market/installed/{key}/settings`
    takes new values for the fields of the installed version's form (kept in
    the install record), validated like an install, and the form's required
@@ -110,15 +129,54 @@ Owner decisions after the second review of the Add-ons page.
   `false`). The container and its network go either way, and so do the keys
   and secrets the install stored (a new install asks for them again); the
   add-on's volume stays unless `delete_data`. Installing the same add-on
-  again uses it again: the volume is named by the add-on's key, which comes
-  from the entry id.
+  again uses it again. `installed_at` names the installation the owner saw:
+  409 when the add-on was installed anew since, and nothing is removed;
+  required with `delete_data=true` (rc24 review).
+- **Whose data it is.** The volume is named by the add-on's key, which
+  several entry ids share (`acme.tool`, `acme-tool`), so the name decides
+  nothing. One rule says whether a listing is the add-on that left the data
+  or runs on it (`is_same_addon`, used for the offer of an update, the update
+  and the takeover of kept data): the same entry id, and for palaia's own
+  add-ons its official catalog, which may move them to another image; for
+  everything else the same source (`provenance`) **and** the same image
+  repository, whatever its version. An
+  add-on recorded as `curated` by rc23 or earlier with an image of palaia's
+  own counts as official. An install that would mount data of another
+  add-on, or data nobody is recorded for (left behind by an earlier
+  version, or the lists were lost), is refused with 409 before anything
+  starts; the message names the data and where to delete it. Data nobody is
+  recorded for is then listed as kept data with an empty `entry_id`, so it
+  can be deleted; it is never handed out. When the supervisor cannot say
+  whether there is data, the install is refused with 503, unless the kept
+  data is known to be the add-on's own. An update to an entry that is not the installed add-on
+  by the rule above is refused with 409 and not offered: it would get the
+  data and the keys. Install, removal and deletion of the data under one key run one
+  after the other.
+- **The volume says which it is** (ADR-008, final rc24 review). The
+  supervisor labels a data volume with an id and the entry it was made for
+  when it creates it; the install record and the kept-data record keep the
+  id (`volume`). The hub compares them before it mounts kept data and before
+  it deletes any, and the supervisor compares again in the same step. The
+  hub's records may be older than the volumes, because a backup holds the
+  records and not the volumes. A kept-data record whose volume is another by
+  now becomes one of data nobody is recorded for; an installed add-on whose
+  volume is another is not started, updated or removed with its data (409,
+  the message says to remove it keeping the data, which then is listed). A
+  volume without an id, from rc23 or earlier, is still the one of a record
+  without an id, because every later one has an id; `palaia restore` turns a
+  kept-data record that says nothing about an id into data nobody is
+  recorded for. A supervisor that does not know ids yet keeps working on one
+  hub; it proves no record that names an id.
 - **Kept data.** The hub remembers the data a removal kept
   (`market_kept_data.json` in the hub home, a SPEC-707 state file).
+  Each record also has the add-on's `provenance` and `installed_ref`.
   `GET /api/market/kept-data` lists `{addon_key, entry_id, name,
-  removed_at}` for every removed add-on whose volume is still there (a
+  removed_at, removal_id}` for every removed add-on whose volume is still there (a
   record whose volume is gone is dropped); `DELETE
-  /api/market/kept-data/{addon_key}` deletes that volume, 404 for data
-  palaia does not keep, 409 while the add-on is installed again and uses it,
+  /api/market/kept-data/{addon_key}?removal_id=` deletes that volume, 404 for
+  data palaia does not keep, 409 while the add-on is installed again and uses
+  it or when `removal_id` is missing or names another removal (every removal
+  gets its own id, so a dialog opened earlier cannot delete newer data),
   503 when the supervisor cannot do it now. An install of the add-on ends
   its record.
 - **The installed list** (`GET /api/market/installed`) also says
@@ -147,6 +205,9 @@ Owner decisions after the second review of the Add-ons page.
       ends the record, kept data is deleted on request and never while in
       use (`tests/market/test_kept_data.py`); an ordered-list value takes
       only its choices, once, in order (`test_trust_and_languages.py`)
+- [x] kept data goes only to the add-on that left it
+      (`tests/market/test_kept_data_owner.py`), also after a backup was
+      restored over newer volumes (`test_data_volume_identity.py`)
 
 ## Non-goals
 Auto-updates; third-party submission flow; ratings/reviews; MCPB authoring

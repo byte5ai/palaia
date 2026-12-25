@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import os
 import tarfile
 import zipfile
 from pathlib import Path
@@ -139,6 +140,21 @@ def test_a_damaged_archive_into_a_new_folder_leaves_no_folder(tmp_path: Path) ->
         restore_archive(damaged, into, password=lambda: "")
 
     assert not into.exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every file")
+@pytest.mark.parametrize("locked", ["file", "folder"])
+def test_an_archive_that_may_not_be_read_is_named(tmp_path: Path, locked: str) -> None:
+    archive = _archive(_source_home(tmp_path), tmp_path / "backups")
+    closed = archive if locked == "file" else archive.parent
+    mode = closed.stat().st_mode
+    closed.chmod(0)
+    try:
+        with pytest.raises(RestoreError, match="may not read"):
+            restore_archive(archive, tmp_path / "new", password=lambda: "")
+    finally:
+        closed.chmod(mode)
+    assert not (tmp_path / "new").exists()
 
 
 def test_a_good_archive_with_replace_replaces_everything_and_leaves_nothing_behind(

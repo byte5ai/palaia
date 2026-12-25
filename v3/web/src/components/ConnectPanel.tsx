@@ -423,6 +423,8 @@ export function ConnectPanel({
     // plaintext exists: show it before anything else can fail. It has not
     // been used yet, so the status waits for it (issue 703: the old key's
     // last request said "Connected" while the new one never arrived).
+    // Stay on the key: unused as it is, it would give way to the sign-in.
+    setWayChoice("key");
     setToken(result.info);
     setPlaintext(result.token);
     setDesktopTab("native");

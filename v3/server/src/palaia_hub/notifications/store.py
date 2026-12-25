@@ -13,9 +13,13 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
+from collections.abc import Collection
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
+from .. import taken_deliveries
 from ..security.files import harden_sqlite_database
 from .models import NotificationRecord
 
@@ -64,7 +68,7 @@ class NotificationStore:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
-        self._conn.executescript(_SCHEMA_SQL)
+        self._conn.executescript(_SCHEMA_SQL + taken_deliveries.SCHEMA_SQL)
         self._conn.commit()
         # SPEC-502: notification bodies quote whatever triggered them, which
         # can be a note title or an automation payload. Owner-only, siblings
@@ -77,22 +81,44 @@ class NotificationStore:
         harden_sqlite_database(self.path)
 
     def create(self, *, title: str, body: str = "", source: str = "") -> NotificationRecord:
-        with self._lock:
-            cursor = self._conn.execute(
-                "INSERT INTO notifications (title, body, source, created_at) VALUES (?, ?, ?, ?)",
-                (title, body, source, _now_iso()),
-            )
-            self._conn.execute(
-                "DELETE FROM notifications WHERE id IN ("
-                "SELECT id FROM notifications ORDER BY id DESC "
-                "LIMIT -1 OFFSET ?)",
-                (MAX_NOTIFICATIONS,),
-            )
-            self._conn.commit()
-            row = self._conn.execute(
-                "SELECT * FROM notifications WHERE id = ?", (cursor.lastrowid,)
-            ).fetchone()
+        with self._lock, self._conn:
+            row = self._insert_locked(title, body, source)
         return _row_to_record(row)
+
+    def create_once(
+        self, *, delivery: str, title: str, body: str = "", source: str = ""
+    ) -> NotificationRecord | None:
+        """:meth:`create`, once per ``delivery`` (an automation's durable id
+        for it); ``None`` when that delivery was posted before. The entry and
+        its receipt are one transaction."""
+        with self._lock, self._conn:
+            if not taken_deliveries.take(self._conn, delivery, time.time()):
+                return None
+            row = self._insert_locked(title, body, source)
+        return _row_to_record(row)
+
+    def forget_deliveries(self, keep: Collection[str]) -> int:
+        """Drop the old receipts except those of the deliveries in ``keep``,
+        which the outbox can still send again; how many went."""
+        before = time.time() - taken_deliveries.RETENTION_SECONDS
+        with self._lock, self._conn:
+            return taken_deliveries.forget(self._conn, before=before, keep=keep)
+
+    def _insert_locked(self, title: str, body: str, source: str) -> sqlite3.Row:
+        cursor = self._conn.execute(
+            "INSERT INTO notifications (title, body, source, created_at) VALUES (?, ?, ?, ?)",
+            (title, body, source, _now_iso()),
+        )
+        self._conn.execute(
+            "DELETE FROM notifications WHERE id IN ("
+            "SELECT id FROM notifications ORDER BY id DESC "
+            "LIMIT -1 OFFSET ?)",
+            (MAX_NOTIFICATIONS,),
+        )
+        row = self._conn.execute(
+            "SELECT * FROM notifications WHERE id = ?", (cursor.lastrowid,)
+        ).fetchone()
+        return cast("sqlite3.Row", row)
 
     def list(self, *, unread_only: bool = False, limit: int = 100) -> list[NotificationRecord]:
         with self._lock:

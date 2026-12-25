@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
 
 from palaia_hub.netroute.common import (
+    AI_TOOLS,
     GATEWAY_ALIAS,
     NO_PROXY,
     PROXY_PASSWORD_SECRET,
@@ -21,16 +24,19 @@ from palaia_hub.netroute.common import (
     route_binding,
     status_token,
 )
+from palaia_hub.netroute.gateway import parse_config
 from palaia_hub.netroute.provider import ProcessRoute, RouteUnavailable
 from palaia_hub.netroute.service import (
     CONTAINER_NO_PROXY,
     KEY_FILENAME,
+    NetworkRouteRuntime,
     NetworkRouteService,
     migrate_addon_routes,
     parse_address,
 )
 from palaia_hub.netroute.settings import NetworkSettings
 from palaia_hub.supervisor.policy import gateway_config_hash, gateway_config_json
+from palaia_hub.upstream.secrets import SecretStore
 
 pytestmark = pytest.mark.anyio
 
@@ -72,6 +78,7 @@ class FakeRuntime:
 class FakeAddons:
     components: list[Any] = field(default_factory=list)
     applied: int = 0
+    rechecked: int = 0
     #: Add-ons apply_routes could not put on their route, with the reason.
     failures: dict[str, str] = field(default_factory=dict)
     #: The provider whose routes apply_routes puts the add-ons on.
@@ -81,6 +88,9 @@ class FakeAddons:
 
     def route_components(self) -> list[Any]:
         return self.components
+
+    async def recheck_routes(self) -> None:
+        self.rechecked += 1
 
     async def apply_routes(self) -> None:
         from palaia_hub.supervisor.policy import AddonRoute
@@ -104,20 +114,11 @@ class FakeAddons:
         return dict(self.routes)
 
 
-class DictSecrets:
-    """The secret store's calls the route credentials make, over a dict."""
-
-    def __init__(self, store: dict[str, str]) -> None:
-        self.store = store
-
-    def get(self, name: str, *, owner_only: bool = False) -> str | None:
-        return self.store.get(name)
-
-    def put(self, name: str, value: str, *, owner_only: bool = False) -> None:
-        self.store[name] = value
-
-    def delete(self, name: str, *, owner_only: bool = False) -> bool:
-        return self.store.pop(name, None) is not None
+def _store(home: Path, secrets: dict[str, str]) -> SecretStore:
+    store = SecretStore(home)
+    for name, value in secrets.items():
+        store.put(name, value)
+    return store
 
 
 def _password(service: NetworkRouteService, user: str, kind: str) -> str:
@@ -137,14 +138,15 @@ def _service(
     *,
     runtime: FakeRuntime | None = None,
     addons: FakeAddons | None = None,
-    secrets: dict[str, str] | None = None,
+    store: SecretStore | None = None,
     gateway: dict[str, Any] | None = None,
     helper: Any = None,
     address: str = "198.51.100.7",
 ) -> NetworkRouteService:
-    store = {PROXY_PASSWORD_SECRET: PROXY_PW, TAILSCALE_AUTH_KEY_SECRET: AUTH_KEY}
-    if secrets is not None:
-        store = secrets
+    if store is None:
+        store = _store(
+            tmp_path, {PROXY_PASSWORD_SECRET: PROXY_PW, TAILSCALE_AUTH_KEY_SECRET: AUTH_KEY}
+        )
     seen: dict[str, Any] = {"requests": []}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -160,8 +162,7 @@ def _service(
         settings=settings,
         config_path=None,
         home=tmp_path,
-        secrets_get=store.get,
-        secret_store=DictSecrets(store),
+        secret_store=store,
         runtime=runtime if runtime is not None else FakeRuntime(),
         helper=helper,
         http_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
@@ -171,6 +172,9 @@ def _service(
     if addons is not None:
         addons.provider = service
     service._seen = seen  # type: ignore[attr-defined]
+    # As at the hub's start: what the store holds is taken for the address.
+    assert service._credentials is not None
+    service._settled = service._credentials.settle(settings)
     return service
 
 
@@ -276,7 +280,10 @@ async def test_a_failed_route_change_never_leaves_through_the_old_route(
     assert not service.needs_reapply
 
     runtime.fail = True
-    await service.update(NetworkSettings(route="proxy", proxy_url="http://b.example.net:3128"))
+    await service.change(
+        NetworkSettings(route="proxy", proxy_url="http://b.example.net:3128"),
+        {PROXY_PASSWORD_SECRET: "b-password"},
+    )
     runtime.fail = False  # it answers again, but nothing applied B yet
     assert runtime.running is not None
     assert runtime.running["proxy"]["url"] == "http://a.example.net:3128"
@@ -310,7 +317,10 @@ async def test_an_add_on_not_yet_on_its_route_is_shown_failing_and_not_enforced(
     service = _service(tmp_path, NetworkSettings(), addons=addons)
     await service.apply()
     addons.failures = {"busy": "the add-on supervisor is not running on this server"}
-    await service.update(NetworkSettings(route="proxy", proxy_url="http://b.example.net:3128"))
+    await service.change(
+        NetworkSettings(route="proxy", proxy_url="http://b.example.net:3128"),
+        {PROXY_PASSWORD_SECRET: "b-password"},
+    )
     rows = {row["id"]: row for row in (await service.status())["components"]}
     assert rows["addon:busy"]["state"] == "failing"
     assert rows["addon:busy"]["enforced"] is False
@@ -518,11 +528,11 @@ def test_parse_address() -> None:
 
 
 async def test_migration_adopts_the_browser_route_once(tmp_path: Path) -> None:
-    store = {"old-proxy-pw": "browser-pw", "old-ts-key": "tskey-browser"}
+    store = _store(tmp_path, {"old-proxy-pw": "browser-pw", "old-ts-key": "tskey-browser"})
     service = _service(
         tmp_path,
         NetworkSettings(),
-        secrets=store,
+        store=store,
         addons=FakeAddons([_addon("browser", "settings")]),
     )
     dropped: list[tuple[str, bool]] = []
@@ -550,18 +560,20 @@ async def test_migration_adopts_the_browser_route_once(tmp_path: Path) -> None:
     assert service.settings.route == "direct"
     assert service.settings.proxy_url == "socks5://proxy.example.net:1080"
     assert service.settings.proxy_username == "bob"
-    assert store[PROXY_PASSWORD_SECRET] == "browser-pw"
+    assert store.get(PROXY_PASSWORD_SECRET) == "browser-pw"
     assert dropped == [("browser", True)]
     # Idempotent: nothing left to adopt.
     assert await migrate_addon_routes(service, take, drop, store.get) == 0
 
 
 async def test_migration_keeps_an_existing_route_secret(tmp_path: Path) -> None:
-    store = {"old-ts-key": "tskey-browser", TAILSCALE_AUTH_KEY_SECRET: "tskey-server"}
+    store = _store(
+        tmp_path, {"old-ts-key": "tskey-browser", TAILSCALE_AUTH_KEY_SECRET: "tskey-server"}
+    )
     service = _service(
         tmp_path,
         NetworkSettings(tailscale_exit_node="server-node"),
-        secrets=store,
+        store=store,
         addons=FakeAddons([_addon("browser", "settings")]),
     )
     dropped: list[tuple[str, bool]] = []
@@ -584,19 +596,19 @@ async def test_migration_keeps_an_existing_route_secret(tmp_path: Path) -> None:
 
     await migrate_addon_routes(service, take, drop, store.get)
     assert service.settings.tailscale_exit_node == "server-node"
-    assert store[TAILSCALE_AUTH_KEY_SECRET] == "tskey-server"
+    assert store.get(TAILSCALE_AUTH_KEY_SECRET) == "tskey-server"
     assert dropped == [("browser", False)]
 
 
 async def test_migration_keeps_the_old_secret_when_its_copy_does_not_read_back(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """#1242: the add-on's own secret may go only once its copy is stored."""
-    store = {"old-proxy-pw": "browser-pw"}
+    store = _store(tmp_path, {"old-proxy-pw": "browser-pw"})
     service = _service(
         tmp_path,
         NetworkSettings(),
-        secrets=store,
+        store=store,
         addons=FakeAddons([_addon("browser", "settings")]),
     )
     dropped: list[tuple[str, bool]] = []
@@ -617,11 +629,8 @@ async def test_migration_keeps_the_old_secret_when_its_copy_does_not_read_back(
     async def drop(key: str, copied: bool) -> None:
         dropped.append((key, copied))
 
-    class Lost(DictSecrets):
-        def put(self, name: str, value: str, *, owner_only: bool = False) -> None:
-            """A write that never reached the store."""
-
-    service._store = Lost(store)  # type: ignore[attr-defined]
+    # A write that never reached the store.
+    monkeypatch.setattr(store, "write_route_credentials", lambda _writes: None)
     await migrate_addon_routes(service, take, drop, store.get)
     assert dropped == [("browser", False)]
 
@@ -642,17 +651,17 @@ def _direct_browser(**fields: Any) -> Any:
 async def test_migration_copies_a_direct_add_on_s_credentials_before_they_go(
     tmp_path: Path,
 ) -> None:
-    store = {"old-proxy-pw": "browser-pw", "old-ts-key": "tskey-browser"}
+    store = _store(tmp_path, {"old-proxy-pw": "browser-pw", "old-ts-key": "tskey-browser"})
     service = _service(
         tmp_path,
         NetworkSettings(),
-        secrets=store,
+        store=store,
         addons=FakeAddons([_addon("browser", "settings")]),
     )
     dropped: list[tuple[str, bool]] = []
 
     async def take() -> list[Any]:
-        return [_direct_browser()]
+        return [_direct_browser(tailscale_exit_node="home-router")]
 
     async def drop(key: str, copied: bool) -> None:
         dropped.append((key, copied))
@@ -663,9 +672,53 @@ async def test_migration_copies_a_direct_add_on_s_credentials_before_they_go(
     assert service.settings.route == "direct"
     assert service.settings.proxy_url == "socks5://proxy.example.net:1080"
     assert service.settings.proxy_username == "bob"
-    assert store[PROXY_PASSWORD_SECRET] == "browser-pw"
-    assert store[TAILSCALE_AUTH_KEY_SECRET] == "tskey-browser"
+    assert service.settings.tailscale_exit_node == "home-router"
+    assert store.get(PROXY_PASSWORD_SECRET) == "browser-pw"
+    assert store.get(TAILSCALE_AUTH_KEY_SECRET) == "tskey-browser"
     assert dropped == [("browser", True)]
+
+
+async def test_migration_leaves_an_auth_key_without_an_exit_node_with_the_add_on(
+    tmp_path: Path,
+) -> None:
+    """A credential is stored for an address; this one names none, so it is
+    not copied, and therefore not deleted."""
+    store = _store(tmp_path, {"old-proxy-pw": "browser-pw", "old-ts-key": "tskey-browser"})
+    addons = FakeAddons([_addon("browser", "settings")])
+    service = _service(tmp_path, NetworkSettings(), store=store, addons=addons)
+    dropped: list[tuple[str, bool]] = []
+
+    async def take() -> list[Any]:
+        return [_direct_browser()]
+
+    async def drop(key: str, copied: bool) -> None:
+        dropped.append((key, copied))
+
+    assert await migrate_addon_routes(service, take, drop, store.get) == 1
+    assert store.get(PROXY_PASSWORD_SECRET) == "browser-pw"
+    assert store.get(TAILSCALE_AUTH_KEY_SECRET) is None
+    assert store.get("old-ts-key") == "tskey-browser"
+    assert dropped == [("browser", False)]
+
+
+async def test_migration_keeps_a_password_of_another_user_name(tmp_path: Path) -> None:
+    """The same proxy with another user name is another sign-in."""
+    store = _store(tmp_path, {"old-proxy-pw": "browser-pw"})
+    server = NetworkSettings(proxy_url="socks5://proxy.example.net:1080", proxy_username="alice")
+    addons = FakeAddons([_addon("browser", "settings")])
+    service = _service(tmp_path, server, store=store, addons=addons)
+    dropped: list[tuple[str, bool]] = []
+
+    async def take() -> list[Any]:
+        return [_direct_browser(tailscale_auth_key_secret=None)]
+
+    async def drop(key: str, copied: bool) -> None:
+        dropped.append((key, copied))
+
+    assert await migrate_addon_routes(service, take, drop, store.get) == 1
+    assert service.credential(PROXY_PASSWORD_SECRET) is None
+    assert store.get(PROXY_PASSWORD_SECRET) is None
+    assert dropped == [("browser", False)]
 
 
 async def test_migration_keeps_a_password_that_belongs_to_another_proxy(
@@ -673,11 +726,11 @@ async def test_migration_keeps_a_password_that_belongs_to_another_proxy(
 ) -> None:
     """The server's route has its own proxy: the add-on's password is not
     its password, so it is not copied, and therefore not deleted."""
-    store = {"old-proxy-pw": "browser-pw"}
+    store = _store(tmp_path, {"old-proxy-pw": "browser-pw"})
     service = _service(
         tmp_path,
         NetworkSettings(proxy_url="http://other.example.net:3128"),
-        secrets=store,
+        store=store,
         addons=FakeAddons([_addon("browser", "settings")]),
     )
     dropped: list[tuple[str, bool]] = []
@@ -690,17 +743,17 @@ async def test_migration_keeps_a_password_that_belongs_to_another_proxy(
 
     assert await migrate_addon_routes(service, take, drop, store.get) == 1
     assert service.settings.proxy_url == "http://other.example.net:3128"
-    assert PROXY_PASSWORD_SECRET not in store
-    assert store["old-proxy-pw"] == "browser-pw"
+    assert store.get(PROXY_PASSWORD_SECRET) is None
+    assert store.get("old-proxy-pw") == "browser-pw"
     assert dropped == [("browser", False)]
 
 
 async def test_migration_adopts_an_exit_node_given_as_ipv6_address(tmp_path: Path) -> None:
-    store = {"old-ts-key": "tskey-browser"}
+    store = _store(tmp_path, {"old-ts-key": "tskey-browser"})
     service = _service(
         tmp_path,
         NetworkSettings(),
-        secrets=store,
+        store=store,
         addons=FakeAddons([_addon("browser", "settings")]),
     )
     dropped: list[tuple[str, bool]] = []
@@ -730,11 +783,11 @@ async def test_migration_adopts_an_exit_node_given_as_ipv6_address(tmp_path: Pat
 async def test_a_route_palaia_cannot_adopt_stays_with_the_add_on(tmp_path: Path) -> None:
     """Its own route settings are not dropped: the add-on keeps going out
     through its own route, never directly, and the next start tries again."""
-    store = {"old-proxy-pw": "browser-pw"}
+    store = _store(tmp_path, {"old-proxy-pw": "browser-pw"})
     service = _service(
         tmp_path,
         NetworkSettings(),
-        secrets=store,
+        store=store,
         addons=FakeAddons([_addon("browser", "settings")]),
     )
     dropped: list[tuple[str, bool]] = []
@@ -758,7 +811,8 @@ async def test_a_route_palaia_cannot_adopt_stays_with_the_add_on(tmp_path: Path)
     assert await migrate_addon_routes(service, take, drop, store.get) == 0
     assert dropped == []
     assert service.settings == NetworkSettings()
-    assert store == {"old-proxy-pw": "browser-pw"}
+    assert [info.name for info in store.names()] == ["old-proxy-pw"]
+    assert store.get("old-proxy-pw") == "browser-pw"
 
 
 def _helper(
@@ -790,3 +844,125 @@ def _helper(
             )
 
     return Helper()
+
+
+async def test_one_add_on_that_cannot_be_moved_does_not_keep_the_others(tmp_path: Path) -> None:
+    """rc24 review B5: the next start tries the one again."""
+    service = _service(
+        tmp_path,
+        NetworkSettings(),
+        addons=FakeAddons([_addon("first", "settings"), _addon("second", "settings")]),
+    )
+    dropped: list[str] = []
+
+    async def take() -> list[Any]:
+        return [
+            SimpleNamespace(addon_key=key, route="proxy", proxy_url="http://proxy.example.net:3128")
+            for key in ("first", "second")
+        ]
+
+    async def drop(key: str, copied: bool) -> None:
+        if key == "first":
+            raise RuntimeError("the add-on supervisor is not running")
+        dropped.append(key)
+
+    assert await migrate_addon_routes(service, take, drop, lambda name: None) == 1
+    assert dropped == ["second"]
+
+
+async def _until(condition: Any) -> None:
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("it did not happen in time")
+
+
+async def test_a_supervisor_that_comes_up_after_the_hub_still_gets_the_gateway(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1259: the hub starts with a stored proxy route before the supervisor
+    is ready; the background work applies it once the supervisor answers,
+    and again when the gateway is gone later."""
+    monkeypatch.setattr(NetworkRouteRuntime, "REFRESH_SECONDS", 0.02)
+    runtime = FakeRuntime(fail=True)
+    addons = FakeAddons([_addon("browser")])
+    service = _service(
+        tmp_path,
+        NetworkSettings(route="proxy", proxy_url="http://a.example.net:3128"),
+        runtime=runtime,
+        addons=addons,
+    )
+    background = NetworkRouteRuntime(service)
+    await background.start()
+    try:
+        await _until(lambda: addons.applied >= 2)
+        assert runtime.running is None and service.hub_route().proxy_url is None
+        runtime.fail = False
+        await _until(lambda: service.hub_route().proxy_url is not None)
+        assert runtime.running is not None
+        runtime.running = None  # the gateway's container is gone
+        await _until(lambda: runtime.running is not None)
+        # Add-ons started outside palaia are looked for all the while.
+        await _until(lambda: addons.rechecked > 0)
+    finally:
+        await background.aclose()
+
+
+async def test_add_ons_are_checked_whatever_the_gateway_s_state_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rc24 review B5: an error about the gateway, or a change that still
+    waits, never keeps the minute check from the add-ons."""
+    monkeypatch.setattr(NetworkRouteRuntime, "REFRESH_SECONDS", 0.02)
+    addons = FakeAddons([_addon("browser")])
+    service = _service(tmp_path, NetworkSettings(), addons=addons)
+
+    async def fails() -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(service, "refresh_gateway", fails)
+    monkeypatch.setattr(service, "reapply_if_needed", fails)
+    background = NetworkRouteRuntime(service)
+    await background.start()
+    try:
+        await _until(lambda: addons.rechecked > 0)
+        service._reapply = True
+        seen = addons.rechecked
+        await _until(lambda: addons.rechecked > seen + 1)
+    finally:
+        await background.aclose()
+
+
+@pytest.mark.parametrize("server_wide", ["proxy", "tailscale"])
+async def test_overrides_for_every_component_still_make_a_configuration_the_gateway_takes(
+    tmp_path: Path, server_wide: str
+) -> None:
+    """#1259: the server-wide route is the configuration's default also when
+    no component uses it, so its section must be there."""
+    other = "tailscale" if server_wide == "proxy" else "proxy"
+    service = _service(
+        tmp_path,
+        NetworkSettings.model_validate(
+            {
+                "route": server_wide,
+                "proxy_url": "http://a.example.net:3128",
+                "proxy_username": "alice",
+                "tailscale_exit_node": "home-router",
+                "overrides": {"hub": other, **{f"aitool:{t}": "direct" for t in AI_TOOLS}},
+            }
+        ),
+    )
+    config = service.gateway_config()
+    assert config is not None
+    parsed = parse_config(json.dumps(config))
+    assert parsed.route_of("hub") == other
+    # A component added later is on the server-wide route, and its credential
+    # is bound to the same section the gateway has.
+    assert parsed.route_of("addon-new") == server_wide
+    env = await service.addon_route_env("new", "env")
+    assert env is not None
+    password = urlsplit(env["HTTPS_PROXY"]).password
+    assert password == gateway_password(
+        service.key, "addon-new", parsed.bindings[parsed.route_of("addon-new")]
+    )

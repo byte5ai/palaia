@@ -910,7 +910,7 @@ export type AgentFileState =
   | "declined"
   | "error";
 
-export type AgentHookState = "approved" | "waiting" | "not_supported" | "changed" | "damaged";
+export type AgentHookState = "approved" | "waiting" | "not_supported" | "changed" | "damaged" | "error";
 
 /** What the `palaia` program on a computer last reported (SPEC-710
  * "Device endpoints"); kept by the hub as it came, so every field may be
@@ -934,6 +934,8 @@ export interface AgentDeviceReport {
     approved_version: number | null;
     pending_version: number | null;
     state: AgentHookState;
+    /** Why, for `error`. */
+    detail?: string;
   }[];
 }
 
@@ -1178,6 +1180,9 @@ export interface MarketEntry {
   provenance: MarketProvenance;
   /** What the add-on keeps on this server, in a few words. */
   data_note?: string | null;
+  /** Only in search results, for an entry added by hand: names this version
+   * of it, for removing exactly the one shown (SPEC-303). */
+  revision?: string | null;
 }
 
 /** Where palaia's official add-ons come from (issue 409). Mirrors
@@ -1198,8 +1203,19 @@ export interface OfficialCatalogStatus {
   summary: string;
 }
 
+/** An entry added by hand that is not offered, because a listed add-on uses
+ * its id by now; the owner can still remove it. */
+export interface HiddenMarketEntry {
+  entry: MarketEntry;
+  /** The name of the listed add-on the id stands for. */
+  hidden_by: string;
+  /** Names this entry when it is removed. */
+  revision: string;
+}
+
 export interface MarketSearchResult {
   entries: MarketEntry[];
+  hidden?: HiddenMarketEntry[];
   stale: boolean;
   notes: Record<string, string>;
   /** `null` when the search left palaia's own add-ons out. */
@@ -1209,9 +1225,12 @@ export interface MarketSearchResult {
 /** What installing an entry would actually run or connect to (issue 349) —
  * the consent screen shows it before asking, and the token the hub issues
  * is bound to `plan_hash`: an install whose plan no longer matches is
- * refused with a 409. The hash covers the target, the permissions and which
- * settings are secrets, so the consent screen renders all three from here. */
+ * refused with a 409. The hash covers the target, the permissions, which
+ * settings are secrets and who stands behind the listing, so the consent
+ * screen renders all of them from here. */
 export interface PlanPreview {
+  /** The listing this plan was made from: its origin, review and texts. */
+  entry: MarketEntry;
   kind: "http" | "container";
   /** `http`: the address the hub will connect to. */
   url: string | null;
@@ -1314,9 +1333,12 @@ export interface InstalledAddon {
 /** The data of a removed add-on, kept for a later install. */
 export interface KeptAddonData {
   addon_key: string;
+  /** Empty when palaia does not know which add-on left the data. */
   entry_id: string;
   name: string;
   removed_at: number;
+  /** Names this removal, and no later one of the same add-on. */
+  removal_id: string;
 }
 
 /** Issue 1204: an add-on's route, in the add-on's own words (plain text). */
@@ -2991,13 +3013,24 @@ export const api = {
       body,
     ),
   /** Remove an add-on; its data stays unless `deleteData`. */
-  uninstallAddon: (upstreamKey: string, deleteData = false) =>
+  /** `installedAt` names the installation the owner was shown: the hub
+   * refuses with a 409 when the add-on was installed again since. */
+  uninstallAddon: (upstreamKey: string, installedAt: number, deleteData = false) =>
     deleteRequest(
-      `/api/market/installed/${seg(upstreamKey)}${deleteData ? "?delete_data=true" : ""}`,
+      `/api/market/installed/${seg(upstreamKey)}${queryString({
+        installed_at: String(installedAt),
+        delete_data: deleteData ? "true" : undefined,
+      })}`,
     ),
   listKeptAddonData: () => getJson<KeptAddonData[]>("/api/market/kept-data"),
-  deleteKeptAddonData: (addonKey: string) =>
-    deleteRequest(`/api/market/kept-data/${seg(addonKey)}`),
+  /** `removalId` names the removal whose data the owner was shown (409 when
+   * another one took its place). */
+  deleteKeptAddonData: (addonKey: string, removalId: string) =>
+    deleteRequest(
+      `/api/market/kept-data/${seg(addonKey)}${queryString({ removal_id: removalId })}`,
+    ),
+  removeManualMarketEntry: (entryId: string, revision: string) =>
+    deleteRequest(`/api/market/manual/${seg(entryId)}${queryString({ revision })}`),
 
   // ---- SPEC-706: signing in to outside servers ----
   getUpstreamSignIn: (key: string) =>
@@ -3205,8 +3238,14 @@ export const api = {
       `/api/secrets/${seg(name)}`,
       { value },
     ),
-  /** Remove a stored secret (404 when there is none under that name). */
-  deleteSecret: (name: string) => deleteRequest(`/api/secrets/${seg(name)}`),
+  /** Remove a stored secret (404 when there is none under that name). The
+   * network route's two credentials belong to an address, so removing one
+   * needs the `revision` of the settings it was shown with; 409 when those
+   * have changed since. */
+  deleteSecret: (name: string, revision?: string) =>
+    deleteRequest(
+      `/api/secrets/${seg(name)}${revision === undefined ? "" : `?revision=${encodeURIComponent(revision)}`}`,
+    ),
   /** Removes the secret only when nothing on the hub (an agent target, an
    * external server, a Telegram bot, …) is configured to read it; a 409
    * names what still does, and the secret stays. */
@@ -3215,7 +3254,9 @@ export const api = {
   // ---- SPEC-709: the network route ----
   network: () => getJson<NetworkSettings>("/api/network"),
   /** Replaces the settings and applies them; 422 with a `detail` naming
-   * the field when a route in use lacks it. */
+   * the field when a route in use lacks it, or when an address changes and
+   * nothing says what becomes of its stored credential; 409 when `revision`
+   * is not the current one. */
   putNetwork: (body: NetworkSettingsUpdate) => putJson<NetworkSettings>("/api/network", body),
   networkStatus: () => getJson<NetworkStatus>("/api/network/status"),
   /** Probes every route and component now. */

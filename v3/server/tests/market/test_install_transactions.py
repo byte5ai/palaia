@@ -403,8 +403,8 @@ async def test_a_cancelled_install_leaves_no_container_behind(
         if step == "apply":
             real_apply = fake.apply
 
-            async def apply(key: str, spec: AddonSpec) -> AddonStatus:
-                status = await real_apply(key, spec)  # the supervisor made it
+            async def apply(key: str, spec: AddonSpec, **volume: Any) -> AddonStatus:
+                status = await real_apply(key, spec, **volume)  # the supervisor made it
                 reached.set()
                 await hold.wait()  # ... and the answer never arrives
                 return status

@@ -25,14 +25,18 @@ async semantics; push adapters are SPEC-404's.
    error naming the fix: "write it to memory and reference it"), refs
    (list of `memory://` references, validated to resolve in a vault the
    sender can read; ≤4096 characters together, so every envelope fits one
-   palaia agent run whole, issue #1269), reply_to (envelope id | null), created_at,
+   palaia agent run whole, issue #1269; the tool description states
+   the cap), reply_to (envelope id | null), created_at,
    expires_at}`. The body cap is the token-discipline rule as a mechanism:
    long content goes into the vault once and is pointed at.
 2. `palaia_hub.messenger`: SQLite store (hub home) — per-recipient inbox
    with `delivered`/`acked` state, TTL expiry (default 24h, per-message
    override ≤7d), sender outbox view. Broadcast resolves its directory
    query at send time to ≤20 recipients (hard cap, loud error) and fans
-   out as individual envelopes.
+   out as individual envelopes. A sender inside the hub that may repeat a
+   send (an automation, a Telegram route) names its delivery; the store
+   keeps that id in the transaction that stores the envelopes and stores
+   nothing for it a second time, also after they were acked or expired.
 3. MCP tool family `messenger_*` (opt-in per profile, like directory):
    `messenger_send` (validates envelope, resolves recipient handle via the
    directory, refuses a stale/unknown recipient with a plain-language

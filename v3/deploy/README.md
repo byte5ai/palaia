@@ -773,7 +773,16 @@ and [`palaia-updater.service`](pi-image/systemd/palaia-updater.service)).
 - **When it fails.** A failed download or pull changes nothing. If the new
   version does not start, it goes back to the one that ran before (the
   installer again with the previous image's digest; on the Pi the previous
-  environment file and the previous helper, updater and units).
+  environment file and the previous helper, updater and units). On the Pi
+  every failure after the first replaced file ends that way: a file that
+  cannot be written (a full disk), a `systemctl` step that fails, a helper
+  socket or path unit that ran before and does not run any more, or a stop
+  of the updater. The old files are kept next to the new ones
+  (`.palaia-updater-old-*`) until the update is through and come back by a
+  rename, which needs no free space and no log. Units that ran before are
+  started again even if the update left them stopped or failed; units that
+  were off stay off. When systemd does not answer which of them run, the
+  update ends before it changes anything.
 - **What it reports.** Progress and result go to `host/update-status.json`
   (`running`, `done`, `failed` or `rejected`, the versions, one plain
   sentence and the last log lines), which the dashboard shows. Every end

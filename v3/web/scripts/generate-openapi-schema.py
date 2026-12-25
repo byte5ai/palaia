@@ -51,7 +51,6 @@ def main() -> None:
                     settings=config.network,
                     config_path=None,
                     home=Path(home),
-                    secrets_get=lambda _name: None,
                 ),
                 secrets,
             )

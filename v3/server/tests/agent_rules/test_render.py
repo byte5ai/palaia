@@ -237,3 +237,16 @@ def test_a_remote_decides_before_a_path_and_home_paths_match_any_home() -> None:
     assert match_project(doc, cwd="/home/ann/projects/notes2", remotes=[]) is None
     assert match_project(doc, cwd="/srv/app/sub/x", remotes=[]) is absolute
     assert match_project(doc, cwd=None, remotes=["github.com/other/repo"]) is None
+
+
+def test_a_home_is_matched_by_its_whole_folder_name() -> None:
+    """#1258 item 8: ``/rootdata`` was read as ``data`` in root's home."""
+    doc = AgentRulesDoc(
+        projects=[
+            Project(id="data", name="Data", paths=["~/data"], created=STAMP, updated=STAMP),
+        ]
+    )
+    for cwd in ("/rootdata", "/var/rootdata", "/rootdata/data", "/root-old/data"):
+        assert match_project(doc, cwd=cwd, remotes=[]) is None, cwd
+    for cwd in ("/root/data", "/var/root/data/sub", "/home/ann/data", "C:\\Users\\cy\\data"):
+        assert match_project(doc, cwd=cwd, remotes=[]) is doc.projects[0], cwd

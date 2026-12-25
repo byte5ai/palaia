@@ -5,12 +5,13 @@ translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "8c9810f6a4"
   choose-a-route: "671e496c50"
-  a-proxy: "8f8602cf45"
-  a-tailscale-exit-node: "1f027a30d5"
+  a-proxy: "e6abccf181"
+  a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "d744e40b87"
-  let-your-ai-change-the-route: "198851e225"
+  check-that-it-works: "82db9f2366"
+  if-palaia-asks-for-the-password-again: "d25d17a173"
+  let-your-ai-change-the-route: "ba45379da4"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
 ---
@@ -59,6 +60,11 @@ enseguida: los complementos que cambian de ruta se reinician una vez.
 - **Usuario** y **Contraseña** solo si el proxy los pide. palaia guarda la
   contraseña en su almacén de secretos y no vuelve a mostrarla nunca; escribe
   otra para reemplazarla, o pulsa **Quitar contraseña**.
+- La contraseña pertenece a la dirección del proxy y al usuario con los que la
+  guardaste; palaia nunca la envía a otro proxy. Cuando cambias uno de los dos,
+  la página borra la contraseña que hayas escrito y vuelve a pedirla, o eliges
+  seguir sin ninguna. Por eso, cambia primero la dirección y después escribe la
+  contraseña.
 
 ### Un nodo de salida de Tailscale {#a-tailscale-exit-node}
 
@@ -68,6 +74,9 @@ enseguida: los complementos que cambian de ruta se reinician una vez.
 - **Clave de autenticación de Tailscale**: créala en la consola de
   administración de Tailscale, en **Settings › Keys**. palaia la necesita una
   vez, para unirse a tu red, y la guarda en su almacén de secretos.
+- La clave de autenticación pertenece al nodo de salida con el que la
+  guardaste. Cuando cambias el nodo de salida, la página borra la clave que
+  hayas escrito y vuelve a pedirla, o eliges seguir sin ninguna.
 
 El dispositivo propio de palaia en tu red solo reenvía el tráfico de palaia.
 El propio servidor, y Tailscale si funciona en el servidor, mantienen sus
@@ -116,7 +125,9 @@ Cada fila de **Ruta por componente** dice cómo va esa parte:
 
 Una parte configurada con un proxy o un nodo de salida nunca recurre a la
 conexión propia de este servidor. Si la ruta no funciona, esa parte se queda
-sin conexión hasta que funcione, y la página lo dice.
+sin conexión hasta que funcione, y la página lo dice. Eso vale también para un
+complemento que inicies tú con Docker: se queda sin conexión hasta que palaia
+lo haya puesto en su ruta, en cosa de un minuto.
 
 Una herramienta de IA está obligada a usar su ruta: solo puede conectarse a la
 ruta y al propio palaia. Eso necesita un kernel de Linux 6.7 o más reciente;
@@ -124,6 +135,21 @@ en uno más antiguo, su fila dice **No se impone en este servidor**.
 
 **Ajustes › Herramientas de IA** también lo muestra para cada herramienta y
 avisa cuando su ruta no funciona.
+
+## Si palaia vuelve a pedir la contraseña {#if-palaia-asks-for-the-password-again}
+
+palaia toma la contraseña del proxy y la clave de autenticación de Tailscale de
+una versión anterior una sola vez, en el primer inicio tras la actualización.
+Si vuelves a la versión anterior, cambias allí una de ellas y actualizas de
+nuevo, o si usaste una versión de prueba, palaia no puede saber a qué dirección
+pertenece. Entonces no la usa, y la página dice **Escribe de nuevo la
+contraseña del proxy** o **Escribe de nuevo la clave de autenticación de
+Tailscale**. Escríbela para la dirección que se muestra o elige seguir sin
+ninguna.
+
+Una copia de seguridad guarda las dos junto con su dirección. Si la restauras
+con una versión anterior de palaia, esa versión no encuentra ninguna; escríbelas
+allí de nuevo.
 
 ## Dejar que tu IA cambie la ruta {#let-your-ai-change-the-route}
 
@@ -133,6 +159,12 @@ igual que cualquier otro ajuste (consulta
 «envía las herramientas de IA de mi servidor palaia por el proxy». Guarda la
 contraseña del proxy y la clave de autenticación de Tailscale como secretos,
 nunca como ajuste, así que nunca aparecen en una respuesta.
+
+Antes de cambiar la dirección del proxy, el usuario o el nodo de salida,
+elimina la contraseña o la clave guardada para los anteriores y después guarda
+la nueva. Si mientras tanto otra persona cambió la ruta, ni la página del panel
+ni tu IA guardan o eliminan nada; la página te muestra primero los ajustes
+actuales.
 
 ## Lo que la ruta no cubre {#what-the-route-does-not-cover}
 

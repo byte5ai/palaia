@@ -10,16 +10,29 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.0-rc24 — 2026-12-25 (release candidate)
+
+The add-on page is rebuilt, removing an add-on keeps its data, Finance can
+read German bank accounts as a beta, and every open finding of the rc23
+review is fixed. Still a pre-release — the `:beta` channel.
 
 ### Add-ons
 
 - **Removing an add-on keeps its data** (#1275). Its tools and the keys
   you entered for it go; what it saved on your server (for Finance, your
   portfolio and watchlists) stays and is back when you install it again.
-  You can delete it with the add-on, or later under "Kept data".
+  You can delete it with the add-on, or later under "Kept data". Only the
+  same add-on from the same source gets it back: if another one would use
+  it, the install stops, says which data to delete and keeps what you typed.
+- **After restoring a backup, an add-on never gets data another one left on
+  the server** in the meantime, and palaia does not delete such data
+  unasked. It is listed under "Kept data".
+- **An update is offered only for the same add-on from the same source.**
+  Another one that uses the same ID by now does not get its data and keys.
 - **"Reviewed by palaia" now marks only palaia's own add-ons.** An add-on
   from another list says where it comes from, and one you added says so.
+  The mark always belongs to the version you confirm; if who stands behind
+  an add-on changed, palaia shows it again first.
 - **The add-on page no longer claims more than is true.** After an install
   it says whether the add-on runs and whether an AI app can use it yet; a
   sign-in says whether it went through; a status that could not be
@@ -35,14 +48,32 @@ capability a user would notice.
   away, the catalog line shows only when something is wrong, and Settings,
   Remove and Close are icons.
 - **An update that fails keeps its dialog open** with the reason, ready
-  to try again.
+  to try again, also when the new preview fails too.
 - **Finance 0.2.0 in the catalog, with read-only access to German
-  banks as a beta** (#1276, #1282). Your AI apps can read balances, bookings and
-  depots, never transfer money or trade. It has been tested with an
+  banks as a beta** (#1276, #1282). Your AI apps can read balances,
+  bookings and depots, never transfer money or trade. It has been tested with an
   invented bank only, not yet with a real one. Finance also speaks your
   language now, and you tick its market data services in a list. Every
   server with the online catalog gets it as an update, without a new
   palaia version.
+- **"Check again" now also shows new versions of the add-ons you have
+  installed** (#1261), without reloading the page.
+- **The add-on catalog can no longer go back to an older version** (#1259)
+  when two checks run at once.
+- **An add-on update cut off by a restart keeps the new version's way of
+  using the network route.**
+- **A key you typed for a service and then unticked is no longer sent** to
+  the add-on.
+- **Closing the install panel stops an install that has not begun yet**, and
+  a late answer no longer changes another panel.
+- **AI apps that manage palaia can remove any tool you added by its
+  address**, also one the page still offers.
+- **palaia stops without hanging** when an add-on is removed in the same
+  moment.
+- **A remove or delete dialog left open can no longer delete a newer
+  installation or newer data.**
+- **Browse shows one add-on per ID.** A tool you added yourself whose ID a
+  listed add-on now uses is at the end of the page, where you can remove it.
 
 ### Network route
 
@@ -56,21 +87,80 @@ capability a user would notice.
   that did not come up is taken down, and an add-on counts as on its route
   only once its container really is. Script steps wait until the route is
   confirmed instead of using a half-applied one.
-- **Two route changes saved at once, or a save cut off by a restart, no
-  longer pair one proxy with another proxy's password or auth key.** The
-  address and its password are now written together.
+- **A proxy password only ever goes to its own proxy** (#1271). palaia now
+  stores it with the proxy's address and user name, and the Tailscale auth
+  key with its exit node. If you change one of them, the page asks for the
+  new password or key, or you go on without one. Two changes saved at once,
+  a save cut off by a restart or a restored backup can no longer mix them
+  up; at worst palaia asks for the password again.
+- **A password or key you typed is sent only with the address you typed it
+  for.** If you then change the address, the user name or the exit node,
+  the field is empty again.
+- **An outdated page can't undo a newer network route.** If the route was
+  changed elsewhere since you opened the page, palaia saves nothing and
+  shows you the current settings. The same holds for saving or removing
+  only the password or key.
+- **palaia checks `config.yaml` after writing a route** and refuses a file
+  that has the `network` section twice before it changes anything.
+- **Backups hold the proxy password and the auth key only together with
+  their address.** If you restore such a backup with rc23 or older, enter
+  them there again.
+- **For scripts that use the API:** `PUT /api/network` needs the
+  `revision` it got from `GET`; so does storing or deleting the proxy
+  password or the auth key through `/api/secrets`.
+- **Routes per add-on survive a failed read** of the add-on list.
+- **The network page shows each part's status without scrolling sideways.**
 - **An add-on palaia cannot move onto the route is stopped** instead of
   being left on its direct way out, and starts again once the route works.
 - **A stopped browser add-on with its own route settings from rc22 stays
   stopped** when palaia moves those settings.
+- **You can go back to rc23 without restoring a backup first** (#1271),
+  with the route's address and password in place. If you change the
+  password or the auth key there and update again, palaia asks for it once
+  more.
 - **The network page now keeps a secret that an agent target uses
   owner-only**, as the secrets page already did.
+- **An add-on started outside palaia no longer gets a direct way out**
+  (#1259) while its route is a proxy or Tailscale. palaia puts it on its
+  route within a minute. An add-on installed before rc16 has no internet
+  access on such a route until you update it.
+- **A route chosen for every part of palaia separately now works** when the
+  server-wide choice is another one.
+- **A proxy address with port 0 is refused** when you save it.
+- **Docker no longer calls a working route gateway unhealthy**, the
+  Tailscale status no longer fails when its answer arrives in pieces, and
+  Grok no longer shows the sign-in of a route it does not use any more.
+- **Add-ons stay on their route even when the catalog cannot be read**, and
+  a problem with one add-on no longer affects the others. palaia checks all
+  of them every minute.
+- **An add-on palaia stopped because of its route starts again** once the
+  cause is fixed, also after a restart of palaia.
 
 ### Agent targets
 
 - **An agent target with a malformed header name or address no longer shows
   its token in the targets list.** Anything that does not parse cleanly is
   masked.
+- **A call that may have arrived is never sent a second time** (#1260)
+  because a later attempt could not connect.
+- **Changing a rule's target no longer gets around the new target's hourly
+  limit.**
+- **A target changed directly in `targets.yaml` keeps its chats' sessions**
+  instead of starting a new one for every message.
+- **A retry sends exactly the same request**, also when the automation was
+  renamed meanwhile or the call was queued by rc22.
+- **An XML body with a comment in it keeps its placeholders escaped**, so
+  "Meyer & Partner" arrives as valid XML.
+- **A key with a very long name can be replaced in the dashboard** (#1261).
+- **When palaia cannot write down the outcome of a call**, for example
+  because the disk is full, it no longer makes the call again.
+- **An invalid header no longer shows its prefix** in the targets list.
+
+### Automations
+
+- **An automation palaia was carrying out when it stopped no longer acts
+  twice** after the restart (#1260): no second message, notification, note
+  or agent run, however long palaia was off.
 
 ### Secrets and servers
 
@@ -80,7 +170,60 @@ capability a user would notice.
 ### Messenger
 
 - **A long messenger message to a palaia agent is no longer cut off.** A
-  message with too many references is refused with what to do instead.
+  message with too many references is refused with what to do instead, and
+  AI apps are told the limit beforehand.
+
+### Telegram and Claude Code sessions
+
+- **When another session takes a channel over, the last waiting messages
+  are no longer left behind** (#1260), also with more than 500 open.
+- **Expired messages no longer hold up new ones.**
+- **A tool approval no longer goes to Telegram from a session that has just
+  lost the channel.**
+- **A Telegram message that Telegram delivers twice reaches the messenger
+  once.**
+
+### Install and update
+
+- **A failed update on a Raspberry Pi is undone completely** (#1259), also
+  when the disk is full, the update is stopped, or the AI tools helper does
+  not come back. Before, new and old files could be left mixed, or the
+  update was reported as done.
+- **The setup extension recognises password prompts more exactly.** A user
+  name such as `tim` or `pi` no longer makes it take a one-time-code prompt
+  for a password prompt, or refuse a real one.
+
+### Backups
+
+- **A backup taken after a restore that was cut off uses the restored
+  backup password** (#1258), no longer the one from before the restore.
+- **`palaia restore` says when it may not read the backup file**, instead of
+  ending with a program error.
+
+### Tidying up memories
+
+- **Undoing a move that was cut off by a restart is now finished** (#1258)
+  instead of leaving the note at its old place with the changed text.
+- **An undone change is no longer also shown as in progress.**
+
+### Agent rules
+
+- **Removing a rule can no longer cut your agents' briefing short**
+  (#1258). If the rules it replaced would then be too long together,
+  palaia says so instead.
+- **Every rule changed by removing another one gets its own version** you
+  can go back to.
+- **A faulty report from a computer no longer blocks its later ones.**
+- **A folder such as `/rootdata` is no longer taken for one in root's home
+  folder**, so it no longer gets another project's rules.
+- **After a save whose result could not be loaded, the page says so** and
+  allows no change until it is up to date (#1261). Before, the next change
+  could overwrite the text you had just saved.
+- **The approval shown for a hook belongs to the command you see.** After a
+  change, the page no longer shows the old command's approval.
+- **A computer that has removed palaia is shown as not set up**, with the
+  way to set it up again.
+- **A replaced Codex key is shown at once**, also when Codex is signed in.
 
 ### palaia agents
 
@@ -92,6 +235,23 @@ capability a user would notice.
 - **Signing in to another hub while `palaia agents remove` or a session
   start is running no longer sends that hub your repository folders and
   remotes.**
+- **Orders to a palaia agent survive a restart** (#1260): none starts
+  twice, and none is lost when the queue is full at that moment.
+- **Stopping a computer on the dashboard now drops its hook approvals**
+  (#1261). When you resume it, approve your hooks there again.
+- **A hook file that cannot be written is reported as an error**, in the
+  program and on the dashboard, instead of as installed.
+- **Rules follow your repositories more exactly.** A changed Git remote
+  counts from the next sync, two projects in one repository no longer get
+  each other's rules while offline, and removing palaia from one worktree
+  no longer shows its files in the others' `git status`.
+- **Many repositories sync again.** With about 50 or more, a large answer
+  was cut off and the whole sync failed.
+- **Smaller fixes:** existing hooks in a Claude settings file no longer
+  count as a change of yours, approving the same hook twice no longer
+  crashes, and removing palaia's block no longer joins your own lines.
+- **Rules from the hub a computer used before are no longer kept** for
+  offline starts after you signed it in to another one.
 
 ## 3.0.0-rc23 — 2026-12-22 (release candidate)
 

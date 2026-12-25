@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import OrderedDict, deque
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol
 
 from ..i18n import define_messages
@@ -51,6 +51,7 @@ from .channels import (
     ChannelInfo,
     ChannelMessage,
     ChannelPrompted,
+    ChannelSupersededError,
     RelayChat,
     RelayDelivery,
     RelayRecipients,
@@ -227,6 +228,17 @@ class SecretReader(Protocol):
         ...
 
 
+def _update_id(message: InboundMessage) -> str:
+    """One Telegram update's durable id: a redelivered update keeps it (so
+    its receiver takes it once), every edit of a message is an update of its
+    own and gets its own."""
+    edited = "-edited" if message.edited else ""
+    return (
+        f"palaia-telegram-{message.bot}-{message.chat_ref}-{message.message_id}{edited}"
+        f"-u{message.update_id}"
+    )
+
+
 class MessengerSink(Protocol):
     """What a ``kind: messenger`` destination needs of the messenger.
 
@@ -249,6 +261,7 @@ class MessengerSink(Protocol):
         reply_to: str | None = None,
         ttl_seconds: float | None = None,
         readable_vaults: frozenset[str] | None = None,
+        delivery: str = "",
     ) -> Any: ...
 
 
@@ -817,6 +830,7 @@ class TelegramService:
             body=self._body(message),
             urgency=destination.urgency,
             expects_reply=False,
+            delivery=_update_id(message),
         )
         return f"relayed to messenger recipient {destination.to!r} as the owner"
 
@@ -885,14 +899,7 @@ class TelegramService:
                 "needs a Telegram send permission for this chat)."
             )
         )
-        # One key per Telegram update: a redelivered update keeps it (the
-        # target is handed it once), every edit of a message is an update
-        # of its own and gets its own.
-        edited = "-edited" if message.edited else ""
-        call_id = (
-            f"palaia-telegram-{message.bot}-{message.chat_ref}-{message.message_id}{edited}"
-            f"-u{message.update_id}"
-        )
+        call_id = _update_id(message)
 
         async def relay(answer: str) -> None:
             await self.reply_to_origin(message, answer, sender=f"target:{name}")
@@ -1102,13 +1109,19 @@ class TelegramService:
                     # may have been taken over, the rule changed, or the
                     # chat's public name moved while the earlier parts went
                     # out — then the rest does not go out with the old rights.
+                    # ``send`` asks for the channel once more right before the
+                    # part goes out: both may ask Telegram first (issue #1260).
                     if not channels.holds(
                         profile=profile, handle=handle
                     ) or not await self._relays_now(recipients, chat):
                         last = None
                         break
                     last = await self.send(
-                        profile=profile, bot=chat.bot, chat=str(chat.chat_id), text=part
+                        profile=profile,
+                        bot=chat.bot,
+                        chat=str(chat.chat_id),
+                        text=part,
+                        still=lambda: channels.holds(profile=profile, handle=handle),
                     )
             except TelegramError as exc:
                 logger.info(
@@ -1235,12 +1248,14 @@ class TelegramService:
         chat: str,
         text: str,
         reply_to_message_id: int | None = None,
+        still: Callable[[], bool] | None = None,
     ) -> SentMessage:
         """Send ``text`` to ``chat`` through ``bot``, as ``profile``.
 
         ``reply_to_message_id`` is what makes ``telegram_reply`` a thread and
         not just another message in the room — Telegram shows it quoted under
-        the original.
+        the original. ``still``: asked right before the message goes out,
+        after everything that waits; the send is refused when it says no.
         """
         config = self.require_bot(bot)
         chat_ref = normalise_chat_ref(chat)
@@ -1249,6 +1264,12 @@ class TelegramService:
         token = self._token(config)
         if learned is not None:
             await self._confirm_chat_name(token, bot, chat_ref, learned)
+        if still is not None and not still():
+            raise ChannelSupersededError(
+                "the channel was opened by a newer session meanwhile, so this message was not "
+                "sent. Fix: answer in the terminal, or take the channel back with "
+                "take_over_channel."
+            )
         fence = self.fence if self.fence is not None and self.fence.covers(profile) else None
         if fence is not None:
             # A capped send takes its slot before the network call (#1090).

@@ -58,7 +58,7 @@ Every message, in either direction, has this shape:
 | `urgency` | `low \| normal \| high` | Self-reported by the sender; a recipient's own habits decide what to do with it. |
 | `expects_reply` | boolean | `true` means the sender is waiting on an answer — see §6. |
 | `body` | string, ≤4096 UTF-8 bytes | The message itself. See §3 for the cap and what to do about it. |
-| `refs` | array of `memory://` references | Pointers into whichever memory the sender can read, checked to actually resolve before the message sends. |
+| `refs` | array of `memory://` references | Pointers into whichever memory the sender can read, checked to actually resolve before the message sends. At most 4096 characters together. |
 | `reply_to` | string or null | The id this answers, or null for a fresh message — this is what threads a conversation. |
 | `created_at`, `expires_at` | number | Unix timestamps. A message not checked before `expires_at` is gone (default 24 hours; a sender may ask for up to 7 days). |
 
@@ -229,7 +229,8 @@ message's arrival can also reach somewhere other than the next poll:
   the sender's outbox shows it `delivered` — collected by the plugin, not
   confirmed — and it stays so when the session ends. The plugin names the
   envelopes it pushed and Claude has not acted on in each wait call
-  (`pushed`), and the wait leaves them out; only news (a Telegram message,
+  (`pushed`), and the wait leaves them out and says which of them are no
+  longer open, because they expired (`closed`); only news (a Telegram message,
   an envelope not handed over before) ends a wait early.
 
   It takes the messenger on the plugin's tool set: the wait call collects

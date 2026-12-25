@@ -82,10 +82,12 @@ class _NoWayBack(FakeSupervisor):
     def __post_init__(self) -> None:
         self.broken.add(V2)
 
-    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
+    async def apply(
+        self, key: str, spec: AddonSpec, *, volume: str | None = None, owner: str = ""
+    ) -> AddonStatus:
         if spec.image == V2:
             self.broken.add(V1)
-        return await super().apply(key, spec)
+        return await super().apply(key, spec, volume=volume, owner=owner)
 
 
 async def test_an_update_whose_rollback_fails_stays_open_for_the_next_start(

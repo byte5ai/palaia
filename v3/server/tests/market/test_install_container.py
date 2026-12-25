@@ -9,6 +9,7 @@ the profile mount, update, uninstall and reconnecting at startup.
 from __future__ import annotations
 
 import json
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -25,7 +26,12 @@ from palaia_hub.config import load_config
 from palaia_hub.market.supervisor_client import SupervisorRequestError, SupervisorUnavailable
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.supervisor.policy import AddonSpec
-from palaia_hub.supervisor.service import AddonStatus, SupervisorInfo
+from palaia_hub.supervisor.service import (
+    AddonStatus,
+    ContainerIdentity,
+    DataVolume,
+    SupervisorInfo,
+)
 from palaia_hub.vault import VaultRegistry
 
 from .conftest import HttpUpstream
@@ -53,6 +59,12 @@ class FakeSupervisor:
     running: dict[str, AddonSpec] = field(default_factory=dict)
     #: Add-ons whose data volume exists (made by the first apply, #996).
     volumes: set[str] = field(default_factory=set)
+    #: What each volume in ``volumes`` says itself, its id and its owner; one
+    #: missing here has no labels (made by rc23 or earlier).
+    volume_labels: dict[str, tuple[str, str]] = field(default_factory=dict)
+    #: ``False``: an older supervisor, which gives a volume no id and ignores
+    #: the one the hub names.
+    names_volumes: bool = True
     #: ``remove(keep_data=...)`` as asked, per call.
     kept: list[bool] = field(default_factory=list)
     #: Add-ons whose container was created and never started (an apply cut
@@ -67,6 +79,27 @@ class FakeSupervisor:
     #: Add-ons stopped through the supervisor (SPEC-709: an add-on that
     #: could still go out another way than its route, #1269).
     stopped: set[str] = field(default_factory=set)
+    #: Add-ons taken off the egress network until they are applied again.
+    without_egress: set[str] = field(default_factory=set)
+    #: Add-ons somebody connected to the egress network with Docker.
+    by_hand: set[str] = field(default_factory=set)
+    #: Which container each add-on has, and how often it was started: Docker
+    #: gives a recreated one a new id and each start a new start time.
+    container_ids: dict[str, int] = field(default_factory=dict)
+    start_counts: dict[str, int] = field(default_factory=dict)
+    #: ``False``: an older supervisor that cannot name containers.
+    names_containers: bool = True
+
+    def docker_start(self, key: str) -> None:
+        """Somebody starts the container with Docker, not palaia."""
+        self.stopped.discard(key)
+        self.start_counts[key] = self.start_counts.get(key, 0) + 1
+
+    def _direct(self, key: str, spec: AddonSpec) -> bool:
+        """On the egress network, as the supervisor reports it."""
+        if key in self.by_hand:
+            return True
+        return spec.network and spec.route is None and key not in self.without_egress
 
     def _check(self) -> None:
         if not self.available:
@@ -97,7 +130,7 @@ class FakeSupervisor:
                 exit_code=0,
                 web_port=spec.web_port,
                 image=spec.image,
-                network=spec.network,
+                network=self._direct(key, spec),
                 spec=spec.fingerprint(),
                 route=spec.route_fingerprint(),
             )
@@ -108,7 +141,7 @@ class FakeSupervisor:
                 port=spec.port,
                 web_port=spec.web_port,
                 image=spec.image,
-                network=spec.network,
+                network=self._direct(key, spec),
                 spec=spec.fingerprint(),
                 route=spec.route_fingerprint(),
             )
@@ -119,32 +152,68 @@ class FakeSupervisor:
             port=spec.port,
             web_port=spec.web_port,
             image=spec.image,
-            network=spec.network,
+            network=self._direct(key, spec),
             spec=spec.fingerprint(),
             route=spec.route_fingerprint(),
         )
 
-    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
+    def _compare(self, key: str, volume: str | None, owner: str) -> None:
+        """As the supervisor compares the volume that is there."""
+        found_id, found_owner = self.volume_labels.get(key, ("", ""))
+        if self.names_volumes and (
+            (volume is not None and volume != found_id)
+            or (owner and found_owner and owner != found_owner)
+        ):
+            raise SupervisorRequestError(f"{key!r}: not the data of this add-on.", status=400)
+
+    def mount(self, key: str, volume: str | None, owner: str) -> None:
+        """The data volume, made if it is not there."""
+        if key in self.volumes:
+            self._compare(key, volume, owner)
+            return
+        self.volumes.add(key)
+        self.volume_labels.pop(key, None)
+        if self.names_volumes:
+            self.volume_labels[key] = (volume or secrets.token_hex(16), owner)
+
+    async def apply(
+        self, key: str, spec: AddonSpec, *, volume: str | None = None, owner: str = ""
+    ) -> AddonStatus:
         self._check()
+        self.mount(key, volume, owner)
         self.applied.append((key, spec))
+        before = self.running.get(key)
+        if (
+            before is None
+            or before.fingerprint() != spec.fingerprint()
+            or before.route_fingerprint() != spec.route_fingerprint()
+        ):
+            self.container_ids[key] = self.container_ids.get(key, 0) + 1
+            self.start_counts[key] = 1
+        elif key in self.stopped or key in self.created:
+            self.docker_start(key)
         self.running[key] = spec
         self.created.discard(key)
         self.stopped.discard(key)
-        self.volumes.add(key)
+        self.without_egress.discard(key)
+        self.by_hand.discard(key)
         return self._status(key)
 
     async def status(self, key: str) -> AddonStatus:
         self._check()
         return self._status(key)
 
-    async def remove(self, key: str, *, keep_data: bool = False) -> None:
+    async def remove(self, key: str, *, keep_data: bool = False, volume: str | None = None) -> None:
         self._check()
+        if key in self.volumes and not keep_data:
+            self._compare(key, volume, "")
         self.removed.append(key)
         self.kept.append(keep_data)
         self.running.pop(key, None)
         self.created.discard(key)
         if not keep_data:
             self.volumes.discard(key)
+            self.volume_labels.pop(key, None)
 
     async def stop(self, key: str) -> AddonStatus:
         self._check()
@@ -152,9 +221,43 @@ class FakeSupervisor:
             self.stopped.add(key)
         return self._status(key)
 
-    async def volume_exists(self, key: str) -> bool | None:
+    async def start(self, key: str) -> AddonStatus:
         self._check()
-        return key in self.volumes
+        if key in self.stopped:
+            self.docker_start(key)
+        return self._status(key)
+
+    async def cut_off(self, key: str) -> AddonStatus:
+        self._check()
+        if key in self.running:
+            self.without_egress.add(key)
+            self.by_hand.discard(key)
+        return self._status(key)
+
+    async def container(self, key: str) -> ContainerIdentity | None:
+        self._check()
+        if key not in self.running or not self.names_containers:
+            return None
+        return ContainerIdentity(
+            container=f"{key}-{self.container_ids.get(key, 0)}",
+            started_at=str(self.start_counts.get(key, 0)),
+        )
+
+    async def reconnect(self, key: str, container: str) -> AddonStatus:
+        self._check()
+        existing = await self.container(key)
+        if existing is None or existing.container != container or self.running[key].route:
+            raise SupervisorRequestError(f"{key!r}: not the one that was cut off.", status=400)
+        self.without_egress.discard(key)
+        return self._status(key)
+
+    async def volume(self, key: str) -> DataVolume:
+        self._check()
+        there = key in self.volumes
+        if not self.names_volumes:
+            return DataVolume(exists=there)
+        found_id, owner = self.volume_labels.get(key, ("", "")) if there else ("", "")
+        return DataVolume(exists=there, id=found_id, owner=owner)
 
     async def health_output(self, key: str) -> str | None:
         self._check()
@@ -323,6 +426,8 @@ def _listed(entry_body: dict[str, Any]) -> Any:
     [
         # More rights for the same image (rc16 review Blocker F2.2).
         {"permissions": ["network", "filesystem"]},
+        # The same image, but someone else stands behind it (rc24 review B11).
+        {"maintainer": "someone else"},
         # The setting the key is typed into is no longer kept as a secret.
         {
             "config_schema": {
@@ -334,7 +439,7 @@ def _listed(entry_body: dict[str, Any]) -> Any:
         # the hub opens and connects to is part of the plan too.
         {"container": {"port": 1, "path": "/mcp", "web_port": 6081}},
     ],
-    ids=["rights", "secret-field", "ports"],
+    ids=["rights", "origin", "secret-field", "ports"],
 )
 async def test_an_entry_that_changed_what_it_asks_for_after_consent_starts_nothing(
     tmp_path: Path, http_upstream: HttpUpstream, changed: dict[str, Any]

@@ -5,6 +5,9 @@
   memories to unset" — nothing to migrate, the absence *is* the state.
 - **runs** and **changes** — the journal, with every touched note's
   pre-image, which is what undo restores.
+- **undo_steps** — how far an undo that was not finished got with each note
+  (:class:`UndoStep`), so the next start finishes it. A table of its own: an
+  earlier version, which does not know it, still reads the journal.
 - **left** — groups the model left alone or whose plan failed a check, by
   their signature (paths plus checksums). Such a group is looked at again
   only once one of its notes changes, because then its signature differs.
@@ -22,9 +25,11 @@ from __future__ import annotations
 import sqlite3
 import threading
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..security.files import harden_sqlite_database
+from ..sqlite_columns import AddedColumn, add_missing_columns
 from .models import ChangeRecord, ConsolidationSettings, RunCounts, RunRecord
 
 FILENAME = "consolidation.db"
@@ -65,6 +70,15 @@ CREATE TABLE IF NOT EXISTS touched (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS touched_by_note ON touched (vault, permalink, created_at);
+CREATE TABLE IF NOT EXISTS undo_steps (
+    run_id TEXT NOT NULL,
+    idx INTEGER NOT NULL,
+    permalink TEXT NOT NULL,
+    path TEXT NOT NULL,
+    checksum TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (run_id, idx, permalink)
+);
 CREATE TABLE IF NOT EXISTS left_groups (
     vault TEXT NOT NULL,
     signature TEXT NOT NULL,
@@ -90,9 +104,29 @@ CREATE TABLE IF NOT EXISTS state (
 
 #: ``(table, column, declaration)`` added after the first build: what
 #: :meth:`ConsolidationStore._migrate` adds to an older database.
-_ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+_ADDED_COLUMNS: tuple[AddedColumn, ...] = (
     ("changes", "pending", "INTEGER NOT NULL DEFAULT 0"),
     ("runs", "memory_id", "TEXT"),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class UndoStep:
+    """How far an unfinished undo of a change got with one note."""
+
+    #: Where the note is, and with which text, between the undo's two writes:
+    #: moved back to its old path, still with the text the change gave it.
+    path: str
+    checksum: str
+    #: Both writes are through: this undo is finished with the note.
+    done: bool
+
+
+#: Closes a change: its undo time, and no longer pending (issue #1258), in
+#: the column and in the record alike.
+_CLOSE_UNDONE = (
+    "UPDATE changes SET undone_at = ?, pending = 0, "
+    "data = json_set(data, '$.pending', json('false')) WHERE run_id = ? AND idx = ?"
 )
 
 
@@ -118,10 +152,12 @@ class ConsolidationStore:
         ``CREATE TABLE IF NOT EXISTS`` leaves an existing table as it is, so
         a column added later (``changes.pending``, ``runs.memory_id``) is
         added here, with the default every row of that build had."""
-        for table, column, declaration in _ADDED_COLUMNS:
-            present = {row["name"] for row in self._conn.execute(f"PRAGMA table_info({table})")}
-            if column not in present:
-                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+        add_missing_columns(self._conn, _ADDED_COLUMNS)
+        # Until rc23 a finished undo left its change marked pending.
+        self._conn.execute(
+            "UPDATE changes SET pending = 0, data = json_set(data, '$.pending', json('false')) "
+            "WHERE undone_at IS NOT NULL AND pending != 0"
+        )
 
     def close(self) -> None:
         with self._lock:
@@ -296,10 +332,40 @@ class ConsolidationStore:
                             index,
                         ),
                     )
+                    if not value:
+                        self._forget_undo_steps(run_id, index)
                 self._conn.commit()
             except BaseException:
                 self._conn.rollback()
                 raise
+
+    def note_undo_step(self, run_id: str, index: int, permalink: str, step: UndoStep) -> None:
+        """Record how far the undo of a change got with ``permalink``; kept
+        until the change is no longer pending."""
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO undo_steps (run_id, idx, permalink, path, checksum, done) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(run_id, idx, permalink) DO UPDATE SET "
+                "path = excluded.path, checksum = excluded.checksum, done = excluded.done",
+                (run_id, index, permalink, step.path, step.checksum, int(step.done)),
+            )
+            self._conn.commit()
+
+    def undo_steps(self, run_id: str, index: int) -> dict[str, UndoStep]:
+        """``{permalink: step}`` of an unfinished undo of the change."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT permalink, path, checksum, done FROM undo_steps "
+                "WHERE run_id = ? AND idx = ?",
+                (run_id, index),
+            ).fetchall()
+        return {
+            row["permalink"]: UndoStep(row["path"], row["checksum"], bool(row["done"]))
+            for row in rows
+        }
+
+    def _forget_undo_steps(self, run_id: str, index: int) -> None:
+        self._conn.execute("DELETE FROM undo_steps WHERE run_id = ? AND idx = ?", (run_id, index))
 
     def _insert_touched(self, vault: str, change: ChangeRecord) -> None:
         for touched in change.touched:
@@ -358,14 +424,13 @@ class ConsolidationStore:
         self.mark_all_undone([(run_id, index)], when)
 
     def mark_all_undone(self, keys: Sequence[tuple[str, int]], when: str) -> None:
-        """Close an undo: every change in ``keys`` together (issue #1176)."""
+        """Close an undo: every change in ``keys`` together (issue #1176),
+        undone and no longer pending in the same transaction (issue #1258)."""
         with self._lock:
             try:
                 for run_id, index in keys:
-                    self._conn.execute(
-                        "UPDATE changes SET undone_at = ? WHERE run_id = ? AND idx = ?",
-                        (when, run_id, index),
-                    )
+                    self._conn.execute(_CLOSE_UNDONE, (when, run_id, index))
+                    self._forget_undo_steps(run_id, index)
                 self._conn.commit()
             except BaseException:
                 self._conn.rollback()
@@ -459,4 +524,4 @@ class ConsolidationStore:
             self._conn.commit()
 
 
-__all__ = ["FILENAME", "ConsolidationStore"]
+__all__ = ["FILENAME", "ConsolidationStore", "UndoStep"]

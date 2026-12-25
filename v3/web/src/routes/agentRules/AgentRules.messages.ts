@@ -54,6 +54,10 @@ export const agentRulesMessages = defineMessages("agentRules", {
     off: "Agent rules are turned off on this palaia.",
     errorTitle: "Couldn't load the agent rules",
     errorBody: "palaia didn't answer. Check that it is running, then try again.",
+    staleTitle: "These rules may be out of date",
+    staleBody:
+      "palaia couldn't load the current state again. So that nothing newer is overwritten, changes are off until it loads.",
+    staleReload: "Load again",
     needsSignInTitle: "Changing agent rules needs dashboard sign-in",
     needsSignInReason:
       "Rules are instructions to every AI app, and hooks run on your computers, so only the owner, signed in to this dashboard, can change them.",
@@ -144,6 +148,10 @@ export const agentRulesMessages = defineMessages("agentRules", {
     off: "Agent-Regeln sind in diesem palaia ausgeschaltet.",
     errorTitle: "Die Agent-Regeln konnten nicht geladen werden",
     errorBody: "palaia hat nicht geantwortet. Prüfe, ob es läuft, und versuch es dann noch einmal.",
+    staleTitle: "Diese Regeln sind vielleicht nicht mehr aktuell",
+    staleBody:
+      "palaia konnte den aktuellen Stand nicht neu laden. Damit nichts Neueres überschrieben wird, sind Änderungen aus, bis er geladen ist.",
+    staleReload: "Neu laden",
     needsSignInTitle: "Agent-Regeln ändern braucht die Dashboard-Anmeldung",
     needsSignInReason:
       "Regeln sind Anweisungen an jede KI-App, und Hooks laufen auf deinen Computern. Deshalb kann sie nur der Inhaber ändern, angemeldet in diesem Dashboard.",
@@ -231,6 +239,10 @@ export const agentRulesMessages = defineMessages("agentRules", {
     off: "Las reglas de agentes están desactivadas en este palaia.",
     errorTitle: "No se pudieron cargar las reglas de agentes",
     errorBody: "palaia no respondió. Comprueba que está en marcha y vuelve a intentarlo.",
+    staleTitle: "Puede que estas reglas no estén al día",
+    staleBody:
+      "palaia no pudo volver a cargar el estado actual. Para no sobrescribir nada más reciente, los cambios están desactivados hasta que se cargue.",
+    staleReload: "Volver a cargar",
     needsSignInTitle: "Cambiar las reglas de agentes requiere iniciar sesión en el panel",
     needsSignInReason:
       "Las reglas son instrucciones para todas las apps de IA y los hooks se ejecutan en tus ordenadores, así que solo el propietario, con sesión iniciada en este panel, puede cambiarlas.",
@@ -318,6 +330,10 @@ export const agentRulesMessages = defineMessages("agentRules", {
     off: "Les règles des agents sont désactivées sur ce palaia.",
     errorTitle: "Impossible de charger les règles des agents",
     errorBody: "palaia n'a pas répondu. Vérifie qu'il tourne, puis réessaie.",
+    staleTitle: "Ces règles ne sont peut-être plus à jour",
+    staleBody:
+      "palaia n'a pas pu recharger l'état actuel. Pour ne rien écraser de plus récent, les modifications sont désactivées jusqu'à ce qu'il soit chargé.",
+    staleReload: "Recharger",
     needsSignInTitle: "Modifier les règles des agents demande la connexion au tableau de bord",
     needsSignInReason:
       "Les règles sont des instructions pour chaque app d'IA, et les hooks s'exécutent sur tes ordinateurs : seul le propriétaire, connecté à ce tableau de bord, peut les modifier.",
@@ -405,6 +421,10 @@ export const agentRulesMessages = defineMessages("agentRules", {
     off: "Le regole degli agenti sono disattivate su questo palaia.",
     errorTitle: "Impossibile caricare le regole degli agenti",
     errorBody: "palaia non ha risposto. Controlla che sia in funzione, poi riprova.",
+    staleTitle: "Queste regole potrebbero non essere aggiornate",
+    staleBody:
+      "palaia non è riuscito a ricaricare lo stato attuale. Per non sovrascrivere nulla di più recente, le modifiche sono disattivate finché non viene caricato.",
+    staleReload: "Ricarica",
     needsSignInTitle: "Per cambiare le regole degli agenti serve l'accesso alla dashboard",
     needsSignInReason:
       "Le regole sono istruzioni per ogni app di AI e gli hook vengono eseguiti sui tuoi computer, quindi solo il proprietario, con l'accesso alla dashboard, può cambiarle.",

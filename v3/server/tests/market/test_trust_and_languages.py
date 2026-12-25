@@ -37,7 +37,7 @@ from palaia_hub.market.install import (
 from palaia_hub.market.installed_store import InstalledAddonRecord
 from palaia_hub.market.localize import localized_entry
 from palaia_hub.market.manual import ManualEntryStore
-from palaia_hub.market.models import MarketEntry
+from palaia_hub.market.models import ManualEntryCreate, MarketEntry
 from palaia_hub.market.official import bundled_catalog_result
 from palaia_hub.market.service import MarketService
 
@@ -142,13 +142,79 @@ async def test_an_entry_added_by_hand_never_stands_in_for_a_listed_one(tmp_path:
     """A row written before the refusal existed (or straight into the store)
     with an official id: the official entry is what gets installed."""
     service = _service(tmp_path)
-    from palaia_hub.market.models import ManualEntryCreate
-
     service.manual_store.add(ManualEntryCreate(**_manual("palaia.browser")))
     entry = await service.get_entry("palaia.browser")
     assert entry is not None
     assert entry.provenance == "official"
     assert entry.source.value.startswith("ghcr.io/byte5ai/palaia-browser:")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("source", [None, "manual"])
+@pytest.mark.parametrize("words", ["", "look-alike"])
+async def test_the_search_offers_what_the_id_installs_and_names_what_it_hides(
+    tmp_path: Path, source: str | None, words: str
+) -> None:
+    """rc24 review M8: two cards under one id led to the same plan, one of
+    them under the name of the other add-on."""
+    service = _service(tmp_path, make_document(entries=[make_entry("acme.tool")]))
+    for entry_id in ("palaia.browser", "acme.tool", "me.tool"):
+        service.manual_store.add(ManualEntryCreate(**_manual(entry_id)))
+    params = {"q": words, **({"source": source} if source else {})}
+    async with _http(service) as http:
+        found = (await http.get("/api/market/search", params=params)).json()
+        ids = [e["id"] for e in found["entries"]]
+        assert len(ids) == len(set(ids)) and "me.tool" in ids
+        for entry in found["entries"]:
+            # Only an entry added by hand can be removed, so only it has one.
+            assert (entry.pop("revision") is not None) is (entry["provenance"] == "manual")
+            assert (await http.get(f"/api/market/entry/{entry['id']}")).json() == entry
+        assert [(h["entry"]["id"], h["entry"]["name"]) for h in found["hidden"]] == [
+            ("acme.tool", "Look-alike"),
+            ("palaia.browser", "Look-alike"),
+        ]
+        assert found["hidden"][1]["hidden_by"] == "Browser"
+
+
+@pytest.mark.anyio
+async def test_a_hidden_entry_added_by_hand_can_be_removed(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service.manual_store.add(ManualEntryCreate(**_manual("palaia.browser")))
+    url = "/api/market/manual/palaia.browser"
+    async with _http(service) as http:
+        old = (await http.get("/api/market/search")).json()["hidden"][0]["revision"]
+        # Removed and added again elsewhere: the old view names another entry.
+        assert (await http.delete(url, params={"revision": old})).status_code == 204
+        service.manual_store.add(
+            ManualEntryCreate(**{**_manual("palaia.browser"), "name": "Another"})
+        )
+        assert (await http.delete(url, params={"revision": old})).status_code == 409
+        assert (await http.delete(url)).status_code == 409
+        hidden = (await http.get("/api/market/search")).json()["hidden"]
+        assert [h["entry"]["name"] for h in hidden] == ["Another"]
+        gone = await http.delete(url, params={"revision": hidden[0]["revision"]})
+        assert gone.status_code == 204
+        assert (await http.get("/api/market/search")).json()["hidden"] == []
+        assert (await http.delete(url, params={"revision": old})).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_an_offered_entry_added_by_hand_can_be_removed_with_what_the_list_says(
+    tmp_path: Path,
+) -> None:
+    """rc24 final review M3: the search named no revision for an entry added by
+    hand that is offered, and removing it asks for one."""
+    service = _service(tmp_path)
+    service.manual_store.add(ManualEntryCreate(**_manual("me.tool")))
+    url = "/api/market/manual/me.tool"
+    async with _http(service) as http:
+        found = (await http.get("/api/market/search", params={"q": "look-alike"})).json()
+        (entry,) = (e for e in found["entries"] if e["id"] == "me.tool")
+        assert (await http.delete(url)).status_code == 409
+        gone = await http.delete(url, params={"revision": entry["revision"]})
+        assert gone.status_code == 204, gone.text
+        entries = (await http.get("/api/market/search")).json()["entries"]
+        assert "me.tool" not in [e["id"] for e in entries]
 
 
 def test_an_installed_official_add_on_from_before_reads_as_official() -> None:
@@ -226,6 +292,37 @@ def test_the_plan_is_the_same_in_every_language() -> None:
     assert _plan_hash(entry, "container", url=None, image="i") == _plan_hash(
         localized_entry(entry, "de"), "container", url=None, image="i"
     )
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"provenance": "curated", "verified": False},
+        {"provenance": "manual", "verified": False},
+        {"verified": False},
+        {"maintainer": "someone else"},
+    ],
+)
+def test_the_plan_is_another_one_when_someone_else_stands_behind_it(
+    other: dict[str, Any],
+) -> None:
+    """rc24 review B11: the same image from another source is another plan."""
+    entry = next(e for e in bundled_catalog_result().entries if e.id == "palaia.browser")
+    moved = entry.model_copy(update=other)
+    assert _plan_hash(entry, "container", url=None, image="i") != _plan_hash(
+        moved, "container", url=None, image="i"
+    )
+
+
+def test_the_preview_carries_the_listing_it_was_made_from() -> None:
+    entry = next(e for e in bundled_catalog_result().entries if e.id == "palaia.browser")
+    with use_locale("de"):
+        preview = _preview(entry, "container", image="i")
+        assert preview.entry == localized_entry(entry)
+    sent = preview.model_dump(mode="json")["entry"]
+    assert sent["one_liner"].startswith("Ein echter Browser")
+    assert (sent["provenance"], sent["verified"]) == ("official", True)
+    assert "translations" not in sent
 
 
 def test_every_translation_names_only_what_its_entry_has() -> None:

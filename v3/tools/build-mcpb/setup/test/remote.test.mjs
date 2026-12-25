@@ -12,7 +12,7 @@ import ssh2 from "ssh2";
 import { ed25519KeyPair } from "./keys.mjs";
 
 import { factsCommand } from "../server/commands.mjs";
-import { Connection } from "../server/remote.mjs";
+import { Connection, isPasswordRound } from "../server/remote.mjs";
 
 const { Server } = ssh2;
 
@@ -59,5 +59,41 @@ test("a command the server never confirms fails when its time is up", { timeout:
   } finally {
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a user or server name changes no word of the prompt itself (#1259)", () => {
+  const asks = (prompt, user, host = "server.example.com") =>
+    isPasswordRound("", "", [{ prompt, echo: false }], [user, host]);
+  // The prompt's own words, with an account name that is part of them.
+  for (const user of ["pass", "pa", "word", "password", "tim", "new", "s"]) assert.equal(asks("Password: ", user), true, user);
+  assert.equal(asks("Mot de passe : ", "passe"), true);
+  for (const [prompt, user] of [
+    ["One-time password: ", "tim"],
+    ["One-time password: ", "one-time"],
+    ["PIN + Password: ", "pi"],
+    ["PIN + Password: ", "pin"],
+    ["New password: ", "new"],
+    ["New password for tim: ", "new"],
+    ["One-time password for tim: ", "tim"],
+    ["Password for new token: ", "new"],
+    ["(OTP)tim@server.example.com password: ", "tim"],
+    ["PIN for password: ", "password"],
+  ]) {
+    assert.equal(asks(prompt, user), false, `${prompt} (${user})`);
+  }
+  // Where the name can only be the name, it is no word of the prompt.
+  for (const [prompt, user, host] of [
+    ["new@server.example.com's password: ", "new"],
+    ["Password for new: ", "new"],
+    ["Password for user `pin': ", "pin"],
+    ["Passwort für code: ", "code"],
+    ["Password for token on code.example.com: ", "token", "code.example.com"],
+    ["code.example.com's password: ", "tim", "code.example.com"],
+    ["code's password: ", "tim", "code"],
+    ["(tim@otp) Password: ", "tim", "otp"],
+    ["root@[fe80::1]'s password: ", "root", "fe80::1"],
+  ]) {
+    assert.equal(asks(prompt, user, host), true, `${prompt} (${user})`);
   }
 });

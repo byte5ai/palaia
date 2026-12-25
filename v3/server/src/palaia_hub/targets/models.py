@@ -182,12 +182,18 @@ def url_parses_cleanly(url: str) -> bool:
     )
 
 
+def _header_name_is_valid(name: str) -> bool:
+    """Whether ``name`` can name a header palaia sends: a clean token, and
+    not :data:`HIDDEN`, which would be one by its characters."""
+    return name != HIDDEN and _HEADER_NAME_RE.fullmatch(name) is not None
+
+
 def header_is_credential(name: str) -> bool:
     """Whether a header named ``name`` is treated as carrying a credential
     when shown: a credential header by convention, case-folded, and any
     name that is not a clean token (``"Authorization "``, ``"X-Key:"``),
     whatever it reads like."""
-    if not _HEADER_NAME_RE.fullmatch(name):
+    if not _header_name_is_valid(name):
         return True
     return name.lower() in CREDENTIAL_HEADERS
 
@@ -261,6 +267,10 @@ _T = define_messages(
                 "store. Fix: store the value as a secret and name that secret here."
             ),
             "header_reserved": "palaia sets the header {name!r} itself; remove it here.",
+            "header_hidden": (
+                "a header's prefix is '***', which only stands in for one palaia does not show. "
+                "Fix: enter the prefix again, or leave it empty."
+            ),
             "prefix_needs_secret": "a prefix is only used together with a secret.",
             "url_or_secret": (
                 "an HTTP target needs either an address or the name of a secret that holds the "
@@ -331,6 +341,10 @@ _T = define_messages(
                 "hier dessen Namen."
             ),
             "header_reserved": "Den Header {name!r} setzt palaia selbst; nimm ihn hier heraus.",
+            "header_hidden": (
+                "Das Präfix eines Headers ist '***'; das steht nur für ein Präfix, das palaia "
+                "nicht zeigt. Lösung: Gib das Präfix neu ein oder lass es leer."
+            ),
             "prefix_needs_secret": "Ein Präfix gilt nur zusammen mit einem Geheimnis.",
             "url_or_secret": (
                 "Ein HTTP-Ziel braucht entweder eine Adresse oder den Namen eines Geheimnisses, "
@@ -407,6 +421,10 @@ _T = define_messages(
                 "nombre."
             ),
             "header_reserved": "palaia pone la cabecera {name!r} por sí mismo; quítala de aquí.",
+            "header_hidden": (
+                "El prefijo de una cabecera es '***', que solo sustituye a uno que palaia no "
+                "muestra. Solución: escribe el prefijo de nuevo o déjalo vacío."
+            ),
             "prefix_needs_secret": "Un prefijo solo se usa junto con un secreto.",
             "url_or_secret": (
                 "Un destino HTTP necesita una dirección o el nombre de un secreto que contenga "
@@ -482,6 +500,10 @@ _T = define_messages(
                 "son nom."
             ),
             "header_reserved": "palaia pose l'en-tête {name!r} lui-même ; retire-le d'ici.",
+            "header_hidden": (
+                "Le préfixe d'un en-tête est '***', qui remplace seulement un préfixe que palaia "
+                "ne montre pas. Solution : saisis à nouveau le préfixe ou laisse-le vide."
+            ),
             "prefix_needs_secret": "Un préfixe ne sert qu'avec un secret.",
             "url_or_secret": (
                 "Une cible HTTP a besoin d'une adresse ou du nom d'un secret qui contient "
@@ -569,6 +591,10 @@ _T = define_messages(
                 "qui il suo nome."
             ),
             "header_reserved": "palaia imposta l'intestazione {name!r} da sé; toglila da qui.",
+            "header_hidden": (
+                "Il prefisso di un'intestazione è '***', che sta solo per uno che palaia non "
+                "mostra. Soluzione: inserisci di nuovo il prefisso o lascialo vuoto."
+            ),
             "prefix_needs_secret": "Un prefisso si usa solo insieme a un segreto.",
             "url_or_secret": (
                 "Una destinazione HTTP ha bisogno di un indirizzo o del nome di un segreto che "
@@ -692,8 +718,10 @@ class HeaderSpec(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> HeaderSpec:
-        if not _HEADER_NAME_RE.fullmatch(self.name):
+        if not _header_name_is_valid(self.name):
             _refuse("bad_header_name")
+        if self.prefix == HIDDEN:
+            _refuse("header_hidden")
         if _CONTROL_RE.search(self.value or "") or _CONTROL_RE.search(self.prefix):
             _refuse("header_control")
         lowered = self.name.lower()
@@ -992,8 +1020,9 @@ def without_credentials(target: TargetConfig) -> TargetConfig:
     valid; what is shown stays refused if it is sent back unchanged.
 
     It fails closed (issue #1269): a header whose name is not a clean token
-    shows neither its name, value nor prefix, a credential header with a
-    plain value neither its value nor prefix, and an address that does not
+    shows neither its name, value nor prefix, also where it names a secret;
+    a credential header shows no plain value, and a prefix only in front of a
+    secret and without control characters; and an address that does not
     parse cleanly is hidden as a whole (:func:`_url_view`)."""
     if not isinstance(target, HttpTarget):
         return target
@@ -1005,13 +1034,24 @@ def without_credentials(target: TargetConfig) -> TargetConfig:
 
 
 def _header_view(header: HeaderSpec) -> HeaderSpec:
+    if not header_is_credential(header.name):
+        return header
     update: dict[str, str] = {}
-    if not _HEADER_NAME_RE.fullmatch(header.name):
+    clean_name = _header_name_is_valid(header.name)
+    if not clean_name:
         update["name"] = HIDDEN
-    if header.value is not None and header_is_credential(header.name):
+    if header.value is not None:
         update["value"] = HIDDEN
-        if header.prefix:
-            update["prefix"] = HIDDEN
+    # A prefix is shown only where it is one: in front of a secret's value,
+    # in a header that breaks no rule. Anywhere else it may be the credential.
+    prefix_is_valid = (
+        clean_name
+        and header.value is None
+        and header.secret is not None
+        and not _CONTROL_RE.search(header.prefix)
+    )
+    if header.prefix and not prefix_is_valid:
+        update["prefix"] = HIDDEN
     return header.model_copy(update=update) if update else header
 
 

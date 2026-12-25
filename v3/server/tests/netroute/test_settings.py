@@ -10,6 +10,7 @@ from palaia_hub.netroute.settings import (
     NetworkSettings,
     normalize_proxy_url,
     render_network_section,
+    unusable_proxy_port,
 )
 
 
@@ -36,11 +37,22 @@ def test_proxy_urls_are_normalised(given: str, stored: str) -> None:
         "http://proxy.example.net:3128/path",
         "http://proxy.example.net:3128?x=1",
         "http://bad_host!:3128",
+        "http://192.0.2.1:65536",
     ],
 )
 def test_bad_proxy_urls_are_refused(given: str) -> None:
     with pytest.raises(ValueError):
         normalize_proxy_url(given)
+
+
+def test_a_hub_with_a_saved_port_0_still_starts() -> None:
+    """rc23 saved port 0 (#1259): refusing it when the config is read would
+    keep the whole hub from starting after the update."""
+    settings = HubConfig.model_validate(
+        {"network": {"route": "proxy", "proxy_url": "http://192.0.2.1:0"}}
+    ).network
+    assert settings.proxy_url == "http://192.0.2.1:0"
+    assert unusable_proxy_port(settings) is not None
 
 
 def test_credentials_in_the_proxy_url_are_refused_without_echoing_them() -> None:
@@ -103,6 +115,34 @@ def test_an_exit_node_may_be_a_tailscale_ipv6_address() -> None:
     for wrong in ("fd7a::115c::1", "home:router", ":::"):
         with pytest.raises(ValidationError):
             NetworkSettings(tailscale_exit_node=wrong)
+
+
+def test_the_ids_of_a_test_build_are_read_past_and_never_written() -> None:
+    """#1271 item 3: rc23 refuses a section with a field it does not know
+    and does not start; these are all it knows."""
+    settings = NetworkSettings.model_validate(
+        {
+            "route": "proxy",
+            "proxy_url": "http://proxy.example.net:3128",
+            "proxy_username": "alice",
+            "tailscale_exit_node": "home-router",
+            "overrides": {"hub": "direct"},
+            "proxy_password_id": "a" * 32,
+            "tailscale_auth_key_id": "-" + "b" * 32,
+        }
+    )
+    import yaml
+
+    written = yaml.safe_load("network:\n" + render_network_section(settings))["network"]
+    assert set(written) == {
+        "route",
+        "proxy_url",
+        "proxy_username",
+        "tailscale_exit_node",
+        "overrides",
+    }
+    with pytest.raises(ValidationError):
+        NetworkSettings.model_validate({"proxy_pasword_id": "a typo is still refused"})
 
 
 def test_rendered_section_round_trips_and_holds_no_secret_field() -> None:

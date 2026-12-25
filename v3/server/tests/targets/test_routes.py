@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Callable
+import json
+import sqlite3
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from pydantic import ValidationError
 from signed_in_owner import SignedInOwner
 
 from palaia_hub.automations.dispatcher import AutomationDispatcher
@@ -278,7 +281,9 @@ async def test_an_automation_starts_a_palaia_agent_and_messages_the_messenger(
     sent: list[dict[str, Any]] = []
 
     class Agents:
-        async def on_automation(self, agent: str, automation: str, text: str) -> str:
+        async def on_automation(
+            self, agent: str, automation: str, text: str, *, delivery: str = ""
+        ) -> str:
             if agent != "scout":
                 raise LookupError(f"there is no agent {agent!r}")
             started.append((agent, automation, text))
@@ -318,7 +323,12 @@ class _Agents:
         self.state = state
         self.orders: list[str] = []
 
-    async def on_automation(self, agent: str, automation: str, text: str) -> str:
+    async def forget_deliveries(self, keep: Collection[str]) -> int:
+        return 0
+
+    async def on_automation(
+        self, agent: str, automation: str, text: str, *, delivery: str = ""
+    ) -> str:
         self.orders.append(text)
         return self.state
 
@@ -634,6 +644,18 @@ async def test_a_malformed_target_never_shows_a_credential(tmp_path: Path) -> No
                 {"name": "X-Trace", "value": "visible"},
             ],
         },
+        {
+            # rc24 review, M6: the credential typed into the prefix, next to
+            # a secret or to nothing at all.
+            "kind": "http",
+            "name": "prefixed",
+            "url": "https://h.example/in",
+            "headers": [
+                {"name": "Authorization ", "secret": "hook-token", "prefix": "SECRET-p1"},
+                {"name": "Authorization", "prefix": "SECRET-p2"},
+                {"name": "Authorization", "secret": "hook-token", "prefix": "SECRET-p3\n"},
+            ],
+        },
         {"kind": "http", "name": "bracket", "url": "https://[::1/in?token=SECRET-bracket"},
         {"kind": "http", "name": "closing", "url": "https://h.example]/in?token=SECRET-closing"},
         {"kind": "http", "name": "userbracket", "url": "https://ops:SECRET-ub@[::1/in"},
@@ -661,8 +683,60 @@ async def test_a_malformed_target_never_shows_a_credential(tmp_path: Path) -> No
         assert [h["value"] for h in headers[:3]] == ["***", "***", "***"]
         assert headers[2]["prefix"] == "***"
         assert headers[-1]["name"] == "X-Trace" and headers[-1]["value"] == "visible"
+        prefixed = by_name["prefixed"]["target"]["headers"]
+        assert [h["prefix"] for h in prefixed] == ["***", "***", "***"]
+        assert [h["name"] for h in prefixed] == ["***", "Authorization", "Authorization"]
         for name in ("bracket", "closing", "userbracket", "port", "space"):
             assert by_name[name]["target"]["url"] == "***"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        {"name": "***", "secret": "hook-token"},
+        {"name": "Authorization", "secret": "hook-token", "prefix": "***"},
+    ],
+)
+def test_a_hidden_header_sent_back_unchanged_is_refused(header: dict[str, str]) -> None:
+    """``***`` is a valid header name by its characters: saving a target's
+    view as it was shown made it valid, and sent the secret under that name."""
+    record = {"kind": "http", "name": "hook", "url": "https://h.example/", "headers": [header]}
+    with pytest.raises(ValidationError):
+        parse_target(record)
+
+
+async def test_a_routine_whose_outcome_could_not_be_written_is_not_fired_again(
+    tmp_path: Path,
+) -> None:
+    """The call went out, then the outbox could not be written (a full disk).
+    The hub keeps running and finds the row again: it may have arrived, just
+    as after a stop, also when the automation was switched off in between."""
+    svc, fake = service(
+        tmp_path,
+        lambda r: httpx.Response(200, json={"claude_code_session_url": "https://claude.ai/x"}),
+        secrets={"triage-token": TOKEN},
+    )
+    svc.store.create(parse_target(ROUTINE))
+    store, outbox, dispatcher = _dispatcher(tmp_path, svc)
+    automation = store.create(
+        name="triage", trigger_event="inbox.captured", action=TargetAction(target="triage")
+    )
+
+    def full(row_id: int) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    outbox.mark_delivered = full  # type: ignore[method-assign]
+    dispatcher.on_event(_event())
+    with pytest.raises(sqlite3.OperationalError):
+        await dispatcher.deliver_due()
+    store.set_enabled(automation.id, False)
+    await dispatcher.deliver_due()
+    store.set_enabled(automation.id, True)
+    outbox._conn.execute("UPDATE deliveries SET next_attempt_at = 0")
+    await dispatcher.deliver_due()
+    [row] = outbox.list_for_automation(automation.id, limit=5)
+    assert row.status == "unclear"
+    assert len(fake.requests) == 1
 
 
 async def test_an_automation_waits_as_long_as_the_target_asked(tmp_path: Path) -> None:
@@ -829,3 +903,37 @@ def test_sessions_kept_before_generations_existed_are_adopted(tmp_path: Path) ->
     generation = parse_target(MANAGED).session_generation()
     assert ledger.session_for("support", "telegram:ops:-1", generation) == "sesn_old"
     ledger.close()
+
+
+@pytest.mark.parametrize("missing", [(), ("source",), ("marker", "source")])
+async def test_a_retry_after_a_rename_sends_the_same_request(
+    tmp_path: Path, missing: tuple[str, ...]
+) -> None:
+    """The automation is renamed between two attempts (#1260 item 10): the
+    retry has the same ``Idempotency-Key``, so it must have the same body. A
+    row an earlier version queued without the marker (#1258 item 7: rc22) or
+    the source gets them once, kept before the first attempt."""
+    answers = iter([httpx.Response(503), httpx.Response(503), httpx.Response(200)])
+    svc, fake = service(tmp_path, lambda r: next(answers))
+    svc.store.create(
+        parse_target({"kind": "http", "name": "hook", "url": "https://h.example.com/"})
+    )
+    store, outbox, dispatcher = _dispatcher(tmp_path, svc)
+    automation = store.create(
+        name="old name", trigger_event="inbox.captured", action=TargetAction(target="hook")
+    )
+    dispatcher.on_event(_event())
+    [row] = outbox.all_rows()
+    rendered = {k: v for k, v in row.rendered_action.items() if k not in missing}
+    outbox._conn.execute("UPDATE deliveries SET rendered_action = ?", (json.dumps(rendered),))
+    await dispatcher.deliver_due()
+    store.update(automation.id, name="new name")
+    for _ in range(2):
+        outbox._conn.execute("UPDATE deliveries SET next_attempt_at = 0")
+        await dispatcher.deliver_due()
+    [row] = outbox.all_rows()
+    assert row.status == "delivered"
+    assert len(fake.requests) == 3
+    assert len({r.headers["idempotency-key"] for r in fake.requests}) == 1
+    assert len({r.content for r in fake.requests}) == 1
+    assert "'old name'" in fake.json()["source"]

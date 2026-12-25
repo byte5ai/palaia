@@ -114,7 +114,10 @@ async def test_containers_cannot_keep_the_old_route_when_a_switch_does_not_get_t
     assert await _gateway_answer(config_a, env_a["HTTPS_PROXY"]) != 407
 
     runtime.refuse = True
-    await service.update(NetworkSettings(route="proxy", proxy_url=B_URL, proxy_username="alice"))
+    await service.change(
+        NetworkSettings(route="proxy", proxy_url=B_URL, proxy_username="alice"),
+        {PROXY_PASSWORD_SECRET: "b-password"},
+    )
     env_b = await service.addon_route_env("browser", "env")
     assert env_b is not None
     # A gateway still running A refuses what the add-on gets for B.
@@ -161,7 +164,9 @@ async def test_a_late_status_answer_does_not_release_the_old_route(tmp_path: Pat
     refresh = asyncio.create_task(service.refresh_gateway())
     await runtime.asked.wait()
     runtime.fail = True
-    await service.update(NetworkSettings(route="proxy", proxy_url=B_URL))
+    await service.change(
+        NetworkSettings(route="proxy", proxy_url=B_URL), {PROXY_PASSWORD_SECRET: "b-password"}
+    )
     runtime.fail = False
     runtime.answer.set()
     await refresh
@@ -189,15 +194,19 @@ def _network_service(tmp_path: Path, store: SecretStore, runtime: FakeRuntime) -
         settings=NetworkSettings.model_validate(raw.get("network") or {}),
         config_path=config,
         home=tmp_path,
-        secrets_get=store.get,
         secret_store=store,
         runtime=runtime,
     )
     return service
 
 
-def _body(url: str, password: str) -> dict[str, Any]:
-    return {"route": "proxy", "proxy_url": url, "proxy_password": password}
+def _body(service: NetworkRouteService, url: str, password: str) -> dict[str, Any]:
+    return {
+        "route": "proxy",
+        "proxy_url": url,
+        "proxy_password": password,
+        "revision": service.revision,
+    }
 
 
 async def test_concurrent_saves_never_pair_one_proxy_with_the_others_password(
@@ -205,7 +214,9 @@ async def test_concurrent_saves_never_pair_one_proxy_with_the_others_password(
 ) -> None:
     """#1269 item 3: two dashboard tabs save different proxies at once. The
     first one's address write is slow; the second must not swap its
-    password in underneath."""
+    password in underneath, and as it starts from settings that are no
+    longer the current ones, it is refused. Two changes that do not say
+    where they start from (the service's own) keep their pairs as well."""
     store = SecretStore(tmp_path)
     runtime = FakeRuntime()
     service = _network_service(tmp_path, store, runtime)
@@ -230,10 +241,18 @@ async def test_concurrent_saves_never_pair_one_proxy_with_the_others_password(
         transport=httpx.ASGITransport(app=_router_app(service, store)), base_url="http://hub"
     ) as http:
         first, other = await asyncio.gather(
-            http.put("/api/network", json=_body(A_URL, "password-a")),
-            http.put("/api/network", json=_body(B_URL, "password-b")),
+            http.put("/api/network", json=_body(service, A_URL, "password-a")),
+            http.put("/api/network", json=_body(service, B_URL, "password-b")),
         )
-    assert first.status_code == other.status_code == 200
+    assert sorted([first.status_code, other.status_code]) == [200, 409]
+    await asyncio.gather(
+        *(
+            service.change(
+                NetworkSettings(route="proxy", proxy_url=url), {PROXY_PASSWORD_SECRET: password}
+            )
+            for url, password in ((B_URL, "password-b"), (A_URL, "password-a"))
+        )
+    )
     pairs = {A_URL: "password-a", B_URL: "password-b"}
     for config in runtime.configs:
         assert config is not None
@@ -249,6 +268,22 @@ class ProcessEnd(BaseException):
     """The hub's process ending in the middle of a save."""
 
 
+async def test_a_proxy_with_port_0_is_not_saved(tmp_path: Path) -> None:
+    """#1259: the gateway refuses port 0, so it is not stored either."""
+    store = SecretStore(tmp_path)
+    service = _network_service(tmp_path, store, FakeRuntime())
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_router_app(service, store)), base_url="http://hub"
+    ) as http:
+        refused = await http.put(
+            "/api/network", json=_body(service, "http://192.0.2.1:0", "password-a")
+        )
+    assert refused.status_code == 422
+    assert "between 1 and 65535" in refused.json()["detail"]
+    assert service.settings.proxy_url is None
+    assert service.credential("network-proxy-password") is None
+
+
 async def test_a_save_cut_off_between_its_writes_keeps_address_and_password_together(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -260,7 +295,7 @@ async def test_a_save_cut_off_between_its_writes_keeps_address_and_password_toge
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=_router_app(service, store)), base_url="http://hub"
     ) as http:
-        saved = await http.put("/api/network", json=_body(A_URL, "password-a"))
+        saved = await http.put("/api/network", json=_body(service, A_URL, "password-a"))
         assert saved.status_code == 200, saved.text
         from palaia_hub.modes import patch
 
@@ -269,7 +304,7 @@ async def test_a_save_cut_off_between_its_writes_keeps_address_and_password_toge
 
         monkeypatch.setattr(patch, "replace_config_section", process_end)
         with pytest.raises(ProcessEnd):
-            await http.put("/api/network", json=_body(B_URL, "password-b"))
+            await http.put("/api/network", json=_body(service, B_URL, "password-b"))
 
     restarted = _network_service(tmp_path, SecretStore(tmp_path), FakeRuntime())
     await restarted.start()
@@ -293,7 +328,9 @@ async def test_an_add_on_counts_as_on_its_route_only_once_its_container_is(
     await service.apply()
     stuck = addons.routes["busy"]
 
-    await service.update(NetworkSettings(route="proxy", proxy_url=B_URL))
+    await service.change(
+        NetworkSettings(route="proxy", proxy_url=B_URL), {PROXY_PASSWORD_SECRET: "b-password"}
+    )
     addons.routes["busy"] = stuck  # its container did not change
     rows = {row["id"]: row for row in (await service.status())["components"]}
     assert rows["addon:busy"]["enforced"] is not True

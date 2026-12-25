@@ -702,3 +702,83 @@ async def test_a_bad_secret_is_a_tool_error_not_a_crash(channel_service: Telegra
         )
     assert result.is_error
     assert "telegram_channel_open" in result.content[0].text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("looked_up_for", ["rule", "grant"])
+async def test_no_prompt_goes_out_when_the_channel_moves_during_a_name_lookup(
+    directory: DirectoryService, api: FakeBotApi, looked_up_for: str
+) -> None:
+    """#1260 item 6: palaia asks Telegram for the chat's public name before a
+    tool prompt; another session took the channel over meanwhile, and the old
+    session's prompt still went out. The lookup is the rule's (the rule does
+    not name the chat by id) or the tool set's grant's."""
+    by_rule = looked_up_for == "rule"
+    service = TelegramService(
+        TelegramSettings.model_validate(
+            {
+                "bots": [{"key": "personal", "token_secret": "telegram_personal"}],
+                "routes": [
+                    {
+                        "bot": "personal",
+                        "chat": "@opsroom" if by_rule else "-1005",
+                        "senders": [7],
+                        "destination": {
+                            "kind": "session",
+                            "session": "laptop",
+                            "profile": "default",
+                        },
+                    }
+                ],
+                "grants": [
+                    {
+                        "profile": "default",
+                        "bots": ["personal"],
+                        "chats": ["-1005" if by_rule else "@opsroom"],
+                    }
+                ],
+            }
+        ),
+        api,
+        FakeSecrets({"telegram_personal": "1:AAH-test"}),
+        directory=directory,
+    )
+    channels = service.channels
+    assert channels is not None
+    old = await channels.open(profile="default", name="laptop")
+
+    async def wait() -> Any:
+        return await channels.wait(
+            profile="default",
+            handle=old.handle,
+            session_secret=old.session_secret,
+            wait_seconds=0,
+        )
+
+    await wait()
+    update = message_update(1, chat_id=-1005, chat_username="opsroom", text="hi")
+    await service.handle_update("personal", update)
+    [message] = (await wait()).messages
+    assert message.approver
+    api.chat_usernames["-1005"] = "opsroom"
+
+    async def prompt() -> Any:
+        return await service.relay_prompt(
+            profile="default",
+            handle=old.handle,
+            session_secret=old.session_secret,
+            parts=["Claude wants to use Bash"],
+        )
+
+    assert len((await prompt()).sent) == 1  # it does go out while it holds the channel
+    ask = api.get_chat
+
+    async def taken_over_meanwhile(token: str, *, chat_id: str) -> dict[str, Any]:
+        answer = await ask(token, chat_id=chat_id)
+        await channels.open(profile="default", name="laptop", takeover=True)
+        return answer
+
+    api.get_chat = taken_over_meanwhile  # type: ignore[method-assign]
+    result = await prompt()
+    assert (result.sent, result.skipped) == ([], 1)
+    assert len(api.sent) == 1

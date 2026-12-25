@@ -50,14 +50,20 @@ const SETUP_COMMAND = "palaia agents setup";
 type Text = (typeof computersTabMessages)["byLocale"]["en"];
 type ReportFile = NonNullable<AgentDeviceReport["files"]>[number];
 
+/** The report of a computer palaia is set up on. After `palaia agents
+ * remove` the last report names no app: nothing is set up there any more. */
+function setUpReport(device: AgentDevice): AgentDeviceReport | null {
+  return (device.report?.apps ?? []).length > 0 ? (device.report ?? null) : null;
+}
+
 /** One word for the whole computer. */
 function overall(device: AgentDevice, t: Text): { tone: StatusTone; word: string } {
   if (device.stopped) return { tone: "neutral", word: t.stateStopped };
-  const report = device.report;
+  const report = setUpReport(device);
   if (!report) return { tone: "neutral", word: t.stateNotSetUp };
   const trouble =
     (report.files ?? []).some((f) => ["changed", "removed", "damaged", "error"].includes(f.state)) ||
-    (report.hooks ?? []).some((h) => h.state === "changed" || h.state === "damaged");
+    (report.hooks ?? []).some((h) => ["changed", "damaged", "error"].includes(h.state));
   if (trouble) return { tone: "warn", word: t.stateAttention };
   if ((report.hooks ?? []).some((h) => h.state === "waiting")) {
     return { tone: "info", word: t.stateWaiting };
@@ -86,7 +92,7 @@ function ComputerCard({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const state = overall(device, t);
-  const report = device.report;
+  const report = setUpReport(device);
   const files = (report?.files ?? []).map((file, index) => ({ ...file, id: `${index}` }));
   const waiting = (report?.hooks ?? []).filter((hook) => hook.state === "waiting");
   const hookName = (id: string) => doc.hooks.find((hook) => hook.id === id)?.name ?? id;

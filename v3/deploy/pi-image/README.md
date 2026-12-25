@@ -102,7 +102,8 @@ Raspberry Pi OS Lite.
   brings the AI tools helper and its units, and itself with its
   configuration and units, to that version (copied out of the image, as
   the installer does; issue #1237) and restarts both units; if the new
-  version does not answer, it restores the file, the helper, the updater
+  version does not answer, or a file cannot be written or a unit that ran
+  before does not run again, it restores the file, the helper, the updater
   and their units and restarts the old one.
   `palaia-updater-setup.service` writes `host/updater.json` once palaia
   runs, which turns the button on. See the deploy README's "The update

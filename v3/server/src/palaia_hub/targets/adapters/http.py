@@ -14,6 +14,16 @@ from .base import CallContext, CallFailed, CallOutcome, check_status, host_of, s
 
 _CDATA_OPEN = "<![CDATA["
 _CDATA_CLOSE = "]]>"
+#: What can hold the text ``<![CDATA[`` without opening a section (a comment,
+#: a processing instruction, an entity declaration's quoted value), and the
+#: sections themselves. Unclosed, each runs to the end.
+_XML_OPAQUE = re.compile(
+    r"<!--.*?(?:-->|\Z)"
+    r"|<\?.*?(?:\?>|\Z)"
+    r"|<!ENTITY\s(?:\"[^\"]*\"|'[^']*'|[^\"'>])*(?:>|\Z)"
+    r"|<!\[CDATA\[(?P<cdata>.*?)(?:\]\]>|\Z)",
+    re.DOTALL,
+)
 
 
 def _encode(value: str, encoding: BodyEncoding, *, cdata: bool = False) -> str:
@@ -35,20 +45,13 @@ def _encode(value: str, encoding: BodyEncoding, *, cdata: bool = False) -> str:
 
 def _cdata_sections(template: str) -> list[tuple[int, int]]:
     """Where ``template``'s CDATA sections are: ``(start, end)`` of each
-    section's content. An unclosed section runs to the end."""
-    sections: list[tuple[int, int]] = []
-    position = 0
-    while True:
-        opened = template.find(_CDATA_OPEN, position)
-        if opened < 0:
-            return sections
-        start = opened + len(_CDATA_OPEN)
-        closed = template.find(_CDATA_CLOSE, start)
-        end = closed if closed >= 0 else len(template)
-        sections.append((start, end))
-        if closed < 0:
-            return sections
-        position = closed + len(_CDATA_CLOSE)
+    section's content. The opening marker written inside a comment opens
+    none (issue #1260). An unclosed section runs to the end."""
+    return [
+        found.span("cdata")
+        for found in _XML_OPAQUE.finditer(template)
+        if found.group("cdata") is not None
+    ]
 
 
 def render_body(template: str, values: dict[str, str], *, encoding: BodyEncoding) -> str:

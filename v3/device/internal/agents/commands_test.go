@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,8 +106,8 @@ func TestSetupSyncAndRemoveLeaveNoTrace(t *testing.T) {
 		a.ProjectContent["palaia"] = map[string]string{"agents": "Project text.", "claude-local": "Project text."}
 	})
 	out := w.must("", "setup", "--app", "claude-code-cli", "--app", "codex", "--hook", "--files", "--yes")
-	if !strings.Contains(out, "/hooks") {
-		t.Errorf("setup does not tell about trusting the hook in Codex:\n%s", out)
+	if !strings.Contains(out, "/hooks") || !strings.Contains(out, "session-start hook") || !strings.Contains(out, "your own hooks change") {
+		t.Errorf("setup does not tell which hooks Codex asks to trust once and which again:\n%s", out)
 	}
 	if got := read(t, filepath.Join(w.claude, "CLAUDE.md")); got != "# My own rules\n- be brief\n\n"+block("Global agent text.") {
 		t.Errorf("CLAUDE.md:\n%s", got)
@@ -271,8 +272,12 @@ func TestStopRemovesEverythingAndSyncRestores(t *testing.T) {
 		t.Errorf("status after stop does not say so:\n%s", out)
 	}
 	l := w.local()
-	if !l.Stopped || l.Apps[appClaude] == nil || l.Approved["h-1"] == nil {
+	if !l.Stopped || l.Apps[appClaude] == nil {
 		t.Errorf("choices not kept: %+v", l)
+	}
+	// The approvals are gone (SPEC-710): resuming needs a new one.
+	if len(l.Approved) != 0 || len(l.Pending) != 0 {
+		t.Errorf("approvals kept after a stop: %+v %+v", l.Approved, l.Pending)
 	}
 	if code, _, _ := w.run("", "hook", "h-1"); code != 0 {
 		t.Errorf("hook on a stopped computer: exit %d", code)
@@ -284,8 +289,15 @@ func TestStopRemovesEverythingAndSyncRestores(t *testing.T) {
 		t.Errorf("not restored:\n%s", got)
 	}
 	s := read(t, filepath.Join(w.claude, "settings.json"))
-	if !strings.Contains(s, "agents hook briefing") || !strings.Contains(s, "agents hook h-1") {
-		t.Errorf("hooks not restored:\n%s", s)
+	if !strings.Contains(s, "agents hook briefing") || strings.Contains(s, "agents hook h-1") {
+		t.Errorf("after resuming, the briefing hook must be back and h-1 must wait:\n%s", s)
+	}
+	if l := w.local(); l.Approved["h-1"] != nil || l.Pending["h-1"] == nil {
+		t.Errorf("h-1 does not wait for approval: %+v %+v", l.Approved, l.Pending)
+	}
+	w.must("", "approve", "--yes")
+	if s := read(t, filepath.Join(w.claude, "settings.json")); !strings.Contains(s, "agents hook h-1") {
+		t.Errorf("h-1 not written after the new approval:\n%s", s)
 	}
 }
 
@@ -828,4 +840,258 @@ func jsonString(t *testing.T, s string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// The person's settings.json has a Stop hook already, so palaia's Stop entry
+// comes before its SessionStart one in the file.
+func TestOwnEventOrderIsNoLocalChange(t *testing.T) {
+	w := newWorld(t)
+	path := filepath.Join(w.claude, "settings.json")
+	write(t, path, `{
+  "hooks": {
+    "Stop": [{"hooks": [{"type": "command", "command": "~/bin/done.sh"}]}]
+  }
+}
+`)
+	hook := func(version int, cmd string) {
+		w.h.SetAgents(func(a *fakehub.Agents) {
+			a.Hooks = []fakehub.AgentsHook{{ID: "h-1", Name: "end", Event: "stop", Command: cmd, TimeoutS: 5, Apps: []string{appClaude}, Version: version}}
+		})
+	}
+	hook(1, "true")
+	w.must("", "setup", "--hook", "--no-files", "--yes")
+	w.must("", "approve", "--yes")
+	w.must("", "sync")
+	if hf := w.local().HookFiles[path]; hf == nil || hf.State != stInSync {
+		t.Fatalf("reported as changed without a change: %+v", hf)
+	}
+	hook(2, "echo 2")
+	w.must("", "sync")
+	w.must("", "approve", "--yes")
+	if hf := w.local().HookFiles[path]; hf == nil || hf.State != stInSync {
+		t.Fatalf("after a new version: %+v", hf)
+	}
+	// A real change is still one.
+	write(t, path, strings.Replace(read(t, path), `"timeout": 5`, `"timeout": 6`, 1))
+	w.must("", "sync")
+	if hf := w.local().HookFiles[path]; hf == nil || hf.State != stChanged {
+		t.Errorf("a local change is not reported: %+v", hf)
+	}
+}
+
+func TestApproveTheSameHookTwice(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.h.SetAgents(func(a *fakehub.Agents) {
+		a.Hooks = []fakehub.AgentsHook{{ID: "h-1", Name: "one", Event: "stop", Command: "true", TimeoutS: 5, Apps: []string{appCodex}, Version: 1}}
+	})
+	w.must("", "setup", "--no-hook", "--no-files", "--yes")
+	if out := w.must("", "approve", "h-1", "h-1", "--yes"); !strings.Contains(out, "1 hook(s) approved") {
+		t.Errorf("approve h-1 h-1:\n%s", out)
+	}
+	if l := w.local(); l.Approved["h-1"] == nil || l.Pending["h-1"] != nil {
+		t.Errorf("approved %+v pending %+v", l.Approved, l.Pending)
+	}
+}
+
+// A hook config palaia cannot write: neither the commands nor the hub are
+// told that its hooks are in place.
+func TestHookWriteErrorsAreReported(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder this user cannot write to")
+	}
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	w.h.SetAgents(func(a *fakehub.Agents) {
+		a.Hooks = []fakehub.AgentsHook{{ID: "h-1", Name: "one", Event: "stop", Command: "true", TimeoutS: 5, Apps: []string{appCodex}, Version: 1}}
+	})
+	readOnly := func(on bool) {
+		if err := os.Chmod(w.codex, map[bool]os.FileMode{true: 0o555, false: 0o755}[on]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	states := func() map[string]string {
+		reps := w.h.AgentsReports()
+		out := map[string]string{}
+		for _, h := range reps[len(reps)-1].Hooks {
+			out[h.ID] = h.State
+			if h.State == stError && h.Detail == "" {
+				t.Errorf("no reason given for %s", h.ID)
+			}
+		}
+		return out
+	}
+	readOnly(true)
+	t.Cleanup(func() { readOnly(false) })
+	code, out, errs := w.run("", "setup", "--hook", "--no-files", "--yes")
+	if code == 0 || !strings.Contains(errs, "~/.codex/hooks.json") || strings.Contains(out, "trust") {
+		t.Errorf("setup: exit %d\n%s%s", code, out, errs)
+	}
+	if st := states(); st["briefing"] != stError || st["h-1"] != stError {
+		t.Errorf("reported %v", st)
+	}
+	if code, out, errs := w.run("", "approve", "--yes"); code == 0 || strings.Contains(out, "approved and written") || !strings.Contains(errs, "keep waiting") {
+		t.Errorf("approve: exit %d\n%s%s", code, out, errs)
+	}
+	if code, _, errs := w.run("", "sync", "--quiet"); code == 0 || !strings.Contains(errs, "~/.codex/hooks.json") {
+		t.Errorf("sync: exit %d %s", code, errs)
+	}
+	readOnly(false)
+	w.must("", "sync")
+	w.must("", "approve", "--yes")
+	if st := states(); st["briefing"] != stApproved || st["h-1"] != stApproved {
+		t.Errorf("reported after the fix %v", st)
+	}
+}
+
+func TestSyncReadsTheRemotesAgain(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := makeRepo(t, filepath.Join(w.home, "r"), "https://github.com/o/one")
+	w.h.SetAgents(func(a *fakehub.Agents) {
+		for _, p := range []string{"one", "two"} {
+			a.Projects["github.com/o/"+p] = fakehub.AgentsProject{ID: p, Name: p}
+			a.ProjectContent[p] = map[string]string{"agents": "Project " + p}
+		}
+	})
+	w.must("", "setup", "--no-hook", "--files", "--yes")
+	w.must("", "repo", "add", repo, "--yes")
+	config := filepath.Join(repo, ".git", "config")
+	write(t, config, strings.Replace(read(t, config), "o/one", "o/two", 1))
+	if out := w.must("", "diff"); !strings.Contains(out, "Project two") {
+		t.Errorf("diff compares with the old project:\n%s", out)
+	}
+	if out := w.must("", "sync", "--dry-run"); !strings.Contains(out, "would update") {
+		t.Errorf("dry run:\n%s", out)
+	}
+	w.must("", "sync")
+	if got := read(t, filepath.Join(repo, "AGENTS.md")); got != block("Project two") {
+		t.Errorf("AGENTS.md:\n%s", got)
+	}
+	if r := w.local().repo(repo); !reflect.DeepEqual(r.Remotes, []string{"github.com/o/two"}) {
+		t.Errorf("stored remotes %v", r.Remotes)
+	}
+	// A repo that cannot be read now keeps its project.
+	if err := os.Rename(config, config+".away"); err != nil {
+		t.Fatal(err)
+	}
+	w.must("", "sync")
+	if got := read(t, filepath.Join(repo, "AGENTS.md")); got != block("Project two") {
+		t.Errorf("AGENTS.md with an unreadable config:\n%s", got)
+	}
+}
+
+func TestSharedExcludeStaysForTheOtherWorktree(t *testing.T) {
+	for _, first := range []string{"main", "wt"} {
+		t.Run(first+" removed first", func(t *testing.T) {
+			w := newWorld(t)
+			if err := os.MkdirAll(w.codex, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			dirs := map[string]string{"main": makeRepo(t, filepath.Join(w.home, "main"), "https://github.com/o/r"), "wt": filepath.Join(w.home, "wt")}
+			makeWorktree(t, dirs["main"], dirs["wt"])
+			exclude := filepath.Join(dirs["main"], ".git", "info", "exclude")
+			before := read(t, exclude)
+			w.h.SetAgents(func(a *fakehub.Agents) {
+				a.Projects["github.com/o/r"] = fakehub.AgentsProject{ID: "r", Name: "r"}
+				a.ProjectContent["r"] = map[string]string{"agents": "text"}
+			})
+			w.must("", "setup", "--no-hook", "--files", "--yes")
+			w.must("", "repo", "add", dirs["main"], "--yes")
+			w.must("", "repo", "add", dirs["wt"], "--yes")
+			second := map[string]string{"main": "wt", "wt": "main"}[first]
+			w.must("", "repo", "remove", dirs[first])
+			if got := read(t, exclude); got != before+"/AGENTS.md\n" {
+				t.Errorf("the line %s still needs is gone:\n%s", second, got)
+			}
+			w.must("", "repo", "remove", dirs[second])
+			if got := read(t, exclude); got != before {
+				t.Errorf("left behind:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestOfflineBriefingKeepsFoldersOfOneRepoApart(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(w.codex, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	repo := makeRepo(t, filepath.Join(w.home, "mono"), "https://github.com/o/mono")
+	a, b, c := filepath.Join(repo, "a"), filepath.Join(repo, "b"), filepath.Join(repo, "c")
+	for _, dir := range []string{a, b, c} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.h.SetAgents(func(ag *fakehub.Agents) {
+		ag.Briefing[appCodex] = "general"
+		ag.Folders = map[string]fakehub.AgentsProject{filepath.ToSlash(a): {ID: "pa", Name: "A"}, filepath.ToSlash(b): {ID: "pb", Name: "B"}}
+		ag.BriefingProject["pa"], ag.BriefingProject["pb"] = "; rules of A", "; rules of B"
+	})
+	w.must("", "setup", "--hook", "--no-files", "--yes")
+	start := func(dir string) string {
+		return w.must(`{"cwd": "`+filepath.ToSlash(dir)+`"}`, "hook", "briefing", "--app", appCodex)
+	}
+	start(a)
+	start(b)
+	w.h.SetAgents(func(ag *fakehub.Agents) { ag.Down = true })
+	if out := start(a); !strings.Contains(out, "rules of A") || strings.Contains(out, "rules of B") {
+		t.Errorf("offline in a: %s", out)
+	}
+	if out := start(b); !strings.Contains(out, "rules of B") || strings.Contains(out, "rules of A") {
+		t.Errorf("offline in b: %s", out)
+	}
+	// A folder the hub was never asked about gets no project's rules.
+	if out := start(c); strings.Contains(out, "rules of") {
+		t.Errorf("offline in c: %s", out)
+	}
+	// Nor does a known one whose remotes are others now.
+	config := filepath.Join(repo, ".git", "config")
+	write(t, config, strings.Replace(read(t, config), "o/mono", "o/other", 1))
+	if out := start(a); strings.Contains(out, "rules of") {
+		t.Errorf("offline in a after its remote changed: %s", out)
+	}
+}
+
+func TestRememberedFoldersAreBounded(t *testing.T) {
+	l := newLocal()
+	at := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	for i := range maxFolders + 1 {
+		l.rememberFolder(filepath.Join("/w", strconv.Itoa(i)), "p", nil, at.Add(time.Duration(i)*time.Minute))
+	}
+	if len(l.FolderProjects) != maxFolders || l.folderProject("/w/0", nil) != "" || l.folderProject("/w/1", nil) != "p" {
+		t.Errorf("%d folders kept, oldest %q", len(l.FolderProjects), l.folderProject("/w/0", nil))
+	}
+}
+
+// 50 repos with three files of 8,000 characters each: more than 1 MiB.
+func TestSyncOfManyRepos(t *testing.T) {
+	w := newWorld(t)
+	setupAllApps(t, w)
+	text := strings.Repeat("ä", 7999) + "."
+	w.h.SetAgents(func(a *fakehub.Agents) {
+		a.Projects["github.com/o/r"] = fakehub.AgentsProject{ID: "r", Name: "r"}
+		a.ProjectContent["r"] = map[string]string{slotAgents: text, slotGemini: text, slotClaudeLocal: text}
+	})
+	w.must("", "setup", "--hook", "--files", "--yes")
+	l := w.local()
+	var last string
+	for i := range 50 {
+		last = makeRepo(t, filepath.Join(w.home, "r"+strconv.Itoa(i)), "https://github.com/o/r")
+		l.Repos = append(l.Repos, Repo{Path: last, Key: repoKey(last), Remotes: []string{"github.com/o/r"}})
+	}
+	if err := l.save(); err != nil {
+		t.Fatal(err)
+	}
+	w.must("", "sync", "--quiet")
+	if got := read(t, filepath.Join(last, "GEMINI.md")); got != block(text) {
+		t.Errorf("GEMINI.md has %d bytes", len(got))
+	}
 }

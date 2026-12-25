@@ -88,9 +88,10 @@ the content (its first line, `From … in …`), never in the label or the HTTP
 body's `source` field.
 
 The marker is drawn at random for every call, so the content cannot fake
-the end of the label. A retry of the same call keeps its marker (an
-automation keeps it in its outbox row), so it sends the same body under the
-same `Idempotency-Key`. This is the same idea as Claude Code's own
+the end of the label. A retry of the same call keeps its marker and its
+source (an automation keeps both in its outbox row, so renaming it in
+between changes nothing), and so sends the same body under the same
+`Idempotency-Key`. This is the same idea as Claude Code's own
 `<routine-fire-payload>` wrapper: the target's saved instructions decide what
 to do with the content.
 
@@ -125,7 +126,12 @@ to do with the content.
   palaia stops during a call, the call is made again after the restart
   only for a kind that recognises a retry (HTTP with `retry` on, ChatGPT);
   for a routine or a Managed Agent the delivery is marked `unclear` and
-  not sent again.
+  not sent again. The same holds when palaia keeps running but could not
+  write the outcome down (a full disk).
+- A Telegram message that Telegram delivers again is handed over again only
+  when no attempt before can have arrived: one that may have arrived counts,
+  also when later attempts never connected. When its rule was changed
+  meanwhile, it needs a free call under the new target's and rule's limits.
 
 ## 5. The kinds in detail
 
@@ -141,7 +147,7 @@ optional `label`, `enabled` and `max_calls_per_hour`.
 | `url` / `url_secret` | the address, or the secret that holds it (Zapier, Make and n8n webhook addresses are credentials). A plain `url` with a user name or password (`user:pass@host`) or a token-like query parameter (`token`, `api_key`, `key`, `secret`, `sig`, …) is refused: store such an address as a secret |
 | `headers` | list of `{name, value}` or `{name, secret, prefix}`; a name is a header token, and a value or prefix holds no line break or other control character (a tab is allowed) |
 | `body_template` | default `{"text": "{{text}}", "source": "{{source}}", "id": "{{id}}", "untrusted": true}` |
-| `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`; inside a `<![CDATA[…]]>` section as is, with a `]]>` in the value split across two sections), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
+| `content_type` | default `application/json`. Each value is encoded for the type: JSON-escaped (`application/json`, `+json`; the result must be valid JSON), as one form value (`application/x-www-form-urlencoded`), XML-escaped (`application/xml`, `text/xml`, `+xml`; inside a `<![CDATA[…]]>` section as is, with a `]]>` in the value split across two sections; the marker written inside a comment opens no section), or as is (`text/plain`). A template with placeholders is refused for any other type, since the content could change the body's structure |
 | `private_network` | allow an address on palaia's own network (off by default) |
 | `retry` | retry a failed call (default on) |
 | `timeout_seconds` | 1–120, default 15: the limit for each step (connecting, sending, each read); a whole call takes at most twice as long. The answer's body is not read, its status says whether the call was taken |
@@ -190,6 +196,8 @@ Fields: `api_key_secret` (a Claude Platform API key), `agent_id`
   starts a new one once. Kept sessions belong to the target's agent,
   `agent_version`, `environment_id` and `api_key_secret`: changing one of
   these starts new sessions; changing the label or the limit keeps them.
+  A change made by hand in `targets.yaml` counts the same, from the next
+  start.
 - `new`: a new session for every call.
 - `fixed`: always `session_id` (`sesn_…`), an existing session you name.
 
@@ -264,10 +272,13 @@ are not documented. Runs use the workspace's shared credits.
   with a password or a token) shows as `***` in every view; the file keeps
   it until the target is saved with a secret instead. This fails closed: a
   header whose name is not a clean token (`Authorization ` with a trailing
-  space) shows `***` for its name, value and prefix, and an address that does
+  space) shows `***` for its name, value and prefix, also when it names a
+  secret; a credential header shows its prefix only when the header breaks no
+  rule; and an address that does
   not parse cleanly (an unbalanced IPv6 bracket, a port out of range, user
   info, a space or backslash) shows as `***` as a whole. Such an address is
-  also refused when a target is saved. A record
+  also refused when a target is saved, and so is `***` itself as an address,
+  a header name or a prefix. A record
   palaia cannot read at all (an unknown `kind`, a missing field) is kept in
   the file unchanged and named in the hub log; the other targets work.
 

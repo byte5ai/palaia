@@ -1251,9 +1251,10 @@ export interface components {
          * @description ``PUT /api/network``: the settings, and optionally a new credential.
          *
          *     A credential given here is stored only when the settings are accepted,
-         *     in the same step: a proxy address the hub refuses never leaves its new
-         *     password with the proxy configured before. Omitted, the stored one
-         *     stays. Never echoed back.
+         *     with the address it belongs to: the proxy's address and user name, or
+         *     the exit node. Omitted, the stored one stays while its address does; a
+         *     request that changes the address must give the new one's credential or
+         *     say that there is none. Never echoed back.
          */
         NetworkRouteIn: {
             /**
@@ -1276,6 +1277,18 @@ export interface components {
             proxy_password?: string | null;
             /** Tailscale Auth Key */
             tailscale_auth_key?: string | null;
+            /**
+             * No Proxy Password
+             * @default false
+             */
+            no_proxy_password: boolean;
+            /**
+             * No Tailscale Auth Key
+             * @default false
+             */
+            no_tailscale_auth_key: boolean;
+            /** Revision */
+            revision: string;
         };
         /** NetworkRouteOut */
         NetworkRouteOut: {
@@ -1294,8 +1307,14 @@ export interface components {
             tailscale_exit_node: string | null;
             /** Tailscale Auth Key Set */
             tailscale_auth_key_set: boolean;
+            /** Proxy Password Asked */
+            proxy_password_asked: boolean;
+            /** Tailscale Auth Key Asked */
+            tailscale_auth_key_asked: boolean;
             /** Components */
             components: components["schemas"]["NetworkComponentOut"][];
+            /** Revision */
+            revision: string;
         };
         /** NetworkStatusOut */
         NetworkStatusOut: {

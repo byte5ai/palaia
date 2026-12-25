@@ -2800,7 +2800,12 @@ updater_source() {
 #                       it restores the file and restarts the old version.
 #                       The helper for the AI tools and its two units come
 #                       out of the new image with it (issue #1237), as the
-#                       installer takes them, and go back with it.
+#                       installer takes them, and go back with it. Every
+#                       failure after the first replaced file (a full disk,
+#                       a unit that ran before and does not start again)
+#                       puts all of them back, by a rename, and starts the
+#                       units that ran before again. None of that needs free
+#                       space or a log that can be written.
 #
 # The add-on supervisor counts as started once Docker reports it healthy:
 # every install path gives it its own health check (it listens on its
@@ -2835,6 +2840,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from collections.abc import Callable, Iterator
 from typing import Any
 
 UPDATER_VERSION = 1
@@ -2903,6 +2909,9 @@ UPDATER_CONF = "updater.conf"
 UPDATER_PATH_UNIT = WATCHER
 UPDATER_SERVICE = "palaia-updater.service"
 UPDATER_SETUP_SERVICE = "palaia-updater-setup.service"
+#: The Pi's environment file with the image to run, by the name its
+#: :class:`HostFiles` knows it.
+ENV_NAME = "palaia.env"
 MAX_DOWNLOAD_BYTES = 4 * 1024 * 1024
 MAX_MANIFEST_BYTES = 2 * 1024 * 1024
 LOG_TAIL_LINES = 20
@@ -2922,7 +2931,9 @@ def now() -> str:
 
 
 def say(line: str) -> None:
-    print(f"palaia-updater: {line}", flush=True)
+    # The journal may take no more lines (a full disk); nothing waits for that.
+    with contextlib.suppress(Exception):
+        print(f"palaia-updater: {line}", flush=True)
 
 
 class Rejected(Exception):
@@ -2937,7 +2948,14 @@ class Stopped(BaseException):
     """A stop signal (systemctl stop, shutdown, timeout) arrived mid-run."""
 
 
+_STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+
+
 def _on_signal(signum: int, _frame: object) -> None:
+    # The run ends with the first one: a second must not interrupt putting
+    # things back and writing the final status.
+    for each in _STOP_SIGNALS:
+        signal.signal(each, signal.SIG_IGN)
     raise Stopped(signal.Signals(signum).name)
 
 
@@ -2992,6 +3010,14 @@ def valid_version(value: object) -> bool:
 
 
 # --- the shared directory -----------------------------------------------------
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    """All of ``data``: a disk that fills up may take a part of it without
+    an error, which only the next write then reports."""
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view) :]
 
 
 class HostDir:
@@ -3058,14 +3084,14 @@ class HostDir:
             dir_fd=self.fd,
         )
         try:
-            os.write(fd, data)
-            os.fchmod(fd, 0o644)
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        try:
+            try:
+                _write_all(fd, data)
+                os.fchmod(fd, 0o644)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
             os.rename(tmp, name, src_dir_fd=self.fd, dst_dir_fd=self.fd)
-        except OSError:
+        except BaseException:
             self.remove(tmp)
             raise
 
@@ -3138,7 +3164,7 @@ def _write_root_file(path: str, data: bytes, mode: int) -> None:
     os.makedirs(directory, mode=0o755, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=directory, prefix=".palaia-updater-")
     try:
-        os.write(fd, data)
+        _write_all(fd, data)
         os.fchmod(fd, mode)
         os.fsync(fd)
         os.close(fd)
@@ -3397,7 +3423,7 @@ def log_tail(path: str | None) -> list[str]:
         with open(path, "rb") as handle:
             handle.seek(0, os.SEEK_END)
             handle.seek(max(0, handle.tell() - 65536))
-            text = handle.read().decode("utf-8", "replace")
+            text = handle.read(65536).decode("utf-8", "replace")
     except OSError:
         return []
     lines = [_clean(line) for line in text.splitlines()]
@@ -3427,22 +3453,44 @@ class Run:
             "finished_at": None,
         }
         self.log_path: str | None = None
-        #: A final state (done, failed, rejected) has been written.
+        #: A final state (done, failed, rejected) has been reached.
         self.final = False
+        #: It could not be written yet (a full disk): :meth:`settle` tries again.
+        self.unwritten = False
 
     def write(self, state: str, message: str) -> None:
-        self.final = state != "running"
         self.status["state"] = state
         self.status["message"] = message
         self.status["log_tail"] = log_tail(self.log_path)
         self.status["finished_at"] = None if state == "running" else now()
-        self.host.write_json(STATUS, self.status)
         say(f"{state}: {message}")
+        if state == "running":
+            self.host.write_json(STATUS, self.status)
+            return
+        self.final = True
+        self.unwritten = True
+        self.settle()
+
+    def settle(self) -> None:
+        """Writes the final status, if that did not work yet."""
+        if not self.unwritten:
+            return
+        try:
+            self.host.write_json(STATUS, self.status)
+        except OSError as exc:
+            say(f"could not write the status: {exc}")
+        else:
+            self.unwritten = False
 
     def note(self, line: str) -> None:
+        """One line in the log. Never fails: nothing an update does, least of
+        all undoing it, depends on the log."""
+        self._log(f"palaia-updater: {line}\n".encode("utf-8", "replace"))
+
+    def _log(self, data: bytes) -> None:
         if self.log_path:
-            with open(self.log_path, "a", encoding="utf-8") as handle:
-                handle.write(f"palaia-updater: {line}\n")
+            with contextlib.suppress(Exception), open(self.log_path, "ab") as handle:
+                handle.write(data)
 
     # Requests that arrive while this one runs are rejected right away.
     def reject_newcomer(self) -> None:
@@ -3464,20 +3512,30 @@ class Run:
             "started_at": now(),
             "finished_at": now(),
         }
-        self.host.write_json(STATUS, rejected)
+        try:
+            self.host.write_json(STATUS, rejected)
+        except OSError as exc:
+            # A full disk: no reason to break off the update that runs.
+            say(f"could not write the status of a request that was not carried out: {exc}")
+            return
         say("rejected a request that arrived while an update was running")
 
     def step(self, argv: list[str], env: dict[str, str] | None = None) -> int:
         """Runs one command with its output in the log; watches for new
         requests while it runs."""
         assert self.log_path
-        with open(self.log_path, "ab") as log:
+        try:
+            log = open(self.log_path, "ab", buffering=0)  # noqa: SIM115 - closed below
+        except OSError:
+            # It runs without a log rather than not at all.
+            log = open(os.devnull, "ab", buffering=0)  # noqa: SIM115 - closed below
+        with log:
             try:
                 proc = subprocess.Popen(
                     argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env
                 )
             except OSError as exc:
-                log.write(f"palaia-updater: could not start {argv[0]}: {exc}\n".encode())
+                self.note(f"could not start {argv[0]}: {exc}")
                 return 127
             deadline = time.monotonic() + STEP_TIMEOUT
             try:
@@ -3490,7 +3548,7 @@ class Run:
                     if time.monotonic() > deadline:
                         proc.kill()
                         proc.wait()
-                        log.write(b"palaia-updater: stopped after the time limit\n")
+                        self.note("stopped after the time limit")
                         return 124
             except BaseException:
                 # Stopped (or crashed) while it ran: never leave it behind.
@@ -3554,7 +3612,7 @@ def _download(url: str, path: str) -> None:
         raise ValueError("the download is not a complete palaia installer")
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
-        os.write(fd, data)
+        _write_all(fd, data)
     finally:
         os.close(fd)
 
@@ -3661,20 +3719,18 @@ def _read_plain_file(path: str, limit: int) -> tuple[bytes, int] | None:
         os.close(fd)
 
 
-def _restore_file(path: str, saved: tuple[bytes, int] | None) -> None:
-    if saved is None:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(path)
-    else:
-        _write_root_file(path, saved[0], saved[1])
+def _backup_path(path: str) -> str:
+    directory, name = os.path.split(path)
+    return os.path.join(directory, f".palaia-updater-old-{name}")
 
 
 class HostFiles:
-    """Files on the host that an update replaces with the new image's
-    version and a roll-back puts back: ``targets`` maps each file's name in
-    ``image_dir`` to where it goes and its mode. Each is written to a new
-    file next to its place and renamed over it; none is read or written
-    through a link."""
+    """Files on the host that an update replaces and a roll-back puts back:
+    ``targets`` maps each file's name (in ``image_dir``, where the new
+    image's come from) to where it goes and its mode. Each is written to a
+    new file next to its place and renamed over it; the old one stays under
+    another name until the update is through, so putting it back is a rename,
+    which needs no free space. None is read or written through a link."""
 
     def __init__(
         self, run: Run, what: str, image_dir: str, targets: dict[str, tuple[str, int]]
@@ -3706,8 +3762,8 @@ class HostFiles:
 
     def install(self, files: dict[str, bytes]) -> bool:
         """Saves the files there are now and writes ``files`` in their place.
-        False (with everything as it was) when one cannot be read or
-        written."""
+        False when one cannot be read (nothing was written) or written
+        (:meth:`restore` puts back those that were)."""
         try:
             for name, (path, _mode) in self.targets.items():
                 self.saved[name] = _read_plain_file(path, MAX_TOOLS_FILE_BYTES)
@@ -3717,22 +3773,61 @@ class HostFiles:
             return False
         try:
             for name, (path, mode) in self.targets.items():
-                _write_root_file(path, files[name], mode)
-                self.written.append(name)
                 saved = self.saved[name]
+                if saved is not None:
+                    self._keep(path, saved)
+                # Noted first: a stop right after the file was replaced
+                # must put it back too.
+                self.written.append(name)
                 if saved is None or saved[0] != files[name]:
                     self.changed.add(name)
+                _write_root_file(path, files[name], mode)
         except OSError as exc:
             self.run.note(f"could not write the {self.what}: {exc}")
-            self.restore()
             return False
         return True
 
-    def restore(self) -> None:
-        """Puts back the files :meth:`install` replaced."""
+    @staticmethod
+    def _keep(path: str, saved: tuple[bytes, int]) -> None:
+        """The file at ``path`` also under its backup name: a second name for
+        it, or a copy where that is not possible (no hard links). Raises
+        OSError when neither works; the file must not be replaced then."""
+        backup = _backup_path(path)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(backup)
+        try:
+            os.link(path, backup, follow_symlinks=False)
+        except OSError:
+            _write_root_file(backup, saved[0], saved[1])
+
+    def restore(self) -> bool:
+        """Puts back the files :meth:`install` replaced, each one whatever
+        happens to the others; False when one could not be put back (its old
+        file then stays under its backup name)."""
+        left: list[str] = []
         for name in self.written:
-            _restore_file(self.targets[name][0], self.saved[name])
-        self.written = []
+            path = self.targets[name][0]
+            try:
+                if self.saved[name] is not None:
+                    os.replace(_backup_path(path), path)
+                else:
+                    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+                        os.unlink(path)
+            except OSError as exc:
+                self.run.note(f"could not put back {path}: {exc}")
+                left.append(name)
+        self.written = left
+        self.forget()
+        return not left
+
+    def forget(self) -> None:
+        """Removes the old files kept for a roll-back, but none that a
+        roll-back could not put back."""
+        for name, (path, _mode) in self.targets.items():
+            if name in self.written:
+                continue
+            with contextlib.suppress(OSError):
+                os.unlink(_backup_path(path))
 
 
 def _tools_helper_files(run: Run, cfg: dict[str, Any]) -> HostFiles:
@@ -3830,23 +3925,175 @@ def _from_image(
     return found
 
 
-def _reload(run: Run, sets: list[HostFiles]) -> None:
-    """systemd reads the units again. A helper that runs stops, and its
-    socket starts the one now in place on the hub's next request (a socket
-    that is not running stays off); a changed path unit watches again."""
-    run.step(["systemctl", "daemon-reload"])
+def _unit_active(unit: str) -> bool | None:
+    """Whether systemd says ``unit`` is active; None when it does not say."""
+    try:
+        result = subprocess.run(
+            ["systemctl", "is-active", "--quiet", unit],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode == 0:
+        return True
+    # 3: not active; 4: no such unit. Anything else: systemd did not answer.
+    return False if result.returncode in (3, 4) else None
+
+
+def _still_active(run: Run, units: list[str]) -> bool:
+    """Whether each of ``units``, which ran before the update, runs."""
+    down = [unit for unit in units if not _unit_active(unit)]
+    for unit in down:
+        run.note(f"{unit} ran before the update and does not run now")
+    return not down
+
+
+def _reload(run: Run, sets: list[HostFiles], active: list[str]) -> bool:
+    """systemd reads the units again, and those whose files changed run with
+    them: a helper that runs stops, and its socket starts the one now in
+    place on the hub's next request; a changed path unit watches again.
+
+    Each of ``active`` (the units that ran before the update) is started
+    whatever state it is in now: a unit that failed is not running, and
+    ``try-restart`` would leave it off. A unit that was off stays off. False
+    when systemd refused a step, or one of ``active`` does not run
+    afterwards."""
+
+    def ask(*argv: str) -> bool:
+        status = run.step(["systemctl", *argv])
+        # 5: the unit is not known (any more), so it does not run either.
+        if status == 0 or (argv[0] == "stop" and status == 5):
+            return True
+        run.note(f"'systemctl {' '.join(argv)}' ended with status {status}")
+        return False
+
     names = {name for files in sets for name in files.changed}
+    worked = ask("daemon-reload")
+    again: list[str] = []
     if names & {TOOLS_HELPER_NAME, TOOLS_SOCKET, TOOLS_SERVICE}:
-        run.step(["systemctl", "stop", TOOLS_SERVICE])
-        run.step(["systemctl", "try-restart", TOOLS_SOCKET])
+        # Both in one step: a request in between cannot start the helper
+        # again, which would keep its socket from starting.
+        worked = ask("stop", TOOLS_SOCKET, TOOLS_SERVICE) and worked
+        again.append(TOOLS_SOCKET)
     if UPDATER_PATH_UNIT in names:
-        run.step(["systemctl", "try-restart", UPDATER_PATH_UNIT])
+        again.append(UPDATER_PATH_UNIT)
+    for unit in again:
+        if unit in active:
+            _reset_failed(run, [unit])
+            worked = ask("restart", unit) and worked
+    return _still_active(run, active) and worked
+
+
+def _reset_failed(run: Run, units: list[str]) -> None:
+    """systemd starts no unit that failed too often in a short time; this
+    clears its count. It refuses for a unit without one, which is fine."""
+    run.step(["systemctl", "reset-failed", *units])
+
+
+@contextlib.contextmanager
+def _no_stop() -> Iterator[None]:
+    """Holds back a stop signal until the block is through; it is delivered
+    then."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, _STOP_SIGNALS)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
+class PiChange:
+    """What an update has changed on a Pi so far, and the one way back from
+    every failure after its first replaced file."""
+
+    def __init__(self, run: Run, services: list[str], old_id: str | None) -> None:
+        self.run = run
+        self.services = services
+        self.old_id = old_id
+        #: The file sets whose files were (or were being) replaced.
+        self.sets: list[HostFiles] = []
+        #: Of the units the new files belong to, those that ran before.
+        self.active: list[str] = []
+        self.reloaded = False
+        self.restarted = False
+
+    def install(self, files: HostFiles, found: dict[str, bytes]) -> bool:
+        self.sets.append(files)
+        return files.install(found)
+
+    def reload(self) -> bool:
+        self.reloaded = True
+        return _reload(self.run, self.sets, self.active)
+
+    def restart(self) -> None:
+        self.restarted = True
+        self.run.step(["systemctl", "restart", *self.services])
+
+    def undo(self) -> bool:
+        """Files, units and services as they were before. True when the
+        files are back and so are the units that ran; whether palaia itself
+        runs again is for the caller to wait for.
+
+        Every part is tried whatever happens to the others, and a stop
+        signal waits until all are through."""
+        with _no_stop():
+            back = [self._try(files.restore) for files in self.sets]
+            # Also when systemd was not asked to read the new files yet: a
+            # request may have started the new helper in between.
+            if self.reloaded or any(files.changed - {ENV_NAME} for files in self.sets):
+                back.append(self._try(lambda: _reload(self.run, self.sets, self.active)))
+            if self.restarted:
+                back.append(self._try(self._restart_again))
+        return all(back)
+
+    def _restart_again(self) -> bool:
+        _reset_failed(self.run, self.services)
+        self.run.step(["systemctl", "restart", *self.services])
+        return True
+
+    def _try(self, part: Callable[[], bool]) -> bool:
+        try:
+            return part()
+        except Exception as exc:  # the other parts still have to be undone
+            self.run.note(f"undoing the update hit an unexpected error: {exc!r}")
+            return False
+
+    def finish(self) -> None:
+        """The update is through: the old files are not needed any more."""
+        for files in self.sets:
+            files.written = []
+            files.forget()
+
+
+def _go_back(run: Run, change: PiChange, problem: str) -> None:
+    """Undoes ``change`` and writes the final status: ``problem``, and what
+    palaia runs now."""
+    current = run.status["from_version"]
+    run.note(f"going back to {current}")
+    restarted = change.restarted
+    undone = change.undo()
+    if restarted and not _wait_until_on(run, change.old_id):
+        run.write(
+            "failed",
+            f"{problem} and going back to {current} did not work either; restart the device.",
+        )
+    elif not undone:
+        run.write(
+            "failed",
+            f"{problem}; palaia runs {current}, but not everything around it could be put "
+            "back. Restart the device.",
+        )
+    elif restarted:
+        run.write("failed", f"{problem}; palaia went back to {current}.")
+    else:
+        run.write("failed", f"{problem}; nothing was changed, palaia still runs {current}.")
 
 
 def update_pi(run: Run, version: str, work: str) -> None:
     current = run.status["from_version"]
     target = f"{IMAGE_REPO}:{version}"
-    env_file: str = run.cfg["env_file"]
     services: list[str] = run.cfg["services"]
     old_id = container_image(run.container)
     run.note(f"pulling {target}")
@@ -3858,66 +4105,64 @@ def update_pi(run: Run, version: str, work: str) -> None:
             f"palaia still runs {current}.",
         )
         return
+    change = PiChange(run, services, old_id)
+    try:
+        problem = _change_pi(run, change, version, target, work, new_info.get("Id"))
+    except BaseException as exc:
+        # A stop signal or an unexpected error: act() writes the status.
+        run.note(f"undoing what was changed so far: {exc!r}")
+        change.undo()
+        raise
+    if problem is not None:
+        _go_back(run, change, problem)
+        return
+    change.finish()
+    run.write("done", f"palaia was updated from {current} to {version}.")
+
+
+def _change_pi(
+    run: Run, change: PiChange, version: str, target: str, work: str, new_id: str | None
+) -> str | None:
+    """Brings the Pi to ``version``; None when all of it runs, else what
+    went wrong (the caller then undoes ``change``)."""
     # The AI tools helper and this updater come out of the new image with it.
     sets: list[HostFiles] = []
     if run.cfg.get("tools_helper"):
         sets.append(_tools_helper_files(run, run.cfg["tools_helper"]))
     if run.cfg.get("updater"):
         sets.append(_updater_files(run, run.cfg["updater"]))
-    installed: list[HostFiles] = []
     if sets:
         for files, found in zip(sets, _from_image(run, target, work, sets), strict=True):
+            unit = UPDATER_PATH_UNIT
             if found is not None and files.image_dir == TOOLS_IMAGE_DIR:
                 found = _ready_tools_helper(run.cfg["tools_helper"], found)
+                unit = TOOLS_SOCKET
             elif found is not None and files.image_dir == UPDATER_IMAGE_DIR:
                 found = _ready_updater(run, found)
             if found is None:
                 continue
             run.note(f"bringing the {files.what} to the version of {version}")
-            if not files.install(found):
-                for done in installed:
-                    done.restore()
-                if installed:
-                    _reload(run, installed)
-                run.write(
-                    "failed",
-                    f"Could not bring the {files.what} to version {version}; nothing was "
-                    f"changed, palaia still runs {current}.",
-                )
-                return
-            installed.append(files)
-        if installed:
-            _reload(run, installed)
-    try:
-        with open(env_file, "rb") as handle:
-            before: bytes | None = handle.read()
-    except FileNotFoundError:
-        before = None
-    _write_root_file(env_file, f"PALAIA_IMAGE={target}\n".encode(), 0o644)
-    run.note(f"restarting {' and '.join(services)} with {target}")
-    run.step(["systemctl", "restart", *services])
-    if _wait_until_on(run, new_info.get("Id")):
-        run.write("done", f"palaia was updated from {current} to {version}.")
-        return
-    run.note(f"{version} did not answer; going back to {current}")
-    if before is None:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(env_file)
-    else:
-        _write_root_file(env_file, before, 0o644)
-    if installed:
-        for files in installed:
-            files.restore()
-        _reload(run, installed)
-    run.step(["systemctl", "restart", *services])
-    if _wait_until_on(run, old_id):
-        run.write("failed", f"Version {version} did not start; palaia went back to {current}.")
-    else:
-        run.write(
-            "failed",
-            f"Version {version} did not start and going back to {current} did not work "
-            "either; restart the device.",
-        )
+            ran = _unit_active(unit)
+            if ran is None:
+                # Without knowing that, it could not be brought back.
+                run.note(f"systemd does not say whether {unit} runs")
+                return f"Could not bring the {files.what} to version {version}"
+            if ran:
+                change.active.append(unit)
+            if not change.install(files, found):
+                return f"Could not bring the {files.what} to version {version}"
+        if change.sets and not change.reload():
+            return f"palaia's helper services did not start with version {version}"
+    env = HostFiles(run, "version setting", "", {ENV_NAME: (run.cfg["env_file"], 0o644)})
+    if not change.install(env, {ENV_NAME: f"PALAIA_IMAGE={target}\n".encode()}):
+        return f"Could not store version {version} as the one to run"
+    run.note(f"restarting {' and '.join(change.services)} with {target}")
+    change.restart()
+    if not _wait_until_on(run, new_id):
+        return f"Version {version} did not start"
+    if not _still_active(run, change.active):
+        return f"palaia's helper services did not stay up with version {version}"
+    return None
 
 
 def act(run: Run, raw: bytes | None) -> None:
@@ -3958,6 +4203,8 @@ def act(run: Run, raw: bytes | None) -> None:
             raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
+        # The log is gone now, which may be the space the status needs.
+        run.settle()
 
 
 def cmd_run() -> int:
@@ -3967,7 +4214,7 @@ def cmd_run() -> int:
     except (OSError, ValueError) as exc:
         say(f"cannot start: {exc}")
         return 1
-    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    for signum in _STOP_SIGNALS:
         signal.signal(signum, _on_signal)
     lock = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     run = Run(host, cfg)
@@ -4005,7 +4252,9 @@ def cmd_run() -> int:
             return 1
         raise
     finally:
-        host.remove(TAKEN)
+        # Kept while its result is not written: `finish` or the next run closes it.
+        if not run.unwritten:
+            host.remove(TAKEN)
     return 0
 
 
@@ -4106,17 +4355,7 @@ def _prepare_host_dir(host_dir: str) -> HostDir:
 
 def watcher_active() -> bool:
     """palaia-updater.path runs, so a request starts an update."""
-    try:
-        result = subprocess.run(
-            ["systemctl", "is-active", "--quiet", WATCHER],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=30,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return result.returncode == 0
+    return _unit_active(WATCHER) is True
 
 
 def _wait_for_container(cfg: dict[str, Any], seconds: int) -> bool:

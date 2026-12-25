@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc23` unless it says it is planned; the full list is in
+ships in `3.0.0-rc24` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -147,13 +147,15 @@ ships in `3.0.0-rc23` unless it says it is planned; the full list is in
   credentials in an encrypted store: entered once, never again in a client config
   file. It does not list servers from the public MCP registry (owner decision
   2026-12-12: tens of thousands of entries nobody can find their way through,
-  most of them not worth installing); one of those can still be added by hand.
+  most of them not worth installing); one of those can still be added by hand,
+  right on the add-on page by its address.
   A tool that asks for your account instead of a key is signed in to once from
   the dashboard: palaia registers itself with the service, with no palaia service
   in between, keeps the sign-in encrypted and renews it
   ([tools you sign in to](../site/docs/src/content/docs/marketplace.md#tools-you-sign-in-to)).
-  A reviewed add-on list your server is set up to follow is shown next to
-  palaia's own add-ons. palaia's own add-ons are Browser, Finance and X
+  An add-on list your server is set up to follow is shown next to palaia's own
+  add-ons and marked as such: only palaia's own are marked "Reviewed by palaia",
+  and they show in the dashboard's language. palaia's own add-ons are Browser, Finance and X
   ([add-ons](../site/docs/src/content/docs/marketplace.md)); their catalog is
   loaded online about once an hour and used only if its signature checks out
   against the key built into palaia, so a new add-on version arrives without a
@@ -162,7 +164,8 @@ ships in `3.0.0-rc23` unless it says it is planned; the full list is in
   ([#409](https://github.com/byte5ai/palaia/issues/409)). An installed
   add-on's settings and keys change without a reinstall; a container add-on
   keeps its data, and if it does not start with the new settings, palaia puts
-  the old ones back.
+  the old ones back. Removing an add-on keeps its data too, until you delete it:
+  installed again, the add-on finds it.
 - **A browser for your AI.** palaia's first own add-on, in the bundled catalog: a
   real browser your AI apps share, signed in to your websites. You sign in once on
   its screen in the dashboard, choose whether it may open every website or only the

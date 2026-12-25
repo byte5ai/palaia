@@ -3,7 +3,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { MarketConfigSchema } from "../lib/api/client";
-import { configDefaults, missingRequiredFields, orderedValues } from "../lib/configSchema";
+import { configDefaults, installValues, missingRequiredFields, orderedValues } from "../lib/configSchema";
 import { ConfigSchemaForm, type ConfigFormValues } from "./ConfigSchemaForm";
 
 const SCHEMA: MarketConfigSchema = {
@@ -258,5 +258,75 @@ describe("ConfigSchemaForm ordered-list (SPEC-304)", () => {
     render(<Harness />);
     expect(screen.queryByText("More settings")).toBeNull();
     expect(screen.getByLabelText(/^region/i)).toBeVisible();
+  });
+});
+
+/** rc24 review B10: a key the owner typed for a service and then left out
+ * must not reach the add-on. */
+const KEYED: MarketConfigSchema = {
+  type: "object",
+  properties: {
+    services: {
+      type: "string",
+      format: "ordered-list",
+      options: [
+        { value: "free", title: "Free" },
+        { value: "pair", title: "Pair", secret: ["pair_key", "shared_key"] },
+        { value: "other", title: "Other", secret: "shared_key" },
+        { value: "plan", title: "Plan", secret: "plan_name" },
+      ],
+    },
+    pair_key: { type: "secret", title: "Pair key" },
+    shared_key: { type: "secret", title: "Shared key" },
+    plan_name: { type: "string", title: "Plan name", default: "basic" },
+  },
+};
+
+describe("unticking a choice drops what was typed for it", () => {
+  const box = (name: string) => screen.getByRole("checkbox", { name });
+  const type = (label: RegExp, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+  it("drops every field only that choice uses, and a shared one with the last choice", () => {
+    let values: ConfigFormValues = {};
+    render(<Harness schema={KEYED} initial={{ services: "pair, other" }} onValues={(v) => (values = v)} />);
+    type(/pair key/i, "sk-pair");
+    fireEvent.change(screen.getAllByLabelText(/shared key/i)[0]!, { target: { value: "sk-shared" } });
+
+    fireEvent.click(box("Pair"));
+    expect(values).toEqual({ services: "other", shared_key: "sk-shared" });
+    fireEvent.click(box("Other"));
+    expect(values).toEqual({ services: "" });
+    // Ticked again, the field is empty: nothing typed before comes back unseen.
+    fireEvent.click(box("Pair"));
+    expect(screen.getByLabelText(/pair key/i)).toHaveValue("");
+  });
+
+  it("puts a plain field back to its default", () => {
+    let values: ConfigFormValues = {};
+    render(<Harness schema={KEYED} initial={{ services: "plan", plan_name: "basic" }} onValues={(v) => (values = v)} />);
+    type(/plan name/i, "gold");
+    fireEvent.click(box("Plan"));
+    expect(values).toEqual({ services: "", plan_name: "basic" });
+  });
+
+  it("keeps what was typed to replace a saved key that stays on screen", () => {
+    let values: ConfigFormValues = {};
+    render(
+      <Harness schema={KEYED} initial={{ services: "free" }} storedSecrets={["pair_key"]} onValues={(v) => (values = v)} />,
+    );
+    type(/pair key/i, "sk-new");
+    fireEvent.click(box("Other"));
+    expect(values).toEqual({ services: "free, other", pair_key: "sk-new" });
+  });
+
+  it("sends an install only what the form shows, and no empty key", () => {
+    expect(
+      installValues(KEYED, { services: "pair", pair_key: "", shared_key: "sk", plan_name: "gold", gone: "x" }),
+    ).toEqual({ services: "pair", shared_key: "sk", plan_name: "basic" });
+    expect(installValues(SCHEMA, { api_key: "", port: "", verbose: false, region: "" })).toEqual({
+      verbose: false,
+      region: "",
+    });
   });
 });

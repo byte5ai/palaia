@@ -290,6 +290,131 @@ async def test_an_undo_stopped_half_way_is_finished_at_the_next_start(
     assert all(change.undone for change in store.changes(run.id))
 
 
+# -------------------- #1258: an undo stopped between its two writes
+
+
+async def _stop_the_undo_of(
+    engine: VaultEngine,
+    store: ConsolidationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    decide: Any,
+    *,
+    at_restore: int,
+) -> tuple[Any, Any, dict[str, str]]:
+    """Run ``decide``'s plan, then stop its undo right before the
+    ``at_restore``-th text is written back."""
+    await _seed_pair(engine)
+    before = _texts(engine)
+    harness = _make(engine, store, decide)
+    harness.service.update_settings(
+        "work", ConsolidationSettings(mode="auto", include_human_notes=True)
+    )
+    run = await harness.service.run("work", "manual")
+    assert store.changes(run.id), run
+    real_restore = engine.restore_text
+    restores: list[bool] = []
+
+    async def stop(*args: Any, **kwargs: Any) -> Any:
+        restores.append(True)
+        if len(restores) == at_restore:
+            raise _Stop()
+        return await real_restore(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "restore_text", stop)
+    with pytest.raises(_Stop):
+        await harness.service.undo_run(run.id)
+    monkeypatch.setattr(engine, "restore_text", real_restore)
+    assert _texts(engine) != before
+    return harness, run, before
+
+
+def _retitle_then_move(request: SessionRequest) -> dict[str, Any]:
+    target = permalink_of(request, "Alpha copy")
+    return _plan(
+        {"op": "retitle", "target": target, "title": "Alpha imported", "reason": "clearer"},
+        {"op": "move", "target": target, "folder": "services", "reason": "file it"},
+        {"op": "append", "target": target, "text": "- [fact] filed", "reason": "say so"},
+    )
+
+
+@pytest.mark.parametrize("how", ["restart", "retry"])
+@pytest.mark.parametrize(
+    ("decide", "at_restore"),
+    # The merge archives its source (a move). In the chain one note is
+    # changed three times: stopped in the undo of the move, with the later
+    # change undone, and in that of the retitle, with both undone.
+    [(_merge, 1), (_move, 1), (_retitle_then_move, 2), (_retitle_then_move, 3)],
+    ids=["merge", "move", "chain-move", "chain-retitle"],
+)
+async def test_an_undo_stopped_after_a_note_was_moved_back_is_finished(
+    engine: VaultEngine,
+    store: ConsolidationStore,
+    monkeypatch: pytest.MonkeyPatch,
+    decide: Any,
+    at_restore: int,
+    how: str,
+) -> None:
+    """The note was at its old path with the change's text, a state neither
+    the start nor a second undo knew: it stayed half undone for good."""
+    harness, run, before = await _stop_the_undo_of(
+        engine, store, monkeypatch, decide, at_restore=at_restore
+    )
+
+    if how == "restart":
+        assert await harness.service.recover_interrupted() == []
+    else:
+        await harness.service.undo_run(run.id)
+
+    assert _texts(engine) == before
+    assert all(change.undone for change in store.changes(run.id))
+    assert store.pending_changes() == []
+
+
+async def test_an_edit_after_an_undo_stopped_half_way_is_not_overwritten(
+    engine: VaultEngine, store: ConsolidationStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only exactly the journaled path and text count as the undo's own."""
+    harness, run, _ = await _stop_the_undo_of(engine, store, monkeypatch, _move, at_restore=1)
+    note = await engine.read_note("imported/alpha-copy")
+    await engine.edit_note(
+        "imported/alpha-copy", body=note.body + EDIT, expected_checksum=note.checksum
+    )
+    edited = _texts(engine)
+
+    problems = await harness.service.recover_interrupted()
+
+    assert len(problems) == 1 and "could not be rolled back" in problems[0]
+    with pytest.raises(UndoRefused):
+        await harness.service.undo_run(run.id)
+    assert _texts(engine) == edited
+
+
+async def test_a_finished_undo_is_no_longer_pending(
+    engine: VaultEngine, store: ConsolidationStore
+) -> None:
+    """The answer showed when the change was undone and ``pending`` at once;
+    so does a journal an rc23 hub left, until it is opened."""
+    await _seed_pair(engine)
+    harness = _make(engine, store, _merge)
+    harness.service.update_settings("work", ConsolidationSettings(mode="auto"))
+    run = await harness.service.run("work", "manual")
+
+    undone = await harness.service.undo_run(run.id)
+
+    assert [(c.undone, c.pending) for c in undone.changes] == [(True, False)]
+    with sqlite3.connect(store.path) as raw:
+        assert raw.execute("SELECT pending FROM changes").fetchall() == [(0,)]
+        raw.execute(
+            "UPDATE changes SET pending = 1, data = json_set(data, '$.pending', json('true'))"
+        )
+    raw.close()
+    reopened = ConsolidationStore(store.path)
+    try:
+        assert [(c.undone, c.pending) for c in reopened.changes(run.id)] == [(True, False)]
+    finally:
+        reopened.close()
+
+
 # -------------------- #1179: an rc18 journal and a memory of the same name
 
 

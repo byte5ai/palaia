@@ -261,6 +261,10 @@ the password:
   the private key; archives written earlier keep needing the old
   password, and the page says so. A forgotten password can only be
   replaced by a new key pair, which protects new archives only.
+- A backup finishes a restore a process end cut off before it decides
+  whether and with which key it encrypts, and checks that key again under
+  the lock it reads the hub folder with; a key that changed in between
+  refuses the archive.
 - The password is never accepted or returned by any MCP tool and never
   logged; MCP can only report whether one is set.
 

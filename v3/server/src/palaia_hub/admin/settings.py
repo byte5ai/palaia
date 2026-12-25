@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from ..netroute.common import PROXY_PASSWORD_SECRET, TAILSCALE_AUTH_KEY_SECRET
 from .guard import AdminCaller
 from .tools import AdminToolError, CallContext, RouteRef
 
@@ -47,6 +48,9 @@ class Setting:
     risky: bool = False
     #: When the change takes effect, in plain words.
     applies: str = "right away"
+    #: What to send along with a change that belongs to this setting's
+    #: current value: current value and revision, from one read.
+    read_revision: Callable[[CallContext], Awaitable[tuple[Any, str]]] | None = None
     #: A warning when setting ``value`` would cut the caller's own access.
     lockout: Callable[[AdminCaller, Any], str | None] | None = None
 
@@ -65,6 +69,13 @@ class Setting:
         if self.kind == "choice" and value not in self.choices:
             raise AdminToolError(f"{self.key} is one of: {', '.join(self.choices)}.")
         return value
+
+    async def state(self, context: CallContext) -> dict[str, Any]:
+        """:meth:`describe` with the value as it is now, and its revision."""
+        if self.read_revision is None:
+            return self.describe(await self.read(context))
+        current, revision = await self.read_revision(context)
+        return {**self.describe(current), "revision": revision}
 
     def describe(self, current: Any) -> dict[str, Any]:
         return {
@@ -284,7 +295,7 @@ NETWORK_COMPONENT_KEYS: dict[str, str] = {
 NETWORK_ADDON_PREFIX = "network_route_addon_"
 
 
-async def _network_read(context: CallContext) -> dict[str, Any]:
+async def network_read(context: CallContext) -> dict[str, Any]:
     current = await context.route(NETWORK_READ.method, NETWORK_READ.path)
     if not isinstance(current, dict):
         raise AdminToolError("palaia did not return its network route settings.")
@@ -303,7 +314,24 @@ def _network_body(current: dict[str, Any]) -> dict[str, Any]:
         "proxy_username": current.get("proxy_username"),
         "tailscale_exit_node": current.get("tailscale_exit_node"),
         "overrides": overrides,
+        "revision": current.get("revision"),
     }
+
+
+#: What each address field's stored credential is, for :func:`_network_field`.
+_NETWORK_CREDENTIALS: dict[str, tuple[str, str]] = {
+    "proxy_url": ("proxy_password_set", PROXY_PASSWORD_SECRET),
+    "proxy_username": ("proxy_password_set", PROXY_PASSWORD_SECRET),
+    "tailscale_exit_node": ("tailscale_auth_key_set", TAILSCALE_AUTH_KEY_SECRET),
+}
+
+
+def _network_revision(field: str) -> Callable[[CallContext], Awaitable[tuple[Any, str]]]:
+    async def read(context: CallContext) -> tuple[Any, str]:
+        current = await network_read(context)
+        return current.get(field), str(current.get("revision"))
+
+    return read
 
 
 def _network_field(
@@ -313,12 +341,26 @@ def _network_field(
     Callable[[CallContext, Any], Awaitable[Any]],
 ]:
     async def read(context: CallContext) -> Any:
-        return (await _network_read(context)).get(field)
+        return (await network_read(context)).get(field)
 
     async def write(context: CallContext, value: Any) -> Any:
-        body = _network_body(await _network_read(context))
+        current = await network_read(context)
+        body = _network_body(current)
         body[field] = value
-        return await context.route(NETWORK_ROUTE.method, NETWORK_ROUTE.path, json_body=body)
+        try:
+            return await context.route(NETWORK_ROUTE.method, NETWORK_ROUTE.path, json_body=body)
+        except AdminToolError as exc:
+            flag, secret = _NETWORK_CREDENTIALS.get(field, ("", ""))
+            if not current.get(flag) or value == current.get(field):
+                raise
+            # A tool call holds one setting, so the decision is made with
+            # the secret: a credential belongs to exactly one address.
+            raise AdminToolError(
+                f"{exc} With these tools: delete the secret {secret} (palaia_secret_delete), "
+                f"set this again, then store the new one's under the same name "
+                "(palaia_secret_set) if it needs one. Both take the revision "
+                "palaia_settings_get and palaia_settings_set answer with."
+            ) from exc
 
     return read, write
 
@@ -330,13 +372,13 @@ def _network_override(
     Callable[[CallContext, Any], Awaitable[Any]],
 ]:
     async def read(context: CallContext) -> Any:
-        for row in (await _network_read(context)).get("components") or []:
+        for row in (await network_read(context)).get("components") or []:
             if isinstance(row, dict) and row.get("id") == component:
                 return row.get("override")
         raise AdminToolError(f"{component} is not a component on this palaia server.")
 
     async def write(context: CallContext, value: Any) -> Any:
-        body = _network_body(await _network_read(context))
+        body = _network_body(await network_read(context))
         if value == "default":
             body["overrides"].pop(component, None)
         else:
@@ -378,7 +420,7 @@ def network_addon_setting(key: str) -> Setting | None:
 async def network_addon_settings(context: CallContext) -> list[Setting]:
     """One override setting per installed add-on, from ``GET /api/network``."""
     out: list[Setting] = []
-    for row in (await _network_read(context)).get("components") or []:
+    for row in (await network_read(context)).get("components") or []:
         if isinstance(row, dict) and str(row.get("id", "")).startswith("addon:"):
             setting = network_addon_setting(NETWORK_ADDON_PREFIX + row["id"].split(":", 1)[1])
             if setting is not None:
@@ -407,6 +449,7 @@ def network_settings() -> list[Setting]:
                 write=write,
                 route=NETWORK_ROUTE,
                 applies=_NETWORK_APPLIES,
+                read_revision=_network_revision(field),
                 **extra,
             )
         )
@@ -427,14 +470,17 @@ def network_settings() -> list[Setting]:
         "proxy_url",
         "text",
         "The proxy, as socks5://host:port or http://host:port, without user name or password. "
-        "Its password is the secret network-proxy-password (palaia_secret_set).",
+        "Its password is the secret network-proxy-password (palaia_secret_set), stored for "
+        "exactly this address and user name: set these first. While one is stored, the address "
+        "changes only after palaia_secret_delete.",
         nullable=True,
     )
     add(
         "network_proxy_username",
         "proxy_username",
         "text",
-        "The proxy's user name, if it wants a sign-in.",
+        "The proxy's user name, if it wants a sign-in. Like the address, it changes only "
+        "after palaia_secret_delete while a password is stored.",
         nullable=True,
     )
     add(
@@ -442,7 +488,9 @@ def network_settings() -> list[Setting]:
         "tailscale_exit_node",
         "text",
         "The exit node's name in your tailnet or its Tailscale IP address. The first sign-in "
-        "needs an auth key in the secret network-tailscale-auth-key (palaia_secret_set).",
+        "needs an auth key in the secret network-tailscale-auth-key (palaia_secret_set), stored "
+        "for exactly this exit node: set the node first. While a key is stored, the exit node "
+        "changes only after palaia_secret_delete.",
         nullable=True,
     )
     labels = {
@@ -473,6 +521,7 @@ __all__ = [
     "mode_settings",
     "network_addon_setting",
     "network_addon_settings",
+    "network_read",
     "network_settings",
     "settings_by_key",
 ]

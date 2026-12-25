@@ -47,6 +47,14 @@ ROUTE_LABEL = "ai.palaia.route"
 #: Labels carrying the declared MCP and web-view ports.
 PORT_LABEL = "ai.palaia.port"
 WEB_PORT_LABEL = "ai.palaia.web-port"
+#: Labels on an add-on's data volume, set once when it is created: the id of
+#: this very volume, and the marketplace entry it was created for.
+VOLUME_ID_LABEL = "ai.palaia.volume-id"
+VOLUME_OWNER_LABEL = "ai.palaia.volume-owner"
+#: What the id of a data volume looks like; empty for a volume without one.
+VOLUME_ID_PATTERN = r"^[0-9a-f]{0,64}$"
+#: The longest owner (an entry id) a volume is labelled with.
+VOLUME_OWNER_MAX = 1024
 
 #: Where the add-on's own named volume is mounted.
 DATA_PATH = "/data"
@@ -286,8 +294,19 @@ def egress_network_create_body() -> dict[str, Any]:
     }
 
 
-def volume_create_body(key: str) -> dict[str, Any]:
-    return {"Name": volume_name(key), "Driver": "local", "Labels": labels(key)}
+def volume_create_body(key: str, *, volume_id: str, owner: str) -> dict[str, Any]:
+    """The add-on's data volume. Its name comes back with every install of
+    any add-on under ``key``; its two labels say which volume it is and whose,
+    for as long as it exists (Docker never changes a volume's labels)."""
+    return {
+        "Name": volume_name(key),
+        "Driver": "local",
+        "Labels": {
+            **labels(key),
+            VOLUME_ID_LABEL: volume_id,
+            **({VOLUME_OWNER_LABEL: owner} if owner else {}),
+        },
+    }
 
 
 # ---------------------------------------------------------------- jobs (SPEC-704)
@@ -492,6 +511,26 @@ GATEWAY_USER = "1000:1000"
 GATEWAY_MEMORY_BYTES = 256 * 1024 * 1024
 GATEWAY_PIDS_LIMIT = 128
 GATEWAY_TMPFS_OPTIONS = "rw,nosuid,nodev,size=64m"
+#: Healthy while the gateway answers HTTP on its port: any answer counts
+#: (``/status`` without the token answers 401), so the check needs no
+#: credential. Whether the routes themselves work is ``/status``'s to say.
+#: Times are nanoseconds, as Docker takes them.
+GATEWAY_HEALTHCHECK: dict[str, Any] = {
+    "Test": [
+        "CMD",
+        "curl",
+        "-sS",
+        "--noproxy",
+        "*",
+        "-o",
+        "/dev/null",
+        f"http://127.0.0.1:{GATEWAY_PORT}/status",
+    ],
+    "Interval": 30 * 10**9,
+    "Timeout": 5 * 10**9,
+    "StartPeriod": 30 * 10**9,
+    "Retries": 3,
+}
 #: The largest configuration accepted, serialized (it travels in one
 #: environment variable).
 GATEWAY_MAX_CONFIG = 64 * 1024
@@ -553,6 +592,9 @@ def route_gateway_create_body(image: str, config_json: str) -> dict[str, Any]:
         "Env": [f"{GATEWAY_CONFIG_ENV}={config_json}"],
         "Labels": gateway_labels(config_hash),
         "ExposedPorts": {f"{GATEWAY_PORT}/tcp": {}},
+        # The image's own check asks the hub's /api/health, which the gateway
+        # does not serve.
+        "Healthcheck": GATEWAY_HEALTHCHECK,
         "HostConfig": {
             "Privileged": False,
             "CapDrop": ["ALL"],

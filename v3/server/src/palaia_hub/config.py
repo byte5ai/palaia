@@ -1366,10 +1366,13 @@ def ensure_default_config(path: Path) -> None:
     harden_config_file(path)
 
 
-def _read_file_values(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        return {}
-    text = path.read_text(encoding="utf-8")
+def _read_file_values(path: Path, text: str | None = None) -> dict[str, Any]:
+    """The values in the config file at ``path``; ``text``: as they would be
+    with that content."""
+    if text is None:
+        if not path.exists():
+            return {}
+        text = path.read_text(encoding="utf-8")
     if not text.strip(" \t\r\n\x00"):
         # Empty, or the zero bytes a crash can leave: the defaults (#829).
         return {}
@@ -1426,6 +1429,19 @@ def _read_env_values() -> dict[str, Any]:
                 installed_with,
             )
     return values
+
+
+def network_in_config(path: Path, text: str | None = None) -> NetworkSettings:
+    """The network route :func:`load_config` gets from the file at ``path``
+    (or from ``text`` in its place), read the same way.
+
+    Raises:
+        ConfigError: the file is no mapping of settings.
+        ValidationError: the network section is not valid.
+        OSError: the file cannot be read.
+    """
+    values = _read_file_values(path, text)
+    return NetworkSettings.model_validate(values["network"] if "network" in values else {})
 
 
 def config_input(config: HubConfig) -> dict[str, Any]:

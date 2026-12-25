@@ -4,7 +4,7 @@ description: "Wenn das passiert, tu dies: kleine Regeln, die auf das reagieren, 
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "0e820bd7ec"
+  the-shape-of-a-rule: "7e195a1607"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
   agent-targets: "d0ba6f44e7"
@@ -36,6 +36,11 @@ Jede Automation hat dieselben drei Teile:
    **An einen externen Agenten übergeben (Agenten-Ziel)**, siehe
    [Agenten-Ziele](#agent-targets). Willst du jedes Ereignis an ein anderes
    System schicken, nimm einen [Webhook](#webhooks).
+
+Was palaia für eine Regel selbst erledigt, passiert pro Ereignis einmal.
+Hält palaia mittendrin an, bringt es die Regel nach dem Neustart zu Ende,
+ohne eine zweite Nachricht, Benachrichtigung, Notiz oder einen zweiten
+Agentenlauf.
 
 <!-- screenshot: the automations editor, three cards (when / if / then)
      stacked in a rule -->

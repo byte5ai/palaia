@@ -6,6 +6,7 @@ curated-index fetch, and ``config.yaml``'s ``market.index_url`` /
 
 from __future__ import annotations
 
+import asyncio
 import base64
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -21,6 +22,7 @@ from palaia_hub.market.curated import (
     CuratedIndexClient,
 )
 from palaia_hub.market.installed_store import InstalledAddonRecord
+from palaia_hub.netroute.service import NetworkRouteService
 from palaia_hub.serve import ProductionApp, build_production_app
 from palaia_hub.vault import VaultRegistry
 
@@ -38,6 +40,24 @@ async def _hub(tmp_path: Path) -> ProductionApp:
     return await build_production_app(config, home=tmp_path)
 
 
+_route_started = asyncio.Event()  # a fresh one for every test (fixture below)
+
+
+@pytest.fixture(autouse=True)
+def _tell_when_the_route_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    started = asyncio.Event()
+    real = NetworkRouteService.start
+
+    async def start(self: NetworkRouteService) -> None:
+        try:
+            await real(self)
+        finally:
+            started.set()
+
+    monkeypatch.setattr(NetworkRouteService, "start", start)
+    monkeypatch.setitem(globals(), "_route_started", started)
+
+
 @asynccontextmanager
 async def _running(production: ProductionApp) -> AsyncIterator[httpx.AsyncClient]:
     try:
@@ -45,6 +65,9 @@ async def _running(production: ProductionApp) -> AsyncIterator[httpx.AsyncClient
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=production.app), base_url=BASE_URL
             ) as http:
+                # The network route's start looks the installed add-ons up as
+                # well, in the background; it is done before a test counts.
+                await asyncio.wait_for(_route_started.wait(), 20)
                 yield http
     finally:
         await production.dynamic_gateway.aclose()
