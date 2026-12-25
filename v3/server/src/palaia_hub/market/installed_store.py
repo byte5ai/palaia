@@ -279,6 +279,11 @@ class InstalledAddonRecord:
     #: and would still have gone out directly, with its start time: palaia
     #: starts it again once it can, unless somebody started it meanwhile.
     route_stopped: str | None = None
+    #: The id of the add-on's data volume: the volume carries the same one,
+    #: and only that volume is mounted or deleted for this record. Empty for
+    #: a volume without an id (made by rc23 or earlier); ``None`` when
+    #: palaia does not know it (an older record or supervisor).
+    volume: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -303,6 +308,7 @@ class InstalledAddonRecord:
             "network_route": self.network_route,
             "cut_off_container": self.cut_off_container,
             "route_stopped": self.route_stopped,
+            "volume": self.volume,
         }
 
     @classmethod
@@ -339,6 +345,7 @@ class InstalledAddonRecord:
             network_route=_route_mode(data),
             cut_off_container=_text(data, "cut_off_container", optional=True),
             route_stopped=_text(data, "route_stopped", optional=True),
+            volume=_text(data, "volume", optional=True),
         )
 
 

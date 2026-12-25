@@ -4,7 +4,7 @@ description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un co
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "489175971b"
+  browsing-and-installing: "96f5a24904"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
@@ -97,7 +97,10 @@ rimozione era aperta, palaia non elimina nulla e mostra l'elenco attuale.
 Solo lo stesso componente dalla stessa fonte riceve di nuovo i dati, in qualunque
 versione. Se un altro componente dovesse usare lo stesso posto, o palaia non sa di chi
 sono i dati, l'installazione si ferma e dice quali dati sono di intralcio; se non ti
-servono più, eliminali in **Dati conservati** e installa di nuovo.
+servono più, eliminali in **Dati conservati** e installa di nuovo. I backup di
+palaia non contengono i dati dei componenti. Dopo averne ripristinato uno, palaia
+controlla quindi se i dati sul server sono ancora quelli del componente. Se non lo
+sono, non li usa e non li elimina: compaiono in **Dati conservati** e decidi tu.
 
 ## Cambiare le impostazioni di uno strumento {#changing-a-tools-settings}
 

@@ -13,9 +13,10 @@ import httpx
 import pytest
 
 from palaia_hub.market.curated import CuratedIndexResult
-from palaia_hub.market.kept_data import KeptData, KeptDataStore
+from palaia_hub.market.kept_data import KeptData, KeptDataStore, is_same_addon
 from palaia_hub.market.models import MarketEntry
 from palaia_hub.serve import ProductionApp
+from palaia_hub.supervisor.service import DataVolume
 
 from .conftest import HttpUpstream
 from .test_install_container import (
@@ -197,12 +198,12 @@ async def test_when_the_supervisor_cannot_say_nothing_is_mounted(
     fake = _fake(http_upstream)
     production = await _hub(tmp_path, fake)
 
-    async def cannot_say(key: str) -> bool | None:
-        return None
+    async def cannot_say(key: str) -> DataVolume:
+        return DataVolume(exists=None)
 
     async with _running(production) as http:
         _lists(production, _entry("acme.tool", http_upstream))
-        monkeypatch.setattr(fake, "volume_exists", cannot_say)
+        monkeypatch.setattr(fake, "volume", cannot_say)
         refused = await _add(http, "acme.tool")
         assert refused.status_code == 503, refused.text
         assert fake.applied == []
@@ -288,8 +289,8 @@ def test_the_owner_is_the_entry_id_and_where_it_came_from(
     provenance: str | None, ref: str | None, entry: tuple[str, str], own: bool
 ) -> None:
     kept = KeptData("palaia-tool", "palaia.tool", "Tool", 1.0, provenance, ref)
-    assert kept.belongs_to(_market_entry(*entry)) is own
-    assert kept.belongs_to(_market_entry(*entry, entry_id="palaia-tool")) is False
+    assert is_same_addon(kept, _market_entry(*entry)) is own
+    assert is_same_addon(kept, _market_entry(*entry, entry_id="palaia-tool")) is False
 
 
 def test_where_kept_data_came_from_is_stored(tmp_path: Path) -> None:
@@ -297,3 +298,91 @@ def test_where_kept_data_came_from_is_stored(tmp_path: Path) -> None:
     kept = KeptData("palaia-tool", "palaia.tool", "Tool", 1.0, "official", f"{OFFICIAL}:1")
     store.put(kept)
     assert KeptDataStore(tmp_path / "kept.json").get("palaia-tool") == kept
+
+
+FOREIGN = "ghcr.io/somebody/else:9.0.0"
+
+
+async def _not_offered_and_refused(
+    http: httpx.AsyncClient, fake: FakeSupervisor, applied: int
+) -> None:
+    """No update to it is offered, and none runs with the old data and keys."""
+    (listed,) = (await http.get("/api/market/installed")).json()
+    assert listed["update_available"] is False
+    response = await _update(http)
+    assert response.status_code == 409, response.text
+    assert len(fake.applied) == applied
+    assert not any(FOREIGN.split(":")[0] in spec.image for _key, spec in fake.applied)
+
+
+async def test_another_image_in_the_same_catalog_is_not_an_update(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """Final rc24 review 7, first scenario: the followed list names another
+    image repository under the same id."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        _lists(production, _entry("acme.tool", http_upstream))
+        assert (await _add(http, "acme.tool")).status_code == 200
+        applied = len(fake.applied)
+        _lists(production, _entry("acme.tool", http_upstream, **_image(FOREIGN)))
+        await _not_offered_and_refused(http, fake, applied)
+        # The same repository is one, whatever its version.
+        _lists(
+            production,
+            _entry("acme.tool", http_upstream, **_image(IMAGE.rpartition(":")[0] + ":2.0.0")),
+        )
+        (listed,) = (await http.get("/api/market/installed")).json()
+        assert listed["update_available"] is True
+        assert (await _update(http)).status_code == 200
+
+
+async def test_another_entry_added_by_hand_under_the_same_id_is_not_an_update(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """Final rc24 review 7, second scenario: an entry added by hand is hidden
+    by the catalog, removed as hidden, and added again for another image."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        _lists(production)
+        added = await http.post("/api/market/manual", json=_entry("acme.tool", http_upstream))
+        assert added.status_code == 201, added.text
+        assert (await _add(http, "acme.tool")).status_code == 200
+        applied = len(fake.applied)
+
+        _lists(production, _entry("acme.tool", http_upstream, name="Listed"))
+        (hidden,) = (await http.get("/api/market/search")).json()["hidden"]
+        gone = await http.delete(
+            "/api/market/manual/acme.tool", params={"revision": hidden["revision"]}
+        )
+        assert gone.status_code == 204, gone.text
+        _lists(production)
+        added = await http.post(
+            "/api/market/manual", json=_entry("acme.tool", http_upstream, **_image(FOREIGN))
+        )
+        assert added.status_code == 201, added.text
+        await _not_offered_and_refused(http, fake, applied)
+
+
+async def test_a_refused_install_says_why_in_a_word_the_dashboard_reads(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """Final rc24 review M2: both were a bare 409, so the dashboard called
+    another add-on's data a changed plan."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    async with _running(production) as http:
+        _lists(
+            production,
+            _entry("acme.tool", http_upstream),
+            _entry("acme-tool", http_upstream, name="Look-alike"),
+        )
+        await _left_behind(http, "acme.tool")
+        other = await _add(http, "acme-tool")
+        assert (other.status_code, other.json().get("code")) == (409, "kept_data")
+        token = (await _consent(http, "acme.tool"))["token"]
+        fake.digest = "sha256:" + "9" * 64
+        changed = await _install(http, "acme.tool", token)
+        assert (changed.status_code, changed.json().get("code")) == (409, "plan_changed")

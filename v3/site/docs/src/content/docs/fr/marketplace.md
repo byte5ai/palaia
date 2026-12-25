@@ -4,7 +4,7 @@ description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un cou
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "489175971b"
+  browsing-and-installing: "96f5a24904"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
@@ -109,7 +109,11 @@ Seul le même module de la même source retrouve ses données, quelle que soit
 sa version. Si un autre module devait utiliser le même emplacement, ou si
 palaia ne sait pas à qui sont les données, l'installation s'arrête et indique
 quelles données gênent ; si tu n'en as plus besoin, supprime-les sous
-**Données conservées**, puis réinstalle.
+**Données conservées**, puis réinstalle. Les sauvegardes de palaia ne
+contiennent pas les données des modules. Après en avoir restauré une, palaia
+vérifie donc si les données du serveur sont toujours celles du module. Sinon,
+il ne les utilise pas et ne les supprime pas : elles apparaissent sous
+**Données conservées**, et c'est toi qui décides.
 
 ## Modifier les réglages d'un outil {#changing-a-tools-settings}
 

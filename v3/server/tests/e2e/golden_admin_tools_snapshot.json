@@ -147,7 +147,7 @@
       "readOnlyHint": true,
       "title": null
     },
-    "description": "Search palaia's marketplace for add-ons: palaia's official add-ons, the reviewed list this server follows if it has one, and servers added by hand. It does not list servers from the public MCP registry; add one of those by hand with palaia_marketplace_add_entry. catalog in the answer says whether the official add-ons' catalog is current (catalog.summary). hidden lists entries added by hand that are not offered, because a listed add-on uses their id.",
+    "description": "Search palaia's marketplace for add-ons: palaia's official add-ons, the reviewed list this server follows if it has one, and servers added by hand. It does not list servers from the public MCP registry; add one of those by hand with palaia_marketplace_add_entry. catalog in the answer says whether the official add-ons' catalog is current (catalog.summary). hidden lists entries added by hand that are not offered, because a listed add-on uses their id. Every entry added by hand, offered or hidden, has the revision that palaia_marketplace_remove_entry takes.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
@@ -3762,7 +3762,7 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Remove an MCP server added by hand from the marketplace that is no longer offered because a listed add-on uses its id: hidden in palaia_addon_search names it and its revision. An add-on installed from it stays installed.",
+    "description": "Remove an MCP server added by hand from the marketplace, whether it is still offered or a listed add-on uses its id by now: palaia_addon_search gives its revision, in entries or in hidden. An add-on installed from it stays installed.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {

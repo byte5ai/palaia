@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..i18n import define_messages
@@ -126,6 +126,9 @@ class MarketSearchResult:
     #: Entries added by hand that match but are not offered, because a listed
     #: add-on uses their id.
     hidden: tuple[HiddenEntry, ...] = ()
+    #: The revision of each entry added by hand in ``entries``, by its id:
+    #: names the entry when it is removed, as :attr:`HiddenEntry.revision`.
+    revisions: dict[str, str] = field(default_factory=dict)
 
 
 def _by_id(entries: Iterable[MarketEntry]) -> dict[str, MarketEntry]:
@@ -166,6 +169,7 @@ class MarketService:
         """
         entries: list[MarketEntry] = []
         hidden: list[HiddenEntry] = []
+        revisions: dict[str, str] = {}
         stale = False
         notes: dict[str, str] = {}
         catalog: OfficialCatalogStatus | None = None
@@ -189,6 +193,7 @@ class MarketService:
                 hidden_by = listed.get(entry.id)
                 if hidden_by is None:
                     entries.append(entry)
+                    revisions[entry.id] = revision
                 else:
                     hidden.append(HiddenEntry(entry, hidden_by, revision))
 
@@ -209,6 +214,7 @@ class MarketService:
             notes=notes,
             catalog=catalog,
             hidden=tuple(hidden),
+            revisions={e.id: revisions[e.id] for e in entries if e.id in revisions},
         )
 
     async def get_entry(

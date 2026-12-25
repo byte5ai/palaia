@@ -78,7 +78,11 @@ first official add-ons (#512) are due now. Checked against `main` on
    request can override:
    - never privileged, never host network, PID or IPC, never devices;
    - **no host paths**: storage is only a named volume per add-on that the
-     supervisor creates and owns;
+     supervisor creates and owns. It labels the volume with an id of its own
+     and the marketplace entry it was made for, and neither mounts nor
+     deletes a volume other than the one the hub names (amendment
+     2026-12-25: the volume's name is shared by several entry ids, and the
+     hub's record may come from an older backup);
    - no published ports to the outside (see 5);
    - only containers it labeled itself can be stopped, updated or removed.
 

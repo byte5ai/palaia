@@ -594,6 +594,10 @@ def _restore_locked(
                     f"The backup could not be unpacked completely ({exc}). Nothing in {into} "
                     "was changed."
                 ) from exc
+            # Imported here: the marketplace is no part of the other commands.
+            from .market.kept_data import doubt_restored
+
+            doubt_restored(staging)
             _swap_in(into, staging, old)
             state_fs.remove_tree(staging)
         except _StrandedError:

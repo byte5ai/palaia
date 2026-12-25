@@ -426,6 +426,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     vi.spyOn(api, "installMarketEntry").mockRejectedValue(
       new ApiError("/api/market/entry/palaia.fetch/install", 409, {
         detail: "what 'Fetch' would install changed since you reviewed it.",
+        code: "plan_changed",
       }),
     );
 
@@ -2032,6 +2033,118 @@ describe("what the owner agrees to is what the hub does", () => {
     expect(screen.queryByText("Reviewed by palaia")).toBeNull();
     expect(screen.getByText("Not reviewed by palaia")).toBeInTheDocument();
     expect(install).not.toHaveBeenCalled();
+  });
+
+  /** An answer of the hub that comes when the test says so. */
+  function late<T>() {
+    let answer!: (value: T) => void;
+    let fail!: (reason: unknown) => void;
+    const promise = new Promise<T>((resolve, reject) => {
+      answer = resolve;
+      fail = reject;
+    });
+    return { promise, answer, fail };
+  }
+
+  it("ignores the answer to a panel that was closed (final review 8)", async () => {
+    browse([FETCH_ENTRY]);
+    const official = { ...CONTAINER_PLAN, plan_hash: "official" };
+    const unreviewed = { ...CONTAINER_PLAN, entry: CURATED, plan_hash: "unreviewed" };
+    vi.spyOn(api, "getMarketPlan")
+      .mockResolvedValueOnce(official)
+      .mockResolvedValue(unreviewed);
+    const consent = late<Awaited<ReturnType<typeof api.issueMarketConsent>>>();
+    vi.spyOn(api, "issueMarketConsent").mockReturnValue(consent.promise);
+    const install = vi.spyOn(api, "installMarketEntry");
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByText("Reviewed by palaia")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByText("Fetch by someone")).toBeInTheDocument();
+
+    // The first panel's answer: the official add-on, in a newer version.
+    await act(async () =>
+      consent.answer({
+        token: "tok",
+        expires_at: 9999999999,
+        preview: { ...official, plan_hash: "official-2" },
+      }),
+    );
+
+    expect(screen.getByText("Not reviewed by palaia")).toBeInTheDocument();
+    expect(screen.queryByText("Reviewed by palaia")).toBeNull();
+    expect(screen.getByText("Fetch by someone")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it("installs nothing for a panel closed before the consent came (final review 8)", async () => {
+    browse([FETCH_ENTRY]);
+    installable();
+    const consent = late<Awaited<ReturnType<typeof api.issueMarketConsent>>>();
+    vi.spyOn(api, "issueMarketConsent").mockReturnValue(consent.promise);
+    const install = vi.spyOn(api, "installMarketEntry");
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /install now/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await act(async () =>
+      consent.answer({ token: "tok", expires_at: 9999999999, preview: CONTAINER_PLAN }),
+    );
+    expect(install).not.toHaveBeenCalled();
+  });
+
+  it("ignores a plan loaded again for a panel that was closed (final review 8)", async () => {
+    browse([FETCH_ENTRY]);
+    installable();
+    const again = late<PlanPreview>();
+    vi.spyOn(api, "getMarketPlan")
+      .mockResolvedValueOnce(CONTAINER_PLAN)
+      .mockReturnValueOnce(again.promise)
+      .mockResolvedValue({ ...CONTAINER_PLAN, entry: CURATED, plan_hash: "unreviewed" });
+    vi.spyOn(api, "installMarketEntry").mockRejectedValue(
+      new ApiError("/x", 409, { detail: "changed", code: "plan_changed" }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /install now/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
+    await waitFor(() => expect(api.getMarketPlan).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByText("Fetch by someone")).toBeInTheDocument();
+    await act(async () => again.answer(CONTAINER_PLAN));
+
+    expect(screen.getByText("Not reviewed by palaia")).toBeInTheDocument();
+    expect(screen.queryByText("Reviewed by palaia")).toBeNull();
+  });
+
+  it("says that the kept data is another add-on's and keeps what was typed (final review M2)", async () => {
+    browse([MANUAL_SECRET_ENTRY]);
+    installable(TRACKER_PLAN);
+    const refusal = "The data under this place belongs to 'Other'. Delete it under Kept data first.";
+    vi.spyOn(api, "installMarketEntry").mockRejectedValue(
+      new ApiError("/x", 409, { detail: refusal, code: "kept_data" }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    fireEvent.change(await screen.findByLabelText(/access token/i), {
+      target: { value: "typed-key" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
+
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+    expect(screen.queryByText(/changed since you opened it/i)).toBeNull();
+    expect(screen.getByLabelText(/access token/i)).toHaveValue("typed-key");
+    expect(screen.getByRole("button", { name: /install now/i })).toBeEnabled();
+    expect(api.getMarketPlan).toHaveBeenCalledTimes(1);
   });
 
   it("loads the plan again when it could not be loaded", async () => {

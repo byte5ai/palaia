@@ -8,8 +8,14 @@ from typing import Any
 import pytest
 
 from palaia_hub.supervisor.docker_api import DockerAPIError, DockerEngine
-from palaia_hub.supervisor.policy import EGRESS_NETWORK, AddonSpec, PolicyError
-from palaia_hub.supervisor.service import AddonSupervisor
+from palaia_hub.supervisor.policy import (
+    EGRESS_NETWORK,
+    VOLUME_ID_LABEL,
+    VOLUME_OWNER_LABEL,
+    AddonSpec,
+    PolicyError,
+)
+from palaia_hub.supervisor.service import AddonSupervisor, DataVolume
 
 from .conftest import FakeDocker
 
@@ -368,3 +374,79 @@ async def test_a_failed_health_check_does_not_hide_the_route_reported_before(
     # Only failed checks so far (as right after a restart that fails): nothing.
     state["Health"]["Log"] = [{"ExitCode": 1, "Output": "unhealthy: starting"}]
     assert await supervisor.health_output("browser") is None
+
+
+VOLUME = "palaia-addon-browser-data"
+
+
+async def test_a_new_volume_says_which_it_is_and_whose(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    """Final rc24 review 6: the volume itself carries its id and its owner."""
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    assert await supervisor.volume("browser") == DataVolume(exists=False, id="")
+    await supervisor.apply("browser", _spec(), volume="ab12", owner="palaia.browser")
+    labels = fake_docker.volumes[VOLUME]["Labels"]
+    assert labels[VOLUME_ID_LABEL] == "ab12"
+    assert labels[VOLUME_OWNER_LABEL] == "palaia.browser"
+    assert await supervisor.volume("browser") == DataVolume(
+        exists=True, id="ab12", owner="palaia.browser"
+    )
+    # An older hub names none: the volume gets one all the same, a new one
+    # for every volume.
+    await supervisor.remove("browser")
+    ids = set()
+    for _ in range(2):
+        await supervisor.apply("browser", _spec())
+        ids.add((await supervisor.volume("browser")).id)
+        await supervisor.remove("browser")
+    assert len(ids) == 2 and all(ids)
+
+
+@pytest.mark.parametrize(
+    "named",
+    [{"volume": "cd34"}, {"volume": ""}, {"volume": "ab12", "owner": "palaia-browser"}],
+    ids=["another volume", "one without an id", "another owner"],
+)
+async def test_an_add_on_is_not_started_on_another_volume(
+    engine: DockerEngine, fake_docker: FakeDocker, named: dict[str, str]
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    await supervisor.apply("browser", _spec(), volume="ab12", owner="palaia.browser")
+    await supervisor.remove("browser", keep_data=True)
+    before = set(fake_docker.containers)
+    with pytest.raises(PolicyError, match="not the data of this add-on"):
+        await supervisor.apply("browser", _spec(), **named)
+    assert set(fake_docker.containers) == before
+    # The one it was made for gets it.
+    await supervisor.apply("browser", _spec(), volume="ab12", owner="palaia.browser")
+    assert (await supervisor.volume("browser")).id == "ab12"
+
+
+async def test_another_volume_is_not_deleted_and_the_add_on_stays(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    await supervisor.apply("browser", _spec(), volume="ab12", owner="palaia.browser")
+    with pytest.raises(PolicyError, match="not the data of this add-on"):
+        await supervisor.remove("browser", volume="cd34")
+    assert VOLUME in fake_docker.volumes
+    assert (await supervisor.status("browser")).state == "running"
+    await supervisor.remove("browser", volume="ab12")
+    assert VOLUME not in fake_docker.volumes
+
+
+async def test_a_volume_from_before_ids_keeps_working(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    supervisor = await _supervisor(engine, fake_docker, hub="host")
+    await supervisor.apply("browser", _spec())
+    for label in (VOLUME_ID_LABEL, VOLUME_OWNER_LABEL):
+        fake_docker.volumes[VOLUME]["Labels"].pop(label, None)
+    assert await supervisor.volume("browser") == DataVolume(exists=True, id="")
+    await supervisor.apply("browser", _spec(), owner="palaia.browser")
+    await supervisor.apply("browser", _spec(), volume="", owner="palaia.browser")
+    with pytest.raises(PolicyError):
+        await supervisor.apply("browser", _spec(), volume="ab12", owner="palaia.browser")
+    await supervisor.remove("browser", volume="")
+    assert VOLUME not in fake_docker.volumes

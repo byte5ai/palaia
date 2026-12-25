@@ -166,6 +166,8 @@ async def test_the_search_offers_what_the_id_installs_and_names_what_it_hides(
         ids = [e["id"] for e in found["entries"]]
         assert len(ids) == len(set(ids)) and "me.tool" in ids
         for entry in found["entries"]:
+            # Only an entry added by hand can be removed, so only it has one.
+            assert (entry.pop("revision") is not None) is (entry["provenance"] == "manual")
             assert (await http.get(f"/api/market/entry/{entry['id']}")).json() == entry
         assert [(h["entry"]["id"], h["entry"]["name"]) for h in found["hidden"]] == [
             ("acme.tool", "Look-alike"),
@@ -194,6 +196,25 @@ async def test_a_hidden_entry_added_by_hand_can_be_removed(tmp_path: Path) -> No
         assert gone.status_code == 204
         assert (await http.get("/api/market/search")).json()["hidden"] == []
         assert (await http.delete(url, params={"revision": old})).status_code == 404
+
+
+@pytest.mark.anyio
+async def test_an_offered_entry_added_by_hand_can_be_removed_with_what_the_list_says(
+    tmp_path: Path,
+) -> None:
+    """rc24 final review M3: the search named no revision for an entry added by
+    hand that is offered, and removing it asks for one."""
+    service = _service(tmp_path)
+    service.manual_store.add(ManualEntryCreate(**_manual("me.tool")))
+    url = "/api/market/manual/me.tool"
+    async with _http(service) as http:
+        found = (await http.get("/api/market/search", params={"q": "look-alike"})).json()
+        (entry,) = (e for e in found["entries"] if e["id"] == "me.tool")
+        assert (await http.delete(url)).status_code == 409
+        gone = await http.delete(url, params={"revision": entry["revision"]})
+        assert gone.status_code == 204, gone.text
+        entries = (await http.get("/api/market/search")).json()["entries"]
+        assert "me.tool" not in [e["id"] for e in entries]
 
 
 def test_an_installed_official_add_on_from_before_reads_as_official() -> None:

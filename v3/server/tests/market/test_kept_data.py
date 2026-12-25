@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from palaia_hub.market.kept_data import KeptData
+from palaia_hub.supervisor.service import DataVolume
 
 from .conftest import HttpUpstream
 from .test_install_container import (
@@ -216,11 +217,11 @@ async def test_listing_never_drops_the_record_of_a_later_removal(
         kept.put(_record())
         later = _record()
 
-        async def volume_exists(addon_key: str) -> bool:
+        async def volume(addon_key: str) -> DataVolume:
             kept.put(later)
-            return False
+            return DataVolume(exists=False, id="")
 
-        monkeypatch.setattr(fake, "volume_exists", volume_exists)
+        monkeypatch.setattr(fake, "volume", volume)
         assert (await http.get("/api/market/kept-data")).json() == []
         assert kept.get(KEY) == later
 

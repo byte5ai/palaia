@@ -78,12 +78,19 @@ Assistant's add-on store."
    fields are secrets or folders (rc16 review, for every installable kind) and
    who stands behind the entry (`provenance`, `verified`, `maintainer`; rc24
    review). Translated texts are not part of it;
-   an install whose plan changed in between is refused. The consent screen
+   an install whose plan changed in between is refused with 409. A refused
+   install carries a `code` next to `detail`: `plan_changed`, or `kept_data`
+   for data of another add-on or of nobody known (final rc24 review); only
+   `plan_changed` replaces the plan on screen, any other refusal shows its
+   message and keeps what was typed. The consent screen
    renders target, permissions and the form from that plan, not from the
    list entry; the plan, the consent and the update preview carry `entry`,
    the listing they were made from, and the review badge, the "not reviewed"
    notice and the texts come from it alone. It shows a changed plan again (typed secrets cleared) before
-   it installs.
+   it installs. Title, mark and panel show the same plan. An answer counts
+   only for the open panel that asked for it: closing the panel before the
+   consent came installs nothing, and a late answer changes nothing in a
+   panel opened since.
    Browse says in plain words what it offers and how to add a tool by hand
    (an AI app allowed to manage palaia, SPEC-703), in the dashboard's five
    languages (issue #718).
@@ -127,9 +134,12 @@ Owner decisions after the second review of the Add-ons page.
   required with `delete_data=true` (rc24 review).
 - **Whose data it is.** The volume is named by the add-on's key, which
   several entry ids share (`acme.tool`, `acme-tool`), so the name decides
-  nothing. A kept volume belongs to the entry id that left it **and** where
-  that add-on came from: palaia's official catalog, or else the same source
-  (`provenance`) with the same image repository, whatever its version. An
+  nothing. One rule says whether a listing is the add-on that left the data
+  or runs on it (`is_same_addon`, used for the offer of an update, the update
+  and the takeover of kept data): the same entry id, and for palaia's own
+  add-ons its official catalog, which may move them to another image; for
+  everything else the same source (`provenance`) **and** the same image
+  repository, whatever its version. An
   add-on recorded as `curated` by rc23 or earlier with an image of palaia's
   own counts as official. An install that would mount data of another
   add-on, or data nobody is recorded for (left behind by an earlier
@@ -138,10 +148,25 @@ Owner decisions after the second review of the Add-ons page.
   recorded for is then listed as kept data with an empty `entry_id`, so it
   can be deleted; it is never handed out. When the supervisor cannot say
   whether there is data, the install is refused with 503, unless the kept
-  data is known to be the add-on's own. An update to an entry with the
-  installed add-on's id from another source is refused the same way and not
-  offered. Install, removal and deletion of the data under one key run one
+  data is known to be the add-on's own. An update to an entry that is not the installed add-on
+  by the rule above is refused with 409 and not offered: it would get the
+  data and the keys. Install, removal and deletion of the data under one key run one
   after the other.
+- **The volume says which it is** (ADR-008, final rc24 review). The
+  supervisor labels a data volume with an id and the entry it was made for
+  when it creates it; the install record and the kept-data record keep the
+  id (`volume`). The hub compares them before it mounts kept data and before
+  it deletes any, and the supervisor compares again in the same step. The
+  hub's records may be older than the volumes, because a backup holds the
+  records and not the volumes. A kept-data record whose volume is another by
+  now becomes one of data nobody is recorded for; an installed add-on whose
+  volume is another is not started, updated or removed with its data (409,
+  the message says to remove it keeping the data, which then is listed). A
+  volume without an id, from rc23 or earlier, is still the one of a record
+  without an id, because every later one has an id; `palaia restore` turns a
+  kept-data record that says nothing about an id into data nobody is
+  recorded for. A supervisor that does not know ids yet keeps working on one
+  hub; it proves no record that names an id.
 - **Kept data.** The hub remembers the data a removal kept
   (`market_kept_data.json` in the hub home, a SPEC-707 state file).
   Each record also has the add-on's `provenance` and `installed_ref`.
@@ -181,7 +206,8 @@ Owner decisions after the second review of the Add-ons page.
       use (`tests/market/test_kept_data.py`); an ordered-list value takes
       only its choices, once, in order (`test_trust_and_languages.py`)
 - [x] kept data goes only to the add-on that left it
-      (`tests/market/test_kept_data_owner.py`)
+      (`tests/market/test_kept_data_owner.py`), also after a backup was
+      restored over newer volumes (`test_data_volume_identity.py`)
 
 ## Non-goals
 Auto-updates; third-party submission flow; ratings/reviews; MCPB authoring
