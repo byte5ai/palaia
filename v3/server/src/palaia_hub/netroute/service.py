@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import hmac
 import json
 import logging
 import re
@@ -63,8 +64,11 @@ from .common import (
     status_token,
 )
 from .credentials import (
+    ConfigFileNotSaved,
+    ConfigFileUnclear,
     CredentialStore,
     Move,
+    RevisionNeeded,
     RouteCredentials,
     StaleSettings,
     address_key,
@@ -320,10 +324,14 @@ class NetworkRouteService:
 
     @property
     def revision(self) -> str:
-        """Names the settings as they are now: a form sends the one it was
-        loaded with, so a save from an older one is refused."""
-        dumped = json.dumps(self._settings.model_dump(mode="json"), sort_keys=True)
-        return hashlib.sha256(dumped.encode("utf-8")).hexdigest()[:16]
+        """Names the settings and the credentials stored for their addresses
+        as they are now: a form sends the one it was loaded with, so a save
+        from an older one is refused."""
+        settings = self._settings
+        state = [settings.model_dump(mode="json"), *(self.credential(n) for n in ROUTE_SECRETS)]
+        dumped = json.dumps(state, sort_keys=True).encode("utf-8")
+        # Keyed: nobody who sees it can try out what the credentials are.
+        return hmac.new(bytes.fromhex(self._key), dumped, hashlib.sha256).hexdigest()[:16]
 
     async def update(self, new: NetworkSettings) -> None:
         """Store ``new`` in ``config.yaml`` and apply it (the stored route
@@ -350,8 +358,9 @@ class NetworkRouteService:
         Raises:
             RouteChangeRefused: the address changes and the change does not
                 say what becomes of the credential stored for the old one,
-                a credential has no address, or ``revision`` is not the
-                current one; nothing changed.
+                a credential has no address, ``revision`` is not the
+                current one, or ``config.yaml`` cannot be changed so that it
+                holds the new settings; nothing changed.
             SecretStoreError: a credential could not be stored; nothing
                 changed.
             OSError and friends: ``config.yaml`` could not be written;
@@ -419,24 +428,36 @@ class NetworkRouteService:
         """Write ``target`` and its credentials, in the order
         :mod:`.credentials` describes. Raises with neither changed."""
         section = render_network_section(target)
-        unchanged = section == render_network_section(old) and not self._unfinished
-        if self._config_path is None or unchanged:
+        if self._config_path is None:
             if self._credentials is not None:
                 self._credentials.finish(moves)
             return
-        if self._credentials is None:
-            await self._write_section(section)
-            return
-        self._credentials.begin(moves)
+        if section == render_network_section(old) and not self._unfinished:
+            if self._credentials is None or not moves:
+                return
+            if await asyncio.to_thread(self._settings_on_disk) == target:
+                self._credentials.finish(moves)
+                return
+            # Edited since the start: written again below, before the copy.
+        await asyncio.to_thread(self._refuse_unclear_file, section, target)
+        if self._credentials is not None:
+            self._credentials.begin(moves)
         try:
             await self._write_section(section)
-        except Exception:
-            on_disk = await asyncio.to_thread(self._settings_on_disk)
-            if on_disk != target:
-                self._undo(moves, verified=on_disk == old)
-                raise
+            failed: Exception | None = None
+        except Exception as exc:  # noqa: BLE001 - what the file holds decides
+            failed = exc
+        on_disk = await asyncio.to_thread(self._settings_on_disk)
+        if on_disk != target:
+            self._undo(moves, verified=on_disk == old)
+            raise failed or ConfigFileNotSaved()
+        if failed is not None:
             # What the file holds is what counts, also after a restart.
-            logger.exception("config.yaml holds the new network route, but its write failed")
+            logger.error(
+                "config.yaml holds the new network route, but its write failed", exc_info=failed
+            )
+        if self._credentials is None:
+            return
         try:
             self._credentials.finish(moves)
             self._unfinished = False
@@ -444,11 +465,31 @@ class NetworkRouteService:
             logger.exception("could not finish storing the route credentials; palaia tries again")
             self._settled, self._unfinished = False, True
 
+    def _refuse_unclear_file(self, section: str, target: NetworkSettings) -> None:
+        """Before anything is written: the file as the change would leave it
+        must hold ``target`` for the loader, in one ``network`` section."""
+        assert self._config_path is not None
+        from ..config import network_in_config
+        from ..modes.patch import config_with_section, top_level_count
+
+        path = self._config_path
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        try:
+            changed = config_with_section(text, "network", section)
+            twice = top_level_count(changed, "network") > 1
+            clear = not twice and network_in_config(path, changed) == target
+        except Exception as exc:  # noqa: BLE001 - not YAML, or not the hub's settings
+            logger.warning("cannot change the network section of %s: %s", path, exc)
+            raise ConfigFileUnclear() from exc
+        if not clear:
+            raise ConfigFileUnclear(twice=twice)
+
     def _undo(self, moves: list[Move], *, verified: bool) -> None:
         """After a refused ``config.yaml`` write. Only once the file is known
         to hold the old address does an earlier version get its credential
         to read again."""
-        assert self._credentials is not None
+        if self._credentials is None:
+            return
         try:
             if verified:
                 self._credentials.undo(moves)
@@ -458,9 +499,12 @@ class NetworkRouteService:
         self._settled, self._unfinished = False, True
 
     def _settings_on_disk(self) -> NetworkSettings | None:
+        """What the hub's loader reads now; ``None`` when it cannot."""
         assert self._config_path is not None
+        from ..config import network_in_config
+
         try:
-            return NetworkSettings.model_validate(network_section(self._config_path))
+            return network_in_config(self._config_path)
         except Exception:  # noqa: BLE001 - unknown is not the old address
             logger.exception("cannot read the network route in config.yaml")
             return None
@@ -471,11 +515,26 @@ class NetworkRouteService:
 
         await asyncio.to_thread(replace_config_section, self._config_path, "network", section)
 
-    async def set_credential(self, name: str, value: str | None, *, owner_only: bool) -> None:
+    def check_revision(self, revision: str | None) -> None:
+        """Refuse a change that does not start from the settings and
+        credentials as they are now. :meth:`change` checks again, under its
+        lock; this one answers early."""
+        if revision is None:
+            raise RevisionNeeded
+        if revision != self.revision:
+            raise StaleSettings
+
+    async def set_credential(
+        self, name: str, value: str | None, *, owner_only: bool, revision: str | None
+    ) -> None:
         """Store (or with ``None`` delete) the route credential ``name`` for
         the address in use and apply: the write path of
-        ``PUT``/``DELETE /api/secrets/<name>`` for the two route secrets."""
-        await self.change(None, {name: value}, owner_only={name: owner_only})
+        ``PUT``/``DELETE /api/secrets/<name>`` for the two route secrets.
+        ``revision``: the state its caller saw, which names the address the
+        value is meant for; without it nothing is written."""
+        if revision is None:
+            raise RevisionNeeded
+        await self.change(None, {name: value}, owner_only={name: owner_only}, revision=revision)
 
     def credential(self, name: str) -> str | None:
         """The route credential ``name`` stored for the address in use, or
@@ -483,6 +542,12 @@ class NetworkRouteService:
         if self._credentials is None:
             return None
         return self._credentials.value(name, self._settings)
+
+    def credential_asked(self, name: str) -> bool:
+        """Whether the owner has to enter the route credential ``name``
+        again: an earlier version of palaia, or a test build, left one here
+        that is not known to belong to the address in use."""
+        return self._credentials is not None and self._credentials.asked(name)
 
     async def _settle_locked(self) -> None:
         """Bring the stored credentials in line with ``config.yaml``
@@ -492,12 +557,13 @@ class NetworkRouteService:
             self._settled = True
             return
         self._settled = False
-        if self._unfinished and self._config_path is not None:
+        if self._config_path is not None:
             on_disk = await asyncio.to_thread(self._settings_on_disk)
             if on_disk != self._settings:
                 logger.warning("config.yaml does not hold the network route in use")
+                self._unfinished = True
                 return
-        settled = self._credentials.settle(self._settings, self._key)
+        settled = self._credentials.settle(self._settings)
         self._bindings = None
         if settled:
             await self._forget_test_build()

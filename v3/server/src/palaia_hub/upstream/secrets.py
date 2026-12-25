@@ -85,6 +85,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -136,9 +137,11 @@ UPSTREAM_OAUTH_TABLE = "upstream_oauth"
 #: The table the network route's credentials live in, each with the address
 #: it belongs to (SPEC-709; see the module docstring).
 ROUTE_CREDENTIALS_TABLE = "route_credentials"
-#: Per route credential, whether a change of it is unfinished. A name
-#: without a row was never stored by a version that has these tables.
+#: Per route credential, how its last change ended (the values below).
 ROUTE_CHANGES_TABLE = "route_credential_changes"
+#: ``change_open`` there: finished; unfinished, so the secret of the same name
+#: is away on purpose; finished, and the owner has to enter it again.
+ROUTE_CHANGE_CLOSED, ROUTE_CHANGE_OPEN, ROUTE_CHANGE_ASKED = 0, 1, 2
 
 
 _T = define_messages(
@@ -377,6 +380,11 @@ class SecretInfo:
     updated_at: float
 
 
+class RouteCredentialConflict(SecretStoreError):
+    """A route credential was to be written for an address that is not, or
+    not provably, the one the caller saw (SPEC-709); nothing changed."""
+
+
 @dataclass(frozen=True, slots=True)
 class RouteCredentialState:
     """What is stored of one route credential (SPEC-709). In-process only."""
@@ -387,9 +395,15 @@ class RouteCredentialState:
     #: (``None`` also when it cannot be decrypted).
     public_stored: bool
     public: str | None
-    #: Whether a change is unfinished; ``None``: never written by a version
-    #: that keeps route credentials with their address.
+    #: Whether a change is unfinished: the secret of the same name is away on
+    #: purpose. ``None``: not recorded.
     change_open: bool | None
+    #: Whether the store has the route credentials' tables at all; without
+    #: them no version that keeps a credential with its address ran here.
+    has_tables: bool = True
+    #: Whether the owner has to enter it again: what an earlier version left
+    #: was not taken.
+    asked: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,6 +419,8 @@ class RouteCredentialWrite:
     public: str | None
     change_open: bool
     owner_only: bool = False
+    #: The owner has to enter it again (:attr:`RouteCredentialState.asked`).
+    asked: bool = False
 
 
 def load_or_create_key(home: Path) -> bytes:
@@ -587,26 +603,6 @@ class SecretStore:
                 vault       TEXT NOT NULL,
                 ciphertext  BLOB NOT NULL,
                 created_at  REAL NOT NULL
-            )
-            """
-        )
-        self._conn.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS {ROUTE_CREDENTIALS_TABLE} (
-                name        TEXT NOT NULL,
-                address     TEXT NOT NULL,
-                ciphertext  BLOB NOT NULL,
-                created_at  REAL NOT NULL,
-                updated_at  REAL NOT NULL,
-                PRIMARY KEY (name, address)
-            )
-            """
-        )
-        self._conn.execute(
-            f"""
-            CREATE TABLE IF NOT EXISTS {ROUTE_CHANGES_TABLE} (
-                name         TEXT PRIMARY KEY,
-                change_open  INTEGER NOT NULL
             )
             """
         )
@@ -904,6 +900,41 @@ class SecretStore:
         except (InvalidToken, UnicodeDecodeError):
             return None
 
+    def _has_route_tables(self) -> bool:
+        return (
+            self._conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN (?, ?)",
+                (ROUTE_CREDENTIALS_TABLE, ROUTE_CHANGES_TABLE),
+            ).fetchone()
+            is not None
+        )
+
+    def _create_route_tables(self) -> None:
+        """Inside the caller's transaction. Not made with the store's other
+        tables: that they are missing says that no version which keeps a
+        route credential with its address ever wrote one here, and only then
+        the secret of the same name is taken over (SPEC-709)."""
+        self._conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS {ROUTE_CREDENTIALS_TABLE} (
+                name        TEXT NOT NULL,
+                address     TEXT NOT NULL,
+                ciphertext  BLOB NOT NULL,
+                created_at  REAL NOT NULL,
+                updated_at  REAL NOT NULL,
+                PRIMARY KEY (name, address)
+            )
+            """
+        )
+        self._conn.execute(
+            f"""
+            CREATE TABLE IF NOT EXISTS {ROUTE_CHANGES_TABLE} (
+                name         TEXT PRIMARY KEY,
+                change_open  INTEGER NOT NULL
+            )
+            """
+        )
+
     def route_credential(self, name: str, address: str) -> str | None:
         """The route credential ``name`` that belongs to ``address``, or
         ``None``: there is none, or it cannot be decrypted (SPEC-709).
@@ -911,6 +942,8 @@ class SecretStore:
         For :mod:`palaia_hub.netroute.credentials` only.
         """
         with self._lock:
+            if not self._has_route_tables():
+                return None
             row = self._conn.execute(
                 f"SELECT ciphertext FROM {ROUTE_CREDENTIALS_TABLE} "  # noqa: S608 - fixed name
                 "WHERE name = ? AND address = ?",
@@ -920,24 +953,30 @@ class SecretStore:
 
     def route_credential_state(self, name: str) -> RouteCredentialState:
         """Everything stored of the route credential ``name``."""
+        rows: list[Any] = []
+        change = None
         with self._lock:
-            rows = self._conn.execute(
-                f"SELECT address, ciphertext FROM {ROUTE_CREDENTIALS_TABLE} "  # noqa: S608
-                "WHERE name = ?",
-                (name,),
-            ).fetchall()
+            has_tables = self._has_route_tables()
+            if has_tables:
+                rows = self._conn.execute(
+                    f"SELECT address, ciphertext FROM {ROUTE_CREDENTIALS_TABLE} "  # noqa: S608
+                    "WHERE name = ?",
+                    (name,),
+                ).fetchall()
+                change = self._conn.execute(
+                    f"SELECT change_open FROM {ROUTE_CHANGES_TABLE} WHERE name = ?",  # noqa: S608
+                    (name,),
+                ).fetchone()
             public = self._conn.execute(
                 "SELECT ciphertext FROM secrets WHERE name = ?", (name,)
-            ).fetchone()
-            change = self._conn.execute(
-                f"SELECT change_open FROM {ROUTE_CHANGES_TABLE} WHERE name = ?",  # noqa: S608
-                (name,),
             ).fetchone()
         return RouteCredentialState(
             values={str(row[0]): self._readable(row[1]) for row in rows},
             public_stored=public is not None,
             public=None if public is None else self._readable(public[0]),
-            change_open=None if change is None else bool(change[0]),
+            change_open=None if change is None else change[0] == ROUTE_CHANGE_OPEN,
+            has_tables=has_tables,
+            asked=change is not None and change[0] == ROUTE_CHANGE_ASKED,
         )
 
     def write_route_credentials(self, writes: Sequence[RouteCredentialWrite]) -> None:
@@ -957,6 +996,9 @@ class SecretStore:
         now = time.time()
         faults.point("db-write", self._path)
         with self._lock, self._conn:
+            # Explicitly: without it, creating a table is its own transaction.
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._create_route_tables()
             for write, rows, public in encrypted:
                 if write.keep is not None:
                     kept = sorted({*write.keep, *rows})
@@ -984,7 +1026,14 @@ class SecretStore:
                 self._conn.execute(
                     f"INSERT INTO {ROUTE_CHANGES_TABLE} (name, change_open) VALUES (?, ?) "  # noqa: S608
                     "ON CONFLICT(name) DO UPDATE SET change_open = excluded.change_open",
-                    (write.name, int(write.change_open)),
+                    (
+                        write.name,
+                        ROUTE_CHANGE_OPEN
+                        if write.change_open
+                        else ROUTE_CHANGE_ASKED
+                        if write.asked
+                        else ROUTE_CHANGE_CLOSED,
+                    ),
                 )
         logger.info("stored the route credentials %s", ", ".join(w.name for w in writes))
 
@@ -1107,7 +1156,11 @@ __all__ = [
     "LEGACY_PUSH_PREFIX",
     "PUSH_TOKENS_TABLE",
     "ROUTE_CHANGES_TABLE",
+    "ROUTE_CHANGE_ASKED",
+    "ROUTE_CHANGE_CLOSED",
+    "ROUTE_CHANGE_OPEN",
     "ROUTE_CREDENTIALS_TABLE",
+    "RouteCredentialConflict",
     "RouteCredentialState",
     "RouteCredentialWrite",
     "SECRETS_DB_NAME",

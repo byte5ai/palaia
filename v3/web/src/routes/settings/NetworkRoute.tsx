@@ -9,9 +9,14 @@
  * One form, one Save: the proxy password and the Tailscale auth key are
  * write-only and belong to their address (the proxy's address and user name,
  * the exit node). Changing an address asks for its new credential or for
- * "none"; the saved one is never sent to another address. Save sends the
- * settings' revision, so a form older than somebody else's change is refused
- * and reloaded. Remove takes a saved credential away at once, with a confirm.
+ * "none"; the saved one is never sent to another address. What is typed, and
+ * the choice to go on without, belongs to the address shown at that moment:
+ * any change of the address clears both, and a card that isn't shown sends
+ * nothing of what was typed in it. Save and Remove send the settings'
+ * revision, so a form or a dialog older than somebody else's change is refused
+ * and the page reloaded. Remove takes a saved credential away at once, with a
+ * confirm. When the hub can't tell which address a credential from an earlier
+ * version belongs to, the page asks for it again.
  * While anything uses the proxy or the exit node, the route's state is
  * asked for every 10 s as long as the page is visible. Every string the hub
  * sends is rendered as plain text.
@@ -57,6 +62,12 @@ import { networkRouteMessages } from "./NetworkRoute.messages";
  * in use (the add-on rows of Add-ons follow a route at the same pace). */
 export const STATUS_POLL_MS = 10_000;
 
+/** The open Remove dialog: which credential, and the settings it was opened on. */
+interface Removal {
+  what: "password" | "authKey";
+  revision: string;
+}
+
 type Text = (typeof networkRouteMessages.byLocale)["en"];
 
 const ROUTES: Route[] = ["direct", "proxy", "tailscale"];
@@ -88,6 +99,26 @@ function draftOf(settings: NetworkSettings): Draft {
     noPassword: false,
     noAuthKey: false,
   };
+}
+
+/** A change of an address, with what was entered for the address before it
+ * cleared: the only way the form changes one. */
+function proxyChange(patch: Partial<Pick<Draft, "proxyUrl" | "proxyUsername">>): Partial<Draft> {
+  return { ...patch, proxyPassword: "", noPassword: false };
+}
+
+function exitNodeChange(exitNode: string): Partial<Draft> {
+  return { exitNode, authKey: "", noAuthKey: false };
+}
+
+/** Whether two answers of the hub differ in nothing but the credentials. */
+function sameRoute(a: NetworkSettings, b: NetworkSettings): boolean {
+  const { overrides: ofA, ...restA } = draftOf(a);
+  const { overrides: ofB, ...restB } = draftOf(b);
+  return (
+    JSON.stringify(restA) === JSON.stringify(restB) &&
+    Object.keys({ ...ofA, ...ofB }).every((id) => (ofA[id] ?? "default") === (ofB[id] ?? "default"))
+  );
 }
 
 /** Whether the draft moves a stored credential's address, so the owner has
@@ -290,7 +321,7 @@ export function NetworkRoute() {
   const [saveError, setSaveError] = useState<{ title: string; text: string } | null>(null);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<"password" | "authKey" | null>(null);
+  const [removing, setRemoving] = useState<Removal | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const toast = useToast();
@@ -327,6 +358,10 @@ export function NetworkRoute() {
     draft.route === route || settings.components.some((c) => effectiveOf(draft, c.id) === route);
   const askPassword = asksPassword(draft, settings);
   const askAuthKey = asksAuthKey(draft, settings);
+  const proxyShown = draftUses("proxy") || askPassword || settings.proxy_password_asked;
+  const tailscaleShown = draftUses("tailscale") || askAuthKey || settings.tailscale_auth_key_asked;
+  const offerNoPassword = askPassword || settings.proxy_password_asked;
+  const offerNoAuthKey = askAuthKey || settings.tailscale_auth_key_asked;
 
   async function save(event?: FormEvent) {
     event?.preventDefault();
@@ -350,18 +385,21 @@ export function NetworkRoute() {
       }
       // A new credential travels with the address it belongs to: the hub
       // stores it only once it accepts the whole change, so a refused proxy
-      // address never leaves its password with the proxy set before.
+      // address never leaves its password with the proxy set before. A card
+      // that isn't shown sends what is saved, and no credential.
+      const proxy = proxyShown ? draft : draftOf(settings);
+      const tailscale = tailscaleShown ? draft : draftOf(settings);
       const saved = await api.putNetwork({
         revision: settings.revision,
         route: draft.route,
-        proxy_url: draft.proxyUrl.trim() || null,
-        proxy_username: draft.proxyUsername.trim() || null,
-        tailscale_exit_node: draft.exitNode.trim() || null,
+        proxy_url: proxy.proxyUrl.trim() || null,
+        proxy_username: proxy.proxyUsername.trim() || null,
+        tailscale_exit_node: tailscale.exitNode.trim() || null,
         overrides,
-        ...(draft.proxyPassword ? { proxy_password: draft.proxyPassword } : {}),
-        ...(draft.authKey ? { tailscale_auth_key: draft.authKey } : {}),
-        no_proxy_password: askPassword && !draft.proxyPassword,
-        no_tailscale_auth_key: askAuthKey && !draft.authKey,
+        ...(proxy.proxyPassword ? { proxy_password: proxy.proxyPassword } : {}),
+        ...(tailscale.authKey ? { tailscale_auth_key: tailscale.authKey } : {}),
+        no_proxy_password: offerNoPassword && proxy.noPassword && !proxy.proxyPassword,
+        no_tailscale_auth_key: offerNoAuthKey && tailscale.noAuthKey && !tailscale.authKey,
       });
       take(saved);
       toast.show(t.saved);
@@ -397,27 +435,41 @@ export function NetworkRoute() {
     setRemoveError(null);
     try {
       await api
-        .deleteSecret(removing === "password" ? NETWORK_PROXY_PASSWORD_SECRET : NETWORK_TAILSCALE_AUTH_KEY_SECRET)
+        .deleteSecret(
+          removing.what === "password" ? NETWORK_PROXY_PASSWORD_SECRET : NETWORK_TAILSCALE_AUTH_KEY_SECRET,
+          removing.revision,
+        )
         .catch((err: unknown) => {
           // Already gone is what was asked for.
           if (!(err instanceof ApiError && err.status === 404)) throw err;
         });
       const fresh = await api.network();
-      // Only the "saved" flags change; what is being edited stays, and so
-      // does the revision it started from.
+      // What is being edited stays. The form goes on from the revision the
+      // removal made, unless somebody changed the route since: then it keeps
+      // the one it started from, and Save says so.
       setSettings((prev) =>
         prev
           ? {
               ...prev,
               proxy_password_set: fresh.proxy_password_set,
               tailscale_auth_key_set: fresh.tailscale_auth_key_set,
+              proxy_password_asked: fresh.proxy_password_asked,
+              tailscale_auth_key_asked: fresh.tailscale_auth_key_asked,
+              revision: sameRoute(prev, fresh) ? fresh.revision : prev.revision,
             }
           : fresh,
       );
       setRemoving(null);
       void refresh();
     } catch (err) {
-      setRemoveError(describeApiError(err, locale));
+      if (err instanceof ApiError && err.status === 409) {
+        // The credential the dialog was opened for is not the current one.
+        setRemoving(null);
+        await load();
+        setSaveError({ title: t.staleTitle, text: t.staleText });
+      } else {
+        setRemoveError(describeApiError(err, locale));
+      }
     } finally {
       setRemoveBusy(false);
     }
@@ -483,14 +535,14 @@ export function NetworkRoute() {
           </div>
         </Card>
 
-        {draftUses("proxy") || askPassword ? (
+        {proxyShown ? (
           <Card>
             <CardHeader title={t.proxyTitle} description={t.proxyDescription} />
             <div className="settings-body">
               <Field label={t.proxyUrlLabel} hint={t.proxyUrlHint}>
                 <Input
                   value={draft.proxyUrl}
-                  onChange={(event) => set({ proxyUrl: event.target.value })}
+                  onChange={(event) => set(proxyChange({ proxyUrl: event.target.value }))}
                   placeholder="socks5://proxy.example.net:1080"
                   autoComplete="off"
                   spellCheck={false}
@@ -500,11 +552,16 @@ export function NetworkRoute() {
               <Field label={t.proxyUsernameLabel} optional>
                 <Input
                   value={draft.proxyUsername}
-                  onChange={(event) => set({ proxyUsername: event.target.value })}
+                  onChange={(event) => set(proxyChange({ proxyUsername: event.target.value }))}
                   autoComplete="off"
                   spellCheck={false}
                 />
               </Field>
+              {settings.proxy_password_asked ? (
+                <Callout tone="warn" title={t.askedPasswordTitle}>
+                  <p>{t.askedPasswordText}</p>
+                </Callout>
+              ) : null}
               <SecretField
                 label={t.proxyPasswordLabel}
                 stored={settings.proxy_password_set}
@@ -518,12 +575,16 @@ export function NetworkRoute() {
                 }
                 value={draft.proxyPassword}
                 onChange={(value) => set({ proxyPassword: value, noPassword: false })}
-                without={askPassword ? { label: t.noPassword, checked: draft.noPassword } : null}
+                without={
+                  offerNoPassword
+                    ? { label: askPassword ? t.noPassword : t.withoutPassword, checked: draft.noPassword }
+                    : null
+                }
                 onWithout={(checked) => set({ noPassword: checked, ...(checked ? { proxyPassword: "" } : {}) })}
                 removeLabel={t.removePassword}
                 onRemove={() => {
                   setRemoveError(null);
-                  setRemoving("password");
+                  setRemoving({ what: "password", revision: settings.revision });
                 }}
                 t={t}
               />
@@ -531,19 +592,24 @@ export function NetworkRoute() {
           </Card>
         ) : null}
 
-        {draftUses("tailscale") || askAuthKey ? (
+        {tailscaleShown ? (
           <Card>
             <CardHeader title={t.tailscaleTitle} description={t.tailscaleDescription} />
             <div className="settings-body">
               <Field label={t.exitNodeLabel} hint={t.exitNodeHint}>
                 <Input
                   value={draft.exitNode}
-                  onChange={(event) => set({ exitNode: event.target.value })}
+                  onChange={(event) => set(exitNodeChange(event.target.value))}
                   placeholder="100.101.102.103"
                   autoComplete="off"
                   spellCheck={false}
                 />
               </Field>
+              {settings.tailscale_auth_key_asked ? (
+                <Callout tone="warn" title={t.askedAuthKeyTitle}>
+                  <p>{t.askedAuthKeyText}</p>
+                </Callout>
+              ) : null}
               <SecretField
                 label={t.authKeyLabel}
                 stored={settings.tailscale_auth_key_set}
@@ -557,12 +623,16 @@ export function NetworkRoute() {
                 }
                 value={draft.authKey}
                 onChange={(value) => set({ authKey: value, noAuthKey: false })}
-                without={askAuthKey ? { label: t.noAuthKey, checked: draft.noAuthKey } : null}
+                without={
+                  offerNoAuthKey
+                    ? { label: askAuthKey ? t.noAuthKey : t.withoutAuthKey, checked: draft.noAuthKey }
+                    : null
+                }
                 onWithout={(checked) => set({ noAuthKey: checked, ...(checked ? { authKey: "" } : {}) })}
                 removeLabel={t.removeAuthKey}
                 onRemove={() => {
                   setRemoveError(null);
-                  setRemoving("authKey");
+                  setRemoving({ what: "authKey", revision: settings.revision });
                 }}
                 t={t}
               />
@@ -596,12 +666,12 @@ export function NetworkRoute() {
         open={removing !== null}
         onCancel={() => setRemoving(null)}
         onConfirm={() => void removeSecret()}
-        title={removing === "password" ? t.removePasswordTitle : t.removeAuthKeyTitle}
+        title={removing?.what === "password" ? t.removePasswordTitle : t.removeAuthKeyTitle}
         confirmLabel={t.remove}
         destructive
         busy={removeBusy}
       >
-        <p>{removing === "password" ? t.removePasswordText : t.removeAuthKeyText}</p>
+        <p>{removing?.what === "password" ? t.removePasswordText : t.removeAuthKeyText}</p>
         {removeError ? (
           <Callout tone="error" role="alert" title={t.removeFailed}>
             <p>{removeError}</p>
@@ -613,8 +683,9 @@ export function NetworkRoute() {
 }
 
 /** A write-only secret: whether one is stored, a field for a new value,
- * and Remove while one is stored. `without`: the address changed, so the
- * owner may also choose to go on without one. The stored value never
+ * and Remove while one is stored. `without`: the address changed, or palaia
+ * asks for the credential again, so the owner may also choose to go on
+ * without one. The stored value never
  * reaches the page. */
 function SecretField({
   label,

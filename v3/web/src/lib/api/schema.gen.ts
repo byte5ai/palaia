@@ -1288,7 +1288,7 @@ export interface components {
              */
             no_tailscale_auth_key: boolean;
             /** Revision */
-            revision?: string | null;
+            revision: string;
         };
         /** NetworkRouteOut */
         NetworkRouteOut: {
@@ -1307,6 +1307,10 @@ export interface components {
             tailscale_exit_node: string | null;
             /** Tailscale Auth Key Set */
             tailscale_auth_key_set: boolean;
+            /** Proxy Password Asked */
+            proxy_password_asked: boolean;
+            /** Tailscale Auth Key Asked */
+            tailscale_auth_key_asked: boolean;
             /** Components */
             components: components["schemas"]["NetworkComponentOut"][];
             /** Revision */

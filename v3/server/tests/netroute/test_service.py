@@ -174,7 +174,7 @@ def _service(
     service._seen = seen  # type: ignore[attr-defined]
     # As at the hub's start: what the store holds is taken for the address.
     assert service._credentials is not None
-    service._settled = service._credentials.settle(settings, service.key)
+    service._settled = service._credentials.settle(settings)
     return service
 
 

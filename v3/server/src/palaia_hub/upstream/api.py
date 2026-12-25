@@ -27,6 +27,7 @@ checking in the handler).
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Awaitable, Callable, Collection
 from pathlib import Path
 from typing import Protocol
@@ -44,7 +45,13 @@ from ..i18n import define_messages
 from .models import UpstreamConfig, UpstreamConflictError
 from .oauth_api import SignInStateOut, refuse_unless_owner_for_sign_in, state_out
 from .oauth_protocol import same_address
-from .secrets import SecretStore, SecretStoreError, validate_secret_name
+from .secrets import (
+    RouteCredentialConflict,
+    SecretInfo,
+    SecretStore,
+    SecretStoreError,
+    validate_secret_name,
+)
 from .service import UpstreamNotConfiguredError, UpstreamService
 
 logger = logging.getLogger("palaia_hub.upstream.api")
@@ -303,7 +310,14 @@ class RouteCredentialWriter(Protocol):
     """Where the network route's two credentials are written (SPEC-709):
     together with the settings they belong to, never on their own."""
 
-    async def set_credential(self, name: str, value: str | None, *, owner_only: bool) -> None: ...
+    def check_revision(self, revision: str | None) -> None:
+        """Raise :class:`~palaia_hub.upstream.secrets.RouteCredentialConflict`
+        unless ``revision`` names the settings as they are now."""
+        ...
+
+    async def set_credential(
+        self, name: str, value: str | None, *, owner_only: bool, revision: str | None
+    ) -> None: ...
 
     def credential(self, name: str) -> str | None: ...
 
@@ -388,6 +402,13 @@ class SecretPutRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     value: str
+    revision: str | None = Field(
+        default=None,
+        description=(
+            "Only for network-proxy-password and network-tailscale-auth-key, and needed "
+            "there: the revision of the network route settings the value is meant for."
+        ),
+    )
 
 
 def build_secret_change_hook(
@@ -460,7 +481,8 @@ def build_secrets_router(
             same guard for the route credentials (#1269).
         route_credentials: writes and deletes the names in
             ``route_credential_names`` (the network route's credentials)
-            together with the settings they belong to (SPEC-709).
+            together with the settings they belong to (SPEC-709): only for
+            the ``revision`` of these settings the caller saw, else 409.
     """
     if guard is None:
         guard = SecretWriteGuard(
@@ -497,13 +519,16 @@ def build_secrets_router(
             if name in route_names:
                 # Stored with the route settings it belongs to (SPEC-709).
                 assert route_credentials is not None
-                await route_credentials.set_credential(name, body.value, owner_only=owner_only)
-                found = secret_store.info(name)
-                if found is None:
-                    raise SecretStoreError(_T("no_secret", name=name))
-                info = found
+                await route_credentials.set_credential(
+                    name, body.value, owner_only=owner_only, revision=body.revision
+                )
+                now = time.time()
+                # The copy may follow later (SPEC-709); the credential is stored.
+                info = secret_store.info(name) or SecretInfo(name, now, now)
             else:
                 info = secret_store.put(name, body.value, owner_only=owner_only)
+        except RouteCredentialConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except SecretStoreError as exc:
             # `str(exc)` is safe: every SecretStoreError message names the
             # secret and the fix, and none of them interpolates a value.
@@ -513,15 +538,26 @@ def build_secrets_router(
         return SecretOut(name=info.name, created_at=info.created_at, updated_at=info.updated_at)
 
     @router.delete("/api/secrets/{name}", status_code=204)
-    async def delete_secret(name: str, request: Request, only_unused: bool = False) -> None:
+    async def delete_secret(
+        name: str, request: Request, only_unused: bool = False, revision: str | None = None
+    ) -> None:
         """Remove the secret ``name``.
 
         ``only_unused``: remove it only when nothing on this hub is
         configured to read it — 409 naming the users otherwise. For a caller
         tidying up a key it replaced, which cannot see every user itself
         (an external server may share a target's secret).
+
+        ``revision``: for the network route's two credentials, the revision
+        of the settings the caller saw; without it, or with an older one, 409.
         """
         owner_only = owner_only_for(request, name)
+        if name in route_names:
+            assert route_credentials is not None
+            try:
+                route_credentials.check_revision(revision)
+            except RouteCredentialConflict as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
         if only_unused:
             users = secret_users(name) if secret_users is not None else None
             if users is None:
@@ -536,7 +572,11 @@ def build_secrets_router(
             if not secret_store.has(name) and route_credentials.credential(name) is None:
                 raise HTTPException(status_code=404, detail=_T("no_secret", name=name))
             try:
-                await route_credentials.set_credential(name, None, owner_only=owner_only)
+                await route_credentials.set_credential(
+                    name, None, owner_only=owner_only, revision=revision
+                )
+            except RouteCredentialConflict as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
             except SecretStoreError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             if on_secret_changed is not None:

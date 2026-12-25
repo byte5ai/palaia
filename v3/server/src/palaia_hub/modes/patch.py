@@ -161,17 +161,56 @@ def _write_config(path: Path, text: str) -> None:
     harden_config_file(path)
 
 
+def top_level_count(text: str, key: str) -> int:
+    """How often ``text`` names the top-level ``key``. YAML allows it once;
+    the loader takes the last one without a word."""
+    root = yaml.compose(text, Loader=yaml.SafeLoader)
+    if not isinstance(root, yaml.MappingNode):
+        return 0
+    return sum(1 for name, _value in root.value if getattr(name, "value", None) == key)
+
+
 def config_with_section(text: str, section: str, rendered_body: str) -> str:
     """``text`` with the top-level ``section``'s body replaced (or added),
     every other line untouched — what :func:`replace_config_section`
     writes, for a caller that writes it as part of a larger change."""
     span = _section_span(text, section)
     if span is None:
+        inline = _inline_section_span(text, section)
+        if inline is not None:
+            start, end = inline
+            return f"{text[:start]}{section}:\n{rendered_body}{text[end:].lstrip(' ')}"
         if text and not text.endswith("\n"):
             text += "\n"
         return text + f"{section}:\n{rendered_body}"
     start, end = span
     return text[:start] + rendered_body + text[end:]
+
+
+def _inline_section_span(text: str, section: str) -> tuple[int, int] | None:
+    """Where the one top-level ``section`` stands that has its value on the
+    header's line (``network: {route: direct}``) or its name in quotes, and
+    which :func:`_section_span` therefore does not see: a second section
+    added below it would leave the file with two."""
+    try:
+        root = yaml.compose(text, Loader=yaml.SafeLoader)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(root, yaml.MappingNode) or root.flow_style:
+        return None
+    found = [pair for pair in root.value if getattr(pair[0], "value", None) == section]
+    if len(found) != 1:
+        return None
+    name, value = found[0]
+    end = value.end_mark.index
+    if text[end : end + 1] == "\n":
+        end += 1
+    # A block value ends where the next key starts: the blank lines and
+    # comments before that key are not the section's.
+    lines = text[name.start_mark.index : end].splitlines(keepends=True)
+    while len(lines) > 1 and (not lines[-1].strip() or lines[-1].startswith("#")):
+        end -= len(lines.pop())
+    return name.start_mark.index, end
 
 
 def patch_config_values(path: Path, updates: dict[str, Any]) -> None:
@@ -199,4 +238,10 @@ def patch_config_values(path: Path, updates: dict[str, Any]) -> None:
         _write_config(path, text)
 
 
-__all__ = ["config_lock", "patch_config_values", "replace_config_section"]
+__all__ = [
+    "config_lock",
+    "config_with_section",
+    "patch_config_values",
+    "replace_config_section",
+    "top_level_count",
+]

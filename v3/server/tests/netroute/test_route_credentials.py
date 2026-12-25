@@ -13,8 +13,10 @@ import asyncio
 import hashlib
 import hmac
 import json
+import sqlite3
+import threading
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -24,12 +26,18 @@ import yaml
 from fastapi import FastAPI
 
 from palaia_hub import backup, backup_crypto
+from palaia_hub.config import load_config
 from palaia_hub.netroute.api import build_network_router
-from palaia_hub.netroute.common import PROXY_PASSWORD_SECRET, TAILSCALE_AUTH_KEY_SECRET
+from palaia_hub.netroute.common import (
+    PROXY_PASSWORD_SECRET,
+    ROUTE_SECRETS,
+    TAILSCALE_AUTH_KEY_SECRET,
+)
 from palaia_hub.netroute.service import NetworkRouteService
 from palaia_hub.netroute.settings import NetworkSettings
 from palaia_hub.restore import restore_archive
 from palaia_hub.state import faults
+from palaia_hub.upstream.api import build_secrets_router
 from palaia_hub.upstream.secrets import SecretStore
 
 from .test_service import FakeAddons, FakeRuntime, _addon
@@ -39,6 +47,7 @@ pytestmark = pytest.mark.anyio
 A_URL = "http://a.example.net:3128"
 B_URL = "http://b.example.net:3128"
 C_URL = "http://c.example.net:3128"
+D_URL = "http://d.example.net:3128"
 TEST_BUILD_IDS = "network-credentials.json"
 #: Every field an rc23 ``network:`` section may hold; it refuses any other
 #: and does not start.
@@ -59,7 +68,7 @@ def _section(home: Path) -> dict[str, Any]:
 
 def _write_config(home: Path, section: dict[str, Any]) -> None:
     home.mkdir(parents=True, exist_ok=True)
-    text = yaml.safe_dump({"mode": "open", "network": section})
+    text = yaml.safe_dump({"mode": "locked", "network": section})
     (home / "config.yaml").write_text(text, encoding="utf-8")
 
 
@@ -117,9 +126,18 @@ def _rc23_proxy(home: Path) -> tuple[str | None, str | None]:
     return url, password
 
 
+async def _enter(service: NetworkRouteService, name: str, value: str | None) -> None:
+    """Store or remove a credential as somebody who sees the settings now."""
+    await service.set_credential(name, value, owner_only=False, revision=service.revision)
+
+
 def _client(service: NetworkRouteService, home: Path) -> httpx.AsyncClient:
     app = FastAPI()
-    app.include_router(build_network_router(service, SecretStore(home)))
+    store = SecretStore(home)
+    app.include_router(build_network_router(service, store))
+    app.include_router(
+        build_secrets_router(store, route_credentials=service, route_credential_names=ROUTE_SECRETS)
+    )
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://hub")
 
 
@@ -204,7 +222,174 @@ async def test_a_stale_form_neither_reverts_the_address_nor_pairs_it_wrongly(
         assert _proxy(service) == (B_URL, "password-b")
         # A page from before the update does not name what it started from.
         unnamed = {k: v for k, v in (await _form(http)).items() if k != "revision"}
-        assert (await http.put("/api/network", json=unnamed)).status_code == 409
+        assert (await http.put("/api/network", json=unnamed)).status_code == 422
+        assert _proxy(service) == (B_URL, "password-b")
+
+
+def test_the_request_model_says_that_a_change_needs_a_revision(tmp_path: Path) -> None:
+    """rc24 review 2, M4: a request the schema allows is not always refused."""
+    app = FastAPI()
+    app.include_router(build_network_router(_open(tmp_path), SecretStore(tmp_path)))
+    body = app.openapi()["components"]["schemas"]["NetworkRouteIn"]
+    assert "revision" in body["required"]
+    assert body["properties"]["revision"]["type"] == "string"
+
+
+SECRET_URL = f"/api/secrets/{PROXY_PASSWORD_SECRET}"
+
+
+@pytest.mark.parametrize("names_revision", [False, True], ids=["unnamed", "with-revision"])
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_a_credential_meant_for_a_never_reaches_b(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str, names_revision: bool
+) -> None:
+    """rc24 review 2, finding 1: the change from A to B waits right before
+    ``config.yaml``, ``GET`` still shows A, and somebody saves or removes A's
+    password on its own."""
+    from palaia_hub.modes import patch
+
+    service = _open(tmp_path)
+    await service.change(_via(A_URL), {PROXY_PASSWORD_SECRET: "password-a"})
+    real = patch.replace_config_section
+    writing, go_on = asyncio.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def held(*args: Any) -> None:
+        loop.call_soon_threadsafe(writing.set)
+        assert go_on.wait(30)
+        real(*args)
+
+    async with _client(service, tmp_path) as http:
+        monkeypatch.setattr(patch, "replace_config_section", held)
+        form = {**await _form(http), "proxy_url": B_URL, "proxy_password": "password-b"}
+        change = asyncio.create_task(http.put("/api/network", json=form))
+        await writing.wait()
+        seen = (await http.get("/api/network")).json()
+        assert seen["proxy_url"] == A_URL
+        named = {"revision": seen["revision"]} if names_revision else {}
+        request = (
+            http.put(SECRET_URL, json={"value": "new-password-of-a", **named})
+            if method == "PUT"
+            else http.delete(SECRET_URL, params=named)
+        )
+        alone = asyncio.create_task(request)
+        await asyncio.sleep(0.05)
+        go_on.set()
+        assert (await change).status_code == 200
+        refused = await alone
+        assert _proxy(service) == _rc23_proxy(tmp_path) == (B_URL, "password-b")
+        assert refused.status_code == 409, refused.text
+        assert "password-of-a" not in refused.text
+
+
+async def test_an_old_remove_dialog_removes_no_newer_password(tmp_path: Path) -> None:
+    """Finding 1: the dialog was opened for A; since then A's password was
+    replaced, and later the address."""
+    service = _open(tmp_path)
+    await service.change(_via(A_URL), {PROXY_PASSWORD_SECRET: "password-a"})
+    async with _client(service, tmp_path) as http:
+        opened = (await _form(http))["revision"]
+        await service.change(None, {PROXY_PASSWORD_SECRET: "password-a2"})
+        assert (await http.delete(SECRET_URL, params={"revision": opened})).status_code == 409
+        assert _proxy(service) == _rc23_proxy(tmp_path) == (A_URL, "password-a2")
+        await service.change(_via(B_URL), {PROXY_PASSWORD_SECRET: "password-b"})
+        assert (await http.delete(SECRET_URL, params={"revision": opened})).status_code == 409
+        assert _proxy(service) == _rc23_proxy(tmp_path) == (B_URL, "password-b")
+        # Opened now, it does what it says.
+        opened = (await _form(http))["revision"]
+        assert (await http.delete(SECRET_URL, params={"revision": opened})).status_code == 204
+        assert _proxy(service) == _rc23_proxy(tmp_path) == (B_URL, None)
+
+
+async def test_other_secrets_need_no_revision(tmp_path: Path) -> None:
+    async with _client(_open(tmp_path), tmp_path) as http:
+        assert (await http.put("/api/secrets/api-key", json={"value": "v"})).status_code == 200
+        assert (await http.delete("/api/secrets/api-key")).status_code == 204
+
+
+TWICE = f"""mode: locked
+network:
+  route: proxy
+  proxy_url: {A_URL}
+# written in by hand
+network:
+  route: proxy
+  proxy_url: {A_URL}
+"""
+
+
+async def test_a_file_with_two_network_sections_is_refused_before_anything_is_written(
+    tmp_path: Path,
+) -> None:
+    """rc24 review 2, finding 4: B replaced the first of two sections, the
+    loader kept reading A from the second, and rc23 paired A with B's
+    password."""
+    (tmp_path / "config.yaml").write_text(TWICE, encoding="utf-8")
+    SecretStore(tmp_path).put(PROXY_PASSWORD_SECRET, "password-a")
+    service = await _restart(tmp_path)
+    assert _proxy(service) == (A_URL, "password-a")
+    async with _client(service, tmp_path) as http:
+        form = {**await _form(http), "proxy_url": B_URL, "proxy_password": "password-b"}
+        answer = await http.put("/api/network", json=form)
+        loaded = load_config(tmp_path).network
+        assert loaded.proxy_url == A_URL
+        assert (loaded.proxy_url, _rc23_proxy(tmp_path)[1]) == (A_URL, "password-a")
+        assert answer.status_code == 422, answer.text
+        assert "more than once" in answer.json()["detail"]
+    assert (tmp_path / "config.yaml").read_text(encoding="utf-8") == TWICE
+    assert _proxy(service) == (A_URL, "password-a")
+
+
+async def test_no_copy_goes_out_when_the_file_still_says_the_old_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finding 4: the write reports success, and the loader reads A."""
+    from palaia_hub.modes import patch
+
+    service = _open(tmp_path)
+    await service.change(_via(A_URL), {PROXY_PASSWORD_SECRET: "password-a"})
+    real = patch.replace_config_section
+
+    def overtaken(path: Path, *args: Any) -> None:
+        old = path.read_text(encoding="utf-8")
+        real(path, *args)
+        section = old[old.index("network:") :]
+        path.write_text(path.read_text(encoding="utf-8") + section, encoding="utf-8")
+
+    monkeypatch.setattr(patch, "replace_config_section", overtaken)
+    async with _client(service, tmp_path) as http:
+        form = {**await _form(http), "proxy_url": B_URL, "proxy_password": "password-b"}
+        answer = await http.put("/api/network", json=form)
+    assert _rc23_proxy(tmp_path) == (A_URL, "password-a")
+    assert answer.status_code == 422, answer.text
+    assert _proxy(service) == _proxy(await _restart(tmp_path)) == (A_URL, "password-a")
+
+
+async def test_a_password_alone_reaches_no_address_edited_into_the_file(tmp_path: Path) -> None:
+    """Finding 4: ``config.yaml`` was edited to B while the hub runs on A."""
+    service = _open(tmp_path)
+    await service.change(_via(A_URL), {PROXY_PASSWORD_SECRET: "password-a"})
+    _write_config(tmp_path, {"route": "proxy", "proxy_url": B_URL})
+    await _enter(service, PROXY_PASSWORD_SECRET, "password-a2")
+    assert _rc23_proxy(tmp_path) == _proxy(service) == (A_URL, "password-a2")
+
+
+@pytest.mark.parametrize(
+    "header", ["network: {route: direct}  # mine", '"network":\n  route: direct']
+)
+async def test_a_section_written_another_way_is_replaced_not_doubled(
+    tmp_path: Path, header: str
+) -> None:
+    config = tmp_path / "config.yaml"
+    config.write_text(f"mode: locked\n{header}\n# next\nport: 8421\n", encoding="utf-8")
+    service = _open(tmp_path)
+    for url in (A_URL, B_URL):
+        await service.change(_via(url), {PROXY_PASSWORD_SECRET: f"password of {url}"})
+        assert load_config(tmp_path).network.proxy_url == url
+        assert _rc23_proxy(tmp_path) == _proxy(service) == (url, f"password of {url}")
+    text = config.read_text(encoding="utf-8")
+    assert text.count("network") == 1
+    assert "# next\nport: 8421\n" in text
 
 
 async def test_an_override_touches_neither_address_nor_credential(tmp_path: Path) -> None:
@@ -288,8 +473,10 @@ async def test_rc23_never_reads_the_new_address_with_the_old_password(tmp_path: 
 async def test_a_backup_taken_across_a_change_restores_no_foreign_password(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, b_password: str | None
 ) -> None:
-    """B7: the route changes between the archive's copy of ``config.yaml``
-    and its snapshot of the secret store, in a real encrypted backup."""
+    """B7 and rc24 review 2, finding 5: the route changes between the
+    archive's copy of ``config.yaml`` and its snapshot of the secret store, in
+    a real encrypted backup; rc23 reads the restored home before this version
+    ever starts on it."""
     home = tmp_path / "home"
     service = _open(home)
     await service.change(_via(A_URL), {PROXY_PASSWORD_SECRET: "password-a"})
@@ -310,9 +497,55 @@ async def test_a_backup_taken_across_a_change_restores_no_foreign_password(
 
     restored = tmp_path / "restored"
     restore_archive(archive, restored, password=lambda: "correct horse battery staple")
+    assert _rc23_proxy(restored) == (A_URL, None)
     started = await _restart(restored)
     assert started.settings.proxy_url == A_URL
     assert _proxy(started) == _rc23_proxy(restored) == (A_URL, None)
+
+
+def _backup_and_restore(home: Path, restored: Path) -> bytes:
+    """The archive's snapshot of the secret store."""
+    backup_crypto.set_password(home, "correct horse battery staple")
+    archive = home.with_suffix(".age")
+    archive.write_bytes(b"".join(backup.iter_archive_bytes(home)))
+    restore_archive(archive, restored, password=lambda: "correct horse battery staple")
+    return (restored / "secrets.sqlite3").read_bytes()
+
+
+async def test_a_backup_holds_the_credentials_only_with_their_address(tmp_path: Path) -> None:
+    """Finding 5: no public copy in the archive, not even in a free page;
+    the next start of this version writes it again from the row."""
+    home, restored = tmp_path / "home", tmp_path / "restored"
+    settings = _via(A_URL, tailscale_exit_node="home")
+    given = {PROXY_PASSWORD_SECRET: "password-a", TAILSCALE_AUTH_KEY_SECRET: "tskey-home"}
+    await _open(home).change(settings, given)
+    SecretStore(home).put("api-key", "kept")
+    with sqlite3.connect(home / "secrets.sqlite3") as conn:
+        rows = conn.execute("SELECT name, ciphertext FROM secrets").fetchall()
+    copies = {name: bytes(ciphertext) for name, ciphertext in rows if name in ROUTE_SECRETS}
+    assert set(copies) == set(ROUTE_SECRETS)
+
+    snapshot = _backup_and_restore(home, restored)
+    assert not [name for name, ciphertext in copies.items() if ciphertext in snapshot]
+    assert {i.name for i in SecretStore(restored).names()} == {"api-key"}
+    assert _rc23(restored) == ((A_URL, None, None), ("home", None))
+    assert SecretStore(restored).get("api-key") == "kept"
+
+    started = await _restart(restored)
+    assert _pairs(started) == _rc23(restored)
+    assert _pairs(started) == ((A_URL, None, "password-a"), ("home", "tskey-home"))
+    # The backup changed nothing in the home it was taken from.
+    assert _rc23(home) == _pairs(started)
+
+
+async def test_a_backup_of_an_rc23_home_keeps_its_only_password(tmp_path: Path) -> None:
+    """There the secret is no copy: this version never started on it."""
+    home, restored = tmp_path / "home", tmp_path / "restored"
+    _write_config(home, SECTION_A)
+    SecretStore(home).put(PROXY_PASSWORD_SECRET, "pw-a")
+    _backup_and_restore(home, restored)
+    assert _rc23(restored)[0] == (A_URL, "alice", "pw-a")
+    assert _pairs(await _restart(restored))[0] == (A_URL, "alice", "pw-a")
 
 
 class UnreadableAddons(FakeAddons):
@@ -334,7 +567,7 @@ async def test_an_unreadable_add_on_list_costs_no_override(tmp_path: Path) -> No
     await service.change(settings, {PROXY_PASSWORD_SECRET: "password-a"})
 
     addons.broken = True
-    await service.set_credential(PROXY_PASSWORD_SECRET, "password-new", owner_only=False)
+    await _enter(service, PROXY_PASSWORD_SECRET, "password-new")
     assert _section(tmp_path)["overrides"] == {"addon:browser": "proxy"}
     assert service.kind_for("addon:browser") == "proxy"
     config = service.gateway_config()
@@ -352,7 +585,7 @@ async def test_only_a_settings_change_forgets_a_removed_add_on(tmp_path: Path) -
     service = _open(tmp_path, addons)
     await service.change(NetworkSettings(proxy_url=A_URL, overrides={"addon:browser": "proxy"}))
     addons.components.clear()
-    await service.set_credential(PROXY_PASSWORD_SECRET, "password-a", owner_only=False)
+    await _enter(service, PROXY_PASSWORD_SECRET, "password-a")
     assert _section(tmp_path)["overrides"] == {"addon:browser": "proxy"}
     await service.change(service.settings.model_copy(update={"route": "proxy"}))
     assert "overrides" not in _section(tmp_path)
@@ -367,7 +600,7 @@ async def test_a_person_s_own_staged_secret_is_never_touched(tmp_path: Path) -> 
     service = await _restart(tmp_path)
     await service.change(_via(A_URL), {PROXY_PASSWORD_SECRET: "password-a"})
     await service.change(_via(B_URL), {PROXY_PASSWORD_SECRET: "password-b"})
-    await service.set_credential(PROXY_PASSWORD_SECRET, None, owner_only=False)
+    await _enter(service, PROXY_PASSWORD_SECRET, None)
     await _restart(tmp_path)
     assert {name: SecretStore(tmp_path).get(name) for name in own} == own
 
@@ -388,6 +621,8 @@ class Case:
     #: Pairs only an earlier version made: not this version's to answer for
     #: until its first write.
     given: Pairs | None = None
+    #: The credentials the owner is asked for again afterwards.
+    asked: set[str] = field(default_factory=set)
     owned: set[tuple[str | None, ...]] = field(default_factory=set)
 
     def right(self, pairs: Pairs) -> bool:
@@ -468,6 +703,7 @@ def _earlier(
     secrets: dict[str, str | None],
     *,
     saved: bool = False,
+    first: Callable[[Path], Awaitable[None]] | None = None,
     files: Callable[[Path], None] | None = None,
 ) -> Callable[[Path], Awaitable[None]]:
     """A home an earlier version wrote: ``section`` and the public secrets
@@ -476,6 +712,8 @@ def _earlier(
     async def prepare(home: Path) -> None:
         if saved:
             await _saved_a(home)
+        if first is not None:
+            await first(home)
         _write_config(home, section)
         store = SecretStore(home)
         for name, value in secrets.items():
@@ -515,6 +753,17 @@ def _ids(*entries: dict[str, Any], raw: bytes | None = None) -> Callable[[Path],
     return write
 
 
+def _without_marks(home: Path) -> None:
+    """Damage: how the last change ended is not recorded any more."""
+    with sqlite3.connect(home / "secrets.sqlite3") as conn:
+        assert conn.execute("DELETE FROM route_credential_changes").rowcount
+
+
+async def _started_once(home: Path) -> None:
+    """This version ran here and had no credential to store."""
+    await _restart(home)
+
+
 async def _start(service: NetworkRouteService) -> None:
     await service.settle()
 
@@ -524,28 +773,53 @@ SECTION_A_HOME = {**SECTION_A, "tailscale_exit_node": "home"}
 SECTION_B = {"route": "proxy", "proxy_url": B_URL}
 STAGED = f"{PROXY_PASSWORD_SECRET}.staged"
 
+PROXY = {PROXY_PASSWORD_SECRET}
+
+
+def _asks(section: dict[str, Any], prepare: Callable[[Path], Awaitable[None]], left: str) -> Case:
+    """A home on which an earlier version left ``left`` next to the address
+    in ``section``: the address has no password, and the owner is asked."""
+    url, user = section["proxy_url"], section.get("proxy_username")
+    return Case(
+        prepare,
+        _start,
+        ((url, user, None), NOTHING),
+        given=((url, user, left), NOTHING),
+        asked=PROXY,
+    )
+
+
+async def _saved_b(home: Path) -> None:
+    await _open(home).change(_via(B_URL), {PROXY_PASSWORD_SECRET: "pw-b"})
+
+
 STARTS: dict[str, Case] = {
     "rc23": Case(
         _earlier(SECTION_A, {PROXY_PASSWORD_SECRET: "pw-a"}),
         _start,
         ((A_URL, "alice", "pw-a"), NOTHING),
     ),
+    # From here on this version had been there before: the table counts.
     "rc23-changed-only-the-address": Case(
         _earlier({**SECTION_B, "tailscale_exit_node": "home"}, {}, saved=True),
         _start,
         ((B_URL, None, None), ("home", "key-home")),
         given=((B_URL, None, "pw-a"), ("home", "key-home")),
+        asked=PROXY,
     ),
     "rc23-changed-address-and-password": Case(
         _earlier(SECTION_B, {PROXY_PASSWORD_SECRET: "pw-b"}, saved=True),
         _start,
-        ((B_URL, None, "pw-b"), NOTHING),
+        ((B_URL, None, None), NOTHING),
         given=((B_URL, None, "pw-b"), (None, "key-home")),
+        asked=PROXY,
     ),
     "rc23-changed-the-password": Case(
         _earlier(SECTION_A_HOME, {PROXY_PASSWORD_SECRET: "pw-a2"}, saved=True),
         _start,
-        ((A_URL, "alice", "pw-a2"), ("home", "key-home")),
+        ((A_URL, "alice", None), ("home", "key-home")),
+        given=((A_URL, "alice", "pw-a2"), ("home", "key-home")),
+        asked=PROXY,
         owned={(A_URL, "alice", "pw-a")},
     ),
     "rc23-removed-the-password": Case(
@@ -554,59 +828,71 @@ STARTS: dict[str, Case] = {
         ((A_URL, "alice", None), ("home", "key-home")),
         owned={(A_URL, "alice", "pw-a")},
     ),
-    "test-build": Case(
+    # rc24 review 2, finding 3: rc23 ended while it went from B to C, its
+    # password already stored and its address not.
+    "rc23-cut-off-on-its-way-to-c": replace(
+        _asks(
+            SECTION_B, _earlier(SECTION_B, {PROXY_PASSWORD_SECRET: "pw-c"}, first=_saved_b), "pw-c"
+        ),
+        owned={(B_URL, None, "pw-b")},
+    ),
+    # Two finished changes of rc23: C with its password, then only D.
+    "rc23-went-to-c-and-then-to-d": _asks(
+        {"route": "proxy", "proxy_url": D_URL},
+        _earlier(
+            {"route": "proxy", "proxy_url": D_URL}, {PROXY_PASSWORD_SECRET: "pw-c"}, first=_saved_b
+        ),
+        "pw-c",
+    ),
+    "rc23-stored-its-first-password-after-this-version": _asks(
+        SECTION_A, _earlier(SECTION_A, {PROXY_PASSWORD_SECRET: "pw-?"}, first=_started_once), "pw-?"
+    ),
+    "damaged-marks-and-a-row-of-another-address": _asks(
+        SECTION_A, _earlier(SECTION_A, {}, first=_saved_b, files=_without_marks), "pw-b"
+    ),
+    "damaged-marks": Case(
+        _earlier(SECTION_A_HOME, {}, saved=True, files=_without_marks), _start, A_PAIRS
+    ),
+    # Nothing an rc24 test build left is taken over, whatever it recorded.
+    "test-build": _asks(
+        SECTION_A,
         _earlier(
             SECTION_A,
             {PROXY_PASSWORD_SECRET: "pw-a"},
             files=_ids(_entry(A_URL, "alice", None, "pw-a")),
         ),
-        _start,
-        ((A_URL, "alice", "pw-a"), NOTHING),
+        "pw-a",
     ),
-    "test-build-ids-in-config": Case(
+    # Finding 3: saving B without a word about the password recorded A's as B's.
+    "test-build-recorded-the-wrong-pair": _asks(
+        SECTION_B,
+        _earlier(
+            SECTION_B,
+            {PROXY_PASSWORD_SECRET: "pw-a"},
+            files=_ids(_entry(B_URL, None, None, "pw-a")),
+        ),
+        "pw-a",
+    ),
+    "test-build-ids-in-config": _asks(
+        SECTION_A,
         _earlier(
             {**SECTION_A, "proxy_password_id": _id("pw-a"), "tailscale_auth_key_id": "-"},
             {PROXY_PASSWORD_SECRET: "pw-a"},
             files=_ids(),
         ),
-        _start,
-        ((A_URL, "alice", "pw-a"), NOTHING),
+        "pw-a",
     ),
-    "test-build-open-change": Case(
-        _earlier(
-            SECTION_B,
-            {PROXY_PASSWORD_SECRET: "pw-a", STAGED: "pw-b"},
-            files=_ids(_entry(A_URL, "alice", None, "pw-a"), _entry(B_URL, None, None, "pw-b")),
-        ),
-        _start,
-        ((B_URL, None, None), NOTHING),
-        given=((B_URL, None, "pw-a"), NOTHING),
-    ),
-    "test-build-damaged-ids": Case(
+    "test-build-damaged-ids": _asks(
+        SECTION_B,
         _earlier(
             SECTION_B,
             {PROXY_PASSWORD_SECRET: "pw-a", STAGED: "pw-b"},
             files=_ids(raw=b"{ not json"),
         ),
-        _start,
-        ((B_URL, None, None), NOTHING),
-        given=((B_URL, None, "pw-a"), NOTHING),
+        "pw-a",
     ),
-    "test-build-lost-ids": Case(
-        _earlier(SECTION_B, {PROXY_PASSWORD_SECRET: "pw-a", STAGED: "pw-b"}),
-        _start,
-        ((B_URL, None, None), NOTHING),
-        given=((B_URL, None, "pw-a"), NOTHING),
-    ),
-    "test-build-lost-its-staged-copy": Case(
-        _earlier(
-            SECTION_B,
-            {PROXY_PASSWORD_SECRET: "pw-a"},
-            files=_ids(_entry(B_URL, None, None, "pw-b")),
-        ),
-        _start,
-        ((B_URL, None, None), NOTHING),
-        given=((B_URL, None, "pw-a"), NOTHING),
+    "test-build-lost-ids": _asks(
+        SECTION_B, _earlier(SECTION_B, {PROXY_PASSWORD_SECRET: "pw-a", STAGED: "pw-b"}), "pw-a"
     ),
 }
 
@@ -650,6 +936,8 @@ async def test_no_write_leaves_an_address_with_another_one_s_credential(
         assert set(_section(home)) <= RC23_FIELDS, where
         assert not (home / TEST_BUILD_IDS).exists(), where
         assert SecretStore(home).get(STAGED) == staged, where
+        if _pairs(started) == case.after:
+            assert {n for n in ROUTE_SECRETS if started.credential_asked(n)} == case.asked, where
         assert _pairs(await _restart(home)) == _pairs(started), where
         seen.append(_pairs(started))
         if len(injector.steps) <= step:
@@ -658,6 +946,35 @@ async def test_no_write_leaves_an_address_with_another_one_s_credential(
     assert step >= 1
     assert seen[-1] == case.after
     assert seen[0] == (case.before or case.after)
+
+
+async def test_the_page_is_told_to_ask_until_the_owner_has_answered(tmp_path: Path) -> None:
+    """Finding 3: what rc23 stored after going back is entered again."""
+    await _saved_a(tmp_path)
+    SecretStore(tmp_path).put(PROXY_PASSWORD_SECRET, "pw-of-rc23")
+    service = await _restart(tmp_path)
+    async with _client(service, tmp_path) as http:
+        seen = (await http.get("/api/network")).json()
+        assert (seen["proxy_password_set"], seen["proxy_password_asked"]) == (False, True)
+        assert (seen["tailscale_auth_key_set"], seen["tailscale_auth_key_asked"]) == (True, False)
+        # A change of something else neither answers nor is held up.
+        form = {**await _form(http), "overrides": {"hub": "direct"}}
+        saved = await http.put("/api/network", json=form)
+        assert saved.status_code == 200 and saved.json()["proxy_password_asked"] is True
+        answer = {"revision": saved.json()["revision"], "value": "entered again"}
+        assert (await http.put(SECRET_URL, json=answer)).status_code == 200
+        seen = (await http.get("/api/network")).json()
+        assert (seen["proxy_password_set"], seen["proxy_password_asked"]) == (True, False)
+    assert _rc23(tmp_path) == _pairs(service)
+
+    # "None" is an answer too.
+    SecretStore(tmp_path).put(PROXY_PASSWORD_SECRET, "again from rc23")
+    service = await _restart(tmp_path)
+    assert service.credential_asked(PROXY_PASSWORD_SECRET)
+    async with _client(service, tmp_path) as http:
+        form = {**await _form(http), "no_proxy_password": True}
+        assert (await http.put("/api/network", json=form)).json()["proxy_password_asked"] is False
+    assert not (await _restart(tmp_path)).credential_asked(PROXY_PASSWORD_SECRET)
 
 
 async def test_the_running_hub_keeps_the_pair_when_config_yaml_turns_unreadable(
@@ -718,6 +1035,6 @@ async def test_a_credential_that_cannot_be_decrypted_is_no_credential(tmp_path: 
     (tmp_path / "secrets.key").unlink()
     started = await _restart(tmp_path)
     assert _proxy(started) == (A_URL, None)
-    await started.set_credential(PROXY_PASSWORD_SECRET, "entered again", owner_only=False)
+    await _enter(started, PROXY_PASSWORD_SECRET, "entered again")
     assert _proxy(await _restart(tmp_path)) == (A_URL, "entered again")
     assert _rc23_proxy(tmp_path) == (A_URL, "entered again")

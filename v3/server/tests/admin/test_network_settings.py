@@ -139,8 +139,16 @@ async def test_the_address_changes_only_once_its_password_is_dealt_with(
     secret = {"name": PROXY_PASSWORD_SECRET}
     first = {"key": "network_proxy_url", "value": "socks5://a.example.net:1080"}
     other = {"key": "network_proxy_url", "value": "socks5://b.example.net:1080"}
-    await _run(toolkit, "palaia_settings_set", first)
-    await _run(toolkit, "palaia_secret_set", {**secret, "value": "password-of-a"})
+
+    async def seen() -> dict[str, str]:
+        """The revision an assistant reads together with the address."""
+        got = _value(await _run(toolkit, "palaia_settings_get", {"key": "network_proxy_url"}))
+        return {"revision": got["revision"]}
+
+    set_first = _value(await _run(toolkit, "palaia_settings_set", first))
+    assert {"revision": set_first["revision"]} == await seen()
+    a_password = {**secret, "value": "password-of-a", "revision": set_first["revision"]}
+    await _run(toolkit, "palaia_secret_set", a_password)
 
     refused = await toolkit.run_tool(
         toolkit.specs["palaia_settings_set"], {**other, CONFIRM_ARG: True}
@@ -153,11 +161,60 @@ async def test_the_address_changes_only_once_its_password_is_dealt_with(
     await _run(toolkit, "palaia_settings_set", {"key": "network_route_hub", "value": "proxy"})
     assert store.get(PROXY_PASSWORD_SECRET) == "password-of-a"
 
-    await _run(toolkit, "palaia_secret_delete", secret)
+    preview = await toolkit.run_tool(toolkit.specs["palaia_secret_delete"], secret)
+    now = await seen()
+    assert first["value"] in str(preview.content) and now["revision"] in str(preview.content)
+    await _run(toolkit, "palaia_secret_delete", {**secret, **now})
     await _run(toolkit, "palaia_settings_set", other)
     assert store.get(PROXY_PASSWORD_SECRET) is None
-    await _run(toolkit, "palaia_secret_set", {**secret, "value": "password-of-b"})
+    b_password = {**secret, "value": "password-of-b", **await seen()}
+    await _run(toolkit, "palaia_secret_set", b_password)
     assert store.get(PROXY_PASSWORD_SECRET) == "password-of-b"
+
+
+async def test_a_tool_call_meant_for_another_address_changes_no_password(
+    production: ProductionApp, as_caller: Callable[[AccessToken | None], None]
+) -> None:
+    """rc24 review 2, finding 1: an assistant read A; meanwhile the owner
+    set B with its password."""
+    toolkit = _toolkit(production)
+    as_caller(_admin(production))
+    store = production.secret_store
+    assert store is not None
+
+    async def owner_sets(host: str) -> None:
+        """What the dashboard sends: the address with its password."""
+        from httpx import ASGITransport, AsyncClient
+
+        async with AsyncClient(
+            transport=ASGITransport(app=production.app), base_url="http://127.0.0.1:8420"
+        ) as client:
+            now = (await client.get("/api/network")).json()
+            saved = await client.put(
+                "/api/network",
+                json={
+                    "route": "direct",
+                    "proxy_url": f"socks5://{host}.example.net:1080",
+                    "proxy_password": f"password-of-{host}",
+                    "revision": now["revision"],
+                },
+            )
+            assert saved.status_code == 200, saved.text
+
+    await owner_sets("a")
+    got = _value(await _run(toolkit, "palaia_settings_get", {"key": "network_proxy_url"}))
+    await owner_sets("b")
+    for named in ({}, {"revision": got.get("revision", "of-a")}):
+        for tool, value in (
+            ("palaia_secret_set", {"value": "new-for-a"}),
+            ("palaia_secret_delete", {CONFIRM_ARG: True}),
+        ):
+            refused = await toolkit.run_tool(
+                toolkit.specs[tool], {"name": PROXY_PASSWORD_SECRET, **value, **named}
+            )
+            assert store.get(PROXY_PASSWORD_SECRET) == "password-of-b"
+            assert getattr(refused, "is_error", False), refused.content
+            assert "new-for-a" not in str(refused.content)
 
 
 async def test_the_dashboard_view_shows_only_whether_secrets_are_set(

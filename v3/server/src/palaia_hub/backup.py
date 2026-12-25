@@ -76,6 +76,16 @@ difference). For a personal single-hub deployment with no distributed
 transaction spanning multiple stores, that gap is not a real risk; it is
 written down here, not glossed over, exactly as the SPEC asks.
 
+One pair of stores is read together by a hub: ``config.yaml`` holds the
+network route's address, and up to 3.0.0-rc23 the secret store's
+``network-proxy-password`` and ``network-tailscale-auth-key`` were sent to
+whatever address that was. A route changed between the two copies would make
+an archive in which such a hub sends one proxy the password of another. Since
+then the store keeps each credential with its address, and those two secrets
+are only copies of it, so no archive holds them
+(:func:`_without_route_copies`): a hub of this version writes them again from
+the row at its next start, an older one finds no password and asks for it.
+
 **Where it never touches disk.** The archive is built entirely in memory and
 on the wire: SQLite snapshots live in a Python ``bytes`` object just long
 enough to become one tar member, and the tar/gzip stream itself is written
@@ -110,8 +120,10 @@ from typing import BinaryIO
 from . import backup_check, backup_crypto, restore
 from .index.db import INDEX_RELATIVE_PATH
 from .index.embeddings import FASTEMBED_CACHE_RELATIVE_PATH, HF_HOME_RELATIVE_PATH
+from .netroute.common import ROUTE_SECRETS
 from .state import faults
 from .state import fs as state_fs
+from .upstream.secrets import ROUTE_CHANGE_OPEN, ROUTE_CHANGES_TABLE, ROUTE_CREDENTIALS_TABLE
 
 logger = logging.getLogger("palaia_hub.backup")
 
@@ -595,13 +607,9 @@ def _snapshot_holds_credentials(data: bytes, tables: tuple[str, ...]) -> bool:
     """Whether the serialized database ``data`` holds a row in one of
     ``tables``. A table that does not exist holds none; a snapshot that
     cannot be read counts as holding one."""
-    if len(data) >= 20 and data[18:20] == b"\x02\x02":
-        # A WAL database's header (file format bytes 18-19) cannot be opened
-        # in memory; read as rollback-journal, its pages are the same.
-        data = data[:18] + b"\x01\x01" + data[20:]
     conn = sqlite3.connect(":memory:")
     try:
-        conn.deserialize(data)
+        conn.deserialize(_as_rollback_journal(data))
         for table in tables:
             try:
                 row = conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()  # noqa: S608 - fixed names
@@ -616,6 +624,54 @@ def _snapshot_holds_credentials(data: bytes, tables: tuple[str, ...]) -> bool:
         return True
     finally:
         conn.close()
+
+
+def _without_route_copies(rel_posix: str, data: bytes) -> bytes:
+    """The snapshot ``data`` of a secret store without the public copies of
+    the network route's credentials (module docstring), their pages
+    overwritten; any other snapshot unchanged.
+
+    A store without the route credentials' tables has no copies: there the
+    two secrets are the only place the credentials are in, written by the
+    earlier version this home still belongs to, and they stay.
+    """
+    if _credential_store_name(rel_posix) != backup_check.SECRETS_DB_NAME:
+        return data
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.deserialize(_as_rollback_journal(data))
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master")}
+        if not {"secrets", ROUTE_CREDENTIALS_TABLE, ROUTE_CHANGES_TABLE} <= tables:
+            return data
+        conn.execute("PRAGMA secure_delete = ON")
+        copies = []
+        for name in ROUTE_SECRETS:
+            if conn.execute("DELETE FROM secrets WHERE name = ?", (name,)).rowcount:
+                copies.append(name)
+        if not copies:
+            return data
+        # Away on purpose: the next start writes them from the rows.
+        conn.executemany(
+            f"INSERT INTO {ROUTE_CHANGES_TABLE} (name, change_open) VALUES (?, ?) "  # noqa: S608 - fixed name
+            "ON CONFLICT(name) DO UPDATE SET change_open = excluded.change_open",
+            [(name, ROUTE_CHANGE_OPEN) for name in copies],
+        )
+        conn.commit()
+        return conn.serialize()
+    except sqlite3.Error as exc:
+        raise BackupError(
+            f"could not take the network route's credentials out of the copy of {rel_posix}: {exc}"
+        ) from exc
+    finally:
+        conn.close()
+
+
+def _as_rollback_journal(data: bytes) -> bytes:
+    """A WAL database's header (file format bytes 18-19) cannot be opened in
+    memory; read as rollback-journal, its pages are the same."""
+    if len(data) >= 20 and data[18:20] == b"\x02\x02":
+        return data[:18] + b"\x01\x01" + data[20:]
+    return data
 
 
 def _credential_store_name(rel_posix: str) -> str:
@@ -683,7 +739,7 @@ def _add_file(
     plain: bool = False,
 ) -> None:
     if _looks_like_sqlite(handle):
-        data = _snapshot_sqlite(path)
+        data = _without_route_copies(rel_posix, _snapshot_sqlite(path))
         if plain:
             _refuse_plain_snapshot(rel_posix, data)
         # The live file's owner, like every other member: a restore that
