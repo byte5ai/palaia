@@ -10,7 +10,7 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## 3.0.0-rc24 — 2026-12-24 (release candidate)
+## 3.0.0-rc24 — 2026-12-25 (release candidate)
 
 The add-on page is rebuilt, removing an add-on keeps its data, Finance can
 read German bank accounts as a beta, and every open finding of the rc23
@@ -44,9 +44,9 @@ review is fixed. Still a pre-release — the `:beta` channel.
   Remove and Close are icons.
 - **An update that fails keeps its dialog open** with the reason, ready
   to try again, also when the new preview fails too.
-- **Finance 0.2.0-rc3 in the catalog, with read-only access to German
-  banks as a beta** (#1276). Your AI apps can read balances, bookings and
-  depots, never transfer money or trade. It has been tested with an
+- **Finance 0.2.0 in the catalog, with read-only access to German
+  banks as a beta** (#1276, #1282). Your AI apps can read balances,
+  bookings and depots, never transfer money or trade. It has been tested with an
   invented bank only, not yet with a real one. Finance also speaks your
   language now, and you tick its market data services in a list. Every
   server with the online catalog gets it as an update, without a new
@@ -219,6 +219,7 @@ review is fixed. Still a pre-release — the `:beta` channel.
   crashes, and removing palaia's block no longer joins your own lines.
 - **Rules from the hub a computer used before are no longer kept** for
   offline starts after you signed it in to another one.
+
 ## 3.0.0-rc23 — 2026-12-22 (release candidate)
 
 palaia keeps the rules for your AI agents and hands them to every session,
