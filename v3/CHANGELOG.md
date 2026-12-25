@@ -197,6 +197,8 @@ review is fixed. Still a pre-release — the `:beta` channel.
 
 - **A backup taken after a restore that was cut off uses the restored
   backup password** (#1258), no longer the one from before the restore.
+- **`palaia restore` says when it may not read the backup file**, instead of
+  ending with a program error.
 
 ### Tidying up memories
 
