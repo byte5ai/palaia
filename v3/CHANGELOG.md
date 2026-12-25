@@ -76,17 +76,22 @@ review is fixed. Still a pre-release — the `:beta` channel.
   that did not come up is taken down, and an add-on counts as on its route
   only once its container really is. Script steps wait until the route is
   confirmed instead of using a half-applied one.
-- **Two route changes saved at once, or a save cut off by a restart, no
-  longer pair one proxy with another proxy's password or auth key.** The
-  address and its password are now written together.
+- **A proxy password only ever goes to its own proxy** (#1271). palaia now
+  stores it with the proxy's address and user name, and the Tailscale auth
+  key with its exit node. If you change one of them, the page asks for the
+  new password or key, or you go on without one. Two changes saved at once,
+  a save cut off by a restart or a restored backup can no longer mix them
+  up; at worst palaia asks for the password again.
+- **An outdated page can't undo a newer network route.** If the route was
+  changed elsewhere since you opened the page, palaia saves nothing and
+  shows you the current settings.
+- **Routes per add-on survive a failed read** of the add-on list.
 - **An add-on palaia cannot move onto the route is stopped** instead of
   being left on its direct way out, and starts again once the route works.
 - **A stopped browser add-on with its own route settings from rc22 stays
   stopped** when palaia moves those settings.
-- **You can go back to rc23 without restoring a backup first** (#1271).
-  What palaia needs to remember about the route's password and auth key is
-  no longer in `config.yaml`, where rc23 would have refused it and not
-  started.
+- **You can go back to rc23 without restoring a backup first** (#1271),
+  with the route's address and password in place.
 - **The network page now keeps a secret that an agent target uses
   owner-only**, as the secrets page already did.
 - **An add-on started outside palaia no longer gets a direct way out**
