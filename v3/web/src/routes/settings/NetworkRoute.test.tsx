@@ -33,6 +33,7 @@ function settings(overrides: Partial<NetworkSettings> = {}): NetworkSettings {
     proxy_password_set: false,
     tailscale_exit_node: null,
     tailscale_auth_key_set: false,
+    revision: "r1",
     components: [
       { id: "hub", kind: "hub", name: "palaia", override: "default", effective: "direct", installed: true },
       {
@@ -138,12 +139,16 @@ function fakeHub(initial: NetworkSettings, initialStatus: NetworkStatus = status
           return json(current());
         case "PUT /api/network": {
           // Like the hub: a refused change stores nothing, not even a new credential.
+          if (body.revision !== state.settings.revision) return json({ detail: "stale" }, 409);
           if (state.refuse) return json({ detail: state.refuse.detail }, state.refuse.status);
+          if (body.no_proxy_password) state.secrets.delete("network-proxy-password");
+          if (body.no_tailscale_auth_key) state.secrets.delete("network-tailscale-auth-key");
           if (body.proxy_password) state.secrets.add("network-proxy-password");
           if (body.tailscale_auth_key) state.secrets.add("network-tailscale-auth-key");
           const next = withRoute(state.settings, body.route, body.overrides);
           state.settings = {
             ...next,
+            revision: `${state.settings.revision}+`,
             proxy_url: body.proxy_url,
             proxy_username: body.proxy_username,
             tailscale_exit_node: body.tailscale_exit_node,
@@ -311,6 +316,9 @@ describe("Settings › Network route", () => {
     const writes = calls.filter((c) => c.method !== "GET");
     expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual(["PUT /api/network"]);
     expect(writes[0].body).toEqual({
+      revision: "r1",
+      no_proxy_password: false,
+      no_tailscale_auth_key: false,
       route: "proxy",
       proxy_url: "socks5://proxy.example.net:1080",
       proxy_username: "palaia",
@@ -334,7 +342,7 @@ describe("Settings › Network route", () => {
 
   it("sends no secret when none was typed, and nulls for empty fields", async () => {
     const { calls } = fakeHub(
-      withRoute(settings({ proxy_url: "http://proxy.lan:3128", proxy_password_set: true }), "proxy"),
+      withRoute(settings({ proxy_url: "http://proxy.lan:3128" }), "proxy"),
     );
     renderPage();
     await loaded();
@@ -344,12 +352,151 @@ describe("Settings › Network route", () => {
     const writes = calls.filter((c) => c.method !== "GET");
     expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual(["PUT /api/network"]);
     expect(writes[0].body).toEqual({
+      revision: "r1",
+      no_proxy_password: false,
+      no_tailscale_auth_key: false,
       route: "proxy",
       proxy_url: null,
       proxy_username: null,
       tailscale_exit_node: null,
       overrides: {},
     });
+  });
+
+  describe("a new address and the credential saved for the old one", () => {
+    const stored = () =>
+      withRoute(
+        settings({
+          proxy_url: "http://a.example.net:3128",
+          proxy_username: "palaia",
+          proxy_password_set: true,
+          tailscale_exit_node: "home-router",
+          tailscale_auth_key_set: true,
+        }),
+        "proxy",
+        { "addon:browser": "tailscale" },
+      );
+    const save = () => fireEvent.click(screen.getByRole("button", { name: t.save }));
+    const puts = (calls: Call[]) => calls.filter((c) => c.method === "PUT");
+
+    it.each([
+      ["proxy address", t.proxyUrlLabel, "http://b.example.net:3128", t.decidePassword],
+      ["user name", new RegExp(t.proxyUsernameLabel), "other", t.decidePassword],
+      ["exit node", t.exitNodeLabel, "office", t.decideAuthKey],
+    ])("asks before it saves another %s", async (_what, label, value, question) => {
+      const { calls } = fakeHub(stored());
+      renderPage();
+      await loaded();
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      expect(screen.getByRole("checkbox")).not.toBeChecked();
+      save();
+      expect(await screen.findByRole("alert")).toHaveTextContent(question);
+      expect(puts(calls)).toEqual([]);
+    });
+
+    it("sends the new address with its own password", async () => {
+      const { calls } = fakeHub(stored());
+      renderPage();
+      await loaded();
+      fireEvent.change(screen.getByLabelText(t.proxyUrlLabel), {
+        target: { value: "http://b.example.net:3128" },
+      });
+      fireEvent.click(screen.getByRole("checkbox", { name: t.noPassword }));
+      // A typed password takes the tick back: one answer, not both.
+      fireEvent.change(screen.getByLabelText(new RegExp(`^${t.proxyPasswordLabel}`)), {
+        target: { value: "password-b" },
+      });
+      expect(screen.getByRole("checkbox", { name: t.noPassword })).not.toBeChecked();
+      save();
+      await screen.findByText(t.saved);
+      const body = puts(calls)[0].body as Record<string, unknown>;
+      expect(body).toMatchObject({ proxy_url: "http://b.example.net:3128", proxy_password: "password-b" });
+      expect(body.no_proxy_password).toBe(false);
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    });
+
+    it("sends an explicit no for each of the two", async () => {
+      const { calls } = fakeHub(stored());
+      renderPage();
+      await loaded();
+      fireEvent.change(screen.getByLabelText(t.proxyUrlLabel), {
+        target: { value: "http://b.example.net:3128" },
+      });
+      fireEvent.change(screen.getByLabelText(t.exitNodeLabel), { target: { value: "office" } });
+      fireEvent.click(screen.getByRole("checkbox", { name: t.noPassword }));
+      fireEvent.click(screen.getByRole("checkbox", { name: t.noAuthKey }));
+      save();
+      await screen.findByText(t.saved);
+      expect(puts(calls)[0].body).toMatchObject({ no_proxy_password: true, no_tailscale_auth_key: true });
+      expect(screen.getAllByText(t.secretNotSet)).toHaveLength(2);
+    });
+
+    it("keeps asking when the route itself is no longer used, and stops once the address is back", async () => {
+      const { calls } = fakeHub(stored());
+      renderPage();
+      const group = within(await loaded());
+      const url = screen.getByLabelText(t.proxyUrlLabel);
+      fireEvent.change(url, { target: { value: "http://b.example.net:3128" } });
+      fireEvent.click(screen.getByRole("checkbox", { name: t.noPassword }));
+      fireEvent.click(group.getByRole("radio", { name: new RegExp(t.routeDirectName) }));
+      expect(screen.getByRole("checkbox", { name: t.noPassword })).toBeChecked();
+      fireEvent.change(screen.getByLabelText(t.proxyUrlLabel), {
+        target: { value: "http://a.example.net:3128" },
+      });
+      expect(screen.queryByLabelText(t.proxyUrlLabel)).not.toBeInTheDocument();
+      save();
+      await screen.findByText(t.saved);
+      const body = puts(calls)[0].body as Record<string, unknown>;
+      expect(body.no_proxy_password).toBe(false);
+    });
+
+    it("asks nothing for a change of one component's route", async () => {
+      const { calls } = fakeHub(stored());
+      renderPage();
+      await loaded();
+      fireEvent.change(screen.getByLabelText(t.overrideLabel("Claude Code CLI")), {
+        target: { value: "direct" },
+      });
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      save();
+      await screen.findByText(t.saved);
+      expect(puts(calls)[0].body).toEqual({
+        revision: "r1",
+        no_proxy_password: false,
+        no_tailscale_auth_key: false,
+        route: "proxy",
+        proxy_url: "http://a.example.net:3128",
+        proxy_username: "palaia",
+        tailscale_exit_node: "home-router",
+        overrides: { "aitool:claude": "direct", "addon:browser": "tailscale" },
+      });
+    });
+  });
+
+  it("reloads a form that is older than somebody else's change and says so", async () => {
+    const hub = fakeHub(withRoute(settings({ proxy_url: "http://a.example.net:3128" }), "proxy"));
+    renderPage();
+    await loaded();
+    hub.state.settings = {
+      ...hub.state.settings,
+      proxy_url: "http://b.example.net:3128",
+      revision: "r2",
+    };
+    fireEvent.change(screen.getByLabelText(t.overrideLabel("Browser")), { target: { value: "direct" } });
+    fireEvent.click(screen.getByRole("button", { name: t.save }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(t.staleTitle);
+    expect(alert).toHaveTextContent(t.staleText);
+    expect(screen.getByLabelText(t.proxyUrlLabel)).toHaveValue("http://b.example.net:3128");
+    expect(screen.getByLabelText(t.overrideLabel("Browser"))).toHaveValue("default");
+    expect(hub.state.settings.proxy_url).toBe("http://b.example.net:3128");
+
+    // From here the same change goes through.
+    fireEvent.change(screen.getByLabelText(t.overrideLabel("Browser")), { target: { value: "direct" } });
+    fireEvent.click(screen.getByRole("button", { name: t.save }));
+    await screen.findByText(t.saved);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows a stored secret only as saved and removes it after a confirm", async () => {

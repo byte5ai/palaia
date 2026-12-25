@@ -5,12 +5,12 @@ translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "8c9810f6a4"
   choose-a-route: "671e496c50"
-  a-proxy: "8f8602cf45"
-  a-tailscale-exit-node: "1f027a30d5"
+  a-proxy: "56a483d635"
+  a-tailscale-exit-node: "39d30dd41a"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
   check-that-it-works: "82db9f2366"
-  let-your-ai-change-the-route: "198851e225"
+  let-your-ai-change-the-route: "28dc7a9f39"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
 ---
@@ -59,6 +59,9 @@ enseguida: los complementos que cambian de ruta se reinician una vez.
 - **Usuario** y **Contraseña** solo si el proxy los pide. palaia guarda la
   contraseña en su almacén de secretos y no vuelve a mostrarla nunca; escribe
   otra para reemplazarla, o pulsa **Quitar contraseña**.
+- La contraseña pertenece a la dirección del proxy y al usuario con los que la
+  guardaste; palaia nunca la envía a otro proxy. Cuando cambias uno de los dos,
+  la página vuelve a pedir la contraseña, o eliges seguir sin ninguna.
 
 ### Un nodo de salida de Tailscale {#a-tailscale-exit-node}
 
@@ -68,6 +71,9 @@ enseguida: los complementos que cambian de ruta se reinician una vez.
 - **Clave de autenticación de Tailscale**: créala en la consola de
   administración de Tailscale, en **Settings › Keys**. palaia la necesita una
   vez, para unirse a tu red, y la guarda en su almacén de secretos.
+- La clave de autenticación pertenece al nodo de salida con el que la
+  guardaste. Cuando cambias el nodo de salida, la página vuelve a pedir una
+  clave, o eliges seguir sin ninguna.
 
 El dispositivo propio de palaia en tu red solo reenvía el tráfico de palaia.
 El propio servidor, y Tailscale si funciona en el servidor, mantienen sus
@@ -135,6 +141,11 @@ igual que cualquier otro ajuste (consulta
 «envía las herramientas de IA de mi servidor palaia por el proxy». Guarda la
 contraseña del proxy y la clave de autenticación de Tailscale como secretos,
 nunca como ajuste, así que nunca aparecen en una respuesta.
+
+Antes de cambiar la dirección del proxy, el usuario o el nodo de salida,
+elimina la contraseña o la clave guardada para los anteriores y después guarda
+la nueva. Si mientras tanto otra persona cambió la ruta, la página del panel no
+guarda nada y te muestra primero los ajustes actuales.
 
 ## Lo que la ruta no cubre {#what-the-route-does-not-cover}
 

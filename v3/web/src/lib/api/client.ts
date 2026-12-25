@@ -3245,7 +3245,9 @@ export const api = {
   // ---- SPEC-709: the network route ----
   network: () => getJson<NetworkSettings>("/api/network"),
   /** Replaces the settings and applies them; 422 with a `detail` naming
-   * the field when a route in use lacks it. */
+   * the field when a route in use lacks it, or when an address changes and
+   * nothing says what becomes of its stored credential; 409 when `revision`
+   * is not the current one. */
   putNetwork: (body: NetworkSettingsUpdate) => putJson<NetworkSettings>("/api/network", body),
   networkStatus: () => getJson<NetworkStatus>("/api/network/status"),
   /** Probes every route and component now. */

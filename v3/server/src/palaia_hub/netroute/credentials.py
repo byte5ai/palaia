@@ -295,7 +295,7 @@ class RouteCredentials:
             if not given and before == after:
                 continue
             stored = self._store.route_credential_state(name)
-            if not given and before in stored.values:
+            if not given and stored.values.get(before) is not None:
                 raise CredentialDecisionNeeded(name)
             value = credentials.get(name)
             if value is not None and not _address(name, new)[0]:

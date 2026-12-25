@@ -2810,12 +2810,33 @@
               }
             ],
             "title": "Tailscale Auth Key"
+          },
+          "no_proxy_password": {
+            "type": "boolean",
+            "title": "No Proxy Password",
+            "default": false
+          },
+          "no_tailscale_auth_key": {
+            "type": "boolean",
+            "title": "No Tailscale Auth Key",
+            "default": false
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "title": "NetworkRouteIn",
-        "description": "``PUT /api/network``: the settings, and optionally a new credential.\n\nA credential given here is stored only when the settings are accepted,\nin the same step: a proxy address the hub refuses never leaves its new\npassword with the proxy configured before. Omitted, the stored one\nstays. Never echoed back."
+        "description": "``PUT /api/network``: the settings, and optionally a new credential.\n\nA credential given here is stored only when the settings are accepted,\nwith the address it belongs to: the proxy's address and user name, or\nthe exit node. Omitted, the stored one stays while its address does; a\nrequest that changes the address must give the new one's credential or\nsay that there is none. Never echoed back."
       },
       "NetworkRouteOut": {
         "properties": {
@@ -2875,6 +2896,10 @@
             },
             "type": "array",
             "title": "Components"
+          },
+          "revision": {
+            "type": "string",
+            "title": "Revision"
           }
         },
         "additionalProperties": false,
@@ -2886,7 +2911,8 @@
           "proxy_password_set",
           "tailscale_exit_node",
           "tailscale_auth_key_set",
-          "components"
+          "components",
+          "revision"
         ],
         "title": "NetworkRouteOut"
       },
