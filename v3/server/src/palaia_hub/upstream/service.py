@@ -31,6 +31,7 @@ cached transport, which is what reaps those children at hub shutdown.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -630,11 +631,14 @@ class UpstreamService:
         return self._replace_status(key, up=True, detail=detail, tools=names)
 
     async def probe_all(self) -> list[UpstreamStatus]:
-        """Probe every configured upstream concurrently."""
-        keys = sorted(self._configs)
-        if not keys:
-            return []
-        await asyncio.gather(*(self.probe(key) for key in keys), return_exceptions=False)
+        """Probe every configured upstream concurrently. One removed while
+        its probe was out has no status any more and is left out."""
+
+        async def probe(key: str) -> None:
+            with contextlib.suppress(UpstreamNotConfiguredError):
+                await self.probe(key)
+
+        await asyncio.gather(*(probe(key) for key in sorted(self._configs)))
         return self.statuses()
 
     # ---------------------------------------------------------------- mounts
@@ -699,7 +703,7 @@ class UpstreamService:
         tools: tuple[str, ...],
         sign_in_refused: bool = False,
     ) -> UpstreamStatus:
-        config = self._configs[key]
+        config = self.config(key)  # raises when it was removed meanwhile
         detail_text = detail if isinstance(detail, Text) else None
         detail = detail.render("en") if isinstance(detail, Text) else detail
         previous = self._status.get(key)

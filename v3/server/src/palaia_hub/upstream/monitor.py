@@ -62,18 +62,23 @@ class UpstreamHealthMonitor:
         self._on_change = on_change
         self._interval = max(1.0, interval)
         self._task: asyncio.Task[None] | None = None
+        self._closing = False
 
     async def start(self) -> None:
         """Start the loop (idempotent). Returns immediately — the first
         probe pass runs in the background."""
         if self._task is not None:
             return
+        self._closing = False
         self._task = asyncio.create_task(self._run())
 
     async def aclose(self) -> None:
         """Stop the loop and wait for the current pass to unwind."""
         if self._task is None:
             return
+        # Said on its own too: a pass whose transports answer the
+        # cancellation with an error of their own must not go on sleeping.
+        self._closing = True
         self._task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await self._task
@@ -101,13 +106,15 @@ class UpstreamHealthMonitor:
         return changed
 
     async def _run(self) -> None:
-        while True:
+        while not self._closing:
             try:
                 await self.probe_once()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — the loop outlives one bad pass
                 logger.warning("external-server health pass failed: %s", exc)
+            if self._closing:
+                return
             await asyncio.sleep(self._interval)
 
 

@@ -23,7 +23,12 @@ review is fixed. Still a pre-release — the `:beta` channel.
   portfolio and watchlists) stays and is back when you install it again.
   You can delete it with the add-on, or later under "Kept data". Only the
   same add-on from the same source gets it back: if another one would use
-  it, the install stops and says which data to delete.
+  it, the install stops, says which data to delete and keeps what you typed.
+- **After restoring a backup, an add-on never gets data another one left on
+  the server** in the meantime, and palaia does not delete such data
+  unasked. It is listed under "Kept data".
+- **An update is offered only for the same add-on from the same source.**
+  Another one that uses the same ID by now does not get its data and keys.
 - **"Reviewed by palaia" now marks only palaia's own add-ons.** An add-on
   from another list says where it comes from, and one you added says so.
   The mark always belongs to the version you confirm; if who stands behind
@@ -59,6 +64,12 @@ review is fixed. Still a pre-release — the `:beta` channel.
   using the network route.**
 - **A key you typed for a service and then unticked is no longer sent** to
   the add-on.
+- **Closing the install panel stops an install that has not begun yet**, and
+  a late answer no longer changes another panel.
+- **AI apps that manage palaia can remove any tool you added by its
+  address**, also one the page still offers.
+- **palaia stops without hanging** when an add-on is removed in the same
+  moment.
 - **A remove or delete dialog left open can no longer delete a newer
   installation or newer data.**
 - **Browse shows one add-on per ID.** A tool you added yourself whose ID a

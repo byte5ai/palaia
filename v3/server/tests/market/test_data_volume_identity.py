@@ -19,7 +19,6 @@ from palaia_hub import backup_crypto
 from palaia_hub.backup import ArchivePlan, write_archive_file
 from palaia_hub.market.kept_data import KEPT_DATA_RELATIVE_PATH, KeptData, KeptDataStore
 from palaia_hub.restore import restore_archive
-from palaia_hub.upstream.monitor import UpstreamHealthMonitor
 
 from .conftest import HttpUpstream
 from .test_install_container import FakeSupervisor, _entry, _fake, _hub, _running, _update
@@ -169,16 +168,11 @@ async def test_after_a_restore_an_installed_add_on_leaves_another_ones_data_alon
 
 @pytest.mark.parametrize("age", ["now", "rc23", "older supervisor"])
 async def test_on_one_hub_nothing_changes_for_the_add_ons_own_data(
-    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch, age: str
+    tmp_path: Path, http_upstream: HttpUpstream, age: str
 ) -> None:
     """Update, restart, removal with the data kept and the same add-on again;
     also on a volume without an id, and with a supervisor that knows none."""
 
-    async def not_now(_monitor: UpstreamHealthMonitor) -> None:
-        """The regular health check: a hub that stops during the first one,
-        while an add-on is removed, waits for it without end."""
-
-    monkeypatch.setattr(UpstreamHealthMonitor, "start", not_now)
     fake = _fake(http_upstream)
     fake.names_volumes = age == "now"
     home = tmp_path / "home"
