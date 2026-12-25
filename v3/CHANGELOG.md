@@ -82,9 +82,21 @@ review is fixed. Still a pre-release — the `:beta` channel.
   new password or key, or you go on without one. Two changes saved at once,
   a save cut off by a restart or a restored backup can no longer mix them
   up; at worst palaia asks for the password again.
+- **A password or key you typed is sent only with the address you typed it
+  for.** If you then change the address, the user name or the exit node,
+  the field is empty again.
 - **An outdated page can't undo a newer network route.** If the route was
   changed elsewhere since you opened the page, palaia saves nothing and
-  shows you the current settings.
+  shows you the current settings. The same holds for saving or removing
+  only the password or key.
+- **palaia checks `config.yaml` after writing a route** and refuses a file
+  that has the `network` section twice before it changes anything.
+- **Backups hold the proxy password and the auth key only together with
+  their address.** If you restore such a backup with rc23 or older, enter
+  them there again.
+- **For scripts that use the API:** `PUT /api/network` needs the
+  `revision` it got from `GET`; so does storing or deleting the proxy
+  password or the auth key through `/api/secrets`.
 - **Routes per add-on survive a failed read** of the add-on list.
 - **The network page shows each part's status without scrolling sideways.**
 - **An add-on palaia cannot move onto the route is stopped** instead of
@@ -92,7 +104,9 @@ review is fixed. Still a pre-release — the `:beta` channel.
 - **A stopped browser add-on with its own route settings from rc22 stays
   stopped** when palaia moves those settings.
 - **You can go back to rc23 without restoring a backup first** (#1271),
-  with the route's address and password in place.
+  with the route's address and password in place. If you change the
+  password or the auth key there and update again, palaia asks for it once
+  more.
 - **The network page now keeps a secret that an agent target uses
   owner-only**, as the secrets page already did.
 - **An add-on started outside palaia no longer gets a direct way out**
