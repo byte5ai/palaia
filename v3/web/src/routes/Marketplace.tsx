@@ -195,17 +195,33 @@ function defaultProfiles(profiles: GatewayProfile[]): Set<string> {
   return new Set(profiles.some((p) => p.path === "default") ? ["default"] : []);
 }
 
+/** What the hub says when it refuses an install: `plan_changed` means there is
+ * another plan to decide on; anything else leaves the plan on screen as it is
+ * (rc24 review M2). */
+function isPlanChanged(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status === 409 &&
+    (err.body as { code?: unknown } | null)?.code === "plan_changed"
+  );
+}
+
 function InstallPanel({
   entry,
-  onListing,
+  plan,
+  onPlan,
   profiles,
   onInstalled,
 }: {
   entry: MarketEntry;
-  /** The listing the plan on screen was made from; `null` while there is
-   * none. The card shows its origin and texts, not the list's (rc24 review
-   * B11): the list may have been read from another source. */
-  onListing: (entry: MarketEntry | null) => void;
+  /** Issue 349, ADR-008 and the rc16 review: everything shown about what
+   * would be installed — the address or the exact version (digest), the
+   * access it gets and the settings form — comes from the hub's plan, and the
+   * consent is bound to that plan. The card holds it, so that its title, its
+   * mark and this panel always show the same one (rc24 review B11 and 8);
+   * `null` while there is none. */
+  plan: PlanPreview | null;
+  onPlan: (plan: PlanPreview | null) => void;
   profiles: GatewayProfile[];
   onInstalled: (addon: InstalledAddon) => void;
 }) {
@@ -218,11 +234,6 @@ function InstallPanel({
   const selectedProfiles = picked ?? defaultProfiles(profiles);
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Issue 349, ADR-008 and the rc16 review: everything this panel shows
-  // about what would be installed — the address or the exact version (digest),
-  // the access it gets and the settings form — comes from the hub's plan,
-  // and the consent is bound to that plan. The list entry may be older.
-  const [plan, setPlan] = useState<PlanPreview | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   // ADR-008: when what it would run changed, the new version or address is
   // shown open, not folded under the technical details.
@@ -239,27 +250,39 @@ function InstallPanel({
       const previous = lastPlan.current;
       lastPlan.current = next;
       setConfig((values) => valuesForPlan(values, previous, next));
-      setPlan(next);
-      onListing(next.entry);
+      onPlan(next);
     },
-    [onListing],
+    [onPlan],
+  );
+
+  // rc24 review 8: an answer counts only for the question asked last by this
+  // panel. Asking again, or closing the panel, makes every earlier one void.
+  const asked = useRef(0);
+  const ask = useCallback(() => {
+    const mine = ++asked.current;
+    return () => asked.current === mine;
+  }, []);
+
+  const loadPlan = useCallback(
+    (counts: () => boolean) =>
+      api
+        .getMarketPlan(entry.id)
+        .then((next) => {
+          if (counts()) showPlan(next);
+        })
+        .catch((err: unknown) => {
+          if (counts()) setPlanError(describeApiError(err));
+        }),
+    [entry.id, showPlan],
   );
 
   useEffect(() => {
-    let cancelled = false;
-    api
-      .getMarketPlan(entry.id)
-      .then((preview) => {
-        if (!cancelled) showPlan(preview);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setPlanError(describeApiError(err));
-      });
+    void loadPlan(ask());
     return () => {
-      cancelled = true;
-      onListing(null);
+      ask();
+      onPlan(null);
     };
-  }, [entry.id, showPlan, onListing]);
+  }, [loadPlan, ask, onPlan]);
 
   function toggleProfile(path: string, on: boolean) {
     const next = new Set(selectedProfiles);
@@ -268,23 +291,21 @@ function InstallPanel({
     setPicked(next);
   }
 
-  async function refreshPlan() {
-    setPlan(null);
+  async function refreshPlan(counts: () => boolean) {
+    onPlan(null);
     setPlanError(null);
-    onListing(null);
-    try {
-      showPlan(await api.getMarketPlan(entry.id));
-    } catch (err) {
-      setPlanError(describeApiError(err));
-    }
+    await loadPlan(counts);
   }
 
   async function install() {
     if (!plan) return;
+    const counts = ask();
     setInstalling(true);
     setError(null);
     try {
       const consent = await api.issueMarketConsent(entry.id);
+      // Closed meanwhile: nothing is installed for a panel that is gone.
+      if (!counts()) return;
       // rc16 review: the consent is bound to what the hub would install now.
       // If that is not what this panel showed — another address, another
       // version, other access or settings — show the new plan and let the
@@ -313,16 +334,17 @@ function InstallPanel({
       );
       onInstalled(addon);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
+      if (!counts()) return;
+      if (isPlanChanged(err)) {
         // It changed between the consent and the install: same as above.
         setChanged(true);
         setError(t.planChanged);
-        await refreshPlan();
+        await refreshPlan(counts);
       } else {
         setError(describeApiError(err));
       }
     } finally {
-      setInstalling(false);
+      if (counts()) setInstalling(false);
     }
   }
 
@@ -358,7 +380,7 @@ function InstallPanel({
         ) : null}
         {planError ? (
           <div>
-            <Button size="sm" onClick={() => void refreshPlan()}>
+            <Button size="sm" onClick={() => void refreshPlan(ask())}>
               {t.catalogCheckAgain}
             </Button>
           </div>
@@ -447,8 +469,8 @@ function EntryCard({
   const t = useMessages(marketplaceMessages);
   const handedOff = HANDED_OFF_KINDS.includes(listed.kind);
   // While the install panel is open, the card says what its plan says.
-  const [planned, setPlanned] = useState<MarketEntry | null>(null);
-  const entry = planned ?? listed;
+  const [plan, setPlan] = useState<PlanPreview | null>(null);
+  const entry = plan?.entry ?? listed;
   const planning = open && !installed && !handedOff;
   const publisher = publisherOf(entry);
   const official = entry.provenance === "official";
@@ -478,7 +500,7 @@ function EntryCard({
             </>
           ) : open ? (
             <>
-              {planned || !planning ? <OriginPill entry={entry} /> : null}
+              {plan || !planning ? <OriginPill entry={entry} /> : null}
               <IconButton title={t.close} onClick={onToggle} aria-expanded="true">
                 <CloseIcon className="icon" />
               </IconButton>
@@ -509,7 +531,8 @@ function EntryCard({
             ) : (
               <InstallPanel
                 entry={listed}
-                onListing={setPlanned}
+                plan={plan}
+                onPlan={setPlan}
                 profiles={profiles}
                 onInstalled={onInstalled}
               />
@@ -1786,7 +1809,8 @@ function BrowseView({
               onToggle={() => toggle(entry)}
               profiles={profiles}
               onInstalled={(addon) => {
-                setOpenId(null);
+                // A panel opened meanwhile for another add-on stays open.
+                setOpenId((current) => (current === entry.id ? null : current));
                 setInstalledHere((current) => new Set(current).add(entry.id));
                 onInstalled(addon);
               }}

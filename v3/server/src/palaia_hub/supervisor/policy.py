@@ -47,6 +47,14 @@ ROUTE_LABEL = "ai.palaia.route"
 #: Labels carrying the declared MCP and web-view ports.
 PORT_LABEL = "ai.palaia.port"
 WEB_PORT_LABEL = "ai.palaia.web-port"
+#: Labels on an add-on's data volume, set once when it is created: the id of
+#: this very volume, and the marketplace entry it was created for.
+VOLUME_ID_LABEL = "ai.palaia.volume-id"
+VOLUME_OWNER_LABEL = "ai.palaia.volume-owner"
+#: What the id of a data volume looks like; empty for a volume without one.
+VOLUME_ID_PATTERN = r"^[0-9a-f]{0,64}$"
+#: The longest owner (an entry id) a volume is labelled with.
+VOLUME_OWNER_MAX = 1024
 
 #: Where the add-on's own named volume is mounted.
 DATA_PATH = "/data"
@@ -286,8 +294,19 @@ def egress_network_create_body() -> dict[str, Any]:
     }
 
 
-def volume_create_body(key: str) -> dict[str, Any]:
-    return {"Name": volume_name(key), "Driver": "local", "Labels": labels(key)}
+def volume_create_body(key: str, *, volume_id: str, owner: str) -> dict[str, Any]:
+    """The add-on's data volume. Its name comes back with every install of
+    any add-on under ``key``; its two labels say which volume it is and whose,
+    for as long as it exists (Docker never changes a volume's labels)."""
+    return {
+        "Name": volume_name(key),
+        "Driver": "local",
+        "Labels": {
+            **labels(key),
+            VOLUME_ID_LABEL: volume_id,
+            **({VOLUME_OWNER_LABEL: owner} if owner else {}),
+        },
+    }
 
 
 # ---------------------------------------------------------------- jobs (SPEC-704)

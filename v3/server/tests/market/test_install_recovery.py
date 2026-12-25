@@ -68,10 +68,12 @@ class _GatedSupervisor(FakeSupervisor):
 
     gate: asyncio.Event | None = None
 
-    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
+    async def apply(
+        self, key: str, spec: AddonSpec, *, volume: str | None = None, owner: str = ""
+    ) -> AddonStatus:
         if self.gate is not None:
             await self.gate.wait()
-        return await super().apply(key, spec)
+        return await super().apply(key, spec, volume=volume, owner=owner)
 
 
 async def test_recovery_never_takes_back_an_install_that_finished_while_it_waited(
@@ -109,7 +111,9 @@ class _CutApply(FakeSupervisor):
 
     cut: str | None = None
 
-    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
+    async def apply(
+        self, key: str, spec: AddonSpec, *, volume: str | None = None, owner: str = ""
+    ) -> AddonStatus:
         cut, self.cut = self.cut, None
         if cut == "missing":
             self.running.pop(key, None)
@@ -118,7 +122,7 @@ class _CutApply(FakeSupervisor):
             self.running[key] = spec
             self.created.add(key)
             raise faults.Crash("process end after the new container was created")
-        return await super().apply(key, spec)
+        return await super().apply(key, spec, volume=volume, owner=owner)
 
 
 async def _cut_update(
@@ -186,11 +190,11 @@ class _RemoveEnds(FakeSupervisor):
 
     ends: bool = True
 
-    async def remove(self, key: str, *, keep_data: bool = False) -> None:
+    async def remove(self, key: str, *, keep_data: bool = False, volume: str | None = None) -> None:
         if self.ends:
             self.ends = False
             raise faults.Crash("process end while the failed install was taken back")
-        await super().remove(key, keep_data=keep_data)
+        await super().remove(key, keep_data=keep_data, volume=volume)
 
 
 async def test_a_failed_install_cut_off_while_taken_back_is_finished_at_the_start(

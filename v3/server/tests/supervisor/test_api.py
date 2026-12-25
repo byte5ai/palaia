@@ -26,7 +26,7 @@ from palaia_hub.supervisor.server import (
     bind_control_socket,
     write_token,
 )
-from palaia_hub.supervisor.service import AddonSupervisor
+from palaia_hub.supervisor.service import AddonSupervisor, DataVolume
 
 from .conftest import FakeDocker
 
@@ -273,3 +273,44 @@ async def test_the_hub_reads_an_add_ons_last_lines(
     assert await client.logs("browser", tail=3) == "hello\n"
     with pytest.raises(SupervisorRequestError):
         await client.logs("not-installed", tail=3)
+
+
+async def test_the_hub_names_the_volume_and_tolerates_an_older_supervisor(
+    engine: DockerEngine, fake_docker: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The id and the owner of a data volume go over the control API (final
+    rc24 review 6); a supervisor from before them is still understood."""
+    spec = AddonSpec(image=IMAGE, port=8931)
+    client = SupervisorClient(Path("/unused"))
+    async with await _client(engine) as http:
+        answers: dict[str, httpx.Response] = {}
+
+        async def call(method: str, path: str, **options: object) -> httpx.Response:
+            if path in answers:
+                return answers[path]
+            response = await http.request(
+                method,
+                path,
+                json=options.get("body"),
+                params=options.get("params"),  # type: ignore[arg-type]
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+            if response.status_code >= 400:
+                raise SupervisorRequestError(response.text, status=response.status_code)
+            return response
+
+        monkeypatch.setattr(client, "_call", call)
+        await client.apply("browser", spec, volume="ab12", owner="palaia.browser")
+        assert await client.volume("browser") == DataVolume(
+            exists=True, id="ab12", owner="palaia.browser"
+        )
+        with pytest.raises(SupervisorRequestError, match="not the data of this add-on"):
+            await client.apply("browser", spec, volume="cd34", owner="palaia.browser")
+        with pytest.raises(SupervisorRequestError, match="not the data of this add-on"):
+            await client.remove("browser", volume="cd34")
+        assert "palaia-addon-browser-data" in fake_docker.volumes
+        answers["/v1/addons/browser/volume"] = httpx.Response(200, json={"exists": True})
+        assert await client.volume("browser") == DataVolume(exists=True, id=None)
+        del answers["/v1/addons/browser/volume"]
+        await client.remove("browser", volume="ab12")
+        assert "palaia-addon-browser-data" not in fake_docker.volumes

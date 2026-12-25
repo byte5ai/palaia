@@ -331,8 +331,8 @@ async def _delete_kept_preview(context: CallContext, arguments: dict[str, Any]) 
     removed = datetime.fromtimestamp(float(now["removed_at"]), UTC).strftime("%Y-%m-%d %H:%M UTC")
     if arguments.get("removal_id") not in (None, now.get("removal_id")):
         raise AdminToolError(
-            f"The data kept under {_quoted(key)} is not the one removal_id names: the add-on was "
-            f"installed and removed again, last on {removed}. Nothing was deleted. Read "
+            f"The data kept under {_quoted(key)} is not the one removal_id names: other data, "
+            f"kept since {removed}, is in its place by now. Nothing was deleted. Read "
             "palaia_addon_kept_data again and ask the user again."
         )
     return (
@@ -1490,7 +1490,8 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                 "hand with palaia_marketplace_add_entry. catalog in the answer says whether "
                 "the official add-ons' catalog is current (catalog.summary). hidden lists "
                 "entries added by hand that are not offered, because a listed add-on uses "
-                "their id."
+                "their id. Every entry added by hand, offered or hidden, has the revision that "
+                "palaia_marketplace_remove_entry takes."
             ),
             parameters=object_schema(
                 {
@@ -1655,9 +1656,9 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         route_tool(
             "palaia_marketplace_remove_entry",
             "add-ons",
-            "Remove an MCP server added by hand from the marketplace that is no longer offered "
-            "because a listed add-on uses its id: hidden in palaia_addon_search names it and its "
-            "revision. An add-on installed from it stays installed.",
+            "Remove an MCP server added by hand from the marketplace, whether it is still offered "
+            "or a listed add-on uses its id by now: palaia_addon_search gives its revision, in "
+            "entries or in hidden. An add-on installed from it stays installed.",
             "DELETE",
             "/api/market/manual/{entry_id:path}",
             params={"entry_id": "The id of the entry added by hand."},

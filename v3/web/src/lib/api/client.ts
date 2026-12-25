@@ -1180,6 +1180,9 @@ export interface MarketEntry {
   provenance: MarketProvenance;
   /** What the add-on keeps on this server, in a few words. */
   data_note?: string | null;
+  /** Only in search results, for an entry added by hand: names this version
+   * of it, for removing exactly the one shown (SPEC-303). */
+  revision?: string | null;
 }
 
 /** Where palaia's official add-ons come from (issue 409). Mirrors

@@ -13,11 +13,13 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
+from pydantic import ValidationError
 
 from ..supervisor.policy import AddonSpec, JobResult, JobSpec
 from ..supervisor.service import (
     AddonStatus,
     ContainerIdentity,
+    DataVolume,
     RouteGatewayStatus,
     SupervisorInfo,
 )
@@ -59,15 +61,19 @@ class AddonRuntime(Protocol):
 
     async def info(self) -> SupervisorInfo: ...
     async def resolve(self, image: str) -> str: ...
-    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus: ...
+    async def apply(
+        self, key: str, spec: AddonSpec, *, volume: str | None = None, owner: str = ""
+    ) -> AddonStatus: ...
     async def status(self, key: str) -> AddonStatus: ...
-    async def remove(self, key: str, *, keep_data: bool = False) -> None: ...
+    async def remove(
+        self, key: str, *, keep_data: bool = False, volume: str | None = None
+    ) -> None: ...
     async def stop(self, key: str) -> AddonStatus: ...
     async def start(self, key: str) -> AddonStatus: ...
     async def cut_off(self, key: str) -> AddonStatus: ...
     async def reconnect(self, key: str, container: str) -> AddonStatus: ...
     async def container(self, key: str) -> ContainerIdentity | None: ...
-    async def volume_exists(self, key: str) -> bool | None: ...
+    async def volume(self, key: str) -> DataVolume: ...
     async def health_output(self, key: str) -> str | None: ...
     async def logs(self, key: str, *, tail: int) -> str: ...
     async def attach_hub(self) -> None: ...
@@ -164,20 +170,28 @@ class SupervisorClient:
         response = await self._call("POST", "/v1/resolve", body={"image": image}, timeout=90.0)
         return str(response.json()["image"])
 
-    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
-        response = await self._call("PUT", f"/v1/addons/{key}", body=_body(spec), timeout=900.0)
+    async def apply(
+        self, key: str, spec: AddonSpec, *, volume: str | None = None, owner: str = ""
+    ) -> AddonStatus:
+        """Run ``spec`` on the data volume with the id ``volume`` made for the
+        entry ``owner``. As parameters, not in the body: a supervisor that
+        does not know them yet ignores them."""
+        params = {"owner": owner} if owner else {}
+        if volume is not None:
+            params["volume"] = volume
+        response = await self._call(
+            "PUT", f"/v1/addons/{key}", body=_body(spec), params=params, timeout=900.0
+        )
         return AddonStatus.model_validate(response.json())
 
     async def status(self, key: str) -> AddonStatus:
         return AddonStatus.model_validate((await self._call("GET", f"/v1/addons/{key}")).json())
 
-    async def remove(self, key: str, *, keep_data: bool = False) -> None:
-        await self._call(
-            "DELETE",
-            f"/v1/addons/{key}",
-            params={"keep_data": "true" if keep_data else "false"},
-            timeout=120.0,
-        )
+    async def remove(self, key: str, *, keep_data: bool = False, volume: str | None = None) -> None:
+        params = {"keep_data": "true" if keep_data else "false"}
+        if volume is not None:
+            params["volume"] = volume
+        await self._call("DELETE", f"/v1/addons/{key}", params=params, timeout=120.0)
 
     async def stop(self, key: str) -> AddonStatus:
         """Stop the add-on's container (it stays, with its labels)."""
@@ -215,15 +229,15 @@ class SupervisorClient:
         response = await self._call("POST", f"/v1/addons/{key}/cut-off", timeout=60.0)
         return AddonStatus.model_validate(response.json())
 
-    async def volume_exists(self, key: str) -> bool | None:
-        """Whether the add-on's data volume is there; ``None`` when this
-        supervisor cannot say (an older one): then nothing may delete it."""
+    async def volume(self, key: str) -> DataVolume:
+        """The add-on's data volume; ``exists`` is ``None`` when this
+        supervisor cannot say (an older one): then nothing may delete it. Its
+        ``id`` is ``None`` from a supervisor that does not know ids."""
         try:
             response = await self._call("GET", f"/v1/addons/{key}/volume")
-        except SupervisorRequestError:
-            return None
-        exists = response.json().get("exists")
-        return exists if isinstance(exists, bool) else None
+            return DataVolume.model_validate(response.json())
+        except (SupervisorRequestError, ValidationError):
+            return DataVolume(exists=None)
 
     async def health_output(self, key: str) -> str | None:
         """What the add-on's health check printed last (issue #1204);

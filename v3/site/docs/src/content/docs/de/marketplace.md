@@ -4,7 +4,7 @@ description: Füg jeder verbundenen KI-App auf einmal ein neues Tool hinzu, aus 
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "489175971b"
+  browsing-and-installing: "96f5a24904"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
@@ -109,7 +109,11 @@ Nur dasselbe Add-on aus derselben Quelle bekommt die Daten wieder, egal in
 welcher Version. Würde ein anderes Add-on denselben Platz nutzen oder weiß
 palaia nicht, wem die Daten gehören, bricht die Installation ab und nennt die
 Daten, die im Weg sind. Brauchst du sie nicht mehr, lösche sie unter
-**Aufbewahrte Daten** und installiere dann erneut.
+**Aufbewahrte Daten** und installiere dann erneut. Die Backups von palaia
+enthalten die Daten der Add-ons nicht. Nach dem Wiederherstellen eines Backups
+prüft palaia deshalb, ob die Daten auf dem Server noch die des Add-ons sind.
+Sind sie es nicht, nutzt und löscht palaia sie nicht: Sie stehen dann unter
+**Aufbewahrte Daten**, und du entscheidest.
 
 ## Die Einstellungen eines Tools ändern {#changing-a-tools-settings}
 

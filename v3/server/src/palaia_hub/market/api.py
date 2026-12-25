@@ -32,9 +32,17 @@ class HiddenEntryOut(BaseModel):
     revision: str
 
 
+class SearchEntryOut(MarketEntry):
+    """An offered entry."""
+
+    #: For an entry added by hand: ``DELETE /api/market/manual/{id}`` takes
+    #: it. ``null`` for every other one.
+    revision: str | None = None
+
+
 class SearchResponse(BaseModel):
     #: Each is the add-on its id installs.
-    entries: list[MarketEntry]
+    entries: list[SearchEntryOut]
     stale: bool
     notes: dict[str, str]
     #: Where palaia's official add-ons come from (issue #409): loaded online,
@@ -172,7 +180,12 @@ def build_market_router(service: MarketService) -> APIRouter:
             raise HTTPException(status_code=400, detail=_T("unknown_source", source=source))
         result = await service.search(q, source=cast(Provenance | None, source))
         return SearchResponse(
-            entries=[localized_entry(entry) for entry in result.entries],
+            entries=[
+                SearchEntryOut(
+                    **localized_entry(entry).model_dump(), revision=result.revisions.get(entry.id)
+                )
+                for entry in result.entries
+            ],
             stale=result.stale,
             notes=result.notes,
             catalog=result.catalog,
@@ -236,6 +249,7 @@ __all__ = [
     "SOURCES",
     "HiddenEntryOut",
     "RefreshResponse",
+    "SearchEntryOut",
     "SearchResponse",
     "build_market_router",
 ]

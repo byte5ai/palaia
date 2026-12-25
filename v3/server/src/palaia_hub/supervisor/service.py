@@ -59,6 +59,8 @@ from .policy import (
     PORT_LABEL,
     ROUTE_LABEL,
     SPEC_LABEL,
+    VOLUME_ID_LABEL,
+    VOLUME_OWNER_LABEL,
     WEB_PORT_LABEL,
     AddonSpec,
     JobResult,
@@ -101,6 +103,19 @@ STOPPED_RUNS_KEPT = 32
 _STOPPED_BEFORE_START = JobResult(
     exit_code=-1, errors="the run this step belonged to was stopped before the step started."
 )
+
+
+class DataVolume(BaseModel):
+    """An add-on's data volume, as it says itself (its Docker labels)."""
+
+    #: ``None`` when a supervisor cannot say.
+    exists: bool | None
+    #: The volume's own id: given when it is created, never used again.
+    #: Empty without one (made by rc23 or earlier, or no volume); ``None``
+    #: from a supervisor that does not know ids.
+    id: str | None = None
+    #: The marketplace entry it was created for; empty when it does not say.
+    owner: str = ""
 
 
 class AddonStatus(BaseModel):
@@ -311,13 +326,35 @@ class AddonSupervisor:
 
     # -------------------------------------------------------- lifecycle
 
-    async def _ensure_volume(self, key: str) -> None:
+    async def _ensure_volume(self, key: str, *, volume: str | None, owner: str) -> None:
+        """The add-on's data volume is there, and the one the hub means."""
         name = volume_name(key)
         existing = await self.engine.inspect_volume(name)
         if existing is None:
-            await self.engine.create_volume(volume_create_body(key))
+            await self.engine.create_volume(
+                volume_create_body(key, volume_id=volume or secrets.token_hex(16), owner=owner)
+            )
         elif not is_managed(existing.get("Labels"), key):
             raise PolicyError(f"a volume named {name} exists and palaia did not create it.")
+        else:
+            self._refuse_other_volume(key, existing, volume=volume, owner=owner)
+
+    @staticmethod
+    def _refuse_other_volume(
+        key: str, existing: dict[str, Any], *, volume: str | None, owner: str
+    ) -> None:
+        """Refuse to use or delete a data volume other than the one the hub
+        named. ``None`` and an empty ``owner`` name none (an older hub, or an
+        add-on whose volume the hub does not know yet)."""
+        found = existing.get("Labels") or {}
+        made_for = found.get(VOLUME_OWNER_LABEL) or ""
+        if (volume is not None and volume != (found.get(VOLUME_ID_LABEL) or "")) or (
+            owner and made_for and owner != made_for
+        ):
+            raise PolicyError(
+                f"the data kept under {key!r} is not the data of this add-on"
+                + (f"; it belongs to {made_for!r}." if made_for and made_for != owner else ".")
+            )
 
     async def _ensure_network(self, key: str) -> None:
         name = network_name(key)
@@ -386,8 +423,14 @@ class AddonSupervisor:
             await self.engine.stop_container(container_id, seconds=STOP_SECONDS)
         await self.engine.remove_container(container_id)
 
-    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
+    async def apply(
+        self, key: str, spec: AddonSpec, *, volume: str | None = None, owner: str = ""
+    ) -> AddonStatus:
         """Make add-on ``key`` run exactly ``spec``: create, keep, or recreate.
+
+        ``volume`` and ``owner`` are the id and the entry of the data volume
+        in the hub's record. A volume that is there must be that one, or
+        nothing is started; one that is not is created with them.
 
         The container is kept only if both its spec label and its route
         label match; otherwise it is recreated (SPEC-709: a new route takes
@@ -397,7 +440,7 @@ class AddonSupervisor:
         async with self._locks[key]:
             if await self.engine.inspect_image(spec.image) is None:
                 await self.engine.pull(spec.image)
-            await self._ensure_volume(key)
+            await self._ensure_volume(key, volume=volume, owner=owner)
             await self._ensure_network(key)
             existing = await self._managed_container(key)
             fingerprint = spec.fingerprint()
@@ -496,9 +539,15 @@ class AddonSupervisor:
                     await self.engine.connect_network(EGRESS_NETWORK, container)
             return await self._status(key)
 
-    async def remove(self, key: str, *, keep_data: bool = False) -> None:
-        """Remove the add-on's container and network, and its data unless kept."""
+    async def remove(self, key: str, *, keep_data: bool = False, volume: str | None = None) -> None:
+        """Remove the add-on's container and network, and its data unless kept.
+
+        With ``volume``, the data only if it is that very volume; otherwise
+        nothing at all is removed."""
         async with self._locks[check_key(key)]:
+            data = None if keep_data else await self.engine.inspect_volume(volume_name(key))
+            if data is not None and is_managed(data.get("Labels"), key):
+                self._refuse_other_volume(key, data, volume=volume, owner="")
             existing = await self._managed_container(key)
             if existing is not None:
                 await self._stop_and_remove(existing)
@@ -515,20 +564,26 @@ class AddonSupervisor:
                     await self.engine.disconnect_network(network_name(key), str(container_id))
                 await self.engine.remove_network(network_name(key))
             await self._release_egress()
-            if not keep_data:
-                volume = await self.engine.inspect_volume(volume_name(key))
-                if volume is not None and is_managed(volume.get("Labels"), key):
-                    await self.engine.remove_volume(volume_name(key))
+            if data is not None and is_managed(data.get("Labels"), key):
+                await self.engine.remove_volume(volume_name(key))
 
-    async def volume_exists(self, key: str) -> bool:
-        """Whether the add-on's data volume (one this supervisor made) is there.
+    async def volume(self, key: str) -> DataVolume:
+        """The add-on's data volume (one this supervisor made), if it is there.
 
         The hub asks before an install, so an install that fails removes only
-        a volume it created, never data an earlier install kept (#996).
+        a volume it created, never data an earlier install kept (#996), and
+        before it hands kept data to an add-on or deletes it.
         """
         async with self._locks[check_key(key)]:
             volume = await self.engine.inspect_volume(volume_name(key))
-            return volume is not None and is_managed(volume.get("Labels"), key)
+            found = (volume or {}).get("Labels") or {}
+            if volume is None or not is_managed(found, key):
+                return DataVolume(exists=False, id="")
+            return DataVolume(
+                exists=True,
+                id=found.get(VOLUME_ID_LABEL) or "",
+                owner=found.get(VOLUME_OWNER_LABEL) or "",
+            )
 
     async def logs(self, key: str, *, tail: int = 200) -> str:
         existing = await self._managed_container(check_key(key))
@@ -986,6 +1041,7 @@ __all__ = [
     "AddonStatus",
     "AddonSupervisor",
     "ContainerIdentity",
+    "DataVolume",
     "RouteGatewayStatus",
     "SupervisorInfo",
     "own_container_ids",

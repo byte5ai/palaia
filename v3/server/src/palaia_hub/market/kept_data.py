@@ -7,9 +7,16 @@ again. The volume is named by the add-on's key, which several entry ids can
 share (``acme.tool`` and ``acme-tool``), so the name says nothing about whose
 data it holds. This store does: it remembers which removed add-on a kept
 volume belongs to, by its entry id and where it came from. Only that add-on
-gets it again (:meth:`KeptData.belongs_to`); for every other one the owner
-deletes it first. The volume itself is the truth: a record whose volume is
-gone is dropped when listed.
+gets it again (:func:`is_same_addon`, the one rule for whose data and keys
+these are, also for an update); for every other one the owner deletes it
+first.
+
+The volume itself is the truth, not this file, which a restored backup takes
+back to an earlier day: the supervisor labels every volume with an id when it
+creates it, and a record holds for that very volume only
+(:func:`proves_volume`). A record whose volume is gone is dropped when
+listed; one whose volume is another by now says nothing about whose it is,
+and becomes a record of data palaia does not know the add-on of.
 
 Every removal has an id of its own (``removal_id``). The key and the volume
 name come back with every install of the same add-on, so they do not say
@@ -24,12 +31,14 @@ from __future__ import annotations
 import hashlib
 import json
 import secrets
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
 from ..config import palaia_home
 from ..state import StateFile
+from ..supervisor.service import DataVolume
 from .models import MarketEntry
 from .official import OFFICIAL_IMAGE_PREFIX
 
@@ -51,6 +60,8 @@ def _same_image(installed_ref: str | None, entry: MarketEntry) -> bool:
 
 class _Installed(Protocol):
     @property
+    def entry_id(self) -> str: ...
+    @property
     def provenance(self) -> str | None: ...
     @property
     def installed_ref(self) -> str | None: ...
@@ -63,20 +74,37 @@ def was_official(add_on: _Installed) -> bool:
     )
 
 
-def same_source(add_on: _Installed, entry: MarketEntry) -> bool:
-    """Whether ``entry`` lists the installed ``add_on`` itself and not
-    something else under the same id: from the source it was installed from
-    (which may move it to another image), or the same image."""
-    return (
-        add_on.provenance == entry.provenance
-        or _same_image(add_on.installed_ref, entry)
-        or (entry.provenance == "official" and was_official(add_on))
-    )
+def is_same_addon(add_on: _Installed, entry: MarketEntry) -> bool:
+    """Whether ``entry`` lists ``add_on`` itself, installed or removed, and
+    not something else under its id: the one rule for whose data and keys
+    these are, for the offer of an update, the update and the takeover of
+    kept data.
+
+    The same entry id from the same source. palaia's own add-ons are the ones
+    its signed catalog lists, which may move them to another image; any other
+    source could give the same id to something else, so there the image must
+    come from the same repository too, whatever its version."""
+    if add_on.provenance is None or add_on.entry_id != entry.id:
+        return False
+    same_image = _same_image(add_on.installed_ref, entry)
+    if entry.provenance == "official":
+        return add_on.provenance == "official" or same_image or was_official(add_on)
+    return add_on.provenance == entry.provenance and same_image
+
+
+def proves_volume(known: str | None, found: DataVolume) -> bool:
+    """Whether the data volume ``found`` is the one a record knows by the id
+    ``known``.
+
+    A volume without an id is older than the supervisor that gives them, so
+    a record of a volume without one (or from a time before ids) still means
+    that volume: every later one has an id."""
+    return found.id == known or (known is None and found.id == "")
 
 
 def _optional_text(value: object) -> str | None:
     if value is not None and not isinstance(value, str):
-        raise ValueError("where it came from is not text")
+        raise ValueError("where it came from or its volume is not text")
     return value
 
 
@@ -107,18 +135,20 @@ class KeptData:
     installed_ref: str | None = None
     #: Names this removal, and no other of the same add-on.
     removal_id: str = field(default_factory=_new_removal_id)
+    #: The id of the volume, as in the add-on's install record.
+    volume: str | None = None
 
-    def belongs_to(self, entry: MarketEntry) -> bool:
-        """Whether this is ``entry``'s own data: the same entry id from the
-        same source. palaia's own add-ons are the ones its signed catalog
-        lists; any other source could give the same id to something else, so
-        there the image must be the same too, whatever its version."""
-        if self.provenance is None or self.entry_id != entry.id:
-            return False
-        same_image = _same_image(self.installed_ref, entry)
-        if entry.provenance == "official":
-            return self.provenance == "official" or same_image or was_official(self)
-        return self.provenance == entry.provenance and same_image
+    @classmethod
+    def of_nobody(cls, addon_key: str, volume: DataVolume) -> KeptData:
+        """The data in ``volume``, which palaia cannot tell the add-on of:
+        listed, so the owner can delete it, and never handed out."""
+        return cls(
+            addon_key=addon_key,
+            entry_id="",
+            name=volume.owner or addon_key,
+            removed_at=time.time(),
+            volume=volume.id,
+        )
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -129,6 +159,7 @@ class KeptData:
             "provenance": self.provenance,
             "installed_ref": self.installed_ref,
             "removal_id": self.removal_id,
+            "volume": self.volume,
         }
 
     @classmethod
@@ -146,6 +177,7 @@ class KeptData:
                 provenance=_optional_text(data.get("provenance")),
                 installed_ref=_optional_text(data.get("installed_ref")),
                 removal_id=str(data.get("removal_id") or _older_removal_id(addon_key, removed_at)),
+                volume=_optional_text(data.get("volume")),
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"a record is incomplete ({exc})") from exc
@@ -168,6 +200,26 @@ def _dump(records: dict[str, KeptData]) -> bytes:
     return json.dumps({k: records[k].to_json() for k in sorted(records)}).encode("utf-8")
 
 
+def doubt_restored(home: Path) -> None:
+    """For a backup unpacked into ``home``: a record that does not name its
+    volume by an id proves nothing any more, because the volumes are not part
+    of the backup and may be others by now. Its data is listed as nobody's.
+    A file that cannot be read is left for the hub's start to report."""
+    path = home / KEPT_DATA_RELATIVE_PATH
+    try:
+        records = _parse(path.read_bytes())
+    except (OSError, ValueError):
+        return
+    doubted = {
+        key: record
+        if record.volume is not None
+        else KeptData.of_nobody(key, DataVolume(exists=None))
+        for key, record in records.items()
+    }
+    if doubted != records:
+        path.write_bytes(_dump(doubted))
+
+
 class KeptDataStore:
     """The kept data of removed add-ons, keyed by ``addon_key``."""
 
@@ -186,11 +238,18 @@ class KeptDataStore:
         with self._state.lock:
             self._state.sweep()
 
-    def put(self, record: KeptData) -> None:
+    def put(self, record: KeptData, *, instead_of: str | None = None) -> bool:
+        """Write ``record``; with ``instead_of`` only in place of the record
+        of that removal."""
         with self._state.lock:
             records = self._state.load()
+            if instead_of is not None:
+                there = records.get(record.addon_key)
+                if there is None or there.removal_id != instead_of:
+                    return False
             records[record.addon_key] = record
             self._state.save(records)
+        return True
 
     def get(self, addon_key: str) -> KeptData | None:
         with self._state.lock:
@@ -218,6 +277,8 @@ __all__ = [
     "KEPT_DATA_RELATIVE_PATH",
     "KeptData",
     "KeptDataStore",
-    "same_source",
+    "doubt_restored",
+    "is_same_addon",
+    "proves_volume",
     "was_official",
 ]

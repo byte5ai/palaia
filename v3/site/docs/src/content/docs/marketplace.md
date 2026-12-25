@@ -85,7 +85,11 @@ list.
 Only the same add-on from the same source gets the data again, in whatever
 version. If another add-on would use the same place, or palaia does not know
 whose data it is, the install stops and says which data is in the way; delete
-it under **Kept data** if you no longer need it, then install again.
+it under **Kept data** if you no longer need it, then install again. palaia's
+backups do not contain the data of add-ons. After you restore one, palaia
+therefore checks whether the data on the server is still the add-on's own, and
+otherwise neither uses nor deletes it: it is listed under **Kept data**, where
+you decide.
 
 ## Changing a tool's settings
 

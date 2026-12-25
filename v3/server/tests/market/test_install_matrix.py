@@ -66,7 +66,9 @@ class _Supervisor(FakeSupervisor):
     (#1047): the old container is removed, the new one created (labelled
     with its spec from then on), then started."""
 
-    async def apply(self, key: str, spec: AddonSpec) -> AddonStatus:
+    async def apply(
+        self, key: str, spec: AddonSpec, *, volume: str | None = None, owner: str = ""
+    ) -> AddonStatus:
         faults.point("supervisor-apply")
         current = self.running.get(key)
         if current is None or current.fingerprint() != spec.fingerprint():
@@ -77,13 +79,13 @@ class _Supervisor(FakeSupervisor):
             faults.point("supervisor-create")
             self.running[key] = spec
             self.created.add(key)
-            self.volumes.add(key)
+            self.mount(key, volume, owner)
         faults.point("supervisor-start")
-        return await super().apply(key, spec)
+        return await super().apply(key, spec, volume=volume, owner=owner)
 
-    async def remove(self, key: str, *, keep_data: bool = False) -> None:
+    async def remove(self, key: str, *, keep_data: bool = False, volume: str | None = None) -> None:
         faults.point("supervisor-remove")
-        await super().remove(key, keep_data=keep_data)
+        await super().remove(key, keep_data=keep_data, volume=volume)
 
 
 @contextlib.contextmanager

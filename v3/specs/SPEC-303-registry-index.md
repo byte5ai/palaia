@@ -118,7 +118,8 @@ Owner decisions after the second review of the Add-ons page.
   id is not offered, but stays manageable: the default search and
   `?source=manual` return it in `hidden` as `{entry, hidden_by, revision}`
   (`hidden_by` is the name of the listed entry), and Browse lists it at the
-  end. `DELETE /api/market/manual/{id}?revision=` (admin tool
+  end. An offered entry added by hand carries its `revision` in `entries`;
+  for every other entry it is `null`. `DELETE /api/market/manual/{id}?revision=` (admin tool
   `palaia_marketplace_remove_entry`) forgets an entry added by hand, hidden
   or not: 404 when there is none, 409 when `revision` is not the one of the
   entry stored now. An add-on installed from it stays installed.
