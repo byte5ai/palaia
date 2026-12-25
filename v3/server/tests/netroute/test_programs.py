@@ -111,7 +111,6 @@ async def test_a_new_hub_route_restarts_the_programs(tmp_path: Any) -> None:
         settings=NetworkSettings(),
         config_path=None,
         home=tmp_path,
-        secrets_get=lambda _name: None,
         runtime=runtime,
     )
     restarts: list[str] = []

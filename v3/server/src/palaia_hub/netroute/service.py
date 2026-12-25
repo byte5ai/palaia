@@ -14,11 +14,11 @@ return value, status and log line of this module.
 Consistency (SPEC-709 "Consistency", #1269): every change of the settings or
 a route credential runs under one lock, from the first write to the add-ons
 being put on their route, so two saves never interleave. A credential is
-stored under a staged name first and becomes the route's in the same
-``config.yaml`` write as the address it belongs to (its keyed hash is
-written next to it), so a process end between the writes leaves the old
-address with the old credential. The gateway's address is withdrawn before
-a change and handed out again only when the supervisor confirms, by
+stored with the address it belongs to and found only through it
+(:mod:`.credentials`), so a process end between the writes leaves the old
+address with its credential or the new address with its own. The gateway's
+address is withdrawn before a change and handed out again only when the
+supervisor confirms, by
 fingerprint, that the gateway runs exactly the configuration the owner
 wants; an answer about an earlier configuration is dropped; a gateway that
 does not run it is removed. Every component credential is bound to the
@@ -30,7 +30,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import hmac
+import json
 import logging
 import re
 import secrets
@@ -62,9 +62,16 @@ from .common import (
     route_binding,
     status_token,
 )
-from .credential_ids import CredentialIdFile, entry_of
+from .credentials import (
+    CredentialStore,
+    Move,
+    RouteCredentials,
+    StaleSettings,
+    address_key,
+    network_section,
+)
 from .provider import AddonRouteMode, HubRoute, ProcessRoute, RouteUnavailable
-from .settings import NO_CREDENTIAL, NetworkSettings, render_network_section
+from .settings import LEGACY_ID_FIELDS, NetworkSettings, render_network_section
 from .transport import set_route_provider
 
 logger = logging.getLogger(__name__)
@@ -84,32 +91,12 @@ _MAX_TEXT = 300
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 _IP_LINE = re.compile(r"^ip=([0-9A-Fa-f:.]{2,45})$", re.M)
 
-#: The settings field holding which stored value of a route credential
-#: belongs to the settings (SPEC-709 "Consistency").
-CREDENTIAL_ID_FIELDS: dict[str, str] = {
-    PROXY_PASSWORD_SECRET: "proxy_password_id",
-    TAILSCALE_AUTH_KEY_SECRET: "tailscale_auth_key_id",
-}
-#: Suffix of the name a new route credential is stored under until the
-#: settings it belongs to are written.
-STAGED_SUFFIX = ".staged"
-
 TOOL_LABELS = {
     "claude": "Claude Code",
     "codex": "Codex",
     "agy": "Antigravity",
     "grok": "Grok Build",
 }
-
-
-class SecretAccess(Protocol):
-    """The secret store, as far as the route credentials need it."""
-
-    def get(self, name: str, *, owner_only: bool = False) -> str | None: ...
-
-    def put(self, name: str, value: str, *, owner_only: bool = False) -> Any: ...
-
-    def delete(self, name: str, *, owner_only: bool = False) -> bool: ...
 
 
 class GatewayRuntime(Protocol):
@@ -225,25 +212,28 @@ class NetworkRouteService:
         settings: NetworkSettings,
         config_path: Path | None,
         home: Path,
-        secrets_get: Callable[[str], str | None],
-        secret_store: SecretAccess | None = None,
+        secret_store: CredentialStore | None = None,
         runtime: GatewayRuntime | None = None,
         helper: Any | None = None,
         http_factory: Callable[[], httpx.AsyncClient] | None = None,
         routed_http_factory: Callable[[], httpx.AsyncClient] | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        #: Where the ids of the route credentials are kept (#1271).
-        self._ids = CredentialIdFile(home) if config_path is not None else None
-        #: ``config.yaml`` still holds ids an rc24 test build wrote there.
-        self._ids_in_config = bool(entry_of(settings))
-        self._settings = settings if self._ids is None else self._ids.adopt(settings)
+        self._settings = settings
         self._config_path = config_path
         self._home = home
-        self._secret = secrets_get
-        #: Where a new route credential is written (staged, then switched
-        #: with the settings); ``None``: credentials cannot be changed here.
-        self._store = secret_store
+        #: The credentials, each with its address; ``None``: this service
+        #: has none and cannot store any.
+        self._credentials = (
+            RouteCredentials(secret_store, home) if secret_store is not None else None
+        )
+        #: Whether the stored credentials are in line with ``config.yaml``
+        #: (:meth:`settle`); a change does that first.
+        self._settled = False
+        #: The last step of storing a change failed: ``config.yaml`` may not
+        #: hold what is in use, so it is asked before a copy is written.
+        self._unfinished = False
+        self._saves: set[asyncio.Task[None]] = set()
         self._runtime = runtime
         self._helper = helper
         self._http_factory = http_factory or (lambda: httpx.AsyncClient(trust_env=False))
@@ -328,9 +318,16 @@ class NetworkRouteService:
             logger.exception("cannot store the route key; it lasts until palaia restarts")
         return key
 
+    @property
+    def revision(self) -> str:
+        """Names the settings as they are now: a form sends the one it was
+        loaded with, so a save from an older one is refused."""
+        dumped = json.dumps(self._settings.model_dump(mode="json"), sort_keys=True)
+        return hashlib.sha256(dumped.encode("utf-8")).hexdigest()[:16]
+
     async def update(self, new: NetworkSettings) -> None:
         """Store ``new`` in ``config.yaml`` and apply it (the stored route
-        credentials stay)."""
+        credentials stay with their address)."""
         await self.change(new)
 
     async def change(
@@ -339,43 +336,59 @@ class NetworkRouteService:
         credentials: Mapping[str, str | None] | None = None,
         *,
         owner_only: Mapping[str, bool] | None = None,
+        revision: str | None = None,
     ) -> None:
         """Replace the settings (``None``: keep them) and the given route
-        credentials (``None`` as a value: delete it), store them and apply.
+        credentials (``None`` as a value: none from now on), store them and
+        apply. ``revision``: the settings the caller's change starts from.
 
-        Serialised with every other change. Nothing of a refused change
-        stays: a credential is first stored under a staged name, and its id
-        is recorded for the address it belongs to
-        (:mod:`.credential_ids`). A new address becomes the route's in the
-        one ``config.yaml`` write, a new credential for the same address
-        with the record itself; a process end at any step leaves either the
-        old address with the old credential or the new with the new.
+        Serialised with every other change, and not cut short when the
+        caller goes away. A process end or an error at any step leaves the
+        old address with its credential or the new one with its own
+        (:mod:`.credentials`).
 
         Raises:
+            RouteChangeRefused: the address changes and the change does not
+                say what becomes of the credential stored for the old one,
+                a credential has no address, or ``revision`` is not the
+                current one; nothing changed.
             SecretStoreError: a credential could not be stored; nothing
                 changed.
             OSError and friends: ``config.yaml`` could not be written;
                 nothing changed.
         """
-        credentials = dict(credentials or {})
+        given = dict(credentials or {})
         held = dict(owner_only or {})
-        unknown = sorted(set(credentials) - set(CREDENTIAL_ID_FIELDS))
+        unknown = sorted(set(given) - set(ROUTE_SECRETS))
         if unknown:
             raise ValueError(f"{unknown[0]} is not a route credential")
-        if credentials and self._store is None:
+        if given and self._credentials is None:
             raise RuntimeError("route credentials cannot be changed without the secret store")
+        save = asyncio.create_task(self._change(new, given, held, revision))
+        self._saves.add(save)
+        save.add_done_callback(self._saves.discard)
+        await asyncio.shield(save)
+
+    async def _change(
+        self,
+        new: NetworkSettings | None,
+        given: dict[str, str | None],
+        held: dict[str, bool],
+        revision: str | None,
+    ) -> None:
         async with self._lock:
-            target = self._pruned(self._settings if new is None else new)
-            ids: dict[str, str | None] = {}
-            for name, field_name in CREDENTIAL_ID_FIELDS.items():
-                if name in credentials:
-                    value = credentials[name]
-                    ids[field_name] = (
-                        self._removed_id(name) if value is None else self._credential_id(value)
-                    )
-                else:
-                    ids[field_name] = getattr(self._settings, field_name)
-            target = target.model_copy(update=ids)
+            if revision is not None and revision != self.revision:
+                raise StaleSettings
+            if not self._settled:
+                await self._settle_locked()
+            old = self._settings
+            # A credential on its own changes nothing else.
+            target = old if new is None else self._pruned(new)
+            moves = (
+                []
+                if self._credentials is None
+                else self._credentials.plan(old, target, given, held)
+            )
             # The address of the gateway as it runs now is withdrawn before
             # anything changes; only a confirmed apply hands one out again.
             self._epoch += 1
@@ -385,46 +398,72 @@ class NetworkRouteService:
                 state="unavailable",
                 detail="palaia is applying a changed network route.",
             )
-            staged: list[str] = []
             try:
-                for name, value in credentials.items():
-                    if value is not None:
-                        assert self._store is not None
-                        self._store.put(
-                            name + STAGED_SUFFIX, value, owner_only=held.get(name, False)
-                        )
-                        staged.append(name)
-                await self._store_settings(target)
+                await self._store_change(old, target, moves)
             except Exception:
-                for name in staged:
-                    self._delete_quietly(name + STAGED_SUFFIX, held.get(name, False))
                 # The settings did not change: the route they describe is
                 # confirmed again before anything uses it.
                 await self._apply_locked()
                 raise
             except BaseException:
-                # The process ends: the next start settles what was staged.
+                # The process ends: the next start settles the rest.
                 self._changing = False
                 raise
             self._settings = target
             self._bindings = None
-            self._settle_credentials(credentials, held)
             await self._apply_locked()
 
-    async def _store_settings(self, target: NetworkSettings) -> None:
-        """Write ``target``: the credential ids first, for the old and the
-        new address, then the address itself. Raises with neither changed."""
-        if self._ids is None or self._config_path is None or target == self._settings:
-            return
-        await asyncio.to_thread(self._ids.save, {**entry_of(self._settings), **entry_of(target)})
+    async def _store_change(
+        self, old: NetworkSettings, target: NetworkSettings, moves: list[Move]
+    ) -> None:
+        """Write ``target`` and its credentials, in the order
+        :mod:`.credentials` describes. Raises with neither changed."""
         section = render_network_section(target)
+        unchanged = section == render_network_section(old) and not self._unfinished
+        if self._config_path is None or unchanged:
+            if self._credentials is not None:
+                self._credentials.finish(moves)
+            return
+        if self._credentials is None:
+            await self._write_section(section)
+            return
+        self._credentials.begin(moves)
         try:
-            if section != render_network_section(self._settings):
-                await self._write_section(section)
+            await self._write_section(section)
         except Exception:
-            await self._keep_ids_of(self._settings)
-            raise
-        await self._keep_ids_of(target)
+            on_disk = await asyncio.to_thread(self._settings_on_disk)
+            if on_disk != target:
+                self._undo(moves, verified=on_disk == old)
+                raise
+            # What the file holds is what counts, also after a restart.
+            logger.exception("config.yaml holds the new network route, but its write failed")
+        try:
+            self._credentials.finish(moves)
+            self._unfinished = False
+        except Exception:  # noqa: BLE001 - the new address has its credential
+            logger.exception("could not finish storing the route credentials; palaia tries again")
+            self._settled, self._unfinished = False, True
+
+    def _undo(self, moves: list[Move], *, verified: bool) -> None:
+        """After a refused ``config.yaml`` write. Only once the file is known
+        to hold the old address does an earlier version get its credential
+        to read again."""
+        assert self._credentials is not None
+        try:
+            if verified:
+                self._credentials.undo(moves)
+                return
+        except Exception:  # noqa: BLE001 - the write's own error is what matters
+            logger.exception("could not put the route credentials back; palaia tries again")
+        self._settled, self._unfinished = False, True
+
+    def _settings_on_disk(self) -> NetworkSettings | None:
+        assert self._config_path is not None
+        try:
+            return NetworkSettings.model_validate(network_section(self._config_path))
+        except Exception:  # noqa: BLE001 - unknown is not the old address
+            logger.exception("cannot read the network route in config.yaml")
+            return None
 
     async def _write_section(self, section: str) -> None:
         assert self._config_path is not None
@@ -432,136 +471,59 @@ class NetworkRouteService:
 
         await asyncio.to_thread(replace_config_section, self._config_path, "network", section)
 
-    async def _keep_ids_of(self, settings: NetworkSettings) -> bool:
-        """Drop every entry but the one of ``settings``, those in use. A
-        failure leaves one too many, which the next start drops."""
-        if self._ids is None:
-            return False
-        try:
-            await asyncio.to_thread(self._ids.save, entry_of(settings))
-        except Exception:  # noqa: BLE001 - the entry in use is there already
-            logger.exception("could not record which route credentials are in use")
-            return False
-        return True
-
     async def set_credential(self, name: str, value: str | None, *, owner_only: bool) -> None:
         """Store (or with ``None`` delete) the route credential ``name`` for
-        the current settings and apply: the write path of
+        the address in use and apply: the write path of
         ``PUT``/``DELETE /api/secrets/<name>`` for the two route secrets."""
         await self.change(None, {name: value}, owner_only={name: owner_only})
 
     def credential(self, name: str) -> str | None:
-        """The value of the route credential ``name`` that belongs to the
-        current settings, or ``None``.
-
-        The one whose keyed hash the settings name: the owner-facing secret,
-        or its staged copy after a change cut off before it was finished.
-        A stored value that belongs to other settings is never returned.
-        """
-        want = getattr(self._settings, CREDENTIAL_ID_FIELDS[name])
-        public = self._secret(name)
-        if want is None:
-            # Settings from before rc24: pinned to this value at start.
-            return public
-        if want.startswith(NO_CREDENTIAL):
+        """The route credential ``name`` stored for the address in use, or
+        ``None``: another address's is never returned."""
+        if self._credentials is None:
             return None
-        for value in (public, self._secret(name + STAGED_SUFFIX)):
-            if value is not None and hmac.compare_digest(self._credential_id(value), want):
-                return value
-        return None
+        return self._credentials.value(name, self._settings)
 
-    def _credential_id(self, value: str) -> str:
-        digest = hmac.new(
-            bytes.fromhex(self._key), b"palaia-route-credential:" + value.encode(), hashlib.sha256
-        )
-        return digest.hexdigest()[:32]
-
-    def _removed_id(self, name: str) -> str | None:
-        """The id saying that the credential stored now was removed on
-        purpose; ``None`` when none is stored."""
-        stored = self._secret(name) or self._secret(name + STAGED_SUFFIX)
-        return None if stored is None else NO_CREDENTIAL + self._credential_id(stored)
-
-    def _delete_quietly(self, name: str, owner_only: bool = False) -> None:
-        if self._store is None:
+    async def _settle_locked(self) -> None:
+        """Bring the stored credentials in line with ``config.yaml``
+        (:meth:`.credentials.RouteCredentials.settle`). Nothing is taken
+        for the address in use that may belong to another one."""
+        if self._credentials is None:
+            self._settled = True
             return
+        self._settled = False
+        if self._unfinished and self._config_path is not None:
+            on_disk = await asyncio.to_thread(self._settings_on_disk)
+            if on_disk != self._settings:
+                logger.warning("config.yaml does not hold the network route in use")
+                return
+        settled = self._credentials.settle(self._settings, self._key)
+        self._bindings = None
+        if settled:
+            await self._forget_test_build()
+        self._settled, self._unfinished = settled, False
+
+    async def _forget_test_build(self) -> None:
+        """Remove the ids an rc24 test build kept, now that every credential
+        is stored with its address: out of ``config.yaml``, so an earlier
+        version can read it (#1271), and their file."""
+        assert self._credentials is not None
         try:
-            self._store.delete(name, owner_only=owner_only)
-        except Exception:  # noqa: BLE001 - the next start settles it
-            logger.exception("could not remove the route credential %s", name)
-
-    def _settle_credentials(
-        self, credentials: Mapping[str, str | None], held: Mapping[str, bool]
-    ) -> None:
-        """After the settings naming them are written: the owner-facing
-        secret takes the new value, the staged copy goes. Cut off here, the
-        staged copy still belongs to the settings (:meth:`credential`)."""
-        if self._store is None:
-            return
-        for name, value in credentials.items():
-            owner = held.get(name, False)
-            try:
-                if value is None:
-                    self._store.delete(name, owner_only=owner)
-                else:
-                    self._store.put(name, value, owner_only=owner)
-            except Exception:  # noqa: BLE001 - the staged copy still holds it
-                logger.exception("could not finish storing the route credential %s", name)
-                continue
-            self._delete_quietly(name + STAGED_SUFFIX, owner)
-
-    async def _settle_at_start(self) -> None:
-        """Finish a change a process end cut off, and pin settings from
-        before rc24 to the credentials stored with them."""
-        if self._store is None:
-            return
-        pins: dict[str, str] = {}
-        for name, field_name in CREDENTIAL_ID_FIELDS.items():
-            want = getattr(self._settings, field_name)
-            public = self._secret(name)
-            staged = self._secret(name + STAGED_SUFFIX)
-            if want is not None and want.startswith(NO_CREDENTIAL):
-                if public is not None:
-                    current = self._credential_id(public)
-                    if want == NO_CREDENTIAL or hmac.compare_digest(NO_CREDENTIAL + current, want):
-                        self._delete_quietly(name)
-                    else:
-                        # Not the removed one: an earlier version, which does
-                        # not know the ids, stored it since.
-                        pins[field_name] = current
-            elif want is None or (
-                staged is None
-                and public is not None
-                and not hmac.compare_digest(self._credential_id(public), want)
-            ):
-                # Before rc24 (or the route key was made anew): the value
-                # stored with these settings is theirs.
-                if public is not None:
-                    pins[field_name] = self._credential_id(public)
-                    if want is not None:
-                        logger.warning("the route credential %s is pinned again", name)
-            elif staged is not None and hmac.compare_digest(self._credential_id(staged), want):
-                self._settle_credentials({name: staged}, {})
-                continue
-            if staged is not None:
-                self._delete_quietly(name + STAGED_SUFFIX)
-        if pins:
-            self._settings = self._settings.model_copy(update=pins)
-            self._bindings = None
-        if await self._keep_ids_of(self._settings) and self._ids_in_config:
-            # Recorded in their own file: out of config.yaml, so an earlier
-            # version can read it (#1271).
-            try:
-                await self._write_section(render_network_section(self._settings))
-                self._ids_in_config = False
-            except Exception:  # noqa: BLE001 - tried again at the next start
-                logger.exception("could not take the route credential ids out of config.yaml")
+            if self._config_path is not None:
+                section = await asyncio.to_thread(network_section, self._config_path)
+                if any(field in section for field in LEGACY_ID_FIELDS):
+                    await self._write_section(render_network_section(self._settings))
+            await asyncio.to_thread(self._credentials.forget_test_build)
+        except Exception:  # noqa: BLE001 - tried again at the next start
+            logger.exception("could not remove the route credential ids of a test build")
 
     def _pruned(self, settings: NetworkSettings) -> NetworkSettings:
-        """``settings`` without overrides of add-ons that are not installed."""
-        if self._addons is None:
+        """``settings`` without overrides of add-ons that are not installed;
+        unchanged while the installed ones cannot be listed."""
+        listed = self._listed_addons()
+        if listed is None:
             return settings
-        installed = {f"addon:{a.addon_key}" for a in self.addon_components()}
+        installed = {f"addon:{a.addon_key}" for a in listed}
         kept = {
             c: k
             for c, k in settings.overrides.items()
@@ -578,22 +540,35 @@ class NetworkRouteService:
 
     # ---------------------------------------------------------- components
 
-    def addon_components(self) -> list[AddonComponent]:
+    def _listed_addons(self) -> list[AddonComponent] | None:
+        """The installed add-ons; ``None`` when they cannot be listed."""
         if self._addons is None:
-            return []
-        out: list[AddonComponent] = []
+            return None
         try:
-            for info in self._addons.route_components():
-                out.append(
-                    AddonComponent(
-                        addon_key=str(info.addon_key),
-                        name=str(getattr(info, "name", info.addon_key)),
-                        mode=getattr(info, "mode", "env"),
-                    )
+            return [
+                AddonComponent(
+                    addon_key=str(info.addon_key),
+                    name=str(getattr(info, "name", info.addon_key)),
+                    mode=getattr(info, "mode", "env"),
                 )
+                for info in self._addons.route_components()
+            ]
         except Exception:  # noqa: BLE001 - a broken store must not break the route
             logger.exception("cannot list the add-ons for the network route")
-        return out
+            return None
+
+    def addon_components(self) -> list[AddonComponent]:
+        """The installed add-ons. While they cannot be listed, those with a
+        route of their own: neither the gateway nor a form forgets it."""
+        if self._addons is None:
+            return []
+        listed = self._listed_addons()
+        if listed is not None:
+            return listed
+        keys = [
+            c.removeprefix("addon:") for c in self._settings.overrides if c.startswith("addon:")
+        ]
+        return [AddonComponent(addon_key=key, name=key) for key in keys]
 
     def component_ids(self) -> list[str]:
         return [
@@ -663,17 +638,20 @@ class NetworkRouteService:
         return self._bindings[kind]
 
     async def settle(self) -> None:
-        """Finish a credential change a process end cut off (see
-        :meth:`change`); idempotent."""
+        """Finish a credential change a process end cut off, and take over
+        what an earlier version stored; idempotent."""
         async with self._lock:
-            await self._settle_at_start()
+            await self._settle_locked()
 
     async def start(self) -> None:
         """At hub start: finish a change a process end cut off, then apply
         the stored settings (the gateway's address is learnt from the
         supervisor)."""
         async with self._lock:
-            await self._settle_at_start()
+            try:
+                await self._settle_locked()
+            except Exception:  # noqa: BLE001 - tried again; no wrong credential is used
+                logger.exception("could not settle the route credentials")
             await self._apply_locked()
 
     @property
@@ -686,6 +664,11 @@ class NetworkRouteService:
         """Apply the settings again if a change did not get through."""
         if self._reapply:
             await self.apply()
+
+    async def finish_if_needed(self) -> None:
+        """Finish storing a credential whose last step failed."""
+        if self._unfinished:
+            await self.settle()
 
     async def recheck_addons(self) -> None:
         """Put add-ons on their route that were started outside palaia
@@ -1000,16 +983,34 @@ class NetworkRouteService:
                 }
                 continue
             state = raw.get("state")
+            detail = clean_text(raw.get("detail"))
+            if state == "unreachable" and (missing := self._missing_credential(kind)):
+                detail = f"{detail} {missing}" if detail else missing
             out[kind] = {
                 "state": state if state in ("starting", "reachable", "unreachable") else "starting",
                 "target": self._target(kind),
-                "detail": clean_text(raw.get("detail")),
+                "detail": detail,
                 "address": clean_text(raw.get("address"), 45),
                 "checked_at": clean_text(raw.get("checked_at"), 40),
                 "last_ok_at": clean_text(raw.get("last_ok_at"), 40),
                 "last_error_at": clean_text(raw.get("last_error_at"), 40),
             }
         return out
+
+    def _missing_credential(self, kind: str) -> str | None:
+        """What to enter when a route that does not work has no credential."""
+        if kind == "proxy" and self._settings.proxy_username:
+            if self.credential(PROXY_PASSWORD_SECRET) is None:
+                return (
+                    "No password is saved for this proxy address and user name; if the proxy "
+                    "needs one, enter it under Settings › Network route."
+                )
+        elif kind == "tailscale" and self.credential(TAILSCALE_AUTH_KEY_SECRET) is None:
+            return (
+                "No Tailscale auth key is saved for this exit node; if palaia's device is not "
+                "in your tailnet yet, enter one under Settings › Network route."
+            )
+        return None
 
     def _target(self, kind: str) -> str:
         """The route's name as shown: never a credential."""
@@ -1381,24 +1382,25 @@ def adopt_settings(
 def _same_field(settings: NetworkSettings, name: str, value: str | None) -> bool:
     """Whether ``value``, as the settings would store it, is ``settings``'
     field ``name``."""
-    if value is None:
-        return False
     try:
         written = getattr(NetworkSettings.model_validate({name: value}), name)
     except ValueError:
         return False
-    return written is not None and written == getattr(settings, name)
+    return bool(written == getattr(settings, name))
 
 
 def _credential_belongs(new: NetworkSettings, item: Any, source_attr: str) -> bool:
     """Whether an add-on's stored credential belongs to the route's: its
-    proxy password to the same proxy, its auth key to the same exit node
-    (or to none named). One that does not is never copied, so never
-    deleted either."""
+    proxy password to the same proxy and user name, its auth key to the
+    same exit node. One that does not is never copied, so never deleted
+    either."""
     if source_attr == "proxy_password_secret":
-        return _same_field(new, "proxy_url", getattr(item, "proxy_url", None))
-    exit_node = getattr(item, "tailscale_exit_node", None)
-    return exit_node is None or _same_field(new, "tailscale_exit_node", exit_node)
+        fields: tuple[str, ...] = ("proxy_url", "proxy_username")
+    else:
+        fields = ("tailscale_exit_node",)
+    return getattr(new, fields[0]) is not None and all(
+        _same_field(new, name, getattr(item, name, None)) for name in fields
+    )
 
 
 async def _migrate_addon_route(
@@ -1436,6 +1438,11 @@ async def _migrate_addon_route(
         ("proxy_password_secret", PROXY_PASSWORD_SECRET),
         ("tailscale_auth_key_secret", TAILSCALE_AUTH_KEY_SECRET),
     ):
+        moved = address_key(target, new) != address_key(target, service.settings)
+        if moved:
+            # An empty address is filled: one stored without an address
+            # does not become this one's.
+            credentials[target] = None
         source = getattr(item, source_attr, None)
         if not source:
             continue
@@ -1445,7 +1452,7 @@ async def _migrate_addon_route(
         if not _credential_belongs(new, item, source_attr):
             copied = False
             continue
-        if service.credential(target) is None:
+        if moved or service.credential(target) is None:
             credentials[target] = value
         expected[target] = value
     await service.change(new, credentials)
@@ -1554,6 +1561,10 @@ class NetworkRouteRuntime:
                     await self.service.refresh_gateway()
             except Exception:  # noqa: BLE001
                 logger.exception("could not refresh the route gateway's state")
+            try:
+                await self.service.finish_if_needed()
+            except Exception:  # noqa: BLE001
+                logger.exception("could not finish storing the route credentials")
             try:
                 # Whatever became of the gateway: no add-on goes out another way.
                 await self.service.recheck_addons()

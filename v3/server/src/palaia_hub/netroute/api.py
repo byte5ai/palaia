@@ -23,6 +23,7 @@ from .common import (
     TAILSCALE_AUTH_KEY_SECRET,
     RouteKind,
 )
+from .credentials import RouteChangeRefused, StaleSettings, said_both_ways
 from .service import TOOL_LABELS, NetworkRouteService
 from .settings import NetworkSettings, unusable_proxy_port
 
@@ -58,15 +59,19 @@ class NetworkRouteOut(BaseModel):
     tailscale_exit_node: str | None
     tailscale_auth_key_set: bool
     components: list[NetworkComponentOut]
+    #: These settings; ``PUT`` sends it back, so a form loaded before
+    #: somebody else's change is refused instead of undoing it.
+    revision: str
 
 
 class NetworkRouteIn(BaseModel):
     """``PUT /api/network``: the settings, and optionally a new credential.
 
     A credential given here is stored only when the settings are accepted,
-    in the same step: a proxy address the hub refuses never leaves its new
-    password with the proxy configured before. Omitted, the stored one
-    stays. Never echoed back.
+    with the address it belongs to: the proxy's address and user name, or
+    the exit node. Omitted, the stored one stays while its address does; a
+    request that changes the address must give the new one's credential or
+    say that there is none. Never echoed back.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -81,19 +86,30 @@ class NetworkRouteIn(BaseModel):
     proxy_password: SecretStr | None = None
     #: A new Tailscale auth key (write-only).
     tailscale_auth_key: SecretStr | None = None
+    #: The proxy needs no password: a stored one is removed.
+    no_proxy_password: bool = False
+    #: Go on without an auth key: a stored one is removed.
+    no_tailscale_auth_key: bool = False
+    #: The ``revision`` of the settings this change starts from.
+    revision: str | None = None
 
     def settings_fields(self) -> dict[str, object]:
-        return self.model_dump(exclude={"proxy_password", "tailscale_auth_key"})
+        return self.model_dump(include=set(NetworkSettings.model_fields))
 
-    def credentials(self) -> dict[str, str]:
-        """Secret name → new value, for the credentials this request sets."""
-        out: dict[str, str] = {}
-        for name, value in (
-            (PROXY_PASSWORD_SECRET, self.proxy_password),
-            (TAILSCALE_AUTH_KEY_SECRET, self.tailscale_auth_key),
+    def credentials(self) -> dict[str, str | None]:
+        """Secret name → new value (``None``: none from now on), for the
+        credentials this request decides about."""
+        out: dict[str, str | None] = {}
+        for name, value, none in (
+            (PROXY_PASSWORD_SECRET, self.proxy_password, self.no_proxy_password),
+            (TAILSCALE_AUTH_KEY_SECRET, self.tailscale_auth_key, self.no_tailscale_auth_key),
         ):
+            if value is not None and none:
+                raise SecretStoreError(said_both_ways())
             if value is not None:
                 out[name] = value.get_secret_value()
+            elif none:
+                out[name] = None
         return out
 
 
@@ -216,6 +232,7 @@ def network_view(
         tailscale_exit_node=settings.tailscale_exit_node,
         tailscale_auth_key_set=secrets_get(TAILSCALE_AUTH_KEY_SECRET) is not None,
         components=components,
+        revision=service.revision,
     )
 
 
@@ -225,9 +242,8 @@ def build_network_router(
     *,
     guard: SecretWriteGuard | None = None,
 ) -> APIRouter:
-    """``secret_store``: where the two route credentials live; read only for
-    whether each is set, written only by ``PUT`` together with the settings
-    (through the service). ``guard``: who may write which secret, the same
+    """``secret_store``: asked only who may write a route credential; they
+    are read and written through the service. ``guard``: who may write which secret, the same
     check ``/api/secrets`` makes (#1269); without one only held secrets need
     the owner."""
     router = APIRouter(prefix="/api/network", tags=["network"])
@@ -242,6 +258,8 @@ def build_network_router(
 
     @router.put("", response_model=NetworkRouteOut)
     async def put_network(body: NetworkRouteIn, request: Request) -> NetworkRouteOut:
+        if body.revision != service.revision:
+            raise HTTPException(status_code=409, detail=str(StaleSettings()))
         try:
             new = NetworkSettings.model_validate(body.settings_fields())
         except ValidationError as exc:
@@ -255,16 +273,25 @@ def build_network_router(
                 status_code=422,
                 detail=f"{unknown[0]} is not a component on this server.",
             )
-        credentials = body.credentials()
+        try:
+            credentials = body.credentials()
+        except SecretStoreError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         # Everything is checked before anything is written: who may write
         # each credential (one check with /api/secrets), and the values.
         owner_only = {name: guard.owner_only(request, name) for name in credentials}
-        if any(not value for value in credentials.values()):
+        if "" in credentials.values():
             raise HTTPException(status_code=422, detail="A route credential must not be empty.")
         try:
             # One serialised change: the credentials are stored with the
             # settings they belong to, or nothing changes (SPEC-709).
-            await service.change(new, dict(credentials), owner_only=owner_only)
+            await service.change(
+                new, credentials, owner_only=owner_only, revision=body.revision or ""
+            )
+        except StaleSettings as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except RouteChangeRefused as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except SecretStoreError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return network_view(service, is_set)
