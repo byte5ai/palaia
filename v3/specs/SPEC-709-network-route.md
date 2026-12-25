@@ -295,7 +295,8 @@ step, a restart):
    or restored backup can pair it with another one; the worst outcome is an
    address without a credential, which the owner enters again. Every change
    runs under one lock, from the first write to the add-ons being put on
-   their route, rollback included, and goes on when its caller goes away:
+   their route, rollback included, and goes on when its caller goes away;
+   a shutdown waits for one that is being stored and begins no other:
    0. nothing is written yet: the text `config.yaml` would get is read with
       the loader that reads it at a start, and has to give the new settings.
       A file whose `network:` section is named twice, or that would read

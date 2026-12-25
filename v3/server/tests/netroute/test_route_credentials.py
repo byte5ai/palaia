@@ -33,7 +33,7 @@ from palaia_hub.netroute.common import (
     ROUTE_SECRETS,
     TAILSCALE_AUTH_KEY_SECRET,
 )
-from palaia_hub.netroute.service import NetworkRouteService
+from palaia_hub.netroute.service import NetworkRouteRuntime, NetworkRouteService
 from palaia_hub.netroute.settings import NetworkSettings
 from palaia_hub.restore import restore_archive
 from palaia_hub.state import faults
@@ -1027,6 +1027,36 @@ async def test_a_save_goes_on_when_its_caller_goes_away(
         await save
     await service.settle()  # waits for the change's lock
     assert _proxy(service) == _rc23_proxy(tmp_path) == (B_URL, "password-b")
+
+
+async def test_a_shutdown_waits_for_a_change_being_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The secret store closes right after the route's shutdown: a change
+    that is being stored gets through, and none begins after it."""
+    service = _open(tmp_path)
+    checking, go_on = threading.Event(), threading.Event()
+    refuse = service._refuse_unclear_file
+
+    def slow(section: str, target: NetworkSettings) -> None:
+        checking.set()
+        go_on.wait(10)
+        refuse(section, target)
+
+    monkeypatch.setattr(service, "_refuse_unclear_file", slow)
+    first = asyncio.create_task(service.change(_via(A_URL), {PROXY_PASSWORD_SECRET: "password-a"}))
+    await asyncio.to_thread(checking.wait, 10)
+    second = asyncio.create_task(service.change(_via(B_URL), {PROXY_PASSWORD_SECRET: "password-b"}))
+    closing = asyncio.create_task(NetworkRouteRuntime(service).aclose())
+    await asyncio.sleep(0.05)
+    assert not closing.done()
+    go_on.set()
+    await closing
+    assert _rc23_proxy(tmp_path) == (A_URL, "password-a")
+    await first
+    with pytest.raises(asyncio.CancelledError):
+        await second
+    assert _rc23_proxy(tmp_path) == (A_URL, "password-a")
 
 
 async def test_a_credential_that_cannot_be_decrypted_is_no_credential(tmp_path: Path) -> None:

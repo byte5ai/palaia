@@ -90,6 +90,8 @@ GATEWAY_HOSTNAME = "palaia-route"
 CONTAINER_NO_PROXY = "localhost,127.0.0.1,::1"
 STATUS_TIMEOUT_SECONDS = 5.0
 PROBE_TIMEOUT_SECONDS = 45.0
+#: How long a shutdown waits for a change that is being stored.
+STORE_TIMEOUT_SECONDS = 10.0
 CHECK_TIMEOUT_SECONDS = 30.0
 _MAX_TEXT = 300
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
@@ -238,6 +240,10 @@ class NetworkRouteService:
         #: hold what is in use, so it is asked before a copy is written.
         self._unfinished = False
         self._saves: set[asyncio.Task[None]] = set()
+        #: Clear while a change is between its first and its last write.
+        self._stored = asyncio.Event()
+        self._stored.set()
+        self._closing = False
         self._runtime = runtime
         self._helper = helper
         self._http_factory = http_factory or (lambda: httpx.AsyncClient(trust_env=False))
@@ -378,6 +384,15 @@ class NetworkRouteService:
         save.add_done_callback(self._saves.discard)
         await asyncio.shield(save)
 
+    async def close(self) -> None:
+        """Before the secret store closes: a change being stored gets
+        through (a save outlives its caller), and none starts any more."""
+        self._closing = True
+        try:
+            await asyncio.wait_for(self._stored.wait(), STORE_TIMEOUT_SECONDS)
+        except TimeoutError:
+            logger.warning("a network route change is cut off; the next start finishes it")
+
     async def _change(
         self,
         new: NetworkSettings | None,
@@ -386,41 +401,57 @@ class NetworkRouteService:
         revision: str | None,
     ) -> None:
         async with self._lock:
-            if revision is not None and revision != self.revision:
-                raise StaleSettings
-            if not self._settled:
-                await self._settle_locked()
-            old = self._settings
-            # A credential on its own changes nothing else.
-            target = old if new is None else self._pruned(new)
-            moves = (
-                []
-                if self._credentials is None
-                else self._credentials.plan(old, target, given, held)
-            )
-            # The address of the gateway as it runs now is withdrawn before
-            # anything changes; only a confirmed apply hands one out again.
-            self._epoch += 1
-            self._changing = True
-            self._confirmed_fp = None
-            self._gateway = _Gateway(
-                state="unavailable",
-                detail="palaia is applying a changed network route.",
-            )
+            if self._closing:
+                # The secret store closes: nothing of this change is stored.
+                raise asyncio.CancelledError
+            self._stored.clear()
             try:
-                await self._store_change(old, target, moves)
-            except Exception:
-                # The settings did not change: the route they describe is
-                # confirmed again before anything uses it.
-                await self._apply_locked()
-                raise
-            except BaseException:
-                # The process ends: the next start settles the rest.
-                self._changing = False
-                raise
-            self._settings = target
-            self._bindings = None
+                await self._change_locked(new, given, held, revision)
+            finally:
+                self._stored.set()
+
+    async def _change_locked(
+        self,
+        new: NetworkSettings | None,
+        given: dict[str, str | None],
+        held: dict[str, bool],
+        revision: str | None,
+    ) -> None:
+        if revision is not None and revision != self.revision:
+            raise StaleSettings
+        if not self._settled:
+            await self._settle_locked()
+        old = self._settings
+        # A credential on its own changes nothing else.
+        target = old if new is None else self._pruned(new)
+        moves = (
+            [] if self._credentials is None else self._credentials.plan(old, target, given, held)
+        )
+        # The address of the gateway as it runs now is withdrawn before
+        # anything changes; only a confirmed apply hands one out again.
+        self._epoch += 1
+        self._changing = True
+        self._confirmed_fp = None
+        self._gateway = _Gateway(
+            state="unavailable",
+            detail="palaia is applying a changed network route.",
+        )
+        try:
+            await self._store_change(old, target, moves)
+        except Exception:
+            self._stored.set()
+            # The settings did not change: the route they describe is
+            # confirmed again before anything uses it.
             await self._apply_locked()
+            raise
+        except BaseException:
+            # The process ends: the next start settles the rest.
+            self._changing = False
+            raise
+        self._settings = target
+        self._stored.set()
+        self._bindings = None
+        await self._apply_locked()
 
     async def _store_change(
         self, old: NetworkSettings, target: NetworkSettings, moves: list[Move]
@@ -1646,5 +1677,6 @@ class NetworkRouteRuntime:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._task
             self._task = None
+        await self.service.close()
         # The hub is shutting down: nothing asks this service any more.
         set_route_provider(None)
