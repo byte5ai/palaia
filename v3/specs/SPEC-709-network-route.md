@@ -55,9 +55,14 @@ network:
   sends a new one write-only with `PUT /api/network`, which stores it only
   together with settings it accepts (a refused proxy address never leaves
   its password with the proxy set before); the write-only
-  `PUT /api/secrets/<name>` (and `palaia_secret_set`) also write them, for
-  the address set now (refused while there is none), and a change re-applies
-  the route. Both ways go through the same change of
+  `PUT /api/secrets/<name>` and `DELETE /api/secrets/<name>` (and
+  `palaia_secret_set`, `palaia_secret_delete`) also change them, for the
+  address set now (a new one is refused while there is none), and a change
+  re-applies the route. For these two names both need the `revision` of the
+  settings the caller saw, compared under the route's lock: without it or
+  with an old one they are refused (409) and nothing changes, so a
+  credential meant for one address never reaches another. Other secrets take
+  none. Both ways go through the same change of
   the network service (see "Consistency") and the same check of who may
   write the name: a secret an agent target names, or a held one, needs the
   owner's session on either way.
@@ -72,17 +77,23 @@ network:
 - The `network:` section holds only fields the release before knows: rc23
   refuses a section with an unknown field and does not start (issue #1271).
   `config.yaml` may get a new field here only once the release before it can
-  read the file. Test builds of rc24 stored ids of the credentials
-  (`network-credentials.json`, or two fields in this section); see
-  "Consistency", "Earlier versions".
+  read the file. Test builds of rc24 stored more; see "Consistency",
+  "Earlier versions".
 - A change of an address whose credential is stored has to say what the new
   address gets: a new credential, or none. Without that it is refused (422)
   and nothing changes. The dashboard's form asks for it; a change of an
   override, or of the server-wide route, touches neither addresses nor
   credentials.
+- In the dashboard's form what is typed as password or auth key, and the
+  choice to go on without one, belongs to the address shown at that moment:
+  any change of the proxy address, the user name or the exit node clears
+  both. A card that is not shown sends the saved address and no credential.
 - A change names the settings it starts from (`revision`). One that starts
   from older ones is refused (409); the dashboard loads the current ones and
-  says so.
+  says so. The revision stands for the settings and the two credentials in
+  use, so it changes with either; it is keyed with a secret of this server
+  and tells nothing about a credential. The dashboard's remove dialog sends
+  the one it was opened with.
 - Validation: `proxy_url` is `http://` or `socks5://` (`socks5h://` is
   accepted and stored as `socks5://`; the gateway always lets the proxy
   resolve names), host and port required, no user info, no path. Saving
@@ -285,10 +296,18 @@ step, a restart):
    address without a credential, which the owner enters again. Every change
    runs under one lock, from the first write to the add-ons being put on
    their route, rollback included, and goes on when its caller goes away:
+   0. nothing is written yet: the text `config.yaml` would get is read with
+      the loader that reads it at a start, and has to give the new settings.
+      A file whose `network:` section is named twice, or that would read
+      otherwise, is refused with what to do about it;
    1. one transaction of the secret store: the new address's row is written
       next to the old one's, the copy under the public name goes, and the
       change is marked open;
-   2. `config.yaml` gets the new settings (one atomic replace);
+   2. `config.yaml` gets the new settings (one atomic replace) and is read
+      back with the same loader; only when it gives exactly these does the
+      change go on, otherwise it is undone and says so. A credential saved
+      alone writes the settings in use the same way, when the file says
+      something else;
    3. one transaction: the rows of other addresses go, the copy is written,
       the mark is removed.
 
@@ -298,23 +317,41 @@ step, a restart):
    settings, step 1 is undone; when it cannot be read, the copy stays away
    and palaia finishes the change itself once it can.
 
-**Earlier versions.** At a start, the public copy becomes the credential of
-the address in `config.yaml` only when nothing says that it belongs to
-another one:
-- no version with the table ever ran here (an update from rc23): it is taken;
-- the last change was finished and the copy is none of the stored rows' value:
-  an earlier version saved it since, for the address now in `config.yaml`, and
-  it is taken. A copy that equals a row belongs to that row's address and is
-  taken for no other. A copy that is gone was removed there: none from now on;
-- a change is still open: it is not taken;
-- a test build of rc24 left its ids: the value is taken only when the id
-  recorded for the address in `config.yaml` is the value's own. A missing or
-  damaged record, or a change the test build did not finish, means it is not.
-  The ids are removed afterwards. A secret named `<name>.staged` is never
-  read, changed or deleted: it may be a person's own.
+**Earlier versions.** The public copy becomes a credential of the address in
+`config.yaml` exactly once: at the first start of a version with the table,
+on a home that never had one (an update from rc23). The transaction that
+creates the tables takes it. When one of the two values cannot be read or is
+held just then, nothing is taken and no table is created; the next start
+does it. From then on the table alone counts, whatever its marks say:
+
+- the copy is the value of the address's own row: nothing to do;
+- the copy is another value: an earlier version saved it, for an address
+  nobody can tell afterwards. It is never taken. The address has no
+  credential, and the page asks for it (`proxy_password_asked`,
+  `tailscale_auth_key_asked`) until the owner enters one or chooses none. A
+  change made with rc23 after going back has to be entered again;
+- there is no copy although the last change was finished: an earlier version
+  removed the credential, and there is none from now on;
+- there is no copy and a change is still open, or its mark is lost: palaia
+  took the copy away itself. The row of the address counts and the copy is
+  written again.
+
+A home a test build of rc24 has written (`network-credentials.json`, ids in
+the `network:` section, or a secret `<name>.staged` next to them) is never
+taken over: the page asks again. The ids and the file are removed; a secret
+named `<name>.staged` is never read, changed or deleted, it may be a person's
+own.
 
 An earlier version starts on a home this version has written and finds the
 right password: the copy and the address are the ones in use.
+
+**Backups.** An archive holds the two credentials only in the table, with
+their address, never the public copy: the secret store and `config.yaml` are
+read at different moments, and an earlier version would read a copy with
+whatever address the archive has. This version writes the copy again from the
+row at its first start after a restore; an earlier one finds no password and
+the owner enters it. A home this version never started on has its credentials
+nowhere else, and its archive keeps them as they are.
 
 ## Host helper (SPEC-701 amendment, helper 1.1.0)
 - `detect`, `run`, `install` and `login` take a required `route` key:
@@ -410,21 +447,27 @@ and whether the component's own traffic went through it.
 `network_route_hub`, `network_route_claude`, `network_route_codex`,
 `network_route_agy`, `network_route_grok`, `network_route_addon_<key>`
 (override keys take `default`, `direct`, `proxy`, `tailscale`). Secrets with
-`palaia_secret_set` under the two names above, for the address set now. An
-address key is refused while a credential is stored for the present one; the
-answer says how: `palaia_secret_delete`, then the new address, then
-`palaia_secret_set`.
+`palaia_secret_set` under the two names above, for the address set now.
+`palaia_settings_get` and `palaia_settings_set` answer the address keys with
+the `revision` of the network settings; `palaia_secret_set` and
+`palaia_secret_delete` need it for the two names, and the preview of a delete
+names the address and its revision. An address key is refused while a
+credential is stored for the present one; the answer says how:
+`palaia_secret_delete`, then the new address, then `palaia_secret_set`.
 
 ## REST
-- `GET /api/network` → the settings (secrets only as `*_set: bool`) and the
-  component list with each override and effective route, and their
-  `revision`.
+- `GET /api/network` → the settings (secrets only as `*_set: bool` and
+  `*_asked: bool`, see "Earlier versions") and the component list with each
+  override and effective route, and their `revision`.
 - `PUT /api/network` → replaces the settings and, when given, stores a new
   `proxy_password` / `tailscale_auth_key` in the same change (only once the
   settings are valid; see "Consistency"), applies. `no_proxy_password` /
-  `no_tailscale_auth_key`: none from now on. `revision` is required: 409
-  when it is not the current one. Writing a credential
-  needs what `PUT /api/secrets/<name>` needs for that name.
+  `no_tailscale_auth_key`: none from now on. `revision` is a required
+  field: 422 without it, 409 when it is not the current one. Writing a
+  credential needs what `PUT /api/secrets/<name>` needs for that name.
+- `PUT /api/secrets/<name>` (`revision` in the body) and
+  `DELETE /api/secrets/<name>?revision=` for the two names: 409 without the
+  current revision.
 - `GET /api/network/status`, `POST /api/network/check` → verification.
 
 ## Tests
@@ -435,7 +478,10 @@ migration of the browser's old setting, "ignores the route" detection,
 gateway credential and destination rules, dashboard. The consistency
 invariant: a failed switch, a late supervisor answer, concurrent saves, a
 save cut off or failing at every single write (and the start after it, also
-on homes of rc23 and of the rc24 test builds), an add-on that cannot be
+on homes of rc23 and of the rc24 test builds, and of rc23 used in between), a
+credential written or removed for an address that is no longer set, a
+`config.yaml` that names the section twice or reads otherwise than written, an
+archive taken across a change and read by rc23's rule, an add-on that cannot be
 rebuilt, a
 stopped add-on during the migration, and the owner check on both ways a
 credential is written.

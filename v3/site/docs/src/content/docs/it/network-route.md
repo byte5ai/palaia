@@ -5,12 +5,13 @@ translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "8c9810f6a4"
   choose-a-route: "671e496c50"
-  a-proxy: "56a483d635"
-  a-tailscale-exit-node: "39d30dd41a"
+  a-proxy: "e6abccf181"
+  a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
   check-that-it-works: "82db9f2366"
-  let-your-ai-change-the-route: "28dc7a9f39"
+  if-palaia-asks-for-the-password-again: "d25d17a173"
+  let-your-ai-change-the-route: "ba45379da4"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
 ---
@@ -62,7 +63,9 @@ subito: i componenti aggiuntivi che cambiano percorso si riavviano una volta.
   nuova per sostituirla, oppure premi **Rimuovi password**.
 - La password appartiene all'indirizzo del proxy e al nome utente con cui l'hai
   salvata; palaia non la invia mai a un altro proxy. Quando cambi uno dei due,
-  la pagina chiede di nuovo la password, oppure scegli di continuare senza.
+  la pagina cancella la password già scritta e la chiede di nuovo, oppure
+  scegli di continuare senza. Cambia quindi prima l'indirizzo, poi scrivi la
+  password.
 
 ### Un nodo di uscita Tailscale {#a-tailscale-exit-node}
 
@@ -74,8 +77,8 @@ subito: i componenti aggiuntivi che cambiano percorso si riavviano una volta.
   volta, per entrare nella tua rete, e la conserva nel suo archivio dei
   segreti.
 - La chiave di autenticazione appartiene al nodo di uscita con cui l'hai
-  salvata. Quando cambi il nodo di uscita, la pagina chiede di nuovo una chiave,
-  oppure scegli di continuare senza.
+  salvata. Quando cambi il nodo di uscita, la pagina cancella la chiave già
+  scritta e la chiede di nuovo, oppure scegli di continuare senza.
 
 Il dispositivo di palaia nella tua rete inoltra solo il traffico di palaia. Il
 server stesso, e Tailscale se gira sul server, mantengono i propri percorsi.
@@ -134,6 +137,20 @@ vecchio la sua riga dice **Non imposto su questo server**.
 **Impostazioni › Strumenti di AI** lo mostra anche per ogni strumento e dice
 quando il suo percorso non funziona.
 
+## Se palaia chiede di nuovo la password {#if-palaia-asks-for-the-password-again}
+
+palaia riprende la password del proxy e la chiave di autenticazione Tailscale di
+una versione precedente una sola volta, al primo avvio dopo l'aggiornamento. Se
+torni alla versione precedente, lì ne cambi una e aggiorni di nuovo, o se hai
+usato una versione di prova, palaia non può sapere a quale indirizzo appartiene.
+Allora non la usa, e la pagina dice **Scrivi di nuovo la password del proxy** o
+**Scrivi di nuovo la chiave di autenticazione Tailscale**. Scrivila per
+l'indirizzo mostrato, oppure scegli di continuare senza.
+
+Un backup conserva entrambe insieme al loro indirizzo. Se lo ripristini con una
+versione precedente di palaia, quella versione non trova nessuna delle due;
+scrivile lì di nuovo.
+
 ## Lasciare che la tua AI cambi il percorso {#let-your-ai-change-the-route}
 
 La tua app di AI può leggere e cambiare il percorso con gli strumenti delle
@@ -145,8 +162,9 @@ come impostazione, così non compaiono mai in una risposta.
 
 Prima di cambiare l'indirizzo del proxy, il nome utente o il nodo di uscita,
 rimuove la password o la chiave salvata per i precedenti e poi salva quella
-nuova. Se nel frattempo qualcun altro ha cambiato il percorso, la pagina della
-dashboard non salva nulla e ti mostra prima le impostazioni attuali.
+nuova. Se nel frattempo qualcun altro ha cambiato il percorso, né la pagina
+della dashboard né la tua AI salvano o rimuovono nulla; la pagina ti mostra
+prima le impostazioni attuali.
 
 ## Cosa il percorso non copre {#what-the-route-does-not-cover}
 
