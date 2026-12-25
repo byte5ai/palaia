@@ -3235,8 +3235,14 @@ export const api = {
       `/api/secrets/${seg(name)}`,
       { value },
     ),
-  /** Remove a stored secret (404 when there is none under that name). */
-  deleteSecret: (name: string) => deleteRequest(`/api/secrets/${seg(name)}`),
+  /** Remove a stored secret (404 when there is none under that name). The
+   * network route's two credentials belong to an address, so removing one
+   * needs the `revision` of the settings it was shown with; 409 when those
+   * have changed since. */
+  deleteSecret: (name: string, revision?: string) =>
+    deleteRequest(
+      `/api/secrets/${seg(name)}${revision === undefined ? "" : `?revision=${encodeURIComponent(revision)}`}`,
+    ),
   /** Removes the secret only when nothing on the hub (an agent target, an
    * external server, a Telegram bot, …) is configured to read it; a 409
    * names what still does, and the secret stays. */

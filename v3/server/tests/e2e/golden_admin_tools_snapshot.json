@@ -4890,6 +4890,10 @@
         "name": {
           "description": "The secret's name.",
           "type": "string"
+        },
+        "revision": {
+          "description": "Only for network-proxy-password and network-tailscale-auth-key, and needed there: the revision of the network route settings it belongs to, as palaia_settings_get and this tool's preview show it.",
+          "type": "string"
         }
       },
       "required": [
@@ -4906,13 +4910,26 @@
       "readOnlyHint": false,
       "title": null
     },
-    "description": "Store a secret (an API key or token) under a name. It can be used by outside servers and bots, and is never shown again.",
+    "description": "Store a secret (an API key or token) under a name. It can be used by outside servers and bots, and is never shown again. network-proxy-password and network-tailscale-auth-key belong to the proxy address and user name, or the exit node, set now: read these with palaia_settings_get and pass its revision.",
     "input_schema": {
       "additionalProperties": false,
       "properties": {
         "name": {
           "description": "The secret's name.",
           "type": "string"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only for network-proxy-password and network-tailscale-auth-key, and needed there: the revision of the network route settings the value is meant for.",
+          "title": "Revision"
         },
         "value": {
           "title": "Value",

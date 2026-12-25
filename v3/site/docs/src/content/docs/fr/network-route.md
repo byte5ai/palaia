@@ -5,12 +5,13 @@ translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "8c9810f6a4"
   choose-a-route: "671e496c50"
-  a-proxy: "56a483d635"
-  a-tailscale-exit-node: "39d30dd41a"
+  a-proxy: "e6abccf181"
+  a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "70aae6643f"
   check-that-it-works: "82db9f2366"
-  let-your-ai-change-the-route: "28dc7a9f39"
+  if-palaia-asks-for-the-password-again: "d25d17a173"
+  let-your-ai-change-the-route: "ba45379da4"
   what-the-route-does-not-cover: "4dadde427b"
   the-browser-add-on: "c9a95005b8"
 ---
@@ -63,8 +64,9 @@ redémarrent une fois.
   mot de passe**.
 - Le mot de passe appartient à l'adresse du proxy et au nom d'utilisateur avec
   lesquels tu l'as enregistré ; palaia ne l'envoie jamais à un autre proxy.
-  Quand tu changes l'un des deux, la page redemande le mot de passe, ou tu
-  choisis de continuer sans.
+  Quand tu changes l'un des deux, la page efface le mot de passe déjà saisi et
+  le redemande, ou tu choisis de continuer sans. Change donc d'abord l'adresse,
+  puis saisis le mot de passe.
 
 ### Un nœud de sortie Tailscale {#a-tailscale-exit-node}
 
@@ -75,8 +77,8 @@ redémarrent une fois.
   d'administration Tailscale, sous **Settings › Keys**. palaia en a besoin une
   fois, pour rejoindre ton réseau, et la garde dans son coffre de secrets.
 - La clé d'authentification appartient au nœud de sortie avec lequel tu l'as
-  enregistrée. Quand tu changes le nœud de sortie, la page redemande une clé, ou
-  tu choisis de continuer sans.
+  enregistrée. Quand tu changes le nœud de sortie, la page efface la clé déjà
+  saisie et la redemande, ou tu choisis de continuer sans.
 
 L'appareil propre à palaia dans ton réseau ne relaie que le trafic de palaia.
 Le serveur lui-même, et Tailscale s'il tourne sur le serveur, gardent leurs
@@ -137,6 +139,21 @@ noyau plus ancien, sa ligne indique **Non imposée sur ce serveur**.
 **Réglages › Outils d'IA** l'affiche aussi pour chaque outil et indique quand
 sa route ne fonctionne pas.
 
+## Si palaia redemande le mot de passe {#if-palaia-asks-for-the-password-again}
+
+palaia reprend le mot de passe du proxy et la clé d'authentification Tailscale
+d'une version antérieure une seule fois, au premier démarrage après la mise à
+jour. Si tu reviens à la version antérieure, y changes l'un des deux et mets de
+nouveau à jour, ou si tu as utilisé une version de test, palaia ne peut pas
+savoir à quelle adresse il appartient. Il n'est alors pas utilisé, et la page
+affiche **Saisis à nouveau le mot de passe du proxy** ou **Saisis à nouveau la
+clé d'authentification Tailscale**. Saisis-le pour l'adresse affichée, ou
+choisis de continuer sans.
+
+Une sauvegarde garde les deux avec leur adresse. Si tu la restaures avec une
+version antérieure de palaia, cette version ne trouve ni l'un ni l'autre ;
+saisis-les-y de nouveau.
+
 ## Laisser ton IA changer la route {#let-your-ai-change-the-route}
 
 Ton app d'IA peut lire et changer la route avec les outils de réglages, comme
@@ -149,8 +166,8 @@ qu'ils n'apparaissent jamais dans une réponse.
 Avant de changer l'adresse du proxy, le nom d'utilisateur ou le nœud de
 sortie, elle supprime le mot de passe ou la clé enregistrés pour les
 précédents, puis enregistre les nouveaux. Si quelqu'un d'autre a modifié la
-route entre-temps, la page du tableau de bord n'enregistre rien et te montre
-d'abord les réglages actuels.
+route entre-temps, ni la page du tableau de bord ni ton IA n'enregistrent ou ne
+suppriment quoi que ce soit ; la page te montre d'abord les réglages actuels.
 
 ## Ce que la route ne couvre pas {#what-the-route-does-not-cover}
 

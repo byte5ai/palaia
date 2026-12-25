@@ -4703,11 +4703,7 @@ class InstallService:
                 addon_key=record.addon_key,
                 upstream_key=record.upstream_key,
                 name=record.name,
-                mode=(
-                    record.network_route  # type: ignore[arg-type]
-                    if record.network_route in _ROUTE_MODES
-                    else "env"
-                ),
+                mode=self._mode_of(record),
             )
             for record in self.installed_store.list()
             if record.addon_key is not None and record.kind == "container"

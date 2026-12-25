@@ -81,6 +81,7 @@ from ..market.install import InstallRequest, SettingsRequest
 from ..market.models import ManualEntryCreate
 from ..messenger_api import SendAsOwnerRequest
 from ..modes.api import SelfTestRequest, TunnelRequest
+from ..netroute.common import PROXY_PASSWORD_SECRET, ROUTE_SECRETS
 from ..oauth.sign_ins_api import SignInAdminRequest, SignOutRequest
 from ..stash_api import SetBody
 from ..targets.models import NAME_RE as TARGET_NAME_RE
@@ -101,6 +102,7 @@ from .settings import (
     mode_settings,
     network_addon_setting,
     network_addon_settings,
+    network_read,
     network_settings,
     settings_by_key,
     update_settings,
@@ -472,14 +474,14 @@ def settings_family(toolkit: AdminToolkit, settings: Sequence[Setting]) -> list[
 
     async def get_setting(context: CallContext, arguments: dict[str, Any]) -> Any:
         setting = setting_for(arguments)
-        return setting.describe(await setting.read(context))
+        return await setting.state(context)
 
     async def set_setting(context: CallContext, arguments: dict[str, Any]) -> Any:
         setting = setting_for(arguments)
         value = setting.check(arguments.get("value"))
         await setting.write(context, value)
         return {
-            **setting.describe(await setting.read(context)),
+            **await setting.state(context),
             "changed_to": value,
         }
 
@@ -1836,7 +1838,9 @@ def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "palaia_secret_set",
             "gateway",
             "Store a secret (an API key or token) under a name. It can be used by outside "
-            "servers and bots, and is never shown again.",
+            "servers and bots, and is never shown again. network-proxy-password and "
+            "network-tailscale-auth-key belong to the proxy address and user name, or the exit "
+            "node, set now: read these with palaia_settings_get and pass its revision.",
             "PUT",
             "/api/secrets/{name}",
             body=SecretPutRequest,
@@ -1850,13 +1854,39 @@ def gateway_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             "DELETE",
             "/api/secrets/{name}",
             params={"name": "The secret's name."},
+            query={
+                "revision": string_param(
+                    "Only for network-proxy-password and network-tailscale-auth-key, and needed "
+                    "there: the revision of the network route settings it belongs to, as "
+                    "palaia_settings_get and this tool's preview show it."
+                )
+            },
             confirm="always",
-            preview=_static(
-                "delete the secret {name}: whatever uses it (an outside server, a bot) stops "
-                "working until it is stored again."
-            ),
+            preview=_secret_delete_preview,
         ),
     ]
+
+
+async def _secret_delete_preview(context: CallContext, arguments: dict[str, Any]) -> str:
+    """What goes, and for the network route's credentials whose they are:
+    the revision named is the one a confirmed call has to carry."""
+    name = str(arguments.get("name"))
+    if name not in ROUTE_SECRETS:
+        return (
+            f"delete the secret {_quoted(name)}: whatever uses it (an outside server, a bot) "
+            "stops working until it is stored again."
+        )
+    current = await network_read(context)
+    if name == PROXY_PASSWORD_SECRET:
+        owner = f"the proxy {_quoted(current.get('proxy_url'))}"
+        if current.get("proxy_username"):
+            owner += f" with the user name {_quoted(current.get('proxy_username'))}"
+    else:
+        owner = f"the exit node {_quoted(current.get('tailscale_exit_node'))}"
+    return (
+        f"delete the secret {_quoted(name)}, which belongs to {owner}. If that is the one you "
+        f"mean, pass revision {_quoted(current.get('revision'))} with it."
+    )
 
 
 def _get(path: str) -> Any:

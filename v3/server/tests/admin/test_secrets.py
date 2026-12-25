@@ -323,9 +323,13 @@ async def test_the_network_route_keeps_a_target_s_secret_owner_only(
     run = toolkit.run_tool
     specs = toolkit.specs
     proxy = "http://proxy.example.test:3128"
-    early = await run(
-        specs["palaia_secret_set"], {"name": "network-proxy-password", "value": API_KEY}
-    )
+
+    async def password() -> dict[str, Any]:
+        seen = await run(specs["palaia_settings_get"], {"key": "network_proxy_url"})
+        revision = seen.structured_content["result"]["revision"]
+        return {"name": "network-proxy-password", "value": API_KEY, "revision": revision}
+
+    early = await run(specs["palaia_secret_set"], await password())
     # A password is stored for an address, so there has to be one.
     assert "Set the proxy address first" in str(early.content)
     address = await run(
@@ -333,9 +337,7 @@ async def test_the_network_route_keeps_a_target_s_secret_owner_only(
         {"key": "network_proxy_url", "value": proxy, CONFIRM_ARG: True},
     )
     assert not getattr(address, "is_error", False), address.content
-    stored = await run(
-        specs["palaia_secret_set"], {"name": "network-proxy-password", "value": API_KEY}
-    )
+    stored = await run(specs["palaia_secret_set"], await password())
     assert not getattr(stored, "is_error", False), stored.content
     made = await run(
         specs["palaia_target_create"],

@@ -127,6 +127,14 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     decideAuthKey:
       "The saved auth key belongs to the previous exit node. Enter one for the new exit node, or choose to go on without one.",
     noAuthKey: "Go on without an auth key; the saved one is removed",
+    askedPasswordTitle: "Enter the proxy password again",
+    askedPasswordText:
+      "A password was saved with an earlier version or a test version of palaia, and palaia can't tell which proxy address it belongs to. It isn't used. Enter the password for the address shown here, or choose to go on without one.",
+    withoutPassword: "Go on without a password",
+    askedAuthKeyTitle: "Enter the Tailscale auth key again",
+    askedAuthKeyText:
+      "A key was saved with an earlier version or a test version of palaia, and palaia can't tell which exit node it belongs to. It isn't used. Enter a key for the exit node shown here, or choose to go on without one.",
+    withoutAuthKey: "Go on without an auth key",
     staleTitle: "The network route was changed elsewhere",
     staleText:
       "Nothing was saved. The form now shows the current settings; make your change again.",
@@ -259,6 +267,14 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     decideAuthKey:
       "Der gespeicherte Auth-Key gehört zum bisherigen Exit-Node. Gib einen für den neuen Exit-Node ein oder wähle, ohne einen weiterzumachen.",
     noAuthKey: "Ohne Auth-Key weitermachen; der gespeicherte wird entfernt",
+    askedPasswordTitle: "Gib das Proxy-Passwort noch einmal ein",
+    askedPasswordText:
+      "Ein Passwort wurde mit einer früheren Version oder einer Testversion von palaia gespeichert, und palaia kann nicht erkennen, zu welcher Proxy-Adresse es gehört. Es wird nicht benutzt. Gib das Passwort für die hier gezeigte Adresse ein oder wähle, ohne eins weiterzumachen.",
+    withoutPassword: "Ohne Passwort weitermachen",
+    askedAuthKeyTitle: "Gib den Tailscale-Auth-Key noch einmal ein",
+    askedAuthKeyText:
+      "Ein Auth-Key wurde mit einer früheren Version oder einer Testversion von palaia gespeichert, und palaia kann nicht erkennen, zu welchem Exit-Node er gehört. Er wird nicht benutzt. Gib einen für den hier gezeigten Exit-Node ein oder wähle, ohne einen weiterzumachen.",
+    withoutAuthKey: "Ohne Auth-Key weitermachen",
     staleTitle: "Die Netzwerkroute wurde anderswo geändert",
     staleText:
       "Es wurde nichts gespeichert. Das Formular zeigt jetzt die aktuellen Einstellungen; nimm deine Änderung noch einmal vor.",
@@ -391,6 +407,14 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     decideAuthKey:
       "La clave guardada pertenece al nodo de salida anterior. Escribe una para el nuevo o elige seguir sin ninguna.",
     noAuthKey: "Seguir sin clave de autenticación; se elimina la guardada",
+    askedPasswordTitle: "Escribe de nuevo la contraseña del proxy",
+    askedPasswordText:
+      "Se guardó una contraseña con una versión anterior o de prueba de palaia, y palaia no puede saber a qué dirección de proxy pertenece. No se usa. Escribe la contraseña de la dirección que se muestra aquí o elige seguir sin ninguna.",
+    withoutPassword: "Seguir sin contraseña",
+    askedAuthKeyTitle: "Escribe de nuevo la clave de autenticación de Tailscale",
+    askedAuthKeyText:
+      "Se guardó una clave con una versión anterior o de prueba de palaia, y palaia no puede saber a qué nodo de salida pertenece. No se usa. Escribe una para el nodo de salida que se muestra aquí o elige seguir sin ninguna.",
+    withoutAuthKey: "Seguir sin clave de autenticación",
     staleTitle: "La ruta de red se cambió en otro lugar",
     staleText:
       "No se guardó nada. El formulario muestra ahora los ajustes actuales; vuelve a hacer tu cambio.",
@@ -523,6 +547,14 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     decideAuthKey:
       "La clé enregistrée appartient au nœud de sortie précédent. Saisis-en une pour le nouveau, ou choisis de continuer sans.",
     noAuthKey: "Continuer sans clé d'authentification ; celle qui est enregistrée est supprimée",
+    askedPasswordTitle: "Saisis à nouveau le mot de passe du proxy",
+    askedPasswordText:
+      "Un mot de passe a été enregistré avec une version antérieure ou une version de test de palaia, et palaia ne peut pas savoir à quelle adresse de proxy il appartient. Il n'est pas utilisé. Saisis le mot de passe de l'adresse affichée ici, ou choisis de continuer sans.",
+    withoutPassword: "Continuer sans mot de passe",
+    askedAuthKeyTitle: "Saisis à nouveau la clé d'authentification Tailscale",
+    askedAuthKeyText:
+      "Une clé a été enregistrée avec une version antérieure ou une version de test de palaia, et palaia ne peut pas savoir à quel nœud de sortie elle appartient. Elle n'est pas utilisée. Saisis-en une pour le nœud de sortie affiché ici, ou choisis de continuer sans.",
+    withoutAuthKey: "Continuer sans clé d'authentification",
     staleTitle: "La route réseau a été modifiée ailleurs",
     staleText:
       "Rien n'a été enregistré. Le formulaire montre maintenant les réglages actuels ; refais ta modification.",
@@ -656,6 +688,14 @@ export const networkRouteMessages = defineMessages("networkRoute", {
     decideAuthKey:
       "La chiave salvata appartiene al nodo di uscita precedente. Scrivine una per quello nuovo, oppure scegli di continuare senza.",
     noAuthKey: "Continua senza chiave di autenticazione; quella salvata viene rimossa",
+    askedPasswordTitle: "Scrivi di nuovo la password del proxy",
+    askedPasswordText:
+      "Una password è stata salvata con una versione precedente o di prova di palaia, e palaia non può sapere a quale indirizzo del proxy appartiene. Non viene usata. Scrivi la password dell'indirizzo mostrato qui, oppure scegli di continuare senza.",
+    withoutPassword: "Continua senza password",
+    askedAuthKeyTitle: "Scrivi di nuovo la chiave di autenticazione Tailscale",
+    askedAuthKeyText:
+      "Una chiave è stata salvata con una versione precedente o di prova di palaia, e palaia non può sapere a quale nodo di uscita appartiene. Non viene usata. Scrivine una per il nodo di uscita mostrato qui, oppure scegli di continuare senza.",
+    withoutAuthKey: "Continua senza chiave di autenticazione",
     staleTitle: "Il percorso di rete è stato modificato altrove",
     staleText:
       "Non è stato salvato nulla. Il modulo mostra ora le impostazioni attuali; rifai la tua modifica.",

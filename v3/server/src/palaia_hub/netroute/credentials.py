@@ -18,13 +18,19 @@ away before the address changes and written after it.
 A save writes, in this order: (1) the new address's row next to the old
 one's, the copy taken away, the change marked open; (2) ``config.yaml``;
 (3) the copy of the new address's row, the other rows gone, the change
-closed. (1) and (3) are one database transaction each.
+closed. (1) and (3) are one database transaction each, and (3) runs only
+once the hub's own loader reads the new address back from the file.
+
+Nothing but the tables decides which credential an address has. The copy is
+read once: at the first start on a home without them. What an earlier version
+writes there later is never taken, since it does not say for which address;
+where it differs, the address has no credential and the owner is asked for it
+(:meth:`RouteCredentials.settle`).
 """
 
 from __future__ import annotations
 
 import hashlib
-import hmac
 import json
 import logging
 from collections.abc import Mapping
@@ -33,12 +39,11 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import yaml
-from pydantic import TypeAdapter
 
 from ..i18n import Text, define_messages
 from ..state import fs as state_fs
-from ..state.errors import StateError
 from ..upstream.secrets import (
+    RouteCredentialConflict,
     RouteCredentialState,
     RouteCredentialWrite,
     SecretInfo,
@@ -73,6 +78,26 @@ _T = define_messages(
                 "saved. Load the current settings and make your change again."
             ),
             "both": "Send either a new credential or its removal, not both.",
+            "needs_revision": (
+                "This password or key belongs to one proxy address or exit node, so it is "
+                "saved or removed only for the one you saw. Load the network route settings "
+                "and send their revision along."
+            ),
+            "config_twice": (
+                "The network section is in config.yaml more than once, so it is unclear which "
+                "one counts, and nothing was saved. Open config.yaml in palaia's data folder, "
+                "keep one network section, and save again."
+            ),
+            "config_unclear": (
+                "palaia cannot safely change the network section in config.yaml the way the "
+                "file is written now, so nothing was saved. Open config.yaml in palaia's data "
+                "folder, correct it, and save again."
+            ),
+            "config_not_saved": (
+                "config.yaml does not hold the new network route after saving, so palaia keeps "
+                "using the previous one. Open config.yaml in palaia's data folder, check its "
+                "network section, and save again."
+            ),
         },
         "de": {
             "decide_password": (
@@ -97,6 +122,28 @@ _T = define_messages(
                 "Änderung noch einmal vor."
             ),
             "both": "Schick entweder neue Zugangsdaten oder ihre Entfernung, nicht beides.",
+            "needs_revision": (
+                "Dieses Passwort oder dieser Schlüssel gehört zu genau einer Proxy-Adresse "
+                "oder einem Exit-Node und wird deshalb nur für die Angabe gespeichert oder "
+                "entfernt, die du gesehen hast. Lade die Einstellungen der Netzwerkroute und "
+                "schick ihre Revision (revision) mit."
+            ),
+            "config_twice": (
+                "Der Abschnitt network steht mehrfach in config.yaml. Damit ist unklar, "
+                "welcher gilt, und es wurde nichts gespeichert. Öffne config.yaml im "
+                "Datenordner von palaia, behalte einen Abschnitt network und speichere noch "
+                "einmal."
+            ),
+            "config_unclear": (
+                "So wie config.yaml jetzt geschrieben ist, kann palaia den Abschnitt network "
+                "nicht sicher ändern; deshalb wurde nichts gespeichert. Öffne config.yaml im "
+                "Datenordner von palaia, korrigiere die Datei und speichere noch einmal."
+            ),
+            "config_not_saved": (
+                "config.yaml enthält die neue Netzwerkroute nach dem Speichern nicht; palaia "
+                "verwendet deshalb weiter die bisherige. Öffne config.yaml im Datenordner von "
+                "palaia, prüfe den Abschnitt network und speichere noch einmal."
+            ),
         },
         "es": {
             "decide_password": (
@@ -120,6 +167,27 @@ _T = define_messages(
                 "nada. Carga los ajustes actuales y vuelve a hacer tu cambio."
             ),
             "both": "Envía una credencial nueva o su eliminación, no ambas.",
+            "needs_revision": (
+                "Esta contraseña o clave pertenece a una sola dirección de proxy o a un solo "
+                "nodo de salida, así que solo se guarda o se quita para los datos que has "
+                "visto. Carga los ajustes de la ruta de red y envía también su revisión "
+                "(revision)."
+            ),
+            "config_twice": (
+                "La sección network aparece más de una vez en config.yaml, así que no está "
+                "claro cuál cuenta y no se guardó nada. Abre config.yaml en la carpeta de "
+                "datos de palaia, deja una sola sección network y guarda de nuevo."
+            ),
+            "config_unclear": (
+                "Tal como está escrito ahora config.yaml, palaia no puede cambiar la sección "
+                "network de forma segura, así que no se guardó nada. Abre config.yaml en la "
+                "carpeta de datos de palaia, corrígelo y guarda de nuevo."
+            ),
+            "config_not_saved": (
+                "config.yaml no contiene la nueva ruta de red después de guardar, así que "
+                "palaia sigue usando la anterior. Abre config.yaml en la carpeta de datos de "
+                "palaia, revisa la sección network y guarda de nuevo."
+            ),
         },
         "fr": {
             "decide_password": (
@@ -143,6 +211,29 @@ _T = define_messages(
                 "été enregistré. Charge les réglages actuels et refais ta modification."
             ),
             "both": "Envoie soit un nouvel identifiant, soit sa suppression, pas les deux.",
+            "needs_revision": (
+                "Ce mot de passe ou cette clé appartient à une seule adresse de proxy ou à un "
+                "seul nœud de sortie ; il n'est donc enregistré ou supprimé que pour les "
+                "données que tu as vues. Charge les réglages de la route réseau et envoie "
+                "aussi leur révision (revision)."
+            ),
+            "config_twice": (
+                "La section network figure plusieurs fois dans config.yaml ; on ne sait donc "
+                "pas laquelle compte, et rien n'a été enregistré. Ouvre config.yaml dans le "
+                "dossier de données de palaia, garde une seule section network et enregistre à "
+                "nouveau."
+            ),
+            "config_unclear": (
+                "Tel que config.yaml est écrit, palaia ne peut pas modifier la section network "
+                "sans risque ; rien n'a donc été enregistré. Ouvre config.yaml dans le dossier "
+                "de données de palaia, corrige-le et enregistre à nouveau."
+            ),
+            "config_not_saved": (
+                "config.yaml ne contient pas la nouvelle route réseau après l'enregistrement ; "
+                "palaia continue donc d'utiliser la précédente. Ouvre config.yaml dans le "
+                "dossier de données de palaia, vérifie la section network et enregistre à "
+                "nouveau."
+            ),
         },
         "it": {
             "decide_password": (
@@ -169,6 +260,27 @@ _T = define_messages(
                 "modifica."
             ),
             "both": "Invia una nuova credenziale oppure la sua rimozione, non entrambe.",
+            "needs_revision": (
+                "Questa password o chiave appartiene a un solo indirizzo del proxy o a un solo "
+                "nodo di uscita, quindi viene salvata o rimossa solo per i dati che hai visto. "
+                "Carica le impostazioni del percorso di rete e invia anche la loro revisione "
+                "(revision)."
+            ),
+            "config_twice": (
+                "La sezione network compare più di una volta in config.yaml, quindi non è "
+                "chiaro quale valga e non è stato salvato nulla. Apri config.yaml nella "
+                "cartella dei dati di palaia, lascia una sola sezione network e salva di nuovo."
+            ),
+            "config_unclear": (
+                "Per come è scritto ora config.yaml, palaia non può modificare la sezione "
+                "network in modo sicuro, quindi non è stato salvato nulla. Apri config.yaml "
+                "nella cartella dei dati di palaia, correggilo e salva di nuovo."
+            ),
+            "config_not_saved": (
+                "Dopo il salvataggio config.yaml non contiene il nuovo percorso di rete, "
+                "quindi palaia continua a usare quello precedente. Apri config.yaml nella "
+                "cartella dei dati di palaia, controlla la sezione network e salva di nuovo."
+            ),
         },
     },
 )
@@ -203,11 +315,34 @@ class NoAddressForCredential(RouteChangeRefused):
         )
 
 
-class StaleSettings(RouteChangeRefused):
-    """The settings changed since the caller read them."""
+class StaleSettings(RouteChangeRefused, RouteCredentialConflict):
+    """The settings, or a credential of theirs, changed since the caller
+    read them."""
 
     def __init__(self) -> None:
         super().__init__(_T.later("stale"))
+
+
+class RevisionNeeded(RouteChangeRefused, RouteCredentialConflict):
+    """A credential on its own, without the settings the caller saw."""
+
+    def __init__(self) -> None:
+        super().__init__(_T.later("needs_revision"))
+
+
+class ConfigFileUnclear(RouteChangeRefused):
+    """``config.yaml`` cannot be changed so that the new settings hold.
+    ``twice``: it has the section more than once."""
+
+    def __init__(self, *, twice: bool = False) -> None:
+        super().__init__(_T.later("config_twice" if twice else "config_unclear"))
+
+
+class ConfigFileNotSaved(RouteChangeRefused):
+    """``config.yaml`` was written and still says something else."""
+
+    def __init__(self) -> None:
+        super().__init__(_T.later("config_not_saved"))
 
 
 def said_both_ways() -> Text:
@@ -236,6 +371,10 @@ def _address(name: str, settings: NetworkSettings) -> list[str | None]:
     raise ValueError(f"{name} is not a route credential")
 
 
+def _has_address(name: str, settings: NetworkSettings) -> bool:
+    return _address(name, settings)[0] is not None
+
+
 def address_key(name: str, settings: NetworkSettings) -> str:
     """What the credential ``name`` of ``settings`` belongs to, hashed: the
     proxy's address and user name, or the exit node."""
@@ -252,8 +391,9 @@ class Move:
     new: str
     #: The credential of the new address; ``None``: none.
     value: str | None
-    #: What the old address had.
+    #: What the old address had, and whether the owner was asked for it.
     before: str | None
+    asked_before: bool
     owner_only: bool
 
 
@@ -272,6 +412,15 @@ class RouteCredentials:
         except Exception:  # noqa: BLE001 - unreadable is as good as none
             logger.exception("cannot read the route credential %s", name)
             return None
+
+    def asked(self, name: str) -> bool:
+        """Whether the owner has to enter the credential ``name`` again: an
+        earlier version left one here that was not taken."""
+        try:
+            return self._store.route_credential_state(name).asked
+        except Exception:  # noqa: BLE001 - only a hint
+            logger.exception("cannot read the state of the route credential %s", name)
+            return False
 
     # ------------------------------------------------------------- a save
 
@@ -298,13 +447,14 @@ class RouteCredentials:
             if not given and stored.values.get(before) is not None:
                 raise CredentialDecisionNeeded(name)
             value = credentials.get(name)
-            if value is not None and not _address(name, new)[0]:
+            if value is not None and not _has_address(name, new):
                 raise NoAddressForCredential(name)
             owner = owner_only.get(name, False)
             if not given and self._store.is_held(name) and not owner:
                 # Not known to be the route's (#986): not touched.
                 continue
-            moves.append(Move(name, before, after, value, stored.values.get(before), owner))
+            had = stored.values.get(before)
+            moves.append(Move(name, before, after, value, had, stored.asked, owner))
         return moves
 
     def begin(self, moves: list[Move]) -> None:
@@ -348,6 +498,7 @@ class RouteCredentials:
                 public=m.before,
                 change_open=False,
                 owner_only=m.owner_only,
+                asked=m.asked_before,
             ),
         )
 
@@ -357,79 +508,89 @@ class RouteCredentials:
 
     # ------------------------------------------------------------ a start
 
-    def settle(self, settings: NetworkSettings, route_key: str) -> bool:
+    def settle(self, settings: NetworkSettings) -> bool:
         """Bring each credential in line with the address in ``config.yaml``:
-        finish what a process end cut off, take over what an earlier version
-        stored, and leave no copy that belongs to another address. ``False``
-        while one cannot be decided."""
-        writes = []
-        settled = True
-        for name in ROUTE_SECRETS:
-            stored = self._store.route_credential_state(name)
-            if self._store.is_held(name) or (stored.public_stored and stored.public is None):
-                # Not known to be the route's (#986), or not readable now.
-                settled = False
-                continue
-            if stored.change_open is None and not stored.values and not stored.public_stored:
-                continue  # Nothing was ever stored: nothing to bring in line.
-            address = address_key(name, settings)
-            if address in stored.values and stored.values[address] is None:
-                if stored.public_stored or stored.change_open is not True:
-                    writes.append(RouteCredentialWrite(name, {}, None, None, True))
-                continue
-            write = self._settled(name, address, stored, settings, route_key)
-            if (
-                write.put
-                or write.public != stored.public
-                or stored.change_open is not False
-                or (write.keep is not None and write.keep != set(stored.values))
-            ):
-                writes.append(write)
+        finish what a process end cut off, and leave no copy that differs
+        from the address's own row. ``False`` while one cannot be decided.
+
+        On a home without the tables this is the first start: the copy is
+        what an earlier version stored for its one address, and it is taken
+        over. That happens once, in the transaction that makes the tables.
+        """
+        states = {name: self._store.route_credential_state(name) for name in ROUTE_SECRETS}
+        # Not known to be the route's (#986), or not readable now.
+        undecided = {
+            name
+            for name, stored in states.items()
+            if self._store.is_held(name) or (stored.public_stored and stored.public is None)
+        }
+        if not all(stored.has_tables for stored in states.values()):
+            if undecided:
+                return False
+            writes = [self._first(name, settings, stored) for name, stored in states.items()]
+        else:
+            writes = [
+                write
+                for name, stored in states.items()
+                if name not in undecided
+                and (write := self._settled(name, settings, stored)) is not None
+            ]
         if writes:
             self._store.write_route_credentials(writes)
-        return settled
+        for write in writes:
+            if write.asked and not states[write.name].asked:
+                logger.warning(
+                    "the stored %s is not known to belong to the address in config.yaml, so it "
+                    "is not used; enter it again under Settings › Network route",
+                    write.name,
+                )
+        return not undecided
 
-    def _settled(
-        self,
-        name: str,
-        address: str,
-        stored: RouteCredentialState,
-        settings: NetworkSettings,
-        route_key: str,
+    def _first(
+        self, name: str, settings: NetworkSettings, stored: RouteCredentialState
     ) -> RouteCredentialWrite:
-        own, public = stored.values.get(address), stored.public
-        others = {value for a, value in stored.values.items() if a != address}
-        if stored.change_open is None:
-            # From before the credentials had a table of their own.
-            taken = public is not None and self._legacy.allows(
-                name, settings, public, route_key, self._store
-            )
-            value = public if taken else None
-        elif stored.change_open:
-            # Cut off between two steps: the address in use has its own row.
-            value = own
-        elif public is None:
+        value = stored.public
+        if value is not None and self._legacy.wrote(name, self._store):
+            value = None
+        return RouteCredentialWrite(
+            name,
+            put={} if value is None else {address_key(name, settings): value},
+            keep=frozenset(),
+            public=value,
+            change_open=False,
+            asked=value != stored.public and _has_address(name, settings),
+        )
+
+    @staticmethod
+    def _settled(
+        name: str, settings: NetworkSettings, stored: RouteCredentialState
+    ) -> RouteCredentialWrite | None:
+        """What to write so that the copy is the row of ``address`` or not
+        there; ``None``: nothing."""
+        if stored.change_open is None and not stored.values and not stored.public_stored:
+            return None
+        address = address_key(name, settings)
+        if address in stored.values and stored.values[address] is None:
+            if stored.public_stored or stored.change_open is not True:
+                return RouteCredentialWrite(name, {}, None, None, True)
+            return None
+        value, asked = stored.values.get(address), stored.asked
+        if stored.public is not None and stored.public != value:
+            # An earlier version stored it since, for an address it does not
+            # name: neither this one nor the row is known to be right.
+            value, asked = None, _has_address(name, settings)
+        elif stored.public is None and stored.change_open is False:
             # The copy was there: an earlier version removed the credential.
             value = None
-        elif public == own or public in others or None in others:
-            # Another address's (an earlier version changed only the
-            # address), or perhaps so: a row that cannot be read.
-            value = own
-        else:
-            # An earlier version stored it since, with this address.
-            value = public
-        if public is not None and value != public:
-            logger.warning(
-                "the stored %s is not known to belong to the address in config.yaml, so it is "
-                "not used; enter it again under Settings › Network route",
-                name,
-            )
-        if value is None:
-            kept = frozenset(a for a in stored.values if a != address)
-            return RouteCredentialWrite(name, {}, kept, None, False)
-        if value == own:
-            return RouteCredentialWrite(name, {}, frozenset({address}), value, False)
-        return RouteCredentialWrite(name, {address: value}, frozenset({address}), value, False)
+        kept = frozenset({address} if value is not None else set(stored.values) - {address})
+        if (
+            value == stored.public
+            and stored.change_open is False
+            and asked == stored.asked
+            and kept == set(stored.values)
+        ):
+            return None
+        return RouteCredentialWrite(name, {}, kept, value, False, asked=asked)
 
     def forget_test_build(self) -> None:
         """Remove what only the rc24 test builds read."""
@@ -437,66 +598,35 @@ class RouteCredentials:
 
 
 class _TestBuildHome:
-    """What rc24 test builds kept about the route credentials, read once to
-    decide whether the stored one belongs to the current address.
+    """The signs that a test build of rc24 ran on a home without the
+    credential tables. Those builds could pair a stored credential with
+    another address and record that as right, so nothing they left is taken
+    over; the owner is asked instead.
 
-    They recorded a keyed hash of each credential for the address it
-    belongs to, in ``network-credentials.json`` (at first in
-    ``config.yaml``), and stored a new one as ``<name>.staged`` until the
-    address was written. Only a credential whose hash is recorded for the
-    current address is taken over. A ``….staged`` secret may be a person's
-    own: its name counts as a sign of an unfinished change, its value is
-    never read, and it is never written or deleted.
+    They kept ids of the credentials in ``network-credentials.json`` (at
+    first in ``config.yaml``) and stored a new credential as
+    ``<name>.staged`` until its address was written. A ``….staged`` secret
+    may be a person's own: only its name counts, its value is never read,
+    and it is never written or deleted.
     """
 
     FILENAME = "network-credentials.json"
-    _WHAT = "the ids an rc24 test build kept of the route credentials"
-    _FIELDS = dict(zip(ROUTE_SECRETS, LEGACY_ID_FIELDS, strict=True))
-    _ENTRIES: TypeAdapter[dict[str, dict[str, str]]] = TypeAdapter(dict[str, dict[str, str]])
 
     def __init__(self, home: Path) -> None:
         self._path = home / self.FILENAME
         self._config_path = home / "config.yaml"
 
-    def ids_in_config(self) -> dict[str, Any]:
-        """The ids the first test builds wrote to ``config.yaml``."""
-        section = network_section(self._config_path)
-        return {field: section[field] for field in LEGACY_ID_FIELDS if field in section}
-
-    def allows(
-        self,
-        name: str,
-        settings: NetworkSettings,
-        value: str,
-        route_key: str,
-        store: CredentialStore,
-    ) -> bool:
-        """Whether the stored ``value`` may be taken for ``settings``."""
-        recorded: Any
+    def wrote(self, name: str, store: CredentialStore) -> bool:
+        if state_fs.kind_of(self._path) not in (None, "missing"):
+            return True
         try:
-            raw = state_fs.read_bytes(self._path, self._WHAT)
-            entries = {} if raw is None else self._ENTRIES.validate_json(raw)
-            in_config = self.ids_in_config()
-        except (StateError, OSError, ValueError, yaml.YAMLError):
-            logger.warning("%s cannot be read; no route credential is taken over", self._path)
-            return False
-        if entries:
-            address = [settings.proxy_url, settings.proxy_username, settings.tailscale_exit_node]
-            key = hashlib.sha256(json.dumps(address).encode("ascii")).hexdigest()
-            recorded = entries.get(key, {}).get(self._FIELDS[name])
-        elif in_config:
-            recorded = in_config.get(self._FIELDS[name])
-        else:
-            # Written by rc23 or earlier, which keeps one address and one
-            # credential, unless a change of a test build was left open.
-            return store.info(f"{name}.staged") is None
-        digest = hmac.new(
-            bytes.fromhex(route_key),
-            b"palaia-route-credential:" + value.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()[:32]
-        return isinstance(recorded, str) and hmac.compare_digest(
-            recorded.encode("utf-8"), digest.encode("ascii")
+            section = network_section(self._config_path)
+        except Exception:  # noqa: BLE001 - unknown is not "no"
+            logger.warning("config.yaml cannot be read; no route credential is taken over")
+            return True
+        return (
+            any(field in section for field in LEGACY_ID_FIELDS)
+            or store.info(f"{name}.staged") is not None
         )
 
     def remove(self) -> None:
@@ -525,10 +655,13 @@ def network_section(config_path: Path) -> dict[str, Any]:
 
 
 __all__ = [
+    "ConfigFileNotSaved",
+    "ConfigFileUnclear",
     "CredentialDecisionNeeded",
     "CredentialStore",
     "Move",
     "NoAddressForCredential",
+    "RevisionNeeded",
     "RouteChangeRefused",
     "RouteCredentials",
     "StaleSettings",

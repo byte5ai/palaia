@@ -58,9 +58,15 @@ class NetworkRouteOut(BaseModel):
     proxy_password_set: bool
     tailscale_exit_node: str | None
     tailscale_auth_key_set: bool
+    #: An earlier version of palaia, or a test build, left a credential that
+    #: is not known to belong to this address: it is not used, and the owner
+    #: has to enter it again or say that there is none.
+    proxy_password_asked: bool
+    tailscale_auth_key_asked: bool
     components: list[NetworkComponentOut]
-    #: These settings; ``PUT`` sends it back, so a form loaded before
-    #: somebody else's change is refused instead of undoing it.
+    #: These settings and their credentials; every change sends it back, so
+    #: a form loaded before somebody else's change is refused instead of
+    #: undoing it.
     revision: str
 
 
@@ -91,7 +97,7 @@ class NetworkRouteIn(BaseModel):
     #: Go on without an auth key: a stored one is removed.
     no_tailscale_auth_key: bool = False
     #: The ``revision`` of the settings this change starts from.
-    revision: str | None = None
+    revision: str
 
     def settings_fields(self) -> dict[str, object]:
         return self.model_dump(include=set(NetworkSettings.model_fields))
@@ -231,6 +237,8 @@ def network_view(
         proxy_password_set=secrets_get(PROXY_PASSWORD_SECRET) is not None,
         tailscale_exit_node=settings.tailscale_exit_node,
         tailscale_auth_key_set=secrets_get(TAILSCALE_AUTH_KEY_SECRET) is not None,
+        proxy_password_asked=service.credential_asked(PROXY_PASSWORD_SECRET),
+        tailscale_auth_key_asked=service.credential_asked(TAILSCALE_AUTH_KEY_SECRET),
         components=components,
         revision=service.revision,
     )
@@ -285,9 +293,7 @@ def build_network_router(
         try:
             # One serialised change: the credentials are stored with the
             # settings they belong to, or nothing changes (SPEC-709).
-            await service.change(
-                new, credentials, owner_only=owner_only, revision=body.revision or ""
-            )
+            await service.change(new, credentials, owner_only=owner_only, revision=body.revision)
         except StaleSettings as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         except RouteChangeRefused as exc:

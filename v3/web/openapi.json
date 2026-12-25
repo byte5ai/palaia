@@ -2822,19 +2822,15 @@
             "default": false
           },
           "revision": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Revision"
           }
         },
         "additionalProperties": false,
         "type": "object",
+        "required": [
+          "revision"
+        ],
         "title": "NetworkRouteIn",
         "description": "``PUT /api/network``: the settings, and optionally a new credential.\n\nA credential given here is stored only when the settings are accepted,\nwith the address it belongs to: the proxy's address and user name, or\nthe exit node. Omitted, the stored one stays while its address does; a\nrequest that changes the address must give the new one's credential or\nsay that there is none. Never echoed back."
       },
@@ -2890,6 +2886,14 @@
             "type": "boolean",
             "title": "Tailscale Auth Key Set"
           },
+          "proxy_password_asked": {
+            "type": "boolean",
+            "title": "Proxy Password Asked"
+          },
+          "tailscale_auth_key_asked": {
+            "type": "boolean",
+            "title": "Tailscale Auth Key Asked"
+          },
           "components": {
             "items": {
               "$ref": "#/components/schemas/NetworkComponentOut"
@@ -2911,6 +2915,8 @@
           "proxy_password_set",
           "tailscale_exit_node",
           "tailscale_auth_key_set",
+          "proxy_password_asked",
+          "tailscale_auth_key_asked",
           "components",
           "revision"
         ],
