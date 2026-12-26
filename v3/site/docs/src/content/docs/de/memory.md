@@ -6,7 +6,7 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
-  how-something-you-say-becomes-a-note: "6cfbc89408"
+  how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
   finding-things-again: "a9272756ae"
@@ -95,8 +95,7 @@ passiert ständig, also bleibt es automatisch; etwas Bestehendes zu ändern
 kann Informationen verlieren, wenn es schiefgeht, also entscheidet dabei
 jedes Mal ein Mensch mit.
 
-<!-- screenshot: a pending proposal in the dashboard, with its diff against
-     the existing note and an approve/reject choice -->
+![Ein Vorschlag unter Zu prüfen: palaia will zwei Notizen zusammenführen und zeigt, warum; darunter Genehmigen und Ablehnen](./images/memory-review.webp)
 
 ### Wenn eine neue Notiz wie eine alte aussieht {#when-a-new-note-looks-like-an-old-one}
 

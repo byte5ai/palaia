@@ -7,7 +7,7 @@ translated_from:
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
   how-each-app-gets-them: "ab909a35b6"
-  keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
+  keep-agentsmd-and-claudemd-in-sync: "132f4af6b0"
   hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
   let-your-ai-manage-the-rules: "bcc5a300be"
@@ -107,7 +107,7 @@ deine Regeln von palaia.“ Der palaia-Skill sagt ihm dasselbe.
 ## AGENTS.md und CLAUDE.md synchron halten {#keep-agentsmd-and-claudemd-in-sync}
 
 Auf dem Tab **Agent-Dateien** schreibst du einen **globalen Agententext**,
-für jede Sitzung, und auf dem Tab **Projekte** einen Text pro Projekt. Auf
+für jede Sitzung, und auf dem Tab **Projekte** einen Text pro Projekt, jeweils bis zu 8.000 Zeichen. Auf
 jedem Computer, den du einrichtest, schreibt palaia sie in die Dateien, die
 jede App liest:
 

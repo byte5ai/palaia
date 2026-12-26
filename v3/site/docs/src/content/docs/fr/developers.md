@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "61536d2d7d"
   _intro: "da442d95c5"
   the-memorys-file-format: "9b6a2b522c"
-  the-connection-protocol: "336821b4ca"
+  the-connection-protocol: "6304184cfc"
   building-an-add-on: "6dfe84fe57"
   automating-and-reacting-to-activity: "6796d0fde8"
   coming-from-the-previous-version: "688320bcfd"
@@ -61,9 +61,11 @@ Quelques détails sur lesquels tombe l'auteur d'un client :
   comme le font Claude, Claude Code et ChatGPT. L'enregistrement dynamique
   des clients fonctionne toujours, conservé pour les clients plus anciens.
 - Chaque client qui se connecte ainsi est un client public, avec `PKCE` et
-  sans secret ni clé propre. Un document de métadonnées doit proposer
-  `none` parmi ses `token_endpoint_auth_methods_supported` ; une demande de
-  connexion qui envoie quand même un secret reçoit `invalid_client`.
+  sans secret ni clé propre. Un document de métadonnées qui liste des
+  `token_endpoint_auth_methods_supported` doit y inclure `none` (sans cette
+  liste, il ne doit pas nommer un autre `token_endpoint_auth_method`) ; une
+  demande de connexion qui envoie quand même un secret reçoit
+  `invalid_client`.
 - La seule exception est un client machine que l'opérateur du serveur
   configure avec
   `palaia oauth machine-client --name <name> --profile <tool set>` (par

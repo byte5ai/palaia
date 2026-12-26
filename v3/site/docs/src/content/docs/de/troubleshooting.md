@@ -4,13 +4,14 @@ description: Die Dinge, die tatsächlich schiefgehen, und was du jeweils dagegen
 translated_from:
   _frontmatter: "64d198b019"
   _intro: "e4cd60cacd"
-  first-let-the-hub-check-itself: "55f7288ae8"
-  sign-in-fails-immediately-every-time-for-every-ai-tool: "4a2367e8db"
+  first-let-the-hub-check-itself: "edc4e87eef"
+  sign-in-fails-immediately-every-time-for-every-ai-tool: "2adf1fcf50"
+  i-forgot-my-password: "d1217f23fe"
   chatgpt-can-look-things-up-but-wont-save-anything: "2a1bae4c0a"
   palaialocal-doesnt-resolve-on-my-network: "93abebddb3"
   is-my-ai-app-still-using-palaia: "3e76624d64"
-  how-do-i-know-a-save-actually-happened: "697dbcd0ed"
-  two-ai-tools-i-connected-dont-seem-to-know-the-same-things: "b80f38bad4"
+  how-do-i-know-a-save-actually-happened: "5650283432"
+  two-ai-tools-i-connected-dont-seem-to-know-the-same-things: "4f879061ec"
   after-the-update-to-rc17-an-ai-app-can-no-longer-use-a-credential: "6100216064"
   claude-shows-a-placeholder-instead-of-palaias-icon: "ec65823048"
   still-stuck: "7fd696cc31"
@@ -24,8 +25,8 @@ was du tatsächlich gesehen hast.
 ## Zuerst: Lass den Hub sich selbst prüfen {#first-let-the-hub-check-itself}
 
 Auf dem Rechner, auf dem dein Hub läuft, prüft ein einziger Befehl den
-ganzen Hub: deine Gedächtnisse, die Suche, verbundene KI-Apps, die
-Konfiguration und den Speicher. Er sagt, was er gefunden hat und was du
+ganzen Hub: deine Gedächtnisse, die Suche, verbundene KI-Apps, das Modell,
+das aufräumt, die Konfiguration und den Speicher. Er sagt, was er gefunden hat und was du
 jeweils dagegen tun kannst:
 
 ```bash
@@ -48,7 +49,7 @@ Abruf verweigern. Dann schlägt jede Anmeldung gleich beim ersten Schritt
 fehl, bei jedem Tool, nicht nur bei einem.
 
 Wenn das auf deine Einrichtung zutrifft, setz das in der Umgebung deines
-Hubs, bevor du ihn startest:
+Hubs, bevor du ihn startest, neben `HTTPS_PROXY`, das deinen Proxy nennt:
 
 ```bash
 FASTMCP_SSRF_TRUST_PROXY=1
@@ -57,6 +58,26 @@ FASTMCP_SSRF_TRUST_PROXY=1
 Setz das nur, wenn du wirklich hinter einem Proxy läufst, dem du vertraust.
 Es sagt der Sicherheitsprüfung, dem Proxy zu vertrauen, der in deiner
 Umgebung schon eingestellt ist, statt die Prüfung ganz abzuschalten.
+
+## „Ich habe mein Passwort vergessen“ {#i-forgot-my-password}
+
+Gemeint ist das Passwort deines palaia-Kontos, nach dem die Anmeldeseite
+fragt. Setz auf dem Rechner, auf dem dein Hub läuft, ein neues (die
+Anmeldeseite zeigt dieselben Befehle unter **Passwort vergessen?**):
+
+```bash
+palaia oauth set-password --username <name>
+```
+
+Mit Docker:
+
+```bash
+docker exec -it palaia palaia oauth set-password --username <name>
+```
+
+Der Befehl fragt zweimal nach dem neuen Passwort. Das Passwort, das deine
+Backups verschlüsselt, ist ein anderes: siehe
+[Sichern & wiederherstellen](/backup-restore/).
 
 ## „ChatGPT kann nachschlagen, speichert aber nichts“ {#chatgpt-can-look-things-up-but-wont-save-anything}
 
@@ -116,9 +137,9 @@ bewegt sich dann nicht mehr.
 Frag die KI-App direkt. Eine gut verbundene sagt dir gleich nach dem
 Speichern in einer kurzen Zeile, was sie gespeichert hat. Um es unabhängig
 davon zu prüfen, öffne dein Gedächtnis im Dashboard unter
-**Gedächtnisse**: Ganz neue Einträge erscheinen zuerst in seinem Ordner
-`inbox` (oben im Baum als **Einzusortieren** aufgeführt) und bleiben dort,
-bis ein Hintergrundschritt sie in eine richtige Notiz einsortiert. Dieser
+**Gedächtnisse**: Was sich eine KI-App von selbst notiert, erscheint zuerst
+in seinem Ordner `inbox` (oben im Baum als **Einzusortieren** aufgeführt) und bleibt dort,
+bis ein Hintergrundschritt es in eine richtige Notiz einsortiert. Dieser
 Schritt läuft, sobald du unter **Einstellungen › Modell** ein Modell
 wählst; was er tut, steht unter [Dein Gedächtnis](/memory/). Taucht etwas,
 das du gespeichert erwartet hast, nirgends auf, hat das Tool die
@@ -130,8 +151,10 @@ dieses Tool, der erklärt, wie es von selbst nachschlägt und speichert.
 
 Prüf, ob beide wirklich auf *dasselbe* Gedächtnis zeigen. Hast du mehr als
 eins (etwa Arbeit und Privat), passiert es leicht, dass du aus Versehen
-jedes Tool mit einem anderen verbindest. Die Seite **KI-Apps** im Dashboard
-zeigt genau, welches Gedächtnis jede Verbindung erreicht.
+jedes Tool mit einem anderen verbindest. Im Dashboard zeigt **KI-Apps** ›
+**palaia verwalten** das Tool-Set jeder Verbindung, und unter
+**Einstellungen › Erweitert** siehst du, welche Gedächtnisse jedes Tool-Set
+enthält.
 
 ## „Nach dem Update auf rc17 kann eine KI-App Zugangsdaten nicht mehr nutzen“ {#after-the-update-to-rc17-an-ai-app-can-no-longer-use-a-credential}
 

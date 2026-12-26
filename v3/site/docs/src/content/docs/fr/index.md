@@ -6,6 +6,7 @@ translated_from:
   _intro: "f395125578"
   what-it-actually-does: "ff767e5ce8"
   how-the-pieces-fit-together: "238ad7ed62"
+  what-else-it-can-do: "2c536c95f1"
 ---
 
 Chaque outil d'IA que tu utilises commence chaque conversation à zéro. Tu
@@ -57,3 +58,18 @@ lis [Installer palaia](/install/) pour la version détaillée, et
 [Ta première mémoire partagée](/first-shared-memory/) pour voir à quoi
 ressemble concrètement la connexion de deux outils d'IA qui partagent un même
 fait.
+
+## Ce qu'il sait faire d'autre {#what-else-it-can-do}
+
+- **Ta mémoire :** [comment elle fonctionne](/memory/), [rapatrier ta mémoire
+  existante](/bring-your-memory/), [laisser palaia la ranger](/tidy-up/),
+  [la modifier dans Obsidian](/edit-in-obsidian/).
+- **Tes apps d'IA :** [la skill de palaia](/skills/), [jeux d'outils et accès](/access/),
+  des [modules](/marketplace/) qui donnent de nouveaux outils à toutes les apps, et des
+  [identifiants](/credentials/) qu'une app utilise sans les voir.
+- **Agents :** [agents et messages](/agents-messages/), [règles des agents](/agent-rules/) pour
+  chaque session, et les [agents palaia](/palaia-agents/) qui travaillent sur ton serveur.
+- **Réagir tout seul :** [Telegram](/telegram/) et les [automatisations](/automations/).
+- **Le faire tourner :** [outils d'IA sur ton serveur](/ai-tools/),
+  [laisser ton IA gérer palaia](/manage-palaia/), [route réseau](/network-route/),
+  [sauvegarder et restaurer](/backup-restore/) et [dépannage](/troubleshooting/).

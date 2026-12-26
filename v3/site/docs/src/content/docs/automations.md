@@ -12,16 +12,15 @@ Every automation has the same three parts:
 
 1. **When** — something that happened: a note is created, changed or
    captured, palaia needs your review, palaia finishes sorting notes, a
-   problem is found, an AI app connects for the first time, or anything
-   at all.
+   problem is found, an AI app connects for the first time since palaia
+   started, or anything at all.
 2. **Only when** — an optional narrowing condition, so the rule only fires
    for the cases you actually care about. It checks what happened, where
    it came from, the memory it happened in, or one detail of the event:
    "only for the memory `work`", say.
 3. **Then** — what happens: **Send me a notification** (shown in the
-   dashboard), **Save a note in a memory** (with new notes for palaia to
-   sort), **Save a value in the
-   scratchpad**, **Start one of my palaia agents**, **Send a message through
+   dashboard), **Save a note in a memory** (with the new notes
+   palaia sorts), **Save a value in the scratchpad**, **Start one of my palaia agents**, **Send a message through
    palaia's messenger** (to an AI session, a Claude Code session too), or
    **Hand it to an outside agent (agent target)**, see
    [Agent targets](#agent-targets). To send every event to another system,
@@ -31,8 +30,7 @@ What palaia does itself for a rule happens once per event. If palaia stops
 right in the middle, it finishes the rule after the restart, without a
 second message, notification, note or agent run.
 
-<!-- screenshot: the automations editor, three cards (when / if / then)
-     stacked in a rule -->
+![The form for a new automation: a name, When a problem is found, an optional condition, Then send me a notification](./images/automations-editor.webp)
 
 ## A few to start from
 
@@ -125,7 +123,7 @@ Some of the events you can pick, for an automation or a webhook:
 | `curator.run.finished` | palaia finishes sorting notes |
 | `consolidation.run.finished` | palaia finishes tidying up a memory |
 | `doctor.finding` | a problem is found |
-| `client.connected` | an AI app connects for the first time |
+| `client.connected` | an AI app connects for the first time since palaia started |
 
 The full list, with what each event carries, is in the
 [events reference](https://github.com/byte5ai/palaia/blob/main/v3/docs/events.md).

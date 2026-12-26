@@ -652,6 +652,8 @@ was not re-run because its paragraphs did not change.
   3.4.7 has no support for declaring it. Pull-based delivery (`messenger_
   check`) is what both §8.2 and §8.4 exercise, and it is the universal
   baseline the SPEC itself treats as sufficient.
+  *Since closed, outside this record: the push ships as the local
+  `palaia-channel` plugin ([messenger.md §8](messenger.md#8-push-adapters-beyond-polling)).*
 
 ## 9. RC validation: the Phase-5 gate (SPEC-506, 2026-08-26)
 

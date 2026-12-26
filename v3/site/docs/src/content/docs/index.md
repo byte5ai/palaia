@@ -48,3 +48,17 @@ paste one thing, about five minutes start to finish. Or read
 [Install it](/install/) for the longer version, and
 [Your first shared memory](/first-shared-memory/) for what connecting two
 AI tools and watching them share one fact actually looks like.
+
+## What else it can do
+
+- **Your memory:** [how it works](/memory/), [bring your existing memory](/bring-your-memory/),
+  [let palaia tidy it up](/tidy-up/), [edit it in Obsidian](/edit-in-obsidian/).
+- **Your AI apps:** [the palaia skill](/skills/), [tool sets and access](/access/),
+  [add-ons](/marketplace/) that give every app new tools, and
+  [credentials](/credentials/) an app can use without seeing them.
+- **Agents:** [agents and messages](/agents-messages/), [agent rules](/agent-rules/) for
+  every session, and [palaia agents](/palaia-agents/) that work on your server.
+- **Reacting on its own:** [Telegram](/telegram/) and [automations](/automations/).
+- **Running it:** [AI tools on your server](/ai-tools/),
+  [let your AI manage palaia](/manage-palaia/), [network route](/network-route/),
+  [back up and restore](/backup-restore/) and [troubleshooting](/troubleshooting/).

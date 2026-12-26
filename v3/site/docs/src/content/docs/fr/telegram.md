@@ -5,11 +5,11 @@ translated_from:
   _frontmatter: "2bd0f2f21a"
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
-  set-up-a-bot: "eb1438546f"
+  set-up-a-bot: "acc1d1d922"
   decide-where-messages-go: "f9a1cdb0bf"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
-  talk-to-a-claude-code-session: "74c623f441"
+  talk-to-a-claude-code-session: "3b191a00ce"
 ---
 
 palaia peut faire tourner tes bots Telegram. Un message que quelqu'un
@@ -54,7 +54,7 @@ leur parviennent que de la façon dont tu les as acheminés.
 1. **Crée le bot.** Dans Telegram, écris à
    [@BotFather](https://t.me/botfather), crée un bot et copie le jeton qu'il
    te donne.
-2. **Ajoute-le dans le tableau de bord.** Ouvre **Telegram**, choisis
+2. **Ajoute-le dans le tableau de bord.** Ouvre **Réglages › Telegram**, choisis
    **Ajouter un bot**, donne-lui un nom court (par exemple `support`) et
    colle le jeton. Le jeton est stocké chiffré sur ton hub et n'est plus
    jamais affiché.
@@ -175,8 +175,9 @@ réponds `yes` ou `no` avec le code court qu'elle affiche. Le terminal pose
 quand même la question aussi ; la première réponse compte. Les réponses de
 toute personne absente de la liste sont ignorées, et une réponse ne compte
 qu'une fois, pour une question encore ouverte. Ne nomme que des personnes
-que tu laisserais utiliser ton clavier. Seul le propriétaire connecté peut
-changer qui figure sur cette liste.
+que tu laisserais utiliser ton clavier. Modifier cette liste demande la
+connexion au tableau de bord : seuls toi, une fois connecté, ou une app que
+tu as autorisée à [gérer palaia](/manage-palaia/) pouvez le faire.
 
 **Messages d'autres agents.** D'autres sessions d'IA connectées à palaia
 peuvent aussi envoyer des [messages](/agents-messages/) à cette session.

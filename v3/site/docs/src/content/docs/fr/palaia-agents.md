@@ -4,11 +4,11 @@ description: "De petits assistants qui tournent tout seuls sur ton serveur palai
 translated_from:
   _frontmatter: "222a83ecf9"
   _intro: "803b08c971"
-  setting-one-up: "71b6c1a08b"
+  setting-one-up: "6d84516803"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "f46ff992a8"
-  runs: "edd3df45a6"
+  talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
+  runs: "a0e31ebc66"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -67,7 +67,7 @@ Un agent a :
   lors d'un événement (par exemple une note écrite dans un certain dossier ;
   les événements de mémoire ne viennent que de sa propre mémoire), sur un
   message Telegram, sur un message à son identifiant dans la messagerie, ou
-  à la main.
+  à la main. Une [automatisation](/automations/) peut aussi le lancer.
 - **Des outils** : sa mémoire ; en option le bloc-notes, Telegram, la
   messagerie et des modules que tu as installés (le navigateur géré, par exemple). Rien
   d'autre.
@@ -158,8 +158,9 @@ fil.
   inactif ; les messages qui lui sont adressés attendent et reçoivent une
   réponse dès qu'il est réactivé.
 - Les messages qui arrivent pendant que l'agent tourne sont regroupés dans
-  une exécution après celle-ci (les 20 plus récents au plus ; l'exécution
-  apprend combien ont été laissés de côté).
+  une exécution après celle-ci : les plus anciens d'abord, 20 au plus, ou
+  moins s'ils sont longs. Les autres attendent l'exécution suivante, qui
+  démarre juste après.
 - Un message qui arrive alors que l'agent a épuisé ses exécutions du jour
   (`limits.max_runs_per_day`) attend et reçoit une réponse dès que l'agent
   peut de nouveau tourner, le lendemain ; personne n'a besoin de réécrire.
@@ -175,7 +176,9 @@ fil.
 
 Les exécutions d'un même agent ne se chevauchent jamais. S'il est
 déclenché pendant qu'il tourne, une exécution de plus suit quand il a
-fini ; les déclenchements suivants entre-temps se joignent à celle-ci. Si
+fini ; les déclenchements suivants entre-temps se joignent à celle-ci. Un ordre
+venant d'une automatisation n'est jamais regroupé avec d'autres : chacun a sa
+propre exécution, y compris après un redémarrage. Si
 le serveur était éteint au moment prévu par un horaire, l'agent tourne une
 fois quand le serveur revient, pas une fois pour chaque occasion manquée.
 Désactiver un agent supprime les exécutions qu'un horaire, un événement ou
@@ -186,8 +189,9 @@ Chaque exécution figure dans le journal de l'agent (**Agents › Exécutions**,
 ou `palaia_agent_runs`) : quand elle a commencé, ce qui l'a lancée, comment
 elle s'est terminée, combien de temps elle a duré, quels outils elle a
 utilisés et combien de messages elle a envoyés. Une exécution en échec
-apparaît aussi dans tes notifications ; trois échecs d'affilée déclenchent
-un avertissement dans le contrôle de santé du tableau de bord.
+apparaît aussi dans tes notifications ; après trois échecs d'affilée, palaia
+signale en plus un problème auquel une [automatisation](/automations/) peut
+réagir.
 
 **Exécuter maintenant** lance une exécution à la main. **Essai**
 (`palaia_agent_test`) fait tourner l'agent une fois pour de vrai, mais ses

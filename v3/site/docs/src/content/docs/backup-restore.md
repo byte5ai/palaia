@@ -15,6 +15,11 @@ A memory you created in a folder of its own (the **Folder** option when you
 create one) is not in that file. Settings › Backups names each such memory
 and its folder; back those folders up yourself.
 
+What an add-on saves for itself (for example a portfolio or a watchlist you
+keep in it) is not in that file either: it is kept outside palaia's data
+folder. It stays on the machine it is on, so on a new machine that add-on
+starts empty.
+
 **Without a backup password, store that file like a password.** It includes
 private data and access keys: anyone who has it can read everything in it
 and, if they restore it somewhere, use those keys. Keep it in a password
@@ -50,8 +55,7 @@ up. The small model palaia downloads to find notes by meaning (about
 90 MB) is downloaded again the first time a restored install needs it.
 Leaving them out costs you nothing.
 
-<!-- screenshot: Settings › Backups with the Download backup button and its
-     security note visible -->
+![The Backups page in Settings with the Download backup button, the note that the file includes access keys, and the backup password below](./images/backup-download.webp)
 
 ## Encrypt your backups with a password
 
@@ -110,7 +114,8 @@ backup:
 dashes. `path` has to be the full path as palaia sees it (in Docker, the
 path inside the container; see below), and the folder is created if it
 isn't there. `keep_last` deletes the oldest backup files in that folder
-once there are more than that many. Every file named
+once there are more than that many; without a `keep_last` line, palaia keeps
+the newest 7. Every file named
 `palaia-backup-….tar.gz` or `palaia-backup-….zip` counts, also one you put
 there yourself, so give palaia a folder of its own; other files are never
 touched. Write `keep_last: null` to keep every one of them.
@@ -243,8 +248,7 @@ the dashboard also raises an event, which you can route to a notification
 like any other — including telling a scheduled one apart from one you
 started.
 
-<!-- screenshot: Settings › Backups — the configured folders, each with its
-     last backup and a "Back up now" action, and the schedule below -->
+![Automatic backups with one folder: its last backup, the Back up now button and the next run](./images/backup-folders.webp)
 
 ## Copy notes to Git
 
@@ -460,7 +464,9 @@ saved it in. The `chown` hands the files back to the user palaia runs as (`1000`
 palaia cannot open its databases after a restore from an older backup.
 
 Open the dashboard once it's back up — everything should look exactly the
-way it did when you took the backup, including your connected tools.
+way it did when you took the backup, including your connected tools. The
+exception is what add-ons saved for themselves, which is not in a backup
+(see [Back up](#back-up)).
 Setting this up on a brand-new machine works the same way: install palaia
 there first (so the empty saved-data location exists), then run the
 restore steps against it before connecting anything.

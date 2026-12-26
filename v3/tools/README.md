@@ -164,3 +164,25 @@ the tool that uses it locally.
    The key is validated at load (base64, 32 raw bytes) and is deliberately
    settable *only* in this owner-only file — no REST route or dashboard
    control can move a hub's trust anchor.
+
+## `release_batch_gate.py` — no release without a green batch
+
+`v3-cut-release.yml` runs it before it creates a tag. It passes only when the
+commit is on `main` and a `v3-ci-batch.yml` run on exactly that commit
+succeeded with every required job run, none skipped. It starts no batch.
+
+## `check_ai_tool_installers.py` — the AI tools' installer addresses (SPEC-701)
+
+Checks that each official installer address the AI tools helper runs still
+answers with a shell script; nothing is run. It runs in every CI batch and on
+pull requests that change the helper, the script or
+`v3-ai-tools-probe.yml`.
+
+## `release-dry-run.sh` — the release steps without publishing (SPEC-506)
+
+Runs the release-time checks against `v3/VERSION` and shows what a release
+would tag and push, without pushing anything.
+
+## `build-mcpb/` — the Claude Desktop extensions
+
+See [`build-mcpb/README.md`](build-mcpb/README.md).

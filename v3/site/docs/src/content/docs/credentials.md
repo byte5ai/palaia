@@ -142,9 +142,10 @@ screen shows it in the history:
 
 ## Behind an outbound proxy
 
-If your palaia reaches the internet only through a proxy (the
-`HTTPS_PROXY` setting, common in company networks), keys still go only
-to addresses outside your private networks. palaia looks up where the
+If your palaia reaches the internet only through a proxy (the **Proxy** route
+under [Settings › Network route](/network-route/), or the `HTTPS_PROXY` setting,
+common in company networks), keys still go only to addresses outside your
+private networks. palaia looks up where the
 service's name points itself, checks that address, and asks the proxy
 to connect to exactly that address, not to the name. Otherwise the proxy
 would look up the name on its own and could end up inside your network.
@@ -155,8 +156,9 @@ palaia must be able to look up the service's name for this. A proxy
 that only allows connections to names it knows refuses a connection to
 a bare address. The request then fails with "could not be reached
 through the hub's outbound proxy", and the key goes nowhere else. Allow
-connections to the service's addresses on the proxy. Keys do not go
-through a SOCKS proxy; use an HTTP or HTTPS proxy.
+connections to the service's addresses on the proxy. A SOCKS proxy
+named in `HTTPS_PROXY` cannot carry keys: use an HTTP or HTTPS proxy there, or
+enter the SOCKS proxy under **Settings › Network route** instead.
 
 ## The `palaia` command on your computer
 

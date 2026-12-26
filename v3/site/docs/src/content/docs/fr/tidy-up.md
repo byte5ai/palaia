@@ -8,7 +8,7 @@ translated_from:
   what-a-run-does: "658e0600c8"
   what-it-never-does: "ea743503fe"
   the-journal-and-undo: "ff8260d8c6"
-  which-model-and-what-it-costs: "5677f581f7"
+  which-model-and-what-it-costs: "47de214ea9"
 ---
 
 Une mémoire s'effiloche avec le temps. Le même fait se retrouve dans trois
@@ -132,3 +132,8 @@ fixée là-bas s'applique : quand elle est atteinte, les passages sont mis
 en pause jusqu'au mois suivant et le journal l'indique. Chaque groupe de
 notes correspond à un court appel au modèle ; une mémoire inchangée n'en
 fait aucun.
+
+Quand le modèle choisi ne peut pas travailler (l'outil d'IA est déconnecté
+ou n'est plus installé, palaia ne peut pas l'exécuter en sécurité sur ce
+serveur, ou la clé d'API a atteint sa limite mensuelle), l'Aperçu indique
+**palaia ne peut pas ranger pour l'instant**, avec **Corriger**.

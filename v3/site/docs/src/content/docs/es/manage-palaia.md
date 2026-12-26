@@ -4,9 +4,9 @@ description: Permite que una app de IA cambie los ajustes de palaia e inicie sus
 translated_from:
   _frontmatter: "efa4438dc7"
   _intro: "c33f3a1878"
-  what-an-allowed-app-can-do: "6cf524e14e"
+  what-an-allowed-app-can-do: "dc4eb3b73b"
   only-you-in-the-dashboard: "6a3d150b4e"
-  it-says-what-happens-before-it-happens: "801a467891"
+  it-says-what-happens-before-it-happens: "eba15001f8"
   allow-an-app: "91a1924814"
   see-what-it-did: "e75c4d2650"
   take-it-back: "b2316ed4ad"
@@ -32,21 +32,27 @@ se lista [más abajo](#only-you-in-the-dashboard)):
   instala la actualización, el mismo que muestra Ajustes › Actualizaciones
   (consulta [Más adelante: actualizar](/install/#later-updating)).
 - **Ajustes**: leer y cambiar todos los ajustes de **Ajustes › Acceso e
-  inicio de sesión** y **Ajustes › Actualizaciones**, y reiniciar palaia.
+  inicio de sesión**, **Ajustes › Ruta de red** y **Ajustes ›
+  Actualizaciones**, y reiniciar palaia.
 - **Copias de seguridad**: listar los destinos de copia de seguridad, hacer
   una ahora y configurar, ejecutar o detener **Copiar notas a Git** para una
   memoria.
-- **Memorias**: crear una, cerrar una temporal, copiar notas a una permanente,
-  decidir sobre propuestas de revisión, importar notas.
+- **Memorias**: crear una, cerrar una temporal, copiar notas a una
+  permanente, decidir sobre propuestas de revisión, importar notas,
+  configurar, ejecutar y deshacer el orden.
 - **Conexiones**: listar las apps conectadas, crear una clave de acceso,
   revocar una, y conceder o retirar este mismo permiso a otra app.
-- **Complementos y herramientas**: instalar, actualizar, cambiar los ajustes,
-  activar o desactivar y quitar complementos, cambiar conjuntos de
-  herramientas, conectar servidores externos, guardar secretos.
+- **Complementos y herramientas**: instalar, actualizar, cambiar los
+  ajustes, activar o desactivar y quitar complementos, cambiar conjuntos de
+  herramientas, conectar servidores externos, guardar secretos, borrar los
+  datos que conservó un complemento quitado.
 - **Herramientas de IA y modelo**: instalar una herramienta de IA en tu
   servidor, iniciar sesión en ella con tu cuenta (la app te da el enlace y el
   código), cerrar su sesión y elegir qué modelo ordena tus memorias. Consulta
   [Herramientas de IA en tu servidor](/ai-tools/).
+- **Agentes y reglas de agentes**: crear [agentes de
+  palaia](/palaia-agents/) y ejecutarlos, y cambiar las
+  [reglas](/agent-rules/) que reciben tus agentes de programación.
 - **Mensajes, Telegram, automatizaciones y webhooks**: lo mismo que sus
   páginas del panel.
 
@@ -82,15 +88,16 @@ administrar palaia. Las haces tú en el panel:
 Algunos cambios son difíciles de deshacer o interrumpen palaia un momento,
 por ejemplo: instalar una actualización, reiniciar, cambiar quién puede
 llegar a palaia, instalar, actualizar o quitar un complemento o cambiar sus
-ajustes, instalar una herramienta de IA o cerrar su sesión, pasar a una clave
-de API de pago, cerrar una memoria, importar notas, detener una copia en Git,
-revocar una conexión, borrar un conjunto de herramientas, un secreto, una
-automatización o un webhook, quitar un bot, una regla o un permiso de envío
-de Telegram, desconectar un servidor externo, crear una clave de acceso que
-pueda administrar palaia o dejar que otra app lo administre. Para estos
-casos, la app recibe primero una descripción sencilla de lo que pasaría
-(«Nothing was changed yet. This would: …») y se le pide que lo consulte
-contigo. palaia solo lo hace cuando la app vuelve a llamar con tu
+ajustes, instalar una herramienta de IA o cerrar su sesión, pasar a una
+clave de API de pago, cerrar una memoria, importar notas, detener una copia
+en Git, revocar una conexión, borrar un conjunto de herramientas, un
+secreto, una automatización o un webhook, quitar un bot, una regla o un
+permiso de envío de Telegram, desconectar un servidor externo, cambiar o
+borrar un agente de palaia, cambiar las reglas de agentes, crear una clave
+de acceso que pueda administrar palaia o dejar que otra app lo administre.
+Para estos casos, la app recibe primero una descripción sencilla de lo que
+pasaría («Nothing was changed yet. This would: …») y se le pide que lo
+consulte contigo. palaia solo lo hace cuando la app vuelve a llamar con tu
 conformidad.
 
 Si un cambio cortara la propia conexión de la app (revocar su propia clave,

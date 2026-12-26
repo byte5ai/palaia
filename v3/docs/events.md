@@ -56,7 +56,7 @@ write.
 | `ts` | number | Unix timestamp (seconds, float) when the envelope was built. |
 | `vault` | string \| null | The vault this event concerns, when there is one. |
 | `permalink` | string \| null | The entry this event concerns, when there is one. |
-| `origin` | string | Which subsystem published it: `vault`, `hub`, `auth`, `inbox`, `index`, `doctor`, `gateway`, `curator`, `stash`, `market`, `directory`, `messenger`, `telegram`, `admin`, `credentials`. New subsystems add new values here — a consumer must not treat this as a closed set. |
+| `origin` | string | Which subsystem published it: `vault`, `hub`, `auth`, `inbox`, `index`, `gateway`, `curator`, `stash`, `market`, `directory`, `messenger`, `telegram`, `admin`, `credentials`, `backup`, `devices`, `agents`, `consolidation`, `targets`, `agent_rules`, `dashboard`, `automations`, `automations_test`. New subsystems add new values here — a consumer must not treat this as a closed set. |
 | `data` | object | Event-specific payload (§3). May also repeat `vault`/`permalink` for a consumer reading only `data`. |
 | `id` | string | Stable idempotency key for this occurrence — unchanged across webhook retries of the same delivery. |
 | `schema_version` | integer | Currently `1`. See §5. |
@@ -73,15 +73,17 @@ deliveries carry the same JSON as the POST body (§4).
 |---|---|---|---|
 | `hub.started` | `hub` | `version`, `mode` | The hub's ASGI app finishes starting up. |
 | `hub.mode_changed` | `hub` | `from_mode`, `to_mode`, `restart_required`, `changed_keys` | The `POST /api/mode` exposure wizard endpoint (SPEC-205) accepts and persists an operating-mode/exposure change. `restart_required` is `true` whenever the change needs a hub restart to actually take effect (a mode/host/auth change) — a pure `exposure.public_url`/`exposure.tunnel` update needs none. |
-| `client.connected` | `auth` | `token_id`, `client_name`, `profile` | A client token's *first* successful verification this process (mirrors `TokenInfo.last_used_at`'s own "resets on restart" trade — see `palaia_hub.auth.store`). |
+| `hub.restarting` | `hub` | (empty) | The owner asks the dashboard to restart the hub, just before it shuts down. |
+| `client.connected` | `auth` | Access key: `token_id`, `client_name`, `profile`. Owner-account (OAuth) sign-in: `client_id`, `profile`, `auth_method` (`oauth`) | The *first* successful verification of an access key, or of a signed-in client, since the hub started. It fires again after every restart. |
 | `memory.entry.created` | `vault` | `path`, `checksum`, `external`, `kind`, `actor` | A new note lands in a vault (including a rename target, and a `capture` call's underlying write — see also `inbox.captured` below). |
 | `memory.entry.updated` | `vault` | `path`, `checksum`, `previous_checksum`, `external`, `kind`, `actor` (also carries an `EntityRenamed`'s `previous_permalink`/`title`/`previous_title`/`rewritten_links` when the update was a rename) | A note's content or identity changes in place. |
 | `memory.entry.deleted` | `vault` | `path`, `external`, `kind`, `actor` | A note is removed from a vault. |
 | `memory.entry.moved` | `vault` | `path`, `previous_path`, `checksum`, `external`, `kind`, `actor` | A note changes path while keeping its identity — including watcher-observed external renames. |
+| `memory.vault.created` | `dashboard` | `key`, `purpose` | A new memory is created (dashboard or `POST /api/vaults`). |
 | `inbox.captured` | `inbox` | `permalink`, `capture_id`, `title`, `source`, `duplicate` | A `capture` tool call lands (or acknowledges a duplicate of) an `inbox/` note. Fires *in addition to* the `memory.entry.created` the underlying write itself produces — this event is the semantic "something was captured" signal; the other is the general "a file changed" signal. |
 | `index.reindexed` | `index` | `count` | A vault's index finishes a full rebuild from files. |
 | `index.embed_backlog_drained` | `index` | `embedded`, `actors` | The embed backlog reaches zero after a batch of work (not fired on every batch — only once the backlog is actually caught up). `actors` names who made the changes it embedded (a palaia agent is never started by the indexing of its own notes). |
-| `doctor.finding` | `index` | `code`, `severity`, `detail` | One `verify()` finding — fired once per finding, not once per `verify()` call. |
+| `doctor.finding` | `index`, `curator`, `consolidation`, `agents` | `code` and `severity`, plus: from `index` and `curator` `detail` (the curator adds `vault`, `fix` and, for one note, `permalink`); from `consolidation` `vault` and `message`; from `agents` (`agent.failing`) `agent` and `message` | One problem found: one `verify()` finding (once per finding, not once per `verify()` call), or one of the failures named in §3.1, §3.14 and §3.15. |
 
 `actor` on a `memory.entry.*` event is the AI app whose call made the change, as its access key names it ("Claude Code CLI"). It is absent for palaia's own writes, for an external edit, and for a connection that signed in with the owner's account instead of an access key.
 
@@ -93,12 +95,14 @@ of them ignores them.
 
 | Event | `data` | Fires when |
 |---|---|---|
-| `curator.capture.ingested` | the capture record: `capture_id`, `permalink`, `outcome`, `targets`, `attempts`, `reason`, `self_reported`, `duration_seconds` | A real vault note is verified to carry a capture's provenance line — the capture is filed and its `inbox/` entry removed. |
+| `curator.capture.ingested` | the capture record: `capture_id`, `permalink`, `outcome`, `targets`, `attempts`, `reason`, `self_reported`, `duration_seconds`, `vault`, `retired` | A real vault note is verified to carry a capture's provenance line — the capture is filed and its `inbox/` entry removed. |
 | `curator.capture.needs_review` | same shape | Only a `review/` proposal carries it: a human decision is pending, and the capture is done. |
 | `curator.capture.unverified` | same shape | Nothing in the vault carries it. The capture stays, with a `- [curation-failed]` line appended. Also raises a `doctor.finding`. |
 | `curator.capture.retired` | same shape (`retired: true`) | The retry cap is reached; the capture is stamped `status: curation-failed` and will not be retried. |
-| `curator.run.finished` | `vault`, `pending`, `sessions`, `records`, `summary` | One curation pass over one vault ends (including a pass that found an empty inbox). |
-| `curator.proposal.applied` | `permalink`, `status`, `operations`, `applied`, `reason` | An approved proposal's plan ran to completion. |
+| `curator.run.finished` | `vault`, `pending`, `sessions`, `records`, `limit_hit`, `not_started`, `summary` | One curation pass over one vault ends (including a pass that found an empty inbox). |
+| `curator.run.limit_reached` | `vault`, `reason` | The model's usage or spending limit stops a pass. Also raises a `doctor.finding` (`model-limit-reached`). |
+| `curator.run.not_started` | `vault`, `reason` | No session with the chosen model could be started. Also raises a `doctor.finding` (`model-session-not-started`). |
+| `curator.proposal.applied` | `vault`, `permalink`, `status`, `operations`, `applied`, `reason` | An approved proposal's plan ran to completion. |
 | `curator.proposal.apply_failed` | same shape | An operation failed mid-plan; the proposal is stamped `apply-failed` and a `doctor.finding` is raised. |
 | `curator.proposal.manual` | same shape | The proposal carries no executable plan (or an unparseable one) — a human has to apply it. |
 
@@ -115,6 +119,7 @@ of them ignores them.
 | `gateway.profile.created` | `gateway` | `path`, `vaults`, `stash` | `POST /api/gateway/profiles` creates a new MCP profile. |
 | `gateway.profile.updated` | `gateway` | `path`, `vaults`, `stash` | `PATCH /api/gateway/profiles/{path}` changes an existing profile's label, mounted vaults, or stash flag. |
 | `gateway.profile.deleted` | `gateway` | `path` | `DELETE /api/gateway/profiles/{path}` removes a profile. |
+| `gateway.vault.updated` | `gateway` | `key`, `name`, `tool_renames` | A memory's gateway name or tool names are changed. |
 
 ### 3.4 External MCP server events (SPEC-302, additive)
 
@@ -128,7 +133,7 @@ included in `data` at all.
 | `gateway.upstream.up` | `gateway` | `upstream`, `display_name`, `namespace`, `kind`, `detail`, `tool_count` | A probe (periodic or `POST /api/gateway/upstreams/{key}/probe`) reaches an external server that was previously unreachable or never checked. `detail` is the same one-line status the REST surface shows. |
 | `gateway.upstream.down` | `gateway` | same shape (`tool_count` is `0`) | A probe cannot reach a server that was up, or the first check of a server fails. `detail` says why, in plain language. |
 | `gateway.upstream.connected` | `gateway` | `upstream`, `display_name`, `kind`, `namespace`, `profiles` | `POST /api/gateway/upstreams` connects a new external server. |
-| `gateway.upstream.updated` | `gateway` | `upstream`, `display_name`, `enabled`, `profiles` | `PATCH /api/gateway/upstreams/{key}` changes one (including switching it off). |
+| `gateway.upstream.updated` | `gateway` | `upstream`, `display_name`, `enabled`, `profiles` (and `sign_in_removed: true` when a new address dropped the stored sign-in) | `PATCH /api/gateway/upstreams/{key}` changes one (including switching it off). |
 | `gateway.upstream.disconnected` | `gateway` | `upstream` | `DELETE /api/gateway/upstreams/{key}` removes one; every profile that mounted it is rebuilt without it. |
 
 ### 3.5 Marketplace install/lifecycle events (SPEC-304, additive)
@@ -179,7 +184,7 @@ it.
 | Event | Origin | `data` fields | Fires when |
 |---|---|---|---|
 | `message.sent` | `messenger` | the envelope metadata above | `messenger_send` mints an envelope — once per envelope, so a broadcast fires this once per resolved recipient. (SPEC-405) The owner's `POST /api/messenger/send` mints one the same way, with `from: "owner"`. |
-| `message.received` | `messenger` | same shape (`state: delivered`) | `messenger_check` — or a Claude Code channel's wait call (`docs/messenger.md` §8) — hands an envelope to its recipient. Fires exactly once per envelope, not on every poll: a checked envelope is `delivered` and is never handed over again. |
+| `message.received` | `messenger` | same shape (`state: delivered`) | `messenger_check` — or a Claude Code channel's wait call (`docs/messenger.md` §8) — hands an envelope to its recipient. Fires exactly once per envelope, when it is first handed over (or acknowledged without a check first). An envelope that was never acknowledged is handed over again by a later check, without a second event. |
 | `message.expired` | `messenger` | same shape | The TTL sweep deletes an envelope past its `expires_at` (default 24h, per-message override up to 7 days), or (SPEC-405) the owner ends a conversation via `POST /api/messenger/threads/{id}/end`, which expires only that thread's still-`pending` copies. Either way: the row and its body are gone; this event is all that is left of it. |
 
 Bodies reach exactly two places: the recipient, through `messenger_check`'s
@@ -197,14 +202,14 @@ liveness snapshot, carried over unchanged from before this SPEC.
 No new event names — §3.6/§3.7's tables above already say where the two
 owner-only writes land. What SPEC-405 actually adds:
 
-* **Two owner-only REST writes**, both behind
+* **Three owner REST writes**, all behind
   `palaia_hub.admin_session`'s sign-in-and-CSRF gate: `POST
   /api/directory/{handle}/deregister` (no session secret — the owner's
   signed-in session is the stronger proof) and `POST /api/messenger/send`
   (compose and send as the owner; `POST /api/messenger/threads/{id}/end`
-  ends a conversation). None of the three is exposed as an MCP tool —
-  MASTERPLAN §5.7's rule that destructive administration stays
-  dashboard-only.
+  ends a conversation). An AI app allowed to manage palaia (`hub:admin`) can
+  do the same three through the admin tools `palaia_session_remove`,
+  `palaia_message_send` and `palaia_conversation_end`.
 * **The dashboard's Live sessions tab** (AI apps), reading the directory and message
   flows live off this same SSE bus (`session.*`/`message.*` — no polling
   loop) and driving the three writes above.
@@ -362,6 +367,17 @@ agent text, a hook's command or a file's content: only what changed and where.
 |---|---|---|---|
 | `agent_rules.changed` | `agent_rules` | `what` (`rule`, `project`, `text`, `hook`, `settings` or `device`), `id`, `change` (`created`, `edited`, `removed`, `restored`, `stopped` or `resumed`), `by`, `revision` | The owner changed a rule, a project, an agent text, a hook or a setting, or stopped or resumed a computer, on the dashboard or with an admin tool. A refused change fires nothing |
 | `agent_rules.device_conflict` | `agent_rules` | `device`, `slot`, `path`, `state` (`changed`, `removed` or `damaged`) | A computer reported that palaia's block in one of its instruction files was edited by hand, removed or broken, the first time it reports that state for that file. palaia left the file as it was |
+
+### 3.18 Stash events (SPEC-202, additive)
+
+`origin` is `stash`. No event carries a stored value.
+
+| Event | `data` | Fires when |
+|---|---|---|
+| `stash.set` | `namespace`, `key`, `size_bytes`, `evicted` | A value is written |
+| `stash.get` | `namespace`, `key`, `found` | A value is read, found or not |
+| `stash.del` | `namespace`, `key`, `deleted` | A delete is asked for |
+| `stash.evicted` | `namespace`, `key` | A write pushed this entry out to make room |
 
 ## 4. Outbound webhooks
 

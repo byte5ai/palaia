@@ -1,8 +1,8 @@
 # palaia Access Modes & the Exposure Wizard
 
 > **Normative.** Implements [SPEC-205](../specs/SPEC-205-modes-exposure.md):
-> the REST surface behind `palaia_hub.modes`, and the dashboard's "Access
-> mode" page (`v3/web/src/routes/Exposure.tsx`). MASTERPLAN §5.5 is the
+> the REST surface behind `palaia_hub.modes`, and the dashboard's **Settings ›
+> Access & sign-in** page (`v3/web/src/routes/Exposure.tsx`). MASTERPLAN §5.5 is the
 > binding policy this document explains, not re-derives.
 
 ## 1. The three modes, and what actually changes
@@ -52,6 +52,7 @@ dashboard itself on the internet too.
   "auth_enabled": true,
   "oauth_enabled": false,
   "oauth_issuer": null,
+  "dashboard_require_sign_in": null,
   "public_url": null,
   "tunnel": null
 }
@@ -64,8 +65,8 @@ hub does not pretend a running gateway/OAuth server reconfigured itself
 live; `restart_required` says so honestly instead.
 
 `POST /api/mode` accepts any subset of `mode`, `host`, `auth_enabled`,
-`oauth_enabled`, `oauth_issuer`, `public_url`, `tunnel` — omitted fields
-keep their current value. Two things happen on every call, success or
+`oauth_enabled`, `oauth_issuer`, `dashboard_require_sign_in`, `public_url`,
+`tunnel` — omitted fields keep their current value. Two things happen on every call, success or
 refusal:
 
 - **An audit entry** is appended to `mode_audit.jsonl` under the hub's home
@@ -80,28 +81,23 @@ refusal:
   round-trip mode that preserves comments, so this edits the file as text
   rather than re-serializing it).
 
-A change to `mode`, `host`, `auth_enabled`, `oauth.enabled` or
-`oauth.issuer` needs a hub restart to take effect (those build the
+A change to `mode`, `host`, `auth_enabled`, `oauth.enabled`,
+`oauth.issuer` or `dashboard.require_sign_in` needs a hub restart to take effect (those build the
 gateway/OAuth wiring once, at startup). A change to only
 `exposure.public_url`/`exposure.tunnel` is live immediately — nothing at
 startup depends on either; they exist purely to back the wizard's own UI
 (the connect-a-client page's filled-in address, the self-test's target).
 
-**Deviation, stated plainly:** the dashboard's Settings › Access & sign-in page changes
-`mode` and the sign-in requirement only. `host`, `oauth.enabled` and
-`oauth.issuer` are accepted by the API (so a future page, or `curl`, can
-set them) but are not yet exposed as form fields in the wizard itself —
-enabling OAuth sign-in for claude.ai/ChatGPT today means setting
-`oauth.enabled`/`oauth.issuer` in `config.yaml` by hand (the onboarding
-wizard's first step, or SPEC-108's `palaia oauth set-password`, sets
-the account itself). The wizard
-surfaces the *result* the moment it is configured (§4 below) even though
-it does not yet drive the configuration.
+The dashboard's Settings › Access & sign-in page sends the mode; for Cloud
+and Public also the public address (stored as `public_url` and as the OAuth
+issuer, with `oauth.enabled` turned on) and the kind of tunnel; and the two
+switches for AI apps' access keys (`auth_enabled`) and the dashboard's
+sign-in (`dashboard_require_sign_in`). Only `host` has no form field.
 
 ## 3. Tunnel guidance
 
-`POST /api/exposure/tunnel` with `{"kind": "tailscale" | "cloudflared", "hostname"?: string, "local_port"?: number}`
-returns a ready-to-use config plus the commands that apply it. Both
+`POST /api/exposure/tunnel` with `{"kind": "tailscale" | "cloudflared", "hostname"?: string, "local_port"?: number, "mode"?: "cloud" | "open"}`
+(without `mode`, the configured one) returns a ready-to-use config plus the commands that apply it. Both
 providers scope what they forward to exactly what the current mode needs:
 
 - **Cloud mode** forwards only `/mcp`, `/oauth`, `/.well-known`,
@@ -137,8 +133,7 @@ Each check's `detail`, and `error` when the test stopped, is an English
 sentence. Each also comes as a stable `code` with the values it names in
 `params` (`error_code` and `error_params` for `error`; the codes are
 `palaia_hub.modes.selftest.SelfTestCode`), so the dashboard words the
-result in the reader's language — the first-run setup in German or English
-(issue #734).
+result in the reader's language, in the first-run setup too (issue #734).
 
 The address comes from the request, so the hub fetches only an `https` URL
 whose host resolves to public addresses — or to Tailscale's, where MagicDNS
@@ -158,7 +153,10 @@ itself a failure (status ≥ 400). A legitimate burst of successful traffic
 "mcp-hub daily re-login incident" this hub must not reproduce — is never
 throttled; repeated *failed* logins, token requests or registrations are.
 Covers `/oauth/token`, `/oauth/login`, `/oauth/register`, `/oauth/revoke`,
-`/oauth/logout`, and `POST /api/auth/tokens`.
+`/oauth/logout`, and `POST /api/auth/tokens`. Telegram's webhook has one
+shared bucket per caller for every bot: the `401`s under
+`/telegram/webhook/` (a wrong secret header) count, Telegram's own
+deliveries never do.
 
 **SPEC-502 added two things to this** (see
 [security/threat-model.md](security/threat-model.md) §5):
@@ -250,12 +248,15 @@ operator can confirm it (`auto: false`, `passed: null`):
 | The owner account has its own password | Auto when the caller has OAuth-store access to check; manual otherwise. Open mode additionally *refuses to load* without it — see [dashboard-signin.md](dashboard-signin.md) §5. |
 | You understand the dashboard itself is now public | Always manual — a conscious choice, not a fact to verify. |
 
-## 7. Why this stays dashboard-only
+## 7. No MCP App
 
 Per `docs/design/principles.md`'s access table and MASTERPLAN §4 rule 8's
 standing question ("is an MCP App the right surface for this?"): **no** —
 access mode, exposure and token revocation change the attack surface
-itself, which is exactly the category of action Lume's principles reserve
-for the dashboard alone, never an in-chat surface. Every route in this
-document is under `/api/mode` and `/api/exposure`, not part of any MCP
-tool family, and the dashboard page is not wrapped as an MCP App.
+itself, so the dashboard page is not wrapped as an MCP App.
+
+A key that may manage palaia does reach these settings through plain tools:
+`palaia_exposure_status`, `palaia_tunnel_guidance` and
+`palaia_exposure_selftest` read and test, and `palaia_settings_set` changes
+the same settings as `POST /api/mode`, only with `confirm: true` (without it
+the tool answers with what would change).

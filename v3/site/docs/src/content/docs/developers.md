@@ -47,9 +47,10 @@ A few details a client author runs into:
   Code and ChatGPT do. Dynamic client registration still works, kept for
   older clients.
 - Every client that signs in this way is a public client, with `PKCE` and
-  no secret or key of its own. A metadata document must offer `none` among
-  its `token_endpoint_auth_methods_supported`; a sign-in request that sends
-  a secret anyway gets `invalid_client`.
+  no secret or key of its own. A metadata document that lists
+  `token_endpoint_auth_methods_supported` must include `none` there (without
+  that list, it must not name another `token_endpoint_auth_method`); a
+  sign-in request that sends a secret anyway gets `invalid_client`.
 - The one exception is a machine client the server's operator sets up with
   `palaia oauth machine-client --name <name> --profile <tool set>` (for
   example `default` for `/mcp/default`): it gets a secret and signs in with

@@ -4,9 +4,9 @@ description: Permetti a un'app di AI di cambiare le impostazioni di palaia e avv
 translated_from:
   _frontmatter: "efa4438dc7"
   _intro: "c33f3a1878"
-  what-an-allowed-app-can-do: "6cf524e14e"
+  what-an-allowed-app-can-do: "dc4eb3b73b"
   only-you-in-the-dashboard: "6a3d150b4e"
-  it-says-what-happens-before-it-happens: "801a467891"
+  it-says-what-happens-before-it-happens: "eba15001f8"
   allow-an-app: "91a1924814"
   see-what-it-did: "e75c4d2650"
   take-it-back: "b2316ed4ad"
@@ -30,21 +30,27 @@ Quasi tutto ciò che la dashboard può cambiare o avviare (ciò che resta a te �
   funziona dove la dashboard ha il pulsante **Aggiorna ora**. Dove non c'è, l'app ti dà
   invece l'unico comando che installa l'aggiornamento, lo stesso che mostra
   Impostazioni › Aggiornamenti (vedi [In seguito: aggiornare](/install/#later-updating)).
-- **Impostazioni**: leggere e cambiare ogni impostazione in **Impostazioni › Accesso e
-  login** e **Impostazioni › Aggiornamenti**, e riavviare palaia.
+- **Impostazioni**: leggere e cambiare ogni impostazione in **Impostazioni ›
+  Accesso e login**, **Impostazioni › Percorso di rete** e **Impostazioni ›
+  Aggiornamenti**, e riavviare palaia.
 - **Backup**: elencare le destinazioni di backup, farne partire uno subito, e
   configurare, avviare o fermare **Copia le note su Git** per una memoria.
-- **Memorie**: crearne una, chiuderne una temporanea, copiare note in una permanente,
-  decidere sulle proposte di revisione, importare note.
+- **Memorie**: crearne una, chiuderne una temporanea, copiare note in una
+  permanente, decidere sulle proposte di revisione, importare note,
+  configurare, avviare e annullare il riordino.
 - **Connessioni**: elencare le app collegate, creare una chiave di accesso, revocarne
   una, e concedere o ritirare proprio questo permesso a un'altra app.
 - **Componenti aggiuntivi e strumenti**: installare, aggiornare, cambiare le
-  impostazioni, attivare o disattivare e rimuovere componenti aggiuntivi, cambiare i set
-  di strumenti, collegare server esterni, conservare segreti.
+  impostazioni, attivare o disattivare e rimuovere componenti aggiuntivi,
+  cambiare i set di strumenti, collegare server esterni, conservare segreti,
+  cancellare i dati conservati di un componente aggiuntivo rimosso.
 - **Strumenti di AI e modello**: installare uno strumento di AI sul tuo server, farlo
   accedere al tuo account (l'app ti dà il link e il codice), farlo uscire, e scegliere
   quale modello archivia e riordina le tue memorie. Vedi [Strumenti di AI sul tuo
   server](/ai-tools/).
+- **Agenti e regole degli agenti**: creare [agenti di
+  palaia](/palaia-agents/) e avviarli, e cambiare le [regole](/agent-rules/)
+  che ricevono i tuoi agenti di programmazione.
 - **Messaggi, Telegram, automazioni e webhook**: le stesse cose delle loro pagine nella
   dashboard.
 
@@ -73,17 +79,20 @@ nella dashboard:
 
 ## Dice cosa succede prima che succeda {#it-says-what-happens-before-it-happens}
 
-Alcune modifiche sono difficili da annullare o interrompono palaia per un momento, per
-esempio: installare un aggiornamento, riavviare, cambiare chi può raggiungere palaia,
-installare, aggiornare o rimuovere un componente aggiuntivo o cambiarne le impostazioni,
-installare o far uscire uno strumento di AI, passare a una chiave API a pagamento,
-chiudere una memoria, importare note, fermare una copia su git, revocare una
-connessione, cancellare un set di strumenti, un segreto, un'automazione o un webhook,
-rimuovere un bot, una regola o un permesso di invio di Telegram, scollegare un server
-esterno, creare una chiave di accesso che può gestire palaia, o permettere a un'altra app
-di gestirlo. Per queste l'app riceve prima una descrizione semplice di cosa
-succederebbe ("Nothing was changed yet. This would: …") e le viene chiesto di
-confermare con te. Solo quando chiama di nuovo con il tuo consenso palaia lo fa.
+Alcune modifiche sono difficili da annullare o interrompono palaia per un
+momento, per esempio: installare un aggiornamento, riavviare, cambiare chi
+può raggiungere palaia, installare, aggiornare o rimuovere un componente
+aggiuntivo o cambiarne le impostazioni, installare o far uscire uno
+strumento di AI, passare a una chiave API a pagamento, chiudere una memoria,
+importare note, fermare una copia su git, revocare una connessione,
+cancellare un set di strumenti, un segreto, un'automazione o un webhook,
+rimuovere un bot, una regola o un permesso di invio di Telegram, scollegare
+un server esterno, cambiare o cancellare un agente di palaia, cambiare le
+regole degli agenti, creare una chiave di accesso che può gestire palaia, o
+permettere a un'altra app di gestirlo. Per queste l'app riceve prima una
+descrizione semplice di cosa succederebbe ("Nothing was changed yet. This
+would: …") e le viene chiesto di confermare con te. Solo quando chiama di
+nuovo con il tuo consenso palaia lo fa.
 
 Se una modifica taglierebbe fuori la connessione dell'app stessa (revocare la sua
 chiave, ritirare il suo permesso, cancellare il set di strumenti che usa), la

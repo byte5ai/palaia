@@ -22,19 +22,24 @@ is listed [below](#only-you-in-the-dashboard)):
   same one Settings › Updates shows (see
   [Later: updating](/install/#later-updating)).
 - **Settings** — read and change every setting under **Settings › Access &
-  sign-in** and **Settings › Updates**, and restart palaia.
+  sign-in**, **Settings › Network route** and **Settings › Updates**, and
+  restart palaia.
 - **Backups** — list backup destinations, run one now, and set up, run or
   stop **Copy notes to Git** for a memory.
 - **Memories** — create one, close a temporary one, copy notes into a
-  lasting one, decide on review proposals, import notes.
+  lasting one, decide on review proposals, import notes, set up, run and
+  undo tidying up.
 - **Connections** — list connected apps, create an access key, revoke one,
   and allow or take back this very permission for another app.
 - **Add-ons and tools** — install, update, change the settings of, switch on
-  or off and remove add-ons, change tool sets, connect outside servers, store secrets.
+  or off and remove add-ons, change tool sets, connect outside servers,
+  store secrets, delete the data a removed add-on kept.
 - **AI tools and model** — install an AI tool on your server, sign it in
   to your account (the app hands you the link and the code), sign it out,
   and choose which model files and tidies up your memories. See
   [AI tools on your server](/ai-tools/).
+- **Agents and agent rules** — create [palaia agents](/palaia-agents/) and
+  run them, and change the [rules](/agent-rules/) your coding agents get.
 - **Messages, Telegram, automations and webhooks** — the same as their
   dashboard pages.
 
@@ -64,15 +69,15 @@ them yourself in the dashboard:
 
 ## It says what happens before it happens
 
-Some changes are hard to undo or interrupt palaia for a moment, for
-example: installing an update, restarting, changing who can reach palaia,
-installing, updating or removing an add-on or changing its settings,
-installing or signing out an AI
-tool, switching to a paid API key, closing a memory, importing notes,
-stopping a git copy, revoking a connection, deleting a tool set, a secret,
-an automation or a webhook, removing a Telegram bot, rule or sending
-permission, disconnecting an outside server, creating an access key that
-may manage palaia, or letting another app manage it. For these the app first gets a
+Some changes are hard to undo or interrupt palaia for a moment, for example:
+installing an update, restarting, changing who can reach palaia, installing,
+updating or removing an add-on or changing its settings, installing or
+signing out an AI tool, switching to a paid API key, closing a memory,
+importing notes, stopping a git copy, revoking a connection, deleting a tool
+set, a secret, an automation or a webhook, removing a Telegram bot, rule or
+sending permission, disconnecting an outside server, changing or deleting a
+palaia agent, changing agent rules, creating an access key that may manage
+palaia, or letting another app manage it. For these the app first gets a
 plain description of what would happen — "Nothing was changed yet. This
 would: …" — and is asked to check with you. Only when it calls again with
 your agreement does palaia do it.

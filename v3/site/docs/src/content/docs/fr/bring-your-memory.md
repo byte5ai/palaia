@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "bdac49a8f3"
+  what-you-can-count-on: "f88f599d12"
   three-ways-in: "07fe3b40a2"
   every-source: "c37f73c4b7"
 ---
@@ -43,31 +43,32 @@ n'as donc pas besoin de connaître les détails ci-dessous.
   notes qui contient aussi les fichiers de mémoire de Claude Code, on te
   demande lequel tu veux dire, au lieu que palaia devine et laisse tes
   notes de côté.
-- **L'import ne fait qu'ajouter.** Les notes arrivent dans leur propre dossier,
-  `imported/<source>/`, dans la mémoire que tu as choisie. Ce qu'une app de
-  chat ou un service de mémoire avait retenu sur toi (claude.ai, ChatGPT,
-  Gemini, MemPalace, Mem0, Zep, Supermemory, la mémoire LanceDB
-  d'OpenClaw et d'autres services de mémoire) arrive sous forme de courtes
-  entrées listées sous **À ranger** dans Mémoires, qu'un processus en
-  arrière-plan classe ensuite dans des notes (voir [Ta mémoire](/memory/)).
-  Ce processus utilise un modèle d'IA : il démarre donc dès que tu en
-  choisis un sous **Réglages › Modèle** (voir
-  [Outils d'IA sur ton serveur](/ai-tools/)) ; d'ici là, ces entrées
-  restent sous **À ranger**. MemPalace, Mem0, Zep et la mémoire LanceDB
-  d'OpenClaw peuvent aussi arriver directement sous forme de notes
-  terminées : demande-le à ton IA, ou ajoute `--as note` en ligne de
+- **L'import ne fait qu'ajouter.** Les notes arrivent dans leur propre
+  dossier, `imported/<source>/`, dans la mémoire que tu as choisie. Ce
+  qu'une app de chat ou un service de mémoire avait retenu sur toi
+  (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep, Supermemory, la mémoire
+  LanceDB d'OpenClaw et d'autres services de mémoire) arrive sous forme de
+  courtes entrées listées sous **À ranger** dans Mémoires, qu'un processus
+  en arrière-plan classe ensuite dans des notes (voir [Ta
+  mémoire](/memory/)). Ce processus utilise un modèle d'IA : il démarre donc
+  dès que tu en choisis un sous **Réglages › Modèle** (voir [Outils d'IA sur
+  ton serveur](/ai-tools/)) ; d'ici là, ces entrées restent sous **À
+  ranger**. Ces entrées peuvent aussi arriver directement sous forme de
+  notes terminées : demande-le à ton IA, ou ajoute `--as note` en ligne de
   commande.
 - **Le relancer est sans risque.** Ce qui est déjà arrivé est ignoré : tu
   peux donc répéter un import après avoir ajouté des choses dans l'ancien
   outil. Quand l'outil donne à chaque élément son propre identifiant (une
-  page Notion, une mémoire Mem0), palaia le reconnaît même après que tu
-  l'as renommé ou déplacé, et les liens vers lui mènent à la note qu'il a
-  déjà. Un élément dont le texte a changé n'est jamais importé une
-  deuxième fois : l'aperçu indique la note à mettre à jour à la main (pour
-  un élément arrivé avec un palaia plus ancien, ou dont l'entrée sous
-  **À ranger** a déjà été classée, il indique seulement qu'il est déjà
-  importé). Une page présente deux fois dans un même export n'arrive
-  qu'une fois.
+  page Notion, une mémoire Mem0), palaia le reconnaît même après que tu l'as
+  renommé ou déplacé, et les liens vers lui mènent à la note qu'il a déjà.
+  Un élément dont le texte a changé n'est jamais importé une deuxième fois :
+  l'aperçu indique la note à mettre à jour à la main (pour un élément arrivé
+  avec un palaia plus ancien, ou dont l'entrée sous **À ranger** a déjà été
+  classée, il indique seulement qu'il est déjà importé). Une page présente
+  deux fois dans un même export n'arrive qu'une fois. palaia v2 et
+  basic-memory font exception : une note dont tu as changé le titre dans
+  l'ancien outil arrive une deuxième fois, et pour une note dont le texte a
+  changé, il est seulement indiqué qu'elle est déjà importée.
 - **Tu décides s'il faut ranger ensuite.** Avant que l'import n'écrive
   quoi que ce soit, on te demande si palaia doit ranger la mémoire après
   coup : fusionner les doublons, classer les notes importées à leur place

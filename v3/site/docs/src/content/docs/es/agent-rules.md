@@ -7,7 +7,7 @@ translated_from:
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
   how-each-app-gets-them: "ab909a35b6"
-  keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
+  keep-agentsmd-and-claudemd-in-sync: "132f4af6b0"
   hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
   let-your-ai-manage-the-rules: "bcc5a300be"
@@ -108,7 +108,7 @@ tus reglas en palaia». La skill de palaia le dice lo mismo.
 
 En la pestaña **Archivos de agentes** escribes un **texto de agente
 global**, para todas las sesiones, y en la pestaña **Proyectos** un texto
-por proyecto. En cada ordenador que configures, palaia los escribe en los
+por proyecto, cada uno de hasta 8.000 caracteres. En cada ordenador que configures, palaia los escribe en los
 archivos que lee cada app:
 
 | App | Para todas las sesiones | En un proyecto que registraste |

@@ -4,13 +4,14 @@ description: I problemi concreti che capitano davvero, e cosa fare per ciascuno.
 translated_from:
   _frontmatter: "64d198b019"
   _intro: "e4cd60cacd"
-  first-let-the-hub-check-itself: "55f7288ae8"
-  sign-in-fails-immediately-every-time-for-every-ai-tool: "4a2367e8db"
+  first-let-the-hub-check-itself: "edc4e87eef"
+  sign-in-fails-immediately-every-time-for-every-ai-tool: "2adf1fcf50"
+  i-forgot-my-password: "d1217f23fe"
   chatgpt-can-look-things-up-but-wont-save-anything: "2a1bae4c0a"
   palaialocal-doesnt-resolve-on-my-network: "93abebddb3"
   is-my-ai-app-still-using-palaia: "3e76624d64"
-  how-do-i-know-a-save-actually-happened: "697dbcd0ed"
-  two-ai-tools-i-connected-dont-seem-to-know-the-same-things: "b80f38bad4"
+  how-do-i-know-a-save-actually-happened: "5650283432"
+  two-ai-tools-i-connected-dont-seem-to-know-the-same-things: "4f879061ec"
   after-the-update-to-rc17-an-ai-app-can-no-longer-use-a-credential: "6100216064"
   claude-shows-a-placeholder-instead-of-palaias-icon: "ec65823048"
   still-stuck: "7fd696cc31"
@@ -44,7 +45,7 @@ scambiare quel proxy per un rischio e rifiutarsi di scaricarli. Così ogni acces
 fallisce già al primo passaggio, per tutti gli strumenti, non solo per uno.
 
 Se questo descrive la tua configurazione, imposta questo nell'ambiente del tuo hub prima
-di avviarlo:
+di avviarlo, accanto a `HTTPS_PROXY`, che indica il tuo proxy:
 
 ```bash
 FASTMCP_SSRF_TRUST_PROXY=1
@@ -53,6 +54,25 @@ FASTMCP_SSRF_TRUST_PROXY=1
 Impostalo solo se lavori davvero dietro un proxy di cui ti fidi: dice al controllo di
 sicurezza di fidarsi di quello già configurato nel tuo ambiente, invece di disattivare
 il controllo in generale.
+
+## "Ho dimenticato la password" {#i-forgot-my-password}
+
+È la password del tuo account palaia, quella che chiede la pagina di accesso.
+Impostane una nuova sulla macchina dove gira il tuo hub (la pagina di accesso
+mostra gli stessi comandi sotto **Password dimenticata?**):
+
+```bash
+palaia oauth set-password --username <name>
+```
+
+Con Docker:
+
+```bash
+docker exec -it palaia palaia oauth set-password --username <name>
+```
+
+Il comando chiede due volte la nuova password. La password che cifra i tuoi
+backup è un'altra: vedi [Backup e ripristino](/backup-restore/).
 
 ## "ChatGPT riesce a consultare ma non salva niente" {#chatgpt-can-look-things-up-but-wont-save-anything}
 
@@ -101,9 +121,9 @@ ultima richiesta poi smette di aggiornarsi.
 
 Chiedilo direttamente allo strumento di AI: uno collegato bene ti dice in una breve riga
 cosa ha salvato, subito dopo averlo salvato. Per controllare in modo indipendente, apri
-la tua memoria nella dashboard in **Memorie**: i salvataggi nuovissimi compaiono prima
+la tua memoria nella dashboard in **Memorie**: ciò che un'app di AI annota di sua iniziativa compare prima
 nella sua cartella `inbox` (elencata in cima all'albero, come **Da riordinare**), e
-restano lì finché un passaggio in background non li archivia in una nota vera e propria;
+resta lì finché un passaggio in background non lo archivia in una nota vera e propria;
 quel passaggio parte non appena scegli un modello in **Impostazioni › Modello**. Vedi
 [La tua memoria](/memory/) per sapere cosa fa. Se qualcosa che ti aspettavi fosse
 salvato non compare da nessuna parte, probabilmente lo strumento non ha proprio chiamato
@@ -114,8 +134,9 @@ salvare da solo" di [Collega la tua AI](/connect/) per quello strumento.
 
 Controlla che puntino davvero entrambi alla *stessa* memoria: se ne hai più di una
 (lavoro e personale, per esempio), è facile collegare per sbaglio uno strumento a
-ciascuna. La pagina **App di AI** della dashboard mostra esattamente quale memoria
-raggiunge ogni connessione.
+ciascuna. Nella dashboard, **App di AI** › **Gestisci palaia** mostra il set di
+strumenti di ogni connessione, e **Impostazioni › Avanzate** mostra quali memorie
+contiene ogni set.
 
 ## "Dopo l'aggiornamento alla rc17, un'app di AI non riesce più a usare una credenziale" {#after-the-update-to-rc17-an-ai-app-can-no-longer-use-a-credential}
 

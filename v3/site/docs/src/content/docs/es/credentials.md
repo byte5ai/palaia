@@ -11,7 +11,7 @@ translated_from:
   use-it-from-your-scripts: "e93ae0261a"
   walkthrough-higgsfield: "22203fe476"
   when-a-request-is-refused: "6673019bae"
-  behind-an-outbound-proxy: "e0572d850d"
+  behind-an-outbound-proxy: "c9c45d435d"
   the-palaia-command-on-your-computer: "1dd03c0523"
 ---
 
@@ -137,7 +137,7 @@ Fuera de la red de tu casa, esto funciona a través de tu acceso en la nube
    Higgsfield.
 3. Marca el ordenador en el que haces vídeos y, si quieres, el conjunto de
    herramientas a través del que se conecta tu app de IA.
-4. Opcional: añade una regla **POST to /** con un límite diario, para que un
+4. Opcional: añade una regla **POST a /** con un límite diario, para que un
    script desbocado no pueda gastar tus créditos.
 5. En el ordenador: `palaia run -- python make_video.py`. Las bibliotecas de
    Python y JavaScript de Higgsfield encuentran por sí solas los valores de
@@ -162,7 +162,8 @@ pantalla Credenciales la muestra en el historial:
 
 ## Detrás de un proxy de salida {#behind-an-outbound-proxy}
 
-Si tu palaia solo sale a internet a través de un proxy (el ajuste
+Si tu palaia solo sale a internet a través de un proxy (la ruta
+**Proxy** en [Ajustes › Ruta de red](/network-route/) o el ajuste
 `HTTPS_PROXY`, habitual en redes de empresa), las claves siguen yendo solo a
 direcciones fuera de tus redes privadas. palaia busca por sí mismo a dónde
 apunta el nombre del servicio, comprueba esa dirección y le pide al proxy
@@ -175,8 +176,8 @@ Para esto, palaia tiene que poder buscar el nombre del servicio. Un proxy que
 solo permite conexiones a nombres que conoce rechaza una conexión a una
 dirección sin nombre. La solicitud falla entonces con «could not be reached
 through the hub's outbound proxy», y la clave no va a ningún otro sitio.
-Permite en el proxy las conexiones a las direcciones del servicio. Las
-claves no pasan por un proxy SOCKS; usa un proxy HTTP o HTTPS.
+Permite en el proxy las conexiones a las direcciones del servicio. Un proxy SOCKS indicado en `HTTPS_PROXY` no puede llevar claves: usa ahí un
+proxy HTTP o HTTPS, o escribe el proxy SOCKS en **Ajustes › Ruta de red**.
 
 ## El comando `palaia` en tu ordenador {#the-palaia-command-on-your-computer}
 

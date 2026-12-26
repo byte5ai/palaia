@@ -5,9 +5,9 @@ translated_from:
   _frontmatter: "930463ee16"
   _intro: "4dba5b2f72"
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
-  who-can-sign-in: "dbe9691599"
-  what-each-connected-tool-can-do: "ed7e5df914"
-  tool-sets: "b0d5ecbb42"
+  who-can-sign-in: "cd2bfdc79b"
+  what-each-connected-tool-can-do: "cb41f509cf"
+  tool-sets: "5e1f560994"
   apps-that-sign-in-with-your-account: "1880b9d558"
   if-something-looks-wrong: "8f4a392543"
 ---
@@ -49,8 +49,9 @@ añades herramientas y cambias todo esto) tiene su propio inicio de sesión,
 separado de lo que usa una herramienta de IA para conectarse. Durante la
 configuración inicial se nombra a una persona como administradora, en el
 mismo navegador. palaia tiene exactamente una cuenta así: para cambiar su
-contraseña más adelante, ejecuta `palaia oauth set-password` donde funciona
-el hub, o conecta en su lugar un proveedor de inicio de sesión (GitHub, o el
+contraseña más adelante, ejecuta `palaia oauth set-password --username <name>`
+donde funciona el hub (en Docker, pon `docker exec -it palaia` delante), o
+conecta en su lugar un proveedor de inicio de sesión (GitHub, o el
 OpenID Connect de tu empresa); entonces la lista de permitidos de ese
 proveedor decide quién puede iniciar sesión.
 
@@ -64,8 +65,7 @@ lo que necesita:
 - Qué memoria o memorias puede ver, si tienes más de una.
 - Si solo puede buscar cosas o también guardarlas y cambiarlas.
 
-<!-- screenshot: the connected-clients list, showing each tool's name, last
-     activity, and read/write access -->
+![La página de apps de IA: tres apps conectadas con su estado y su última petición y, debajo, las que aún puedes conectar](./images/access-apps.webp)
 
 Esto importa sobre todo cuando una herramienta está en un sitio menos fiable
 que tu propio portátil (un servicio compartido, algo que estás probando),
@@ -97,8 +97,8 @@ y no se puede cambiar después. En el conjunto de herramientas marcas:
   quitar de la lista de la app.
 
 Otras pantallas también reparten cosas por conjunto de herramientas: al
-instalar un complemento (**Avanzado: qué conjuntos de herramientas lo
-reciben**) y al elegir quién puede usar una [credencial](/credentials/)
+instalar un complemento (**Conjuntos de herramientas que lo reciben**,
+visible en cuanto tienes más de uno) y al elegir quién puede usar una [credencial](/credentials/)
 (**Quién puede usarla › Conexiones de apps de IA**). Cambiar un conjunto de
 herramientas hace que las apps conectadas a él se vuelvan a conectar.
 

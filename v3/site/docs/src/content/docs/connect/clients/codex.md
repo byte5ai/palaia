@@ -18,7 +18,7 @@ Open a new local Codex chat and run the [connection check](#check-it-worked). Wi
 
 ## Set up the connection with the settings file
 
-To set it up by hand, choose the access key in palaia and open **Settings file**.
+To set it up by hand, create an access key in palaia (where it offers browser sign-in, first choose **More options** › **Use an access key instead**), then open the **Settings file** tab.
 
 1. In the desktop app, switch to Codex. In Settings › Configuration, select User config and open `config.toml`.
 2. Paste these settings into that file and save it. If palaia is already listed there, replace only its server entry.

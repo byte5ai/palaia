@@ -18,7 +18,7 @@ description: "Verbinde Codex mit deinem gemeinsamen Gedächtnis."
 
 ## Die Verbindung über die Einstellungsdatei einrichten {#set-up-the-connection-with-the-settings-file}
 
-Um sie von Hand einzurichten, wähl in palaia den Zugangsschlüssel und öffne **Einstellungsdatei**.
+Um sie von Hand einzurichten, erstell in palaia einen Zugangsschlüssel (wo palaia die Anmeldung im Browser anbietet, wähl zuerst **Weitere Optionen** › **Stattdessen einen Zugangsschlüssel nutzen**) und öffne dann den Reiter **Einstellungsdatei**.
 
 1. Wechsle in der Desktop-App zu Codex. Wähl unter Settings › Configuration User config und öffne `config.toml`.
 2. Füg diese Einstellungen in die Datei ein und speichere sie. Steht palaia dort schon, ersetz nur seinen Servereintrag.

@@ -4,9 +4,9 @@ description: Mira qué sesiones de IA están activas ahora mismo y deja que se p
 translated_from:
   _frontmatter: "17f8114202"
   _intro: "4eada4495d"
-  whos-active-right-now: "bc5a2baf6e"
-  letting-sessions-hand-work-to-each-other: "4b2c3be93c"
-  what-you-can-do-about-it: "b698fd6ec8"
+  whos-active-right-now: "76dd3a750e"
+  letting-sessions-hand-work-to-each-other: "a40bd9d029"
+  what-you-can-do-about-it: "ea54bffbea"
 ---
 
 Tu memoria no es solo un lugar donde se guardan cosas: las sesiones de IA
@@ -22,8 +22,7 @@ tarea que indicó la sesión), **App**, **Visto por última vez** y **Estado**.
 Una sesión que lleva un rato en silencio aparece como **Sin actividad**, en
 vez de seguir pareciendo activa para siempre.
 
-<!-- screenshot: AI apps › Live sessions, live directory on the left, message
-     flows on the right -->
+![Las sesiones activas de las apps de IA: tres sesiones con aquello en lo que trabaja cada una y, debajo, los mensajes entre ellas](./images/agents-sessions.webp)
 
 ## Dejar que las sesiones se pasen trabajo {#letting-sessions-hand-work-to-each-other}
 
@@ -34,7 +33,8 @@ pregunta, una actualización de estado, un traspaso de trabajo de verdad. El
 contenido largo nunca viaja dentro del propio mensaje; el mensaje apunta al
 sitio de tu memoria donde ya están los detalles, así la sesión que lo recibe
 lee el contenido completo en el único lugar donde se guarda, y no en una
-copia que puede quedarse desactualizada.
+copia que puede quedarse desactualizada. Un mensaje se conserva 24 horas
+(quien lo envía puede pedir hasta siete días) y después se borra, leído o no.
 
 Una sesión de Claude Code arrancada con el plugin de canal de palaia
 (consulta [Telegram](/telegram/#talk-to-a-claude-code-session)) recibe un
@@ -55,17 +55,20 @@ Tres controles, siempre disponibles en la misma pantalla:
   conversación que nadie ha leído todavía se borran y no se entregarán. No
   bloquea la conversación: un mensaje enviado en ella después sigue
   llegando.
-- **Quitar** una sesión de la lista. Esto solo ordena la lista: si la sesión
-  sigue en marcha, vuelve a aparecer la próxima vez que se registre. No
-  retira ningún acceso; para eso, revoca la clave de acceso o el inicio de
+- **Quitar** una sesión de la lista. Su ID deja de funcionar: ya no puede
+  dar señales ni leer lo que se le envió. Si sigue en marcha, puede volver a
+  registrarse y entonces aparece con un ID nuevo. Quitarla no retira ningún
+  acceso; para eso, revoca la clave de acceso o el inicio de
   sesión de la app en **Apps de IA** (**Revocar el acceso**).
 - **Enviar un mensaje** tú mismo, como administrador, a una sesión (su ID de
   la lista) o a todas las sesiones (`*`): el mismo mensaje corto que enviaría
   una sesión, rellenado con un formulario en vez de escrito como comandos.
+  Un mensaje a todas las sesiones se rechaza si lo fueran a recibir más de
+  20.
 
-Estos tres controles están solo en el panel a propósito: son el tipo de
-acción que siempre debe pasar por una pantalla para la que hayas tenido que
-iniciar sesión, nunca solo por un mensaje de chat. Desde un cliente de chat
-compatible también hay una versión de solo lectura de esta misma vista, para
-echar un vistazo a lo que pasa sin cambiar al panel; todo lo que cambia algo
-tiene que hacerse desde el propio panel.
+Una app a la que hayas permitido [administrar palaia](/manage-palaia/)
+también puede hacer estas tres cosas por ti. Desde un cliente de chat
+compatible hay además una versión de esta misma vista: muestra las sesiones y
+los titulares de los mensajes, y una sesión puede enviar un mensaje desde
+ella. Terminar una conversación o quitar una sesión no es posible allí; te
+lleva al panel.

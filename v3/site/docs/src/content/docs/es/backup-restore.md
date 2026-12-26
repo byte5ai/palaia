@@ -4,15 +4,15 @@ description: Un botón descarga una copia de tus memorias y ajustes. Aquí ves q
 translated_from:
   _frontmatter: "1873ccff3f"
   _intro: "e3b0c44298"
-  back-up: "ebbb1eaf93"
+  back-up: "89d8f4b0e2"
   encrypt-your-backups-with-a-password: "2d56b2c294"
-  have-palaia-write-the-file-for-you: "6405031cd0"
-  back-up-on-a-schedule: "14f4bd231e"
+  have-palaia-write-the-file-for-you: "d83df780a5"
+  back-up-on-a-schedule: "ad3fd601e2"
   copy-notes-to-git: "47ec6a52b8"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
-  a-backup-without-a-password-targz: "7dd6449111"
+  a-backup-without-a-password-targz: "5ae1d271bf"
   not-yet-supported: "cd93988382"
 ---
 
@@ -28,6 +28,11 @@ tus automatizaciones y webhooks.
 Una memoria que creaste en una carpeta propia (la opción **Carpeta** al
 crearla) no está en ese archivo. Ajustes › Copias de seguridad indica cada
 una de esas memorias y su carpeta; haz tú mismo la copia de esas carpetas.
+
+Lo que un complemento guarda para sí mismo (por ejemplo, una cartera o una
+lista de seguimiento que llevas en él) tampoco está en ese archivo: se guarda
+fuera de la carpeta de datos de palaia. Se queda en el equipo en el que está,
+así que en un equipo nuevo ese complemento empieza vacío.
 
 **Sin contraseña de copia de seguridad, guarda ese archivo como si fuera una
 contraseña.** Incluye datos privados y claves de acceso: quien lo tenga
@@ -68,8 +73,7 @@ restaurada. El modelo pequeño que palaia descarga para encontrar notas por
 su significado (unos 90 MB) se vuelve a descargar la primera vez que lo
 necesita una instalación restaurada. Dejarlos fuera no te cuesta nada.
 
-<!-- screenshot: Settings › Backups with the Download backup button and its
-     security note visible -->
+![La página de copias de seguridad en los ajustes, con el botón para descargar una, el aviso de que el archivo contiene claves de acceso y, debajo, la contraseña de las copias](./images/backup-download.webp)
 
 ## Cifra tus copias de seguridad con una contraseña {#encrypt-your-backups-with-a-password}
 
@@ -137,7 +141,8 @@ minúsculas, dígitos y guiones. `path` tiene que ser la ruta completa tal
 como la ve palaia (en Docker, la ruta dentro del contenedor; ver más
 abajo), y la carpeta se crea si no existe. `keep_last` borra los archivos
 de copia de seguridad más antiguos de esa carpeta en cuanto hay más de ese
-número. Cuenta cualquier archivo llamado `palaia-backup-….tar.gz` o
+número; sin una línea `keep_last`, palaia conserva las 7 más recientes.
+Cuenta cualquier archivo llamado `palaia-backup-….tar.gz` o
 `palaia-backup-….zip`, también uno que pongas tú allí, así que dale a
 palaia una carpeta solo para él; los demás archivos nunca se tocan. Escribe
 `keep_last: null` para conservarlos todos.
@@ -276,8 +281,7 @@ de seguridad que palaia escribe por sí solo o desde el panel también genera
 un evento, que puedes convertir en una notificación como cualquier otro,
 incluso distinguiendo una copia programada de una que iniciaste tú.
 
-<!-- screenshot: Settings › Backups — the configured folders, each with its
-     last backup and a "Back up now" action, and the schedule below -->
+![Las copias automáticas con una carpeta: la última copia, el botón para hacer una ahora y la próxima ejecución](./images/backup-folders.webp)
 
 ## Copiar notas a Git {#copy-notes-to-git}
 
@@ -508,7 +512,9 @@ bases de datos después de restaurar una copia de seguridad antigua.
 
 Abre el panel cuando vuelva a estar en marcha: todo debería verse
 exactamente igual que cuando hiciste la copia de seguridad, incluidas tus
-herramientas conectadas. Configurarlo en un equipo totalmente nuevo funciona
+herramientas conectadas. La excepción es lo que los complementos guardaron
+para sí mismos, que no está en ninguna copia de seguridad (consulta
+[Hacer una copia de seguridad](#back-up)). Configurarlo en un equipo totalmente nuevo funciona
 igual: instala palaia primero allí (para que exista el lugar vacío de los
 datos guardados) y luego ejecuta los pasos de restauración sobre él antes de
 conectar nada.

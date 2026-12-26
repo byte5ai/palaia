@@ -108,3 +108,8 @@ a model, nothing is tidied up, whatever you answered. With an API key, the
 monthly spending limit you set there applies: when it is reached, runs pause
 until the next month and the journal says so. Each group of notes is one
 short model call; an unchanged memory makes none.
+
+When the chosen model can't work (the AI tool is signed out or no longer
+installed, palaia can't run it safely on this server, or the API key reached
+its monthly limit), the Overview says **palaia can't tidy up right now**,
+with **Fix**.

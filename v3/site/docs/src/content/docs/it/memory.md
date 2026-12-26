@@ -6,7 +6,7 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
-  how-something-you-say-becomes-a-note: "6cfbc89408"
+  how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
   finding-things-again: "a9272756ae"
@@ -95,8 +95,7 @@ succede di continuo, quindi resta automatico; cambiare qualcosa che esiste
 già può far perdere informazioni se va storto, quindi c'è sempre una persona
 che decide, ogni singola volta.
 
-<!-- screenshot: a pending proposal in the dashboard, with its diff against
-     the existing note and an approve/reject choice -->
+![Una proposta da controllare: palaia suggerisce di unire due note e mostra perché, con sotto i pulsanti per approvarla o rifiutarla](./images/memory-review.webp)
 
 ### Quando una nuova nota somiglia a una vecchia {#when-a-new-note-looks-like-an-old-one}
 

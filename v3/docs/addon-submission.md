@@ -8,9 +8,10 @@ phase: everything below happens as a pull request.
 
 ## What "the curated index" is
 
-The marketplace a palaia hub browses is built from two sources: manual
-entries someone added by hand, and the **curated index** — a small,
-signed list of add-ons palaia itself vouches for. (The official MCP
+The marketplace a palaia hub browses is built from three sources: palaia's own
+official add-ons, manual entries someone added by hand, and, if the hub's
+operator configured one, a **curated index** — a small, signed list of reviewed
+add-ons. (The official MCP
 registry is no source: the owner decided on 2026-12-12 that its tens of
 thousands of mostly unusable listings are no marketplace.) Getting your add-on into the curated index is what this
 page is about. It is a plain JSON file with one entry per add-on, signed
@@ -75,9 +76,9 @@ never edited by hand). One PR, one add-on. Include in the PR description:
    maintainer checks that the add-on's actual behavior doesn't ask for
    more than the manifest admits to, and that what it does ask for
    matches what the one-liner says it's for. For `container` add-ons the
-   hub also enforces two of them at run time: without `network` the
-   container has no network, without `filesystem` its root filesystem is
-   read-only (declared mounts stay writable) — see the SDK README's
+   hub also enforces two of them at run time: without `network` the container has no internet access, without `filesystem`
+   its root filesystem is read-only (`/tmp` and its own storage at `/data` stay
+   writable) — see the SDK README's
    permission table.
 3. **Merges and re-signs.** Once satisfied, the maintainer adds your
    entry to the unsigned index source, then re-signs the whole document

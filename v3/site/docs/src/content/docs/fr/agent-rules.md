@@ -7,7 +7,7 @@ translated_from:
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
   how-each-app-gets-them: "ab909a35b6"
-  keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
+  keep-agentsmd-and-claudemd-in-sync: "132f4af6b0"
   hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
   let-your-ai-manage-the-rules: "bcc5a300be"
@@ -110,7 +110,7 @@ Si un agent démarre quand même sans ses règles, dis-le-lui une fois :
 ## Garde AGENTS.md et CLAUDE.md synchronisés {#keep-agentsmd-and-claudemd-in-sync}
 
 Dans l'onglet **Fichiers des agents**, tu écris un **texte d'agent global**,
-pour toutes les sessions, et dans l'onglet **Projets** un texte par projet.
+pour toutes les sessions, et dans l'onglet **Projets** un texte par projet, chacun de 8 000 caractères au plus.
 Sur chaque ordinateur que tu configures, palaia les écrit dans les fichiers
 que lit chaque app :
 

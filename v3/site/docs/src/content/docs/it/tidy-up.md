@@ -8,7 +8,7 @@ translated_from:
   what-a-run-does: "658e0600c8"
   what-it-never-does: "ea743503fe"
   the-journal-and-undo: "ff8260d8c6"
-  which-model-and-what-it-costs: "5677f581f7"
+  which-model-and-what-it-costs: "47de214ea9"
 ---
 
 Con il tempo una memoria si sfilaccia. Lo stesso fatto finisce in tre note, le note
@@ -116,3 +116,8 @@ suo. Senza un modello non si riordina nulla, qualunque cosa tu abbia risposto. C
 chiave API vale il limite di spesa mensile che hai impostato lì: quando viene raggiunto,
 le esecuzioni si fermano fino al mese successivo e il registro lo dice. Ogni gruppo di
 note è una breve chiamata al modello; una memoria che non è cambiata non ne fa nessuna.
+
+Quando il modello scelto non può lavorare (lo strumento di AI è disconnesso
+o non è più installato, palaia non può eseguirlo in modo sicuro su questo
+server, oppure la chiave API ha raggiunto il limite mensile), la Panoramica
+dice **palaia non può riordinare adesso**, con **Correggi**.

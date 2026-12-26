@@ -4,9 +4,9 @@ description: "Autorise une app d'IA à modifier les réglages de palaia et à la
 translated_from:
   _frontmatter: "efa4438dc7"
   _intro: "c33f3a1878"
-  what-an-allowed-app-can-do: "6cf524e14e"
+  what-an-allowed-app-can-do: "dc4eb3b73b"
   only-you-in-the-dashboard: "6a3d150b4e"
-  it-says-what-happens-before-it-happens: "801a467891"
+  it-says-what-happens-before-it-happens: "eba15001f8"
   allow-an-app: "91a1924814"
   see-what-it-did: "e75c4d2650"
   take-it-back: "b2316ed4ad"
@@ -32,25 +32,29 @@ reste entre tes mains est listé [plus bas](#only-you-in-the-dashboard)) :
   donne à la place la commande unique qui installe la mise à jour, la même
   que celle qu'affiche Réglages › Mises à jour (voir
   [Plus tard : mettre à jour](/install/#later-updating)).
-- **Réglages** : lire et modifier chaque réglage sous
-  **Réglages › Accès et connexion** et **Réglages › Mises à jour**, et
-  redémarrer palaia.
+- **Réglages** : lire et modifier chaque réglage sous **Réglages › Accès et
+  connexion**, **Réglages › Route réseau** et **Réglages › Mises à jour**,
+  et redémarrer palaia.
 - **Sauvegardes** : lister les destinations de sauvegarde, en lancer une
   tout de suite, et configurer, lancer ou arrêter
   **Copier les notes vers Git** pour une mémoire.
 - **Mémoires** : en créer une, fermer une mémoire temporaire, copier des
   notes dans une mémoire durable, décider des propositions à vérifier,
-  importer des notes.
+  importer des notes, configurer, lancer et annuler le rangement.
 - **Connexions** : lister les apps connectées, créer une clé d'accès, en
   révoquer une, et accorder ou retirer cette même autorisation à une autre
   app.
 - **Modules et outils** : installer, mettre à jour, modifier les réglages,
-  activer ou désactiver et retirer des modules, modifier les jeux
-  d'outils, connecter des serveurs externes, stocker des secrets.
+  activer ou désactiver et retirer des modules, modifier les jeux d'outils,
+  connecter des serveurs externes, stocker des secrets, supprimer les
+  données qu'un module retiré avait conservées.
 - **Outils d'IA et modèle** : installer un outil d'IA sur ton serveur, le
   connecter à ton compte (l'app te donne le lien et le code), le
   déconnecter, et choisir quel modèle classe et range tes mémoires. Voir
   [Outils d'IA sur ton serveur](/ai-tools/).
+- **Agents et règles des agents** : créer des [agents
+  palaia](/palaia-agents/) et les lancer, et modifier les
+  [règles](/agent-rules/) que reçoivent tes agents de code.
 - **Messages, Telegram, automatisations et webhooks** : la même chose que
   sur leurs pages du tableau de bord.
 
@@ -84,18 +88,19 @@ Certaines choses, aucune app ne peut les faire, pas même une app autorisée
 
 ## Ce qui va se passer est dit avant {#it-says-what-happens-before-it-happens}
 
-Certaines modifications sont difficiles à annuler ou interrompent palaia
-un moment, par exemple : installer une mise à jour, redémarrer, changer qui
+Certaines modifications sont difficiles à annuler ou interrompent palaia un
+moment, par exemple : installer une mise à jour, redémarrer, changer qui
 peut accéder à palaia, installer, mettre à jour ou retirer un module ou
-modifier ses réglages, installer ou déconnecter un outil d'IA, passer à
-une clé d'API payante, fermer une mémoire, importer des notes, arrêter une
-copie git, révoquer une connexion, supprimer un jeu d'outils, un secret,
-une automatisation ou un webhook, retirer un bot Telegram, une règle ou
-une autorisation d'envoi, déconnecter un serveur externe, créer une clé
-d'accès qui peut gérer palaia, ou laisser une autre app le gérer. Pour
-celles-ci, l'app reçoit d'abord une description simple de ce qui se
-passerait (« Nothing was changed yet. This would: … ») et doit vérifier
-avec toi. palaia ne le fait que lorsqu'elle rappelle avec ton accord.
+modifier ses réglages, installer ou déconnecter un outil d'IA, passer à une
+clé d'API payante, fermer une mémoire, importer des notes, arrêter une copie
+git, révoquer une connexion, supprimer un jeu d'outils, un secret, une
+automatisation ou un webhook, retirer un bot Telegram, une règle ou une
+autorisation d'envoi, déconnecter un serveur externe, modifier ou supprimer
+un agent palaia, modifier les règles des agents, créer une clé d'accès qui
+peut gérer palaia, ou laisser une autre app le gérer. Pour celles-ci, l'app
+reçoit d'abord une description simple de ce qui se passerait (« Nothing was
+changed yet. This would: … ») et doit vérifier avec toi. palaia ne le fait
+que lorsqu'elle rappelle avec ton accord.
 
 Si une modification devait couper la connexion de l'app elle-même
 (révoquer sa propre clé, retirer sa propre autorisation, supprimer le jeu

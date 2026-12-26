@@ -7,7 +7,7 @@ translated_from:
   what-palaia-promises: "d40d1e8eef"
   write-your-rules: "ff254554a4"
   how-each-app-gets-them: "ab909a35b6"
-  keep-agentsmd-and-claudemd-in-sync: "74a8823ed0"
+  keep-agentsmd-and-claudemd-in-sync: "132f4af6b0"
   hooks-for-every-app: "635609a053"
   set-up-a-computer: "444570c954"
   let-your-ai-manage-the-rules: "bcc5a300be"
@@ -105,7 +105,7 @@ Se un agente parte comunque senza le sue regole, diglielo una volta:
 ## Tieni sincronizzati AGENTS.md e CLAUDE.md {#keep-agentsmd-and-claudemd-in-sync}
 
 Nella scheda **File degli agenti** scrivi un **testo globale per l'agente**,
-per ogni sessione, e nella scheda **Progetti** un testo per progetto. Su
+per ogni sessione, e nella scheda **Progetti** un testo per progetto, ciascuno fino a 8.000 caratteri. Su
 ogni computer che configuri, palaia li scrive nei file che ogni app legge:
 
 | App | Per ogni sessione | In un progetto che hai registrato |
@@ -199,7 +199,7 @@ di dieci minuti prima. Altrimenti, e quando vuoi, esegui
 `palaia agents remove` toglie tutto ciò che palaia ha aggiunto su quel
 computer.
 
-Per fermare palaia su un computer senza andare da lui, usa **Interrompi su
+Per fermare palaia su un computer senza andare da lui, usa **Ferma su
 questo computer** nella scheda **Computer**: alla sua prossima
 sincronizzazione palaia vi toglie i suoi blocchi e hook, e il computer non
 riceve regole, file né hook finché non scegli **Riprendi**. Poi esegui una

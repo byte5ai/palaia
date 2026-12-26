@@ -5,9 +5,9 @@ translated_from:
   _frontmatter: "930463ee16"
   _intro: "4dba5b2f72"
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
-  who-can-sign-in: "dbe9691599"
-  what-each-connected-tool-can-do: "ed7e5df914"
-  tool-sets: "b0d5ecbb42"
+  who-can-sign-in: "cd2bfdc79b"
+  what-each-connected-tool-can-do: "cb41f509cf"
+  tool-sets: "5e1f560994"
   apps-that-sign-in-with-your-account: "1880b9d558"
   if-something-looks-wrong: "8f4a392543"
 ---
@@ -53,7 +53,8 @@ connexion, distincte de tout ce qu'un outil d'IA utilise pour se
 connecter. Une personne est définie comme administrateur pendant la
 configuration initiale, directement dans le navigateur. palaia garde
 exactement un seul compte de ce type : pour changer son mot de passe plus
-tard, lance `palaia oauth set-password` là où tourne le hub, ou connecte
+tard, lance `palaia oauth set-password --username <name>` là où tourne le
+hub (avec Docker, ajoute `docker exec -it palaia` devant), ou connecte
 plutôt un fournisseur de connexion (GitHub, ou l'OpenID Connect de ton
 entreprise) ; c'est alors la liste d'autorisations de ce fournisseur qui
 décide qui peut se connecter.
@@ -68,8 +69,7 @@ exactement ce dont l'outil a besoin :
 - Quelle mémoire ou quelles mémoires il peut voir, si tu en as plusieurs.
 - S'il peut seulement consulter, ou aussi enregistrer et modifier.
 
-<!-- screenshot: the connected-clients list, showing each tool's name, last
-     activity, and read/write access -->
+![La page des applis d'IA : trois applis connectées avec leur état et leur dernière requête et, dessous, celles que tu peux encore connecter](./images/access-apps.webp)
 
 C'est surtout important quand un outil se trouve à un endroit moins fiable
 que ton propre portable (un service partagé, quelque chose que tu es en
@@ -100,7 +100,8 @@ changé ensuite. Dans le jeu d'outils, tu coches :
   de l'app.
 
 D'autres écrans attribuent aussi des choses par jeu d'outils : quand tu
-installes un module (**Avancé : quels jeux d'outils le reçoivent**), et
+installes un module (**Jeux d'outils qui le reçoivent**, visible dès que tu
+en as plus d'un), et
 quand tu choisis qui peut utiliser un [identifiant](/credentials/)
 (**Qui peut l'utiliser › Connexions d'apps d'IA**). Modifier un jeu
 d'outils oblige les apps qui y sont connectées à se reconnecter.

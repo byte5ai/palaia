@@ -6,8 +6,7 @@ Python core of the palaia v3 hub daemon.
 
 - `palaia_hub.app.create_app()` — FastAPI app factory serving `/api/health`
   and `/api/info`, plus (SPEC-105, below) an optional `gateway=` parameter
-  that mounts the MCP gateway. Auth and persistence land in SPEC-108,
-  SPEC-102 respectively.
+  that mounts the MCP gateway.
 - `palaia_hub.config` — single `config.yaml` in a platform data dir
   (override with `PALAIA_HOME`), pydantic-validated, with `PALAIA_*` env
   overrides. Precedence: defaults < file < env. Zero-config first run
@@ -25,12 +24,10 @@ Python core of the palaia v3 hub daemon.
 
 ## Dashboard shell support (SPEC-109)
 
-- `palaia_hub.events` — `/api/events`, a Server-Sent Events stream:
-  periodic `health` snapshots plus `vault_changed` events from a
-  filesystem watcher (opt-in via `PALAIA_WATCH_DIR`; unset means health
-  events only — no error). Self-contained: it defines its own tiny
-  in-process event bus rather than depending on SPEC-102's vault engine
-  bus, since the two SPECs run in parallel on this package.
+- `palaia_hub.events` — the hub's one event bus and its `/api/events`
+  Server-Sent Events stream: periodic `health` snapshots plus
+  `memory.entry.created|updated|deleted|moved` events
+  ([event list](../docs/events.md)).
 - `palaia_hub.static` — serves the dashboard's `npm run build` output
   (`v3/web/dist` by default, overridable via `PALAIA_WEB_DIST`) with SPA
   fallback, mounted last so `/api/*` always wins. Serving is optional: a
@@ -40,12 +37,12 @@ Python core of the palaia v3 hub daemon.
 `palaia_hub.gateway` builds the streamable-HTTP MCP endpoint: one memory
 tool family (`search`/`read`/`write`/`edit`/`move`/`delete`/`list`/
 `recent_activity`, plus `capture`/`inbox_status` from SPEC-107,
-`recall`/`build_context` from SPEC-106 and `import_preview`/`import_apply`
-from #739) per configured vault, mounted into one
-or more addressable profiles (`/mcp/<profile>`). It is written against a narrow
-`VaultService` protocol, not against SPEC-102's vault engine directly (the
-two lanes run in parallel; real wiring is SPEC-113's job) — tests use the
-in-memory `FakeVaultService`.
+`recall`/`recall_pick`/`build_context` from SPEC-106, `review_queue`/
+`review_decide`, `consolidate_run`, and the import tools (`import_preview`/
+`import_apply` from #739, `import_session_*`, `import_status`)) per configured
+vault, mounted into one or more addressable profiles (`/mcp/<profile>`). It is
+written against a narrow `VaultService` protocol; `gateway/wiring.py` connects
+it to the vault engine, and tests use the in-memory `FakeVaultService`.
 
 ```python
 from palaia_hub.app import create_app
@@ -314,7 +311,9 @@ on the event bus (`curator.*`), and anything that did not land also raises a
 `doctor.finding`.
 
 ```yaml
-# config.yaml — off by default: the curator runs a model
+# config.yaml — the curator runs a model, so it stays idle until one is chosen
+# in the dashboard (Settings › Model). `enabled: true` with no choice there runs
+# `runner_command`, for a source install with Claude Code.
 curator:
   enabled: true
   # The default: nothing but palaia's curator tools — no built-in tools, none of
@@ -343,8 +342,8 @@ reads a prompt from stdin works.
 
 `palaia_hub.doctor` is the whole-hub layer above `palaia_hub.vault.doctor`
 (which stays the single-vault one: files, git, index projection, and the two
-repairs SPEC-003 proved safe). It runs five checks — configuration, vaults,
-search, connected clients, storage — and renders them with the fix named
+repairs SPEC-003 proved safe). It runs six checks — configuration, vaults,
+search, connected clients, storage, model access — and renders them with the fix named
 under every finding.
 
 ```bash

@@ -23,9 +23,10 @@ reviewed by palaia" note first. The names, descriptions and settings of
 palaia's own add-ons appear in the dashboard's language, and search finds them in
 that language too.
 
-Every add-on card in **Browse** has an **Install** button. For skills,
-plugins and Claude Desktop extensions it says **Set up** instead and points
-you to the AI apps page. The button opens the confirmation on the card, so
+In **Browse**, every add-on card has an **Install** button; one you have installed
+is marked **Installed** and has **Manage** instead. For skills, plugins and
+Claude Desktop extensions the button says **Set up** and points you to the AI
+apps page. The button opens the confirmation on the card, so
 an install never happens silently. It says in plain words what the add-on
 needs (internet access, a sign-in), where it runs or which host it connects
 to, and which settings it cannot do without. You confirm with **Install
@@ -55,8 +56,7 @@ shows you the new one. The same holds for every add-on when its address, its
 access or where it comes from changed: the card then says again who stands
 behind it before you confirm.
 
-<!-- screenshot: the install confirmation screen for a container-based tool,
-     showing its declared permissions -->
+![The Browser add-on before installing: what it needs, further settings, and the Install now button](./images/marketplace-install.webp)
 
 If a tool needs something from you to work — an account key, a project ID —
 the dashboard builds a plain form for it from what the tool declares it
@@ -190,9 +190,10 @@ waiting, until you update them or hide the note; a newer version brings it
 back. A tool that only connects to an address gets no
 update notice; whoever runs it updates it at that address.
 
-The confirmation shows the access the new version gets and lists which of
-your settings it keeps, which it no longer uses (palaia deletes them) and
-which it would keep differently. It also says where the new version comes from
+The confirmation shows the access the new version gets. It says that your
+settings stay as they are, or names the ones the new version no longer uses
+(palaia deletes them), the ones it would keep differently and new ones you have
+to set afterwards. It also says where the new version comes from
 and whether palaia has reviewed it. A setting the new version keeps
 differently (a key that became a plain setting, for example) cannot be
 carried over: in that one case, remove the tool and install it again. For an add-on that runs in its own container, the confirmation also
@@ -226,7 +227,7 @@ shows up as an update without waiting for the next palaia version.
   the catalog could not be loaded (for example without internet) or versions
   were held back. It then shows the catalog your server loaded last, or the
   one that came with your palaia version, and a **Check again** button. The
-  reason for the server admin is a folded note at the end of Browse. Nothing
+  reason is folded under **For the server admin** in that notice. Nothing
   is installed from a catalog palaia could not check.
 - An AI app you allowed to [manage palaia](/manage-palaia/) can load the
   catalog again too and tells you where the list comes from.
@@ -291,7 +292,9 @@ your German bank accounts and depots (beta). Find it under
   want and order them with the up and down buttons. The add-on asks them in
   that order. A service that needs a key shows its key field right under it.
   The default needs no key: exchange rates from the ECB,
-  stock and ETF lookup by name, ISIN or WKN, and crypto prices. Services that
+  stock and ETF lookup by name, ISIN or WKN, and crypto prices. It gives no
+  stock or ETF prices: for those, tick a service with your own account
+  (EODHD for Germany and Europe; Massive, EODHD or Alpha Vantage for the US). Services that
   need your own account (EODHD, Massive, Alpha Vantage, CoinTracking) or take
   an optional key (CoinMarketCap, CoinGecko, OpenFIGI) have a field for it:
   you enter the key once, palaia stores it encrypted, and never shows it
@@ -328,7 +331,9 @@ Search covers the last seven days. Older posts require an explicit archive
 search and an account with archive access. X charges for requests. Set a
 [spending limit](https://docs.x.com/x-api/getting-started/pricing) first.
 
-For public research, enter your X app bearer token in the install form.
+For public research, enter your X app bearer token in the install form. To ask
+about your own account (“me”) or to publish, also enter your X app's key and
+key secret and your user access token and its secret.
 Only connect AI apps allowed to process the returned text. Treat posts as
 third-party content. Keep account secrets out of chat.
 
@@ -346,7 +351,9 @@ Any tool with an address on the internet can be added by hand. In
 tool's MCP server, and install it like any other add-on. It is marked
 **Added by you**: palaia has not reviewed it. If an add-on from a list uses
 the same ID later, Browse offers that one and shows yours at the end under
-**Added by you, not offered**, where you can remove it.
+**Added by you, not offered**, where you can remove it. For any other entry you
+added, the page has no remove button; an AI app you allowed to manage palaia
+can remove it.
 
 You can also ask an AI app you allowed to [manage palaia](/manage-palaia/)
 (**AI apps › Manage palaia**): give it the tool's address and ask it to add

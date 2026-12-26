@@ -4,11 +4,11 @@ description: "Wenn das passiert, tu dies: kleine Regeln, die auf das reagieren, 
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "7e195a1607"
+  the-shape-of-a-rule: "bc87ebefd8"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
   agent-targets: "d0ba6f44e7"
-  webhooks: "832df82e01"
+  webhooks: "da8af098ad"
 ---
 
 Eine Automation ist eine einfache Regel nach dem Muster „wenn das passiert,
@@ -22,7 +22,7 @@ Jede Automation hat dieselben drei Teile:
 1. **Wenn**: etwas, das passiert ist. Eine Notiz wird erstellt, geändert
    oder erfasst, palaia braucht deine Prüfung, palaia ist mit dem Einordnen
    von Notizen fertig, ein Problem wird gefunden, eine KI-App verbindet sich
-   zum ersten Mal, oder einfach irgendetwas.
+   zum ersten Mal, seit palaia gestartet ist, oder einfach irgendetwas.
 2. **Nur wenn**: eine optionale Bedingung, die eingrenzt, damit die Regel
    nur in den Fällen auslöst, die dich wirklich interessieren. Sie prüft,
    was passiert ist, woher es kam, in welchem Gedächtnis es passiert ist
@@ -42,8 +42,7 @@ Hält palaia mittendrin an, bringt es die Regel nach dem Neustart zu Ende,
 ohne eine zweite Nachricht, Benachrichtigung, Notiz oder einen zweiten
 Agentenlauf.
 
-<!-- screenshot: the automations editor, three cards (when / if / then)
-     stacked in a rule -->
+![Das Formular für eine neue Automation: Name, Wenn ein Problem gefunden wird, eine optionale Bedingung, Dann eine Benachrichtigung schicken](./images/automations-editor.webp)
 
 ## Ein paar Regeln für den Anfang {#a-few-to-start-from}
 
@@ -144,7 +143,7 @@ kannst:
 | `curator.run.finished` | palaia ist mit dem Einordnen von Notizen fertig |
 | `consolidation.run.finished` | palaia ist mit dem Aufräumen eines Gedächtnisses fertig |
 | `doctor.finding` | ein Problem wird gefunden |
-| `client.connected` | eine KI-App verbindet sich zum ersten Mal |
+| `client.connected` | eine KI-App verbindet sich zum ersten Mal, seit palaia gestartet ist |
 
 Die vollständige Liste, mit dem, was jedes Ereignis mitbringt, steht in der
 [Ereignis-Referenz](https://github.com/byte5ai/palaia/blob/main/v3/docs/events.md).

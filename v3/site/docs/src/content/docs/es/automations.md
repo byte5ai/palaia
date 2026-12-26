@@ -4,11 +4,11 @@ description: "Cuando pase esto, haz aquello: pequeñas reglas que reaccionan a l
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "7e195a1607"
+  the-shape-of-a-rule: "bc87ebefd8"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
   agent-targets: "d0ba6f44e7"
-  webhooks: "832df82e01"
+  webhooks: "da8af098ad"
 ---
 
 Una automatización es una regla sencilla del tipo «cuando pase esto, haz
@@ -21,7 +21,8 @@ Todas las automatizaciones tienen las mismas tres partes:
 
 1. **Cuando**: algo que ha pasado: se crea, cambia o captura una nota, palaia
    necesita tu revisión, palaia termina de ordenar notas, se encuentra un
-   problema, una app de IA se conecta por primera vez, o cualquier cosa.
+   problema, una app de IA se conecta por primera vez desde que
+   arrancó palaia, o cualquier cosa.
 2. **Solo cuando**: una condición opcional que acota la regla, para que solo
    se dispare en los casos que de verdad te importan. Comprueba lo que pasó,
    de dónde vino, la memoria en la que pasó o un detalle del evento: «solo
@@ -40,8 +41,7 @@ Lo que palaia hace por sí mismo para una regla ocurre una vez por evento.
 Si palaia se detiene justo en medio, termina la regla después del reinicio,
 sin un segundo mensaje, notificación, nota o ejecución de un agente.
 
-<!-- screenshot: the automations editor, three cards (when / if / then)
-     stacked in a rule -->
+![El formulario de una automatización nueva: el nombre, cuándo se inicia (se encuentra un problema), una condición opcional y qué hace (enviar una notificación)](./images/automations-editor.webp)
 
 ## Algunas para empezar {#a-few-to-start-from}
 
@@ -141,7 +141,7 @@ webhook:
 | `curator.run.finished` | palaia termina de ordenar notas |
 | `consolidation.run.finished` | palaia termina de ordenar una memoria |
 | `doctor.finding` | se encuentra un problema |
-| `client.connected` | una app de IA se conecta por primera vez |
+| `client.connected` | una app de IA se conecta por primera vez desde que arrancó palaia |
 
 La lista completa, con lo que lleva cada evento, está en la
 [referencia de eventos](https://github.com/byte5ai/palaia/blob/main/v3/docs/events.md).

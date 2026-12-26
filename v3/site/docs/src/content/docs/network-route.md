@@ -20,7 +20,7 @@ Under **Settings › Network route** you can send that traffic another way:
 You choose one route for the whole server and, where you need it, another
 one for a single part of palaia.
 
-<!-- screenshot: Settings › Network route with the proxy route chosen and the route per component -->
+![The Network route page in Settings with Proxy chosen as the server-wide route and the field for the proxy address below](./images/network-route.webp)
 
 ## Choose a route
 
@@ -87,8 +87,9 @@ the exit node.
 Addresses in your own networks never go through the route: the server
 itself, your home or office network and your Tailscale network (addresses
 from `10.x`, `172.16.x` to `172.31.x`, `192.168.x` and `100.64.x` to
-`100.127.x`, and names ending in `.local`, `.lan`, `.internal`,
-`.home.arpa` or `.ts.net`). A connected server or webhook in your own
+`100.127.x`, the local IPv6 addresses, names without a dot such as `nas`,
+and names ending in `.local`, `.lan`, `.internal`, `.home.arpa` or
+`.ts.net`). A connected server or webhook in your own
 network keeps working as before.
 
 ## Check that it works
@@ -103,8 +104,9 @@ Each row under **Route per component** says how that part is doing:
 |---|---|
 | Works | Its traffic goes through the route; the row shows the address it leaves through. |
 | Failing | The route is set, but it does not work right now. The row says why. |
+| Not checked yet | palaia has not checked this part yet. |
 | No traffic through the route yet | The route is set, but the part has not connected to anything since. |
-| Ignores the route | It ran since the route was set, but none of its traffic went through it. |
+| Ignores the route | It ran since the route was set, but none of its traffic went through it. Also shown for an add-on that does not use proxy settings: on a route it has no internet access. |
 | Not enforced on this server | This server cannot hold it to the route, so it could still connect directly. |
 
 A part that is set to a proxy or an exit node never falls back to this

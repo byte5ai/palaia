@@ -18,7 +18,7 @@
   "desktopStepKey": "If the dashboard asks you to create an access key, do that first. Under **Headers**, choose **Add header**, enter `Authorization` as the name and paste the complete value, `Bearer ` included. Leave **Bearer token env var** empty. Choose **Save**, then **Restart**.",
   "desktopNativeCheck": "Open a new local Codex chat and run the [connection check](#check-it-worked). With read-only access, ask Codex to search palaia instead. If **MCP servers** is missing, update ChatGPT and check your workspace permissions.",
   "desktopFileHeading": "Set up the connection with the settings file",
-  "desktopFileIntro": "To set it up by hand, choose the access key in palaia and open **Settings file**.",
+  "desktopFileIntro": "To set it up by hand, create an access key in palaia (where it offers browser sign-in, first choose **More options** › **Use an access key instead**), then open the **Settings file** tab.",
   "desktopKeepKey": "Keep the key in your local settings. The test prompt is safe to paste into chat.",
   "desktopCloud": "ChatGPT can reach your hub over your private network. For the cloud connection, see [ChatGPT on the web](/connect/clients/chatgpt/).",
   "time": "Time: about {estimate}.",

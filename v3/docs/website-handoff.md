@@ -5,13 +5,16 @@ website. It states what exists in this repository, what decisions are open,
 and where the seams are. The website session has authority over everything
 public-facing; nothing here prescribes design.
 
-## What exists (all in this repo, CI-verified on every PR)
+## What exists (all in this repo, CI-verified)
 
-- **The documentation site**: `v3/site/docs` — Astro Starlight, 23 pages.
-  Build: `npm ci && npm run build` (from that directory). CI job
-  `docs-site` builds and link-checks every PR; `npm run check:generated`
-  guards the 11 generated pages (per-client connect pages, Synology guide)
-  against drift from their sources.
+- **The documentation site**: `v3/site/docs` — Astro Starlight, 33 pages
+  in each of five languages.
+  Build: `npm ci && npm run build` (from that directory). The CI job
+  `docs-site` lints and tests every PR that touches the site and runs
+  `npm run check:generated`, which guards the 11 generated pages per language
+  (per-client connect pages, Synology guide) against drift from their sources.
+  The build and its link check run in the manually started batch workflow
+  (`v3-ci-batch.yml`).
 - **The onboarding page**: `/onboarding` within that site — platform
   picker (Docker / Compose / app stores / "Looking for your machine?"),
   every command drift-tested against `v3/deploy`'s real files. This is the
@@ -36,9 +39,8 @@ public-facing; nothing here prescribes design.
    live site only when that repo picks them up.
 3. **Marketing** — every page is functional, none is promotional. Whether
    a marketing landing page fronts the docs site (or lives elsewhere) is
-   a website-session decision. The root README's pitch (being rewritten,
-   see PR "docs: root README — palaia v3 first") is the closest existing
-   marketing copy and free to reuse.
+   a website-session decision. The root README's pitch is the closest
+   existing marketing copy and free to reuse.
 4. **Graphics** — slots are marked in pages and `SHOTLIST.md`; issue #298
    tracks the README's graphic orders, same convention.
 

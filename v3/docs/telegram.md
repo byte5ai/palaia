@@ -33,6 +33,9 @@
    envelope        capture       (→ automations)  session (§11)
 ```
 
+A route can also hand a message to a palaia agent or to an agent target
+(§4).
+
 and back the other way:
 
 ```
@@ -222,7 +225,10 @@ approvals from Telegram (§11) — so on such a rule, adding, changing or
 removing the list, moving the rule to another chat or channel, or changing
 the bot it uses (its token, transport or webhook secret) needs the
 signed-in owner, also in the `locked` posture where anyone on the network
-may otherwise use the dashboard. An admin key (`hub:admin`) may do it too.
+may otherwise use the dashboard. The same holds for adding or removing a
+rule for one chat of a bot, when a rule of that bot for every chat (or for a
+public `@name`) names people: it changes whether that chat falls under it.
+An admin key (`hub:admin`) may do all this too.
 
 ### Destinations
 
@@ -391,7 +397,7 @@ automation without putting its text on the bus, route it to `inbox` or
 
 ## 8. The dashboard
 
-The dashboard's **Telegram** screen (under *Connections*) is where the owner
+The dashboard's **Telegram** screen (under *Settings*) is where the owner
 sets the connector up and sees it at work — a dashboard screen, not
 something an agent can read or change (ADR-006, and MASTERPLAN §4 rule 8:
 this is administration):
@@ -408,11 +414,11 @@ this is administration):
   stored token stays in the secret store.
 - **Where messages go** — the routing table (§4), in plain words, with
   **Add a rule**, **Edit** and **Remove**.
-- **Who may send** — the grants of §5: which tool profiles may send,
-  through which bots, to which chats. A profile with no entry sends
-  nothing. The curator cannot be given one. The **Tool profiles** screen
-  has the matching switch that gives a profile the tools in the first
-  place.
+- **Who can send** — the grants of §5: which tool sets may send,
+  through which bots, to which chats. A tool set with no entry sends
+  nothing. The curator cannot be given one. **Settings › Advanced › Tool
+  sets** has the matching switch, **Include Telegram tools**, that gives a
+  tool set the tools in the first place.
 - **Recent messages** — the last 50 across every bot, newest first: which
   bot, which chat, how long, and whether it was delivered, failed (with the
   kind of error — the hub log has the rest, since an error can quote the
@@ -569,8 +575,9 @@ register, and Claude Code says so at startup. Anthropic documents this
 list for Team, Enterprise and Console admins; on Pro, Max and Ultra plans,
 use the development flag.
 
-The dashboard's rule then says *Listening: &lt;computer&gt;* while the session
-runs, and *Nobody is listening right now* when it does not.
+The dashboard's rule editor then says *Listening now on &lt;computer&gt;,
+through the tool set &lt;name&gt;* while the session runs, and *No session is
+listening on this name right now* when it does not.
 
 **Only the session started as a channel listens.** An installed plugin
 also runs as an ordinary MCP server in Claude Code sessions started

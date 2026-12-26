@@ -88,7 +88,9 @@ host docker socket (`access.docker_socket`), so add-ons run on that
 daemon instead, the way Umbrel's own Portainer app runs one. Expect the
 linter warning `access.privileged` on `docker` and justify it in the PR
 body: a Docker daemon needs it, and Portainer's carries the same. No
-service uses host networking or the host socket.
+service uses host networking or the host socket. With a network route set
+in the dashboard, the supervisor also starts a `palaia-route` gateway
+container on that daemon, from the image `PALAIA_SUPERVISOR_IMAGE` names.
 
 Checked with plain `docker compose` on Docker 29 (app_proxy replaced by a
 published port): the supervisor drives the daemon, the browser add-on
@@ -108,4 +110,5 @@ from an assistant.
 should track the `stable` channel — bump `version` on each release; the
 `:stable` tag itself always points at the current release already (no
 edit needed there unless you want to pin an exact `v3.<version>` tag
-instead of the moving `stable` alias).
+instead of the moving `stable` alias; then change every palaia image line
+together: `netns`, `hub`, `addons` and `addons`' `PALAIA_SUPERVISOR_IMAGE`).

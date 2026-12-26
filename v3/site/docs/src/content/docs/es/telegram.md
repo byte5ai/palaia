@@ -5,11 +5,11 @@ translated_from:
   _frontmatter: "2bd0f2f21a"
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
-  set-up-a-bot: "eb1438546f"
+  set-up-a-bot: "acc1d1d922"
   decide-where-messages-go: "f9a1cdb0bf"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
-  talk-to-a-claude-code-session: "74c623f441"
+  talk-to-a-claude-code-session: "3b191a00ce"
 ---
 
 palaia puede administrar tus bots de Telegram. Un mensaje que alguien envía a
@@ -52,7 +52,7 @@ solo les llegan por el camino que tú hayas configurado.
 1. **Crea el bot.** En Telegram, habla con
    [@BotFather](https://t.me/botfather), crea un bot y copia el token que te
    da.
-2. **Añádelo en el panel.** Abre **Telegram**, elige **Añadir un bot**, ponle
+2. **Añádelo en el panel.** Abre **Ajustes › Telegram**, elige **Añadir un bot**, ponle
    un nombre corto (por ejemplo `support`) y pega el token. El token se
    guarda cifrado en tu hub y nunca se vuelve a mostrar.
    En **Cómo llegan los mensajes a palaia**, elige:
@@ -165,8 +165,10 @@ necesita tu sí, la pregunta llega al chat y respondes `yes` o `no` con el
 código corto que muestra. La terminal también sigue preguntando; cuenta la
 primera respuesta. Las respuestas de cualquiera que no esté en la lista se
 ignoran, y una respuesta cuenta solo una vez y solo para una pregunta que
-sigue abierta. Pon solo a personas a las que dejarías usar tu teclado. Solo
-el propietario con sesión iniciada puede cambiar quién está en esta lista.
+sigue abierta. Pon solo a personas a las que dejarías usar tu teclado. Cambiar
+quién está en esta lista requiere iniciar sesión en el panel: solo puedes
+hacerlo tú, con la sesión iniciada, o una app a la que hayas permitido
+[administrar palaia](/manage-palaia/).
 
 **Mensajes de otros agentes.** Otras sesiones de IA conectadas a palaia
 también pueden enviar [mensajes](/agents-messages/) a esta sesión. Si el

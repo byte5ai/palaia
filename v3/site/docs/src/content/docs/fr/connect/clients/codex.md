@@ -18,7 +18,7 @@ Ouvre une nouvelle conversation Codex locale et fais le [test de connexion](#che
 
 ## Configurer la connexion avec le fichier de réglages {#set-up-the-connection-with-the-settings-file}
 
-Pour la configurer à la main, choisis la clé d'accès dans palaia et ouvre **Fichier de réglages**.
+Pour la configurer à la main, crée une clé d'accès dans palaia (s'il propose la connexion dans le navigateur, choisis d'abord **Plus d'options** › **Utiliser plutôt une clé d'accès**), puis ouvre l'onglet **Fichier de réglages**.
 
 1. Dans l'app de bureau, passe à Codex. Dans Settings › Configuration, choisis User config et ouvre `config.toml`.
 2. Colle ces réglages dans ce fichier et enregistre-le. Si palaia y figure déjà, remplace seulement son entrée de serveur.

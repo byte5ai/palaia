@@ -34,26 +34,27 @@ you don't need to know the details below.
   one tool, for example a notes library that also holds Claude Code's
   memory files, you are asked which one you mean instead of palaia
   guessing and leaving your notes out.
-- **It only adds.** Notes land in their own folder, `imported/<source>/`,
-  in the memory you chose. What a chat app or a memory service remembered
-  about you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep, Supermemory,
-  OpenClaw's LanceDB memory and other memory services) comes in as
-  short entries listed under **To file** in Memories, for a background
-  process to file into notes (see [Your memory](/memory/)). That process
-  runs an AI model, so it starts once you choose one under
-  **Settings › Model** (see [AI tools on your server](/ai-tools/)); until
-  then, these entries stay under **To file**. MemPalace, Mem0, Zep and
-  OpenClaw's LanceDB memory can land as finished notes instead: ask your
-  AI for that, or add `--as note` on the command line.
+- **It only adds.** Notes land in their own folder, `imported/<source>/`, in
+  the memory you chose. What a chat app or a memory service remembered about
+  you (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep, Supermemory,
+  OpenClaw's LanceDB memory and other memory services) comes in as short
+  entries listed under **To file** in Memories, for a background process to
+  file into notes (see [Your memory](/memory/)). That process runs an AI
+  model, so it starts once you choose one under **Settings › Model** (see
+  [AI tools on your server](/ai-tools/)); until then, these entries stay
+  under **To file**. These entries can also land as finished notes instead:
+  ask your AI for that, or add `--as note` on the command line.
 - **Running it again is safe.** What came in before is skipped, so you can
   repeat an import after adding to the old tool. Where the tool gives each
-  item its own id (a Notion page, a Mem0 memory), palaia recognises it
-  after you renamed or moved it, and links to it lead to the note it
-  already has. An item whose text changed is never imported a second time:
-  the preview names the note to update by hand (for an item that came in
-  with an earlier palaia, or whose entry under **To file** was filed away
-  already, it says only that it is already imported). A page that is twice
-  in one export comes in once.
+  item its own id (a Notion page, a Mem0 memory), palaia recognises it after
+  you renamed or moved it, and links to it lead to the note it already has.
+  An item whose text changed is never imported a second time: the preview
+  names the note to update by hand (for an item that came in with an earlier
+  palaia, or whose entry under **To file** was filed away already, it says
+  only that it is already imported). A page that is twice in one export
+  comes in once. palaia v2 and basic-memory are the exception: a note you
+  retitled in the old tool comes in a second time, and one whose text
+  changed is only reported as already imported.
 - **You decide whether it is tidied up afterwards.** Before the import
   writes anything, you are asked whether palaia should tidy the memory up
   after it: merge duplicates, file the imported notes where they belong and

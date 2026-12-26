@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5ffea00879"
   _intro: "c3093c8288"
   which-tools: "88c6d05752"
-  install-and-sign-in-from-the-dashboard: "2d908e634f"
+  install-and-sign-in-from-the-dashboard: "5f88e50b7f"
   what-palaia-never-touches: "a7cff2003f"
   what-runs-cost: "cb1d89c4c4"
   if-something-doesnt-work: "11aedf0fbc"
@@ -85,6 +85,10 @@ sie zum Beispiel, Claude Code anzumelden: Sie gibt dir den Link und den
 Code, und bei Claude Code und Antigravity fragt sie danach nach dem Code,
 den dir der Browser zeigt. Dein Passwort oder die Anmeldedaten des Tools
 sieht sie nie.
+
+Schickt eine [Netzwerkroute](/network-route/) ein Tool über einen Proxy oder
+einen Exit-Node, steht in seiner Zeile, ob palaia jeden anderen Weg ins Internet
+sperren kann. Ein Tool, dessen Route nicht funktioniert, wird nicht gestartet.
 
 Die Zeilen erscheinen nur, wenn palaia mit dem Installer
 (`get.palaia.ai`) oder dem Raspberry-Pi-Image installiert wurde. Bei Docker

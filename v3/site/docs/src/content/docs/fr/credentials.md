@@ -11,7 +11,7 @@ translated_from:
   use-it-from-your-scripts: "e93ae0261a"
   walkthrough-higgsfield: "22203fe476"
   when-a-request-is-refused: "6673019bae"
-  behind-an-outbound-proxy: "e0572d850d"
+  behind-an-outbound-proxy: "c9c45d435d"
   the-palaia-command-on-your-computer: "1dd03c0523"
 ---
 
@@ -72,7 +72,7 @@ temps. Un ordinateur auquel tu ne fais plus confiance : déconnecte-le dans
      comme `X-Api-Key`.
    - **Clé dans l'URL** — le service n'accepte la clé que comme paramètre dans
      l'adresse, comme `?api_key=…` ; saisis le nom du paramètre.
-   - **Higgsfield API** — l'ID de clé et le secret de clé de Higgsfield.
+   - **API Higgsfield** — l'ID de clé et le secret de clé de Higgsfield.
 3. Donne-lui un nom (par exemple `github`), dis à quoi il sert (tes apps
    d'IA le lisent), et indique où il peut être envoyé : l'adresse exacte du
    service, comme `api.github.com`.
@@ -136,13 +136,13 @@ En dehors de ton réseau domestique, ça fonctionne via ton accès cloud (voir
 ## Exemple pas à pas : Higgsfield {#walkthrough-higgsfield}
 
 1. **Réglages › Identifiants › Ajouter un identifiant**, type
-   **Higgsfield API**. L'adresse `api.higgsfield.ai` est déjà remplie ; garde
+   **API Higgsfield**. L'adresse `api.higgsfield.ai` est déjà remplie ; garde
    le nom `higgsfield-api`.
-2. Colle ton **Key ID** et ton **Key secret** depuis les réglages d'API de
+2. Colle ton **ID de clé** et ton **secret de clé** depuis les réglages d'API de
    Higgsfield.
 3. Coche l'ordinateur sur lequel tu fais tes vidéos et, si tu veux, le jeu
    d'outils par lequel ton app d'IA se connecte.
-4. Facultatif : ajoute une règle **POST sur /** avec une limite par jour,
+4. Facultatif : ajoute une règle **POST vers /** avec une limite par jour,
    pour qu'un script qui s'emballe ne puisse pas dépenser tes crédits.
 5. Sur l'ordinateur : `palaia run -- python make_video.py`. Les bibliothèques
    Python et JavaScript de Higgsfield trouvent toutes seules les valeurs de
@@ -167,8 +167,9 @@ pourquoi, et l'écran Identifiants l'affiche dans l'historique :
 
 ## Derrière un proxy sortant {#behind-an-outbound-proxy}
 
-Si ton palaia n'accède à internet que via un proxy (le réglage
-`HTTPS_PROXY`, courant dans les réseaux d'entreprise), les clés ne vont
+Si ton palaia n'accède à internet que via un proxy (la route **Proxy** sous
+[Réglages › Route réseau](/network-route/), ou le réglage `HTTPS_PROXY`, courant
+dans les réseaux d'entreprise), les clés ne vont
 toujours que vers des adresses en dehors de tes réseaux privés. palaia
 cherche lui-même vers quelle adresse pointe le nom du service, vérifie cette
 adresse, et demande au proxy de se connecter exactement à cette adresse, pas
@@ -182,7 +183,9 @@ n'autorise que les connexions vers des noms qu'il connaît refuse une
 connexion vers une adresse seule. La requête échoue alors avec « could not be
 reached through the hub's outbound proxy », et la clé ne part nulle part
 ailleurs. Autorise sur le proxy les connexions vers les adresses du service.
-Les clés ne passent pas par un proxy SOCKS ; utilise un proxy HTTP ou HTTPS.
+Un proxy SOCKS indiqué dans `HTTPS_PROXY` ne peut pas transporter de clés :
+utilise là un proxy HTTP ou HTTPS, ou saisis plutôt le proxy SOCKS sous
+**Réglages › Route réseau**.
 
 ## La commande `palaia` sur ton ordinateur {#the-palaia-command-on-your-computer}
 

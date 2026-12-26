@@ -58,7 +58,8 @@ All importers:
   can be volatile or absent. Re-running an import with an unchanged source
   therefore proposes the exact same permalinks, which is what makes the
   re-run idempotent: every one of them already resolves in the vault, so
-  the runner reports `already-imported` and writes nothing. The readable
+  the runner reports `already-imported` and writes nothing. In every source
+  but v2 and basic-memory, the readable
   part of a permalink follows the item's name and folder, but its last part
   is a digest of the source plus that stable key (issue #769): an item
   renamed or moved in the source since (a Notion page, a Mem0 memory, a
@@ -73,12 +74,15 @@ All importers:
   is not a sync). A capture the curator filed and deleted is found the same
   way, in the vault's history, but its content is not compared: an edit in
   the source since is reported as `already-imported` too. Nor is an item
-  imported before `content_digest` existed (rc15 and older). In both cases
-  check the note it was filed or imported as and update it by hand;
-- run through `VaultEngine.write_note(..., must_create=True)`, so each new
-  note is its own attributed git commit — an import of *N* mappable items is
-  *N* commits, in source order: a reviewable, revertable commit series, not
-  one opaque batch;
+  imported before `content_digest` existed (rc15 and older).   In both cases
+  check the note it was filed or imported as and update it by hand.
+  v2 and basic-memory have neither the digest nor `content_digest`: their
+  permalink also carries the title's slug (v2: and the type's folder), so
+  an entry retitled since the last import is imported a second time, and
+  one whose text changed is only reported as `already-imported`;
+- are written through `VaultEngine.create_notes`, in source order, one
+  attributed git commit per batch of up to 200 notes: a reviewable,
+  revertable commit series;
 - record full source provenance under an `import` frontmatter key (an
   unknown key, format spec §2: preserved verbatim, searchable metadata) —
   never overloading the format spec's own `origin` schema, which has a
@@ -125,6 +129,7 @@ would write. Both take the same arguments:
 | `exported_at` | when the export was made, recorded in each note's provenance |
 | `destination` | `note` or `capture`, for sources that offer the choice |
 | `options` | source-specific options |
+| `consolidation` | `import_apply` only: the user's answer whether palaia tidies the memory up afterwards (`off`, `suggest`, `auto`); required while the memory has no setting |
 
 `import_preview` writes nothing and says which memory it would write into;
 `import_apply` writes. Such a batch is a self-contained import: an export
@@ -213,7 +218,7 @@ directories covers both backends without touching either one's database.
 | `type: process` | `type: process`, folder `imported/v2/processes/` | — |
 | `type: task` | `type: capture`, folder `inbox/` | No v3 type matches a v2 task; routed through the inbox contract (format spec §7) so a curator files or discards it. Body becomes a capture's `[entity]`/`[why]`/`[raw]` shape; `status`/`priority`/`assignee` are folded into the `[raw]` text rather than invented v3 frontmatter keys. The capture gets its `capture_id` (without one the curator skips it). |
 | other/unknown `type` | `type: note` + an `- [import-note]` body line naming the original type | Warn-first: an unexpected legacy type is imported, not rejected. |
-| `tier` (`hot`/`warm`/`cold`) | `import.tier` + `import.decay_seed` (`1.0`/`0.5`/`0.1`) | A **documented seed**, not SPEC-104's live decay model (not merged yet) — a future reindex is expected to recompute real scores from access history. |
+| `tier` (`hot`/`warm`/`cold`) | `import.tier` + `import.decay_seed` (`1.0`/`0.5`/`0.1`) | A record only: recall's decay scoring does not read it. |
 | `scope` (`team`/`private`/`public`) | v3 `scope` (`project`/`private`/`shared`) | Closest match to MASTERPLAN §5.1's three-scope model. |
 | `tags` | `tags` | Copied through. |
 | `title` | v3 `title` (or the sanitized fallback, see above) | Falls back to the first non-empty body line if absent. |
@@ -349,12 +354,21 @@ export is one import.
 `auto` scores every source and takes the single best; a tie is a question
 to the user (`AmbiguousSourceError`), never a guess. So is a best source
 that reads only some of the files while a note app (Obsidian, Logseq,
-Foam, Dendron, Joplin, Notion, basic-memory) recognises the folder as its
+Foam, Dendron, Joplin, Joplin JEX, Notion, Bear, Apple Notes, basic-memory)
+recognises the folder as its
 vault and would import the Markdown notes the best source leaves out.
 The levels:
 
 | Source | Recognised by | Score |
 |---|---|---|
+| `v2` | an entry with an `id` in a `hot/`, `warm/` or `cold/` folder | 100 |
+| `zep`, `graphiti` (#742) | the export script's JSON | 100 |
+| `supermemory`, `honcho`, `hindsight`, `holographic` (#742) | that system's list answer (Holographic: its memory map) | 100 |
+| `openviking` (#742) | an OVPack manifest (`openviking.ovpack`) | 100 |
+| `letta-af` | an `.af` agent file; the same JSON under another name | 100; 60 |
+| `joplin-jex` | Joplin's item files (`<32 hex digits>.md` with a `type_` line) | 100 |
+| `bear` | a TextBundle whose `info.json` is Bear's | 100 |
+| `apple-notes` | the export script's JSON files | 100 |
 | `mempalace` (#742) | a `mempalace_kg_timeline` result (`.json`/`.jsonl`) | 100 |
 | `mem0` (#742) | Mem0's CLI listing or `get_all` result; a bare list of Mem0 records | 100; 50 |
 | `openclaw-lancedb` (#742) | a JSON array whose rows carry exactly `id`, `text`, `importance`, `category`, `createdAt` (`openclaw ltm list`) | 90 |
@@ -362,7 +376,7 @@ The levels:
 | `claude-ai`, `chatgpt`, `gemini-app` (#741) | a pasted export starting `palaia-export: <app>`; else one text in the strict memory-line shape (all three, so `auto` asks) | 100; 40 |
 | `evernote`, `roam` (#743) | an `.enex` file; a Roam JSON export | 100 |
 | `notion` (#743) | half the `.md`/`.csv` names or more ending in Notion's 32-hex-digit ID; some | 100; 30 |
-| `logseq` | `logseq/config.edn` | 95 |
+| `logseq` | `logseq/config.edn`, or a DB graph's Markdown Mirror | 95 |
 | `dendron` | `dendron.yml` or a `*.schema.yml`; else most notes with an `id` and a millisecond `updated` | 94; 54 |
 | `mempalace-export` | a room file (`# wing / room` with `## <drawer>` sections) | 93 |
 | `codex` | `raw_memories.md` starting `# Raw Memories`, `memory_summary.md`, or a rollout summary starting `thread_id:` | 92 |
@@ -1172,8 +1186,8 @@ ov export viking://user/alice/memories ./alice-memories.ovpack
 ```
 
 Then `palaia import openviking alice-memories.ovpack --vault <root>
---dry-run` (the CLI reads the zip as it is; the dashboard takes it renamed
-to `.zip`, the import tools its unzipped files).
+--dry-run` (the CLI and the dashboard read the zip as it is, the import
+tools its unzipped files).
 
 | OpenViking | v3 | Notes |
 |---|---|---|
@@ -1403,8 +1417,8 @@ import](#ways-to-run-an-import):
 - *a connected AI tool* sends it as one file of a batch,
   `files: [{"path": "chatgpt-memory.txt", "text": <the answer>}]`, to
   `import_preview` and, with the user's go, `import_apply`;
-- *the dashboard* takes it as a `.txt` file inside a zip (Memories ›
-  Import);
+- *the dashboard* takes it as a `.txt` file, on its own or in a zip
+  (Memories › Import);
 - *the CLI* reads it from a `.txt` file in an empty folder: `palaia import
   chatgpt <folder> --vault <root> --dry-run`, then again without
   `--dry-run`.
@@ -1702,8 +1716,8 @@ Source: Bear's backup (Bear FAQ, "Backup and Restore Your Notes in Bear":
 on a Mac File → Backup Notes…, on iPhone or iPad the sidebar's more menu →
 Backup all notes): one `.bear2bk` file, a zip with one TextBundle per note
 (`<title>.textbundle/text.md`, `info.json`, `assets/`). The CLI takes the
-file as it is (it reads any zip); the dashboard takes it renamed to `.zip`;
-its unzipped folder works everywhere. Source: `bear`, module
+file as it is, and so does the dashboard (both read any zip, whatever its
+name); its unzipped folder works everywhere. Source: `bear`, module
 `importers/bear_source.py`. The shape follows the TextBundle spec and the
 real backups in the Obsidian importer's tests (sources in the module
 docstring); the golden fixture is synthetic, built in that shape. A Bear
@@ -1815,8 +1829,9 @@ file an earlier version appended to was inert bookkeeping from before the
 index existed and was removed (issue #398); an old vault may still carry
 the file, which nothing reads.
 
-Idempotence is by **exact permalink**: a source item whose mapped permalink
-already exists in the vault is skipped as `already-imported`. An inbox
+Idempotence: a source item whose mapped permalink already exists in the
+vault is skipped as `already-imported`, and so is one whose identity digest
+a note of the same source carries (every source but v2 and basic-memory). An inbox
 capture (a v2 task) also counts as imported once its path is in the
 vault's git history: the curator deletes a capture after filing it, and a
 re-run must not bring it back. Titles and

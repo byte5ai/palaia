@@ -3,13 +3,13 @@ title: Choisir comment palaia accède à internet
 description: Fais passer palaia, ses modules et les outils d'IA de ton serveur par un proxy ou par un nœud de sortie de ton réseau Tailscale, pour tous ou un par un, et vérifie que chacun l'utilise vraiment.
 translated_from:
   _frontmatter: "fe8c1c1175"
-  _intro: "8c9810f6a4"
+  _intro: "b980009446"
   choose-a-route: "671e496c50"
   a-proxy: "e6abccf181"
   a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
-  what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "82db9f2366"
+  what-always-stays-direct: "693cd5776a"
+  check-that-it-works: "1c12d8df41"
   if-palaia-asks-for-the-password-again: "d25d17a173"
   let-your-ai-change-the-route: "ba45379da4"
   what-the-route-does-not-cover: "4dadde427b"
@@ -34,7 +34,7 @@ Sous **Réglages › Route réseau**, tu peux faire passer ce trafic autrement :
 Tu choisis une route pour tout le serveur et, là où il le faut, une autre pour
 une seule partie de palaia.
 
-<!-- screenshot: Settings › Network route with the proxy route chosen and the route per component -->
+![La page de la route réseau dans les réglages, avec le proxy choisi comme route pour tout le serveur et, dessous, le champ pour son adresse](./images/network-route.webp)
 
 ## Choisir une route {#choose-a-route}
 
@@ -106,8 +106,9 @@ propre et ne faire passer qu'un seul outil d'IA par le nœud de sortie.
 Les adresses de tes propres réseaux ne passent jamais par la route : le
 serveur lui-même, ton réseau à la maison ou au bureau et ton réseau Tailscale
 (les adresses de `10.x`, de `172.16.x` à `172.31.x`, `192.168.x` et de
-`100.64.x` à `100.127.x`, et les noms qui se terminent par `.local`, `.lan`,
-`.internal`, `.home.arpa` ou `.ts.net`). Un serveur connecté ou un webhook dans
+`100.64.x` à `100.127.x`, les adresses IPv6 locales, les noms sans point
+comme `nas` et les noms qui se terminent par `.local`, `.lan`, `.internal`,
+`.home.arpa` ou `.ts.net`). Un serveur connecté ou un webhook dans
 ton propre réseau continue de fonctionner comme avant.
 
 ## Vérifier que ça marche {#check-that-it-works}
@@ -122,8 +123,9 @@ Chaque ligne sous **Route par composant** indique où en est cette partie :
 |---|---|
 | Fonctionne | Son trafic passe par la route ; la ligne montre l'adresse par laquelle il sort. |
 | Échoue | La route est définie, mais elle ne fonctionne pas en ce moment. La ligne dit pourquoi. |
+| Pas encore vérifié | palaia n'a pas encore vérifié cette partie. |
 | Pas encore de trafic par la route | La route est définie, mais la partie ne s'est connectée à rien depuis. |
-| Ignore la route | Elle a tourné depuis que la route est définie, mais aucun de ses échanges n'est passé par elle. |
+| Ignore la route | Elle a tourné depuis que la route est définie, mais aucun de ses échanges n'est passé par elle. S'affiche aussi pour un module qui n'utilise pas les réglages de proxy : sur une route, il n'a pas accès à internet. |
 | Non imposée sur ce serveur | Ce serveur ne peut pas la contraindre à la route ; elle pourrait encore se connecter directement. |
 
 Une partie réglée sur un proxy ou un nœud de sortie ne se rabat jamais sur la

@@ -16,11 +16,13 @@ fixes land, on the `v2-maintenance` branch.
 |----------|---------|
 | [MASTERPLAN.md](MASTERPLAN.md) | **Start here.** Vision, product pillars, architecture, roadmap, open decisions |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Work breakdown, execution protocol for agents, model/effort matrix, phase gates |
-| [specs/](specs/) | Executable SPECs (one SPEC = one branch = one PR), Phase 0 + 1 |
+| [specs/](specs/) | Executable SPECs (one SPEC = one branch = one PR), from the scaffolding (0xx) to the 3.0 features (7xx) |
 | [research/](research/) | Research dossiers the plan is grounded in |
 | [docs/intel/](docs/intel/) | Competitive reads on neighbouring products, and what they mean for our roadmap |
 | [decisions/](decisions/) | Architecture Decision Records (ADRs) for v3 |
 | [docs/design/](docs/design/) | UX north star: design system, principles, and HTML mockups of the key screens |
+| [docs/how-it-works.md](docs/how-it-works.md) | What palaia does, feature by feature, how it is put together, and the evidence behind the claims |
+| [site/docs/](site/docs/) | The user documentation, in five languages, served at [palaia.byte5.ai/docs](https://palaia.byte5.ai/docs) |
 | [docs/external-servers.md](docs/external-servers.md) | Connecting other people's MCP servers, and where their credentials live |
 | [SECURITY.md](SECURITY.md) | **Supported versions, and how to report a vulnerability** |
 | [docs/security/](docs/security/) | Threat model (as built) and the dependency policy |
@@ -35,14 +37,23 @@ Layout established by SPEC-001:
 - `v3/server/` — Python `palaia_hub` package (part of a `uv` workspace rooted
   at `v3/pyproject.toml`). Python ≥3.12, hatchling, pytest, ruff (line length
   100), mypy (strict).
-- `v3/web/` — Vite + React + TypeScript + Tailwind dashboard skeleton, tested
+- `v3/web/` — the dashboard: Vite + React + TypeScript + Tailwind, tested
   with vitest and linted with eslint.
+- `v3/device/` — the `palaia` program for macOS, Linux and Windows computers
+  (Go), see [its README](device/README.md).
+- `v3/clients/` — the palaia skills, the Claude Code plugin with the
+  `palaia-channel` server, and export scripts
+  ([README](clients/README.md)).
+- `v3/sdk/` — the SDK for add-on authors ([README](sdk/README.md)).
+- `v3/deploy/` — the container image, the installer, the Raspberry Pi image and
+  the app-store packages ([README](deploy/README.md)).
+- `v3/site/docs/` — the documentation site ([README](site/docs/README.md)).
 - `v3/spikes/` — self-contained spike code (SPEC-002, SPEC-003). Deliberately
   **not** a member of the uv workspace, so a spike's throwaway dependencies
   never affect `v3/server`.
 
-Prerequisites: [`uv`](https://docs.astral.sh/uv/), Node 26+, and
-[`just`](https://github.com/casey/just) (or run the underlying commands
+Prerequisites: [`uv`](https://docs.astral.sh/uv/), Node 26+, Go for
+`v3/device/`, and [`just`](https://github.com/casey/just) (or run the underlying commands
 directly — see `v3/justfile`).
 
 ```bash

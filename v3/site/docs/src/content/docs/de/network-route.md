@@ -3,13 +3,13 @@ title: Wählen, wie palaia ins Internet kommt
 description: Schick palaia, seine Add-ons und die KI-Werkzeuge auf deinem Server über einen Proxy oder einen Exit-Node deines Tailscale-Netzes, für alle zusammen oder einzeln, und prüfe, dass jedes ihn wirklich nutzt.
 translated_from:
   _frontmatter: "fe8c1c1175"
-  _intro: "8c9810f6a4"
+  _intro: "b980009446"
   choose-a-route: "671e496c50"
   a-proxy: "e6abccf181"
   a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
-  what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "82db9f2366"
+  what-always-stays-direct: "693cd5776a"
+  check-that-it-works: "1c12d8df41"
   if-palaia-asks-for-the-password-again: "d25d17a173"
   let-your-ai-change-the-route: "ba45379da4"
   what-the-route-does-not-cover: "4dadde427b"
@@ -35,7 +35,7 @@ Weg nehmen lassen:
 Du wählst eine Route für den ganzen Server und, wo du sie brauchst, eine
 andere für einen einzelnen Teil von palaia.
 
-<!-- screenshot: Settings › Network route with the proxy route chosen and the route per component -->
+![Die Seite Netzwerkroute in den Einstellungen: Proxy ist als Route für den ganzen Server gewählt, darunter das Feld für die Proxy-Adresse](./images/network-route.webp)
 
 ## Eine Route wählen {#choose-a-route}
 
@@ -103,9 +103,9 @@ KI-Werkzeug über den Exit-Node schicken.
 
 Adressen in deinen eigenen Netzen gehen nie über die Route: der Server selbst,
 dein Netz zu Hause oder im Büro und dein Tailscale-Netz (Adressen von `10.x`,
-`172.16.x` bis `172.31.x`, `192.168.x` und `100.64.x` bis `100.127.x` sowie
-Namen, die auf `.local`, `.lan`, `.internal`, `.home.arpa` oder `.ts.net`
-enden). Ein verbundener Server oder Webhook in deinem eigenen Netz
+`172.16.x` bis `172.31.x`, `192.168.x` und `100.64.x` bis `100.127.x`, die
+lokalen IPv6-Adressen, Namen ohne Punkt wie `nas` sowie Namen, die auf
+`.local`, `.lan`, `.internal`, `.home.arpa` oder `.ts.net` enden). Ein verbundener Server oder Webhook in deinem eigenen Netz
 funktioniert weiter wie bisher.
 
 ## Prüfen, ob es funktioniert {#check-that-it-works}
@@ -120,8 +120,9 @@ Jede Zeile unter **Route je Komponente** zeigt, wie es um diesen Teil steht:
 |---|---|
 | Funktioniert | Sein Verkehr geht über die Route; die Zeile zeigt die Adresse, über die er ins Internet geht. |
 | Fehlgeschlagen | Die Route ist gesetzt, funktioniert aber gerade nicht. Die Zeile sagt, warum. |
+| Noch nicht geprüft | palaia hat diesen Teil noch nicht geprüft. |
 | Noch kein Verkehr über die Route | Die Route ist gesetzt, aber der Teil hat sich seitdem mit nichts verbunden. |
-| Ignoriert die Route | Er lief, seit die Route gesetzt ist, aber nichts von seinem Verkehr ging über sie. |
+| Ignoriert die Route | Er lief, seit die Route gesetzt ist, aber nichts von seinem Verkehr ging über sie. Steht auch bei einem Add-on, das Proxy-Einstellungen nicht nutzt: Über eine Route hat es keinen Internetzugang. |
 | Auf diesem Server nicht erzwungen | Dieser Server kann ihn nicht an die Route binden; er könnte sich also weiterhin direkt verbinden. |
 
 Ein Teil, der auf einen Proxy oder einen Exit-Node gesetzt ist, weicht nie auf

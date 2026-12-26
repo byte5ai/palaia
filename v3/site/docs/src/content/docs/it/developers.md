@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "61536d2d7d"
   _intro: "da442d95c5"
   the-memorys-file-format: "9b6a2b522c"
-  the-connection-protocol: "336821b4ca"
+  the-connection-protocol: "6304184cfc"
   building-an-add-on: "6dfe84fe57"
   automating-and-reacting-to-activity: "6796d0fde8"
   coming-from-the-previous-version: "688320bcfd"
@@ -54,9 +54,10 @@ Alcuni dettagli in cui si imbatte chi scrive un client:
   ChatGPT. La registrazione dinamica dei client funziona ancora, mantenuta per i client
   più vecchi.
 - Ogni client che accede in questo modo è un client pubblico, con `PKCE` e senza segreti
-  o chiavi propri. Un documento di metadati deve offrire `none` tra i suoi
-  `token_endpoint_auth_methods_supported`; una richiesta di accesso che invia comunque
-  un segreto riceve `invalid_client`.
+  o chiavi propri. Un documento di metadati che elenca
+  `token_endpoint_auth_methods_supported` deve includervi `none` (senza quell'elenco,
+  non deve indicare un altro `token_endpoint_auth_method`); una richiesta di accesso
+  che invia comunque un segreto riceve `invalid_client`.
 - L'unica eccezione è un client macchina che chi gestisce il server configura con
   `palaia oauth machine-client --name <name> --profile <tool set>` (per esempio
   `default` per `/mcp/default`): riceve un segreto e accede con il grant

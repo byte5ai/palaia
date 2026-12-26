@@ -11,7 +11,7 @@ translated_from:
   use-it-from-your-scripts: "e93ae0261a"
   walkthrough-higgsfield: "22203fe476"
   when-a-request-is-refused: "6673019bae"
-  behind-an-outbound-proxy: "e0572d850d"
+  behind-an-outbound-proxy: "c9c45d435d"
   the-palaia-command-on-your-computer: "1dd03c0523"
 ---
 
@@ -75,7 +75,7 @@ nichts mehr nutzen.
    - **Schlüssel in der URL** — der Dienst nimmt den Schlüssel nur als
      Parameter in der Adresse an, etwa `?api_key=…`; gib den Namen des
      Parameters ein.
-   - **Higgsfield API** — Key ID und Key secret von Higgsfield.
+   - **Higgsfield-API** — Schlüssel-ID und Schlüsselgeheimnis von Higgsfield.
 3. Gib ihnen einen Namen (zum Beispiel `github`), schreib dazu, wofür sie
    sind (das lesen deine KI-Apps), und trag ein, wohin sie gesendet werden
    dürfen: die genaue Adresse des Dienstes, etwa `api.github.com`.
@@ -138,13 +138,13 @@ Außerhalb deines Heimnetzes funktioniert das über deinen Cloud-Zugang
 ## Schritt für Schritt: Higgsfield {#walkthrough-higgsfield}
 
 1. **Einstellungen › Zugangsdaten › Zugangsdaten hinzufügen**, Art
-   **Higgsfield API**. Die Adresse `api.higgsfield.ai` ist schon eingetragen;
+   **Higgsfield-API**. Die Adresse `api.higgsfield.ai` ist schon eingetragen;
    behalte den Namen `higgsfield-api`.
-2. Füg deine **Key ID** und dein **Key secret** aus den API-Einstellungen
+2. Füg deine **Schlüssel-ID** und dein **Schlüsselgeheimnis** aus den API-Einstellungen
    von Higgsfield ein.
 3. Hak den Computer an, auf dem du Videos machst, und, wenn du willst, das
    Tool-Set, über das sich deine KI-App verbindet.
-4. Optional: Füg eine Regel **POST to /** mit Tageslimit hinzu, damit ein
+4. Optional: Füg eine Regel **POST an /** mit Tageslimit hinzu, damit ein
    außer Kontrolle geratenes Skript nicht deine Credits verbraucht.
 5. Auf dem Computer: `palaia run -- python make_video.py`. Die Python- und
    JavaScript-Bibliotheken von Higgsfield finden die Platzhalter in
@@ -169,7 +169,8 @@ und die Seite Zugangsdaten zeigt sie im Verlauf:
 
 ## Hinter einem ausgehenden Proxy {#behind-an-outbound-proxy}
 
-Erreicht dein palaia das Internet nur über einen Proxy (die Einstellung
+Erreicht dein palaia das Internet nur über einen Proxy (die Route **Proxy**
+unter [Einstellungen › Netzwerkroute](/network-route/) oder die Einstellung
 `HTTPS_PROXY`, üblich in Firmennetzen), gehen Schlüssel trotzdem nur an
 Adressen außerhalb deiner privaten Netzwerke. palaia schlägt selbst nach,
 wohin der Name des Dienstes zeigt, prüft diese Adresse und bittet den Proxy,
@@ -184,8 +185,10 @@ nur Verbindungen zu Namen erlaubt, die er kennt, lehnt eine Verbindung zu
 einer bloßen Adresse ab. Die Anfrage scheitert dann mit „could not be
 reached through the hub's outbound proxy“, und der Schlüssel geht nirgendwo
 anders hin. Erlaube auf dem Proxy Verbindungen zu den Adressen des Dienstes.
-Schlüssel gehen nicht über einen SOCKS-Proxy; nutze einen HTTP- oder
-HTTPS-Proxy.
+Ein in
+`HTTPS_PROXY` genannter SOCKS-Proxy kann keine Schlüssel übertragen: Nutze dort
+einen HTTP- oder HTTPS-Proxy, oder trag den SOCKS-Proxy stattdessen unter
+**Einstellungen › Netzwerkroute** ein.
 
 ## Der Befehl `palaia` auf deinem Computer {#the-palaia-command-on-your-computer}
 

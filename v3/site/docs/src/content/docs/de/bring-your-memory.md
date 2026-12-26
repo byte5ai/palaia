@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "bdac49a8f3"
+  what-you-can-count-on: "f88f599d12"
   three-ways-in: "07fe3b40a2"
   every-source: "c37f73c4b7"
 ---
@@ -46,15 +46,14 @@ dieselbe Anleitung, du musst die Details unten also nicht kennen.
   eine Chat-App oder ein Gedächtnisdienst über dich gemerkt hat (claude.ai,
   ChatGPT, Gemini, MemPalace, Mem0, Zep, Supermemory, OpenClaws
   LanceDB-Gedächtnis und andere Gedächtnisdienste), kommt als kurze Einträge
-  herein, die auf der Seite Gedächtnisse unter **Einzusortieren** stehen. Ein
-  Hintergrundprozess sortiert sie in Notizen ein (siehe
-  [Dein Gedächtnis](/memory/)). Dieser Prozess nutzt ein KI-Modell und
-  startet deshalb erst, wenn du eines unter **Einstellungen › Modell**
-  wählst (siehe [KI-Werkzeuge auf deinem Server](/ai-tools/)); bis dahin
-  bleiben diese Einträge unter **Einzusortieren**. MemPalace, Mem0, Zep und
-  OpenClaws LanceDB-Gedächtnis können stattdessen als fertige Notizen
-  ankommen: Bitte deine KI darum, oder häng auf der Kommandozeile
-  `--as note` an.
+  herein, die auf der Seite Gedächtnisse unter **Einzusortieren** stehen.
+  Ein Hintergrundprozess sortiert sie in Notizen ein (siehe [Dein
+  Gedächtnis](/memory/)). Dieser Prozess nutzt ein KI-Modell und startet
+  deshalb erst, wenn du eines unter **Einstellungen › Modell** wählst (siehe
+  [KI-Werkzeuge auf deinem Server](/ai-tools/)); bis dahin bleiben diese
+  Einträge unter **Einzusortieren**. Diese Einträge können stattdessen auch
+  als fertige Notizen ankommen: Bitte deine KI darum, oder häng auf der
+  Kommandozeile `--as note` an.
 - **Ein zweiter Durchlauf ist sicher.** Was schon hereingekommen ist, wird
   übersprungen. Du kannst einen Import also wiederholen, nachdem du im alten
   Tool etwas ergänzt hast. Wo das Tool jedem Eintrag eine eigene ID gibt
@@ -65,7 +64,10 @@ dieselbe Anleitung, du musst die Details unten also nicht kennen.
   Hand aktualisieren solltest (bei einem Eintrag, der mit einem früheren
   palaia hereinkam oder dessen Eintrag unter **Einzusortieren** schon
   einsortiert wurde, sagt sie nur, dass er schon importiert ist). Eine
-  Seite, die zweimal in einem Export steckt, kommt einmal herein.
+  Seite, die zweimal in einem Export steckt, kommt einmal herein. Ausnahme
+  sind palaia v2 und basic-memory: Eine Notiz, der du im alten Tool einen
+  neuen Titel gegeben hast, kommt ein zweites Mal herein, und bei einer,
+  deren Text sich geändert hat, heißt es nur, sie sei schon importiert.
 - **Du entscheidest, ob danach aufgeräumt wird.** Bevor der Import etwas
   schreibt, wirst du gefragt, ob palaia das Gedächtnis danach aufräumen
   soll: Doppeltes zusammenführen, die importierten Notizen dort einsortieren,

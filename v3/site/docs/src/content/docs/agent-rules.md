@@ -89,7 +89,8 @@ from palaia." The palaia skill tells it the same.
 ## Keep AGENTS.md and CLAUDE.md in sync
 
 On the **Agent files** tab you write a **global agent text**, for every
-session, and on the **Projects** tab one text per project. On each computer
+session, and on the **Projects** tab one text per project, each up to 8,000
+characters. On each computer
 you set up, palaia writes them into the files each app reads:
 
 | App | For every session | In a project you registered |

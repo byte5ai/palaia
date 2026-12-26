@@ -6,7 +6,7 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
-  how-something-you-say-becomes-a-note: "6cfbc89408"
+  how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
   finding-things-again: "a9272756ae"
@@ -97,8 +97,7 @@ permanent, donc ça reste automatique ; modifier quelque chose d'existant peut
 faire perdre des informations si ça tourne mal, donc une personne garde la
 main à chaque fois.
 
-<!-- screenshot: a pending proposal in the dashboard, with its diff against
-     the existing note and an approve/reject choice -->
+![Une proposition à vérifier : palaia suggère de fusionner deux notes et montre pourquoi, avec dessous les boutons pour l'approuver ou la refuser](./images/memory-review.webp)
 
 ### Quand une nouvelle note ressemble à une ancienne {#when-a-new-note-looks-like-an-old-one}
 

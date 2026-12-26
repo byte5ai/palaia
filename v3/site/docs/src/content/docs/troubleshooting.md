@@ -10,8 +10,8 @@ more than a guess, so start with what you actually saw.
 ## First: let the hub check itself
 
 On the machine that runs your hub, one command checks the whole hub: your
-memories, search, connected AI tools, the configuration and the storage.
-It says what it found and what to do about each finding:
+memories, search, connected AI tools, the model that tidies up, the
+configuration and the storage. It says what it found and what to do about each finding:
 
 ```bash
 palaia doctor
@@ -31,7 +31,7 @@ risk and refuse to fetch them — so every sign-in fails at the very first
 step, for every tool, not just one.
 
 If that describes your setup, set this in your hub's environment before
-starting it:
+starting it, next to the `HTTPS_PROXY` that names your proxy:
 
 ```bash
 FASTMCP_SSRF_TRUST_PROXY=1
@@ -40,6 +40,25 @@ FASTMCP_SSRF_TRUST_PROXY=1
 Only set this if you actually run behind a proxy you trust — it tells the
 safety check to trust the one already configured in your environment,
 rather than turning the check off generally.
+
+## "I forgot my password"
+
+This is the password of your palaia account, the one the sign-in page asks
+for. Set a new one on the machine that runs your hub (the sign-in page shows
+the same commands under **Forgot your password?**):
+
+```bash
+palaia oauth set-password --username <name>
+```
+
+With Docker:
+
+```bash
+docker exec -it palaia palaia oauth set-password --username <name>
+```
+
+The command asks for the new password twice. The password that encrypts your
+backups is a different one: see [Back up & restore](/backup-restore/).
 
 ## "ChatGPT can look things up but won't save anything"
 
@@ -91,8 +110,8 @@ stops moving.
 
 Ask the AI tool directly — a well-connected one tells you in one short
 line what it saved, right after saving it. To check independently, open
-your memory in the dashboard under **Memories**: brand-new saves show up in its
-`inbox` folder first (listed at the top of the tree, as **To file**), and stay
+your memory in the dashboard under **Memories**: what an AI app notes down on
+its own shows up in its `inbox` folder first (listed at the top of the tree, as **To file**), and stay
 there until a background step files them into a proper note; that step
 runs once you choose a model under **Settings › Model** — see [Your
 memory](/memory/) for what it does. If
@@ -105,8 +124,9 @@ tool is worth revisiting.
 
 Check that both are actually pointed at the *same* memory — if you kept
 more than one (work and personal, say), it's easy to connect one tool to
-each by mistake. The dashboard's **AI apps** page shows exactly
-which memory each connection reaches.
+each by mistake. In the dashboard, **AI apps** › **Manage palaia** shows the
+tool set each connection uses, and **Settings › Advanced** shows which
+memories each tool set includes.
 
 ## "After the update to rc17, an AI app can no longer use a credential"
 

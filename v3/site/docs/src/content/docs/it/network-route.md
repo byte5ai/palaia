@@ -3,13 +3,13 @@ title: Scegliere come palaia raggiunge internet
 description: Fai passare palaia, i suoi componenti aggiuntivi e gli strumenti di AI del tuo server da un proxy o da un nodo di uscita della tua rete Tailscale, per tutti insieme o uno per uno, e verifica che ognuno lo usi davvero.
 translated_from:
   _frontmatter: "fe8c1c1175"
-  _intro: "8c9810f6a4"
+  _intro: "b980009446"
   choose-a-route: "671e496c50"
   a-proxy: "e6abccf181"
   a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
-  what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "82db9f2366"
+  what-always-stays-direct: "693cd5776a"
+  check-that-it-works: "1c12d8df41"
   if-palaia-asks-for-the-password-again: "d25d17a173"
   let-your-ai-change-the-route: "ba45379da4"
   what-the-route-does-not-cover: "4dadde427b"
@@ -35,7 +35,7 @@ altro modo:
 Scegli un percorso per tutto il server e, dove ti serve, un altro per una
 singola parte di palaia.
 
-<!-- screenshot: Settings › Network route with the proxy route chosen and the route per component -->
+![La pagina del percorso di rete nelle impostazioni, con il proxy scelto come percorso per tutto il server e, sotto, il campo per il suo indirizzo](./images/network-route.webp)
 
 ## Scegliere un percorso {#choose-a-route}
 
@@ -104,8 +104,8 @@ solo strumento di AI dal nodo di uscita.
 Gli indirizzi delle tue reti non passano mai dal percorso: il server stesso,
 la tua rete di casa o dell'ufficio e la tua rete Tailscale (indirizzi da
 `10.x`, da `172.16.x` a `172.31.x`, `192.168.x` e da `100.64.x` a
-`100.127.x`, e nomi che finiscono in `.local`, `.lan`, `.internal`,
-`.home.arpa` o `.ts.net`). Un server collegato o un webhook nella tua rete
+`100.127.x`, gli indirizzi IPv6 locali, nomi senza punto come `nas` e nomi
+che finiscono in `.local`, `.lan`, `.internal`, `.home.arpa` o `.ts.net`). Un server collegato o un webhook nella tua rete
 continua a funzionare come prima.
 
 ## Verificare che funzioni {#check-that-it-works}
@@ -120,8 +120,9 @@ Ogni riga in **Percorso per componente** dice come va quella parte:
 |---|---|
 | Funziona | Il suo traffico passa dal percorso; la riga mostra l'indirizzo da cui esce. |
 | Non funziona | Il percorso è impostato, ma in questo momento non funziona. La riga dice perché. |
+| Non ancora verificato | palaia non ha ancora verificato questa parte. |
 | Ancora nessun traffico sul percorso | Il percorso è impostato, ma da allora la parte non si è collegata a niente. |
-| Ignora il percorso | È stata eseguita da quando il percorso è impostato, ma niente del suo traffico è passato da lì. |
+| Ignora il percorso | È stata eseguita da quando il percorso è impostato, ma niente del suo traffico è passato da lì. Compare anche per un componente aggiuntivo che non usa le impostazioni del proxy: su un percorso non ha accesso a internet. |
 | Non imposto su questo server | Questo server non può vincolarla al percorso, quindi potrebbe ancora collegarsi direttamente. |
 
 Una parte impostata su un proxy o un nodo di uscita non ripiega mai sulla

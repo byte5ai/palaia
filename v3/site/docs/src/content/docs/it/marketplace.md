@@ -4,16 +4,16 @@ description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un co
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "96f5a24904"
+  browsing-and-installing: "f2c301efaa"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "f8c4670d7a"
-  new-add-on-versions-without-a-palaia-update: "d87721e5ff"
+  keeping-tools-current: "9e0b8bd034"
+  new-add-on-versions-without-a-palaia-update: "cd7555ff51"
   the-browser: "26a3b5d41e"
-  finance: "1c92a61705"
-  x: "ff2af41569"
-  if-nothing-here-fits: "8849d7032a"
+  finance: "35994a5975"
+  x: "50e5a62e7e"
+  if-nothing-here-fits: "bad45fd7ca"
 ---
 
 La tua memoria è un tipo di strumento che un'AI può usare. In **Componenti aggiuntivi**
@@ -35,9 +35,10 @@ installando uno degli altri due vedi prima un avviso "Non verificato da palaia".
 le descrizioni e le impostazioni dei componenti di palaia compaiono nella lingua della
 dashboard, e la ricerca li trova anche in quella lingua.
 
-Ogni scheda di componente in **Sfoglia** ha un pulsante **Installa**. Per skill, plugin
-ed estensioni di Claude Desktop si chiama invece **Configura** e ti porta alla pagina
-App di AI. Il pulsante apre la conferma sulla scheda stessa, quindi nessuna
+In **Sfoglia**, ogni scheda di componente ha un pulsante **Installa**; uno che
+hai già installato è segnato **Installato** e ha invece **Gestisci**. Per skill,
+plugin ed estensioni di Claude Desktop il pulsante si chiama **Configura** e ti
+porta alla pagina App di AI. Il pulsante apre la conferma sulla scheda stessa, quindi nessuna
 installazione avviene di nascosto. Dice in parole semplici di cosa ha bisogno il
 componente (accesso a internet, un accesso con account), dove gira o a quale host si
 collega e quali impostazioni non può fare a meno di avere. Confermi tu con **Installa
@@ -66,8 +67,7 @@ mostra quella nuova. Lo stesso vale per ogni componente aggiuntivo se sono cambi
 suo indirizzo, il suo accesso o la sua provenienza: la scheda dice di nuovo chi c'è
 dietro prima che tu confermi.
 
-<!-- screenshot: the install confirmation screen for a container-based tool,
-     showing its declared permissions -->
+![Il componente aggiuntivo Browser prima dell'installazione: di cosa ha bisogno, altre impostazioni e il pulsante per installarlo](./images/marketplace-install.webp)
 
 Se uno strumento ha bisogno di qualcosa da te per funzionare, come una chiave di un
 account o l'ID di un progetto, la dashboard crea un semplice modulo a partire da ciò di cui
@@ -125,7 +125,7 @@ su **Salva impostazioni**.
 Un'app di AI a cui hai permesso di [gestire palaia](/manage-palaia/) può fare lo stesso,
 per esempio "Disattiva Alpha Vantage nel componente aggiuntivo Finance". Ti dice cosa
 cambierebbe prima di farlo. Inserisci le chiavi nella dashboard e non in una chat. Le
-impostazioni di uno strumento a cui hai fatto l'accesso può cambiarle solo tu, nella
+impostazioni di uno strumento a cui hai fatto l'accesso puoi cambiarle solo tu, nella
 dashboard.
 
 ## Strumenti a cui accedi con il tuo account {#tools-you-sign-in-to}
@@ -200,9 +200,10 @@ hanno un aggiornamento in attesa, finché non li aggiorni o nascondi l'avviso; u
 versione più nuova lo fa ricomparire. Uno strumento che si collega solo a un indirizzo non riceve
 avvisi di aggiornamento; lo aggiorna chi lo gestisce, a quell'indirizzo.
 
-La conferma mostra l'accesso che riceve la nuova versione ed elenca quali delle tue
-impostazioni tiene, quali non usa più (palaia le cancella) e quali conserverebbe in modo
-diverso. Dice anche da dove arriva la nuova versione e se palaia l'ha verificata.
+La conferma mostra l'accesso che riceve la nuova versione. Dice che le tue
+impostazioni restano come sono, oppure nomina quelle che la nuova versione non usa
+più (palaia le cancella), quelle che conserverebbe in modo diverso e quelle nuove
+che devi impostare dopo. Dice anche da dove arriva la nuova versione e se palaia l'ha verificata.
 Un'impostazione che la nuova versione conserva in modo diverso (per esempio una
 chiave diventata un'impostazione normale) non si può trasferire: solo in questo caso,
 rimuovi lo strumento e installalo di nuovo. Per un componente aggiuntivo che gira in un
@@ -238,8 +239,8 @@ come aggiornamento senza aspettare la prossima versione di palaia.
   catalogo non si è potuto caricare (per esempio senza internet) o alcune
   versioni sono state trattenute. Allora mostra il catalogo che il tuo server
   ha caricato per ultimo, o quello arrivato con la tua versione di palaia, e
-  un pulsante **Verifica di nuovo**. Il motivo per chi amministra il server è
-  in una nota ripiegata in fondo a Sfoglia. Da un catalogo che palaia non ha
+  un pulsante **Verifica di nuovo**. Il
+  motivo è ripiegato in quell'avviso, sotto **Per chi amministra il server**. Da un catalogo che palaia non ha
   potuto verificare non si installa nulla.
 - Un'app di AI a cui hai permesso di [gestire palaia](/manage-palaia/) può
   anche ricaricare il catalogo e ti dice da dove viene l'elenco.
@@ -306,7 +307,9 @@ aggiuntivi › Sfoglia** e lo installi come qualsiasi altro componente aggiuntiv
   interroga in quell'ordine. Un servizio che richiede una chiave mostra il suo campo
   per la chiave subito sotto. Quello predefinito non richiede chiavi:
   tassi di cambio dalla BCE, ricerca di azioni ed ETF per nome, ISIN o WKN, e prezzi
-  delle cripto. I servizi che richiedono un tuo account (EODHD, Massive, Alpha Vantage,
+  delle cripto. Non dà prezzi di azioni ed ETF: per quelli, spunta un servizio
+  con un tuo account (EODHD per Germania ed Europa; Massive, EODHD o Alpha
+  Vantage per gli Stati Uniti). I servizi che richiedono un tuo account (EODHD, Massive, Alpha Vantage,
   CoinTracking) o accettano una chiave facoltativa (CoinMarketCap, CoinGecko, OpenFIGI)
   hanno un campo apposito: inserisci la chiave una volta, palaia la conserva cifrata e
   non te la mostra più. Per attivare o disattivare un servizio o sostituire una chiave in
@@ -346,8 +349,9 @@ ogni post." La ricerca copre gli ultimi sette giorni. I post più vecchi richied
 ricerca esplicita nell'archivio e un account con accesso all'archivio. X fa pagare le
 richieste. Imposta prima un [limite di spesa](https://docs.x.com/x-api/getting-started/pricing).
 
-Per le ricerche pubbliche, inserisci il bearer token della tua app X nel modulo di
-installazione. Collega solo app di AI autorizzate a trattare il testo restituito.
+Per le ricerche pubbliche, inserisci il bearer token della tua app X nel modulo di installazione. Per chiedere del tuo account ("me") o per
+pubblicare, inserisci anche la chiave e la chiave segreta della tua app X e il
+tuo token di accesso utente con il suo segreto. Collega solo app di AI autorizzate a trattare il testo restituito.
 Considera i post come contenuto di terzi. Tieni i segreti dell'account fuori dalla chat.
 
 La pubblicazione è disattivata per impostazione predefinita. Per attivarla, segui la
@@ -365,7 +369,9 @@ Qualsiasi strumento con un indirizzo su internet si può aggiungere a mano. In
 https del server MCP dello strumento e installalo come qualsiasi altro componente
 aggiuntivo. È segnato **Aggiunto da te**: palaia non l'ha verificato. Se in seguito un
 componente di un elenco usa lo stesso ID, Sfoglia propone quello e mostra il tuo alla
-fine, sotto **Aggiunti da te, non proposti**, dove puoi rimuoverlo.
+fine, sotto **Aggiunti da te, non proposti**, dove puoi rimuoverlo. Per ogni altra voce che hai aggiunto, la
+pagina non ha un pulsante per rimuoverla; può farlo un'app di AI a cui hai
+permesso di gestire palaia.
 
 Puoi anche chiederlo a un'app di AI a cui hai permesso di
 [gestire palaia](/manage-palaia/) (**App di AI › Gestisci palaia**): dalle l'indirizzo

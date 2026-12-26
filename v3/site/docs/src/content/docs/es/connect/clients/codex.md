@@ -18,7 +18,7 @@ Abre un chat local nuevo de Codex y haz la [prueba de conexión](#check-it-worke
 
 ## Configura la conexión con el archivo de ajustes {#set-up-the-connection-with-the-settings-file}
 
-Para configurarla a mano, elige la clave de acceso en palaia y abre **Archivo de ajustes**.
+Para configurarla a mano, crea una clave de acceso en palaia (si ofrece el inicio de sesión en el navegador, elige antes **Más opciones** › **Usar una clave de acceso en su lugar**) y abre la pestaña **Archivo de ajustes**.
 
 1. En la app de escritorio, cambia a Codex. En Settings › Configuration, elige User config y abre `config.toml`.
 2. Pega estos ajustes en ese archivo y guárdalo. Si palaia ya aparece ahí, sustituye solo su entrada de servidor.
