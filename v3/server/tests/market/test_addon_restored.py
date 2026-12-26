@@ -25,7 +25,11 @@ import httpx
 import pytest
 
 from palaia_hub.market import install as install_module
-from palaia_hub.market.supervisor_client import IMAGE_PULL_FAILED, SupervisorRequestError
+from palaia_hub.market.supervisor_client import (
+    IMAGE_PULL_FAILED,
+    SupervisorBusy,
+    SupervisorRequestError,
+)
 from palaia_hub.serve import ProductionApp
 from palaia_hub.startup import PROBLEMS
 from palaia_hub.supervisor.policy import AddonSpec
@@ -307,7 +311,7 @@ class _Slow(FakeSupervisor):
         return await super().apply(key, spec, volume=volume, owner=owner)
 
 
-async def test_while_it_downloads_the_card_says_so_and_a_removal_wins(
+async def test_while_it_downloads_the_card_says_so_and_a_removal_is_refused_at_once(
     tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:
     home, _old = await _restored(tmp_path, http_upstream)
@@ -318,10 +322,130 @@ async def test_while_it_downloads_the_card_says_so_and_a_removal_wins(
         assert "is starting 'Addon Tool' again" in (await _card(http))["status"]
         # The network route's own start does not wait for the download.
         await asyncio.wait_for(_service(production).take_route_settings(), 5)
-        removal = asyncio.create_task(http.delete(f"/api/market/installed/{KEY}"))
-        await asyncio.sleep(0.05)
+        async with asyncio.timeout(5):
+            refused = await http.delete(
+                f"/api/market/installed/{KEY}", headers={"Accept-Language": "de"}
+            )
+        assert refused.status_code == 409
+        assert "startet 'Addon Tool' gerade neu" in refused.json()["detail"]
         new.gate.set()
-        assert (await removal).status_code == 204
         await _reconciled(production)
+        assert (await http.delete(f"/api/market/installed/{KEY}")).status_code == 204
         assert KEY not in new.running
         assert (await http.get("/api/market/installed")).json() == []
+
+
+async def test_a_route_changed_during_the_download_applies_right_after_it(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """Saving the network route does not wait for the download, and the
+    add-on, started with the route from before, does not stay on it."""
+    home, _old = await _restored(tmp_path, http_upstream)
+    new = _Slow(host=_fake(http_upstream).host)
+    production = await _restart(home, new)
+    service = _service(production)
+    async with _running(production):
+        _lists(production, _entry("acme.tool", http_upstream))
+        await asyncio.wait_for(new.asked.wait(), 10)
+        service.route_provider = Routes()
+        await asyncio.wait_for(service.apply_routes(), 5)
+        await asyncio.wait_for(service.apply_routes(), 5)
+        new.gate.set()
+        async with asyncio.timeout(10):
+            while KEY not in new.running or new.running[KEY].route is None:
+                await asyncio.sleep(0.01)
+        # Once without the route, once with it: two changes, one turn.
+        assert [spec.route is None for _key, spec in new.applied] == [True, False]
+        async with asyncio.timeout(10):
+            while not service.applied_routes().get(KEY):
+                await asyncio.sleep(0.01)
+        assert service.route_failures() == {}
+
+
+# --------------------------------------------------------------- a slow start
+
+
+@dataclass
+class _NotReady(FakeSupervisor):
+    """Starts add-ons that need longer than palaia waits for them."""
+
+    ready: bool = False
+
+    def _status(self, key: str) -> AddonStatus:
+        status = super()._status(key)
+        if self.ready or status.state != "running":
+            return status
+        return status.model_copy(update={"address": None, "health": "starting"})
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+async def test_the_owner_hears_of_the_empty_data_also_after_a_slow_start(
+    tmp_path: Path,
+    http_upstream: HttpUpstream,
+    monkeypatch: pytest.MonkeyPatch,
+    restarted: bool,
+) -> None:
+    _quick(monkeypatch, start_again=0.01)
+    monkeypatch.setattr(install_module, "READY_TIMEOUT_SECONDS", 0.0)
+    home, _old = await _restored(tmp_path, http_upstream)
+    new = _NotReady(host=_fake(http_upstream).host)
+    async with _running(production := await _restart(home, new)) as http:
+        _lists(production, _entry("acme.tool", http_upstream))
+        await _until_card(http, "did not become ready")
+        assert PROBLEMS == []
+        if not restarted:
+            new.ready = True
+            await _reconciled(production)
+            assert len(PROBLEMS) == 1
+    if restarted:
+        new.ready = True
+        async with _running(production := await _restart(home, new)):
+            await _reconciled(production)
+            assert len(PROBLEMS) == 1
+    assert "If it had saved data of its own" in str(PROBLEMS[0])
+    PROBLEMS.clear()
+    # Once is enough.
+    async with _running(production := await _restart(home, new)):
+        await _reconciled(production)
+        assert PROBLEMS == []
+
+
+@dataclass
+class _Busy(FakeSupervisor):
+    """Still downloads one add-on an earlier hub process asked for."""
+
+    busy: set[str] = field(default_factory=set)
+
+    async def status(self, key: str) -> AddonStatus:
+        if key in self.busy:
+            raise SupervisorBusy("the add-on supervisor did not answer in time.")
+        return await super().status(key)
+
+
+async def test_an_add_on_the_supervisor_is_busy_with_keeps_no_other_waiting(
+    tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _quick(monkeypatch, start_again=0.01)
+    fake = _Busy(host=_fake(http_upstream).host)
+    home = tmp_path / "home"
+    home.mkdir()
+    async with _running(production := await _hub(home, fake)) as http:
+        for entry_id in ("acme.other", "acme.tool"):
+            _lists(production, _entry(entry_id, http_upstream))
+            assert (await _add(http, entry_id)).status_code == 200
+    other = next(key for key in fake.running if key != KEY)
+    fake.busy.add(min(KEY, other))
+    free = max(KEY, other)
+    async with _running(production := await _restart(home, fake)) as http:
+        async with asyncio.timeout(10):
+            while production.upstream_service.is_held(free):
+                await asyncio.sleep(0.01)
+        cards = {
+            card["upstream_key"]: card["status"]
+            for card in (await http.get("/api/market/installed")).json()
+        }
+        assert "is still working on" in cards[min(KEY, other)]
+        assert "supervisor" not in cards[free]
+        fake.busy.clear()
+        await _reconciled(production)
+        assert not production.upstream_service.is_held(min(KEY, other))

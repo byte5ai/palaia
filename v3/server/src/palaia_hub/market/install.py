@@ -157,6 +157,7 @@ from .service import MarketService, unknown_entry_message
 from .supervisor_client import (
     IMAGE_PULL_FAILED,
     AddonRuntime,
+    SupervisorBusy,
     SupervisorClient,
     SupervisorRequestError,
     SupervisorUnavailable,
@@ -417,6 +418,10 @@ _T = define_messages(
             "starting_again": (
                 "palaia is starting {name!r} again, because it was no longer on this server, "
                 "for example after a restore. That can take a few minutes."
+            ),
+            "still_starting": (
+                "palaia is still working on {name!r}, for example downloading it. palaia "
+                "connects it by itself once that is done."
             ),
             "not_downloaded": (
                 "palaia could not download {name!r}, so it is not running. palaia tries again "
@@ -699,6 +704,10 @@ _T = define_messages(
                 "war, zum Beispiel nach einer Wiederherstellung. Das kann ein paar Minuten "
                 "dauern."
             ),
+            "still_starting": (
+                "palaia ist mit {name!r} noch beschäftigt, zum Beispiel lädt es das Add-on noch "
+                "herunter. palaia verbindet es danach von selbst."
+            ),
             "not_downloaded": (
                 "palaia konnte {name!r} nicht herunterladen, deshalb läuft es nicht. palaia "
                 "versucht es von selbst noch einmal. Wenn es dabei bleibt: Prüfe, ob dieser "
@@ -969,6 +978,10 @@ _T = define_messages(
             "starting_again": (
                 "palaia está iniciando {name!r} de nuevo porque ya no estaba en este servidor, "
                 "por ejemplo tras una restauración. Puede tardar unos minutos."
+            ),
+            "still_starting": (
+                "palaia todavía está trabajando con {name!r}, por ejemplo descargándolo. palaia "
+                "lo conecta por sí solo cuando termine."
             ),
             "not_downloaded": (
                 "palaia no pudo descargar {name!r}, así que no está en marcha. palaia lo vuelve "
@@ -1244,6 +1257,10 @@ _T = define_messages(
                 "palaia redémarre {name!r}, car il n'était plus sur ce serveur, par exemple "
                 "après une restauration. Cela peut prendre quelques minutes."
             ),
+            "still_starting": (
+                "palaia travaille encore sur {name!r}, par exemple il le télécharge. palaia le "
+                "connecte de lui-même une fois que c'est terminé."
+            ),
             "not_downloaded": (
                 "palaia n'a pas pu télécharger {name!r}, donc il ne tourne pas. palaia réessaie "
                 "de lui-même. Solution, si cela persiste : vérifie que ce serveur a accès à "
@@ -1518,6 +1535,10 @@ _T = define_messages(
             "starting_again": (
                 "palaia sta riavviando {name!r}, perché non era più su questo server, per "
                 "esempio dopo un ripristino. Può richiedere qualche minuto."
+            ),
+            "still_starting": (
+                "palaia sta ancora lavorando su {name!r}, per esempio lo sta scaricando. palaia "
+                "lo collega da solo appena ha finito."
             ),
             "not_downloaded": (
                 "palaia non è riuscito a scaricare {name!r}, quindi non è in esecuzione. palaia "
@@ -2911,9 +2932,15 @@ class InstallService:
         #: When palaia tries to start such an add-on again, and how long it
         #: waits after that, by upstream key.
         self._start_after: dict[str, tuple[float, float]] = {}
-        #: Those that begin with an empty data volume: the owner is told once
-        #: they run.
-        self._starts_empty: set[str] = set()
+        #: Those being started again right now, by upstream key: nothing else
+        #: can be done with them until that ends.
+        self._starting: set[str] = set()
+        #: Those the supervisor did not answer about in time, by upstream key.
+        self._busy: set[str] = set()
+        #: Add-ons whose lock was taken when the route changed: each is put
+        #: on its route as soon as it is free (:meth:`apply_routes`).
+        self._route_later: set[str] = set()
+        self._route_tasks: set[asyncio.Task[None]] = set()
 
     # ---------------------------------------------------------- consent
 
@@ -3615,6 +3642,8 @@ class InstallService:
         request's language; ``None``: nothing more than that it checks it."""
         if self._supervisor_down:
             return _T("supervisor_down", name=record.name)
+        if record.upstream_key in self._busy:
+            return _T("still_starting", name=record.name)
         why = self._why_off.get(record.upstream_key)
         return None if why is None else str(why)
 
@@ -3674,6 +3703,7 @@ class InstallService:
         (``POST /api/market/entry/{id}/consent``), which shows the newly
         pinned image, its rights and settings, and passes that token here.
         """
+        self._refuse_while_starting(upstream_key)
         async with self._lock_for(upstream_key):
             return await self._update_locked(upstream_key, request)
 
@@ -4029,6 +4059,7 @@ class InstallService:
         its data; a remote add-on's server gets the new headers and key. A
         failure puts the previous settings back.
         """
+        self._refuse_while_starting(upstream_key)
         async with self._lock_for(upstream_key):
             return await self._change_settings_locked(upstream_key, request)
 
@@ -4466,6 +4497,7 @@ class InstallService:
         review M5): the key comes back with every install, so an old dialog
         could otherwise remove a newer one. Deleting data needs it.
         """
+        self._refuse_while_starting(upstream_key)
         async with self._lock_for(upstream_key):
             await self._uninstall_locked(
                 upstream_key, delete_data=delete_data, installed_at=installed_at
@@ -4738,6 +4770,12 @@ class InstallService:
                     if not start:
                         raise
                 return await self._start_again(key)
+            except SupervisorBusy:
+                # It answers, only not about this add-on yet: a start that
+                # an earlier hub process asked for may still be downloading.
+                self._busy.add(key)
+                logger.warning("the supervisor is still busy with %s", key)
+                waiting.add(key)
             except (SupervisorUnavailable, _NotStarted):
                 raise
             except SupervisorRequestError as exc:
@@ -4776,6 +4814,7 @@ class InstallService:
         if time.monotonic() < after:
             raise _NotRunning(key)
         self._why_off[key] = _T.later("starting_again", name=record.name)
+        self._starting.add(key)
         logger.warning("the container of %s is gone; starting it again as approved", record.name)
         why: Text | str
         try:
@@ -4808,10 +4847,10 @@ class InstallService:
             logger.exception("could not start %s again", record.name)
             why = _T.later("not_started_again", name=record.name, reason=_problems(exc))
         else:
-            if key in self._starts_empty:
-                self._starts_empty.discard(key)
-                report_problem(_T.later("started_empty", name=record.name))
+            self._tell_started_empty(key)
             return 1 if current.url != url else 0
+        finally:
+            self._starting.discard(key)
         self._why_off[key] = why
         self._start_after[key] = (
             time.monotonic() + wait,
@@ -4819,6 +4858,23 @@ class InstallService:
         )
         logger.warning("%s", why.render("en") if isinstance(why, Text) else why)
         raise _NotRunning(key)
+
+    def _tell_started_empty(self, key: str) -> None:
+        """Tell the owner, once, that an add-on that runs again began with an
+        empty data volume."""
+        record = self.installed_store.get(key)
+        if record is None or not record.starts_empty:
+            return
+        self.installed_store.put(replace(record, starts_empty=False))
+        report_problem(_T.later("started_empty", name=record.name))
+
+    def _refuse_while_starting(self, key: str) -> None:
+        """Say so at once instead of waiting for minutes, while palaia starts
+        the add-on again, which can include its download (#1293)."""
+        if key in self._starting:
+            record = self.installed_store.get(key)
+            name = key if record is None else record.name
+            raise HTTPException(status_code=409, detail=_T("starting_again", name=name))
 
     async def _to_start_again(
         self, record: InstalledAddonRecord
@@ -4841,7 +4897,7 @@ class InstallService:
         ready = replace(record, spec=spec.fingerprint())
         found = await self.runtime.volume(record.addon_key)
         if found.exists is False:
-            self._starts_empty.add(record.upstream_key)
+            ready = replace(ready, starts_empty=True)
             if found.id is not None and not record.volume:
                 # As for an install: on record before it is made, so a try cut
                 # off in between still finds its own volume.
@@ -4877,6 +4933,7 @@ class InstallService:
             await self._hold_back(record)
             return 0
         status = await self.runtime.status(record.addon_key)
+        self._busy.discard(key)
         if status.state != "missing" and not self._runs_approved(record, status):
             # #994: not what the owner approved: it is not released to
             # its recorded port and rights, it stays disconnected.
@@ -4923,6 +4980,8 @@ class InstallService:
             await self.dynamic_gateway.refresh_upstreams([key])
             return 0
         await self._point_upstream_at(current, url, untrusted_content=untrusted)
+        # It may only now be ready, after a start that ran out of time.
+        self._tell_started_empty(key)
         return 1 if current.url != url else 0
 
     def _approved_spec(
@@ -4979,8 +5038,8 @@ class InstallService:
         install needs no supervisor and is settled even while it is down;
         a supervisor that cannot be reached is raised once every other
         record had its turn, so the start-up retries the rest. Returns the
-        keys whose request the supervisor refused (#1195): their change
-        stays open, the others go on. Secret names a committed change no
+        keys whose request the supervisor refused (#1195) or did not answer
+        in time: their change stays open, the others go on. Secret names a committed change no
         longer uses are deleted too (#844).
         """
         failed: SupervisorUnavailable | None = None
@@ -5004,6 +5063,10 @@ class InstallService:
                         await self._settle_interrupted_remote(record, pending)
                     else:
                         await self._settle_interrupted_update(record, pending)
+                except SupervisorBusy:
+                    logger.warning("the supervisor is still busy with %s", record.name)
+                    self._busy.add(key)
+                    refused.add(key)
                 except SupervisorUnavailable as exc:
                     failed = failed or exc
                 except SupervisorRequestError as exc:
@@ -5317,6 +5380,9 @@ class InstallService:
         answers: no catalog is asked, and a failure with one add-on never
         keeps the others from their route.
 
+        One whose install, update or start is under way gets its turn right
+        after that, in the background (:meth:`_apply_route_later`).
+
         Each one that could not be put on its route is listed by
         :meth:`route_failures` until it is.
 
@@ -5327,6 +5393,9 @@ class InstallService:
         failed: list[str] = []
         for record in self.installed_store.list():
             if record.addon_key is None:
+                continue
+            if self._lock_for(record.upstream_key).locked():
+                self._apply_route_later(record.upstream_key)
                 continue
             async with self._lock_for(record.upstream_key):
                 try:
@@ -5341,6 +5410,35 @@ class InstallService:
             raise MarketInstallError(
                 "palaia could not put these add-ons on the network route: " + "; ".join(failed)
             )
+
+    def _apply_route_later(self, key: str) -> None:
+        """Put the add-on on its route as soon as its lock is free, without
+        keeping the others or whoever changed the route waiting: an install,
+        an update or a start that downloads its image holds it for minutes
+        and may have begun with the route from before."""
+        if key in self._route_later:
+            return
+
+        async def _run() -> None:
+            async with self._lock_for(key):
+                # From here on a further change of the route needs a turn of
+                # its own: this one reads the route now.
+                self._route_later.discard(key)
+                record = self.installed_store.get(key)
+                if record is None or record.addon_key is None:
+                    return
+                try:
+                    await self._apply_route_one(key)
+                except Exception as exc:  # noqa: BLE001 - shown; checked again every minute
+                    logger.exception("could not put %s on its network route", record.name)
+                    self._route_failures[record.addon_key] = str(exc)
+                else:
+                    self._route_failures.pop(record.addon_key, None)
+
+        task = asyncio.create_task(_run())
+        self._route_later.add(key)
+        self._route_tasks.add(task)
+        task.add_done_callback(self._route_tasks.discard)
 
     async def recheck_routes(self) -> None:
         """Check every add-on's real network state, as the supervisor sees
@@ -5860,7 +5958,9 @@ class InstallService:
                     todo = exc.keys
                     logger.warning("%s; try %d, the next in %g s", exc, attempt, delay)
                 except (SupervisorUnavailable, SupervisorRequestError) as exc:
-                    self._supervisor_down = isinstance(exc, SupervisorUnavailable)
+                    self._supervisor_down = isinstance(
+                        exc, SupervisorUnavailable
+                    ) and not isinstance(exc, SupervisorBusy)
                     logger.warning(
                         "add-on supervisor not ready (%s); try %d, the next in %g s",
                         exc,
@@ -5885,6 +5985,9 @@ class InstallService:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await self._reconcile_task
             self._reconcile_task = None
+        for task in list(self._route_tasks):
+            task.cancel()
+        await asyncio.gather(*self._route_tasks, return_exceptions=True)
 
     async def check_updates(self) -> list[InstalledAddonOut]:
         """Recompute every installed container's update status and publish
