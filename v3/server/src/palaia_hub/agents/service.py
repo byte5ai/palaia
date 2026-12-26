@@ -41,6 +41,7 @@ from fastmcp.server.dependencies import get_access_token
 
 from ..aitools.model_settings import ModelSettings
 from ..aitools.providers import provider_info, resolve_base_url
+from ..auth.attribution import AGENT_ACTOR_PREFIX
 from ..auth.store import TokenStore
 from ..automations.conditions import ConditionError, evaluate, validate_condition
 from ..curator.session import SessionRequest
@@ -95,7 +96,7 @@ MAX_WAITING_CHARS = 16000
 MAX_WAITING_RUNS = 10
 #: A run's token is named this plus the agent's name; it is also the actor
 #: of what the run writes (:func:`palaia_hub.auth.attribution.client_attribution`).
-RUN_TOKEN_PREFIX = "agent "
+RUN_TOKEN_PREFIX = AGENT_ACTOR_PREFIX
 #: Seconds to wait for the supervisor to confirm a stopped script step.
 STEP_STOP_SECONDS = 30.0
 
@@ -874,7 +875,7 @@ class AgentService:
             # be kept to the agent given that memory: it reaches none (#1090).
             logger.warning("agents: %s names a memory only in its data; not handed on", event)
             return
-        caused_by = self._causing_agents(envelope)
+        caused_by = self.causing_agents(envelope)
         for agent in self.store.list():
             if not agent.enabled:
                 continue
@@ -926,7 +927,7 @@ class AgentService:
         with contextlib.suppress(RuntimeError):
             asyncio.get_running_loop().create_task(self.trigger(name, pending))
 
-    def _causing_agents(self, envelope: Envelope) -> set[str]:
+    def causing_agents(self, envelope: Envelope) -> set[str]:
         """The agents whose runs caused ``envelope``.
 
         Events are published while the tool call that caused them runs, so
@@ -1306,16 +1307,18 @@ class AgentService:
             except Exception:  # noqa: BLE001
                 logger.exception("agents: could not post a notification")
         if self._keeps_failing(agent.name):
+            detail = (
+                f"agent {agent.name!r} failed {FAILURES_FOR_FINDING} runs in a row; "
+                f"the last: {record.detail[:200]}"
+            )
             self._emit(
                 "doctor.finding",
                 {
                     "code": "agent.failing",
                     "severity": "warning",
                     "agent": agent.name,
-                    "detail": (
-                        f"agent {agent.name!r} failed {FAILURES_FOR_FINDING} runs in a row; "
-                        f"the last: {record.detail[:200]}"
-                    ),
+                    "detail": detail,
+                    "message": detail,  # its name in release candidates
                 },
             )
 

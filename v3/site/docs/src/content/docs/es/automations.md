@@ -4,7 +4,7 @@ description: "Cuando pase esto, haz aquello: pequeñas reglas que reaccionan a l
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "bc87ebefd8"
+  the-shape-of-a-rule: "839a186376"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "74b28d29bf"
   agent-targets: "d0ba6f44e7"
@@ -40,6 +40,12 @@ Todas las automatizaciones tienen las mismas tres partes:
 Lo que palaia hace por sí mismo para una regla ocurre una vez por evento.
 Si palaia se detiene justo en medio, termina la regla después del reinicio,
 sin un segundo mensaje, notificación, nota o ejecución de un agente.
+
+Las reglas no dan vueltas en círculo. Una nota que guarda una regla no
+inicia ninguna otra regla, y una regla nunca inicia un agente de palaia por
+algo que hizo ese mismo agente. Las notas que guardan las reglas y los
+agentes, palaia las ordena en su siguiente pasada normal, por lo general en
+menos de 15 minutos.
 
 ![El formulario de una automatización nueva: el nombre, cuándo se inicia (se encuentra un problema), una condición opcional y qué hace (enviar una notificación)](./images/automations-editor.webp)
 

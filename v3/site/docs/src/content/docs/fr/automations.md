@@ -4,7 +4,7 @@ description: "Quand ceci arrive, fais cela : de petites règles qui réagissent 
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "bc87ebefd8"
+  the-shape-of-a-rule: "839a186376"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "74b28d29bf"
   agent-targets: "d0ba6f44e7"
@@ -40,6 +40,12 @@ Chaque automatisation a les trois mêmes parties :
 Ce que palaia fait lui-même pour une règle n'a lieu qu'une fois par
 événement. Si palaia s'arrête en plein milieu, il termine la règle après le
 redémarrage, sans deuxième message, notification, note ni exécution d'agent.
+
+Les règles ne tournent pas en rond. Une note enregistrée par une règle ne
+déclenche aucune autre règle, et une règle ne lance jamais un agent palaia à
+cause de quelque chose que cet agent a fait lui-même. Les notes enregistrées
+par les règles et les agents, palaia les classe à son prochain passage
+habituel, en général dans les 15 minutes.
 
 ![Le formulaire d'une nouvelle automatisation : le nom, quand elle démarre (un problème est trouvé), une condition facultative et ce qu'elle fait (envoyer une notification)](./images/automations-editor.webp)
 

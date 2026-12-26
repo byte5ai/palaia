@@ -21,6 +21,10 @@ from .store import TokenError, TokenStore
 AttributionSource = Callable[[], Attribution | None]
 
 
+#: What a palaia agent's run writes is attributed to this plus the agent's name.
+AGENT_ACTOR_PREFIX = "agent "
+
+
 def client_attribution(store: TokenStore | None) -> AttributionSource:
     """An :data:`AttributionSource` that names the app by its access key."""
 
@@ -46,4 +50,4 @@ def client_attribution(store: TokenStore | None) -> AttributionSource:
     return current
 
 
-__all__ = ["AttributionSource", "client_attribution"]
+__all__ = ["AGENT_ACTOR_PREFIX", "AttributionSource", "client_attribution"]

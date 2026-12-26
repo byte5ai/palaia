@@ -289,6 +289,9 @@ async def test_an_automation_starts_a_palaia_agent_and_messages_the_messenger(
             started.append((agent, automation, text))
             return "started"
 
+        def causing_agents(self, envelope: Envelope) -> set[str]:
+            return set()
+
     class Messenger:
         async def send_as_owner(self, **kwargs: Any) -> None:
             sent.append(kwargs)
@@ -331,6 +334,9 @@ class _Agents:
     ) -> str:
         self.orders.append(text)
         return self.state
+
+    def causing_agents(self, envelope: Envelope) -> set[str]:
+        return set()
 
 
 async def test_an_agent_that_does_not_take_the_order_is_not_marked_delivered(
