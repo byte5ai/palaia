@@ -153,9 +153,10 @@ a run you started by hand still follows.
 Every run is in the agent's journal (**Agents › Runs**, or
 `palaia_agent_runs`): when it started, what started it, how it ended, how
 long it took, which tools it used and how many messages it sent. A failed
-run also shows up in your notifications; after three failures in a row
-palaia also reports a problem that an [automation](/automations/) can react
-to.
+run also shows up in your notifications. After three failures in a row the
+Overview and the agent's row on the **Agents** page say that it keeps failing,
+until a run succeeds or you switch the agent off. palaia also reports a
+problem then, which an [automation](/automations/) can react to.
 
 **Run now** starts a run by hand. **Dry run** (`palaia_agent_test`) runs
 the agent once for real, but its Telegram messages come back to you

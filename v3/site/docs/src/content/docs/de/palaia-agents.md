@@ -8,7 +8,7 @@ translated_from:
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
-  runs: "a0e31ebc66"
+  runs: "0ab3efb3e0"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -189,8 +189,10 @@ Jeder Lauf steht im Lauf-Protokoll des Agenten (**Agenten › Läufe** oder
 `palaia_agent_runs`): wann er gestartet ist, was ihn ausgelöst hat, wie er
 ausging, wie lange er gedauert hat, welche Tools er genutzt und wie viele
 Nachrichten er geschickt hat. Ein fehlgeschlagener Lauf erscheint auch in
-deinen Benachrichtigungen; nach drei Fehlschlägen hintereinander meldet
-palaia außerdem ein Problem, auf das eine [Automation](/automations/)
+deinen Benachrichtigungen. Nach drei Fehlschlägen hintereinander steht auf der
+Übersicht und beim Agenten auf der Seite **Agenten**, dass er immer wieder
+fehlschlägt, bis ein Lauf gelingt oder du den Agenten ausschaltest. palaia
+meldet dann außerdem ein Problem, auf das eine [Automation](/automations/)
 reagieren kann.
 
 **Jetzt ausführen** startet einen Lauf von Hand. **Probelauf**

@@ -46,15 +46,18 @@ you don't need to know the details below.
   ask your AI for that, or add `--as note` on the command line.
 - **Running it again is safe.** What came in before is skipped, so you can
   repeat an import after adding to the old tool. Where the tool gives each
-  item its own id (a Notion page, a Mem0 memory), palaia recognises it after
-  you renamed or moved it, and links to it lead to the note it already has.
+  item its own id (a Notion page, a Mem0 memory, a palaia v2 entry), palaia
+  recognises it after you renamed or moved it, and links to it lead to the
+  note it already has.
   An item whose text changed is never imported a second time: the preview
   names the note to update by hand (for an item that came in with an earlier
   palaia, or whose entry under **To file** was filed away already, it says
   only that it is already imported). A page that is twice in one export
-  comes in once. palaia v2 and basic-memory are the exception: a note you
-  retitled in the old tool comes in a second time, and one whose text
-  changed is only reported as already imported.
+  comes in once. Notes from palaia v2 and basic-memory that came in with an
+  earlier palaia are named too, when their text in palaia and in the old tool
+  differs. palaia recognises a basic-memory note by its address there (its
+  `permalink`): if that changed and you edited the note as well, it can come
+  in as a new note.
 - **You decide whether it is tidied up afterwards.** Before the import
   writes anything, you are asked whether palaia should tidy the memory up
   after it: merge duplicates, file the imported notes where they belong and

@@ -13,7 +13,7 @@ translated_from:
   the-browser: "26a3b5d41e"
   finance: "35994a5975"
   x: "50e5a62e7e"
-  if-nothing-here-fits: "bad45fd7ca"
+  if-nothing-here-fits: "39d0e49f9e"
 ---
 
 Tu memoria es un tipo de herramienta que una IA puede usar. En
@@ -399,9 +399,11 @@ la dirección https del servidor MCP de la herramienta e instálala como
 cualquier otro complemento. Aparece marcada como **Añadido por ti**: palaia
 no la ha revisado. Si más tarde un complemento de una lista usa el mismo ID,
 Explorar ofrece ese y muestra el tuyo al final, en **Añadidos por ti, no
-ofrecidos**, donde puedes eliminarlo. Para cualquier otra entrada que hayas
-añadido, la página no tiene botón para quitarla; puede hacerlo una app de IA a
-la que hayas permitido administrar palaia.
+ofrecidos**.
+
+El botón de papelera de la tarjeta de la herramienta la quita de **Explorar**,
+después de preguntarte. Si la habías instalado, sigue instalada; eso lo quitas
+en **Instalados**.
 
 También puedes pedírselo a una app de IA a la que hayas permitido
 [administrar palaia](/manage-palaia/) (**Apps de IA › Administrar palaia**):

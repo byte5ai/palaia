@@ -10,6 +10,7 @@
  * to what a person does at a glance: look, run, test, switch off, delete.
  */
 import { useCallback, useEffect, useId, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 
 import {
   Button,
@@ -36,6 +37,7 @@ import type {
 } from "../lib/api/client";
 import { api, ApiError } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
+import type { EventStreamState } from "../lib/events";
 import { exactTime, shortDateTime } from "../lib/format";
 import { browserLocale, useLocale, useMessages } from "../lib/i18n";
 import { LocaleProvider } from "../lib/LocaleProvider";
@@ -159,7 +161,9 @@ function AgentsScreen() {
         setLoad((prev) => ({ data: prev.data, state: "error", error: describeApiError(err, locale) }));
       });
   }, [locale]);
-  useEffect(refresh, [refresh]);
+  // Issue 1288: a run that a schedule started ends while the page is open.
+  const runs = useOutletContext<EventStreamState | undefined>()?.agentRunCount ?? 0;
+  useEffect(refresh, [refresh, runs]);
 
   // A running agent changes on its own: look again while one runs.
   const anyRunning = load.data?.some((view) => view.running) ?? false;
@@ -251,7 +255,7 @@ function AgentsScreen() {
   }
 
   return (
-    <div className="page">
+    <div className="stack">
       <PageHeader
         title={t.title}
         description={t.description}
@@ -318,6 +322,8 @@ function AgentRow({
   const { agent, last_run: last } = view;
   const status = view.running ? (
     <StatusPill tone="info">{t.running}</StatusPill>
+  ) : view.failing ? (
+    <StatusPill tone="warn">{t.failing}</StatusPill>
   ) : agent.enabled ? (
     <StatusPill tone="ok">{t.on}</StatusPill>
   ) : (
@@ -366,6 +372,7 @@ function AgentRow({
           <Switch checked={agent.enabled} onChange={onToggle} labelledBy={labelId} />
         </div>
       </div>
+      {view.failing && <p className="t-sm">{t.failingText}</p>}
       <div className="automations-row__tools">
         <Button size="sm" onClick={onRun}>
           {t.runNow}

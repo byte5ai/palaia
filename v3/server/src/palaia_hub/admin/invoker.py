@@ -30,7 +30,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -38,10 +38,10 @@ from urllib.parse import quote, urlencode
 from fastapi import FastAPI
 from fastapi.middleware.asyncexitstack import AsyncExitStackMiddleware
 from starlette.middleware.exceptions import ExceptionMiddleware
-from starlette.routing import Route
 from starlette.types import ASGIApp, Message
 
 from ..admin_session import ADMIN_TOOL_OWNER, OWNER_SCOPE_KEY
+from ..app_routes import walk_routes
 
 #: ``{name}`` or ``{name:converter}`` in a route template.
 _PARAM_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::([A-Za-z_]+))?\}")
@@ -94,21 +94,6 @@ def _validation_line(item: Any) -> str:
     where = ".".join(str(part) for part in item.get("loc", ()) if part not in ("body", "query"))
     message = str(item.get("msg", "invalid value"))
     return f"{where}: {message}" if where else message
-
-
-def walk_routes(routes: Iterable[Any]) -> Iterator[Route]:
-    """Every route of an app, following included routers.
-
-    This FastAPI version keeps an included router as one opaque entry
-    (``original_router``) rather than splicing its routes into ``app.routes``
-    — the same walk ``tests/security/test_threat_model_coverage.py`` uses.
-    """
-    for route in routes:
-        original = getattr(route, "original_router", None)
-        if original is not None:
-            yield from walk_routes(original.routes)
-        elif isinstance(route, Route):
-            yield route
 
 
 def fill_path(template: str, params: Mapping[str, str]) -> tuple[str, str]:

@@ -79,6 +79,7 @@ const LOCKED_MODE: ModeStatus = {
   dashboard_require_sign_in: null,
   public_url: null,
   tunnel: null,
+  fixed_by_environment: {},
 };
 
 const SCHEDULED: BackupTargetsResponse = {
@@ -270,7 +271,7 @@ describe("Backups (issue 438)", () => {
     expect(missing).not.toHaveTextContent("work");
     const card = screen.getByTestId("backup-card");
     expect(card).not.toHaveTextContent(/all memories/i);
-    expect(card).toHaveTextContent(/a memory you created in another folder is not included/i);
+    expect(card).toHaveTextContent(/not included: a memory you created in another folder, and what an add-on saved/i);
   });
 
   it("without dashboard sign-in: says why, offers the switch that fixes it, and the server way second", async () => {

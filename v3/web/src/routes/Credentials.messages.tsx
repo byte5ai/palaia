@@ -6,6 +6,7 @@
  */
 import type { ReactNode } from "react";
 
+import { fullStop } from "../lib/format";
 import { defineMessages } from "../lib/i18n";
 
 const OUTCOME_EN: Record<string, string> = {
@@ -265,7 +266,7 @@ export const credentialsMessages = defineMessages("credentials", {
     newValueSaved: "Neuer Wert gespeichert.",
     valueSaved: "Wert gespeichert.",
     enteredAgo: (when: string) =>
-      `Eingegeben ${when}. Er wird nie wieder angezeigt; um ihn zu ändern, gib einen neuen ein.`,
+      `${fullStop(`Eingegeben ${when}`)} Er wird nie wieder angezeigt; um ihn zu ändern, gib einen neuen ein.`,
     notEntered:
       "Noch nicht eingegeben. Füge ihn von der Einstellungsseite des Dienstes ein; er wird verschlüsselt gespeichert und nie wieder angezeigt.",
     replaceValue: "Wert ersetzen",

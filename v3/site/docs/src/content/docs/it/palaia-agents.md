@@ -8,7 +8,7 @@ translated_from:
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
-  runs: "a0e31ebc66"
+  runs: "0ab3efb3e0"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -164,8 +164,10 @@ avevano lasciato in attesa; un'esecuzione avviata a mano segue comunque.
 Ogni esecuzione è nel registro dell'agente (**Agenti › Esecuzioni**, oppure
 `palaia_agent_runs`): quando è iniziata, cosa l'ha avviata, come è finita, quanto è
 durata, quali strumenti ha usato e quanti messaggi ha mandato. Un'esecuzione fallita
-compare anche nelle tue notifiche; dopo tre fallimenti di fila palaia segnala inoltre
-un problema a cui un'[automazione](/automations/) può reagire.
+compare anche nelle tue notifiche. Dopo tre fallimenti di fila la Panoramica e la riga
+dell'agente nella pagina **Agenti** dicono che continua a fallire, finché un'esecuzione
+riesce o disattivi l'agente. palaia segnala allora anche un problema a cui
+un'[automazione](/automations/) può reagire.
 
 **Esegui ora** avvia un'esecuzione a mano. **Prova** (`palaia_agent_test`) fa girare
 l'agente una volta davvero, ma i suoi messaggi Telegram tornano a te invece di essere

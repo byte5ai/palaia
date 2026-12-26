@@ -100,6 +100,7 @@ from .market import (
     wire_market_index_updates,
 )
 from .mcpb import build_mcpb_router
+from .memory_services import MemoryServices, inbox_event_hook
 from .messenger.service import MessengerService
 from .messenger_api import build_messenger_router
 from .modes import ADMIN_PREFIX, AuthRateLimitMiddleware, ModeAuditLog, build_modes_router
@@ -291,6 +292,7 @@ def create_app(
     credential_service: CredentialService | None = None,
     agent_rules_service: AgentRulesService | None = None,
     consolidation: ConsolidationService | None = None,
+    memory_services: MemoryServices | None = None,
     agent_service: AgentService | None = None,
     target_service: TargetService | None = None,
     network_route: NetworkRouteRuntime | None = None,
@@ -509,6 +511,9 @@ def create_app(
             stored token waking the bot's poller through the
             ``/api/secrets`` change hook. Omitted (the default), the hub has
             no Telegram surface at all.
+        memory_services: how the hub builds a memory's index and MCP service
+            (issue #1284), shared with the memories opened before this app
+            was built. Omitted, built here from the parameters above.
         consolidation: memory consolidation (SPEC-702): its schedule starts
             and stops with this app, its routes are mounted, the setup
             status reports memories nobody answered for, and the import's
@@ -764,6 +769,7 @@ def create_app(
             agents=agent_service,
             messenger=messenger_service,
             emit=_emit_automation_event,
+            on_captured=inbox_event_hook(event_bus),
         )
         event_bus.on(automation_dispatcher.on_event)
 
@@ -1279,7 +1285,14 @@ def create_app(
                 dynamic_gateway=dynamic_gateway,
                 curator=curator_wiring,
                 event_bus=event_bus,
-                attribution=client_attribution(token_store),
+                memories=memory_services
+                or MemoryServices(
+                    event_bus=event_bus,
+                    attribution=client_attribution(token_store),
+                    similar_note_threshold=config.nudges.effective_similar_note_threshold,
+                    import_jobs=import_jobs,
+                    consolidation=consolidation,
+                ),
                 consolidation=consolidation,
             )
         )

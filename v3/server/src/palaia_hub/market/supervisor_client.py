@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from ..supervisor.policy import AddonSpec, JobResult, JobSpec
 from ..supervisor.service import (
+    IMAGE_PULL_FAILED,
     AddonStatus,
     ContainerIdentity,
     DataVolume,
@@ -35,19 +36,31 @@ NOT_RUNNING = (
     "cannot be installed. Reinstall or update palaia with its current installer, "
     "which starts it."
 )
+BUSY = (
+    "the add-on supervisor did not answer in time. It may still be working on this add-on, "
+    "for example downloading it. Try again in a few minutes."
+)
 
 
 class SupervisorUnavailable(RuntimeError):
     """There is no supervisor to ask (no socket, no token, nothing listening)."""
 
 
+class SupervisorBusy(SupervisorUnavailable):
+    """The supervisor runs, but did not answer this request in time: the
+    add-on it is about may have work under way, such as a download."""
+
+
 class SupervisorRequestError(RuntimeError):
     """The supervisor answered, and refused. The message is its own, plain."""
 
-    def __init__(self, message: str, *, status: int | None = None) -> None:
+    def __init__(self, message: str, *, status: int | None = None, code: str | None = None) -> None:
         super().__init__(message)
         #: The HTTP status it answered with, when it answered.
         self.status = status
+        #: Which failure it was, where the hub answers it in its own way
+        #: (:data:`IMAGE_PULL_FAILED`).
+        self.code = code
 
 
 TOO_OLD_FOR_ROUTES = (
@@ -144,6 +157,8 @@ class SupervisorClient:
         ) as client:
             try:
                 response = await client.request(method, path, json=body, params=params)
+            except httpx.ReadTimeout as exc:
+                raise SupervisorBusy(BUSY) from exc
             except httpx.TransportError as exc:
                 raise SupervisorUnavailable(NOT_RUNNING) from exc
         if response.status_code == 401:
@@ -152,14 +167,16 @@ class SupervisorClient:
             )
         if response.status_code >= 400:
             try:
-                detail = response.json().get("detail")
+                answer = response.json()
             except ValueError:
-                detail = None
+                answer = {}
+            detail, code = answer.get("detail"), answer.get("code")
             if isinstance(detail, list):
                 detail = "; ".join(str(item.get("msg", item)) for item in detail)
             raise SupervisorRequestError(
                 str(detail or f"supervisor answered {response.status_code}"),
                 status=response.status_code,
+                code=code if isinstance(code, str) else None,
             )
         return response
 
@@ -311,6 +328,7 @@ class SupervisorClient:
 
 
 __all__ = [
+    "IMAGE_PULL_FAILED",
     "TOO_OLD_FOR_ROUTES",
     "AddonRuntime",
     "RouteGatewayRuntime",

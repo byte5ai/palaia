@@ -4,9 +4,9 @@ description: "Wenn das passiert, tu dies: kleine Regeln, die auf das reagieren, 
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "bc87ebefd8"
+  the-shape-of-a-rule: "839a186376"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "6e8305fb4f"
+  trying-a-rule-before-its-live: "74b28d29bf"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -42,6 +42,12 @@ Hält palaia mittendrin an, bringt es die Regel nach dem Neustart zu Ende,
 ohne eine zweite Nachricht, Benachrichtigung, Notiz oder einen zweiten
 Agentenlauf.
 
+Regeln drehen sich nicht im Kreis. Eine Notiz, die eine Regel speichert,
+löst keine andere Regel aus, und eine Regel startet nie einen palaia-Agenten
+wegen etwas, das er selbst getan hat. Notizen, die Regeln und Agenten
+speichern, ordnet palaia beim nächsten regulären Durchgang ein, meist
+innerhalb von 15 Minuten.
+
 ![Das Formular für eine neue Automation: Name, Wenn ein Problem gefunden wird, eine optionale Bedingung, Dann eine Benachrichtigung schicken](./images/automations-editor.webp)
 
 ## Ein paar Regeln für den Anfang {#a-few-to-start-from}
@@ -56,7 +62,7 @@ hast.
 
 Jede Regel hat einen Knopf **Testen**, der sie sofort einmal ausführt. Der
 Test schickt keine echten Ereignisdaten mit. Eine Regel mit Bedingung zeigt
-deshalb meist, dass ihre Bedingung nicht zutraf, und tut nichts. Eine Regel
+deshalb meist **Bedingung nicht erfüllt** und tut nichts. Eine Regel
 ohne Bedingung führt ihre Aktion wirklich aus: Sie schickt die
 Benachrichtigung, speichert die Notiz oder setzt den Wert. Prüf also, was
 der „Dann“-Teil tut, bevor du testest. Jedes Mal, wenn eine Regel auslöst,

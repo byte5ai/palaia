@@ -24,7 +24,8 @@ one of the sources below.
 - An import only adds. Notes land under `imported/<source>/` in the chosen
   memory; what a chat app or a memory database claimed about the user lands
   in `inbox/` as entries for review, which palaia files or drops later.
-  Running an import again is safe: what came in before is skipped.
+  Running an import again is safe: what came in before is skipped, and what
+  changed in the old tool since is listed with the note to update by hand.
 - If palaia cannot import a source, say so plainly and name the closest
   route from the table. Never copy content in by hand without telling the
   user what gets lost.
@@ -177,7 +178,7 @@ guide plus those steps. Give them to the user exactly as they come.
 | Notion | supported | `notion` | Notion's Export, Markdown & CSV: the zip it downloads, or its unzipped folder. | Needs the whole export in one import (one session). Databases become tables, row properties searchable fields; attachments are reported. |
 | Evernote | supported | `evernote` | `.enex` files: in the Evernote desktop app select a notebook or notes, Export..., format ENEX. | Attachments are named in the note, not imported. A file over 1 MB cannot go through the import tools: upload it in the dashboard or use the shell (an .enex up to 4 GB is read note by note). |
 | Roam Research | supported | `roam` | Export All, JSON: a zip with one `.json`. | Pages without text are left out; block times and editors are not kept. A graph over 1 MB: dashboard or shell. |
-| Bear | supported | `bear` | A backup: on a Mac File, Backup Notes; on iPhone or iPad the sidebar's more menu, Backup all notes. The `.bear2bk` file is a zip: the dashboard takes it renamed to `.zip`, the shell as it is. | Keeps tags, dates, archived and pinned. Attachments are named, not imported; locked and trashed notes are left out. A Markdown export imports with `markdown`, without dates. |
+| Bear | supported | `bear` | A backup: on a Mac File, Backup Notes; on iPhone or iPad the sidebar's more menu, Backup all notes. The dashboard and the shell take the `.bear2bk` file as it is. | Keeps tags, dates, archived and pinned. Attachments are named, not imported; locked and trashed notes are left out. A Markdown export imports with `markdown`, without dates. |
 | Apple Notes | supported | `apple-notes` | Notes exports one note at a time only, so palaia's export script reads them all on the Mac (it changes nothing in Notes; offer to show it first; the first run asks to let Terminal control Notes): `curl -fsSLo apple-notes-export.js https://raw.githubusercontent.com/byte5ai/palaia/main/v3/clients/apple-notes/apple-notes-export.js` then `osascript -l JavaScript apple-notes-export.js apple-notes-export`. Send the folder `apple-notes-export/`. The script writes only into a new or empty folder and stops at a file it cannot write; both times it prints the command to run instead. | Keeps folders and dates. Pictures are saved as files and named, not imported; a locked note is reported: unlock it in Notes and export again into a new folder. |
 | Any Markdown folder | supported | `markdown` | Any folder of `.md` files. | Title from `title`, the first heading or the file name. Other files are left out. |
 

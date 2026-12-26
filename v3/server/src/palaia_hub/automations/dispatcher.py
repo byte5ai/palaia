@@ -29,7 +29,7 @@ from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from ..events.schema import Envelope
+from ..events.schema import Envelope, HubEventHook
 from ..gateway.vault_protocol import VaultServiceError
 from ..gateway.wiring import EngineVaultService
 from ..messenger.models import MessengerError
@@ -44,6 +44,7 @@ from . import conditions
 from .models import (
     Action,
     AgentAction,
+    AutomationInfo,
     AutomationRecord,
     MemoryWriteAction,
     MessengerAction,
@@ -164,6 +165,10 @@ class AgentStarter(Protocol):
         """``started`` or ``queued`` once the agent took the order;
         ``disabled`` or ``full`` when it did not. ``delivery`` is the same
         for every attempt at one order, so it is taken once (#1260)."""
+        ...
+
+    def causing_agents(self, envelope: Envelope) -> set[str]:
+        """The agents whose own runs caused ``envelope``."""
         ...
 
     async def forget_deliveries(self, keep: Collection[str]) -> int: ...
@@ -297,6 +302,7 @@ class AutomationDispatcher:
         agents: AgentStarter | None = None,
         messenger: OwnerMessenger | None = None,
         emit: Emit | None = None,
+        on_captured: HubEventHook | None = None,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     ) -> None:
         self._store = store
@@ -309,6 +315,8 @@ class AutomationDispatcher:
         self._stash_service = stash_service
         self._notification_store = notification_store
         self._emit = emit
+        #: Publishes the ``inbox.captured`` of a note this dispatcher saves.
+        self._on_captured = on_captured
         self._max_attempts = max_attempts
         self._throttle_warned_at: dict[str, float] = {}
 
@@ -344,6 +352,8 @@ class AutomationDispatcher:
                 continue
             if not conditions.evaluate(automation.condition, envelope):
                 continue
+            if self._starts_its_cause(automation, envelope):
+                continue
             if self._throttled(automation.id):
                 continue
             try:
@@ -371,6 +381,23 @@ class AutomationDispatcher:
                 )
             )
         self._outbox.enqueue_many(pending)
+
+    def _starts_its_cause(self, automation: AutomationInfo, envelope: Envelope) -> bool:
+        """Whether the action starts the very agent whose run caused
+        ``envelope``: a note the agent saves would start it again and again.
+        The same rule holds for an agent's own event triggers."""
+        action = automation.action
+        if self.agents is None or not isinstance(action, AgentAction):
+            return False
+        if action.agent not in self.agents.causing_agents(envelope):
+            return False
+        logger.debug(
+            "event %r was caused by agent %s; automation %s does not start it again",
+            envelope.event,
+            action.agent,
+            automation.id,
+        )
+        return True
 
     def _throttled(self, automation_id: str) -> bool:
         """True when ``automation_id`` already fired its minute's worth."""
@@ -593,7 +620,7 @@ class AutomationDispatcher:
     ) -> None:
         if action_kind == "memory_write":
             await self._execute_memory_write(
-                rendered, delivery=delivery, first_attempt=first_attempt
+                automation, rendered, delivery=delivery, first_attempt=first_attempt
             )
         elif action_kind == "stash_set":
             await self._execute_stash_set(rendered, delivery=delivery)
@@ -696,7 +723,12 @@ class AutomationDispatcher:
             raise PermanentActionError(str(exc)) from exc
 
     async def _execute_memory_write(
-        self, rendered: dict[str, Any], *, delivery: str, first_attempt: bool
+        self,
+        automation: AutomationRecord,
+        rendered: dict[str, Any],
+        *,
+        delivery: str,
+        first_attempt: bool,
     ) -> None:
         if self._vault_registry is None:
             raise ActionError(
@@ -709,7 +741,11 @@ class AutomationDispatcher:
             raise ActionError(str(exc)) from exc
         # Each delivery writes as a session of its own: the commit that adds
         # the capture is its receipt.
-        service = EngineVaultService(engine, attribution=lambda: Attribution(session=delivery))
+        service = EngineVaultService(
+            engine,
+            on_event=self._captured_by(automation),
+            attribution=lambda: Attribution(session=delivery),
+        )
         try:
             if not first_attempt and await service.captured_before(delivery):
                 return
@@ -721,6 +757,15 @@ class AutomationDispatcher:
             )
         except VaultServiceError as exc:
             raise ActionError(str(exc)) from exc
+
+    def _captured_by(self, automation: AutomationRecord) -> HubEventHook | None:
+        """The hook for a note ``automation`` saves: its event names the
+        automation, so the curator is not woken by it. Else an automation
+        that answers a finished curator run would keep it running."""
+        publish = self._on_captured
+        if publish is None:
+            return None
+        return lambda event, data: publish(event, {**data, "automation": automation.id})
 
     async def _execute_stash_set(self, rendered: dict[str, Any], *, delivery: str) -> None:
         if self._stash_service is None:

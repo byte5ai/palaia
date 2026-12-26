@@ -1177,6 +1177,10 @@ export interface components {
             public_url: string | null;
             /** Tunnel */
             tunnel: string | null;
+            /** Fixed By Environment */
+            fixed_by_environment: {
+                [key: string]: string;
+            };
         };
         /**
          * ModelUpdate
@@ -1409,7 +1413,7 @@ export interface components {
              * Id
              * @enum {string}
              */
-            id: "discovery" | "mcp" | "admin_private" | "dashboard_private";
+            id: "discovery" | "mcp" | "gateway" | "admin_private" | "dashboard_private";
             /** Passed */
             passed: boolean;
             /** Detail */

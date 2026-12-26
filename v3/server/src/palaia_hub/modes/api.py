@@ -18,7 +18,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
 
 from ..admin_session import owner_account_exists
-from ..config import HubConfig, config_file_path, load_config
+from ..app_routes import walk_routes
+from ..config import HubConfig, config_file_path, environment_variables, load_config
 from ..events import EventBus, publish_event
 from ..i18n import define_messages
 from ..vault import VaultRegistry
@@ -34,6 +35,10 @@ _T = define_messages(
     "modes.api",
     {
         "en": {
+            "fixed_by_environment": "Nothing was saved: {variable} is set where palaia "
+            "was installed, and it wins over this dashboard. Fix: remove {variable} "
+            "there (in the app's settings or its compose file), start palaia again, "
+            "then change this here.",
             "first_memory": "Create your first memory before turning on sign-in. The "
             "sign-in server gives AI apps access to a memory, and this hub has none "
             "yet.",
@@ -45,6 +50,10 @@ _T = define_messages(
             "again.",
         },
         "de": {
+            "fixed_by_environment": "Nichts wurde gespeichert: Dort, wo palaia "
+            "installiert wurde, ist {variable} gesetzt, und das hat Vorrang vor diesem "
+            "Dashboard. Lösung: entferne {variable} dort (in den Einstellungen der App "
+            "oder in ihrer Compose-Datei), starte palaia neu und ändere es dann hier.",
             "first_memory": "Leg dein erstes Gedächtnis an, bevor du die Anmeldung "
             "einschaltest. Der Anmelde-Server gibt KI-Apps Zugriff auf ein Gedächtnis, "
             "und dieser Hub hat noch keines.",
@@ -56,6 +65,10 @@ _T = define_messages(
             "öffentlichen Adresse ein; wähl dann noch einmal „ganz öffentlich“.",
         },
         "es": {
+            "fixed_by_environment": "No se guardó nada: {variable} está definida donde "
+            "se instaló palaia y tiene prioridad sobre este panel. Solución: quita "
+            "{variable} allí (en los ajustes de la app o en su archivo compose), "
+            "reinicia palaia y luego cámbialo aquí.",
             "first_memory": "Crea tu primera memoria antes de activar el inicio de "
             "sesión. El servidor de inicio de sesión da a las apps de IA acceso a una "
             "memoria, y este hub aún no tiene ninguna.",
@@ -67,6 +80,10 @@ _T = define_messages(
             "con una dirección pública; luego elige de nuevo totalmente público.",
         },
         "fr": {
+            "fixed_by_environment": "Rien n'a été enregistré : {variable} est définie là "
+            "où palaia a été installé et l'emporte sur ce tableau de bord. Solution : "
+            "retire {variable} à cet endroit (dans les réglages de l'app ou dans son "
+            "fichier compose), redémarre palaia, puis change-le ici.",
             "first_memory": "Crée ta première mémoire avant d'activer la connexion. Le "
             "serveur de connexion donne aux apps d'IA l'accès à une mémoire, et ce hub "
             "n'en a pas encore.",
@@ -79,6 +96,10 @@ _T = define_messages(
             "nouveau entièrement public.",
         },
         "it": {
+            "fixed_by_environment": "Non è stato salvato nulla: {variable} è impostata "
+            "dove palaia è stato installato e ha la precedenza su questa dashboard. "
+            "Soluzione: rimuovi {variable} lì (nelle impostazioni dell'app o nel suo "
+            "file compose), riavvia palaia e poi cambialo qui.",
             "first_memory": "Crea la tua prima memoria prima di attivare l'accesso. Il "
             "server di accesso dà alle app di AI l'accesso a una memoria, e questo hub "
             "non ne ha ancora nessuna.",
@@ -96,9 +117,9 @@ _T = define_messages(
 class _Refusal(ModeChangeError):
     """A refused mode change: said in the request's language, audited in English."""
 
-    def __init__(self, key: str) -> None:
-        super().__init__(_T(key))
-        self.english = _T.text(key, locale="en")
+    def __init__(self, key: str, **params: object) -> None:
+        super().__init__(_T(key, **params))
+        self.english = _T.text(key, locale="en", **params)
 
 
 if TYPE_CHECKING:
@@ -148,6 +169,10 @@ class ModeStatusOut(BaseModel):
     dashboard_require_sign_in: bool | None
     public_url: str | None
     tunnel: str | None
+    #: The settings on this page an environment variable fixes (issue #1291),
+    #: each with that variable's name: it wins over ``config.yaml``, so a
+    #: change saved there would never apply and is refused instead.
+    fixed_by_environment: dict[str, str]
 
 
 class ModeChangeRequest(BaseModel):
@@ -272,6 +297,22 @@ class _ConfiguredConfig:
         self._stamp = None
 
 
+def _fixed_by_environment() -> dict[str, str]:
+    """The settings of this page an environment variable fixes, and which."""
+    return {
+        key: variable
+        for key, variable in environment_variables().items()
+        if key in ModeChangeRequest.model_fields
+    }
+
+
+def _refuse_fixed(current: HubConfig, updates: dict[str, Any]) -> None:
+    """Refuse a change the environment would undo at the next start."""
+    for key, variable in _fixed_by_environment().items():
+        if key in updates and updates[key] != getattr(current, key):
+            raise _Refusal("fixed_by_environment", variable=variable)
+
+
 def _status(active: HubConfig, configured: HubConfig) -> ModeStatusOut:
     return ModeStatusOut(
         active_mode=active.mode,
@@ -284,6 +325,7 @@ def _status(active: HubConfig, configured: HubConfig) -> ModeStatusOut:
         dashboard_require_sign_in=configured.dashboard.require_sign_in,
         public_url=configured.exposure.public_url,
         tunnel=configured.exposure.tunnel,
+        fixed_by_environment=_fixed_by_environment(),
     )
 
 
@@ -318,7 +360,7 @@ class SelfTestRequest(BaseModel):
 class SelfTestCheckOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    id: Literal["discovery", "mcp", "admin_private", "dashboard_private"]
+    id: Literal["discovery", "mcp", "gateway", "admin_private", "dashboard_private"]
     passed: bool
     #: The result in English.
     detail: str
@@ -417,6 +459,7 @@ def build_modes_router(
         updates = _dotted_updates(body)
         target_mode = body.mode or current.mode
         try:
+            _refuse_fixed(current, updates)
             candidate = build_candidate_config(current, _nested_overrides(updates))
             # Issue #242 / SPEC-401 deliverable #5: `open` puts this
             # dashboard on the public internet, so it is accepted only once
@@ -538,7 +581,7 @@ def build_modes_router(
         # this hub has it — the credential gateway for devices (SPEC-705).
         issuer = config.oauth.issuer if config.oauth.enabled else None
         has_gateway = any(
-            getattr(route, "path", None) == "/gateway/v1/config" for route in request.app.routes
+            route.path == "/gateway/v1/config" for route in walk_routes(request.app.routes)
         )
         result: SelfTestResult = await check_public_url(
             body.public_url,

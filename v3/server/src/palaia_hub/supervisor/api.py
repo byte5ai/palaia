@@ -30,10 +30,12 @@ from .policy import (
     gateway_config_json,
 )
 from .service import (
+    IMAGE_PULL_FAILED,
     AddonStatus,
     AddonSupervisor,
     ContainerIdentity,
     DataVolume,
+    ImagePullError,
     RouteGatewayStatus,
     SupervisorInfo,
 )
@@ -119,6 +121,12 @@ def build_supervisor_app(supervisor: AddonSupervisor, *, token: str) -> FastAPI:
     @app.exception_handler(DockerAPIError)
     async def _docker(_request: Request, exc: DockerAPIError) -> JSONResponse:
         return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+    @app.exception_handler(ImagePullError)
+    async def _image(_request: Request, exc: ImagePullError) -> JSONResponse:
+        return JSONResponse(
+            status_code=502, content={"detail": str(exc), "code": IMAGE_PULL_FAILED}
+        )
 
     guard = [Depends(_authorized)]
 

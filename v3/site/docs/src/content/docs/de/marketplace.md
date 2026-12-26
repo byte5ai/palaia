@@ -13,7 +13,7 @@ translated_from:
   the-browser: "26a3b5d41e"
   finance: "35994a5975"
   x: "50e5a62e7e"
-  if-nothing-here-fits: "bad45fd7ca"
+  if-nothing-here-fits: "39d0e49f9e"
 ---
 
 Dein Gedächtnis ist eine Art Tool, das eine KI nutzen kann. Unter
@@ -408,9 +408,11 @@ https-Adresse des MCP-Servers des Tools ein und installiere es wie jedes
 andere Add-on. Es ist als **Von dir hinzugefügt** markiert: palaia hat es
 nicht geprüft. Nutzt später ein Add-on aus einer Liste dieselbe ID, bietet
 Entdecken dieses an und zeigt deines am Ende unter **Von dir hinzugefügt,
-nicht angeboten**, wo du es entfernen kannst. Für alle anderen Einträge, die du
-hinzugefügt hast, hat die Seite keinen Entfernen-Knopf; eine KI-App, der du
-erlaubt hast, palaia zu verwalten, kann sie entfernen.
+nicht angeboten**.
+
+Der Papierkorb-Knopf auf der Karte des Tools entfernt es nach einer Rückfrage
+aus **Entdecken**. Hattest du es installiert, bleibt es installiert; das
+entfernst du unter **Installiert**.
 
 Du kannst auch eine KI-App bitten, der du erlaubt hast,
 [palaia zu verwalten](/manage-palaia/) (**KI-Apps › palaia verwalten**): Gib

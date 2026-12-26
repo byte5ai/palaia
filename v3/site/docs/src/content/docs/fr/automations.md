@@ -4,9 +4,9 @@ description: "Quand ceci arrive, fais cela : de petites règles qui réagissent 
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "bc87ebefd8"
+  the-shape-of-a-rule: "839a186376"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "6e8305fb4f"
+  trying-a-rule-before-its-live: "74b28d29bf"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -41,6 +41,12 @@ Ce que palaia fait lui-même pour une règle n'a lieu qu'une fois par
 événement. Si palaia s'arrête en plein milieu, il termine la règle après le
 redémarrage, sans deuxième message, notification, note ni exécution d'agent.
 
+Les règles ne tournent pas en rond. Une note enregistrée par une règle ne
+déclenche aucune autre règle, et une règle ne lance jamais un agent palaia à
+cause de quelque chose que cet agent a fait lui-même. Les notes enregistrées
+par les règles et les agents, palaia les classe à son prochain passage
+habituel, en général dans les 15 minutes.
+
 ![Le formulaire d'une nouvelle automatisation : le nom, quand elle démarre (un problème est trouvé), une condition facultative et ce qu'elle fait (envoyer une notification)](./images/automations-editor.webp)
 
 ## Quelques règles pour commencer {#a-few-to-start-from}
@@ -55,7 +61,7 @@ enregistrée toi-même.
 
 Chaque règle a un bouton **Tester** qui l'exécute une fois, tout de suite.
 Le test n'envoie aucune vraie donnée d'événement : une règle avec une
-condition indique donc en général que sa condition n'était pas remplie, et
+condition indique donc en général **Condition non remplie**, et
 ne fait rien. Une règle sans condition exécute vraiment son action (elle
 envoie la notification, enregistre la note ou définit la valeur), alors
 vérifie ce que fait la partie « alors » avant de la tester. Chaque fois

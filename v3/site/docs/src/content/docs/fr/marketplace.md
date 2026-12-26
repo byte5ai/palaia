@@ -13,7 +13,7 @@ translated_from:
   the-browser: "26a3b5d41e"
   finance: "35994a5975"
   x: "50e5a62e7e"
-  if-nothing-here-fits: "bad45fd7ca"
+  if-nothing-here-fits: "39d0e49f9e"
 ---
 
 Ta mémoire est une sorte d'outil qu'une IA peut utiliser. **Modules** est
@@ -415,9 +415,11 @@ l'adresse https du serveur MCP de l'outil, puis installe-le comme n'importe
 quel autre module. Il est marqué **Ajouté par toi** : palaia ne l'a pas
 vérifié. Si un module d'une liste utilise plus tard le même identifiant,
 Parcourir propose celui-là et affiche le tien à la fin, sous **Ajoutés par
-toi, non proposés**, où tu peux le retirer. Pour toute autre entrée que tu as
-ajoutée, la page n'a pas de bouton de retrait ; une app d'IA que tu as autorisée
-à gérer palaia peut la retirer.
+toi, non proposés**.
+
+Le bouton corbeille sur la carte de l'outil le retire de **Parcourir**, après
+t'avoir demandé confirmation. Si tu l'avais installé, il reste installé ; tu
+le retires alors sous **Installés**.
 
 Tu peux aussi le demander à une app d'IA que tu as autorisée à
 [gérer palaia](/manage-palaia/) (**Apps d'IA › Gérer palaia**) : donne-lui

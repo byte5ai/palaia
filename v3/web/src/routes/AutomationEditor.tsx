@@ -28,6 +28,7 @@ import type {
   AutomationInfo,
   ConditionClause,
   DeliveryLogEntry,
+  DeliveryStatus,
   TargetInfo,
   TelegramMessageType,
   TelegramUrgency,
@@ -684,10 +685,11 @@ export function AutomationDialog({
   );
 }
 
-const DELIVERY_TONE: Record<string, "ok" | "error" | "info" | "neutral"> = {
+const DELIVERY_TONE: Record<DeliveryStatus, "ok" | "error" | "info" | "neutral"> = {
   delivered: "ok",
   dead: "error",
   pending: "info",
+  condition_not_matched: "neutral",
   unclear: "error",
 };
 
@@ -723,7 +725,7 @@ function DeliveryLog({ automationId }: { automationId: string }) {
             {timeAgo(entry.created_at, undefined, locale)}
             {entry.test ? t.testSuffix : ""}
           </span>
-          <StatusPill tone={DELIVERY_TONE[entry.status] ?? "neutral"}>
+          <StatusPill tone={DELIVERY_TONE[entry.status]}>
             {t.deliveryWord(entry.status)}
           </StatusPill>
         </li>
@@ -827,7 +829,7 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
       {testResult ? (
         <p className="t-sm" role="status">
           {t.testRun}{" "}
-          <StatusPill tone={DELIVERY_TONE[testResult.status] ?? "neutral"}>
+          <StatusPill tone={DELIVERY_TONE[testResult.status]}>
             {t.deliveryWord(testResult.status)}
           </StatusPill>
           {testResult.last_error ? ` ${testResult.last_error}` : ""}

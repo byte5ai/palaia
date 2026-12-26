@@ -37,6 +37,9 @@
 .mode-choice { display: grid; gap: var(--space-3); grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .mode-choice .radiocard { height: 100%; text-align: left; font: inherit; color: inherit; }
 .mode-choice .radiocard__name, .mode-choice .radiocard__when { display: block; }
+.mode-choice .radiocard:disabled { cursor: not-allowed; }
+.mode-choice .radiocard:disabled .radiocard__name,
+.mode-choice .radiocard:disabled .radiocard__when { opacity: 0.6; }
 .mode-choice__current { display: inline-flex; margin-top: var(--space-2); }
 @media (max-width: 1023px) { .mode-choice { grid-template-columns: minmax(0, 1fr); } }
 

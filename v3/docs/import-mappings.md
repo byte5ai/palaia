@@ -59,7 +59,8 @@ All importers:
   therefore proposes the exact same permalinks, which is what makes the
   re-run idempotent: every one of them already resolves in the vault, so
   the runner reports `already-imported` and writes nothing. In every source
-  but v2 and basic-memory, the readable
+  but v2 and basic-memory ([below](#recognising-v2-and-basic-memory-notes-1285)),
+  the readable
   part of a permalink follows the item's name and folder, but its last part
   is a digest of the source plus that stable key (issue #769): an item
   renamed or moved in the source since (a Notion page, a Mem0 memory, a
@@ -74,12 +75,8 @@ All importers:
   is not a sync). A capture the curator filed and deleted is found the same
   way, in the vault's history, but its content is not compared: an edit in
   the source since is reported as `already-imported` too. Nor is an item
-  imported before `content_digest` existed (rc15 and older).   In both cases
-  check the note it was filed or imported as and update it by hand.
-  v2 and basic-memory have neither the digest nor `content_digest`: their
-  permalink also carries the title's slug (v2: and the type's folder), so
-  an entry retitled since the last import is imported a second time, and
-  one whose text changed is only reported as `already-imported`;
+  imported before `content_digest` existed (rc15 and older). In both cases
+  check the note it was filed or imported as and update it by hand;
 - are written through `VaultEngine.create_notes`, in source order, one
   attributed git commit per batch of up to 200 notes: a reviewable,
   revertable commit series;
@@ -93,6 +90,39 @@ All importers:
   preserving the original in an `- [imported-title] <text>` observation
   line — volatility rules bind titles/permalinks/link targets, never body
   content, so nothing is lost.
+
+### Recognising v2 and basic-memory notes (#1285)
+
+The permalinks of these two sources carry the title's slug (v2: and the
+type's folder), so a new title gives a new permalink. Their items are
+recognised by the provenance their notes have recorded since the first
+importer (`importers/recognise.py`), compared for equality only; a similar
+title or text recognises nothing. The rest is the same as for every source:
+the outcomes, one note per source item, links to a retitled note rewritten to
+the note already there (`[[New title]]` → `[[<permalink>|New title]]`).
+
+| Source | Recognised by, strongest first |
+|---|---|
+| v2 | `import.source_id`, whatever the entry's title, type or tier is now |
+| basic-memory | 1. `import.source_permalink` and `import.source_path`; 2. the permalink alone (the file was moved or renamed); 3. the path alone, when either side has no permalink (basic-memory added one since); 4. the path and `import.content_digest` (a new permalink, the same text); 5. `import.source_title` and `import.content_digest` (moved *and* a new permalink, as with basic-memory's `update_permalinks_on_move`) |
+
+- A note moved or renamed in palaia is found through its permalink or alias;
+  one that lost its `import` key through the end of its permalink, which
+  comes from the v2 `id` or the basic-memory permalink.
+- A v2 task's capture that was filed or removed since is found in the
+  vault's history, by the part of the id at the end of its path. That needs
+  an id as v2 mints it (a UUID): for a hand-made id only the same title is
+  recognised.
+- A note from before these sources recorded `content_digest` (3.0.0 release
+  candidates) is compared by its text in palaia instead. When it differs, the
+  item is reported as not written, with the note to compare: whether the old
+  tool or palaia changed it is not known.
+- **Not recognised**, so imported as a new note: a basic-memory note whose
+  permalink changed together with its text, or together with its path and
+  title; for a note imported by a release candidate, any new permalink with a
+  new path or in place of another one. Its `external_id` is in basic-memory's
+  database only, not in the files. The same path alone is not enough: another
+  project has an `index.md` too.
 
 ## Ways to run an import
 
@@ -222,7 +252,8 @@ directories covers both backends without touching either one's database.
 | `scope` (`team`/`private`/`public`) | v3 `scope` (`project`/`private`/`shared`) | Closest match to MASTERPLAN §5.1's three-scope model. |
 | `tags` | `tags` | Copied through. |
 | `title` | v3 `title` (or the sanitized fallback, see above) | Falls back to the first non-empty body line if absent. |
-| `id`, `decay_score`, `access_count`, `created`, `project`, `agent` | `import.source_*` | Full provenance, never overwriting v3's own `created`/`modified` (engine-maintained). |
+| `id`, `decay_score`, `access_count`, `created`, `project`, `agent` | `import.source_*` | Full provenance, never overwriting v3's own `created`/`modified` (engine-maintained). The `id` is the entry's identity on a re-run. |
+| the text (for a task, with its `status`) | `import.content_digest` | Tells a changed entry on a re-run; `tier` and the decay values change by themselves and do not count. |
 
 **Unmappable** (reported with a reason, nothing written): a file that
 cannot be decoded as UTF-8; a file with no `id` field (no stable identity to
@@ -243,6 +274,7 @@ frontmatter and free-form custom keys (`research/basic-memory.md` §1).
 | `permalink` | becomes an alias; v3 mints its own (deterministic, from the old value) | Format spec §11: "permalinks are regenerated with an alias to the old value." |
 | any other custom key | preserved verbatim | Same §2 "unknown keys" rule on both sides. |
 | `created`, `modified` | `import.source_created` / `import.source_modified` | v3's own `created`/`modified` are engine-maintained, stamped at import time. |
+| `permalink`, file path, `title`, text | `import.source_permalink`, `.source_path`, `.source_title`, `.content_digest` | What a re-run recognises the note by and tells a change from ([above](#recognising-v2-and-basic-memory-notes-1285)). |
 
 Body grammar is close enough between the two formats (both are
 `- [category] text #tags (context)` for observations, `- rel_type
@@ -1831,7 +1863,8 @@ the file, which nothing reads.
 
 Idempotence: a source item whose mapped permalink already exists in the
 vault is skipped as `already-imported`, and so is one whose identity digest
-a note of the same source carries (every source but v2 and basic-memory). An inbox
+a note of the same source carries, or, for v2 and basic-memory, whose
+[recorded id](#recognising-v2-and-basic-memory-notes-1285) a note carries. An inbox
 capture (a v2 task) also counts as imported once its path is in the
 vault's git history: the curator deletes a capture after filing it, and a
 re-run must not bring it back. Titles and

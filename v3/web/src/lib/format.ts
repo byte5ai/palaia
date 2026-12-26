@@ -50,6 +50,12 @@ export function formatRelative(
   return delta >= 0 ? t.inFuture(amount) : t.inPast(amount);
 }
 
+/** `text` as a sentence that ends in one full stop: a German time ends in one
+ * already ("vor 3 Min.", issue 1289), so it gets no second one. */
+export function fullStop(text: string): string {
+  return text.endsWith(".") ? text : `${text}.`;
+}
+
 /** "23 Oct, 15:35" in the page's language (`locale`; the browser's own
  * when none is given); the year only when it is not this year. */
 export function shortDateTime(

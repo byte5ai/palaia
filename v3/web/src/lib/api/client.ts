@@ -1061,6 +1061,8 @@ export interface AgentView {
   running: boolean;
   queued: number;
   last_run: AgentRun | null;
+  /** Switched on, and its last three runs all failed (issue 1288). */
+  failing: boolean;
   next_run: string | null;
   telegram_chats: AgentTelegramChat[];
   /** Its handle in palaia's messenger, when it has the messenger (#1086). */

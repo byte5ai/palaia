@@ -54,7 +54,9 @@ start writes again from the credentials they came from.
 
 **Not included: what add-ons and script steps keep in their Docker
 volumes** (an add-on's data volume is `palaia-addon-<key>-data`). They are
-outside the hub home.
+outside the hub home. The containers themselves are not included either; the
+next start creates them again from the install records (§3, "Add-ons after a
+restore").
 
 **Not included: a vault registered at a custom path outside the hub
 home.** `VaultRegistry` allows an absolute path anywhere on disk; the
@@ -195,6 +197,29 @@ boot — including each vault's search index, which rebuilds itself from the
 restored notes. There is no separate "restore mode": a hub that starts
 against a home directory built this way behaves identically to one that
 grew there naturally.
+
+### Add-ons after a restore
+
+The archive holds the install records (`market_installed.json`), not the
+containers or their volumes. When the start finds no container for a record, or
+one that was created and never started, it starts the add-on again
+(`InstallService._start_again`, issue #1293); one that is merely stopped is
+left alone.
+
+- **Exactly what was approved.** The image digest, runtime and settings come
+  from the record and must give the fingerprint on record. A record without an
+  approved runtime (from before rc16), or one of whose settings is missing or
+  changed, starts nothing; today's listing is never asked.
+- **Its own data or none.** Without a volume the add-on gets a new, empty one,
+  and the dashboard's overview says so until the next restart. A volume that is
+  there must carry the id on record; a record that knows no id starts nothing
+  on an existing volume.
+- **On its network route**, as for every other start of the add-on.
+- **Failures** (no internet, no supervisor, a start that fails) are the
+  add-on's status under Add-ons › Installed. The start is tried again after a
+  minute, then after twice as long each time, at most 15 minutes apart, and
+  again at every start of palaia. An unreachable supervisor is asked again at
+  the pace of the start check (at most a minute apart).
 
 ## 4. Security posture
 

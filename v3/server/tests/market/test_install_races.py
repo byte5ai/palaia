@@ -424,15 +424,16 @@ async def test_a_new_install_after_the_start_took_back_a_cut_off_one_connects(
 async def test_a_container_that_does_not_run_at_the_start_stays_held_until_it_runs(
     tmp_path: Path, http_upstream: HttpUpstream, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """#1172: with no container, the recorded address may belong to another
-    container by now. Nothing there is asked for tools; the add-on connects
-    once a later try finds its container running."""
+    """#1172: with its container stopped, the recorded address may belong to
+    another container by now. Nothing there is asked for tools; the add-on
+    connects once a later try finds its container running. (A container that
+    is gone is started again: test_addon_restored.py.)"""
     fake = _fake(http_upstream)
     production = await _hub(tmp_path, fake)
     async with _running(production) as http:
         await _installed_v1(production, http, http_upstream)
         assert production.upstream_service.is_up(KEY)
-    v1 = fake.running.pop(KEY)  # the container is gone at the next start
+    fake.stopped.add(KEY)  # the container does not run at the next start
 
     monkeypatch.setattr(install_module, "RECONCILE_RETRY_SECONDS", 0.01)
     status_calls = 0
@@ -455,7 +456,7 @@ async def test_a_container_that_does_not_run_at_the_start_stays_held_until_it_ru
         await restarted.upstream_service.probe_all()
         assert restarted.upstream_service.is_held(KEY)
         assert not restarted.upstream_service.is_up(KEY)
-        fake.running[KEY] = v1  # it runs again
+        fake.docker_start(KEY)  # it runs again
         await _reconciled(restarted)
         assert not restarted.upstream_service.is_held(KEY)
         assert restarted.upstream_service.is_up(KEY)

@@ -28,7 +28,8 @@ export const agentsMessages = defineMessages("agents", {
     remove: "Remove",
     removeTitle: (handle: string) => `Remove ${handle} from the list?`,
     removeConfirm: "Remove session",
-    removeText: "If the session is still running, it shows up again the next time it checks in.",
+    removeText:
+      "Its ID stops working. If the session is still running, it can register again and then appears with a new ID.",
 
     bodyLoadFailed: "Couldn't load this message.",
     nothingWaiting: "Nothing in this conversation was still waiting.",
@@ -113,7 +114,7 @@ export const agentsMessages = defineMessages("agents", {
     removeTitle: (handle: string) => `${handle} aus der Liste entfernen?`,
     removeConfirm: "Sitzung entfernen",
     removeText:
-      "Läuft die Sitzung noch, erscheint sie beim nächsten Melden wieder.",
+      "Ihre ID gilt dann nicht mehr. Läuft die Sitzung noch, kann sie sich neu registrieren und erscheint dann mit einer neuen ID.",
 
     bodyLoadFailed: "Diese Nachricht konnte nicht geladen werden.",
     nothingWaiting: "In dieser Unterhaltung wartete nichts mehr.",
@@ -197,7 +198,8 @@ export const agentsMessages = defineMessages("agents", {
     remove: "Quitar",
     removeTitle: (handle: string) => `¿Quitar ${handle} de la lista?`,
     removeConfirm: "Quitar sesión",
-    removeText: "Si la sesión sigue en marcha, volverá a aparecer la próxima vez que se registre.",
+    removeText:
+      "Su ID deja de funcionar. Si la sesión sigue en marcha, puede volver a registrarse y entonces aparece con un ID nuevo.",
 
     bodyLoadFailed: "No se pudo cargar este mensaje.",
     nothingWaiting: "Nada de esta conversación seguía en espera.",
@@ -281,7 +283,8 @@ export const agentsMessages = defineMessages("agents", {
     remove: "Retirer",
     removeTitle: (handle: string) => `Retirer ${handle} de la liste ?`,
     removeConfirm: "Retirer la session",
-    removeText: "Si la session tourne encore, elle réapparaît à son prochain signal de vie.",
+    removeText:
+      "Son ID ne fonctionne plus. Si la session tourne encore, elle peut s'enregistrer à nouveau et apparaît alors avec un nouvel ID.",
 
     bodyLoadFailed: "Impossible de charger ce message.",
     nothingWaiting: "Rien n'était encore en attente dans cette conversation.",
@@ -365,7 +368,8 @@ export const agentsMessages = defineMessages("agents", {
     remove: "Rimuovi",
     removeTitle: (handle: string) => `Rimuovere ${handle} dall'elenco?`,
     removeConfirm: "Rimuovi la sessione",
-    removeText: "Se la sessione è ancora in corso, ricompare alla prossima volta che si fa viva.",
+    removeText:
+      "Il suo ID smette di funzionare. Se la sessione è ancora in corso, può registrarsi di nuovo e allora compare con un nuovo ID.",
 
     bodyLoadFailed: "Impossibile caricare questo messaggio.",
     nothingWaiting: "In questa conversazione non c'era più nulla in attesa.",

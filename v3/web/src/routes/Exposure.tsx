@@ -52,6 +52,8 @@ import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue"
 import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { copyAndTell } from "../lib/useCopy";
 import { exposureMessages } from "./Exposure.messages";
+import { cloudStepMessages } from "./onboarding/CloudStep.messages";
+import { checkLabels, checkText, failureText } from "./onboarding/selfTestText";
 import { CopyIcon } from "../shell/icons";
 import "./settings.css";
 
@@ -67,22 +69,6 @@ function dashboardSignInWanted(status: ModeStatus): boolean {
 }
 
 type ExposureTexts = (typeof exposureMessages)["byLocale"]["en"];
-
-/** The self-test's checks, named for the person reading them. */
-function checkLabel(t: ExposureTexts, id: string): string {
-  switch (id) {
-    case "discovery":
-      return t.checkDiscovery;
-    case "mcp":
-      return t.checkMcp;
-    case "admin_private":
-      return t.checkAdminPrivate;
-    case "dashboard_private":
-      return t.checkDashboardPrivate;
-    default:
-      return id;
-  }
-}
 
 /** The Public-mode checklist's items, in plain words. Unknown items keep the
  * hub's own wording. */
@@ -279,6 +265,9 @@ function ModeCard({
   const keepsSignIn = dashboardSignInWanted(status);
   const origin = window.location.origin;
   const movesSignIn = status.oauth_enabled && status.oauth_issuer !== origin;
+  // Issue 1291: an environment variable wins over what this page saves, so
+  // the page says so instead of offering a choice that would never apply.
+  const fixedBy = status.fixed_by_environment.mode;
 
   async function apply(body: ModeChangeRequest, done: string) {
     setBusy(true);
@@ -295,6 +284,11 @@ function ModeCard({
         description={t.modeCardDescription}
       />
       <div className="settings-body">
+        {fixedBy ? (
+          <Callout tone="info" title={t.modeFixedTitle}>
+            {t.modeFixedBody(fixedBy)}
+          </Callout>
+        ) : null}
         <div className="mode-choice radiocards" role="radiogroup" aria-label={t.accessModeLabel}>
           {MODES.map((mode) => (
             <button
@@ -302,6 +296,7 @@ function ModeCard({
               type="button"
               role="radio"
               aria-checked={draft === mode}
+              disabled={Boolean(fixedBy) && mode !== configured}
               className={["radiocard", draft === mode ? "radiocard--on" : ""].filter(Boolean).join(" ")}
               onClick={() => {
                 setDraft(mode);
@@ -600,6 +595,8 @@ function TunnelGuide({
 
 function SelfTest({ address }: { address: string }) {
   const t = useMessages(exposureMessages);
+  const words = useMessages(cloudStepMessages);
+  const labels = checkLabels(words);
   const [result, setResult] = useState<SelfTestResult | null>(null);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -640,14 +637,14 @@ function SelfTest({ address }: { address: string }) {
                   {check.passed ? t.passed : t.failed}
                 </StatusPill>
                 <span className="check-list__text">
-                  <span className="check-list__title">{checkLabel(t, check.id)}</span>
-                  <span className="check-list__detail">{check.detail}</span>
+                  <span className="check-list__title">{labels[check.id] ?? check.id}</span>
+                  <span className="check-list__detail">{checkText(check, words)}</span>
                 </span>
               </li>
             ))}
           </ul>
         ) : result.reachable ? null : (
-          <p className="t-sm t-muted">{result.error}</p>
+          <p className="t-sm t-muted">{failureText(result, words)}</p>
         )
       ) : null}
     </div>
@@ -728,6 +725,7 @@ function SignInCard({
   const [confirmKeysOff, setConfirmKeysOff] = useState(false);
 
   const isPublic = status.configured_mode === "open";
+  const keysFixedBy = status.fixed_by_environment.auth_enabled;
   const dashboardOn = dashboardSignInWanted(status);
   // Turning the dashboard's sign-in on needs an owner account to sign in
   // with; without one the gate would stay open (admin_session.py).
@@ -759,6 +757,12 @@ function SignInCard({
   let keysNote: ReactNode = null;
   if (error?.row === "keys") {
     keysNote = <p className="field__error">{error.text}</p>;
+  } else if (keysFixedBy) {
+    keysNote = (
+      <Callout tone="info" title={t.keysFixedTitle}>
+        {t.modeFixedBody(keysFixedBy)}
+      </Callout>
+    );
   }
   let dashboardNote: ReactNode = null;
   if (error?.row === "dashboard") {
@@ -824,7 +828,7 @@ function SignInCard({
                 setConfirmKeysOff(true);
               }
             }}
-            disabled={busy !== null}
+            disabled={busy !== null || Boolean(keysFixedBy)}
             labelledBy="row-access-keys"
           />
         }

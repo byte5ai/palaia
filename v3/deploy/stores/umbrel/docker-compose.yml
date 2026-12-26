@@ -57,7 +57,6 @@ services:
     restart: on-failure
     stop_grace_period: 1m
     environment:
-      PALAIA_MODE: locked
       PALAIA_DEPLOYMENT: umbrel
     volumes:
       - ${APP_DATA_DIR}/data:/data

@@ -38,9 +38,9 @@ an unrecognized entry type) is in
 
 Running the same command again is safe: entries already imported are
 skipped, so re-running after saving a few more things in v2 brings over
-what's new. An entry you edited in v2 since then is not updated in v3. One
-whose title changed — its first line, if it has no title — comes in a second
-time.
+what's new. palaia recognises an entry by its v2 id, so one you retitled in
+v2 since then does not come in twice. An entry whose text you changed is not
+updated in v3 either: the report lists it with the v3 note to update by hand.
 
 No shell on the hub's machine? Zip the `hot/`, `warm/` and `cold/` folders
 and upload the zip on the dashboard's **Memories › Import** page: it shows

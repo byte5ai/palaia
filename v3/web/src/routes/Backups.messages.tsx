@@ -6,6 +6,7 @@
  */
 import type { ReactNode } from "react";
 
+import { fullStop } from "../lib/format";
 import { defineMessages } from "../lib/i18n";
 
 export const backupsMessages = defineMessages("backups", {
@@ -45,8 +46,10 @@ export const backupsMessages = defineMessages("backups", {
     whatsIncluded:
       "Every memory in palaia's data folder with its history, palaia's settings, your owner " +
       "account, every AI app's access key, keys saved for add-ons and connected tools, and your " +
-      "automations and webhooks. A memory you created in another folder is not included. The " +
-      "search index is left out; palaia rebuilds it from your notes after a restore.",
+      "automations and webhooks. Not included: a memory you created in another folder, and what an " +
+      "add-on saved for itself, for example a watchlist; on a new server that add-on starts " +
+      "without it. The search index is left out; palaia rebuilds it from your notes after a " +
+      "restore.",
 
     // Server-side help
     storeHelp: (store: string) =>
@@ -232,9 +235,11 @@ export const backupsMessages = defineMessages("backups", {
     whatsIncluded:
       "Jedes Gedächtnis im Datenordner von palaia samt Verlauf, die Einstellungen von palaia, " +
       "dein Inhaber-Konto, der Zugangsschlüssel jeder KI-App, gespeicherte Schlüssel für " +
-      "Add-ons und verbundene Tools sowie deine Automationen und Webhooks. Ein Gedächtnis, das " +
-      "du in einem anderen Ordner angelegt hast, ist nicht dabei. Der Suchindex fehlt; palaia " +
-      "baut ihn nach einer Wiederherstellung aus deinen Notizen neu auf.",
+      "Add-ons und verbundene Tools sowie deine Automationen und Webhooks. Nicht dabei sind " +
+      "ein Gedächtnis, das du in einem anderen Ordner angelegt hast, und was ein Add-on selbst " +
+      "gespeichert hat, zum Beispiel eine Beobachtungsliste; auf einem neuen Server startet das " +
+      "Add-on ohne diese Daten. Der Suchindex fehlt; palaia baut ihn nach einer " +
+      "Wiederherstellung aus deinen Notizen neu auf.",
 
     storeHelp: (store: string) =>
       `${store} führt palaia in einem eigenen Container aus. Öffne dort ein Terminal für die palaia-App und führe das hier aus; die Datei landet im Ordner, in dem du gerade bist:`,
@@ -328,7 +333,7 @@ export const backupsMessages = defineMessages("backups", {
     failed: "Fehlgeschlagen",
     backingUpNow: "Backup läuft gerade.",
     nextRun: (next: string, lastStarted: string | null) =>
-      `Nächstes: ${next}${lastStarted !== null ? ` · zuletzt gestartet ${lastStarted}` : ""}.`,
+      fullStop(`Nächstes: ${next}${lastStarted !== null ? ` · zuletzt gestartet ${lastStarted}` : ""}`),
     backUpNowAria: (name: string) => `Jetzt in ${name} sichern`,
     backingUp: "Sichert …",
     backUpNow: "Jetzt sichern",
@@ -422,8 +427,10 @@ export const backupsMessages = defineMessages("backups", {
       "Todas las memorias de la carpeta de datos de palaia con su historial, los ajustes de " +
       "palaia, tu cuenta de propietario, la clave de acceso de cada app de IA, las claves " +
       "guardadas para complementos y herramientas conectadas, y tus automatizaciones y " +
-      "webhooks. Una memoria que creaste en otra carpeta no está incluida. El índice de " +
-      "búsqueda se deja fuera; palaia lo reconstruye a partir de tus notas después de restaurar.",
+      "webhooks. No se incluyen una memoria que creaste en otra carpeta ni lo que un complemento " +
+      "guardó él mismo, por ejemplo una lista de seguimiento; en un servidor nuevo, ese " +
+      "complemento empieza sin esos datos. El índice de búsqueda se deja fuera; palaia lo " +
+      "reconstruye a partir de tus notas después de restaurar.",
 
     storeHelp: (store: string) =>
       `${store} ejecuta palaia en su propio contenedor. Abre allí un terminal de la app palaia y ejecuta esto; escribe el archivo en la carpeta en la que estás:`,
@@ -611,9 +618,10 @@ export const backupsMessages = defineMessages("backups", {
       "Toutes les mémoires du dossier de données de palaia avec leur historique, les réglages " +
       "de palaia, ton compte propriétaire, la clé d'accès de chaque app d'IA, les clés " +
       "enregistrées pour les modules et les outils connectés, ainsi que tes automatisations et " +
-      "webhooks. Une mémoire créée dans un autre dossier n'est pas incluse. L'index de " +
-      "recherche est laissé de côté ; palaia le reconstruit à partir de tes notes après une " +
-      "restauration.",
+      "webhooks. Ne sont pas inclus une mémoire créée dans un autre dossier et ce qu'un module a " +
+      "enregistré lui-même, par exemple une liste de suivi ; sur un nouveau serveur, ce module " +
+      "démarre sans ces données. L'index de recherche est laissé de côté ; palaia le " +
+      "reconstruit à partir de tes notes après une restauration.",
 
     storeHelp: (store: string) =>
       `${store} fait tourner palaia dans son propre conteneur. Ouvre-y un terminal pour l'app palaia et lance ceci ; le fichier est écrit dans le dossier où tu te trouves :`,
@@ -802,8 +810,10 @@ export const backupsMessages = defineMessages("backups", {
       "Ogni memoria nella cartella dei dati di palaia con la sua cronologia, le impostazioni di " +
       "palaia, l'account del proprietario, la chiave di accesso di ogni app di AI, le chiavi " +
       "salvate per i componenti aggiuntivi e gli strumenti collegati, e le tue automazioni e i " +
-      "tuoi webhook. Una memoria che hai creato in un'altra cartella non è inclusa. L'indice di " +
-      "ricerca resta fuori; palaia lo ricostruisce dalle tue note dopo un ripristino.",
+      "tuoi webhook. Non sono inclusi una memoria che hai creato in un'altra cartella e ciò che " +
+      "un componente aggiuntivo ha salvato da sé, per esempio una lista di titoli da seguire; su " +
+      "un nuovo server quel componente parte senza quei dati. L'indice di ricerca resta fuori; " +
+      "palaia lo ricostruisce dalle tue note dopo un ripristino.",
 
     storeHelp: (store: string) =>
       `${store} esegue palaia nel suo container. Apri lì un terminale per l'app palaia ed esegui questo; il file viene scritto nella cartella in cui ti trovi:`,

@@ -850,6 +850,27 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(screen.getAllByRole("link", { name: "Open screen" })).toHaveLength(1);
   });
 
+  it("follows an add-on on this server until it runs", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    const addon = { ...INSTALLED_FETCH, kind: "container" as const, update_available: false };
+    const list = vi
+      .spyOn(api, "listInstalledAddons")
+      .mockResolvedValueOnce([{ ...addon, up: false, status: "palaia is starting it again." }])
+      .mockResolvedValue([{ ...addon, up: true, status: "connected" }]);
+
+    mount("/add-ons");
+
+    expect(await screen.findByText(/palaia is starting it again/)).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await waitFor(() => expect(screen.queryByText(/palaia is starting it again/)).toBeNull());
+    // It runs: nothing to look for any more.
+    const asked = list.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(list.mock.calls.length).toBe(asked);
+  });
+
   it("shows the route an add-on reports and follows it while it is not direct (issue 1204)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
@@ -1879,7 +1900,8 @@ describe("Browse keeps what the owner is doing", () => {
   });
 
   it("adds a tool by its address and opens its install panel", async () => {
-    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    const search = vi
+      .spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
     const created: MarketEntry = {
@@ -1894,7 +1916,14 @@ describe("Browse keeps what the owner is doing", () => {
       verified: false,
       provenance: "manual",
     };
-    const create = vi.spyOn(api, "createManualMarketEntry").mockResolvedValue(created);
+    const create = vi.spyOn(api, "createManualMarketEntry").mockImplementation(async () => {
+      search.mockImplementation(async (_query, source) => ({
+        entries: source === "manual" ? [{ ...created, revision: "r1" }] : [],
+        stale: false,
+        notes: {},
+      }));
+      return created;
+    });
     installable({
       kind: "http",
       url: "https://tracker.example.com/mcp",
@@ -1934,6 +1963,8 @@ describe("Browse keeps what the owner is doing", () => {
     expect(await screen.findByRole("button", { name: /install now/i })).toBeInTheDocument();
     const card = screen.getByText("My Tracker").closest(".card") as HTMLElement;
     expect(await within(card).findByText("Added by you")).toBeInTheDocument();
+    // Issue 1286: what was just added can be removed again right away.
+    expect(within(card).getByRole("button", { name: "Remove My Tracker" })).toBeInTheDocument();
   });
 });
 
@@ -2280,6 +2311,71 @@ describe("what the owner agrees to is what the hub does", () => {
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith("palaia.fetch", "r1"));
     await waitFor(() => expect(screen.queryByTestId("hidden-entries")).toBeNull());
+  });
+
+  /** Browse with one tool added by hand, offered like any other. */
+  function offered(install: InstalledAddon[] = []) {
+    const listed: MarketEntry = { ...MANUAL_SECRET_ENTRY, revision: "r1" };
+    browse([]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue(install);
+    const search = vi.spyOn(api, "searchMarket").mockResolvedValue({
+      entries: [FETCH_ENTRY, listed],
+      stale: false,
+      notes: {},
+    });
+    return { listed, search };
+  }
+
+  it("removes an offered tool added by hand after asking, also with its panel open (issue 1286)", async () => {
+    const { listed, search } = offered();
+    installable();
+    const remove = vi.spyOn(api, "removeManualMarketEntry").mockResolvedValue(undefined);
+
+    mount(`/add-ons?install=${listed.id}`);
+    const button = await screen.findByRole("button", { name: `Remove ${listed.name}` });
+    // Only what the owner added can be removed from the list.
+    expect(screen.queryByRole("button", { name: "Remove Fetch" })).toBeNull();
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: `Remove ${listed.name}?` });
+    expect(dialog).toHaveTextContent("An add-on you installed from it stays installed.");
+    expect(remove).not.toHaveBeenCalled();
+    search.mockResolvedValue({ entries: [FETCH_ENTRY], stale: false, notes: {} });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove entry" }));
+
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(listed.id, "r1"));
+    await waitFor(() => expect(screen.queryByText(listed.name)).toBeNull());
+    expect(screen.getByText("Fetch")).toBeInTheDocument();
+  });
+
+  it("offers it next to Manage when the tool is installed, and uninstalls nothing", async () => {
+    const { listed } = offered([{ ...INSTALLED_FETCH, entry_id: MANUAL_SECRET_ENTRY.id }]);
+    const remove = vi.spyOn(api, "removeManualMarketEntry").mockResolvedValue(undefined);
+    const uninstall = vi.spyOn(api, "uninstallAddon").mockResolvedValue(undefined);
+
+    mount();
+    await screen.findByRole("button", { name: "Manage" });
+    fireEvent.click(screen.getByRole("button", { name: `Remove ${listed.name}` }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove entry" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(listed.id, "r1"));
+    expect(uninstall).not.toHaveBeenCalled();
+  });
+
+  it("reads the list again when the entry is another one by now", async () => {
+    const { listed, search } = offered();
+    vi.spyOn(api, "removeManualMarketEntry").mockRejectedValue(
+      new ApiError("/x", 409, { detail: "Not the one you were shown." }),
+    );
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: `Remove ${listed.name}` }));
+    search.mockResolvedValue({
+      entries: [{ ...listed, name: "Another tracker", revision: "r2" }],
+      stale: false,
+      notes: {},
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Remove entry" }));
+    expect(await screen.findByRole("button", { name: "Remove Another tracker" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   const UPDATE = {

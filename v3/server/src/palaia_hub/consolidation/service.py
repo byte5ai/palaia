@@ -369,17 +369,19 @@ class ConsolidationService:
             self.store.set_state(run.vault, "failures", str(failures))
             self._emit("consolidation.run.failed", _event(run))
             if failures >= FAILURES_BEFORE_FINDING:
+                detail = (
+                    f"Consolidation of {run.vault!r} failed {failures} times in a row "
+                    f"(last: {run.error}). Check Settings > Model and Settings > AI "
+                    "tools — the model may have lost its sign-in."
+                )
                 self._emit(
                     "doctor.finding",
                     {
                         "vault": run.vault,
                         "code": "consolidation-failing",
                         "severity": "warning",
-                        "message": (
-                            f"Consolidation of {run.vault!r} failed {failures} times in a row "
-                            f"(last: {run.error}). Check Settings > Model and Settings > AI "
-                            "tools — the model may have lost its sign-in."
-                        ),
+                        "detail": detail,
+                        "message": detail,  # its name in release candidates
                     },
                 )
         else:
@@ -1001,7 +1003,8 @@ class ConsolidationService:
                         "vault": vault,
                         "code": "consolidation-interrupted",
                         "severity": "warning",
-                        "message": problem,
+                        "detail": problem,
+                        "message": problem,  # its name in release candidates
                     },
                 )
         return problems

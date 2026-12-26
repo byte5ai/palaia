@@ -16,7 +16,6 @@ services:
     user: "{{ ix_values.palaia.uid }}:{{ ix_values.palaia.gid }}"
     restart: unless-stopped
     environment:
-      PALAIA_MODE: "{{ values.mode | default(ix_values.palaia.mode) }}"
       PALAIA_DEPLOYMENT: "{{ ix_values.palaia.deployment }}"
     ports:
       - target: 8420

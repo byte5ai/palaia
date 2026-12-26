@@ -30,6 +30,9 @@ Mapping (format spec §11, "palaia v2 import"):
   both under the ``import`` provenance key (§2: unknown keys are preserved
   verbatim and indexed as searchable metadata) — SPEC-104's real decay model
   is not merged yet, so this is a documented *seed*, not a live score.
+- the entry's ``id`` is its identity: an entry imported before is recognised
+  by it, whatever its title or type is now, and one whose text (or task
+  status) changed is reported with the note to update (issue #1285).
 - v2 ``scope`` (``team``/``private``/``public``) → v3 ``scope``
   (``project``/``private``/``shared``) — the closest v3 equivalents per
   MASTERPLAN §5.1's three-scope model.
@@ -37,6 +40,7 @@ Mapping (format spec §11, "palaia v2 import"):
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,6 +49,7 @@ from typing import Any
 from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import permalink as pl
 
+from .compose import content_digest
 from .items import SourceItem
 from .models import ImportOptions, MappedNote, SkippedItem
 
@@ -65,6 +70,9 @@ TIER_DECAY_SEED: dict[str, float] = {"hot": 1.0, "warm": 0.5, "cold": 0.1}
 _SCOPE_MAP: dict[str, str] = {"team": "project", "private": "private", "public": "shared"}
 
 IMPORT_FOLDER = "imported/v2"
+
+#: ``import.source`` of every note and capture this source wrote.
+PROVENANCE = "palaia-v2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +171,7 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
     v3_scope = _SCOPE_MAP.get(str(raw_scope), "project") if raw_scope else None
 
     import_meta: dict[str, Any] = {
-        "source": "palaia-v2",
+        "source": PROVENANCE,
         "source_id": source_id,
         "tier": entry.tier,
         "decay_seed": tier_seed,
@@ -171,6 +179,12 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
     for key in ("decay_score", "access_count", "created", "project", "agent"):
         if key in entry.frontmatter:
             import_meta[f"source_{key}"] = entry.frontmatter[key]
+    # A task's status is part of what its capture says; the decay numbers and
+    # the tier change by themselves and are not.
+    task_status = entry.frontmatter.get("status") if v2_type == "task" else None
+    import_meta["content_digest"] = content_digest(
+        f"status: {task_status}\n{entry.body}" if task_status else entry.body
+    )
 
     body = entry.body.rstrip("\n") + "\n"
     if sanitize_note:
@@ -186,7 +200,6 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
             "status": "uncurated",
             "import": import_meta,
         }
-        task_status = entry.frontmatter.get("status")
         body = (
             "Imported v2 task"
             + (f" (status: {task_status})" if task_status else "")
@@ -217,7 +230,19 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
         frontmatter=frontmatter,
         describe=describe,
         destination="capture" if v2_type == "task" else "note",
+        recognised_by=((("source", PROVENANCE), ("source_id", source_id)),),
+        address_key=hash8 if _is_uuid(source_id) else None,
+        link_names=(source_title,),
     )
+
+
+def _is_uuid(source_id: str) -> bool:
+    """True for an id as v2 mints them. Only a part of the id is in the
+    permalink; of a hand-made id, that part need not be unique."""
+    try:
+        return str(uuid.UUID(source_id)) == source_id.lower()
+    except ValueError:
+        return False
 
 
 def _first_line_title(body: str) -> str:

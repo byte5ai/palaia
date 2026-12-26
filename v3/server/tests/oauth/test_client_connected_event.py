@@ -68,6 +68,8 @@ async def test_oauth_verify_fires_client_connected(harness: Harness) -> None:
     assert envelope.origin == "auth"
     assert envelope.data["profile"] == "alpha"
     assert envelope.data["client_id"] == CIMD_CLIENT_ID
+    # Issue #1287: the app under its own name, as an access key names one.
+    assert envelope.data["client_name"] == "Test connector"
     assert envelope.data["auth_method"] == "oauth"
     # Never leak the bearer token or a client secret onto the (dashboard-
     # observable) event.

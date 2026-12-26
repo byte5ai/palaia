@@ -8,7 +8,7 @@ modified: '2026-12-08T00:00:00Z'
 origin: {client: palaia-import}
 aliases: [releases/openclaw-2026-5-7]
 schema: release-notes
-import: {source: basic-memory, source_path: notes/release-2026-5-7.md, source_permalink: releases/openclaw-2026-5-7}
+import: {source: basic-memory, source_path: notes/release-2026-5-7.md, source_permalink: releases/openclaw-2026-5-7, source_title: OpenClaw 2026.5.7 release notes, content_digest: c1910041f9808526}
 ---
 
 Fixed the plugin loader race and bumped the SDK pin.

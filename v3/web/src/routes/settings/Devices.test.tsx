@@ -226,6 +226,7 @@ describe("Settings › Devices (SPEC-705)", () => {
           dashboard_require_sign_in: null,
           public_url: null,
           tunnel: null,
+          fixed_by_environment: {},
         }),
       "GET /api/auth/owner": () => json({ configured: true }),
     });

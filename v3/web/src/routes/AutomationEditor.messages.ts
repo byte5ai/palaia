@@ -4,6 +4,7 @@
  * see `lib/i18n.ts`. The event names stay the stored values, never labels;
  * what the hub sends (errors, a test run's last error) stays as it comes.
  */
+import type { DeliveryStatus } from "../lib/api/client";
 import { defineMessages } from "../lib/i18n";
 
 /** A text for a stored value; a value it does not know shows as it is. */
@@ -11,6 +12,12 @@ const lookup =
   (table: Record<string, string>) =>
   (key: string): string =>
     table[key] ?? key;
+
+/** The words for how a run ended: the type asks for one per status. */
+const deliveryWords =
+  (table: Record<DeliveryStatus, string>) =>
+  (status: DeliveryStatus): string =>
+    table[status] ?? status;
 
 export const automationEditorMessages = defineMessages("automationEditor", {
   en: {
@@ -43,7 +50,13 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "contains",
       prefix: "starts with",
     }),
-    deliveryWord: lookup({ delivered: "Done", dead: "Failed", pending: "Waiting", unclear: "Unclear" }),
+    deliveryWord: deliveryWords({
+      delivered: "Done",
+      dead: "Failed",
+      pending: "Waiting",
+      condition_not_matched: "Condition not met",
+      unclear: "Unclear",
+    }),
     detailOfEvent: "a detail of the event",
 
     // Recipes
@@ -184,7 +197,13 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "enthält",
       prefix: "beginnt mit",
     }),
-    deliveryWord: lookup({ delivered: "Erledigt", dead: "Fehlgeschlagen", pending: "Wartet", unclear: "Unklar" }),
+    deliveryWord: deliveryWords({
+      delivered: "Erledigt",
+      dead: "Fehlgeschlagen",
+      pending: "Wartet",
+      condition_not_matched: "Bedingung nicht erfüllt",
+      unclear: "Unklar",
+    }),
     detailOfEvent: "ein Detail des Ereignisses",
 
     recipeReviewTitle: "Benachrichtige mich, wenn palaia eine Prüfung braucht",
@@ -321,7 +340,13 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "contiene",
       prefix: "empieza por",
     }),
-    deliveryWord: lookup({ delivered: "Hecho", dead: "Fallido", pending: "En espera", unclear: "Incierto" }),
+    deliveryWord: deliveryWords({
+      delivered: "Hecho",
+      dead: "Fallido",
+      pending: "En espera",
+      condition_not_matched: "Condición no cumplida",
+      unclear: "Incierto",
+    }),
     detailOfEvent: "un detalle del evento",
 
     recipeReviewTitle: "Avisarme cuando palaia necesite una revisión",
@@ -458,7 +483,13 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "contient",
       prefix: "commence par",
     }),
-    deliveryWord: lookup({ delivered: "Fait", dead: "Échoué", pending: "En attente", unclear: "Incertain" }),
+    deliveryWord: deliveryWords({
+      delivered: "Fait",
+      dead: "Échoué",
+      pending: "En attente",
+      condition_not_matched: "Condition non remplie",
+      unclear: "Incertain",
+    }),
     detailOfEvent: "un détail de l'événement",
 
     recipeReviewTitle: "Me prévenir quand palaia a besoin d'une relecture",
@@ -595,7 +626,13 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       contains: "contiene",
       prefix: "inizia con",
     }),
-    deliveryWord: lookup({ delivered: "Fatto", dead: "Non riuscito", pending: "In attesa", unclear: "Incerto" }),
+    deliveryWord: deliveryWords({
+      delivered: "Fatto",
+      dead: "Non riuscito",
+      pending: "In attesa",
+      condition_not_matched: "Condizione non soddisfatta",
+      unclear: "Incerto",
+    }),
     detailOfEvent: "un dettaglio dell'evento",
 
     recipeReviewTitle: "Avvisami quando palaia ha bisogno di una revisione",

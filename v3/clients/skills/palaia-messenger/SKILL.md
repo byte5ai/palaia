@@ -77,8 +77,9 @@ start.
 `directory_list` shows every live session; `directory_query` narrows by a
 plain-word description ("who is touching the billing service") or by a tag a
 session offers. Address one session by the handle it published. To reach
-several at once, `messenger_send` also accepts a query in place of a single
-handle: `*` for everyone live, `capability:<tag>` for everyone offering that
+several at once, send a **broadcast**: with that message type, and only with
+it, `messenger_send` accepts a query in place of a single handle: `*` for
+everyone live, `capability:<tag>` for everyone offering that
 tag, or any plain-word substring to match against what sessions say they are
 doing. A query that matches nobody, or an unreasonably large group, is
 refused rather than silently guessed at — narrow it and try again.

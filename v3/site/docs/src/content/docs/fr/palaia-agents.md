@@ -8,7 +8,7 @@ translated_from:
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
-  runs: "a0e31ebc66"
+  runs: "0ab3efb3e0"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -189,9 +189,11 @@ Chaque exécution figure dans le journal de l'agent (**Agents › Exécutions**,
 ou `palaia_agent_runs`) : quand elle a commencé, ce qui l'a lancée, comment
 elle s'est terminée, combien de temps elle a duré, quels outils elle a
 utilisés et combien de messages elle a envoyés. Une exécution en échec
-apparaît aussi dans tes notifications ; après trois échecs d'affilée, palaia
-signale en plus un problème auquel une [automatisation](/automations/) peut
-réagir.
+apparaît aussi dans tes notifications. Après trois échecs d'affilée, l'Aperçu
+et la ligne de l'agent sur la page **Agents** disent qu'il échoue à chaque
+fois, jusqu'à ce qu'une exécution réussisse ou que tu désactives l'agent.
+palaia signale alors en plus un problème auquel une
+[automatisation](/automations/) peut réagir.
 
 **Exécuter maintenant** lance une exécution à la main. **Essai**
 (`palaia_agent_test`) fait tourner l'agent une fois pour de vrai, mais ses

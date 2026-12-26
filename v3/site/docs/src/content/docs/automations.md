@@ -30,6 +30,11 @@ What palaia does itself for a rule happens once per event. If palaia stops
 right in the middle, it finishes the rule after the restart, without a
 second message, notification, note or agent run.
 
+Rules do not run in circles. A note a rule saves starts no other rule, and
+a rule never starts a palaia agent because of something that agent did
+itself. palaia sorts the notes that rules and agents save on its next regular
+pass, usually within 15 minutes.
+
 ![The form for a new automation: a name, When a problem is found, an optional condition, Then send me a notification](./images/automations-editor.webp)
 
 ## A few to start from
@@ -43,7 +48,7 @@ review and save it yourself.
 
 Every rule has a **Test it** button that runs it once, right now. The test
 sends no real event data: a rule with a condition therefore usually shows
-that its condition was not matched, and does nothing. A rule without a
+**Condition not met**, and does nothing. A rule without a
 condition really runs its action — it sends the notification, saves the
 note or sets the value — so check what the "then" part does before you
 test it. Every time a rule fires, live or as a test, it's logged with the
