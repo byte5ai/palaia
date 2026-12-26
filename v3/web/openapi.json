@@ -2502,6 +2502,13 @@
               }
             ],
             "title": "Tunnel"
+          },
+          "fixed_by_environment": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Fixed By Environment"
           }
         },
         "additionalProperties": false,
@@ -2516,7 +2523,8 @@
           "oauth_issuer",
           "dashboard_require_sign_in",
           "public_url",
-          "tunnel"
+          "tunnel",
+          "fixed_by_environment"
         ],
         "title": "ModeStatusOut"
       },
@@ -3220,6 +3228,7 @@
             "enum": [
               "discovery",
               "mcp",
+              "gateway",
               "admin_private",
               "dashboard_private"
             ],
