@@ -548,6 +548,8 @@ class AgentService:
             "running": bool(queue and queue.running),
             "queued": len(queue.pending) if queue else 0,
             "last_run": last[0].model_dump(mode="json") if last else None,
+            # Switched off, it does not keep failing: nothing runs.
+            "failing": agent.enabled and self._keeps_failing(agent.name),
             "next_run": nxt.isoformat() if nxt else None,
             "telegram_chats": self.telegram_chats_of(agent.name),
             "messenger_handle": agent_handle(agent.name) if agent.tools.messenger else None,
@@ -1273,6 +1275,12 @@ class AgentService:
         except Exception:  # noqa: BLE001 - no settings: judged as none
             return None
 
+    def _keeps_failing(self, name: str) -> bool:
+        """Whether the agent's last :data:`FAILURES_FOR_FINDING` runs all
+        failed, as its journal has it (so a restart does not forget it)."""
+        recent = self.journal.recent_outcomes(name, FAILURES_FOR_FINDING)
+        return len(recent) == FAILURES_FOR_FINDING and all(o != "ok" for o in recent)
+
     def _after_run(self, agent: AgentDefinition, record: RunRecord) -> None:
         data = {
             "agent": agent.name,
@@ -1297,15 +1305,14 @@ class AgentService:
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("agents: could not post a notification")
-        recent = self.journal.recent_outcomes(agent.name, FAILURES_FOR_FINDING)
-        if len(recent) == FAILURES_FOR_FINDING and all(o != "ok" for o in recent):
+        if self._keeps_failing(agent.name):
             self._emit(
                 "doctor.finding",
                 {
                     "code": "agent.failing",
                     "severity": "warning",
                     "agent": agent.name,
-                    "message": (
+                    "detail": (
                         f"agent {agent.name!r} failed {FAILURES_FOR_FINDING} runs in a row; "
                         f"the last: {record.detail[:200]}"
                     ),

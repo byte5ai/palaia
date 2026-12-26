@@ -49,7 +49,6 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from .auth.attribution import AttributionSource
 from .backup import archive_holds
 from .consolidation.service import ConsolidationService
 from .curator.profile import CURATOR_PROFILE_PATH
@@ -68,6 +67,7 @@ from .gateway.vault_protocol import (
 from .gateway.wiring import EngineVaultService
 from .i18n import define_messages
 from .index import IndexStatus, VaultIndex, embed_progress
+from .memory_services import MemoryServices
 from .state import Transaction
 from .vault import (
     AmbiguousReferenceError,
@@ -639,7 +639,7 @@ def build_dashboard_router(
     dynamic_gateway: DynamicGateway | None = None,
     curator: CuratorWiring | None = None,
     event_bus: EventBus | None = None,
-    attribution: AttributionSource | None = None,
+    memories: MemoryServices | None = None,
     consolidation: ConsolidationService | None = None,
 ) -> APIRouter:
     """Build the wizard + explorer router, bound to ``registry``.
@@ -674,9 +674,14 @@ def build_dashboard_router(
             vault's inbox after the next hub restart" gap (SPEC-301
             deliverable #4). Omitted, behavior is unchanged: the vault is
             still mounted on :data:`DEFAULT_GATEWAY_PROFILE` alone.
+        memories: how this hub builds a memory's index and MCP service, the
+            same for a vault created here as for one opened at the start
+            (issue #1284). Omitted, a plain one without events.
         consolidation: memory consolidation (SPEC-702); a vault created
             here asks its import question over MCP like the others.
     """
+    if memories is None:
+        memories = MemoryServices(event_bus=event_bus, consolidation=consolidation)
     router = APIRouter(tags=["dashboard"])
 
     @router.post("/api/vaults", response_model=VaultOut)
@@ -762,7 +767,7 @@ def build_dashboard_router(
 
             index: VaultIndex | None = None
             if indexes is not None:
-                index = VaultIndex(engine)
+                index = memories.index(engine)
                 await index.open()
                 undo.append(lambda: _drop_index(indexes, body.key, index))
                 # Issue #440: the same background doctor pass a vault that
@@ -785,7 +790,7 @@ def build_dashboard_router(
             if dynamic_gateway is not None:
                 # The same caller lookup the vaults mounted at startup got,
                 # so a memory created later attributes its writes too.
-                service = _vault_service(engine, index)
+                service = memories.service(engine, index)
                 mount = VaultMountConfig(
                     key=body.key,
                     name=body.key,
@@ -992,15 +997,6 @@ def build_dashboard_router(
             ) from exc
         return CloseVaultOut(key=vault_key, archived_to=str(archived))
 
-    def _vault_service(engine: VaultEngine, index: VaultIndex | None) -> EngineVaultService:
-        """A memory's MCP service as this router builds it — for a new memory
-        and for one a failed close gives back alike: the same caller lookup
-        and the same consolidation (SPEC-702), so an import over MCP still
-        asks the consolidation question."""
-        return EngineVaultService(
-            engine, index, attribution=attribution, consolidation=consolidation
-        )
-
     async def _reattach(
         vault_key: str,
         mount: VaultMountConfig | None,
@@ -1018,7 +1014,7 @@ def build_dashboard_router(
         reopened: VaultIndex | None = None
         try:
             if index and indexes is not None:
-                reopened = VaultIndex(engine)
+                reopened = memories.index(engine)
                 await reopened.open()
                 reopened.start_findings_scan()
                 indexes[vault_key] = reopened
@@ -1031,7 +1027,7 @@ def build_dashboard_router(
                     await curator.add_vault(engine, mount)
                 await dynamic_gateway.add_vault(
                     mount,
-                    _vault_service(engine, reopened),
+                    memories.service(engine, reopened),
                     profile_paths=profile_paths or [DEFAULT_GATEWAY_PROFILE],
                 )
         except Exception:

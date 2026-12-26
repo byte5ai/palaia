@@ -156,7 +156,7 @@ def build_harness(
         key=key,
         resources=server.resources,
         token_store=token_store if with_plt_tokens else None,
-        on_oauth_verified=oauth_client_connected_hook(event_bus),
+        on_oauth_verified=oauth_client_connected_hook(event_bus, server.client_name),
         on_oauth_used=server.client_use.note,
     )
     admin_toolkit = (

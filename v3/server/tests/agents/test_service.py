@@ -338,6 +338,64 @@ async def test_failures_notify_and_three_in_a_row_make_a_finding(harness: Harnes
     findings = [d for e, d in harness.events if e == "doctor.finding"]
     assert len(findings) == 1
     assert findings[0]["code"] == "agent.failing"
+    assert "the page could not be read" in findings[0]["detail"]
+
+
+async def test_an_agent_keeps_failing_until_a_run_succeeds(
+    harness: Harness, tmp_path: Path
+) -> None:
+    """Issue 1288: read from the journal, so it is still known after a restart."""
+    outcome = [2]
+
+    async def model(request: SessionRequest) -> SessionResult:
+        return SessionResult(exit_code=outcome[0], stderr="the page could not be read")
+
+    harness.runner.behaviour = model
+    service = harness.service
+    await service.create("watcher", spec())
+
+    def failing(of: AgentService = service) -> bool:
+        return bool(of.view(of.store.require("watcher"))["failing"])
+
+    async def run() -> None:
+        before = len(service.journal.runs("watcher"))
+        await service.run_now("watcher")
+        await until(lambda: len(service.journal.runs("watcher")) > before)
+        await until(lambda: not service.view(service.store.require("watcher"))["running"])
+
+    await run()
+    await run()
+    assert not failing()
+    await run()
+    assert failing()
+
+    journal = AgentJournal(tmp_path / "agents" / "journal.sqlite3")
+    try:
+        restarted = AgentService(
+            AgentStore(tmp_path / "agents"),
+            journal,
+            profiles=harness.host,
+            runner_factory=harness.runner.factory,
+            tokens=harness.tokens,
+            local_base_url="http://127.0.0.1:8765",
+            agents_home=tmp_path / "agents",
+        )
+        assert failing(restarted)
+    finally:
+        journal.close()
+
+    # Switched off, nothing runs, so nothing keeps failing.
+    await service.set_enabled("watcher", False)
+    assert not failing()
+    await service.set_enabled("watcher", True)
+    assert failing()
+
+    # A dry run that works is no run that worked.
+    outcome[0] = 0
+    await service.test("watcher")
+    assert failing()
+    await run()
+    assert not failing()
 
 
 async def test_script_steps_feed_the_model_as_untrusted_input(harness: Harness) -> None:

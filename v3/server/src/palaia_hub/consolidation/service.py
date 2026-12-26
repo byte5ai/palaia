@@ -375,7 +375,7 @@ class ConsolidationService:
                         "vault": run.vault,
                         "code": "consolidation-failing",
                         "severity": "warning",
-                        "message": (
+                        "detail": (
                             f"Consolidation of {run.vault!r} failed {failures} times in a row "
                             f"(last: {run.error}). Check Settings > Model and Settings > AI "
                             "tools — the model may have lost its sign-in."
@@ -1001,7 +1001,7 @@ class ConsolidationService:
                         "vault": vault,
                         "code": "consolidation-interrupted",
                         "severity": "warning",
-                        "message": problem,
+                        "detail": problem,
                     },
                 )
         return problems

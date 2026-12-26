@@ -494,7 +494,9 @@ def build_gateway_profiles_router(
             resources=oauth_server.resources if oauth_server is not None else None,
             token_store=token_store if config.auth_enabled else None,
             on_oauth_verified=(
-                oauth_client_connected_hook(event_bus) if event_bus is not None else None
+                oauth_client_connected_hook(event_bus, oauth_server.client_name)
+                if event_bus is not None and oauth_server is not None
+                else None
             ),
             on_oauth_used=oauth_server.client_use.note if oauth_server is not None else None,
         )

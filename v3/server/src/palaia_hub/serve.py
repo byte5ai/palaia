@@ -95,6 +95,7 @@ from .market import (
 )
 from .market.official import OfficialCatalogClient
 from .market.supervisor_client import SupervisorClient
+from .memory_services import MemoryServices
 from .messenger.refs import build_vault_ref_validator
 from .messenger.service import MessengerService
 from .messenger.store import MessengerStore
@@ -212,22 +213,6 @@ class ProductionApp:
     #: Memory consolidation (SPEC-702): its schedule is started and stopped
     #: by the app's own lifespan; its store is closed by the caller.
     consolidation: ConsolidationService | None = None
-
-
-def _index_event_hook(event_bus: EventBus, vault_key: str) -> HubEventHook:
-    """Build a :data:`HubEventHook` promoting one vault's index events onto the bus.
-
-    Covers SPEC-201's whole index vocabulary (``index.reindexed``,
-    ``index.embed_backlog_drained``, ``doctor.finding``) — the drained event
-    is what updates the dashboard's index-status tile live (SPEC-210). A
-    plain function (not a lambda in the caller) so the ``vault_key``
-    late-binding-in-a-loop mistake is structurally impossible.
-    """
-
-    def _hook(event: str, data: dict[str, Any]) -> None:
-        publish_from_hook(event_bus, event, {"vault": vault_key, **data}, origin="index")
-
-    return _hook
 
 
 def _curator_event_hook(event_bus: EventBus) -> HubEventHook:
@@ -360,12 +345,20 @@ async def build_production_app(
     # SPEC-702: the services built here, so consolidation can be attached
     # once it exists (it needs the indexes these services are built over).
     engine_services: list[EngineVaultService] = []
+    # Issue #1284: the dashboard builds the memories it creates later with
+    # these too, so they behave like the ones opened here.
+    memory_services = MemoryServices(
+        event_bus=event_bus,
+        attribution=client_attribution(token_store),
+        similar_note_threshold=config.nudges.effective_similar_note_threshold,
+        import_jobs=import_jobs,
+    )
     mounts: list[VaultMountConfig] = []
     engines: dict[str, VaultEngine] = {}
 
     for record in registry.records():
         engine = await registry.get(record.name)
-        index = VaultIndex(engine, on_event=_index_event_hook(event_bus, record.name))
+        index = memory_services.index(engine)
         # `registry.get` just opened the engine, which walked the vault; the
         # initial build reads from that catalog instead of walking it again
         # (issue #403).
@@ -381,13 +374,7 @@ async def build_production_app(
         # the public bus. Constructed here, started by the app lifespan.
         watchers[record.name] = VaultWatcher(engine)
         engines[record.name] = engine
-        engine_service = EngineVaultService(
-            engine,
-            index,
-            similar_note_threshold=config.nudges.effective_similar_note_threshold,
-            attribution=client_attribution(token_store),
-            import_jobs=import_jobs,
-        )
+        engine_service = memory_services.service(engine, index)
         vault_services[record.name] = engine_service
         engine_services.append(engine_service)
         mounts.append(
@@ -538,6 +525,7 @@ async def build_production_app(
         tokens=token_store,
         publish=lambda event, data: _publish_consolidation(event_bus, event, data),
     )
+    memory_services.consolidation = consolidation
     for engine_service in engine_services:
         engine_service.consolidation = consolidation
     upstream_service = UpstreamService(
@@ -598,7 +586,11 @@ async def build_production_app(
     # fired for an OAuth-only client. `on_oauth_verified` closes that gap
     # the same way `token_store.on_verified` is wired in `app.create_app`:
     # one hook, called on a JWT's first successful verify this process.
-    on_oauth_verified = oauth_client_connected_hook(event_bus) if oauth_server is not None else None
+    on_oauth_verified = (
+        oauth_client_connected_hook(event_bus, oauth_server.client_name)
+        if oauth_server is not None
+        else None
+    )
     # Issue #589: every admitted request of a signed-in app, for the AI apps
     # page's "last request" (written at most once a minute per app).
     on_oauth_used = oauth_server.client_use.note if oauth_server is not None else None
@@ -876,6 +868,7 @@ async def build_production_app(
         client_usage=client_usage,
         curator_wiring=curator,
         consolidation=consolidation,
+        memory_services=memory_services,
         upstream_service=upstream_service,
         upstream_monitor=upstream_monitor,
         secret_store=secret_store,

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from palaia_hub import serve
+from palaia_hub import memory_services
 from palaia_hub.config import load_config
 from palaia_hub.serve import build_production_app
 from palaia_hub.vault import VaultRegistry
@@ -34,13 +34,13 @@ async def test_the_nudges_section_reaches_every_vault_service(
     config = load_config(home=tmp_path, create_if_missing=False)
 
     built: list[dict[str, Any]] = []
-    real = serve.EngineVaultService
+    real = memory_services.EngineVaultService
 
     def spy(*args: Any, **kwargs: Any) -> Any:
         built.append(kwargs)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(serve, "EngineVaultService", spy)
+    monkeypatch.setattr(memory_services, "EngineVaultService", spy)
     production = await build_production_app(config, home=tmp_path)
     try:
         assert [kwargs.get("similar_note_threshold", "unset") for kwargs in built] == [expected]
