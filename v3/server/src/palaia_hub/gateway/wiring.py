@@ -672,18 +672,18 @@ class EngineVaultService:
         """SPEC-201's ``inbox.captured`` hook point — see :data:`HubEventHook`."""
         if self._on_event is None:
             return
+        data: dict[str, Any] = {
+            "vault": self._engine.name,
+            "permalink": result.permalink,
+            "capture_id": result.capture_id,
+            "title": result.title,
+            "source": source,
+            "duplicate": result.duplicate,
+        }
+        if (actor := self._who().actor) is not None:
+            data["actor"] = actor
         try:
-            self._on_event(
-                "inbox.captured",
-                {
-                    "vault": self._engine.name,
-                    "permalink": result.permalink,
-                    "capture_id": result.capture_id,
-                    "title": result.title,
-                    "source": source,
-                    "duplicate": result.duplicate,
-                },
-            )
+            self._on_event("inbox.captured", data)
         except Exception:  # noqa: BLE001 - a hook must not break a capture
             logger.exception("inbox.captured hook failed")
 

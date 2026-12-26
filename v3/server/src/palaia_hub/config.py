@@ -34,12 +34,14 @@ from pydantic import (
 # package imports only the stdlib — nothing from MCP, the gateway or the
 # vault — so it is as safe to import this early as the modules below.
 from .aitools.model_settings import ModelSettings
+from .i18n import define_messages
 from .netroute.settings import NetworkSettings
 from .nudges.models import DEFAULT_SIMILAR_NOTE_THRESHOLD
 
 # SPEC-502: the hub's one on-disk posture rule, applied to `config.yaml`
 # below. Stdlib only, so it is safe to import this early.
 from .security.files import harden_directory, harden_file
+from .startup import ACCESS_PAGE, report_problem
 
 # Issue #411: the Telegram connector's schema, imported for the same reason
 # and under the same rule — `palaia_hub.telegram.models` imports nothing
@@ -1512,6 +1514,51 @@ def _format_validation_error(path: Path, exc: ValidationError) -> str:
     return "\n".join(lines)
 
 
+#: The app stores palaia has a package for, as ``deployment`` names them.
+_APP_STORES = frozenset(("umbrel", "casaos", "runtipi", "truenas"))
+
+_T = define_messages(
+    "config",
+    {
+        "en": {
+            "mode_not_possible": (
+                "The access mode saved for this palaia does not work with its current settings, "
+                "so palaia started in the mode Private. Fix: choose the access mode again in "
+                "Settings › Access & sign-in."
+            ),
+        },
+        "de": {
+            "mode_not_possible": (
+                "Der gespeicherte Zugangsmodus passt nicht zu den aktuellen Einstellungen, deshalb "
+                "ist palaia im Modus Privat gestartet. Lösung: Wähle den Zugangsmodus unter "
+                "Einstellungen › Zugang & Anmeldung neu."
+            ),
+        },
+        "es": {
+            "mode_not_possible": (
+                "El modo de acceso guardado no funciona con los ajustes actuales, así que palaia "
+                "se inició en el modo Privado. Solución: elige de nuevo el modo de acceso en "
+                "Ajustes › Acceso e inicio de sesión."
+            ),
+        },
+        "fr": {
+            "mode_not_possible": (
+                "Le mode d'accès enregistré ne fonctionne pas avec les réglages actuels, donc "
+                "palaia a démarré en mode Privé. Solution : choisis de nouveau le mode d'accès "
+                "dans Réglages › Accès et connexion."
+            ),
+        },
+        "it": {
+            "mode_not_possible": (
+                "La modalità di accesso salvata non funziona con le impostazioni attuali, quindi "
+                "palaia è partito in modalità Privato. Soluzione: scegli di nuovo la modalità di "
+                "accesso in Impostazioni › Accesso e login."
+            ),
+        },
+    },
+)
+
+
 def load_config(home: Path | None = None, *, create_if_missing: bool = True) -> HubConfig:
     """Load and validate the hub config with defaults < file < env precedence.
 
@@ -1528,7 +1575,41 @@ def load_config(home: Path | None = None, *, create_if_missing: bool = True) -> 
     file_values = _read_file_values(path)
     env_values = _read_env_values()
     merged: dict[str, Any] = {**file_values, **env_values}
+    try:
+        return _checked(merged, path, resolved_home)
+    except ConfigError as refused:
+        started = _private_instead(merged, env_values, path, resolved_home)
+        if started is None:
+            raise
+        logger.error("starting in 'locked' mode, the stored one is refused: %s", refused)
+        return started
 
+
+def _private_instead(
+    merged: dict[str, Any], env_values: dict[str, Any], path: Path, home: Path
+) -> HubConfig | None:
+    """The config in ``locked`` mode for an app-store install whose stored
+    mode is refused; ``None`` where that does not apply or does not help.
+
+    Until 3.0.0-rc24 the app-store packages set ``PALAIA_MODE=locked``, so a
+    mode chosen in the dashboard was stored and never used, and a later
+    change was checked without it. The first start without that variable
+    would then end in an error on every try, with no dashboard to fix it.
+    """
+    if "mode" in env_values or merged.get("mode") not in ("cloud", "open"):
+        return None
+    if merged.get("deployment") not in _APP_STORES:
+        return None
+    try:
+        config = _checked({**merged, "mode": "locked"}, path, home)
+    except ConfigError:
+        return None
+    report_problem(_T.later("mode_not_possible"), page=ACCESS_PAGE)
+    return config
+
+
+def _checked(merged: dict[str, Any], path: Path, resolved_home: Path) -> HubConfig:
+    """``merged`` as a valid config, or a :class:`ConfigError` saying why not."""
     try:
         config = HubConfig.model_validate(merged)
     except ValidationError as exc:

@@ -284,6 +284,9 @@ class InstalledAddonRecord:
     #: a volume without an id (made by rc23 or earlier); ``None`` when
     #: palaia does not know it (an older record or supervisor).
     volume: str | None = None
+    #: palaia started the add-on again on a new, empty data volume and has
+    #: not told the owner yet: it does once the add-on runs (#1293).
+    starts_empty: bool = False
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -309,6 +312,7 @@ class InstalledAddonRecord:
             "cut_off_container": self.cut_off_container,
             "route_stopped": self.route_stopped,
             "volume": self.volume,
+            "starts_empty": self.starts_empty,
         }
 
     @classmethod
@@ -346,6 +350,7 @@ class InstalledAddonRecord:
             cut_off_container=_text(data, "cut_off_container", optional=True),
             route_stopped=_text(data, "route_stopped", optional=True),
             volume=_text(data, "volume", optional=True),
+            starts_empty=data.get("starts_empty") is True,
         )
 
 

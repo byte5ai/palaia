@@ -10,6 +10,7 @@ from palaia_hub.config import (
     load_config,
     palaia_home,
 )
+from palaia_hub.startup import PROBLEM_PAGES, PROBLEMS
 
 
 def test_defaults_when_no_file_and_creates_one(tmp_path: Path) -> None:
@@ -460,3 +461,43 @@ def test_the_generated_template_lists_exactly_the_env_overridable_keys(tmp_path:
     for key in _ENV_KEYS:
         assert f"{key} -> PALAIA_{key.upper()}" in text
     assert "Every other setting is read from this file only." in text
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "mode: cloud\nauth_enabled: false\n",
+        "mode: open\n",
+    ],
+)
+def test_an_app_store_install_starts_private_when_its_stored_mode_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    """Until rc24 the packages set PALAIA_MODE, so a mode stored next to
+    settings that rule it out was never noticed. Anywhere else, and with a
+    broken setting of another kind, the hub still says no."""
+    PROBLEMS.clear()
+    (tmp_path / "config.yaml").write_text(stored, encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_config(home=tmp_path)
+    monkeypatch.setenv("PALAIA_DEPLOYMENT", "umbrel")
+    assert load_config(home=tmp_path).mode == "locked"
+    # The file keeps what the owner chose; they decide in the dashboard.
+    assert (tmp_path / "config.yaml").read_text(encoding="utf-8") == stored
+    [problem] = PROBLEMS
+    assert "access mode" in str(problem) and PROBLEM_PAGES[problem] == "/settings/access"
+    (tmp_path / "config.yaml").write_text(stored + "port: none\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="port"):
+        load_config(home=tmp_path)
+    PROBLEMS.clear()
+    PROBLEM_PAGES.clear()
+
+
+def test_an_app_store_install_uses_a_stored_mode_that_works(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    PROBLEMS.clear()
+    monkeypatch.setenv("PALAIA_DEPLOYMENT", "umbrel")
+    (tmp_path / "config.yaml").write_text("mode: cloud\nauth_enabled: true\n", encoding="utf-8")
+    assert load_config(home=tmp_path).mode == "cloud"
+    assert PROBLEMS == []

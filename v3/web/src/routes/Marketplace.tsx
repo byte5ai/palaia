@@ -811,6 +811,9 @@ function SettingsDialog({
  * runs its health check every 15 s. */
 const ROUTE_POLL_MS = 10_000;
 
+/** How often the page looks again while an add-on on this server is not up. */
+const STARTING_POLL_MS = 10_000;
+
 /** Issue 1204: the add-on's route, and while it is not the direct one,
  * whether it works, followed while the row is on screen. */
 function useAddonRoute(addon: InstalledAddon): AddonRoute | null {
@@ -2024,6 +2027,26 @@ export function Marketplace() {
       .catch(() => setProfiles([]));
     refreshInstalled();
   }, [refreshInstalled]);
+
+  // An add-on on this server that does not run yet connects by itself, for
+  // example after a restore: its card says so without a reload.
+  const starting = (installed ?? []).some((addon) => addon.kind === "container" && !addon.up);
+  useEffect(() => {
+    if (!starting) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      api
+        .listInstalledAddons()
+        .then((list) => {
+          if (!cancelled) setInstalled(list);
+        })
+        .catch(() => undefined);
+    }, STARTING_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [starting]);
 
   const updates = (installed ?? []).filter((addon) => addon.update_available).length;
 
