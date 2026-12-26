@@ -60,7 +60,7 @@ usano tutti. Ognuna si può limitare esattamente a ciò che le serve:
 - Quale memoria o quali memorie può vedere, se ne hai più di una.
 - Se può solo consultare, oppure anche salvare e modificare.
 
-![La pagina delle app di IA: tre app collegate con lo stato e l'ultima richiesta e, sotto, quelle che puoi ancora collegare](./images/access-apps.webp)
+![La pagina delle app di AI: tre app collegate con lo stato e l'ultima richiesta e, sotto, quelle che puoi ancora collegare](./images/access-apps.webp)
 
 Conta soprattutto quando uno strumento si trova in un posto meno affidabile del tuo
 portatile (un servizio condiviso, qualcosa che stai provando), dove preferiresti che

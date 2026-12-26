@@ -21,7 +21,7 @@ si è fatta viva, con le colonne **Sessione**, **Sta lavorando a** (il compito c
 sessione ha comunicato), **App**, **Ultima attività** e **Stato**. Una sessione rimasta
 in silenzio per un po' compare come **Ferma**, invece di sembrare attiva per sempre.
 
-![Le sessioni attive delle app di IA: tre sessioni con ciò a cui lavora ciascuna e, sotto, i messaggi tra loro](./images/agents-sessions.webp)
+![Le sessioni attive delle app di AI: tre sessioni con ciò a cui lavora ciascuna e, sotto, i messaggi tra loro](./images/agents-sessions.webp)
 
 ## Lasciare che le sessioni si passino il lavoro {#letting-sessions-hand-work-to-each-other}
 

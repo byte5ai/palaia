@@ -69,7 +69,7 @@ exactement ce dont l'outil a besoin :
 - Quelle mémoire ou quelles mémoires il peut voir, si tu en as plusieurs.
 - S'il peut seulement consulter, ou aussi enregistrer et modifier.
 
-![La page des applis d'IA : trois applis connectées avec leur état et leur dernière requête et, dessous, celles que tu peux encore connecter](./images/access-apps.webp)
+![La page des apps d'IA : trois apps connectées avec leur état et leur dernière requête et, dessous, celles que tu peux encore connecter](./images/access-apps.webp)
 
 C'est surtout important quand un outil se trouve à un endroit moins fiable
 que ton propre portable (un service partagé, quelque chose que tu es en
