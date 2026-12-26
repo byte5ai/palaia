@@ -23,7 +23,7 @@ session d'IA qui s'est signalée, avec les colonnes **Session**,
 un moment s'affiche comme **Inactive**, au lieu de sembler active pour
 toujours.
 
-![Les sessions actives des applis d'IA : trois sessions avec ce sur quoi chacune travaille et, dessous, les messages qu'elles échangent](./images/agents-sessions.webp)
+![Les sessions actives des apps d'IA : trois sessions avec ce sur quoi chacune travaille et, dessous, les messages qu'elles échangent](./images/agents-sessions.webp)
 
 ## Laisser les sessions se passer du travail {#letting-sessions-hand-work-to-each-other}
 
