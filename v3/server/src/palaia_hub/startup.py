@@ -29,6 +29,7 @@ PROBLEM_PAGES: dict[Problem, str] = {}
 #: Dashboard pages a problem can name.
 CREDENTIALS_PAGE = "/settings/credentials"
 BACKUPS_PAGE = "/settings/backups"
+ACCESS_PAGE = "/settings/access"
 
 
 def report_problem(message: Problem, *, page: str | None = None) -> None:
@@ -48,6 +49,7 @@ def withdraw_problem(message: Problem) -> None:
 
 
 __all__ = [
+    "ACCESS_PAGE",
     "BACKUPS_PAGE",
     "CREDENTIALS_PAGE",
     "PROBLEMS",
