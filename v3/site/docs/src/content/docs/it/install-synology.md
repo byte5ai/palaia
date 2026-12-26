@@ -49,8 +49,6 @@ Il passaggio successivo di Container Manager chiede come vuoi fornire la configu
 # `docker compose down -v` discards it.
 services:
   hub:
-    # rc-channel-note — release candidate: the `stable` tag is created by the
-    # final 3.0.0 release only. Until then, use `:beta` here.
     image: ghcr.io/byte5ai/palaia:stable
     container_name: palaia
     # The host network: the hub's own name announcement (palaia.local)
@@ -165,11 +163,6 @@ volumes:
 ```
 
 È lo stesso file che usa l'opzione Compose della pagina [Installalo](/install/): non è stato cambiato nulla per Synology, quindi resta corretto finché lo è quel file.
-
-<!-- rc-channel-note -->
-> **Release candidate:** finché `3.0.0` non è definitiva non esiste ancora un'immagine `stable`. Prima di incollare
-> il file qui sopra, cambia la sua riga `image:` da `ghcr.io/byte5ai/palaia:stable` a
-> `ghcr.io/byte5ai/palaia:beta`.
 
 ## Quella cartella condivisa, e dove vive davvero la tua memoria {#about-that-shared-folder-and-where-your-memory-actually-lives}
 

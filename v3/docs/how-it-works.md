@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.0-rc24` unless it says it is planned; the full list is in
+ships in `3.0.0` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -424,11 +424,6 @@ carried over yet. That table is kept honest, so check it before you move.
 installer or the Raspberry Pi image update with its **Update now** button; every other
 install gets the one command for its kind, ready to copy. For the `docker run` install
 that is:
-
-<!-- rc-channel-note -->
-> **Release candidate:** until `3.0.0` is final there is no `stable` image yet. Where a
-> command or file on this page says `ghcr.io/byte5ai/palaia:stable`, use
-> `ghcr.io/byte5ai/palaia:beta` for now.
 
 ```bash
 docker pull ghcr.io/byte5ai/palaia:stable

@@ -1,7 +1,7 @@
 {
   "name": "palaia-channel",
   "description": "Talk to a Claude Code session over Telegram through palaia: the Telegram messages palaia's rules route to this session arrive in it, and Claude answers through palaia, which checks the send permissions you set on its Telegram screen. A channel for claude --channels.",
-  "version": "3.0.0-rc24",
+  "version": "3.0.0",
   "author": {
     "name": "byte5",
     "url": "https://github.com/byte5ai/palaia"

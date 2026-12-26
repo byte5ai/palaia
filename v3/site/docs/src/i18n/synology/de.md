@@ -6,7 +6,7 @@ translated_from:
   _intro: "f2a897d362"
   what-you-need: "865352a4f8"
   open-container-manager-and-start-a-new-project: "678b053d92"
-  paste-the-compose-file: "dbd763699a"
+  paste-the-compose-file: "7e281eb579"
   about-that-shared-folder-and-where-your-memory-actually-lives: "d46fbd9341"
   start-it: "e6fa4eb7d6"
   open-the-hub: "554b56bd1f"
@@ -41,11 +41,6 @@ Im nächsten Schritt fragt Container Manager, wie du die Einrichtung des Projekt
 ```
 
 Das ist dieselbe Datei, die die Compose-Option auf der Seite [Installieren](/install/) nutzt — nichts daran wurde für Synology geändert, also bleibt sie so aktuell wie diese Datei.
-
-<!-- rc-channel-note -->
-> **Release Candidate:** Bis `3.0.0` fertig ist, gibt es noch kein `stable`-Image. Bevor du die
-> Datei oben einfügst, ändere ihre Zeile `image:` von `ghcr.io/byte5ai/palaia:stable` auf
-> `ghcr.io/byte5ai/palaia:beta`.
 
 ## Zu diesem gemeinsamen Ordner, und wo dein Gedächtnis wirklich liegt {#about-that-shared-folder-and-where-your-memory-actually-lives}
 

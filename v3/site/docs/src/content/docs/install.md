@@ -21,7 +21,7 @@ docker run -d --name palaia \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
   --read-only --tmpfs /tmp --tmpfs /run \
-  ghcr.io/byte5ai/palaia:beta
+  ghcr.io/byte5ai/palaia:stable
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v palaia_addons_control:/run/palaia-addons \
@@ -31,7 +31,7 @@ docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
   --read-only --tmpfs /tmp \
-  ghcr.io/byte5ai/palaia:beta supervisor
+  ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
 The second command starts the add-on supervisor. It lets palaia run the add-ons you install from its store; it is the only palaia container with access to Docker, and it has no network.
@@ -40,8 +40,8 @@ With Docker Desktop on macOS or Windows — each command is one line, so they pa
 Terminal, PowerShell or Command Prompt:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
+docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
 The two hub commands differ only in their network part; the supervisor
@@ -51,12 +51,6 @@ devices (see [below](#finding-it-on-your-network-palaialocal)), and
 `PALAIA_CLOUD_BIND` keeps the entrance for cloud AI apps on the machine
 itself. Docker Desktop runs containers inside a hidden virtual machine, so
 there the port is handed out instead.
-
-<!-- rc-channel-note -->
-> **Release candidate:** until `3.0.0` is final there is no `stable` image yet. The two
-> commands already pull `beta`, and the script below installs the newest test version
-> until then (it says so); the compose file still says
-> `ghcr.io/byte5ai/palaia:stable` — use `ghcr.io/byte5ai/palaia:beta` there for now.
 
 The five extra flags on the hub close off what a non-root container process could
 otherwise still reach — nothing about the install changes if you leave
@@ -475,10 +469,10 @@ apart from the program.
   once that worked, remove both containers and run both commands again.
   The dashboard shows all of it, ready to copy, with the tag of the version
   on offer: on Linux one command that stops at a failed download, with
-  Docker Desktop two steps, the download first. For a test version:
+  Docker Desktop two steps, the download first. For a release:
 
   ```bash
-  docker pull ghcr.io/byte5ai/palaia:beta
+  docker pull ghcr.io/byte5ai/palaia:stable
   # only once the download worked:
   docker rm -f palaia palaia-addons
   # then both `docker run` commands from "The one command", unchanged
