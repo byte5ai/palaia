@@ -3,6 +3,7 @@
  * Italian — see `lib/i18n.ts`. The per-app texts from `lib/clients.ts`
  * (subtitles, plan notes, when-to-use) are not here.
  */
+import { fullStop } from "../lib/format";
 import { defineMessages } from "../lib/i18n";
 
 export const clientsPageMessages = defineMessages("clientsPage", {
@@ -122,7 +123,7 @@ export const clientsPageMessages = defineMessages("clientsPage", {
       "Claude Desktop zeigt die Adresse von palaia und einen neuen Zugangsschlüssel. Klick auf „Installieren“.",
     preparingFile: "Datei wird vorbereitet …",
     downloadExtension: "Erweiterung herunterladen",
-    connectedLastRequest: (ago: string) => `Verbunden – letzte Anfrage ${ago}.`,
+    connectedLastRequest: (ago: string) => fullStop(`Verbunden – letzte Anfrage ${ago}`),
     extensionDownloaded:
       "Eine Erweiterung wurde heruntergeladen. Das hier wird grün, sobald Claude Desktop die erste Anfrage schickt.",
     advanced: "Erweitert",

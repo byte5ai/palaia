@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { createMemoryRouter, Outlet, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "../components/Toast";
 import type {
+  AgentView,
   AiToolsMoved,
   AiToolsView,
   InstalledAddon,
@@ -97,6 +99,8 @@ function mockApi(
     setup?: Partial<SetupStatus>;
     moved?: AiToolsMoved | null;
     addons?: InstalledAddon[];
+    /** The palaia agents; absent = a server that runs none. */
+    agents?: AgentView[];
     /** `GET /api/model`; absent = an older hub that has no such route. */
     model?: Partial<ModelView>;
     /** `GET /api/ai-tools`; absent = the server has no AI tools helper. */
@@ -108,6 +112,11 @@ function mockApi(
 ) {
   vi.spyOn(api, "aiToolsMoved").mockResolvedValue(overrides.moved ?? null);
   vi.spyOn(api, "listInstalledAddons").mockResolvedValue(overrides.addons ?? []);
+  if (overrides.agents) {
+    vi.spyOn(api, "listAgents").mockResolvedValue(overrides.agents);
+  } else {
+    vi.spyOn(api, "listAgents").mockRejectedValue(new ApiError("/api/agents", 404, {}));
+  }
   if (overrides.model) {
     vi.spyOn(api, "model").mockResolvedValue(overrides.model as ModelView);
   } else {
@@ -835,5 +844,51 @@ describe("Overview — tidying up was never set up (issue 1221)", () => {
     expect(screen.queryByTestId("tidy-up-broken")).toBeNull();
     expect(screen.queryByTestId("tidy-up-when")).toBeNull();
     expect(screen.queryByTestId("tidy-up-model")).toBeNull();
+  });
+});
+
+describe("Overview — a palaia agent keeps failing (issue 1288)", () => {
+  const agent = (name: string, failing: boolean) => ({ agent: { name }, failing }) as AgentView;
+
+  /** The shell, with a button that stands for a run that just ended. */
+  function LiveShell() {
+    const [runs, setRuns] = useState(0);
+    return (
+      <>
+        <button type="button" onClick={() => setRuns((n) => n + 1)}>
+          run ended
+        </button>
+        <Outlet context={{ ...RUNNING, agentRunCount: runs }} />
+      </>
+    );
+  }
+
+  it("names the agent, says where to look, and goes away with the run that succeeds", async () => {
+    mockApi({ agents: [agent("page-watch", true), agent("daily-digest", false)] });
+    const router = createMemoryRouter([
+      { path: "/", element: <LiveShell />, children: [{ index: true, element: <Home /> }] },
+    ]);
+    render(
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>,
+    );
+
+    const notice = await screen.findByTestId("agents-failing");
+    expect(notice).toHaveTextContent("The agent page-watch keeps failing");
+    expect(notice).not.toHaveTextContent("daily-digest");
+    expect(within(notice).getByRole("link", { name: "Open agents" })).toHaveAttribute("href", "/agents");
+
+    vi.spyOn(api, "listAgents").mockResolvedValue([agent("page-watch", false)]);
+    fireEvent.click(screen.getByRole("button", { name: "run ended" }));
+    await waitFor(() => expect(screen.queryByTestId("agents-failing")).toBeNull());
+  });
+
+  it("names every one of them when several do", async () => {
+    mockApi({ agents: [agent("page-watch", true), agent("daily-digest", true)] });
+    mount();
+    const notice = await screen.findByTestId("agents-failing");
+    expect(notice).toHaveTextContent("2 agents keep failing");
+    expect(notice).toHaveTextContent("page-watch and daily-digest");
   });
 });

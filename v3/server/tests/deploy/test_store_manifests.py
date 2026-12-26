@@ -30,6 +30,8 @@ import yaml
 from palaia_addon_sdk.jargon import find_jargon
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from palaia_hub.config import HubConfig
+
 STORES_ROOT = Path(__file__).resolve().parents[3] / "deploy" / "stores"
 
 # The channel tag every store package's docker-compose.yml / ix_values.yaml
@@ -309,7 +311,17 @@ def test_truenas_questions_yaml_is_at_least_well_formed() -> None:
     assert "groups" in data
     assert "questions" in data
     variables = {q["variable"] for q in data["questions"]}
-    assert {"web_port", "mode", "data_dataset"} <= variables
+    assert {"web_port", "data_dataset"} <= variables
+
+
+@pytest.mark.parametrize("store", ["umbrel", "casaos", "runtipi", "truenas"])
+def test_no_store_package_fixes_the_access_mode(store: str) -> None:
+    """Issue #1291: an environment variable wins over ``config.yaml``, where
+    the dashboard saves the mode, so a package that sets ``PALAIA_MODE``
+    undoes every change its user makes there. The default is Private."""
+    for path in (STORES_ROOT / store).rglob("*.y*ml"):
+        assert "PALAIA_MODE" not in path.read_text(encoding="utf-8"), path
+    assert HubConfig().mode == "locked"
 
 
 # ---------------------------------------------------------------------------

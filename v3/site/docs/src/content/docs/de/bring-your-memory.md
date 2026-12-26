@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "f88f599d12"
+  what-you-can-count-on: "6d284347b1"
   three-ways-in: "07fe3b40a2"
   every-source: "c37f73c4b7"
 ---
@@ -57,17 +57,19 @@ dieselbe Anleitung, du musst die Details unten also nicht kennen.
 - **Ein zweiter Durchlauf ist sicher.** Was schon hereingekommen ist, wird
   übersprungen. Du kannst einen Import also wiederholen, nachdem du im alten
   Tool etwas ergänzt hast. Wo das Tool jedem Eintrag eine eigene ID gibt
-  (eine Notion-Seite, eine Mem0-Erinnerung), erkennt palaia ihn auch, wenn
-  du ihn umbenannt oder verschoben hast, und Links darauf führen zu der
-  Notiz, die es schon hat. Ein Eintrag, dessen Text sich geändert hat, wird
-  nie ein zweites Mal importiert: Die Vorschau nennt die Notiz, die du von
-  Hand aktualisieren solltest (bei einem Eintrag, der mit einem früheren
+  (eine Notion-Seite, eine Mem0-Erinnerung, ein Eintrag aus palaia v2),
+  erkennt palaia ihn auch, wenn du ihn umbenannt oder verschoben hast, und
+  Links darauf führen zu der Notiz, die es schon hat. Ein Eintrag, dessen
+  Text sich geändert hat, wird nie ein zweites Mal importiert: Die Vorschau
+  nennt die Notiz, die du von Hand aktualisieren solltest (bei einem Eintrag, der mit einem früheren
   palaia hereinkam oder dessen Eintrag unter **Einzusortieren** schon
   einsortiert wurde, sagt sie nur, dass er schon importiert ist). Eine
-  Seite, die zweimal in einem Export steckt, kommt einmal herein. Ausnahme
-  sind palaia v2 und basic-memory: Eine Notiz, der du im alten Tool einen
-  neuen Titel gegeben hast, kommt ein zweites Mal herein, und bei einer,
-  deren Text sich geändert hat, heißt es nur, sie sei schon importiert.
+  Seite, die zweimal in einem Export steckt, kommt einmal herein. Notizen
+  aus palaia v2 und basic-memory, die mit einem früheren palaia hereinkamen,
+  nennt die Vorschau auch, wenn ihr Text in palaia und im alten Tool
+  verschieden ist. Eine Notiz aus basic-memory erkennt palaia an ihrer
+  Adresse dort (ihrem `permalink`): Hat die sich geändert und hast du die
+  Notiz außerdem bearbeitet, kann sie als neue Notiz hereinkommen.
 - **Du entscheidest, ob danach aufgeräumt wird.** Bevor der Import etwas
   schreibt, wirst du gefragt, ob palaia das Gedächtnis danach aufräumen
   soll: Doppeltes zusammenführen, die importierten Notizen dort einsortieren,

@@ -13,7 +13,7 @@ translated_from:
   the-browser: "26a3b5d41e"
   finance: "35994a5975"
   x: "50e5a62e7e"
-  if-nothing-here-fits: "bad45fd7ca"
+  if-nothing-here-fits: "39d0e49f9e"
 ---
 
 La tua memoria è un tipo di strumento che un'AI può usare. In **Componenti aggiuntivi**
@@ -369,9 +369,11 @@ Qualsiasi strumento con un indirizzo su internet si può aggiungere a mano. In
 https del server MCP dello strumento e installalo come qualsiasi altro componente
 aggiuntivo. È segnato **Aggiunto da te**: palaia non l'ha verificato. Se in seguito un
 componente di un elenco usa lo stesso ID, Sfoglia propone quello e mostra il tuo alla
-fine, sotto **Aggiunti da te, non proposti**, dove puoi rimuoverlo. Per ogni altra voce che hai aggiunto, la
-pagina non ha un pulsante per rimuoverla; può farlo un'app di AI a cui hai
-permesso di gestire palaia.
+fine, sotto **Aggiunti da te, non proposti**.
+
+Il pulsante cestino sulla scheda dello strumento lo rimuove da **Sfoglia**, dopo averti
+chiesto conferma. Se l'avevi installato, resta installato; quello lo rimuovi in
+**Installati**.
 
 Puoi anche chiederlo a un'app di AI a cui hai permesso di
 [gestire palaia](/manage-palaia/) (**App di AI › Gestisci palaia**): dalle l'indirizzo

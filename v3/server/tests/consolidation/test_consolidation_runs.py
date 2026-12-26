@@ -294,6 +294,8 @@ async def test_runs_that_keep_failing_raise_a_doctor_finding(
     assert names.count("consolidation.run.failed") == 3
     findings = [data for name, data in harness.events if name == "doctor.finding"]
     assert findings and findings[-1]["code"] == "consolidation-failing"
+    # Issue #1287: an automation's text can only insert what every finding has.
+    assert findings[-1]["detail"] and "message" not in findings[-1]
 
 
 # ------------------------------------------------------------- profile

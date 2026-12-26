@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "f88f599d12"
+  what-you-can-count-on: "6d284347b1"
   three-ways-in: "07fe3b40a2"
   every-source: "c37f73c4b7"
 ---
@@ -59,16 +59,18 @@ n'as donc pas besoin de connaître les détails ci-dessous.
 - **Le relancer est sans risque.** Ce qui est déjà arrivé est ignoré : tu
   peux donc répéter un import après avoir ajouté des choses dans l'ancien
   outil. Quand l'outil donne à chaque élément son propre identifiant (une
-  page Notion, une mémoire Mem0), palaia le reconnaît même après que tu l'as
-  renommé ou déplacé, et les liens vers lui mènent à la note qu'il a déjà.
+  page Notion, une mémoire Mem0, une entrée de palaia v2), palaia le
+  reconnaît même après que tu l'as renommé ou déplacé, et les liens vers lui mènent à la note qu'il a déjà.
   Un élément dont le texte a changé n'est jamais importé une deuxième fois :
   l'aperçu indique la note à mettre à jour à la main (pour un élément arrivé
   avec un palaia plus ancien, ou dont l'entrée sous **À ranger** a déjà été
   classée, il indique seulement qu'il est déjà importé). Une page présente
-  deux fois dans un même export n'arrive qu'une fois. palaia v2 et
-  basic-memory font exception : une note dont tu as changé le titre dans
-  l'ancien outil arrive une deuxième fois, et pour une note dont le texte a
-  changé, il est seulement indiqué qu'elle est déjà importée.
+  deux fois dans un même export n'arrive qu'une fois. Les notes
+  de palaia v2 et de basic-memory arrivées avec un palaia plus ancien sont
+  indiquées elles aussi, quand leur texte dans palaia et dans l'ancien outil
+  diffère. palaia reconnaît une note de basic-memory à son adresse là-bas
+  (son `permalink`) : si celle-ci a changé et que tu as aussi modifié la
+  note, elle peut arriver comme une nouvelle note.
 - **Tu décides s'il faut ranger ensuite.** Avant que l'import n'écrive
   quoi que ce soit, on te demande si palaia doit ranger la mémoire après
   coup : fusionner les doublons, classer les notes importées à leur place

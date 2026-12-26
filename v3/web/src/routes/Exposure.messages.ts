@@ -33,6 +33,10 @@ export const exposureMessages = defineMessages("exposure", {
     modeCardTitle: "Where palaia can be reached",
     modeCardDescription: "Choose where your AI apps connect from. You can change this any time.",
     accessModeLabel: "Access mode",
+    modeFixedTitle: "The access mode is fixed on the server",
+    keysFixedTitle: "AI apps' access keys are fixed on the server",
+    modeFixedBody: (variable: string) =>
+      `${variable} is set where palaia was installed, and it wins over this page. To choose here, remove it there (in the app's settings or its compose file), then start palaia again.`,
     current: "Current",
     saveFailed: "palaia didn't save this",
     saving: "Saving…",
@@ -85,10 +89,6 @@ export const exposureMessages = defineMessages("exposure", {
     doesntWorkYet: "Doesn't work yet",
     passed: "Passed",
     failed: "Failed",
-    checkDiscovery: "Sign-in details",
-    checkMcp: "AI connection",
-    checkAdminPrivate: "Admin stays private",
-    checkDashboardPrivate: "Dashboard stays private",
 
     // Checklist
     checklistTitle: "Before the dashboard goes on the internet",
@@ -156,6 +156,10 @@ export const exposureMessages = defineMessages("exposure", {
     modeCardDescription:
       "Wähle, von wo sich deine KI-Apps verbinden. Du kannst das jederzeit ändern.",
     accessModeLabel: "Zugangsmodus",
+    modeFixedTitle: "Der Zugangsmodus ist auf dem Server festgelegt",
+    keysFixedTitle: "Die Zugangsschlüssel für KI-Apps sind auf dem Server festgelegt",
+    modeFixedBody: (variable: string) =>
+      `Dort, wo palaia installiert wurde, ist ${variable} gesetzt, und das hat Vorrang vor dieser Seite. Willst du hier wählen, entferne es dort (in den Einstellungen der App oder in ihrer Compose-Datei) und starte palaia neu.`,
     current: "Aktuell",
     saveFailed: "palaia hat das nicht gespeichert",
     saving: "Speichert …",
@@ -205,10 +209,6 @@ export const exposureMessages = defineMessages("exposure", {
     doesntWorkYet: "Funktioniert noch nicht",
     passed: "Bestanden",
     failed: "Fehlgeschlagen",
-    checkDiscovery: "Anmeldedaten",
-    checkMcp: "KI-Verbindung",
-    checkAdminPrivate: "Admin bleibt privat",
-    checkDashboardPrivate: "Dashboard bleibt privat",
 
     checklistTitle: "Bevor das Dashboard ins Internet geht",
     checksErrorTitle: "Die Prüfungen konnten nicht laufen",
@@ -279,6 +279,10 @@ export const exposureMessages = defineMessages("exposure", {
     modeCardDescription:
       "Elige desde dónde se conectan tus apps de IA. Puedes cambiarlo cuando quieras.",
     accessModeLabel: "Modo de acceso",
+    modeFixedTitle: "El modo de acceso está fijado en el servidor",
+    keysFixedTitle: "Las claves de acceso de las apps de IA están fijadas en el servidor",
+    modeFixedBody: (variable: string) =>
+      `${variable} está definida donde se instaló palaia y tiene prioridad sobre esta página. Para elegir aquí, quítala allí (en los ajustes de la app o en su archivo compose) y reinicia palaia.`,
     current: "Actual",
     saveFailed: "palaia no guardó esto",
     saving: "Guardando…",
@@ -328,10 +332,6 @@ export const exposureMessages = defineMessages("exposure", {
     doesntWorkYet: "Aún no funciona",
     passed: "Superada",
     failed: "Fallida",
-    checkDiscovery: "Datos de inicio de sesión",
-    checkMcp: "Conexión de IA",
-    checkAdminPrivate: "La administración sigue privada",
-    checkDashboardPrivate: "El panel sigue privado",
 
     checklistTitle: "Antes de poner el panel en internet",
     checksErrorTitle: "No se pudieron ejecutar las comprobaciones",
@@ -399,6 +399,10 @@ export const exposureMessages = defineMessages("exposure", {
     modeCardDescription:
       "Choisis d'où tes apps d'IA se connectent. Tu peux le changer à tout moment.",
     accessModeLabel: "Mode d'accès",
+    modeFixedTitle: "Le mode d'accès est fixé sur le serveur",
+    keysFixedTitle: "Les clés d'accès des apps d'IA sont fixées sur le serveur",
+    modeFixedBody: (variable: string) =>
+      `${variable} est définie là où palaia a été installé et l'emporte sur cette page. Pour choisir ici, retire-la à cet endroit (dans les réglages de l'app ou dans son fichier compose), puis redémarre palaia.`,
     current: "Actuel",
     saveFailed: "palaia n'a pas enregistré ceci",
     saving: "Enregistrement…",
@@ -448,10 +452,6 @@ export const exposureMessages = defineMessages("exposure", {
     doesntWorkYet: "Ne marche pas encore",
     passed: "Réussi",
     failed: "Échoué",
-    checkDiscovery: "Détails de connexion",
-    checkMcp: "Connexion d'IA",
-    checkAdminPrivate: "L'administration reste privée",
-    checkDashboardPrivate: "Le tableau de bord reste privé",
 
     checklistTitle: "Avant de mettre le tableau de bord sur internet",
     checksErrorTitle: "Impossible de lancer les vérifications",
@@ -520,6 +520,10 @@ export const exposureMessages = defineMessages("exposure", {
     modeCardDescription:
       "Scegli da dove si collegano le tue app di AI. Puoi cambiarlo quando vuoi.",
     accessModeLabel: "Modalità di accesso",
+    modeFixedTitle: "La modalità di accesso è fissata sul server",
+    keysFixedTitle: "Le chiavi di accesso delle app di AI sono fissate sul server",
+    modeFixedBody: (variable: string) =>
+      `${variable} è impostata dove palaia è stato installato e ha la precedenza su questa pagina. Per scegliere qui, rimuovila lì (nelle impostazioni dell'app o nel suo file compose), poi riavvia palaia.`,
     current: "Attuale",
     saveFailed: "palaia non ha salvato questo",
     saving: "Salvataggio…",
@@ -569,10 +573,6 @@ export const exposureMessages = defineMessages("exposure", {
     doesntWorkYet: "Non funziona ancora",
     passed: "Superato",
     failed: "Non superato",
-    checkDiscovery: "Dettagli di accesso",
-    checkMcp: "Connessione AI",
-    checkAdminPrivate: "L'amministrazione resta privata",
-    checkDashboardPrivate: "La dashboard resta privata",
 
     checklistTitle: "Prima di mettere la dashboard su internet",
     checksErrorTitle: "Impossibile eseguire le verifiche",

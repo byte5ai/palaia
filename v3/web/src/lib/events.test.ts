@@ -104,6 +104,18 @@ describe('useEventStream', () => {
     await waitFor(() => expect(result.current.agentActivityCount).toBe(3))
   })
 
+  it('counts the palaia agent runs that ended, not those that start (issue 1288)', async () => {
+    const { result } = renderHook(() => useEventStream(FakeEventSource as unknown as typeof EventSource))
+    const source = FakeEventSource.instances.at(-1)!
+
+    act(() => {
+      source.emit('agent.run.started', { event: 'agent.run.started', data: { agent: 'a' } })
+      source.emit('agent.run.failed', { event: 'agent.run.failed', data: { agent: 'a' } })
+      source.emit('agent.run.finished', { event: 'agent.run.finished', data: { agent: 'a' } })
+    })
+    await waitFor(() => expect(result.current.agentRunCount).toBe(2))
+  })
+
   it('reports reconnecting after a drop that follows a successful connection', async () => {
     const { result } = renderHook(() => useEventStream(FakeEventSource as unknown as typeof EventSource))
     const source = FakeEventSource.instances.at(-1)!

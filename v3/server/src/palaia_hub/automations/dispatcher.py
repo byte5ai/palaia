@@ -29,7 +29,7 @@ from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-from ..events.schema import Envelope
+from ..events.schema import Envelope, HubEventHook
 from ..gateway.vault_protocol import VaultServiceError
 from ..gateway.wiring import EngineVaultService
 from ..messenger.models import MessengerError
@@ -297,6 +297,7 @@ class AutomationDispatcher:
         agents: AgentStarter | None = None,
         messenger: OwnerMessenger | None = None,
         emit: Emit | None = None,
+        on_captured: HubEventHook | None = None,
         max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     ) -> None:
         self._store = store
@@ -309,6 +310,8 @@ class AutomationDispatcher:
         self._stash_service = stash_service
         self._notification_store = notification_store
         self._emit = emit
+        #: Publishes the ``inbox.captured`` of a note this dispatcher saves.
+        self._on_captured = on_captured
         self._max_attempts = max_attempts
         self._throttle_warned_at: dict[str, float] = {}
 
@@ -709,7 +712,11 @@ class AutomationDispatcher:
             raise ActionError(str(exc)) from exc
         # Each delivery writes as a session of its own: the commit that adds
         # the capture is its receipt.
-        service = EngineVaultService(engine, attribution=lambda: Attribution(session=delivery))
+        service = EngineVaultService(
+            engine,
+            on_event=self._on_captured,
+            attribution=lambda: Attribution(session=delivery),
+        )
         try:
             if not first_attempt and await service.captured_before(delivery):
                 return

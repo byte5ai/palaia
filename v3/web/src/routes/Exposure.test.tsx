@@ -5,15 +5,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../components/Toast";
 import { api } from "../lib/api/client";
 import type { ExposureStatus, ModeStatus, SetupStatus } from "../lib/api/client";
+import { type Locale, LocaleContext } from "../lib/i18n";
 import { Exposure } from "./Exposure";
 
-function mount() {
+function mount(locale: Locale = "en") {
   return render(
-    <MemoryRouter>
-      <ToastProvider>
-        <Exposure />
-      </ToastProvider>
-    </MemoryRouter>,
+    <LocaleContext.Provider value={locale}>
+      <MemoryRouter>
+        <ToastProvider>
+          <Exposure />
+        </ToastProvider>
+      </MemoryRouter>
+    </LocaleContext.Provider>,
   );
 }
 
@@ -28,6 +31,7 @@ const LOCKED: ModeStatus = {
   dashboard_require_sign_in: null,
   public_url: null,
   tunnel: null,
+  fixed_by_environment: {},
 };
 
 const OPEN: ModeStatus = {
@@ -39,6 +43,7 @@ const OPEN: ModeStatus = {
   oauth_issuer: "https://hub.example.com",
   public_url: "https://hub.example.com",
   tunnel: "tailscale",
+  fixed_by_environment: {},
 };
 
 const CLOUD: ModeStatus = {
@@ -390,6 +395,51 @@ describe("Access & sign-in: where palaia can be reached", () => {
     expect(await within(test).findByText("Doesn't work yet")).toBeInTheDocument();
     expect(within(test).getByText("Sign-in details")).toBeInTheDocument();
     expect(within(test).getByText("Dashboard stays private")).toBeInTheDocument();
+  });
+
+  it("shows each result in the page's language, the device credentials' check too", async () => {
+    vi.spyOn(api, "mode").mockResolvedValue({
+      ...OPEN,
+      active_mode: "cloud",
+      configured_mode: "cloud",
+    });
+    vi.spyOn(api, "selfTest").mockResolvedValue({
+      checked_url: "https://hub.example.com",
+      reachable: true,
+      status_code: 200,
+      latency_ms: 40,
+      error: "",
+      error_code: null,
+      error_params: {},
+      checks: [
+        { id: "gateway", passed: true, detail: "English.", code: "gateway_answers", params: {} },
+      ],
+    });
+    mount("de");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Aus dem Internet prüfen" }));
+    const test = screen.getByTestId("self-test");
+    expect(await within(test).findByText("Zugangsdaten für deine Geräte")).toBeInTheDocument();
+    expect(
+      within(test).getByText(
+        "Deine Geräte erreichen palaias Zugangsdaten hier und müssen sich anmelden.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says when the server fixes the mode, and offers no other one (issue 1291)", async () => {
+    vi.spyOn(api, "mode").mockResolvedValue({
+      ...LOCKED,
+      fixed_by_environment: { mode: "PALAIA_MODE" },
+    });
+    mount();
+
+    expect(await screen.findByText("The access mode is fixed on the server")).toBeInTheDocument();
+    expect(screen.getByText(/PALAIA_MODE is set where palaia was installed/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Private/ })).toBeEnabled();
+    expect(screen.getByRole("radio", { name: /Cloud/ })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /Public/ })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "AI apps need an access key" })).toBeEnabled();
   });
 });
 

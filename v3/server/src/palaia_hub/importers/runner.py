@@ -45,6 +45,10 @@ copies of one Notion page) is the one written; the others are reported as
 skipped, and links to them point at that first copy. Where each item lands
 is decided before anything is written.
 
+palaia v2 and basic-memory put the item's title into the permalink, so their
+items are recognised by the provenance their notes recorded instead
+(:mod:`~.recognise`, issue #1285).
+
 An item imported before is never written again: when what it says
 changed since (``import.content_digest`` differs), it is reported as not
 written, with the note it was imported as, instead of passing as already
@@ -67,7 +71,7 @@ import dataclasses
 import pickle
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, BinaryIO, Protocol
+from typing import Any, BinaryIO, Literal, Protocol
 
 from palaia_hub.gateway import inbox as inbox_shape
 from palaia_hub.vault import permalink as pl
@@ -76,8 +80,18 @@ from palaia_hub.vault.errors import VaultError
 from palaia_hub.vault.links import rewrite_targets
 from palaia_hub.vault.models import Attribution
 
-from .compose import IMPORTED_ROOT, INBOX_ROOT, permalink_identity
-from .models import Destination, ImportedItem, ImportOutcome, ImportReport, MappedNote, SkippedItem
+from .compose import IMPORTED_ROOT, INBOX_ROOT, content_digest, permalink_identity
+from .markdown import LinkTarget, rewrite_links
+from .models import (
+    Destination,
+    ImportedItem,
+    ImportOutcome,
+    ImportReport,
+    MappedNote,
+    Recognition,
+    SkippedItem,
+)
+from .recognise import earlier_notes, filed_since, recognise, renamed_links
 
 #: The attribution every import commit carries (vault-format.md §2.1 origin).
 IMPORT_ATTRIBUTION = Attribution(client="palaia-import")
@@ -134,6 +148,11 @@ class ImportContractError(ValueError):
     a note outside ``imported/<source>/``, a capture outside ``inbox/``."""
 
 
+#: How an item imported before differs from its note: it says something else
+#: than when it was imported, or something else than the note says now while
+#: nothing recorded which of the two changed.
+_Change = Literal["changed", "unrecorded"]
+
 #: An item's identity within its source's imports: destination and digest.
 _Identity = tuple[Destination, str]
 
@@ -146,6 +165,19 @@ class _EarlierImports:
     in_vault: Mapping[_Identity, str]
     #: Captures that were in the inbox once (curated or removed since).
     in_history: frozenset[_Identity]
+    #: Items recognised by provenance: position in this run -> permalink.
+    known: Mapping[int, str]
+    #: Of the others, the positions whose capture was in the inbox once.
+    filed: frozenset[int]
+    #: Name an item is linked by in its source (lower case) -> the note it
+    #: was imported as, where that note does not go by the name.
+    names: Mapping[str, str]
+
+    def of(self, index: int, note: _Key) -> str | None:
+        """The note in the vault the item at ``index`` was imported as."""
+        if index in self.known:
+            return self.known[index]
+        return self.in_vault.get((note.destination, note.identity)) if note.identity else None
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -173,10 +205,30 @@ class _Key:
     permalink: str
     destination: Destination
     identity: str | None
+    recognised_by: tuple[Recognition, ...]
+    address_key: str | None
+    link_names: tuple[str, ...]
+    content_digest: str | None
 
     @classmethod
     def of(cls, note: MappedNote) -> _Key:
-        return cls(note.source_path, note.permalink, note.destination, note.identity)
+        return cls(
+            source_path=note.source_path,
+            permalink=note.permalink,
+            destination=note.destination,
+            identity=note.identity,
+            recognised_by=note.recognised_by,
+            address_key=note.address_key,
+            link_names=note.link_names,
+            content_digest=_digest(note.frontmatter, "content_digest"),
+        )
+
+    @property
+    def same_item(self) -> _Identity | Recognition | None:
+        """What two copies of one source item have in common, if known."""
+        if self.identity:
+            return (self.destination, self.identity)
+        return self.recognised_by[0] if self.recognised_by else None
 
 
 def _plan(notes: Sequence[_Key], earlier: _EarlierImports) -> _Plan:
@@ -184,29 +236,33 @@ def _plan(notes: Sequence[_Key], earlier: _EarlierImports) -> _Plan:
     first of this run's items with its identity (or, without an identity,
     its permalink)."""
     first_at: dict[str, _Key] = {}
-    first_of: dict[_Identity, _Key] = {}
+    first_of: dict[_Identity | Recognition, tuple[int, _Key]] = {}
     duplicates: dict[int, str] = {}
     lands_at: dict[str, str] = {}
     for index, note in enumerate(notes):
-        identity = (note.destination, note.identity) if note.identity else None
-        if (first := first_at.get(note.permalink)) is not None:
+        same = note.same_item
+        if index in earlier.known and same not in first_of:
+            # Imported before under its own note, whatever its address is now.
+            assert same is not None
+            first_of[same] = (index, note)
+        elif (first := first_at.get(note.permalink)) is not None:
             duplicates[index] = (
                 f"maps to the same permalink as {first.source_path!r} in this import; "
                 f"only the first is kept"
             )
-        elif identity is not None and (first := first_of.get(identity)) is not None:
+        elif same is not None and same in first_of:
             duplicates[index] = (
-                f"is the same source item as {first.source_path!r} in this import; "
+                f"is the same source item as {first_of[same][1].source_path!r} in this import; "
                 f"only the first is kept"
             )
         else:
             first_at[note.permalink] = note
-            if identity is not None:
-                first_of[identity] = note
-        if identity is None:
+            if same is not None:
+                first_of[same] = (index, note)
+        if same is None:
             continue
-        kept = first_of.get(identity, note)
-        destination = earlier.in_vault.get(identity) or kept.permalink
+        kept_index, kept = first_of.get(same, (index, note))
+        destination = earlier.of(kept_index, kept) or kept.permalink
         if destination != note.permalink:
             lands_at[note.permalink] = destination
     return _Plan(duplicates=duplicates, lands_at=lands_at)
@@ -244,11 +300,7 @@ class ImportRunner:
             for key in keys:
                 _check_contract(key, source_name)
             total = len(keys)
-            earlier = await asyncio.to_thread(
-                self._earlier_imports,
-                source_name,
-                any(key.destination == "capture" and key.identity for key in keys),
-            )
+            earlier = await asyncio.to_thread(self._earlier_imports, source_name, keys)
             plan = _plan(keys, earlier)
             report.skipped.extend(skipped)
             recorded = journal.recorded() if journal is not None else []
@@ -267,13 +319,17 @@ class ImportRunner:
                 position = start
                 while chunk := await asyncio.to_thread(_take, reader, batch_size):
                     for note in chunk:
-                        if plan.lands_at:
-                            note = _link_to_existing(note, plan.lands_at)
                         decided = await self._decide(
-                            note, plan.duplicates.get(position), earlier, pending, dry_run=dry_run
+                            position,
+                            note,
+                            plan.duplicates.get(position),
+                            earlier,
+                            pending,
+                            dry_run=dry_run,
                         )
                         position += 1
                         if decided is None:
+                            note = _link_to_existing(note, plan.lands_at, earlier.names)
                             batch.append((len(window), note))
                             batch_bytes += len(note.body)
                         window.append(decided)
@@ -343,6 +399,7 @@ class ImportRunner:
 
     async def _decide(
         self,
+        index: int,
         note: MappedNote,
         duplicate: str | None,
         earlier: _EarlierImports,
@@ -359,21 +416,23 @@ class ImportRunner:
         if note.permalink in pending and self.engine.path_for_permalink(note.permalink):
             # Written by the batch an earlier attempt of this run was in.
             return _item(note, "created", note.describe)
-        already = await self._already_imported(note, earlier)
+        already = await self._already_imported(index, note, earlier)
         if already is not None:
             return _item(note, *already)
         if dry_run:
             return _item(note, "created", f"would create: {note.describe}")
         return None
 
-    def _earlier_imports(self, source: str, has_captures: bool) -> _EarlierImports:
+    def _earlier_imports(self, source: str, keys: Sequence[_Key]) -> _EarlierImports:
         """Index the notes and captures ``source`` imported before by identity.
 
         One pass over the engine's catalog (an immutable snapshot), and,
         when this run holds captures, one git call for the inbox's history.
         The identity digest comes from the source and the item's key, so
-        items of different sources never match.
+        items of different sources never match. The items of a source
+        without such a digest are recognised by their notes' provenance.
         """
+        has_captures = any(key.destination == "capture" and key.identity for key in keys)
         prefixes: tuple[tuple[Destination, str], ...] = (
             ("note", f"{IMPORTED_ROOT}/{source}/"),
             ("capture", f"{INBOX_ROOT}/{source}-"),
@@ -395,23 +454,40 @@ class ImportRunner:
                 identity = permalink_identity(stem)
                 if stem.startswith(capture_prefix) and identity is not None:
                     in_history.add(("capture", identity))
-        return _EarlierImports(in_vault=in_vault, in_history=frozenset(in_history))
+        known = recognise(keys, earlier_notes(self.engine, source, keys))
+        return _EarlierImports(
+            in_vault=in_vault,
+            in_history=frozenset(in_history),
+            known=known,
+            filed=filed_since(self.engine, keys, known),
+            names=renamed_links(self.engine, keys, known),
+        )
 
     async def _already_imported(
-        self, note: MappedNote, earlier: _EarlierImports
+        self, index: int, note: MappedNote, earlier: _EarlierImports
     ) -> tuple[ImportOutcome, str] | None:
         """The outcome for an item imported before, ``None`` for a new one."""
         # Exact permalink or identity only (issue #398): the full resolver's
         # title/alias tiers made a pre-existing note titled like an import
         # permalink silently skip the source item.
         identity = (note.destination, note.identity) if note.identity else None
-        existing: str | None = None
-        if self.engine.path_for_permalink(note.permalink) is not None:
+        existing = earlier.known.get(index)
+        if existing is not None:
+            pass
+        elif self.engine.path_for_permalink(note.permalink) is not None:
             existing = note.permalink
         elif identity is not None:
             existing = earlier.in_vault.get(identity)
         if existing is not None:
-            if await self._changed_since(note, existing):
+            change = await self._change_since(note, existing)
+            if change == "unrecorded":
+                return "skipped", (
+                    f"imported before as {existing!r} with an earlier palaia, and the two say "
+                    f"different things now (edited in the source, or in palaia since). Not "
+                    f"imported again; compare them, and update {existing!r} in palaia if the "
+                    f"source is right"
+                )
+            if change == "changed":
                 return "skipped", (
                     f"imported before as {existing!r}, and what it says has changed since "
                     f"(edited in the source, or another file under the same path). Not "
@@ -420,11 +496,12 @@ class ImportRunner:
             if existing == note.permalink:
                 return "already-imported", "permalink already exists in the vault (idempotent skip)"
             return "already-imported", (
-                f"imported before as {existing!r}; renamed or moved in the source since "
-                f"(idempotent skip)"
+                f"imported before as {existing!r}; renamed or moved since (idempotent skip)"
             )
-        if note.destination == "capture":
-            if identity is not None:
+        if note.destination == "capture" or index in earlier.filed:
+            if index in earlier.filed:
+                curated = True
+            elif identity is not None:
                 curated = identity in earlier.in_history
             else:
                 path = f"{note.permalink}.md"
@@ -436,24 +513,32 @@ class ImportRunner:
                 )
         return None
 
-    async def _changed_since(self, note: MappedNote, existing: str) -> bool:
-        """True when ``existing`` was imported from a version of the item that
-        said something else; ``False`` when either digest is unknown (a note
+    async def _change_since(self, note: MappedNote, existing: str) -> _Change | None:
+        """How the item differs from the version ``existing`` was imported
+        from; ``None`` when it does not, or when that cannot be told (a note
         imported before digests were kept, or not by the import at all)."""
         path = self.engine.path_for_permalink(existing)
         if path is None or all(_digest(note.frontmatter, key) is None for key in _DIGESTS):
-            return False
+            return None
         try:
             current = await asyncio.to_thread(self.engine.read_note_at, path)
         except (OSError, ValueError):
-            return False
+            return None
         # Each digest counts when both versions carry it: a note imported
         # before properties were digested (rc16) is judged by its text only.
         for key in _DIGESTS:
             new, old = _digest(note.frontmatter, key), _digest(current.frontmatter, key)
             if new is not None and old is not None and new != old:
-                return True
-        return False
+                return "changed"
+        if (
+            note.recognised_by
+            and _digest(current.frontmatter, "content_digest") is None
+            and content_digest(current.body) != content_digest(note.body)
+        ):
+            # Notes from palaia v2 and basic-memory carried no digest before
+            # 3.0.0: what is left to compare is the note as it is now.
+            return "unrecorded"
+        return None
 
 
 #: What an import note's provenance keeps of what the item said: its text,
@@ -467,11 +552,23 @@ def _digest(frontmatter: Mapping[str, Any], key: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _link_to_existing(note: MappedNote, lands_at: Mapping[str, str]) -> MappedNote:
+def _link_to_existing(
+    note: MappedNote, lands_at: Mapping[str, str], names: Mapping[str, str]
+) -> MappedNote:
     """``note`` with its links to renamed, moved or duplicate items pointed
-    at the notes those items land at."""
-    body, count = rewrite_targets(note.body, lands_at.get)
-    return dataclasses.replace(note, body=body) if count else note
+    at the notes those items land at: by permalink (``lands_at``), or by the
+    name the source links them by (``names``), which stays the text shown."""
+    body = note.body
+    if lands_at:
+        body, _ = rewrite_targets(body, lands_at.get)
+    if names:
+
+        def named(target: str) -> LinkTarget | None:
+            existing = names.get(target.lower())
+            return LinkTarget(path="", permalink=existing) if existing is not None else None
+
+        body = rewrite_links(body, wiki=named, markdown=None)
+    return dataclasses.replace(note, body=body) if body != note.body else note
 
 
 def _item(

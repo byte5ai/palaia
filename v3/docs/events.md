@@ -74,7 +74,7 @@ deliveries carry the same JSON as the POST body (§4).
 | `hub.started` | `hub` | `version`, `mode` | The hub's ASGI app finishes starting up. |
 | `hub.mode_changed` | `hub` | `from_mode`, `to_mode`, `restart_required`, `changed_keys` | The `POST /api/mode` exposure wizard endpoint (SPEC-205) accepts and persists an operating-mode/exposure change. `restart_required` is `true` whenever the change needs a hub restart to actually take effect (a mode/host/auth change) — a pure `exposure.public_url`/`exposure.tunnel` update needs none. |
 | `hub.restarting` | `hub` | (empty) | The owner asks the dashboard to restart the hub, just before it shuts down. |
-| `client.connected` | `auth` | Access key: `token_id`, `client_name`, `profile`. Owner-account (OAuth) sign-in: `client_id`, `profile`, `auth_method` (`oauth`) | The *first* successful verification of an access key, or of a signed-in client, since the hub started. It fires again after every restart. |
+| `client.connected` | `auth` | Access key: `token_id`, `client_name`, `profile`. Owner-account (OAuth) sign-in: `client_id`, `client_name`, `profile`, `auth_method` (`oauth`) | The *first* successful verification of an access key, or of a signed-in client, since the hub started. It fires again after every restart. |
 | `memory.entry.created` | `vault` | `path`, `checksum`, `external`, `kind`, `actor` | A new note lands in a vault (including a rename target, and a `capture` call's underlying write — see also `inbox.captured` below). |
 | `memory.entry.updated` | `vault` | `path`, `checksum`, `previous_checksum`, `external`, `kind`, `actor` (also carries an `EntityRenamed`'s `previous_permalink`/`title`/`previous_title`/`rewritten_links` when the update was a rename) | A note's content or identity changes in place. |
 | `memory.entry.deleted` | `vault` | `path`, `external`, `kind`, `actor` | A note is removed from a vault. |
@@ -83,7 +83,7 @@ deliveries carry the same JSON as the POST body (§4).
 | `inbox.captured` | `inbox` | `permalink`, `capture_id`, `title`, `source`, `duplicate` | A `capture` tool call lands (or acknowledges a duplicate of) an `inbox/` note. Fires *in addition to* the `memory.entry.created` the underlying write itself produces — this event is the semantic "something was captured" signal; the other is the general "a file changed" signal. |
 | `index.reindexed` | `index` | `count` | A vault's index finishes a full rebuild from files. |
 | `index.embed_backlog_drained` | `index` | `embedded`, `actors` | The embed backlog reaches zero after a batch of work (not fired on every batch — only once the backlog is actually caught up). `actors` names who made the changes it embedded (a palaia agent is never started by the indexing of its own notes). |
-| `doctor.finding` | `index`, `curator`, `consolidation`, `agents` | `code` and `severity`, plus: from `index` and `curator` `detail` (the curator adds `vault`, `fix` and, for one note, `permalink`); from `consolidation` `vault` and `message`; from `agents` (`agent.failing`) `agent` and `message` | One problem found: one `verify()` finding (once per finding, not once per `verify()` call), or one of the failures named in §3.1, §3.14 and §3.15. |
+| `doctor.finding` | `index`, `curator`, `consolidation`, `agents` | `code`, `severity` and `detail` (what is wrong, in one or two sentences), plus: from `index` and `consolidation` `vault`; from `curator` `vault`, `fix` and, for one note, `permalink`; from `agents` (`agent.failing`) `agent` | One problem found: one `verify()` finding (once per finding, not once per `verify()` call), or one of the failures named in §3.1, §3.14 and §3.15. |
 
 `actor` on a `memory.entry.*` event is the AI app whose call made the change, as its access key names it ("Claude Code CLI"). It is absent for palaia's own writes, for an external edit, and for a connection that signed in with the owner's account instead of an access key.
 
@@ -331,7 +331,7 @@ loop.
 | `agent.deleted` | `agents` | `agent` | An agent was deleted |
 | `agent.run.started` | `agents` | `agent`, `run`, `trigger` (`schedule`, `event`, `message`, `manual` or `test`) | A run started |
 | `agent.run.finished` | `agents` | `agent`, `run`, `trigger`, `outcome` (`ok`), `duration_seconds`, `messages_sent`, `test` | A run finished well |
-| `agent.run.failed` | `agents` | the same, with `outcome` `failed`, `timeout`, `limit` or `skipped`, and `detail` (why, at most 300 characters) | A run failed, ran out of time, hit a model limit, or was skipped because the agent had used up its runs for the day. Three failed runs in a row also raise a `doctor.finding` with `code: agent.failing` |
+| `agent.run.failed` | `agents` | the same, with `outcome` `failed`, `timeout` or `limit`, and `detail` (why, at most 300 characters) | A run failed, ran out of time or hit a model limit. A run skipped because the agent had used up its runs for the day publishes no event. Three failed runs in a row also raise a `doctor.finding` with `code: agent.failing` |
 
 ### 3.15 Consolidation events (SPEC-702, additive)
 

@@ -101,6 +101,7 @@ const LOCKED_MODE: ModeStatus = {
   dashboard_require_sign_in: null,
   public_url: null,
   tunnel: null,
+  fixed_by_environment: {},
 };
 
 function Shell() {

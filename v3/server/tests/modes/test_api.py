@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import httpx
 import pytest
 import yaml
 from fastapi.testclient import TestClient
@@ -420,3 +421,76 @@ def test_get_mode_reparses_the_config_file_only_when_it_changed(
     assert client.get("/api/mode").json()["configured_mode"] == "locked"
     assert client.get("/api/mode").json()["configured_mode"] == "locked"
     assert len(loads) == 3
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("assembled", [True, False])
+async def test_selftest_checks_the_credential_gateway_exactly_where_the_hub_has_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, assembled: bool
+) -> None:
+    """Issue #1292: the route looked for the gateway among the app's direct
+    routes, where FastAPI keeps an included router as one entry, so the check
+    never ran on a real hub, and its result would have been refused."""
+    from palaia_hub.modes import api as modes_api
+    from palaia_hub.modes.selftest import SelfTestCheck, SelfTestResult
+    from palaia_hub.serve import build_production_app
+
+    asked: list[object] = []
+
+    async def checked(public_url: str, **options: object) -> SelfTestResult:
+        asked.append(options["gateway"])
+        return SelfTestResult(
+            checked_url=public_url,
+            reachable=True,
+            status_code=200,
+            latency_ms=12.0,
+            error="",
+            checks=(SelfTestCheck("gateway", True, "answers.", "gateway_answers", {}),),
+        )
+
+    monkeypatch.setattr(modes_api, "check_public_url", checked)
+    config = load_config(home=tmp_path)
+    built = await build_production_app(config, home=tmp_path) if assembled else None
+    app = built.app if built is not None else create_app(config, home=tmp_path)
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
+        ) as client:
+            response = await client.post(
+                "/api/exposure/selftest", json={"public_url": "https://palaia.example.test"}
+            )
+    finally:
+        if built is not None:
+            await built.dynamic_gateway.aclose()
+            if built.stash_store is not None:
+                built.stash_store.close()
+
+    assert response.status_code == 200, response.text
+    assert asked == [assembled]
+    assert response.json()["checks"][0]["id"] == "gateway"
+
+
+# ------------------------------------------- settings the environment fixes (#1291)
+
+
+def test_a_mode_fixed_by_the_environment_is_named_and_a_change_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _client(HubConfig(mode="locked"), tmp_path)
+    assert client.get("/api/mode").json()["fixed_by_environment"] == {}
+    before = config_file_path(tmp_path).read_text(encoding="utf-8")
+
+    monkeypatch.setenv("PALAIA_MODE", "locked")
+    client = _client(HubConfig(mode="locked"), tmp_path)
+    assert client.get("/api/mode").json()["fixed_by_environment"] == {"mode": "PALAIA_MODE"}
+
+    refused = client.post("/api/mode", json={"mode": "cloud"})
+    assert refused.status_code == 400
+    assert "PALAIA_MODE" in refused.json()["detail"]
+    assert config_file_path(tmp_path).read_text(encoding="utf-8") == before
+    assert "PALAIA_MODE" in str(ModeAuditLog(tmp_path).recent(1)[0]["reason"])
+
+    # Every other setting on the page still saves, also next to the same mode.
+    saved = client.post("/api/mode", json={"mode": "locked", "public_url": "https://a.example"})
+    assert saved.status_code == 200
+    assert saved.json()["public_url"] == "https://a.example"

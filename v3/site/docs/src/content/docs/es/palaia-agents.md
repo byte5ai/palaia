@@ -8,7 +8,7 @@ translated_from:
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
   talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
-  runs: "a0e31ebc66"
+  runs: "0ab3efb3e0"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -178,8 +178,10 @@ ejecución que iniciaste a mano sí viene.
 Cada ejecución queda en el registro del agente (**Agentes › Ejecuciones**, o
 `palaia_agent_runs`): cuándo empezó, qué la inició, cómo terminó, cuánto
 duró, qué herramientas usó y cuántos mensajes envió. Una ejecución fallida
-aparece también en tus notificaciones; tras tres fallos seguidos, palaia
-además notifica un problema al que puede reaccionar una
+aparece también en tus notificaciones. Tras tres fallos seguidos, el Resumen y
+la fila del agente en la página **Agentes** dicen que falla una y otra vez,
+hasta que una ejecución termine bien o desactives el agente. Además, palaia
+notifica entonces un problema al que puede reaccionar una
 [automatización](/automations/).
 
 **Ejecutar ahora** inicia una ejecución a mano. **Prueba**

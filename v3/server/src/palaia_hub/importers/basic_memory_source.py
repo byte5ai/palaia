@@ -16,6 +16,13 @@ Mapping:
   (deterministic, from the old permalink so re-imports are idempotent) and
   keeps the old value as an alias, per the interop note in
   ``docs/vault-format.md`` §11.
+- A note imported before is recognised by what basic-memory keeps for it
+  (issue #1285; docs.basicmemory.com, "Configuration", read 2026-12-26). Its
+  id (``external_id``) is in basic-memory's database, not in the file, so an
+  export holds the permalink and the file path. The permalink is stored in
+  the note and by default stays when the file moves
+  (``update_permalinks_on_move`` is off) or its title changes; the path stays
+  when only the permalink changes. See :func:`_recognised_by`.
 - basic-memory observations are **already** ``- [category] text #tags
   (context)`` — identical surface grammar to v3's (§5.1) — *except* a bare
   bullet with no ``[category]`` is implicitly a ``Note``-category
@@ -48,11 +55,15 @@ from typing import Any
 from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import permalink as pl
 
+from .compose import content_digest
 from .items import SourceItem, path_sort_key
 from .markdown import MALFORMED_REASON
-from .models import ImportOptions, MappedNote, SkippedItem
+from .models import ImportOptions, MappedNote, Recognition, SkippedItem
 
 IMPORT_FOLDER = "imported/basic-memory"
+
+#: ``import.source`` of every note this source wrote.
+PROVENANCE = "basic-memory"
 
 #: Frontmatter keys v3 sets itself and must not blindly copy through.
 _ENGINE_OWNED_KEYS = frozenset({"title", "permalink", "aliases", "origin"})
@@ -154,12 +165,14 @@ def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
     if aliases:
         frontmatter["aliases"] = aliases
 
-    import_meta: dict[str, Any] = {"source": "basic-memory", "source_path": entry.source_path}
+    import_meta: dict[str, Any] = {"source": PROVENANCE, "source_path": entry.source_path}
     if old_permalink:
         import_meta["source_permalink"] = old_permalink
     for key in ("created", "modified"):
         if key in entry.frontmatter:
             import_meta[f"source_{key}"] = entry.frontmatter[key]
+    import_meta["source_title"] = source_title
+    import_meta["content_digest"] = digest = content_digest(entry.body)
     frontmatter["import"] = import_meta
 
     for key, value in entry.frontmatter.items():
@@ -179,7 +192,49 @@ def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
         body=body,
         frontmatter=frontmatter,
         describe=describe,
+        recognised_by=_recognised_by(
+            path=entry.source_path,
+            permalink=old_permalink,
+            title=source_title,
+            digest=digest if entry.body.strip() else None,
+        ),
+        address_key=hash8,
+        link_names=(source_title, old_permalink) if old_permalink else (source_title,),
     )
+
+
+def _recognised_by(
+    *, path: str, permalink: str | None, title: str, digest: str | None
+) -> tuple[Recognition, ...]:
+    """The ways to recognise a note imported before, strongest first.
+
+    1. the same permalink in the same file;
+    2. the same permalink: the file was moved or renamed;
+    3. the same file, whose permalink basic-memory added since;
+    4. the same file saying the same, under another permalink;
+    5. the same title and text: the file was moved and got a new permalink.
+
+    A file whose path is known but whose permalink *and* text are others is
+    a new note: another basic-memory project has an ``index.md`` too. ``digest``
+    is ``None`` for a note without text, which 4 and 5 must not match.
+    """
+    source = ("source", PROVENANCE)
+    at_path = ("source_path", path)
+    ways: list[Recognition] = []
+    if permalink is None:
+        ways.append((source, at_path))
+    else:
+        named = ("source_permalink", permalink)
+        ways += [
+            (source, named, at_path),
+            (source, named),
+            (source, at_path, ("source_permalink", None)),
+        ]
+        if digest is not None:
+            ways.append((source, at_path, ("content_digest", digest)))
+    if digest is not None:
+        ways.append((source, ("source_title", title), ("content_digest", digest)))
+    return tuple(ways)
 
 
 def _stem(relative: str) -> str:

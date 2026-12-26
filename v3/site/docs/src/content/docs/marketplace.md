@@ -351,9 +351,11 @@ Any tool with an address on the internet can be added by hand. In
 tool's MCP server, and install it like any other add-on. It is marked
 **Added by you**: palaia has not reviewed it. If an add-on from a list uses
 the same ID later, Browse offers that one and shows yours at the end under
-**Added by you, not offered**, where you can remove it. For any other entry you
-added, the page has no remove button; an AI app you allowed to manage palaia
-can remove it.
+**Added by you, not offered**.
+
+The trash button on the tool's card removes it from **Browse**, after asking
+you. If you had installed it, it stays installed; you remove that under
+**Installed**.
 
 You can also ask an AI app you allowed to [manage palaia](/manage-palaia/)
 (**AI apps › Manage palaia**): give it the tool's address and ask it to add

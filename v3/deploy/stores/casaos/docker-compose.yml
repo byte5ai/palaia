@@ -3,7 +3,6 @@ name: palaia
 services:
   hub:
     environment:
-      PALAIA_MODE: locked
       PALAIA_DEPLOYMENT: casaos
     image: ghcr.io/byte5ai/palaia:stable
     # The image's own non-root user, pinned to 1000:1000 (v3/deploy/Dockerfile,
@@ -27,9 +26,6 @@ services:
         target: /run/palaia-addons
     x-casaos:
       envs:
-        - container: PALAIA_MODE
-          description:
-            en_US: Access mode - locked (home network only), cloud, or open.
         - container: PALAIA_DEPLOYMENT
           description:
             en_US: Where palaia is running - lets its dashboard point at the right update button. Leave as-is.

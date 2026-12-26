@@ -121,15 +121,23 @@ class _ConnectedJWTVerifier(JWTVerifier):
         return access
 
 
-def oauth_client_connected_hook(event_bus: EventBus) -> OnOAuthVerified:
+def oauth_client_connected_hook(
+    event_bus: EventBus, client_name: Callable[[str], str]
+) -> OnOAuthVerified:
     """Build the ``on_oauth_verified`` callback that fires ``client.connected``.
 
     The OAuth-side counterpart to how :func:`palaia_hub.app.create_app`
     wires :class:`~palaia_hub.auth.store.TokenStore`'s own
     ``on_verified`` hook onto the same event — deliberately never leaks
     the bearer token or client secret: only the OAuth ``client_id`` (public
-    by design — RFC 6749 §2.2) and the profile path reach the bus, and from
-    there the dashboard's event feed and any configured webhook.
+    by design — RFC 6749 §2.2), the name it signed up with and the profile
+    path reach the bus, and from there the dashboard's event feed and any
+    configured webhook.
+
+    ``client_name`` looks that name up
+    (:meth:`~palaia_hub.oauth.service.AuthorizationServer.client_name`):
+    the event names the app under ``client_name`` however it signed in, as
+    an access key's does (issue #1287).
     """
 
     def _hook(profile: str, access: AccessToken) -> None:
@@ -139,6 +147,7 @@ def oauth_client_connected_hook(event_bus: EventBus) -> OnOAuthVerified:
             origin="auth",
             data={
                 "client_id": access.client_id,
+                "client_name": client_name(access.client_id),
                 "profile": profile,
                 "auth_method": "oauth",
             },

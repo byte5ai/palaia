@@ -12,7 +12,7 @@ translated_from:
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
-  a-backup-without-a-password-targz: "5ae1d271bf"
+  a-backup-without-a-password-targz: "e80dae57f4"
   not-yet-supported: "cd93988382"
 ---
 
@@ -514,7 +514,18 @@ Abre el panel cuando vuelva a estar en marcha: todo debería verse
 exactamente igual que cuando hiciste la copia de seguridad, incluidas tus
 herramientas conectadas. La excepción es lo que los complementos guardaron
 para sí mismos, que no está en ninguna copia de seguridad (consulta
-[Hacer una copia de seguridad](#back-up)). Configurarlo en un equipo totalmente nuevo funciona
+[Hacer una copia de seguridad](#back-up)).
+
+Los complementos que funcionan en el servidor de palaia vuelven por sí solos:
+palaia descarga cada uno de nuevo y lo inicia exactamente en la versión que
+aprobaste, con los mismos ajustes y por la misma ruta de red. Para eso el
+servidor necesita internet, y puede tardar unos minutos. Mientras tanto,
+**Complementos › Instalados** dice qué está haciendo palaia. Si un complemento
+no se puede descargar o iniciar, ahí está el motivo, y palaia lo vuelve a
+intentar por sí solo. Un complemento que palaia no puede iniciar exactamente
+como lo aprobaste se queda apagado, y en el mismo sitio pone qué hacer.
+
+Configurarlo en un equipo totalmente nuevo funciona
 igual: instala palaia primero allí (para que exista el lugar vacío de los
 datos guardados) y luego ejecuta los pasos de restauración sobre él antes de
 conectar nada.

@@ -54,7 +54,8 @@ dashboard itself on the internet too.
   "oauth_issuer": null,
   "dashboard_require_sign_in": null,
   "public_url": null,
-  "tunnel": null
+  "tunnel": null,
+  "fixed_by_environment": {}
 }
 ```
 
@@ -63,6 +64,13 @@ dashboard itself on the internet too.
 whenever a change has been saved but the hub has not restarted yet — the
 hub does not pretend a running gateway/OAuth server reconfigured itself
 live; `restart_required` says so honestly instead.
+
+`fixed_by_environment` names each of these settings that an environment
+variable fixes, with the variable (`{"mode": "PALAIA_MODE"}`). The variable
+wins over `config.yaml` at every start, so `POST /api/mode` refuses to change
+such a setting (400, naming the variable) instead of saving a value that
+would never apply, and the dashboard shows the choice as fixed. The compose
+file and the app-store packages set no `PALAIA_MODE`: the dashboard decides.
 
 `POST /api/mode` accepts any subset of `mode`, `host`, `auth_enabled`,
 `oauth_enabled`, `oauth_issuer`, `dashboard_require_sign_in`, `public_url`,

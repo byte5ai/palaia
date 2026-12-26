@@ -221,6 +221,8 @@ export function Home() {
   const [toolsMoved, setToolsMoved] = useState<AiToolsMoved | null>(null);
   // Issue #1215: installed add-ons with an update waiting.
   const [addonUpdates, setAddonUpdates] = useState<InstalledAddon[]>([]);
+  // Issue 1288: the palaia agents whose last runs all failed, by name.
+  const [failingAgents, setFailingAgents] = useState<string[]>([]);
   // Issue #1201: kept on the hub; null until it answered, and the one-time
   // notices wait for it rather than flash up and vanish.
   const [dismissed, setDismissed] = useState<Dismissed | null>(null);
@@ -326,6 +328,26 @@ export function Home() {
       cancelled = true;
     };
   }, [attempt]);
+
+  // Issue 1288: from the agents' own state, so the warning is there after a
+  // restart too; read again whenever a run ended, so it goes with the first
+  // run that succeeds.
+  const agentRuns = stream.agentRunCount ?? 0;
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listAgents()
+      .then((list) => {
+        if (cancelled) return;
+        setFailingAgents(list.filter((view) => view.failing).map((view) => view.agent.name));
+      })
+      .catch(() => {
+        // no agents on this server, or no answer: nothing to say this time
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt, agentRuns]);
 
   // SPEC-504: wait for the first saved note without a refresh button,
   // backing off (issue 384) and stopping once it arrived.
@@ -716,6 +738,25 @@ export function Home() {
             }
           >
             {t.whenText(new Intl.ListFormat(locale, { type: "conjunction" }).format(tidy.memories))}
+          </Callout>
+        </div>
+      ) : null}
+
+      {failingAgents.length > 0 ? (
+        <div data-testid="agents-failing">
+          <Callout
+            tone="warn"
+            title={t.agentsFailingTitle(failingAgents)}
+            actions={
+              <LinkButton size="sm" variant="primary" to="/agents">
+                {t.agentsFailingOpen}
+              </LinkButton>
+            }
+          >
+            {t.agentsFailingText(
+              new Intl.ListFormat(locale, { type: "conjunction" }).format(failingAgents),
+              failingAgents.length,
+            )}
           </Callout>
         </div>
       ) : null}

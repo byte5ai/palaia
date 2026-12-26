@@ -1411,12 +1411,16 @@ def installed_with(environ: Mapping[str, str] | None = None) -> str | None:
     return value if value in _INSTALL_KINDS else None
 
 
+def environment_variables() -> dict[str, str]:
+    """The settings an environment variable sets right now, by variable name."""
+    names = {key: f"{_ENV_PREFIX}{key.upper()}" for key in _ENV_KEYS}
+    return {key: name for key, name in names.items() if name in os.environ}
+
+
 def _read_env_values() -> dict[str, Any]:
-    values: dict[str, Any] = {}
-    for key in _ENV_KEYS:
-        env_name = f"{_ENV_PREFIX}{key.upper()}"
-        if env_name in os.environ:
-            values[key] = os.environ[env_name]
+    values: dict[str, Any] = {
+        key: os.environ[name] for key, name in environment_variables().items()
+    }
     installed_with = os.environ.get(_INSTALL_ENV, "").strip()
     if installed_with and "deployment" not in values:
         if installed_with in _INSTALL_KINDS:

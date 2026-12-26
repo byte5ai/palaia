@@ -124,9 +124,9 @@ def inbox_backlog(signals: VaultSignals) -> Nudge | None:
     return Nudge(
         key="inbox.backlog",
         text=(
-            f"{count} captures are still unfiled. Fix: let the curator propose "
-            "filings for them (dashboard, Inbox), rather than filing by hand as "
-            "you go."
+            f"{count} captures are still unfiled. Fix: tell the person that new "
+            "entries are waiting in the dashboard under Memories, To file, where "
+            "palaia can file them, rather than filing by hand as you go."
         ),
         # Bucketed by ten, so a backlog that keeps growing is allowed to speak
         # up again while a backlog that merely wobbles is not.

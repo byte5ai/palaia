@@ -1244,6 +1244,11 @@ class AuthorizationServer:
             )
         return apps
 
+    def client_name(self, client_id: str) -> str:
+        """The name the app signed up with; its id where none is known."""
+        client = self.store.get_client(client_id)
+        return client.client_name if client is not None else client_id
+
     def revoke_app_sign_ins(self, client_id: str, profile: str) -> int:
         """Sign ``client_id`` out of tool set ``profile`` (issue #703).
 

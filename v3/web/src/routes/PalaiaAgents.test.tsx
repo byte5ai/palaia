@@ -68,6 +68,7 @@ const VIEW: AgentView = {
   running: false,
   queued: 0,
   last_run: RUN,
+  failing: false,
   next_run: "2026-12-15T08:00:00Z",
   telegram_chats: [{ bot: "ops", chat: "-555" }],
   messenger_handle: "agent-page-watch",
@@ -163,6 +164,21 @@ describe("Agents (SPEC-704)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Start dry run" }));
     expect(await within(dialog).findByText(/The page changed\./)).toBeInTheDocument();
     expect(test).toHaveBeenCalledWith("page-watch", "pretend it changed");
+  });
+
+  it("marks an agent that keeps failing and says what to do, until a run succeeds (issue 1288)", async () => {
+    const list = vi.spyOn(api, "listAgents").mockResolvedValue([{ ...VIEW, failing: true }]);
+    vi.spyOn(api, "runAgent").mockResolvedValue({ state: "started" });
+
+    mount();
+    expect(await screen.findByText("Keeps failing")).toBeInTheDocument();
+    expect(screen.getByText(/The last three runs of this agent all failed/)).toBeInTheDocument();
+
+    list.mockResolvedValue([{ ...VIEW, last_run: { ...RUN, outcome: "ok", detail: "" } }]);
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(await screen.findByText("On")).toBeInTheDocument();
+    expect(screen.queryByText("Keeps failing")).toBeNull();
+    expect(screen.queryByText(/The last three runs/)).toBeNull();
   });
 
   it("deletes only after saying what goes and what stays", async () => {

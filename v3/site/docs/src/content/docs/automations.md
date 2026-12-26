@@ -43,7 +43,7 @@ review and save it yourself.
 
 Every rule has a **Test it** button that runs it once, right now. The test
 sends no real event data: a rule with a condition therefore usually shows
-that its condition was not matched, and does nothing. A rule without a
+**Condition not met**, and does nothing. A rule without a
 condition really runs its action — it sends the notification, saves the
 note or sets the value — so check what the "then" part does before you
 test it. Every time a rule fires, live or as a test, it's logged with the

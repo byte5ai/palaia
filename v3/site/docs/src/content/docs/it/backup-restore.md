@@ -12,7 +12,7 @@ translated_from:
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
-  a-backup-without-a-password-targz: "5ae1d271bf"
+  a-backup-without-a-password-targz: "e80dae57f4"
   not-yet-supported: "cd93988382"
 ---
 
@@ -505,7 +505,19 @@ più vecchio.
 Apri la dashboard appena è di nuovo attiva — tutto dovrebbe apparire
 esattamente com'era quando hai fatto il backup, compresi i tuoi strumenti
 collegati. Fa eccezione ciò che i componenti aggiuntivi hanno salvato per sé,
-che non è in nessun backup (vedi [Fare il backup](#back-up)). Su una macchina nuova di zecca funziona allo stesso modo:
+che non è in nessun backup (vedi [Fare il backup](#back-up)).
+
+I componenti aggiuntivi che girano sul server di palaia tornano da soli:
+palaia scarica di nuovo ognuno e lo avvia esattamente nella versione che hai
+approvato, con le stesse impostazioni e sullo stesso percorso di rete. Per
+questo il server ha bisogno di internet, e può richiedere qualche minuto.
+Intanto **Componenti aggiuntivi › Installati** dice che cosa sta facendo
+palaia. Se un componente non si può scaricare o avviare, lì c'è il motivo, e
+palaia riprova da solo. Un componente che palaia non può avviare esattamente
+come l'hai approvato resta spento, e nello stesso punto c'è scritto che cosa
+fare.
+
+Su una macchina nuova di zecca funziona allo stesso modo:
 installa prima palaia lì (così esiste la posizione vuota per i dati
 salvati), poi esegui i passaggi di ripristino su quella, prima di collegare
 qualsiasi cosa.

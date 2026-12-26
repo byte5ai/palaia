@@ -23,21 +23,6 @@ questions:
       $ref:
         - "definitions/port"
 
-  - variable: mode
-    group: "Network"
-    label: "Access mode"
-    description: "locked (this network only) is the safe default — change it later from palaia's own dashboard, not here."
-    schema:
-      type: string
-      default: "locked"
-      enum:
-        - value: "locked"
-          description: "Reachable only on your own network"
-        - value: "cloud"
-          description: "Reachable from outside, dashboard stays private"
-        - value: "open"
-          description: "Reachable from outside, including the dashboard"
-
   - variable: data_dataset
     group: "Storage"
     label: "Storage location"

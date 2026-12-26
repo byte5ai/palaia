@@ -381,6 +381,7 @@ describe("Agent targets tab (issue 1103)", () => {
       dashboard_require_sign_in: null,
       public_url: null,
       tunnel: null,
+      fixed_by_environment: {},
     });
     vi.spyOn(api, "setupStatus").mockRejectedValue(new Error("not needed"));
     vi.spyOn(api, "ownerAccount").mockResolvedValue({ configured: true });
