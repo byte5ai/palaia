@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "f88f599d12"
+  what-you-can-count-on: "6d284347b1"
   three-ways-in: "07fe3b40a2"
   every-source: "c37f73c4b7"
 ---
@@ -56,16 +56,18 @@ para esto, así que no necesitas conocer los detalles de abajo.
 - **Repetirlo es seguro.** Lo que ya entró antes se salta, así que puedes
   repetir una importación después de añadir cosas en la herramienta antigua.
   Cuando la herramienta da a cada elemento su propio id (una página de
-  Notion, una memoria de Mem0), palaia lo reconoce aunque lo hayas
-  renombrado o movido, y los enlaces a él llevan a la nota que ya tiene. Un
+  Notion, una memoria de Mem0, una entrada de palaia v2), palaia lo reconoce
+  aunque lo hayas renombrado o movido, y los enlaces a él llevan a la nota que ya tiene. Un
   elemento cuyo texto cambió nunca se importa por segunda vez: la vista
   previa indica la nota que tienes que actualizar a mano (si el elemento
   entró con una versión anterior de palaia, o si su entrada en **Por
   ordenar** ya se ordenó, solo dice que ya está importado). Una página que
-  aparece dos veces en una misma exportación entra una sola vez. palaia v2 y
-  basic-memory son la excepción: una nota a la que cambiaste el título en la
-  herramienta antigua entra por segunda vez, y de una cuyo texto cambió solo
-  se dice que ya está importada.
+  aparece dos veces en una misma exportación entra una sola vez. Las
+  notas de palaia v2 y basic-memory que entraron con una versión anterior de
+  palaia también se indican cuando su texto en palaia y en la herramienta
+  antigua es distinto. palaia reconoce una nota de basic-memory por su
+  dirección allí (su `permalink`): si esta cambió y además editaste la nota,
+  puede entrar como una nota nueva.
 - **Tú decides si se ordena después.** Antes de que la importación escriba
   nada, te pregunta si palaia debe ordenar la memoria después: unir
   duplicados, colocar las notas importadas donde corresponde y marcar como

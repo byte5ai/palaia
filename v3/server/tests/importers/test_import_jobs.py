@@ -363,11 +363,11 @@ def _zip_of(entries: dict[str, tuple[bytes, tuple[int, ...]]]) -> bytes:
 
 
 async def _preview_upload(
-    jobs: ImportJobManager, name: str, data: bytes, **kwargs: Any
+    jobs: ImportJobManager, name: str, data: bytes, *, source: str = "mem0", **kwargs: Any
 ) -> dict[str, int] | None:
     job = await jobs.create(
         vault="work",
-        source="mem0",
+        source=source,
         transport="upload",
         origin=name,
         upload_name=name,
@@ -424,6 +424,31 @@ async def test_a_job_keeps_a_files_known_or_missing_time(
 
 
 _TWO_NOTES = b"# One\n\nfirst\n\n# Two\n\nsecond\n"
+
+
+async def test_a_bear_backup_is_uploaded_under_its_own_name(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    """The migration guide tells people to upload the ``.bear2bk`` as it is:
+    an upload is unpacked by what it holds, not by its name (issue #1289)."""
+    root = FIXTURES / "import-bear" / "source"
+    backup = _zip_of(
+        {
+            f"Backup/{path.relative_to(root).as_posix()}": (
+                path.read_bytes(),
+                (2026, 1, 1, 0, 0, 0),
+            )
+            for path in sorted(root.rglob("*"))
+            if path.is_file()
+        }
+    )
+    jobs = _manager(tmp_path, engine)
+
+    counts = await _preview_upload(jobs, "Notes.bear2bk", backup, source="auto")
+
+    expected = json.loads((root.parent / "expected" / "report.json").read_text(encoding="utf-8"))
+    assert counts is not None
+    assert counts["created"] == expected["created"] > 0
 
 
 @pytest.mark.parametrize("kind", ["zip", "file"])

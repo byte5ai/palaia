@@ -26,6 +26,10 @@ if TYPE_CHECKING:
 Destination = Literal["note", "capture"]
 DESTINATIONS: tuple[Destination, ...] = ("note", "capture")
 
+#: One way to recognise an item imported before: the values its note recorded
+#: under ``import``, all of which must be equal (``None``: recorded without).
+Recognition = tuple[tuple[str, str | None], ...]
+
 
 @dataclass(frozen=True, slots=True)
 class MappedNote:
@@ -46,7 +50,14 @@ class MappedNote:
     one at the end of the permalink, :func:`~.compose.identity_digest`).
     The runner recognises an earlier import by it, so an item renamed or
     moved in the source is not imported twice (issue #769); ``None`` for a
-    source whose permalinks are not built that way (they match exactly).
+    source whose permalinks are not built that way.
+
+    Such a source (palaia v2, basic-memory) names the ways to recognise an
+    earlier import of the item by its provenance instead, strongest first
+    (``recognised_by``, :mod:`~.recognise`); the first of them is what makes
+    two items of one run the same source item. ``address_key`` is the end of
+    the permalink that comes from the item's id, not its title; ``link_names``
+    are the names other items of the source link to it by.
     """
 
     source_path: str
@@ -60,6 +71,9 @@ class MappedNote:
     created: SourceTime | None = None
     updated: SourceTime | None = None
     identity: str | None = None
+    recognised_by: tuple[Recognition, ...] = ()
+    address_key: str | None = None
+    link_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

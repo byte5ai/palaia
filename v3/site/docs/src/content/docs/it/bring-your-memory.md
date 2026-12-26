@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "f88f599d12"
+  what-you-can-count-on: "6d284347b1"
   three-ways-in: "07fe3b40a2"
   every-source: "c37f73c4b7"
 ---
@@ -54,16 +54,18 @@ dettagli qui sotto.
 - **Ripeterla non fa danni.** Ciò che è già entrato viene saltato, quindi
   puoi ripetere un'importazione dopo aver aggiunto qualcosa al vecchio
   strumento. Dove lo strumento dà a ogni elemento un proprio id (una pagina
-  di Notion, una memoria di Mem0), palaia lo riconosce anche dopo che l'hai
-  rinominato o spostato, e i link che puntano a esso portano alla nota che
+  di Notion, una memoria di Mem0, una voce di palaia v2), palaia lo
+  riconosce anche dopo che l'hai rinominato o spostato, e i link che puntano a esso portano alla nota che
   ha già. Un elemento il cui testo è cambiato non viene mai importato una
   seconda volta: l'anteprima indica la nota da aggiornare a mano (per un
   elemento arrivato con una versione precedente di palaia, o la cui voce in
   **Da riordinare** è già stata sistemata, dice solo che è già importato).
   Una pagina che compare due volte nella stessa esportazione entra una volta
-  sola. palaia v2 e basic-memory fanno eccezione: una nota a cui hai
-  cambiato titolo nel vecchio strumento entra una seconda volta, e per una
-  il cui testo è cambiato viene detto solo che è già importata.
+  sola. Anche le note di palaia v2 e basic-memory arrivate con una versione
+  precedente di palaia vengono indicate, quando il loro testo in palaia e
+  nel vecchio strumento è diverso. palaia riconosce una nota di basic-memory
+  dal suo indirizzo lì (il suo `permalink`): se questo è cambiato e hai
+  anche modificato la nota, può entrare come nota nuova.
 - **Decidi tu se riordinare dopo.** Prima che l'importazione scriva qualcosa, ti viene
   chiesto se palaia deve riordinare la memoria subito dopo: unire i doppioni, mettere le
   note importate al posto giusto e segnare quelle superate come sostituite, oppure
