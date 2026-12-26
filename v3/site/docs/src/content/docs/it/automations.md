@@ -4,11 +4,11 @@ description: "Quando succede questo, fai quello: piccole regole che reagiscono a
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "7e195a1607"
+  the-shape-of-a-rule: "bc87ebefd8"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
   agent-targets: "d0ba6f44e7"
-  webhooks: "832df82e01"
+  webhooks: "da8af098ad"
 ---
 
 Un'automazione è una semplice regola "quando succede questo, allora fai quello", che
@@ -20,7 +20,8 @@ Ogni automazione ha le stesse tre parti:
 
 1. **Quando**: qualcosa che è successo. Una nota viene creata, modificata o catturata,
    palaia ha bisogno di una tua revisione, palaia finisce di sistemare le note, viene
-   trovato un problema, un'app di AI si collega per la prima volta, oppure qualsiasi
+   trovato un problema, un'app di AI si collega per la prima volta da quando palaia è
+   partito, oppure qualsiasi
    cosa.
 2. **Solo quando**: una condizione facoltativa che restringe il campo, così la regola
    scatta solo nei casi che ti interessano davvero. Controlla che cosa è successo, da
@@ -39,8 +40,7 @@ Quello che palaia fa da sé per una regola succede una volta per evento. Se
 palaia si ferma proprio nel mezzo, completa la regola dopo il riavvio, senza
 un secondo messaggio, una seconda notifica, nota o esecuzione di un agente.
 
-<!-- screenshot: the automations editor, three cards (when / if / then)
-     stacked in a rule -->
+![Il modulo per una nuova automazione: il nome, quando parte (viene trovato un problema), una condizione facoltativa e che cosa fa (inviare una notifica)](./images/automations-editor.webp)
 
 ## Qualche regola da cui partire {#a-few-to-start-from}
 
@@ -137,7 +137,7 @@ Alcuni degli eventi che puoi scegliere, per un'automazione o un webhook:
 | `curator.run.finished` | palaia finisce di sistemare le note |
 | `consolidation.run.finished` | palaia finisce di riordinare una memoria |
 | `doctor.finding` | viene trovato un problema |
-| `client.connected` | un'app di AI si collega per la prima volta |
+| `client.connected` | un'app di AI si collega per la prima volta da quando palaia è partito |
 
 L'elenco completo, con ciò che porta ogni evento, è nel
 [riferimento degli eventi](https://github.com/byte5ai/palaia/blob/main/v3/docs/events.md).

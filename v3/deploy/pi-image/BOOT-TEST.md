@@ -4,8 +4,7 @@ SPEC-603 deliverable #4. CI proves the image builds, is reproducible, and
 contains what it should ([`README.md`](README.md#verification)) — it
 cannot boot real hardware. This is the one-page protocol for the part
 that only a physical Pi can prove, and the measurements
-[#280](https://github.com/byte5ai/palaia/issues/280) needs before the
-Home Assistant add-on question can be decided.
+[#280](https://github.com/byte5ai/palaia/issues/280) asks for.
 
 Everything below references only what `build.sh` and the units in
 `systemd/` actually do — if a step here describes something the image doesn't do,
@@ -86,7 +85,7 @@ and the page load shows up in `docker logs palaia` (nginx's access
 lines) with your device's own address, not `127.0.0.1` — the hub's
 failed-sign-in limit depends on it.
 
-## Resource measurements (feeds #280 + the HA add-on decision)
+## Resource measurements (feeds #280)
 
 Record all of these, from an SSH session you enable *after* the timeline
 above (or a monitor+keyboard) — enabling SSH for measurement purposes is

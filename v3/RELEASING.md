@@ -92,8 +92,8 @@ no dates filled in before the release.
       while the notes for `VERSION` are missing.
 - [ ] Retire the release-candidate wording: `v3/README.md`'s status
       paragraph ("release candidate", "Not yet tagged `3.0.0`") and
-      `v3/SECURITY.md`'s supported-versions row ("there is no released v3
-      yet"). `test_version_drift.py` refuses those phrases once `VERSION`
+      `v3/SECURITY.md`'s supported-versions table ("once 3.0.0 is
+      out"). `test_version_drift.py` refuses those phrases once `VERSION`
       has no suffix. (The root README's `:beta` command and its "use
       `:stable` once final" line are the `rc-channel-note` the step above
       already covers.)

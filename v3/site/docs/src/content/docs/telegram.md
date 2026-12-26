@@ -41,7 +41,7 @@ them the way you routed them.
 1. **Create the bot.** In Telegram, talk to
    [@BotFather](https://t.me/botfather), create a bot and copy the token it
    gives you.
-2. **Add it on the dashboard.** Open **Telegram**, choose **Add a bot**,
+2. **Add it on the dashboard.** Open **Settings › Telegram**, choose **Add a bot**,
    give it a short name (for example `support`) and paste the token. The
    token is stored encrypted on your hub and is never shown again.
    Under **How messages reach palaia**, choose:
@@ -144,8 +144,9 @@ when Claude wants to run a tool that needs your yes, the question comes to
 the chat, and you answer `yes` or `no` with the short code it shows. The
 terminal still asks too; the first answer counts. Answers from anyone not
 on the list are ignored, and an answer counts only once, for a question
-that is still open. Name only people you would let use your keyboard. Only
-the signed-in owner can change who is on this list.
+that is still open. Name only people you would let use your keyboard.
+Changing who is on this list needs dashboard sign-in: only you, signed in,
+or an app you allowed to [manage palaia](/manage-palaia/) can do it.
 
 **Messages from other agents.** Other AI sessions connected to palaia can
 send this session [messages](/agents-messages/), too. When the tool set

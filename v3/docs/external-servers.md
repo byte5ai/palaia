@@ -103,7 +103,8 @@ owner on those sites.
 - The volume belongs to the add-on alone; no other container and no host
   folder is mounted with it.
 - It is outside the hub home, so a palaia backup never contains it.
-  Removing the add-on deletes it.
+  Removing the add-on keeps it, unless the owner ticks "Also delete its data" in
+  the remove dialog; only the same add-on from the same source gets it again.
 - The screen is reachable only through the dashboard, after sign-in where
   sign-in is on, never through the cloud entry; see the threat model, §7.2.
 

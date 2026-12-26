@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "61536d2d7d"
   _intro: "da442d95c5"
   the-memorys-file-format: "9b6a2b522c"
-  the-connection-protocol: "336821b4ca"
+  the-connection-protocol: "6304184cfc"
   building-an-add-on: "6dfe84fe57"
   automating-and-reacting-to-activity: "6796d0fde8"
   coming-from-the-previous-version: "688320bcfd"
@@ -61,9 +61,11 @@ Ein paar Details, auf die du beim Schreiben eines Clients stößt:
   Client-Registrierung funktioniert weiterhin, für ältere Clients.
 - Jeder Client, der sich so anmeldet, ist ein öffentlicher Client, mit
   `PKCE` und ohne eigenes Geheimnis oder eigenen Schlüssel. Ein
-  Metadaten-Dokument muss `none` unter seinen
-  `token_endpoint_auth_methods_supported` anbieten; eine Anmeldeanfrage, die
-  trotzdem ein Geheimnis schickt, bekommt `invalid_client`.
+  Metadaten-Dokument mit einer Liste
+  `token_endpoint_auth_methods_supported` muss darin `none` nennen (ohne
+  diese Liste darf es keine andere `token_endpoint_auth_method` angeben);
+  eine Anmeldeanfrage, die trotzdem ein Geheimnis schickt, bekommt
+  `invalid_client`.
 - Die einzige Ausnahme ist ein Maschinen-Client, den der Betreiber des
   Servers mit
   `palaia oauth machine-client --name <name> --profile <tool set>`

@@ -112,8 +112,8 @@ It names the image's initial account as the provider's
 (root included), else root when there is no person's account. When that is not
 clear, it guesses nothing: it makes no own account and key and secures the
 rest. It keeps securing and install apart: securing that did not finish runs
-again at the next start, the install does not. The onboarding page's "A rented server" entry shows the same
-file with a copy button; this is the file it copies from — never a second,
+again at the next start, the install does not. The onboarding page's "A cloud server in three steps"
+section shows the same file with a copy button; this is the file it copies from — never a second,
 hand-typed one.
 
 **Already have a server?** cloud-init only ever runs on a machine's *first*
@@ -482,9 +482,10 @@ palaia never reads, copies or stores them.
   `PALAIA_TOOLS_SOCKET` and `PALAIA_TOOLS_HUB_URL=http://127.0.0.1:<port>`, the
   address the tools use to reach palaia from the server (the installer
   publishes it on loopback in every setup). Container posture unchanged.
-- **What it can do.** Only four requests: list the tools, run one session of a
-  tool with a fixed command line, run a tool's official installer, and run a
-  tool's own sign-in in a terminal shown in the dashboard. Its log
+- **What it can do.** Only five requests: list the tools, run one session of a
+  tool with a fixed command line, run a tool's official installer, run a
+  tool's own sign-in (or sign-out) in a terminal shown in the dashboard, and
+  check whether a tool's network route works. Its log
   (`journalctl -u palaia-tools`) names the request, tool, duration and outcome,
   never prompts or output.
 - **Where it comes from.** The helper (`/usr/local/lib/palaia/palaia-tools-helper.py`)
@@ -502,11 +503,9 @@ palaia never reads, copies or stores them.
 
 Multi-stage build (`Dockerfile`):
 
-1. **web-build** — builds `v3/web` (Vite) into a static `dist/`. Kept
-   generic on purpose: the dashboard is still a skeleton (SPEC-109 lands the
-   real app); this stage just builds whatever `npm run build` currently
-   produces. Built once, on the build machine, and copied into both the
-   amd64 and the arm64 image (it is platform-independent).
+1. **web-build** — builds `v3/web` (Vite) into a static `dist/`. Built once,
+   on the build machine, and copied into both the amd64 and the arm64 image
+   (it is platform-independent).
 2. **hub-build** — installs the `palaia` package from the `v3` uv
    workspace into a venv, `--no-dev`.
 3. **runtime** — `python:3.12-slim` + `nginx-light` as the single public
@@ -905,6 +904,13 @@ that starts other containers for you:
 | `--network none` | No network at all; it talks to the hub only through the shared control volume |
 | `--read-only --tmpfs /tmp` | Its filesystem cannot be modified at runtime |
 | `-v /var/run/docker.sock` | The docker socket. Only this container has it; the hub never gets the socket, so a hub compromise does not reach Docker |
+
+With a network route set (dashboard, **Settings › Network route**), the
+supervisor also runs a third container, `palaia-route`: the same image as
+`palaia route-gateway`, as the non-root user `1000:1000`, every capability
+dropped, read-only, no published port, with its own volume
+(`palaia-route-data`) and its own network with internet access. Add-ons and
+script steps that use the route reach the internet only through it.
 
 nginx also sets the browser-hardening headers on the static dashboard it
 serves, byte-identical to the ones the hub sets on its own responses

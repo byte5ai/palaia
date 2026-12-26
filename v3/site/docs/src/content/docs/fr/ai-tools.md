@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5ffea00879"
   _intro: "c3093c8288"
   which-tools: "88c6d05752"
-  install-and-sign-in-from-the-dashboard: "2d908e634f"
+  install-and-sign-in-from-the-dashboard: "5f88e50b7f"
   what-palaia-never-touches: "a7cff2003f"
   what-runs-cost: "cb1d89c4c4"
   if-something-doesnt-work: "11aedf0fbc"
@@ -87,6 +87,10 @@ Demande-lui par exemple de connecter Claude Code : elle te donne le lien
 et le code, et pour Claude Code et Antigravity, elle te demande ensuite le
 code que le navigateur t'affiche. Elle ne voit jamais ton mot de passe ni
 les données de connexion de l'outil.
+
+Si une [route réseau](/network-route/) fait passer un outil par un proxy ou un
+nœud de sortie, sa ligne dit si palaia peut bloquer tout autre accès à internet.
+Un outil dont la route ne fonctionne pas n'est pas lancé.
 
 Les lignes n'apparaissent que si palaia a été installé avec l'installateur
 (`get.palaia.ai`) ou l'image Raspberry Pi. Avec Docker Compose, Synology

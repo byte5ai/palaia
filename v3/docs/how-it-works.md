@@ -43,7 +43,7 @@ ships in `3.0.0-rc24` unless it says it is planned; the full list is in
 - **Tidying up a memory, on your terms.** palaia can merge duplicates, file
   imported notes and mark outdated ones as superseded, as suggestions you approve
   or automatically, only after you answered for that memory (setup, every import,
-  Memories › Consolidation). Nothing is deleted, every change is in a journal with
+  Memories › Tidying up). Nothing is deleted, every change is in a journal with
   undo, and palaia refuses any change that would lose a fact, a link or a source
   ([tidy up your memory](../site/docs/src/content/docs/tidy-up.md)).
 - **The AI tools you already pay for as the curator's model.** palaia runs Claude

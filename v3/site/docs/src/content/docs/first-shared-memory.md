@@ -70,8 +70,7 @@ read from and wrote to it directly, over their own connection, at whatever
 moment each one needed to. Add a third tool tomorrow and it starts already
 knowing everything the first two taught it.
 
-<!-- screenshot: Memories showing the Fieldnotes note, with both
-     apps' recent activity visible on the AI apps page -->
+![The Memories page with the Fieldnotes note open: its text in the middle, its fields, links and history on the right](./images/first-memory-note.webp)
 
 From here:
 

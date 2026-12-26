@@ -346,7 +346,7 @@ def test_final_release_notes_call_the_pi_image_experimental() -> None:
 _PRERELEASE_ONLY_WORDING = (
     ("README.md", "release candidate"),
     ("README.md", "Not yet tagged"),
-    ("SECURITY.md", "there is no released v3 yet"),
+    ("SECURITY.md", "once 3.0.0 is out"),
 )
 
 

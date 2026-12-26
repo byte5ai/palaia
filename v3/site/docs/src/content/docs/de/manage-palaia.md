@@ -4,9 +4,9 @@ description: Erlaube einer KI-App, palaias Einstellungen zu ändern und seine Ak
 translated_from:
   _frontmatter: "efa4438dc7"
   _intro: "c33f3a1878"
-  what-an-allowed-app-can-do: "6cf524e14e"
+  what-an-allowed-app-can-do: "dc4eb3b73b"
   only-you-in-the-dashboard: "6a3d150b4e"
-  it-says-what-happens-before-it-happens: "801a467891"
+  it-says-what-happens-before-it-happens: "eba15001f8"
   allow-an-app: "91a1924814"
   see-what-it-did: "e75c4d2650"
   take-it-back: "b2316ed4ad"
@@ -32,23 +32,28 @@ steht [weiter unten](#only-you-in-the-dashboard)):
   einen Befehl, der das Update installiert, denselben, den Einstellungen ›
   Updates anzeigt (siehe [Später: aktualisieren](/install/#later-updating)).
 - **Einstellungen** — jede Einstellung unter **Einstellungen › Zugang &
-  Anmeldung** und **Einstellungen › Updates** lesen und ändern und palaia
-  neu starten.
+  Anmeldung**, **Einstellungen › Netzwerkroute** und **Einstellungen ›
+  Updates** lesen und ändern und palaia neu starten.
 - **Backups** — Backup-Ziele auflisten, jetzt eines machen und **Notizen
   nach Git kopieren** für ein Gedächtnis einrichten, ausführen oder stoppen.
-- **Gedächtnisse** — eines anlegen, ein temporäres schließen, Notizen
-  in ein Alltags-Gedächtnis kopieren, über Vorschläge zur Prüfung entscheiden,
-  Notizen importieren.
+- **Gedächtnisse** — eines anlegen, ein temporäres schließen, Notizen in ein
+  Alltags-Gedächtnis kopieren, über Vorschläge zur Prüfung entscheiden,
+  Notizen importieren, das Aufräumen einrichten, starten und rückgängig
+  machen.
 - **Verbindungen** — verbundene Apps auflisten, einen Zugangsschlüssel
   erstellen, einen widerrufen und genau diese Erlaubnis einer anderen App
   geben oder wieder entziehen.
 - **Add-ons und Tools** — Add-ons installieren, aktualisieren, ihre
   Einstellungen ändern, ein- oder ausschalten und entfernen, Tool-Sets
-  ändern, fremde Server verbinden, Geheimnisse speichern.
+  ändern, fremde Server verbinden, Geheimnisse speichern, die aufbewahrten
+  Daten eines entfernten Add-ons löschen.
 - **KI-Werkzeuge und Modell** — ein KI-Werkzeug auf deinem Server installieren,
   es bei deinem Konto anmelden (die App gibt dir den Link und den Code), es
   abmelden und wählen, welches Modell deine Gedächtnisse einsortiert und
   aufräumt. Siehe [KI-Werkzeuge auf deinem Server](/ai-tools/).
+- **Agenten und Agent-Regeln** — [palaia-Agenten](/palaia-agents/) anlegen
+  und starten, und die [Regeln](/agent-rules/) ändern, die deine
+  Coding-Agenten bekommen.
 - **Nachrichten, Telegram, Automationen und Webhooks** — dasselbe wie auf
   ihren Seiten im Dashboard.
 
@@ -84,16 +89,17 @@ machst du selbst im Dashboard:
 Manche Änderungen lassen sich schwer rückgängig machen oder unterbrechen
 palaia kurz, zum Beispiel: ein Update installieren, neu starten, ändern, wer
 palaia erreichen kann, ein Add-on installieren, aktualisieren oder entfernen
-oder seine Einstellungen ändern, ein KI-Werkzeug installieren oder abmelden, auf
-einen bezahlten API-Schlüssel umstellen, ein Gedächtnis schließen, Notizen
-importieren, eine Git-Kopie stoppen, eine Verbindung widerrufen, ein
+oder seine Einstellungen ändern, ein KI-Werkzeug installieren oder abmelden,
+auf einen bezahlten API-Schlüssel umstellen, ein Gedächtnis schließen,
+Notizen importieren, eine Git-Kopie stoppen, eine Verbindung widerrufen, ein
 Tool-Set, ein Geheimnis, eine Automation oder einen Webhook löschen, einen
 Telegram-Bot, eine Regel oder eine Sendeerlaubnis entfernen, einen fremden
-Server trennen, einen Zugangsschlüssel erstellen, der palaia verwalten darf,
-oder eine andere App palaia verwalten lassen. Dafür bekommt die App zuerst
-eine schlichte Beschreibung dessen, was passieren würde („Nothing was
-changed yet. This would: …“), und wird gebeten, bei dir nachzufragen. Erst
-wenn sie mit deiner Zustimmung noch einmal aufruft, tut palaia es.
+Server trennen, einen palaia-Agenten ändern oder löschen, Agent-Regeln
+ändern, einen Zugangsschlüssel erstellen, der palaia verwalten darf, oder
+eine andere App palaia verwalten lassen. Dafür bekommt die App zuerst eine
+schlichte Beschreibung dessen, was passieren würde („Nothing was changed
+yet. This would: …“), und wird gebeten, bei dir nachzufragen. Erst wenn sie
+mit deiner Zustimmung noch einmal aufruft, tut palaia es.
 
 Würde eine Änderung die eigene Verbindung der App kappen — ihren eigenen
 Schlüssel widerrufen, ihre eigene Erlaubnis entziehen, das Tool-Set löschen,

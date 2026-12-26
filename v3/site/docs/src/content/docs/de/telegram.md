@@ -5,11 +5,11 @@ translated_from:
   _frontmatter: "2bd0f2f21a"
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
-  set-up-a-bot: "eb1438546f"
+  set-up-a-bot: "acc1d1d922"
   decide-where-messages-go: "f9a1cdb0bf"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
-  talk-to-a-claude-code-session: "74c623f441"
+  talk-to-a-claude-code-session: "3b191a00ce"
 ---
 
 palaia kann deine Telegram-Bots betreiben. Eine Nachricht, die jemand an
@@ -54,7 +54,7 @@ erreichen sie nur auf dem Weg, den du ihnen vorgegeben hast.
 1. **Leg den Bot an.** Schreib in Telegram mit
    [@BotFather](https://t.me/botfather), leg einen Bot an und kopier das
    Token, das du bekommst.
-2. **Füg ihn im Dashboard hinzu.** Öffne **Telegram**, wähle **Bot
+2. **Füg ihn im Dashboard hinzu.** Öffne **Einstellungen › Telegram**, wähle **Bot
    hinzufügen**, gib ihm einen kurzen Namen (zum Beispiel `support`) und füg
    das Token ein. Das Token wird verschlüsselt in deinem Hub gespeichert und
    nie wieder angezeigt.
@@ -170,7 +170,9 @@ dem kurzen Code, den sie zeigt. Das Terminal fragt weiterhin auch; die erste
 Antwort zählt. Antworten von allen, die nicht auf der Liste stehen, werden
 ignoriert, und eine Antwort zählt nur einmal und nur für eine Frage, die noch
 offen ist. Nenn nur Personen, die du auch an deine Tastatur lassen würdest.
-Wer auf dieser Liste steht, kann nur der angemeldete Inhaber ändern.
+Um diese Liste zu ändern, braucht es die Anmeldung am Dashboard: Das können
+nur du, angemeldet, oder eine App, die [palaia verwalten](/manage-palaia/)
+darf.
 
 **Nachrichten von anderen Agenten.** Andere KI-Sitzungen, die mit palaia
 verbunden sind, können dieser Sitzung auch [Nachrichten](/agents-messages/)

@@ -7,7 +7,7 @@ palaia runs as a single container. If you already have Docker (Docker
 Engine on Linux, or Docker Desktop on macOS/Windows), this is the whole
 install.
 
-<!-- screenshot: the first-run wizard's welcome screen -->
+![The first step of the setup: choose whether you use palaia with ChatGPT and Claude or only on your own devices](./images/install-welcome.webp)
 
 ## The one command
 

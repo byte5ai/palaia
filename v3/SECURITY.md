@@ -11,9 +11,8 @@ from [docs/security/threat-model.md](docs/security/threat-model.md).
 
 | Version | Supported | What that means |
 |---|---|---|
-| v3 `main` (pre-release) | Yes | Fixed on `main`; there is no released v3 yet, so there is nothing to backport to |
-| v3 `stable` channel | Yes, once 3.0 ships | Security fixes land in the next patch release on the `stable` channel |
-| v3 `beta` channel | Yes, once 3.0 ships | Fixed together with `stable`, usually first |
+| v3 `beta` channel (release candidates) | Yes | Fixed in the next release candidate; update to it, older candidates get no fixes |
+| v3 `stable` channel | Yes, once 3.0.0 is out | Security fixes land in the next patch release on the `stable` channel |
 | v3 `edge` images | Best effort | Built from `main`; use it to verify a fix, not to run your memory on |
 | v2 (repository root) | Critical only | Security, data loss and broken releases only, on the `v2-maintenance` branch |
 

@@ -147,7 +147,12 @@ can drift apart.
 
 ## Screenshots
 
-This sandbox cannot produce real product screenshots. Every page that
-wants one carries an HTML comment (`<!-- screenshot: ... -->`, invisible
-when rendered) instead of a placeholder image. `SHOTLIST.md` is the
-checklist for turning those into real ones.
+Pictures of the dashboard sit next to the pages, one set per language:
+`src/content/docs/images/` for English and `src/content/docs/<language>/images/`
+for each translation, under the same file names, so every page links the same
+`./images/<name>.webp`. The alt text is translated.
+
+`SHOTLIST.md` lists what each picture shows and how to take it again. A
+picture that is still missing has an HTML comment in its place
+(`<!-- screenshot: ... -->`, not shown on the page). Never use a stock or
+placeholder image.

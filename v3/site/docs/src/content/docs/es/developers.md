@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "61536d2d7d"
   _intro: "da442d95c5"
   the-memorys-file-format: "9b6a2b522c"
-  the-connection-protocol: "336821b4ca"
+  the-connection-protocol: "6304184cfc"
   building-an-add-on: "6dfe84fe57"
   automating-and-reacting-to-activity: "6796d0fde8"
   coming-from-the-previous-version: "688320bcfd"
@@ -59,9 +59,11 @@ Algunos detalles con los que se encuentra quien escribe un cliente:
   cliente, como hacen Claude, Claude Code y ChatGPT. El registro dinámico de
   clientes sigue funcionando y se mantiene para clientes antiguos.
 - Todo cliente que inicia sesión así es un cliente público, con `PKCE` y sin
-  secreto ni clave propios. Un documento de metadatos debe ofrecer `none`
-  entre sus `token_endpoint_auth_methods_supported`; una solicitud de inicio
-  de sesión que envía un secreto de todas formas recibe `invalid_client`.
+  secreto ni clave propios. Un documento de metadatos que liste
+  `token_endpoint_auth_methods_supported` debe incluir ahí `none` (sin esa
+  lista, no debe nombrar otro `token_endpoint_auth_method`); una solicitud
+  de inicio de sesión que envía un secreto de todas formas recibe
+  `invalid_client`.
 - La única excepción es un cliente de máquina que quien opera el servidor
   configura con
   `palaia oauth machine-client --name <name> --profile <tool set>` (por

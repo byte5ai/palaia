@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "bdac49a8f3"
+  what-you-can-count-on: "f88f599d12"
   three-ways-in: "07fe3b40a2"
   every-source: "c37f73c4b7"
 ---
@@ -41,25 +41,29 @@ dettagli qui sotto.
   Claude Code, ti viene chiesto quale intendi, invece di lasciare che palaia tiri a
   indovinare e lasci fuori le tue note.
 - **Aggiunge soltanto.** Le note finiscono in una cartella tutta loro,
-  `imported/<source>/`, nella memoria che hai scelto. Ciò che un'app di chat o un
-  servizio di memoria ricordava di te (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep,
-  Supermemory, la memoria LanceDB di OpenClaw e altri servizi di memoria) arriva come
-  brevi voci elencate in **Da riordinare** in Memorie, che un processo in background
-  trasforma in note (vedi [La tua memoria](/memory/)). Quel processo usa un modello di
-  AI, quindi parte non appena ne scegli uno in **Impostazioni › Modello** (vedi
-  [Strumenti di AI sul tuo server](/ai-tools/)); fino ad allora queste voci restano in
-  **Da riordinare**. MemPalace, Mem0, Zep e la memoria LanceDB di OpenClaw possono
-  invece arrivare come note già pronte: chiedilo alla tua AI, oppure aggiungi
-  `--as note` sulla riga di comando.
-- **Ripeterla non fa danni.** Ciò che è già entrato viene saltato, quindi puoi ripetere
-  un'importazione dopo aver aggiunto qualcosa al vecchio strumento. Dove lo strumento dà
-  a ogni elemento un proprio id (una pagina di Notion, una memoria di Mem0), palaia lo
-  riconosce anche dopo che l'hai rinominato o spostato, e i link che puntano a esso
-  portano alla nota che ha già. Un elemento il cui testo è cambiato non viene mai
-  importato una seconda volta: l'anteprima indica la nota da aggiornare a mano (per un
-  elemento arrivato con una versione precedente di palaia, o la cui voce in **Da
-  riordinare** è già stata sistemata, dice solo che è già importato). Una pagina che
-  compare due volte nella stessa esportazione entra una volta sola.
+  `imported/<source>/`, nella memoria che hai scelto. Ciò che un'app di chat
+  o un servizio di memoria ricordava di te (claude.ai, ChatGPT, Gemini,
+  MemPalace, Mem0, Zep, Supermemory, la memoria LanceDB di OpenClaw e altri
+  servizi di memoria) arriva come brevi voci elencate in **Da riordinare**
+  in Memorie, che un processo in background trasforma in note (vedi [La tua
+  memoria](/memory/)). Quel processo usa un modello di AI, quindi parte non
+  appena ne scegli uno in **Impostazioni › Modello** (vedi [Strumenti di AI
+  sul tuo server](/ai-tools/)); fino ad allora queste voci restano in **Da
+  riordinare**. Queste voci possono invece arrivare come note già pronte:
+  chiedilo alla tua AI, oppure aggiungi `--as note` sulla riga di comando.
+- **Ripeterla non fa danni.** Ciò che è già entrato viene saltato, quindi
+  puoi ripetere un'importazione dopo aver aggiunto qualcosa al vecchio
+  strumento. Dove lo strumento dà a ogni elemento un proprio id (una pagina
+  di Notion, una memoria di Mem0), palaia lo riconosce anche dopo che l'hai
+  rinominato o spostato, e i link che puntano a esso portano alla nota che
+  ha già. Un elemento il cui testo è cambiato non viene mai importato una
+  seconda volta: l'anteprima indica la nota da aggiornare a mano (per un
+  elemento arrivato con una versione precedente di palaia, o la cui voce in
+  **Da riordinare** è già stata sistemata, dice solo che è già importato).
+  Una pagina che compare due volte nella stessa esportazione entra una volta
+  sola. palaia v2 e basic-memory fanno eccezione: una nota a cui hai
+  cambiato titolo nel vecchio strumento entra una seconda volta, e per una
+  il cui testo è cambiato viene detto solo che è già importata.
 - **Decidi tu se riordinare dopo.** Prima che l'importazione scriva qualcosa, ti viene
   chiesto se palaia deve riordinare la memoria subito dopo: unire i doppioni, mettere le
   note importate al posto giusto e segnare quelle superate come sostituite, oppure

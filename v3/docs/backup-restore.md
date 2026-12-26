@@ -2,8 +2,8 @@
 
 > **Normative.** Implements [SPEC-604](../specs/SPEC-604-backup-restore.md):
 > `GET /api/backup` (`server/src/palaia_hub/backup.py`,
-> `server/src/palaia_hub/backup_api.py`), the dashboard's "Back up" action
-> (`web/src/routes/Home.tsx`), and the offline restore path documented here
+> `server/src/palaia_hub/backup_api.py`), the dashboard's **Download backup**
+> button (`web/src/routes/Backups.tsx`, Settings › Backups), and the offline restore path documented here
 > — plus the first of issue #297's **backup targets**
 > (`server/src/palaia_hub/backup_targets.py`), §5 below, and SPEC-705's
 > **backup encryption** (`server/src/palaia_hub/backup_crypto.py`,
@@ -30,6 +30,9 @@ directory every store in this package persists under
   `automations.yaml`, `automations_outbox.sqlite3`,
   `notifications.sqlite3`, `stash.db`, `directory.db`, `messenger.db`,
   the marketplace caches, `funnel_stats.json`, `mode_audit.jsonl`
+- `credentials.sqlite3`, `targets.yaml`, `agents.yaml`, `agent_rules.json`,
+  `setup.json`, `vault-remotes.json` (§5.7), `backup-key.json` (§6) and
+  everything else under the home that is not named as left out below
 
 **Excluded on purpose: each vault's `.palaia/index.sqlite3`.** It is
 rebuildable state, not a system of record — the notes on disk are the
@@ -42,6 +45,16 @@ opened, a path already exercised on every boot. Proven by
 `server/tests/backup/test_archive.py` (the exclusion itself) and
 `server/tests/e2e/test_spec604_backup_restore.py` (the rebuild, end to
 end, against a real restored home).
+
+**Also excluded: the downloaded embedding models** (`models/fastembed`,
+`models/huggingface`), fetched again on first use, and **the copies of the
+network route's proxy password and Tailscale auth key** in the secret store
+(`network-proxy-password`, `network-tailscale-auth-key`), which the next
+start writes again from the credentials they came from.
+
+**Not included: what add-ons and script steps keep in their Docker
+volumes** (an add-on's data volume is `palaia-addon-<key>-data`). They are
+outside the hub home.
 
 **Not included: a vault registered at a custom path outside the hub
 home.** `VaultRegistry` allows an absolute path anywhere on disk; the
@@ -205,8 +218,10 @@ grew there naturally.
   there is no window where a full copy of a hub's secrets sits in a
   world-readable location server-side.
 - `Cache-Control: no-store` is set on the response.
-- The dashboard's "Back up" button carries the warning in plain language:
-  *this file can act as your hub — store it like you would a password.*
+- The **Download backup** card on Settings › Backups carries the warning in
+  plain language: *Includes private data and access keys. Anyone with the
+  file can use them, so store it like a password.* With a backup password it
+  says instead: *Encrypted with your backup password.*
 
 ## 5. Backup targets (issue #297)
 
@@ -254,8 +269,9 @@ backup:
 - `path` — absolute (the hub runs as a service and in a container, where a
   relative path resolves against an unpredictable cwd). Created on first
   run; `~` is expanded.
-- `keep_last` — retention, `null` to keep everything. Only files matching
-  `palaia-backup-*.tar.gz` are candidates, ordered **by name** (the
+- `keep_last` — retention: 7 when the line is left out, `null` to keep
+  everything. Only files matching `palaia-backup-*.tar.gz` or
+  `palaia-backup-*.zip` are candidates, ordered **by name** (the
   timestamp is fixed-width UTC, so lexicographic order is chronological and
   no mtime a copy rewrote is trusted). Anything else in that directory is
   never touched.
@@ -357,8 +373,8 @@ Every vault is already a git repository. The owner can have the hub push it
 to a repository they own, for example a private GitHub repository: a copy
 of the notes, with their history, off this machine.
 
-- **Set up on the dashboard, not in `config.yaml`**: Settings › Backups, "memories
-  in git", per vault: the repository's HTTPS address, a branch (default
+- **Set up on the dashboard, not in `config.yaml`**: Settings › Backups, card
+  **Copy notes to Git**, per vault: the repository's HTTPS address, a branch (default
   `main`), an optional user name and an access token. The token goes into
   the encrypted secret store, in a table of its own that no external
   server, bot or `/api/secrets` call can name, and is never shown again.
@@ -387,7 +403,7 @@ of the notes, with their history, off this machine.
   only this vault writes.
 - **The vault repository is not reconfigured.** No `git remote` is added, so
   nothing changes for someone who also opens the vault in Obsidian.
-- **When:** "Push now" on Settings › Backups, and on every scheduled pass
+- **When:** **Copy now** on Settings › Backups, and on every scheduled pass
   (§5.5) after the folder targets. Scheduling needs at least one folder
   target, because `interval_hours` without `targets` is refused at load.
 - **Surfaces:** `GET /api/backup/vault-remotes`,

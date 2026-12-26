@@ -5,9 +5,9 @@ translated_from:
   _frontmatter: "930463ee16"
   _intro: "4dba5b2f72"
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
-  who-can-sign-in: "dbe9691599"
-  what-each-connected-tool-can-do: "ed7e5df914"
-  tool-sets: "b0d5ecbb42"
+  who-can-sign-in: "cd2bfdc79b"
+  what-each-connected-tool-can-do: "cb41f509cf"
+  tool-sets: "5e1f560994"
   apps-that-sign-in-with-your-account: "1880b9d558"
   if-something-looks-wrong: "8f4a392543"
 ---
@@ -50,8 +50,9 @@ durchsiehst, Vorschläge annimmst, Tools hinzufügst und all das hier änderst
 — hat eine eigene Anmeldung, getrennt von allem, womit sich eine KI-App
 verbindet. Bei der Ersteinrichtung wird eine Person als Administrator
 angelegt, direkt im Browser. palaia hat genau ein solches Konto: Um später
-sein Passwort zu ändern, führ `palaia oauth set-password` dort aus, wo der
-Hub läuft, oder verbinde stattdessen einen Anmeldedienst (GitHub oder das
+sein Passwort zu ändern, führ `palaia oauth set-password --username <name>`
+dort aus, wo der Hub läuft (in Docker mit `docker exec -it palaia` davor),
+oder verbinde stattdessen einen Anmeldedienst (GitHub oder das
 OpenID Connect deiner Firma). Dann entscheidet die Freigabeliste dieses
 Dienstes, wer sich anmelden darf.
 
@@ -66,8 +67,7 @@ was sie braucht:
   als eins hast.
 - Ob sie nur nachschlagen oder auch speichern und ändern darf.
 
-<!-- screenshot: the connected-clients list, showing each tool's name, last
-     activity, and read/write access -->
+![Die Seite KI-Apps: drei verbundene Apps mit Status und letzter Anfrage, darunter die Apps, die du noch verbinden kannst](./images/access-apps.webp)
 
 Das zählt am meisten, wenn ein Tool an einer weniger vertrauenswürdigen
 Stelle sitzt als dein eigener Laptop — ein geteilter Dienst, etwas, das du
@@ -98,7 +98,7 @@ Tool-Set hakst du an:
   verschwinden soll.
 
 Auch andere Seiten vergeben Dinge nach Tool-Set: wenn du ein Add-on
-installierst (**Erweitert: welche Tool-Sets es bekommen**) und wenn du
+installierst (**Tool-Sets, die es bekommen**, sichtbar ab dem zweiten Tool-Set) und wenn du
 festlegst, wer [Zugangsdaten](/credentials/) nutzen darf (**Wer sie nutzen
 darf › Verbindungen von KI-Apps**). Änderst du ein Tool-Set, verbinden sich
 die Apps daran neu.

@@ -4,9 +4,9 @@ description: Guarda quali sessioni di AI sono attive in questo momento e lascia 
 translated_from:
   _frontmatter: "17f8114202"
   _intro: "4eada4495d"
-  whos-active-right-now: "bc5a2baf6e"
-  letting-sessions-hand-work-to-each-other: "4b2c3be93c"
-  what-you-can-do-about-it: "b698fd6ec8"
+  whos-active-right-now: "76dd3a750e"
+  letting-sessions-hand-work-to-each-other: "a40bd9d029"
+  what-you-can-do-about-it: "ea54bffbea"
 ---
 
 La tua memoria non è solo un posto dove si salvano le cose: le sessioni di AI collegate
@@ -21,8 +21,7 @@ si è fatta viva, con le colonne **Sessione**, **Sta lavorando a** (il compito c
 sessione ha comunicato), **App**, **Ultima attività** e **Stato**. Una sessione rimasta
 in silenzio per un po' compare come **Ferma**, invece di sembrare attiva per sempre.
 
-<!-- screenshot: AI apps › Live sessions, live directory on the left, message
-     flows on the right -->
+![Le sessioni attive delle app di AI: tre sessioni con ciò a cui lavora ciascuna e, sotto, i messaggi tra loro](./images/agents-sessions.webp)
 
 ## Lasciare che le sessioni si passino il lavoro {#letting-sessions-hand-work-to-each-other}
 
@@ -32,7 +31,9 @@ anticipo) e mandarle un breve messaggio: una domanda, un aggiornamento sullo sta
 vero e proprio passaggio di consegne. I contenuti lunghi non viaggiano mai dentro il
 messaggio: il messaggio indica invece dove si trovano già i dettagli nella tua memoria,
 così la sessione che lo riceve legge tutto dall'unico posto in cui è conservato, e non
-da una copia che può diventare vecchia.
+da una copia che può diventare vecchia. Un messaggio viene conservato per 24
+ore (chi lo invia può chiedere fino a sette giorni) e poi viene cancellato,
+letto o no.
 
 Una sessione di Claude Code avviata con il plugin del canale di palaia (vedi
 [Telegram](/telegram/#talk-to-a-claude-code-session)) riceve un messaggio del genere nel
@@ -51,17 +52,18 @@ Tre comandi, sempre disponibili dalla stessa schermata:
 - **Termina la conversazione** (prima apri un messaggio): i messaggi di quella
   conversazione che nessuno ha ancora letto vengono cancellati e non saranno consegnati.
   Non blocca la conversazione: un messaggio inviato dopo passa comunque.
-- **Rimuovi** una sessione dall'elenco. Serve solo a fare ordine nell'elenco: se la
-  sessione è ancora in corso, ricompare alla prossima volta che si fa viva. Non toglie
+- **Rimuovi** una sessione dall'elenco. Il suo ID smette di funzionare: non può più
+  farsi viva né leggere ciò che le è stato inviato. Se è ancora in corso, può
+  registrarsi di nuovo e allora compare con un nuovo ID. Rimuoverla non toglie
   alcun accesso: per farlo, revoca la chiave di accesso o l'accesso dell'app in **App di
   AI** (**Revoca l'accesso**).
 - **Invia un messaggio** tu stesso, come amministratore, a una sessione (il suo ID
   dall'elenco) o a tutte le sessioni (`*`): lo stesso breve messaggio che manderebbe una
-  sessione, compilato tramite un modulo invece che scritto come comandi.
+  sessione, compilato tramite un modulo invece che scritto come comandi. Un
+  messaggio a tutte le sessioni viene rifiutato se a riceverlo sarebbero più di 20.
 
-Questi tre restano apposta solo nella dashboard: sono il tipo di azione che deve sempre
-passare da una schermata per raggiungere la quale hai dovuto accedere, mai solo da un
-messaggio in chat. Una versione in sola lettura della stessa vista è disponibile anche
-dentro un client di chat che la supporta, per dare un'occhiata a cosa succede senza
-passare alla dashboard; tutto ciò che cambia qualcosa deve comunque avvenire dalla
-dashboard stessa.
+Anche un'app a cui hai permesso di [gestire palaia](/manage-palaia/) può fare queste
+tre cose per te. La stessa vista è inoltre disponibile dentro un client di chat che la
+supporta: mostra le sessioni e i titoli dei messaggi, e da lì una sessione può inviare
+un messaggio. Terminare una conversazione o rimuovere una sessione lì non si può: ti
+rimanda alla dashboard.

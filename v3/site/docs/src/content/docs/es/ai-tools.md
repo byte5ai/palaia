@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5ffea00879"
   _intro: "c3093c8288"
   which-tools: "88c6d05752"
-  install-and-sign-in-from-the-dashboard: "2d908e634f"
+  install-and-sign-in-from-the-dashboard: "5f88e50b7f"
   what-palaia-never-touches: "a7cff2003f"
   what-runs-cost: "cb1d89c4c4"
   if-something-doesnt-work: "11aedf0fbc"
@@ -86,6 +86,10 @@ por ejemplo, que inicie la sesión de Claude Code: te da el enlace y el código
 y, con Claude Code y Antigravity, te pide después el código que te muestra el
 navegador. Nunca ve tu contraseña ni los datos de inicio de sesión de la
 herramienta.
+
+Si una [ruta de red](/network-route/) envía una herramienta por un proxy o un
+nodo de salida, su fila dice si palaia puede bloquear cualquier otra salida a
+internet. Una herramienta cuya ruta no funciona no se arranca.
 
 Las filas solo aparecen si palaia se instaló con el instalador
 (`get.palaia.ai`) o con la imagen para Raspberry Pi. Con Docker Compose,

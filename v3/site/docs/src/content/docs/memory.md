@@ -78,8 +78,7 @@ it stays automatic; changing something that already exists can lose
 information if it goes wrong, so a person stays in the loop for every
 instance of it.
 
-<!-- screenshot: a pending proposal in the dashboard, with its diff against
-     the existing note and an approve/reject choice -->
+![A proposal under Needs review: palaia suggests merging two notes and shows why, with Approve and Reject below](./images/memory-review.webp)
 
 ### When a new note looks like an old one
 

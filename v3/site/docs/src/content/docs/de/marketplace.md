@@ -4,16 +4,16 @@ description: Füg jeder verbundenen KI-App auf einmal ein neues Tool hinzu, aus 
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "96f5a24904"
+  browsing-and-installing: "f2c301efaa"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "f8c4670d7a"
-  new-add-on-versions-without-a-palaia-update: "d87721e5ff"
+  keeping-tools-current: "9e0b8bd034"
+  new-add-on-versions-without-a-palaia-update: "cd7555ff51"
   the-browser: "26a3b5d41e"
-  finance: "1c92a61705"
-  x: "ff2af41569"
-  if-nothing-here-fits: "8849d7032a"
+  finance: "35994a5975"
+  x: "50e5a62e7e"
+  if-nothing-here-fits: "bad45fd7ca"
 ---
 
 Dein Gedächtnis ist eine Art Tool, das eine KI nutzen kann. Unter
@@ -37,9 +37,10 @@ Hinweis „Nicht von palaia geprüft“. Namen, Beschreibungen und Einstellungen
 von palaias eigenen Add-ons erscheinen in der Sprache des Dashboards, und die Suche
 findet sie auch in dieser Sprache.
 
-Jede Add-on-Karte unter **Entdecken** hat einen Knopf **Installieren**. Bei
-Skills, Plugins und Claude-Desktop-Erweiterungen heißt er stattdessen
-**Einrichten** und führt dich zur Seite KI-Apps. Der Knopf öffnet die
+Unter **Entdecken** hat jede Add-on-Karte einen Knopf **Installieren**; ein
+Add-on, das du schon installiert hast, ist mit **Installiert** markiert und hat
+stattdessen **Verwalten**. Bei Skills, Plugins und Claude-Desktop-Erweiterungen
+heißt der Knopf **Einrichten** und führt dich zur Seite KI-Apps. Der Knopf öffnet die
 Bestätigung direkt auf der Karte, eine Installation passiert also nie
 stillschweigend. Sie sagt in einfachen Worten, was das Add-on braucht
 (Internetzugang, eine Anmeldung), wo es läuft oder mit welchem Host es sich
@@ -73,8 +74,7 @@ jedes Add-on, wenn sich seine Adresse, sein Zugriff oder seine Herkunft
 geändert hat: Die Karte sagt dann neu, wer dahintersteht, bevor du
 bestätigst.
 
-<!-- screenshot: the install confirmation screen for a container-based tool,
-     showing its declared permissions -->
+![Das Add-on Browser vor der Installation: was es braucht, weitere Einstellungen und der Knopf Jetzt installieren](./images/marketplace-install.webp)
 
 Braucht ein Tool etwas von dir, um zu funktionieren — einen Kontoschlüssel,
 eine Projekt-ID —, baut das Dashboard dafür ein einfaches Formular aus dem,
@@ -224,9 +224,10 @@ ausblendest; eine neuere Version bringt ihn zurück. Ein Tool, das sich nur mit 
 Adresse verbindet, bekommt keinen Update-Hinweis; wer es betreibt,
 aktualisiert es unter dieser Adresse.
 
-Die Bestätigung zeigt den Zugriff, den die neue Version bekommt, und listet,
-welche deiner Einstellungen sie behält, welche sie nicht mehr nutzt (palaia
-löscht sie) und welche sie anders aufbewahren würde. Sie sagt auch, woher die
+Die Bestätigung zeigt den Zugriff, den die neue Version bekommt. Sie sagt, dass
+deine Einstellungen bleiben, wie sie sind, oder nennt die, die die neue Version
+nicht mehr nutzt (palaia löscht sie), die, die sie anders aufbewahren würde, und
+neue, die du danach setzen musst. Sie sagt auch, woher die
 neue Version kommt und ob palaia sie geprüft hat. Eine Einstellung, die
 die neue Version anders aufbewahrt (zum Beispiel ein Schlüssel, der zu einer
 normalen Einstellung geworden ist), lässt sich nicht übernehmen: In diesem
@@ -267,8 +268,8 @@ zu warten.
   stimmt: Der Katalog ließ sich nicht laden (etwa ohne Internet) oder
   Versionen wurden zurückgehalten. Dann zeigt es den Katalog, den dein Server
   zuletzt geladen hat, oder den, der mit deiner palaia-Version kam, und einen
-  Knopf **Erneut prüfen**. Der Grund für die Server-Admins steht als
-  eingeklappte Notiz am Ende von Entdecken. Aus einem Katalog, den palaia
+  Knopf **Erneut prüfen**. Der
+  Grund steht in diesem Hinweis eingeklappt unter **Für die Server-Verwaltung**. Aus einem Katalog, den palaia
   nicht prüfen konnte, wird nichts installiert.
 - Eine KI-App, der du erlaubt hast, [palaia zu verwalten](/manage-palaia/),
   kann den Katalog auch neu laden und sagt dir, woher die Liste kommt.
@@ -338,7 +339,9 @@ andere Add-on.
   Add-on fragt sie in dieser Reihenfolge. Ein Dienst, der einen Schlüssel
   braucht, zeigt sein Schlüsselfeld direkt darunter. Die Voreinstellung braucht
   keinen Schlüssel: Wechselkurse von der EZB, Suche nach Aktien und ETFs
-  über Name, ISIN oder WKN und Krypto-Kurse. Dienste, die ein eigenes Konto
+  über Name, ISIN oder WKN und Krypto-Kurse. Kurse für Aktien und ETFs liefert
+  sie nicht: Dafür hakst du einen Dienst mit eigenem Konto an (EODHD für
+  Deutschland und Europa; Massive, EODHD oder Alpha Vantage für die USA). Dienste, die ein eigenes Konto
   brauchen (EODHD, Massive, Alpha Vantage, CoinTracking) oder einen
   optionalen Schlüssel nehmen (CoinMarketCap, CoinGecko, OpenFIGI), haben
   ein Feld dafür: Du gibst den Schlüssel einmal ein, palaia speichert ihn
@@ -383,7 +386,9 @@ Archivzugriff. X berechnet Anfragen. Leg zuerst ein
 [Ausgabenlimit](https://docs.x.com/x-api/getting-started/pricing) fest.
 
 Für öffentliche Recherche gib im Installationsformular das Bearer-Token
-deiner X-App ein. Verbinde nur KI-Apps, die den zurückgegebenen Text
+deiner X-App ein. Um nach deinem eigenen Konto („me“) zu fragen oder zu
+veröffentlichen, trag auch Key und Key-Secret deiner X-App sowie dein
+Nutzer-Access-Token und dessen Secret ein. Verbinde nur KI-Apps, die den zurückgegebenen Text
 verarbeiten dürfen. Behandle Posts als Inhalte von Dritten. Halte
 Kontogeheimnisse aus dem Chat heraus.
 
@@ -403,7 +408,9 @@ https-Adresse des MCP-Servers des Tools ein und installiere es wie jedes
 andere Add-on. Es ist als **Von dir hinzugefügt** markiert: palaia hat es
 nicht geprüft. Nutzt später ein Add-on aus einer Liste dieselbe ID, bietet
 Entdecken dieses an und zeigt deines am Ende unter **Von dir hinzugefügt,
-nicht angeboten**, wo du es entfernen kannst.
+nicht angeboten**, wo du es entfernen kannst. Für alle anderen Einträge, die du
+hinzugefügt hast, hat die Seite keinen Entfernen-Knopf; eine KI-App, der du
+erlaubt hast, palaia zu verwalten, kann sie entfernen.
 
 Du kannst auch eine KI-App bitten, der du erlaubt hast,
 [palaia zu verwalten](/manage-palaia/) (**KI-Apps › palaia verwalten**): Gib

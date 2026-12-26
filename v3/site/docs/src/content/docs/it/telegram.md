@@ -5,11 +5,11 @@ translated_from:
   _frontmatter: "2bd0f2f21a"
   _intro: "71f71222b1"
   what-happens-to-a-message: "2d063e1c2a"
-  set-up-a-bot: "eb1438546f"
+  set-up-a-bot: "acc1d1d922"
   decide-where-messages-go: "f9a1cdb0bf"
   let-an-ai-tool-answer: "ae2d870948"
   keep-an-eye-on-it: "eab37322b6"
-  talk-to-a-claude-code-session: "74c623f441"
+  talk-to-a-claude-code-session: "3b191a00ce"
 ---
 
 palaia può gestire i tuoi bot Telegram. Un messaggio che qualcuno manda a uno di essi
@@ -49,7 +49,7 @@ loro solo nel modo in cui li hai indirizzati.
 
 1. **Crea il bot.** Su Telegram, scrivi a [@BotFather](https://t.me/botfather), crea un
    bot e copia il token che ti dà.
-2. **Aggiungilo nella dashboard.** Apri **Telegram**, scegli **Aggiungi un bot**, dagli
+2. **Aggiungilo nella dashboard.** Apri **Impostazioni › Telegram**, scegli **Aggiungi un bot**, dagli
    un nome breve (per esempio `support`) e incolla il token. Il token viene conservato
    cifrato sul tuo hub e non viene mai più mostrato.
    In **Come i messaggi arrivano a palaia**, scegli:
@@ -154,8 +154,9 @@ arriva nella chat, e tu rispondi `yes` o `no` con il codice breve che mostra. An
 terminale continua a chiedere; vale la prima risposta. Le risposte di chi non è
 nell'elenco vengono ignorate, e una risposta vale una sola volta e solo per una
 domanda ancora aperta. Indica solo persone a cui lasceresti usare la tua
-tastiera. Solo il proprietario che ha effettuato l'accesso può cambiare chi è
-nell'elenco.
+tastiera. Per cambiare chi è nell'elenco serve l'accesso alla
+dashboard: puoi farlo solo tu, dopo aver effettuato l'accesso, oppure un'app a cui hai
+permesso di [gestire palaia](/manage-palaia/).
 
 **Messaggi da altri agenti.** Anche altre sessioni di AI collegate a palaia possono
 mandare [messaggi](/agents-messages/) a questa sessione. Quando il set di strumenti ha

@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "bdac49a8f3"
+  what-you-can-count-on: "f88f599d12"
   three-ways-in: "07fe3b40a2"
   every-source: "c37f73c4b7"
 ---
@@ -41,28 +41,31 @@ para esto, así que no necesitas conocer los detalles de abajo.
   de una herramienta, por ejemplo una biblioteca de notas que también guarda
   los archivos de memoria de Claude Code, te pregunta a cuál te refieres en
   vez de adivinar y dejar fuera tus notas.
-- **Solo añade.** Las notas van a su propia carpeta, `imported/<source>/`, en
-  la memoria que elegiste. Lo que una app de chat o un servicio de memoria
-  recordaba de ti (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep,
+- **Solo añade.** Las notas van a su propia carpeta, `imported/<source>/`,
+  en la memoria que elegiste. Lo que una app de chat o un servicio de
+  memoria recordaba de ti (claude.ai, ChatGPT, Gemini, MemPalace, Mem0, Zep,
   Supermemory, la memoria LanceDB de OpenClaw y otros servicios de memoria)
   entra como entradas cortas que aparecen en **Por ordenar**, en Memorias,
-  para que un proceso en segundo plano las convierta en notas (consulta
-  [Tu memoria](/memory/)). Ese proceso usa un modelo de IA, así que empieza
-  cuando eliges uno en **Ajustes › Modelo** (consulta
-  [Herramientas de IA en tu servidor](/ai-tools/)); hasta entonces, esas
-  entradas se quedan en **Por ordenar**. MemPalace, Mem0, Zep y la memoria
-  LanceDB de OpenClaw también pueden entrar directamente como notas
-  terminadas: pídeselo a tu IA o añade `--as note` en la línea de comandos.
+  para que un proceso en segundo plano las convierta en notas (consulta [Tu
+  memoria](/memory/)). Ese proceso usa un modelo de IA, así que empieza
+  cuando eliges uno en **Ajustes › Modelo** (consulta [Herramientas de IA en
+  tu servidor](/ai-tools/)); hasta entonces, esas entradas se quedan en
+  **Por ordenar**. Esas entradas también pueden entrar directamente como
+  notas terminadas: pídeselo a tu IA o añade `--as note` en la línea de
+  comandos.
 - **Repetirlo es seguro.** Lo que ya entró antes se salta, así que puedes
   repetir una importación después de añadir cosas en la herramienta antigua.
   Cuando la herramienta da a cada elemento su propio id (una página de
-  Notion, una memoria de Mem0), palaia lo reconoce aunque lo hayas renombrado
-  o movido, y los enlaces a él llevan a la nota que ya tiene. Un elemento
-  cuyo texto cambió nunca se importa por segunda vez: la vista previa indica
-  la nota que tienes que actualizar a mano (si el elemento entró con una
-  versión anterior de palaia, o si su entrada en **Por ordenar** ya se
-  ordenó, solo dice que ya está importado). Una página que aparece dos veces
-  en una misma exportación entra una sola vez.
+  Notion, una memoria de Mem0), palaia lo reconoce aunque lo hayas
+  renombrado o movido, y los enlaces a él llevan a la nota que ya tiene. Un
+  elemento cuyo texto cambió nunca se importa por segunda vez: la vista
+  previa indica la nota que tienes que actualizar a mano (si el elemento
+  entró con una versión anterior de palaia, o si su entrada en **Por
+  ordenar** ya se ordenó, solo dice que ya está importado). Una página que
+  aparece dos veces en una misma exportación entra una sola vez. palaia v2 y
+  basic-memory son la excepción: una nota a la que cambiaste el título en la
+  herramienta antigua entra por segunda vez, y de una cuyo texto cambió solo
+  se dice que ya está importada.
 - **Tú decides si se ordena después.** Antes de que la importación escriba
   nada, te pregunta si palaia debe ordenar la memoria después: unir
   duplicados, colocar las notas importadas donde corresponde y marcar como

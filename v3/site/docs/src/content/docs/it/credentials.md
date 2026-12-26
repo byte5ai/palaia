@@ -11,7 +11,7 @@ translated_from:
   use-it-from-your-scripts: "e93ae0261a"
   walkthrough-higgsfield: "22203fe476"
   when-a-request-is-refused: "6673019bae"
-  behind-an-outbound-proxy: "e0572d850d"
+  behind-an-outbound-proxy: "c9c45d435d"
   the-palaia-command-on-your-computer: "1dd03c0523"
 ---
 
@@ -139,7 +139,7 @@ Fuori dalla rete di casa, questo funziona attraverso il tuo accesso cloud
    impostazioni API di Higgsfield.
 3. Spunta il computer su cui crei i video e, se vuoi, il set di strumenti
    attraverso cui si collega la tua app di AI.
-4. Facoltativo: aggiungi una regola **POST su /** con un limite giornaliero,
+4. Facoltativo: aggiungi una regola **POST a /** con un limite giornaliero,
    così uno script fuori controllo non può consumare i tuoi crediti.
 5. Sul computer: `palaia run -- python make_video.py`. Le librerie Python e
    JavaScript di Higgsfield trovano da sole i valori segnaposto in `HF_KEY`,
@@ -164,8 +164,9 @@ che dice il perché, e la schermata Credenziali la mostra nella cronologia:
 
 ## Dietro un proxy in uscita {#behind-an-outbound-proxy}
 
-Se il tuo palaia raggiunge internet solo attraverso un proxy
-(l'impostazione `HTTPS_PROXY`, comune nelle reti aziendali), le chiavi
+Se il tuo palaia raggiunge internet solo attraverso un proxy (il percorso
+**Proxy** in [Impostazioni › Percorso di rete](/network-route/), o
+l'impostazione `HTTPS_PROXY`, comune nelle reti aziendali), le chiavi
 vanno comunque solo a indirizzi fuori dalle tue reti private. palaia cerca
 da sé dove punta il nome del servizio, controlla quell'indirizzo e chiede
 al proxy di collegarsi esattamente a quell'indirizzo, non al nome.
@@ -178,8 +179,9 @@ Per questo palaia deve poter risolvere il nome del servizio. Un proxy che
 consente solo connessioni a nomi che conosce rifiuta una connessione a un
 indirizzo nudo. La richiesta allora fallisce con "could not be reached
 through the hub's outbound proxy", e la chiave non va da nessun'altra
-parte. Sul proxy, consenti le connessioni agli indirizzi del servizio. Le
-chiavi non passano attraverso un proxy SOCKS; usa un proxy HTTP o HTTPS.
+parte. Sul proxy, consenti le connessioni agli indirizzi del servizio. Un proxy SOCKS indicato in `HTTPS_PROXY` non può trasportare chiavi: usa lì un
+proxy HTTP o HTTPS, oppure inserisci il proxy SOCKS in **Impostazioni ›
+Percorso di rete**.
 
 ## Il comando `palaia` sul tuo computer {#the-palaia-command-on-your-computer}
 

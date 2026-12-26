@@ -35,6 +35,9 @@ app and looks at one prefix:
 | `/api/*` | **yes**, except the allowlist below | the admin surface: vault contents, tokens, hooks, mode changes |
 | `/api/health`, `/api/info` | no | a liveness probe, and the non-secret "how do I sign in here" answer the sign-in page itself needs |
 | `/api/events` | **yes** | the live stream carries vault activity, note titles and mode changes |
+| `/api/gateway/upstream-oauth/callback` | the route decides | the outside service's redirect arrives from another site; without a session its page asks the owner to sign in and completes nothing |
+| `/gateway/*` | no | devices carry their own device key |
+| `/telegram/webhook/*` | no | Telegram sends its own secret header |
 | `/oauth/*` | no | the door itself — gating it would be a lock-out |
 | `/mcp/*` | no | MCP clients carry their own bearer/OAuth access tokens, verified in the gateway |
 | the dashboard build (`/`, static files) | no | the shell is not a secret; every byte of data it renders comes from `/api/*` |
@@ -59,6 +62,14 @@ creates the account — would be unreachable and a fresh hub would be a brick.
 The check is made per request against the live store, so the gate closes on
 the next call after the wizard creates the owner; no restart.
 
+Some actions need a signed-in owner in **every** mode, also where the gate is
+off (403 without one): credentials, approving devices, setting the backup
+password, copying notes to Git, sign-ins to outside servers, stored secrets
+used by agent targets or the Telegram approval relay, keys that may manage
+palaia (`hub:admin`), who may approve tool use from Telegram, and changing
+agent rules. An admin tool call by a key that may manage palaia counts as the
+owner for the routes the admin tools reach.
+
 ## 4. CSRF on the REST surface
 
 State-changing methods (`POST`/`PUT`/`PATCH`/`DELETE`) under `/api/*` must
@@ -82,7 +93,8 @@ methods (issue #587, `palaia_hub.security.cross_site`), because a hub
 without the gate — Private without dashboard sign-in — has no token to check:
 
 - `POST`, `PUT` and `PATCH` must say `Content-Type: application/json`, with
-  or without a body (415 otherwise). A form or a `no-cors` fetch on another
+  or without a body (415 otherwise; the dashboard's import upload also sends
+  `application/zip` and `application/octet-stream`). A form or a `no-cors` fetch on another
   site cannot send that without a CORS preflight, and palaia grants none.
   The dashboard sends `{}` for a change that takes no input; a script that
   calls such a route needs the header too (`curl -H 'Content-Type:
@@ -95,6 +107,9 @@ without the gate — Private without dashboard sign-in — has no token to check
 `DELETE` is held only to the second rule: the dashboard sends it without a
 body, and no browser sends one across sites without the preflight. `/mcp`,
 `/oauth` and `/telegram/webhook` are not under `/api/` and not affected.
+
+A WebSocket under `/api/` needs a one-time ticket for its path in every mode,
+and a browser handshake marked as coming from another site is refused.
 
 ## 5. Open mode, and issue #242
 

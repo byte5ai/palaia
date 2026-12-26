@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "5ffea00879"
   _intro: "c3093c8288"
   which-tools: "88c6d05752"
-  install-and-sign-in-from-the-dashboard: "2d908e634f"
+  install-and-sign-in-from-the-dashboard: "5f88e50b7f"
   what-palaia-never-touches: "a7cff2003f"
   what-runs-cost: "cb1d89c4c4"
   if-something-doesnt-work: "11aedf0fbc"
@@ -77,6 +77,10 @@ scelta, un'app di AI non può fare l'accesso a Grok Build al posto tuo.
 può fare lo stesso per te. Chiedile per esempio di far accedere Claude Code: ti dà il
 link e il codice e, per Claude Code e Antigravity, ti chiede il codice che il browser ti
 mostra dopo. Non vede mai la tua password né i dati di accesso dello strumento.
+
+Se un [percorso di rete](/network-route/) fa passare uno strumento da un proxy o
+da un nodo di uscita, la sua riga dice se palaia può bloccare ogni altra uscita
+verso internet. Uno strumento il cui percorso non funziona non viene avviato.
 
 Le righe compaiono solo se palaia è stato installato con l'installer (`get.palaia.ai`)
 o con l'immagine per Raspberry Pi. Con Docker Compose, Synology o un app store non c'è

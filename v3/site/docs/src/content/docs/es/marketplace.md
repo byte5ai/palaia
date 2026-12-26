@@ -4,16 +4,16 @@ description: Añade una herramienta nueva a todas las apps de IA conectadas a la
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "96f5a24904"
+  browsing-and-installing: "f2c301efaa"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "f8c4670d7a"
-  new-add-on-versions-without-a-palaia-update: "d87721e5ff"
+  keeping-tools-current: "9e0b8bd034"
+  new-add-on-versions-without-a-palaia-update: "cd7555ff51"
   the-browser: "26a3b5d41e"
-  finance: "1c92a61705"
-  x: "ff2af41569"
-  if-nothing-here-fits: "8849d7032a"
+  finance: "35994a5975"
+  x: "50e5a62e7e"
+  if-nothing-here-fits: "bad45fd7ca"
 ---
 
 Tu memoria es un tipo de herramienta que una IA puede usar. En
@@ -37,9 +37,10 @@ por palaia». Los nombres, las descripciones y los ajustes de los complementos
 propios de palaia aparecen en el idioma del panel, y la búsqueda también los encuentra en ese
 idioma.
 
-Cada tarjeta de complemento en **Explorar** tiene un botón **Instalar**. En
-las skills, los plugins y las extensiones de Claude Desktop pone **Configurar**
-y te lleva a la página Apps de IA. El botón abre la confirmación en la propia
+En **Explorar**, cada tarjeta de complemento tiene un botón **Instalar**; uno
+que ya tienes instalado lleva la marca **Instalado** y tiene en su lugar
+**Gestionar**. En las skills, los plugins y las extensiones de Claude Desktop
+el botón pone **Configurar** y te lleva a la página Apps de IA. El botón abre la confirmación en la propia
 tarjeta, así que nada se instala sin que te enteres. Dice en lenguaje sencillo
 qué necesita el complemento (acceso a internet, un inicio de sesión), dónde se
 ejecuta o a qué host se conecta y qué ajustes no puede dejar sin rellenar. Tú
@@ -70,8 +71,7 @@ no instala nada y te enseña la nueva. Lo mismo vale para cualquier
 complemento si cambió su dirección, su acceso o su procedencia: la tarjeta
 vuelve a decir quién está detrás antes de que confirmes.
 
-<!-- screenshot: the install confirmation screen for a container-based tool,
-     showing its declared permissions -->
+![El complemento Browser antes de instalarlo: qué necesita, más ajustes y el botón para instalarlo](./images/marketplace-install.webp)
 
 Si una herramienta necesita algo de ti para funcionar (la clave de una
 cuenta, el ID de un proyecto), el panel crea un formulario sencillo a partir
@@ -96,7 +96,7 @@ Browser: sus sesiones iniciadas). Si vuelves a instalar el complemento, ahí
 están otra vez. El cuadro de diálogo de quitar tiene una casilla **También
 borrar sus datos … para siempre** por si quieres que desaparezcan también. Los
 datos conservados aparecen en la pestaña Instalados bajo **Datos
-conservados**, con **Volver a instalar** y un botón de papelera para
+conservados**, con **Instalar de nuevo** y un botón de papelera para
 borrarlos para siempre.
 Si el complemento se instaló o se quitó de nuevo mientras un cuadro de
 diálogo de eliminación estaba abierto, palaia no borra nada y muestra la lista
@@ -218,9 +218,10 @@ ocultes el aviso; una versión más nueva lo trae de vuelta. Una herramienta que
 conecta a una dirección no recibe aviso de actualización; la actualiza quien
 la ejecuta en esa dirección.
 
-La confirmación muestra el acceso que recibe la nueva versión y lista qué
-ajustes tuyos conserva, cuáles ya no usa (palaia los borra) y cuáles
-guardaría de otra forma. También dice de dónde viene la nueva versión y si
+La confirmación muestra el acceso que recibe la nueva versión. Dice que tus
+ajustes se quedan como están, o nombra los que la nueva versión ya no usa
+(palaia los borra), los que guardaría de otra forma y los nuevos que tienes que
+fijar después. También dice de dónde viene la nueva versión y si
 palaia la ha revisado. Un ajuste que la nueva versión guarda de otra forma
 (por ejemplo, una clave que pasó a ser un ajuste normal) no se puede
 trasladar: solo en ese caso, quita la herramienta y vuelve a instalarla. Para
@@ -257,8 +258,8 @@ próxima versión de palaia.
   el catálogo no se pudo cargar (por ejemplo, sin internet) o se retuvieron
   versiones. Entonces muestra el catálogo que tu servidor cargó por última
   vez, o el que vino con tu versión de palaia, y un botón **Comprobar de
-  nuevo**. El motivo para quien administra el servidor está en una nota
-  plegada al final de Explorar. No se instala nada de un catálogo que palaia
+  nuevo**. El
+  motivo está plegado en ese aviso, bajo **Para quien administra el servidor**. No se instala nada de un catálogo que palaia
   no pudo comprobar.
 - Una app de IA a la que hayas permitido [administrar palaia](/manage-palaia/)
   también puede volver a cargar el catálogo y te dice de dónde viene la
@@ -331,7 +332,9 @@ complemento.
   complemento les pregunta en ese orden. Un servicio que necesita clave
   muestra su campo de clave justo debajo. Lo predeterminado
   no necesita clave: tipos de cambio del BCE, búsqueda de acciones y ETF por
-  nombre, ISIN o WKN, y precios de criptomonedas. Los servicios que necesitan
+  nombre, ISIN o WKN, y precios de criptomonedas. No da precios de acciones ni
+  de ETF: para eso, marca un servicio con tu propia cuenta (EODHD para Alemania
+  y Europa; Massive, EODHD o Alpha Vantage para EE. UU.). Los servicios que necesitan
   tu propia cuenta (EODHD, Massive, Alpha Vantage, CoinTracking) o admiten una
   clave opcional (CoinMarketCap, CoinGecko, OpenFIGI) tienen un campo para
   ella: escribes la clave una vez, palaia la guarda cifrada y nunca te la
@@ -374,7 +377,9 @@ acceso al archivo. X cobra por las solicitudes. Pon antes un
 [límite de gasto](https://docs.x.com/x-api/getting-started/pricing).
 
 Para investigar contenido público, escribe el bearer token de tu app de X en
-el formulario de instalación. Conecta solo apps de IA que tengan permiso para
+el formulario de instalación. Para preguntar por tu propia cuenta («me») o para
+publicar, escribe también la clave y la clave secreta de tu app de X y tu token
+de acceso de usuario con su secreto. Conecta solo apps de IA que tengan permiso para
 procesar el texto que se devuelve. Trata las publicaciones como contenido de
 terceros. No pongas los secretos de la cuenta en un chat.
 
@@ -394,7 +399,9 @@ la dirección https del servidor MCP de la herramienta e instálala como
 cualquier otro complemento. Aparece marcada como **Añadido por ti**: palaia
 no la ha revisado. Si más tarde un complemento de una lista usa el mismo ID,
 Explorar ofrece ese y muestra el tuyo al final, en **Añadidos por ti, no
-ofrecidos**, donde puedes eliminarlo.
+ofrecidos**, donde puedes eliminarlo. Para cualquier otra entrada que hayas
+añadido, la página no tiene botón para quitarla; puede hacerlo una app de IA a
+la que hayas permitido administrar palaia.
 
 También puedes pedírselo a una app de IA a la que hayas permitido
 [administrar palaia](/manage-palaia/) (**Apps de IA › Administrar palaia**):

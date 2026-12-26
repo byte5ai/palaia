@@ -4,9 +4,9 @@ description: Sieh, welche KI-Sitzungen gerade aktiv sind, und lass sie sich übe
 translated_from:
   _frontmatter: "17f8114202"
   _intro: "4eada4495d"
-  whos-active-right-now: "bc5a2baf6e"
-  letting-sessions-hand-work-to-each-other: "4b2c3be93c"
-  what-you-can-do-about-it: "b698fd6ec8"
+  whos-active-right-now: "76dd3a750e"
+  letting-sessions-hand-work-to-each-other: "a40bd9d029"
+  what-you-can-do-about-it: "ea54bffbea"
 ---
 
 Dein Gedächtnis ist nicht nur ein Ort, an dem Dinge gespeichert werden.
@@ -22,8 +22,7 @@ KI-Sitzung auf, die sich gemeldet hat, mit den Spalten **Sitzung**,
 **Zuletzt gesehen** und **Status**. Eine Sitzung, die eine Weile still war,
 erscheint als **Inaktiv**, statt für immer aktiv auszusehen.
 
-<!-- screenshot: AI apps › Live sessions, live directory on the left, message
-     flows on the right -->
+![Aktive Sitzungen unter KI-Apps: drei Sitzungen und woran sie arbeiten, darunter die Nachrichten zwischen ihnen](./images/agents-sessions.webp)
 
 ## Sitzungen Arbeit übergeben lassen {#letting-sessions-hand-work-to-each-other}
 
@@ -35,7 +34,9 @@ Nachricht schicken: eine Frage, einen Zwischenstand oder eine echte
 Die Nachricht zeigt stattdessen auf die Stelle in deinem Gedächtnis, an der
 die Details schon liegen. So liest die empfangende Sitzung alles an dem
 einen Ort, an dem es aufbewahrt wird, und nicht aus einer Kopie, die
-veralten kann.
+veralten kann. Eine Nachricht
+bleibt 24 Stunden erhalten (der Absender kann bis zu sieben Tage verlangen)
+und wird dann gelöscht, ob gelesen oder nicht.
 
 Eine Claude-Code-Sitzung, die mit palaias Channel-Plugin gestartet wurde
 (siehe [Telegram](/telegram/#talk-to-a-claude-code-session)), bekommt so
@@ -56,18 +57,20 @@ Drei Bedienelemente, immer auf demselben Bildschirm:
   dieser Unterhaltung, die noch niemand gelesen hat, werden gelöscht und
   nicht zugestellt. Die Unterhaltung wird dadurch nicht gesperrt: Eine
   Nachricht, die danach darin gesendet wird, kommt trotzdem an.
-- **Entfernen** nimmt eine Sitzung aus der Liste. Das räumt nur die Liste
-  auf: Läuft die Sitzung noch, taucht sie beim nächsten Melden wieder auf.
-  Es entzieht keinen Zugriff. Dafür widerrufst du den Zugangsschlüssel oder
+- **Entfernen** nimmt eine Sitzung aus der Liste. Ihre ID gilt dann nicht
+  mehr: Sie kann sich nicht mehr melden und nicht mehr lesen, was an sie
+  geschickt wurde. Läuft sie noch, kann sie sich neu registrieren und
+  erscheint dann mit einer neuen ID. Entfernen entzieht keinen Zugriff. Dafür widerrufst du den Zugangsschlüssel oder
   die Anmeldung der App unter **KI-Apps** (**Zugriff entziehen**).
 - **Nachricht senden**: Schick selbst, als Administrator, eine Nachricht an
   eine Sitzung (ihre ID aus der Liste) oder an alle Sitzungen (`*`). Das ist
   dieselbe Kurznachricht, die auch eine Sitzung senden würde, nur über ein
-  Formular ausgefüllt statt als Befehle getippt.
+  Formular ausgefüllt statt als Befehle getippt. Eine Nachricht an alle
+  Sitzungen wird abgelehnt, wenn mehr als 20 sie bekämen.
 
-Diese drei gibt es absichtlich nur im Dashboard. Solche Aktionen sollen
-immer über einen Bildschirm laufen, für den du dich anmelden musstest, nie
-allein über eine Chatnachricht. Eine Nur-Lese-Fassung derselben Ansicht
-gibt es auch in Chat-Programmen, die das unterstützen, damit du kurz
-nachsehen kannst, was los ist, ohne ins Dashboard zu wechseln. Alles, was
-etwas ändert, muss weiterhin im Dashboard selbst passieren.
+Eine App, die [palaia verwalten](/manage-palaia/) darf, kann diese drei
+Dinge auch für dich tun. Dieselbe Ansicht gibt es außerdem in
+Chat-Programmen, die das unterstützen: Sie zeigt die Sitzungen und die
+Überschriften der Nachrichten, und eine Sitzung kann von dort eine Nachricht
+senden. Eine Unterhaltung beenden oder eine Sitzung entfernen geht dort
+nicht; dafür führt sie dich ins Dashboard.

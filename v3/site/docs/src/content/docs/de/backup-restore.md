@@ -4,15 +4,15 @@ description: Ein Knopf lädt eine Kopie deiner Gedächtnisse und Einstellungen h
 translated_from:
   _frontmatter: "1873ccff3f"
   _intro: "e3b0c44298"
-  back-up: "ebbb1eaf93"
+  back-up: "89d8f4b0e2"
   encrypt-your-backups-with-a-password: "2d56b2c294"
-  have-palaia-write-the-file-for-you: "6405031cd0"
-  back-up-on-a-schedule: "14f4bd231e"
+  have-palaia-write-the-file-for-you: "d83df780a5"
+  back-up-on-a-schedule: "ad3fd601e2"
   copy-notes-to-git: "47ec6a52b8"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
-  a-backup-without-a-password-targz: "7dd6449111"
+  a-backup-without-a-password-targz: "5ae1d271bf"
   not-yet-supported: "cd93988382"
 ---
 
@@ -28,6 +28,11 @@ Ein Gedächtnis, das du in einem eigenen Ordner angelegt hast (die Option
 **Ordner** beim Anlegen), ist nicht in dieser Datei. Einstellungen › Backups
 nennt jedes solche Gedächtnis mit seinem Ordner; diese Ordner sicherst du
 selbst.
+
+Was ein Add-on für sich selbst speichert (zum Beispiel ein Depot oder eine
+Merkliste, die du darin führst), ist ebenfalls nicht in dieser Datei: Es
+liegt außerhalb des Datenordners von palaia. Es bleibt auf dem Rechner, auf
+dem es ist; auf einem neuen Rechner fängt das Add-on also leer an.
 
 **Ohne Backup-Passwort bewahrst du diese Datei auf wie ein Passwort.** Sie
 enthält private Daten und Zugangsschlüssel: Wer sie hat, kann alles darin
@@ -69,8 +74,7 @@ herunterlädt, um Notizen nach Bedeutung zu finden (etwa 90 MB), wird erneut
 heruntergeladen, wenn eine wiederhergestellte Installation es zum ersten Mal
 braucht. Dass beides fehlt, kostet dich nichts.
 
-<!-- screenshot: Settings › Backups with the Download backup button and its
-     security note visible -->
+![Die Seite Backups in den Einstellungen mit dem Knopf Backup herunterladen, dem Hinweis, dass die Datei Zugangsschlüssel enthält, und darunter dem Backup-Passwort](./images/backup-download.webp)
 
 ## Backups mit einem Passwort verschlüsseln {#encrypt-your-backups-with-a-password}
 
@@ -137,7 +141,8 @@ Mit `name` sprichst du diesen Ordner an: Kleinbuchstaben, Ziffern und
 Bindestriche. `path` muss der vollständige Pfad sein, wie palaia ihn sieht
 (in Docker der Pfad im Container; siehe unten), und der Ordner wird
 angelegt, falls es ihn nicht gibt. `keep_last` löscht die ältesten
-Backup-Dateien in diesem Ordner, sobald es mehr als so viele sind. Jede
+Backup-Dateien in diesem Ordner, sobald es mehr als so viele sind; ohne eine
+Zeile `keep_last` behält palaia die neuesten 7. Jede
 Datei namens `palaia-backup-….tar.gz` oder `palaia-backup-….zip` zählt mit,
 auch eine, die du selbst dort hinlegst; gib palaia also einen eigenen
 Ordner. Andere Dateien werden nie angefasst. Schreib `keep_last: null`, um
@@ -279,8 +284,7 @@ du wie jedes andere an eine Benachrichtigung weiterleiten kannst —
 einschließlich der Unterscheidung, ob es ein geplantes war oder eins, das du
 gestartet hast.
 
-<!-- screenshot: Settings › Backups — the configured folders, each with its
-     last backup and a "Back up now" action, and the schedule below -->
+![Automatische Backups mit einem Ordner: das letzte Backup, der Knopf Jetzt sichern und der nächste Lauf](./images/backup-folders.webp)
 
 ## Notizen nach Git kopieren {#copy-notes-to-git}
 
@@ -514,7 +518,9 @@ läuft (`1000`); ohne es kann palaia nach einer Wiederherstellung aus einem
 
 Öffne das Dashboard, sobald es wieder läuft — alles sollte genau so
 aussehen wie zu dem Zeitpunkt, als du das Backup gemacht hast,
-einschließlich deiner verbundenen Tools. Auf einem ganz neuen Rechner
+einschließlich deiner verbundenen Tools. Ausgenommen ist, was Add-ons für
+sich selbst gespeichert haben: Das ist in keinem Backup (siehe
+[Sichern](#back-up)). Auf einem ganz neuen Rechner
 funktioniert das genauso: Installier palaia dort zuerst (damit der leere
 Speicherort für die Daten existiert) und führ dann die Schritte zum
 Wiederherstellen darauf aus, bevor du irgendetwas verbindest.

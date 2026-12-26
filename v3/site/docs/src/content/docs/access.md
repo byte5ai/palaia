@@ -38,7 +38,8 @@ proposals, add tools, and change any of this — has its own sign-in,
 separate from anything an AI tool uses to connect. One person is set up as
 the administrator during first-run setup, right in the browser. palaia
 keeps exactly one such account: to change its password later, run
-`palaia oauth set-password` where the hub runs, or connect a sign-in
+`palaia oauth set-password --username <name>` where the hub runs (in
+Docker, put `docker exec -it palaia` in front), or connect a sign-in
 provider (GitHub, or your company's OpenID Connect) instead — then that
 provider's allow-list decides who may sign in.
 
@@ -51,8 +52,7 @@ everyone uses. Each one can be limited to exactly what it needs:
 - Which memory or memories it can see, if you keep more than one.
 - Whether it can only look things up, or also save and change things.
 
-<!-- screenshot: the connected-clients list, showing each tool's name, last
-     activity, and read/write access -->
+![The AI apps page: three connected apps with their status and last request, and the apps you can still connect below](./images/access-apps.webp)
 
 This matters most when a tool sits somewhere less trusted than your own
 laptop — a shared service, something you're trying out — where you'd
@@ -80,8 +80,8 @@ tick:
 - Under **Hide single tools**, any tool you want gone from the app's list.
 
 Other screens hand things out by tool set too: when you install an add-on
-(**Advanced: which tool sets get it**), and when you choose who may use a
-[credential](/credentials/) (**Who may use it › AI app connections**).
+(**Tool sets that get it**, shown once you have more than one tool set),
+and when you choose who may use a [credential](/credentials/) (**Who may use it › AI app connections**).
 Changing a tool set makes the apps connected to it reconnect.
 
 ## Apps that sign in with your account

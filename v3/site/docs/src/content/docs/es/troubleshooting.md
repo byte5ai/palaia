@@ -4,13 +4,14 @@ description: Los problemas concretos que de verdad ocurren, y qué hacer con cad
 translated_from:
   _frontmatter: "64d198b019"
   _intro: "e4cd60cacd"
-  first-let-the-hub-check-itself: "55f7288ae8"
-  sign-in-fails-immediately-every-time-for-every-ai-tool: "4a2367e8db"
+  first-let-the-hub-check-itself: "edc4e87eef"
+  sign-in-fails-immediately-every-time-for-every-ai-tool: "2adf1fcf50"
+  i-forgot-my-password: "d1217f23fe"
   chatgpt-can-look-things-up-but-wont-save-anything: "2a1bae4c0a"
   palaialocal-doesnt-resolve-on-my-network: "93abebddb3"
   is-my-ai-app-still-using-palaia: "3e76624d64"
-  how-do-i-know-a-save-actually-happened: "697dbcd0ed"
-  two-ai-tools-i-connected-dont-seem-to-know-the-same-things: "b80f38bad4"
+  how-do-i-know-a-save-actually-happened: "5650283432"
+  two-ai-tools-i-connected-dont-seem-to-know-the-same-things: "4f879061ec"
   after-the-update-to-rc17-an-ai-app-can-no-longer-use-a-credential: "6100216064"
   claude-shows-a-placeholder-instead-of-palaias-icon: "ec65823048"
   still-stuck: "7fd696cc31"
@@ -23,8 +24,8 @@ exactamente que una suposición, así que empieza por lo que viste de verdad.
 ## Primero: deja que el hub se revise a sí mismo {#first-let-the-hub-check-itself}
 
 En la máquina donde funciona tu hub, un solo comando revisa todo el hub: tus
-memorias, la búsqueda, las herramientas de IA conectadas, la configuración y
-el almacenamiento. Dice lo que ha encontrado y qué hacer con cada hallazgo:
+memorias, la búsqueda, las herramientas de IA conectadas, el modelo que
+ordena la memoria, la configuración y el almacenamiento. Dice lo que ha encontrado y qué hacer con cada hallazgo:
 
 ```bash
 palaia doctor
@@ -45,7 +46,7 @@ Así, cada inicio de sesión falla en el primer paso, con todas las
 herramientas, no solo con una.
 
 Si eso describe tu configuración, define esto en el entorno de tu hub antes
-de arrancarlo:
+de arrancarlo, junto al `HTTPS_PROXY` que indica tu proxy:
 
 ```bash
 FASTMCP_SSRF_TRUST_PROXY=1
@@ -54,6 +55,27 @@ FASTMCP_SSRF_TRUST_PROXY=1
 Defínelo solo si de verdad trabajas detrás de un proxy de confianza: le dice
 a la comprobación de seguridad que confíe en el que ya está configurado en tu
 entorno, en vez de desactivar la comprobación en general.
+
+## «He olvidado mi contraseña» {#i-forgot-my-password}
+
+Es la contraseña de tu cuenta de palaia, la que pide la página de inicio de
+sesión. Define una nueva en la máquina donde funciona tu hub (la página de
+inicio de sesión muestra los mismos comandos en **¿Olvidaste tu
+contraseña?**):
+
+```bash
+palaia oauth set-password --username <name>
+```
+
+Con Docker:
+
+```bash
+docker exec -it palaia palaia oauth set-password --username <name>
+```
+
+El comando pide la contraseña nueva dos veces. La contraseña que cifra tus
+copias de seguridad es otra: consulta
+[Copia de seguridad y restauración](/backup-restore/).
 
 ## «ChatGPT puede buscar cosas pero no guarda nada» {#chatgpt-can-look-things-up-but-wont-save-anything}
 
@@ -109,8 +131,8 @@ deja entonces de moverse.
 
 Pregúntaselo directamente a la herramienta de IA: una bien conectada te dice
 en una línea corta lo que ha guardado, justo después de guardarlo. Para
-comprobarlo por tu cuenta, abre tu memoria en el panel, en **Memorias**: lo
-recién guardado aparece primero en su carpeta `inbox` (arriba del todo en el
+comprobarlo por tu cuenta, abre tu memoria en el panel, en **Memorias**: lo que
+una app de IA apunta por su cuenta aparece primero en su carpeta `inbox` (arriba del todo en el
 árbol, como **Por ordenar**) y se queda allí hasta que un paso en segundo
 plano lo convierte en una nota en su sitio; ese paso funciona cuando eliges
 un modelo en **Ajustes › Modelo** (consulta [Tu memoria](/memory/) para ver
@@ -124,8 +146,9 @@ cuenta para esa herramienta.
 
 Comprueba que las dos apuntan de verdad a la *misma* memoria: si tienes más
 de una (trabajo y personal, por ejemplo), es fácil conectar por error cada
-herramienta a una distinta. La página **Apps de IA** del panel muestra
-exactamente a qué memoria llega cada conexión.
+herramienta a una distinta. En el panel, **Apps de IA** › **Administrar
+palaia** muestra el conjunto de herramientas de cada conexión, y en
+**Ajustes › Avanzado** ves qué memorias incluye cada conjunto.
 
 ## «Tras la actualización a rc17, una app de IA ya no puede usar una credencial» {#after-the-update-to-rc17-an-ai-app-can-no-longer-use-a-credential}
 

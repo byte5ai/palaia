@@ -4,11 +4,11 @@ description: "Kleine Helfer, die von selbst auf deinem palaia-Server laufen: nac
 translated_from:
   _frontmatter: "222a83ecf9"
   _intro: "803b08c971"
-  setting-one-up: "71b6c1a08b"
+  setting-one-up: "6d84516803"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "f46ff992a8"
-  runs: "edd3df45a6"
+  talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
+  runs: "a0e31ebc66"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -69,7 +69,7 @@ Ein Agent hat:
   (etwa wenn in einem bestimmten Ordner eine Notiz geschrieben wurde;
   Gedächtnis-Ereignisse kommen nur aus seinem eigenen Gedächtnis), bei einer
   Telegram-Nachricht, bei einer Nachricht an sein Messenger-Handle oder von
-  Hand.
+  Hand. Auch eine [Automation](/automations/) kann ihn starten.
 - **Tools**: sein Gedächtnis; wahlweise den Notizblock, Telegram, den
   Messenger und Add-ons, die du installiert hast (zum Beispiel den verwalteten Browser). Sonst
   nichts.
@@ -158,8 +158,9 @@ Thread.
   untätig; Nachrichten an ihn warten und werden beantwortet, sobald er
   wieder an ist.
 - Nachrichten, die ankommen, während der Agent läuft, werden in einem Lauf
-  danach gesammelt (höchstens die neuesten 20; der Lauf erfährt, wie viele
-  weggelassen wurden).
+  danach gesammelt: die ältesten zuerst, höchstens 20, bei langen
+  Nachrichten weniger. Die übrigen warten auf den nächsten Lauf, der
+  direkt danach startet.
 - Eine Nachricht, die ankommt, nachdem der Agent seine Läufe für den Tag
   aufgebraucht hat (`limits.max_runs_per_day`), wartet und wird beantwortet,
   sobald er wieder laufen darf, am nächsten Tag; niemand muss noch einmal
@@ -176,7 +177,9 @@ Thread.
 
 Läufe eines Agenten überschneiden sich nie. Wird er ausgelöst, während er
 läuft, folgt ein weiterer Lauf, wenn er fertig ist; weitere Auslöser in der
-Zwischenzeit schließen sich diesem an. War der Server aus, als ein Zeitplan
+Zwischenzeit schließen sich diesem an. Ein Auftrag aus einer Automation
+wird nie mit anderen zusammengelegt: Jeder bekommt seinen eigenen Lauf, auch
+nach einem Neustart. War der Server aus, als ein Zeitplan
 fällig war, läuft der Agent einmal, wenn der Server wieder da ist, nicht
 einmal für jedes verpasste Mal. Schaltest du einen Agenten aus, entfallen
 die Läufe, die ein Zeitplan, ein Ereignis oder eine Nachricht hat warten
@@ -186,8 +189,9 @@ Jeder Lauf steht im Lauf-Protokoll des Agenten (**Agenten › Läufe** oder
 `palaia_agent_runs`): wann er gestartet ist, was ihn ausgelöst hat, wie er
 ausging, wie lange er gedauert hat, welche Tools er genutzt und wie viele
 Nachrichten er geschickt hat. Ein fehlgeschlagener Lauf erscheint auch in
-deinen Benachrichtigungen; drei Fehlschläge hintereinander lösen eine
-Warnung in der Gesundheitsprüfung des Dashboards aus.
+deinen Benachrichtigungen; nach drei Fehlschlägen hintereinander meldet
+palaia außerdem ein Problem, auf das eine [Automation](/automations/)
+reagieren kann.
 
 **Jetzt ausführen** startet einen Lauf von Hand. **Probelauf**
 (`palaia_agent_test`) führt den Agenten einmal wirklich aus, aber seine

@@ -7,7 +7,7 @@ translated_from:
   1-install-about-five-minutes: "09d334533e"
   2-connect-your-first-ai-tool: "07623c19fa"
   3-connect-a-second-different-ai-tool: "b1f286fe80"
-  4-what-just-happened: "db8d46b763"
+  4-what-just-happened: "5ef374dd8a"
 ---
 
 C'est pour ce moment que palaia existe : deux outils d'IA différents, à qui
@@ -82,8 +82,7 @@ deux outils y ont lu et écrit directement, chacun par sa propre connexion, au
 moment où il en avait besoin. Ajoute un troisième outil demain, et il connaîtra
 dès le départ tout ce que les deux premiers lui ont appris.
 
-<!-- screenshot: Memories showing the Fieldnotes note, with both
-     apps' recent activity visible on the AI apps page -->
+![La page des mémoires avec la note Fieldnotes ouverte : son texte au centre, ses champs, ses liens et son historique à droite](./images/first-memory-note.webp)
 
 Pour aller plus loin :
 

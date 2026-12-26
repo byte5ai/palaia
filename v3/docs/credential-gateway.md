@@ -156,9 +156,12 @@ body streamed (an answer that breaks off: §4.1).
    with `no_binding`, unless the owner turned on "The service runs on my
    own network" for that credential. A host name in a binding cannot be an
    address in any spelling (`0x7f.0x0.0x0.0x1` is `127.0.0.1` to a
-   resolver). Behind an outbound proxy named in the hub's environment
-   (`HTTPS_PROXY`), the proxy resolves and connects, so there the check is
-   the proxy's.
+   resolver). Behind an outbound proxy (the `HTTPS_PROXY` of the hub's
+   environment, or the network route's proxy or exit node) the hub still resolves
+   and checks the name itself and asks for a tunnel to the checked address, so a
+   proxy that allows only names refuses it. A SOCKS proxy from `HTTPS_PROXY`
+   carries no credential. A credential allowed on the private network is sent by
+   name.
 3. **Rules.** The most specific matching rule decides — the longest path
    prefix, then a named method over `*`: `allow`, `block`, or `limit` (up to
    N requests per day, counted per credential and rule, day by the hub's

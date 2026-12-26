@@ -4,15 +4,15 @@ description: Un seul bouton télécharge une copie de tes mémoires et de tes r�
 translated_from:
   _frontmatter: "1873ccff3f"
   _intro: "e3b0c44298"
-  back-up: "ebbb1eaf93"
+  back-up: "89d8f4b0e2"
   encrypt-your-backups-with-a-password: "2d56b2c294"
-  have-palaia-write-the-file-for-you: "6405031cd0"
-  back-up-on-a-schedule: "14f4bd231e"
+  have-palaia-write-the-file-for-you: "d83df780a5"
+  back-up-on-a-schedule: "ad3fd601e2"
   copy-notes-to-git: "47ec6a52b8"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
-  a-backup-without-a-password-targz: "7dd6449111"
+  a-backup-without-a-password-targz: "5ae1d271bf"
   not-yet-supported: "cd93988382"
 ---
 
@@ -28,6 +28,11 @@ que tes automatisations et tes webhooks.
 Une mémoire que tu as créée dans un dossier à part (l'option **Dossier** à la
 création) n'est pas dans ce fichier. Réglages › Sauvegardes indique chacune de
 ces mémoires et son dossier ; sauvegarde ces dossiers toi-même.
+
+Ce qu'un module enregistre pour lui-même (par exemple un portefeuille ou une
+liste de suivi que tu y tiens) n'est pas non plus dans ce fichier : c'est
+conservé en dehors du dossier de données de palaia. Cela reste sur la machine
+où c'est ; sur une nouvelle machine, ce module démarre donc vide.
 
 **Sans mot de passe de sauvegarde, range ce fichier comme un mot de passe.**
 Il contient des données privées et des clés d'accès : quiconque l'a peut lire
@@ -69,8 +74,7 @@ trouver les notes par leur sens (environ 90 Mo) est retéléchargé la première
 fois qu'une installation restaurée en a besoin. Les laisser de côté ne te
 coûte rien.
 
-<!-- screenshot: Settings › Backups with the Download backup button and its
-     security note visible -->
+![La page des sauvegardes dans les réglages, avec le bouton pour en télécharger une, l'avertissement que le fichier contient des clés d'accès et, dessous, le mot de passe des sauvegardes](./images/backup-download.webp)
 
 ## Chiffrer tes sauvegardes avec un mot de passe {#encrypt-your-backups-with-a-password}
 
@@ -136,7 +140,8 @@ backup:
 chiffres et tirets. `path` doit être le chemin complet tel que palaia le voit
 (avec Docker, le chemin à l'intérieur du conteneur ; voir plus bas), et le
 dossier est créé s'il n'existe pas. `keep_last` supprime les plus anciens
-fichiers de sauvegarde de ce dossier dès qu'il y en a plus que ce nombre.
+fichiers de sauvegarde de ce dossier dès qu'il y en a plus que ce nombre ;
+sans ligne `keep_last`, palaia garde les 7 plus récents.
 Chaque fichier nommé `palaia-backup-….tar.gz` ou `palaia-backup-….zip`
 compte, y compris un fichier que tu y as mis toi-même : donne donc à palaia un
 dossier rien qu'à lui ; les autres fichiers ne sont jamais touchés. Écris
@@ -276,8 +281,7 @@ aussi un événement, que tu peux transformer en notification comme n'importe
 quel autre — en distinguant même une sauvegarde planifiée d'une sauvegarde que
 tu as lancée.
 
-<!-- screenshot: Settings › Backups — the configured folders, each with its
-     last backup and a "Back up now" action, and the schedule below -->
+![Les sauvegardes automatiques avec un dossier : la dernière sauvegarde, le bouton pour en lancer une et la prochaine exécution](./images/backup-folders.webp)
 
 ## Copier les notes vers Git {#copy-notes-to-git}
 
@@ -511,6 +515,8 @@ bases de données après la restauration d'une ancienne sauvegarde.
 
 Ouvre le tableau de bord une fois qu'il est revenu — tout devrait être
 exactement comme au moment de la sauvegarde, y compris tes outils connectés.
+L'exception : ce que les modules ont enregistré pour eux-mêmes n'est dans
+aucune sauvegarde (voir [Sauvegarder](#back-up)).
 L'installation sur une machine toute neuve se fait de la même façon :
 installe d'abord palaia dessus (pour que l'emplacement vide des données
 enregistrées existe), puis lance les étapes de restauration dessus avant de

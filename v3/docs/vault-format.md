@@ -7,8 +7,8 @@
 > inputs are `research/memory-design-comparison.md` and the SPEC-002/003 spike
 > findings.
 >
-> Keywords MUST / MUST NOT / SHOULD / MAY are RFC-2119. Status: draft pending
-> owner sign-off (SPEC-004 acceptance).
+> Keywords MUST / MUST NOT / SHOULD / MAY are RFC-2119. Status: 1.0, accepted
+> with ADR-003.
 
 ## 0. Design invariants
 
@@ -121,6 +121,8 @@ normalizations (bm-lesson: user YAML is hostile):
   expanded, or sit inside their own anchor, counts as unparseable: every
   reader walks the expanded values, and chained aliases (`b: [*a, *a]`,
   `c: [*b, *b]`, …) unfold a few hundred bytes into billions of them.
+  A block nested deeper than 64 levels, or larger than 256 KB, counts as
+  unparseable too.
 - Scalars coerced to strings where the schema says string (dates, numbers,
   booleans arriving via YAML native types); list-valued `title` → first item,
   warning `title-coerced`.
@@ -399,8 +401,8 @@ still feeds the graph, exactly as Obsidian's own graph view treats them.
 | type | Semantics | Special handling |
 |---|---|---|
 | `note` | Default knowledge entity | — |
-| `decision` | A decision + its why | Recall boosts for "why do we…" queries |
-| `rule` | Standing instruction for agents | Primary `recall` scope; per-model variants expected here |
+| `decision` | A decision + its why | The type `recall` ranks highest |
+| `rule` | Standing instruction for agents | Ranked just below `decision`; per-model variants expected here |
 | `process` | How-to / runbook | Step lists stay plain Markdown (E1!) |
 | `person` | A person | Scope-sensitive by default |
 | `project` | A project/product entity | Anchor for `part_of` graphs |
@@ -527,26 +529,27 @@ derived, never stored in files.
   attributed git commit; external edits are committed on next engine activity
   with `origin: { human: true }`.
 - The index is disposable: `reindex` MUST reproduce identical query results
-  from files alone (SPEC-104 acceptance); `doctor verify` reports file↔index
+  from files alone (SPEC-104 acceptance); `palaia doctor` reports file↔index
   drift, stale git locks, volatility violations, and partial renames.
 
 ## 11. Interop notes
 
 - **basic-memory import** (SPEC-111): frontmatter maps 1:1 where names match;
   their implicit `Note`-category observations import as `[note]` observations
-  (explicitly marked `origin: {import: basic-memory}`); their relation lines
+  (the note's `import` block records where it came from); their relation lines
   with prose tails import as prose (our stricter §5.2 applies); permalinks are
   regenerated with an alias to the old value.
 - **palaia v2 import**: entries become typed notes (`memory`→`note`,
-  `process`→`process`, `task`→dropped-to-inbox for curation); tiers seed decay
-  scores; scopes carry over.
+  `process`→`process`, `task`→dropped-to-inbox for curation); the tier is
+  recorded in the note's `import` block, which recall's ranking does not read;
+  scopes carry over.
 - **Obsidian**: everything here renders; `.obsidian/` is ignored by the
   engine; the git plugin sees the same attributed history the engine writes.
 
 ## 12. Changelog
 
-- **1.0-draft (2026-08-22)** — initial specification. Owner sign-off pending;
-  becomes 1.0 when ADR-003 is Accepted.
+- **1.0-draft (2026-08-22)** — initial specification. Became 1.0 with the
+  acceptance of ADR-003 (2026-08-22).
 - **1.0-draft.2 (2026-08-22)** — nine corpus-authoring ambiguities resolved
   (AMBIGUITIES.md): parser scope of `volatile-name`; cycle-chain and
   depth-cap worked examples; missing-vs-malformed frontmatter; new

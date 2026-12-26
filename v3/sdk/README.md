@@ -1,8 +1,9 @@
 # palaia-addon-sdk
 
-Build, check and submit an add-on for the palaia marketplace. If you can
-write a small MCP server, this gets you from nothing to a listing a
-stranger can install with one click.
+Build and check an add-on for the palaia marketplace. If you can write a small
+MCP server, this gets you from nothing to a checked add-on. (For now palaia
+lists only its own add-ons; [submitting](../docs/addon-submission.md) says how
+yours reaches a hub.)
 
 This package is small on purpose: stdlib plus [pydantic](https://docs.pydantic.dev/).
 It has no dependency on the palaia hub itself — install it on its own,
@@ -42,8 +43,7 @@ to the world, as long as it's an MCP server reachable over stdio for local
 testing (containers ship differently — see step 4).
 
 Fill in `manifest.json`'s `config_schema` with whatever settings your
-add-on needs from the person installing it (an API key, a folder to read
-from, a toggle). Four kinds are supported, and that's all the marketplace
+add-on needs from the person installing it (an API key, an address, a toggle). Four kinds are supported, and that's all the marketplace
 form renderer understands:
 
 | `type` | Rendered as | Notes |
@@ -69,6 +69,9 @@ uses:
 - every `permissions` entry is one of `network`, `filesystem`,
   `memory-scope:read`, `memory-scope:write`
 - every `config_schema` field's `type` is one of the four kinds above
+- a `container` add-on names its port (`"container": {"port": …}`) and asks
+  for no folder on the server (`"format": "path"`): it gets only its own
+  storage at `/data`
 - no in-house jargon in any text a marketplace user would actually read
   (the `name`, the `one_liner`, and every `config_schema` field `title`) —
   the same blocklist the palaia skill format lint uses, so an add-on and
@@ -82,12 +85,12 @@ Two of the permissions are enforced, not just displayed, when a hub runs a
 
 | Permission declared | What the hub does |
 |---|---|
-| `network` missing | The container gets no network at all (`--network none`). |
-| `filesystem` missing | The container's root filesystem is read-only, with `/tmp` as scratch space; the folders declared as `"format": "path"` mounts stay writable. |
+| `network` missing | The container has no internet access: it sits on an internal network of its own, which only palaia reaches. |
+| `filesystem` missing | The container's root filesystem is read-only, with `/tmp` as scratch space; its own storage at `/data` stays writable. |
 | always | Every capability is dropped, `no-new-privileges` is set, and a memory and a process ceiling apply. |
 
 So declare `network` if your add-on talks to anything, and `filesystem` if it
-writes anywhere other than `/tmp` and its declared mounts — an add-on that
+writes anywhere other than `/tmp` and `/data` — an add-on that
 needs more than it declared does not start, rather than quietly getting it.
 
 ### 4. `test`

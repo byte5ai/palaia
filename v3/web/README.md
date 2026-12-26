@@ -25,7 +25,7 @@ npm run gen:api         # regenerate src/lib/api/schema.gen.ts from the hub's Op
   Light by default, dark under `prefers-color-scheme: dark` unless
   `data-theme="light"` pins light, and always under `data-theme="dark"`. The
   docs site's `palaia-tokens.css` comes from the same file.
-- `src/styles/fonts.css` + `src/assets/fonts/` — self-hosted Nunito Sans and
+- `src/styles/fonts.css` + `src/assets/fonts/` — self-hosted Inter and
   Days One (WOFF2, OFL-1.1), identical to the website's. No font CDN.
 - `src/styles/components.css` — every component and screen layout, built only
   from the tokens (`system.md` §2).
@@ -58,5 +58,5 @@ serves it with SPA fallback (any client-side route still resolves to
 `index.html`) whenever `PALAIA_WEB_DIST` (or the default `../web/dist`
 relative path) points at a real build — `palaia serve` is one
 process, one port, for both the API and the dashboard. In the packaged image
-nginx serves the build and proxies `/api`, `/mcp`, `/oauth`, `/.well-known`
-and `/telegram/webhook` to the hub.
+nginx serves the build and proxies `/api`, `/mcp`, `/gateway`, `/oauth`,
+`/.well-known` and `/telegram/webhook` to the hub.

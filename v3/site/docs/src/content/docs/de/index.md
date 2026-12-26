@@ -6,6 +6,7 @@ translated_from:
   _intro: "f395125578"
   what-it-actually-does: "ff767e5ce8"
   how-the-pieces-fit-together: "238ad7ed62"
+  what-else-it-can-do: "2c536c95f1"
 ---
 
 Jede KI-App, die du nutzt, fängt jedes Gespräch bei null an. Erzählst du
@@ -56,3 +57,18 @@ deine Plattform, füg eine Sache ein, etwa fünf Minuten von Anfang bis Ende.
 Oder lies [Installieren](/install/) für die ausführliche Fassung und
 [Dein erstes gemeinsames Gedächtnis](/first-shared-memory/), um zu sehen, wie
 es aussieht, wenn zwei KI-Apps verbunden sind und sich ein Wissen teilen.
+
+## Was es sonst noch kann {#what-else-it-can-do}
+
+- **Dein Gedächtnis:** [wie es funktioniert](/memory/), [dein bisheriges Gedächtnis
+  mitbringen](/bring-your-memory/), [palaia aufräumen lassen](/tidy-up/),
+  [in Obsidian bearbeiten](/edit-in-obsidian/).
+- **Deine KI-Apps:** [der Skill von palaia](/skills/), [Tool-Sets und Zugang](/access/),
+  [Add-ons](/marketplace/), die jeder App neue Tools geben, und
+  [Zugangsdaten](/credentials/), die eine App nutzen kann, ohne sie zu sehen.
+- **Agenten:** [Agenten und Nachrichten](/agents-messages/), [Agent-Regeln](/agent-rules/) für
+  jede Sitzung und [palaia-Agenten](/palaia-agents/), die auf deinem Server arbeiten.
+- **Von selbst reagieren:** [Telegram](/telegram/) und [Automationen](/automations/).
+- **Betrieb:** [KI-Werkzeuge auf deinem Server](/ai-tools/),
+  [lass deine KI palaia verwalten](/manage-palaia/), [Netzwerkroute](/network-route/),
+  [sichern und wiederherstellen](/backup-restore/) und [Fehlerbehebung](/troubleshooting/).

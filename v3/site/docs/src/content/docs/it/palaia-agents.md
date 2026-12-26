@@ -4,11 +4,11 @@ description: "Piccoli aiutanti che lavorano da soli sul tuo server palaia: a ora
 translated_from:
   _frontmatter: "222a83ecf9"
   _intro: "803b08c971"
-  setting-one-up: "71b6c1a08b"
+  setting-one-up: "6d84516803"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "f46ff992a8"
-  runs: "edd3df45a6"
+  talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
+  runs: "a0e31ebc66"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -60,7 +60,8 @@ Un agente ha:
 - **Quando gira**: a orari fissi (`0 7 * * *` vuol dire ogni giorno alle 7:00, nel fuso
   orario del server o in quello che indichi), a un evento (per esempio una nota scritta
   in una certa cartella; gli eventi di memoria arrivano solo dalla sua memoria), a un
-  messaggio Telegram, a un messaggio al suo handle nel messenger, oppure a mano.
+  messaggio Telegram, a un messaggio al suo handle nel messenger, oppure a mano. Può
+  avviarlo anche un'[automazione](/automations/).
 - **Strumenti**: la sua memoria; a scelta il blocco appunti, Telegram, il messenger e i
   componenti aggiuntivi che hai installato (il browser gestito, per esempio). Nient'altro.
 - **Un passaggio di script facoltativo**: qualche riga di Python che gira per prima, per
@@ -139,8 +140,8 @@ come input, e l'agente risponde a chi ha scritto, nello stesso thread.
   l'agente è disattivato, l'elenco lo mostra come inattivo; i messaggi per lui aspettano
   e ricevono risposta appena viene riattivato.
 - I messaggi che arrivano mentre l'agente gira vengono raccolti in un'esecuzione
-  successiva (al massimo i 20 più recenti; all'esecuzione viene detto quanti ne sono
-  stati lasciati fuori).
+  successiva: prima i più vecchi, al massimo 20, o meno se sono lunghi. Gli altri
+  aspettano l'esecuzione seguente, che parte subito dopo.
 - Un messaggio che arriva quando l'agente ha esaurito le sue esecuzioni del giorno
   (`limits.max_runs_per_day`) aspetta e riceve risposta appena l'agente può girare di
   nuovo, il giorno dopo; nessuno deve scrivere di nuovo.
@@ -154,7 +155,8 @@ come input, e l'agente risponde a chi ha scritto, nello stesso thread.
 
 Le esecuzioni di uno stesso agente non si sovrappongono mai. Se viene attivato mentre
 sta girando, un'altra esecuzione segue quando ha finito; le ulteriori attivazioni nel
-frattempo confluiscono in quella. Se il server era spento quando era previsto un orario,
+frattempo confluiscono in quella. Un ordine di un'automazione non viene mai unito ad
+altri: ognuno ha la sua esecuzione, anche dopo un riavvio. Se il server era spento quando era previsto un orario,
 l'agente gira una volta quando il server torna acceso, non una volta per ogni appuntamento
 perso. Disattivare un agente scarta le esecuzioni che un orario, un evento o un messaggio
 avevano lasciato in attesa; un'esecuzione avviata a mano segue comunque.
@@ -162,8 +164,8 @@ avevano lasciato in attesa; un'esecuzione avviata a mano segue comunque.
 Ogni esecuzione è nel registro dell'agente (**Agenti › Esecuzioni**, oppure
 `palaia_agent_runs`): quando è iniziata, cosa l'ha avviata, come è finita, quanto è
 durata, quali strumenti ha usato e quanti messaggi ha mandato. Un'esecuzione fallita
-compare anche nelle tue notifiche; tre fallimenti di fila fanno scattare un avviso nel
-controllo di stato della dashboard.
+compare anche nelle tue notifiche; dopo tre fallimenti di fila palaia segnala inoltre
+un problema a cui un'[automazione](/automations/) può reagire.
 
 **Esegui ora** avvia un'esecuzione a mano. **Prova** (`palaia_agent_test`) fa girare
 l'agente una volta davvero, ma i suoi messaggi Telegram tornano a te invece di essere

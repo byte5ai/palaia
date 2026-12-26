@@ -49,7 +49,8 @@ An agent has:
 - **When it runs**: a schedule (`0 7 * * *` is every day at 7:00, in the
   server's time zone or the one you name), an event (a note was written in
   a certain folder, say; memory events come only from its own memory), a
-  Telegram message, a message to its messenger handle, or by hand.
+  Telegram message, a message to its messenger handle, or by hand. An
+  [automation](/automations/) can start it too.
 - **Tools**: its memory; optionally the scratchpad, Telegram, the
   messenger, and add-ons you installed (the managed browser, for
   instance). Nothing else.
@@ -128,8 +129,8 @@ input, and the agent answers the one who wrote, in the same thread.
   agent of the same name never sees them. While the agent is switched off, the directory shows it
   as idle; messages to it wait and are answered once it is on again.
 - Messages that arrive while the agent runs are gathered into one run
-  after it (the newest 20 at most; the run is told how many were left
-  out).
+  after it: the oldest first, up to 20, or fewer if they are long. The rest
+  wait for the next run, which starts right after it.
 - A message that arrives after the agent has used up its runs for the day
   (`limits.max_runs_per_day`) waits and is answered once the agent may run
   again, on the next day; nobody has to write again.
@@ -143,7 +144,8 @@ input, and the agent answers the one who wrote, in the same thread.
 
 Runs of one agent never overlap. If it is triggered while it runs, one more
 run follows when it is done; further triggers in the meantime join that
-one. If the server was off when a schedule was due, the agent runs once
+one. An order from an automation is never joined with others: each gets a
+run of its own, also after a restart. If the server was off when a schedule was due, the agent runs once
 when the server is back, not once for every time it missed. Switching an
 agent off drops the runs a schedule, an event or a message left waiting;
 a run you started by hand still follows.
@@ -151,8 +153,9 @@ a run you started by hand still follows.
 Every run is in the agent's journal (**Agents › Runs**, or
 `palaia_agent_runs`): when it started, what started it, how it ended, how
 long it took, which tools it used and how many messages it sent. A failed
-run also shows up in your notifications; three failures in a row raise a
-warning on the dashboard's health check.
+run also shows up in your notifications; after three failures in a row
+palaia also reports a problem that an [automation](/automations/) can react
+to.
 
 **Run now** starts a run by hand. **Dry run** (`palaia_agent_test`) runs
 the agent once for real, but its Telegram messages come back to you

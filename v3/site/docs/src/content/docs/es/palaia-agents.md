@@ -4,11 +4,11 @@ description: "Pequeños ayudantes que se ejecutan solos en tu servidor de palaia
 translated_from:
   _frontmatter: "222a83ecf9"
   _intro: "803b08c971"
-  setting-one-up: "71b6c1a08b"
+  setting-one-up: "6d84516803"
   what-an-agent-can-never-do: "9bf99991bd"
   talking-to-an-agent-in-telegram: "8df681141a"
-  talking-to-an-agent-in-palaias-messenger: "f46ff992a8"
-  runs: "edd3df45a6"
+  talking-to-an-agent-in-palaias-messenger: "d2d49b61f9"
+  runs: "a0e31ebc66"
   script-steps: "6dd2d8d847"
   what-it-costs: "060a909fd4"
   the-tools-for-ai-apps: "ccf48ff4b6"
@@ -65,7 +65,8 @@ Un agente tiene:
   7:00, en la zona horaria del servidor o en la que indiques), ante un evento
   (por ejemplo, que se escriba una nota en una carpeta concreta; los eventos
   de memoria solo vienen de su propia memoria), con un mensaje de Telegram, con un
-  mensaje a su identificador del messenger o a mano.
+  mensaje a su identificador del messenger o a mano. También puede iniciarlo
+  una [automatización](/automations/).
 - **Herramientas**: su memoria y, si quieres, el bloc de notas,
   Telegram, el messenger y los complementos que hayas instalado (por ejemplo, el navegador
   gestionado). Nada más.
@@ -151,8 +152,8 @@ entrada, y el agente responde a quien escribió, en el mismo hilo.
   muestra como inactivo; los mensajes que le llegan esperan y se responden
   cuando vuelve a estar activo.
 - Los mensajes que llegan mientras el agente se ejecuta se reúnen en una
-  ejecución posterior (como mucho los 20 más recientes; a la ejecución se le
-  dice cuántos se dejaron fuera).
+  ejecución posterior: primero los más antiguos, hasta 20, o menos si son
+  largos. Los demás esperan a la ejecución siguiente, que empieza justo después.
 - Un mensaje que llega cuando el agente ya agotó sus ejecuciones del día
   (`limits.max_runs_per_day`) espera y se responde en cuanto el agente puede
   volver a ejecutarse, al día siguiente; nadie tiene que volver a escribir.
@@ -166,7 +167,9 @@ entrada, y el agente responde a quien escribió, en el mismo hilo.
 
 Las ejecuciones de un mismo agente nunca se solapan. Si se dispara mientras
 está en marcha, cuando termine viene una ejecución más; los demás disparos
-de mientras se suman a esa. Si el servidor estaba apagado cuando tocaba una
+de mientras se suman a esa. Un encargo de una automatización nunca se junta
+con otros: cada uno tiene su propia ejecución, también después de un
+reinicio. Si el servidor estaba apagado cuando tocaba una
 ejecución programada, el agente se ejecuta una vez cuando el servidor vuelve,
 no una vez por cada ejecución perdida. Al desactivar un agente se descartan
 las ejecuciones que un horario, un evento o un mensaje dejaron esperando; una
@@ -175,8 +178,9 @@ ejecución que iniciaste a mano sí viene.
 Cada ejecución queda en el registro del agente (**Agentes › Ejecuciones**, o
 `palaia_agent_runs`): cuándo empezó, qué la inició, cómo terminó, cuánto
 duró, qué herramientas usó y cuántos mensajes envió. Una ejecución fallida
-aparece también en tus notificaciones; tres fallos seguidos hacen saltar un
-aviso en la comprobación de estado del panel.
+aparece también en tus notificaciones; tras tres fallos seguidos, palaia
+además notifica un problema al que puede reaccionar una
+[automatización](/automations/).
 
 **Ejecutar ahora** inicia una ejecución a mano. **Prueba**
 (`palaia_agent_test`) ejecuta el agente una vez de verdad, pero sus mensajes

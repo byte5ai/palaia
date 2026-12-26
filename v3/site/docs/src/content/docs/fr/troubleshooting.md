@@ -4,13 +4,14 @@ description: Les problèmes concrets qui arrivent vraiment, et quoi faire pour c
 translated_from:
   _frontmatter: "64d198b019"
   _intro: "e4cd60cacd"
-  first-let-the-hub-check-itself: "55f7288ae8"
-  sign-in-fails-immediately-every-time-for-every-ai-tool: "4a2367e8db"
+  first-let-the-hub-check-itself: "edc4e87eef"
+  sign-in-fails-immediately-every-time-for-every-ai-tool: "2adf1fcf50"
+  i-forgot-my-password: "d1217f23fe"
   chatgpt-can-look-things-up-but-wont-save-anything: "2a1bae4c0a"
   palaialocal-doesnt-resolve-on-my-network: "93abebddb3"
   is-my-ai-app-still-using-palaia: "3e76624d64"
-  how-do-i-know-a-save-actually-happened: "697dbcd0ed"
-  two-ai-tools-i-connected-dont-seem-to-know-the-same-things: "b80f38bad4"
+  how-do-i-know-a-save-actually-happened: "5650283432"
+  two-ai-tools-i-connected-dont-seem-to-know-the-same-things: "4f879061ec"
   after-the-update-to-rc17-an-ai-app-can-no-longer-use-a-credential: "6100216064"
   claude-shows-a-placeholder-instead-of-palaias-icon: "ec65823048"
   still-stuck: "7fd696cc31"
@@ -24,8 +25,8 @@ as vraiment vu.
 ## D'abord : laisse le hub se vérifier lui-même {#first-let-the-hub-check-itself}
 
 Sur la machine où tourne ton hub, une seule commande vérifie tout le hub :
-tes mémoires, la recherche, les outils d'IA connectés, la configuration et
-le stockage. Elle dit ce qu'elle a trouvé et quoi faire pour chaque
+tes mémoires, la recherche, les outils d'IA connectés, le modèle qui range,
+la configuration et le stockage. Elle dit ce qu'elle a trouvé et quoi faire pour chaque
 constat :
 
 ```bash
@@ -47,7 +48,7 @@ récupérer. Chaque connexion échoue alors dès la toute première étape, pour
 chaque outil, pas seulement un.
 
 Si cela correspond à ton installation, définis ceci dans l'environnement de
-ton hub avant de le démarrer :
+ton hub avant de le démarrer, à côté du `HTTPS_PROXY` qui désigne ton proxy :
 
 ```bash
 FASTMCP_SSRF_TRUST_PROXY=1
@@ -56,6 +57,26 @@ FASTMCP_SSRF_TRUST_PROXY=1
 Ne le définis que si tu passes vraiment par un proxy de confiance : cela
 dit au contrôle de sécurité de faire confiance au proxy déjà configuré dans
 ton environnement, au lieu de désactiver le contrôle en général.
+
+## « J'ai oublié mon mot de passe » {#i-forgot-my-password}
+
+Il s'agit du mot de passe de ton compte palaia, celui que demande la page de
+connexion. Définis-en un nouveau sur la machine où tourne ton hub (la page de
+connexion affiche les mêmes commandes sous **Mot de passe oublié ?**) :
+
+```bash
+palaia oauth set-password --username <name>
+```
+
+Avec Docker :
+
+```bash
+docker exec -it palaia palaia oauth set-password --username <name>
+```
+
+La commande demande deux fois le nouveau mot de passe. Celui qui chiffre tes
+sauvegardes est différent : voir
+[Sauvegarder et restaurer](/backup-restore/).
 
 ## « ChatGPT peut consulter mais n'enregistre rien » {#chatgpt-can-look-things-up-but-wont-save-anything}
 
@@ -115,9 +136,9 @@ ce qu'elle expire ; sa dernière requête cesse alors d'avancer.
 Demande-le directement à l'outil d'IA : un outil bien connecté te dit en
 une courte ligne ce qu'il a enregistré, juste après l'avoir fait. Pour
 vérifier par toi-même, ouvre ta mémoire dans le tableau de bord sous
-**Mémoires** : les tout nouveaux enregistrements apparaissent d'abord dans
+**Mémoires** : ce qu'une app d'IA note d'elle-même apparaît d'abord dans
 son dossier `inbox` (en haut de l'arborescence, sous **À ranger**), et y
-restent jusqu'à ce qu'une étape en arrière-plan les classe dans une vraie
+reste jusqu'à ce qu'une étape en arrière-plan le classe dans une vraie
 note ; cette étape tourne dès que tu choisis un modèle sous
 **Réglages › Modèle**. Consulte [Ta mémoire](/memory/) pour ce qu'elle fait.
 Si quelque chose que tu pensais enregistré n'apparaît nulle part, l'outil
@@ -129,8 +150,9 @@ n'a probablement pas du tout appelé l'action d'enregistrement : la section
 
 Vérifie que les deux pointent vraiment vers la *même* mémoire : si tu en
 as plusieurs (travail et perso, par exemple), il est facile de connecter
-par erreur un outil à chacune. La page **Apps d'IA** du tableau de bord
-montre exactement quelle mémoire atteint chaque connexion.
+par erreur un outil à chacune. Dans le tableau de bord, **Apps d'IA** ›
+**Gérer palaia** montre le jeu d'outils de chaque connexion, et
+**Réglages › Avancé** montre quelles mémoires chaque jeu d'outils contient.
 
 ## « Après la mise à jour vers rc17, une app d'IA ne peut plus utiliser un identifiant » {#after-the-update-to-rc17-an-ai-app-can-no-longer-use-a-credential}
 

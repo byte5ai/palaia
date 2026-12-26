@@ -7,7 +7,7 @@ translated_from:
   1-install-about-five-minutes: "09d334533e"
   2-connect-your-first-ai-tool: "07623c19fa"
   3-connect-a-second-different-ai-tool: "b1f286fe80"
-  4-what-just-happened: "db8d46b763"
+  4-what-just-happened: "5ef374dd8a"
 ---
 
 Dafür gibt es palaia: Zwei verschiedene KI-Apps bekommen dieselbe Frage und
@@ -24,7 +24,7 @@ wiedererkennst, etwa „work“ oder „home“.
 
 ## 2. Deine erste KI-App verbinden {#2-connect-your-first-ai-tool}
 
-Wähl eins aus [Deine KI verbinden](/connect/) — [Claude Code
+Wähl eine aus [Deine KI verbinden](/connect/) — [Claude Code
 CLI](/connect/clients/claude-code-cli/) ist ein guter Anfang, wenn du es
 schon installiert hast. Öffne im Dashboard **KI-Apps** und klick neben
 Claude Code CLI auf **Verbinden**. Das Fenster zeigt dir einen Schritt nach
@@ -81,8 +81,7 @@ eigene Verbindung, genau dann, wenn sie es gebraucht haben. Füg morgen ein
 drittes Tool hinzu, und es weiß von Anfang an alles, was die ersten beiden
 ihm beigebracht haben.
 
-<!-- screenshot: Memories showing the Fieldnotes note, with both
-     apps' recent activity visible on the AI apps page -->
+![Die Seite Gedächtnisse mit der geöffneten Notiz Fieldnotes: in der Mitte der Text, rechts Felder, Links und Verlauf](./images/first-memory-note.webp)
 
 Wie es weitergeht:
 

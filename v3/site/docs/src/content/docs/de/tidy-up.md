@@ -8,7 +8,7 @@ translated_from:
   what-a-run-does: "658e0600c8"
   what-it-never-does: "ea743503fe"
   the-journal-and-undo: "ff8260d8c6"
-  which-model-and-what-it-costs: "5677f581f7"
+  which-model-and-what-it-costs: "47de214ea9"
 ---
 
 Ein Gedächtnis franst mit der Zeit aus. Dieselbe Tatsache steht in drei
@@ -132,3 +132,8 @@ egal was du geantwortet hast. Mit einem API-Schlüssel gilt das monatliche
 Ausgabenlimit, das du dort festlegst: Ist es erreicht, pausieren die Läufe
 bis zum nächsten Monat, und das Journal sagt das. Jede Gruppe von Notizen
 ist ein kurzer Modellaufruf; ein unverändertes Gedächtnis macht keinen.
+
+Kann das gewählte Modell nicht arbeiten (das KI-Werkzeug ist abgemeldet oder
+nicht mehr installiert, palaia kann es auf diesem Server nicht sicher
+ausführen, oder der API-Schlüssel hat sein Monatslimit erreicht), steht auf
+der Übersicht **palaia kann gerade nicht aufräumen**, mit **Beheben**.

@@ -3,7 +3,7 @@ title: Instálalo
 description: "Cinco minutos, un comando y luego tu navegador: cómo instalar palaia en cualquier plataforma."
 translated_from:
   _frontmatter: "1eb7c066b3"
-  _intro: "bcb32f4d62"
+  _intro: "8a48df9444"
   the-one-command: "58f02f1ec4"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
@@ -22,7 +22,7 @@ translated_from:
 palaia funciona como un único contenedor. Si ya tienes Docker (Docker Engine
 en Linux, o Docker Desktop en macOS/Windows), esta es toda la instalación.
 
-<!-- screenshot: the first-run wizard's welcome screen -->
+![El primer paso de la configuración: eliges si usas palaia con ChatGPT y Claude o solo en tus propios dispositivos](./images/install-welcome.webp)
 
 ## El comando {#the-one-command}
 

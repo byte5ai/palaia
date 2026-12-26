@@ -15,7 +15,7 @@ advisory lands.
 | Node, extension tooling | `v3/tools/build-mcpb/package-lock.json` | Same | **Shipped in the runtime image** (issue #594): the image runs the `mcpb` CLI from this tree to build and sign each Claude Desktop extension download, so its whole tree counts as runtime, devDependency or not |
 | Node, setup extension | `v3/tools/build-mcpb/setup/package-lock.json` | **Exact** (`ssh2` 1.17.0), installed with `npm ci --omit=optional --ignore-scripts` | **Shipped to people's computers** inside `palaia-setup.mcpb` (issue #656): `ssh2` and its four packages are the extension's whole runtime; no native part and no install script runs |
 | Node, docs site | `v3/site/docs/package-lock.json` | Same | Static site; nothing from here is in the image or served by a hub |
-| Container base | `v3/deploy/Dockerfile` | `python:3.12-slim`, `node:26-slim` | Rebuilt on every release, so a base-image fix arrives with the next image |
+| Container base | `v3/deploy/Dockerfile` | `python:3.12-slim`, `node:26-slim`, each pinned by digest | Dependabot proposes new digests weekly; a base-image fix arrives with the first release after that update is merged |
 
 **One lockfile per track.** `v3/uv.lock` covers the whole v3 Python workspace
 and nothing outside it; v2's dependencies are separate, per `CONTRIBUTING.md`.
@@ -51,7 +51,7 @@ blocker, checked at release time when a human is present.
 | A **runtime** Python or dashboard dependency, high or critical | Upgrade, or remove the dependency; **blocks the next release** | 7 days |
 | A runtime dependency, moderate or low | Upgrade at the next dependency sweep | Next minor release |
 | A **development or build-time** dependency, any severity | Upgrade when an upgrade exists; recorded here if it does not | Next dependency sweep |
-| The container base image | Rebuild; the release workflow rebuilds from the current base anyway | Next release |
+| The container base image | Merge the digest update (Dependabot, `.github/dependabot.yml`), then release | Next release |
 | An MCP server a *user* installed | Not ours to fix. Report it to its maintainer; the marketplace entry is flagged if the hub makes it worse | — |
 
 A dependency sweep runs at each phase gate and before every release: `uv

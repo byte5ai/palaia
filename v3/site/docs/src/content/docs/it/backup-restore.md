@@ -4,15 +4,15 @@ description: Un pulsante scarica una copia delle tue memorie e impostazioni. Ecc
 translated_from:
   _frontmatter: "1873ccff3f"
   _intro: "e3b0c44298"
-  back-up: "ebbb1eaf93"
+  back-up: "89d8f4b0e2"
   encrypt-your-backups-with-a-password: "2d56b2c294"
-  have-palaia-write-the-file-for-you: "6405031cd0"
-  back-up-on-a-schedule: "14f4bd231e"
+  have-palaia-write-the-file-for-you: "d83df780a5"
+  back-up-on-a-schedule: "ad3fd601e2"
   copy-notes-to-git: "47ec6a52b8"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
-  a-backup-without-a-password-targz: "7dd6449111"
+  a-backup-without-a-password-targz: "5ae1d271bf"
   not-yet-supported: "cd93988382"
 ---
 
@@ -28,6 +28,12 @@ automazioni e i tuoi webhook.
 Una memoria che hai creato in una cartella tutta sua (l'opzione **Cartella**
 quando ne crei una) non è in quel file. Impostazioni › Backup indica ognuna
 di queste memorie con la sua cartella; di quelle cartelle fai il backup tu.
+
+Anche ciò che un componente aggiuntivo salva per sé (per esempio un
+portafoglio o una lista di titoli da seguire che tieni al suo interno) non è
+in quel file: è conservato fuori dalla cartella dei dati di palaia. Resta
+sulla macchina in cui si trova, quindi su una macchina nuova quel componente
+parte vuoto.
 
 **Senza una password del backup, conserva quel file come una password.**
 Contiene dati privati e chiavi di accesso: chiunque lo abbia può leggere
@@ -68,8 +74,7 @@ scarica per trovare le note per significato (circa 90 MB) viene scaricato
 di nuovo la prima volta che un'installazione ripristinata ne ha bisogno.
 Lasciarle fuori non ti costa niente.
 
-<!-- screenshot: Settings › Backups with the Download backup button and its
-     security note visible -->
+![La pagina dei backup nelle impostazioni, con il pulsante per scaricarne uno, l'avviso che il file contiene chiavi di accesso e, sotto, la password dei backup](./images/backup-download.webp)
 
 ## Cifra i tuoi backup con una password {#encrypt-your-backups-with-a-password}
 
@@ -132,7 +137,8 @@ backup:
 cifre e trattini. `path` deve essere il percorso completo come lo vede
 palaia (in Docker, il percorso dentro il container; vedi sotto), e la
 cartella viene creata se non c'è. `keep_last` cancella i file di backup più
-vecchi in quella cartella quando sono più di quel numero. Conta ogni file
+vecchi in quella cartella quando sono più di quel numero; senza una riga
+`keep_last`, palaia tiene i 7 più recenti. Conta ogni file
 chiamato `palaia-backup-….tar.gz` o `palaia-backup-….zip`, anche uno che ci
 hai messo tu, quindi dai a palaia una cartella tutta sua; gli altri file non
 vengono mai toccati. Scrivi `keep_last: null` per tenerli tutti.
@@ -269,8 +275,7 @@ Ogni backup che palaia scrive da solo o dalla dashboard genera anche un
 evento, che puoi trasformare in una notifica come qualsiasi altro —
 distinguendo anche uno programmato da uno che hai avviato tu.
 
-<!-- screenshot: Settings › Backups — the configured folders, each with its
-     last backup and a "Back up now" action, and the schedule below -->
+![I backup automatici con una cartella: l'ultimo backup, il pulsante per farne uno subito e la prossima esecuzione](./images/backup-folders.webp)
 
 ## Copia le note su Git {#copy-notes-to-git}
 
@@ -499,7 +504,8 @@ più vecchio.
 
 Apri la dashboard appena è di nuovo attiva — tutto dovrebbe apparire
 esattamente com'era quando hai fatto il backup, compresi i tuoi strumenti
-collegati. Su una macchina nuova di zecca funziona allo stesso modo:
+collegati. Fa eccezione ciò che i componenti aggiuntivi hanno salvato per sé,
+che non è in nessun backup (vedi [Fare il backup](#back-up)). Su una macchina nuova di zecca funziona allo stesso modo:
 installa prima palaia lì (così esiste la posizione vuota per i dati
 salvati), poi esegui i passaggi di ripristino su quella, prima di collegare
 qualsiasi cosa.

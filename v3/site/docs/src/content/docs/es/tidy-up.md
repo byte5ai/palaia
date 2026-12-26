@@ -8,7 +8,7 @@ translated_from:
   what-a-run-does: "658e0600c8"
   what-it-never-does: "ea743503fe"
   the-journal-and-undo: "ff8260d8c6"
-  which-model-and-what-it-costs: "5677f581f7"
+  which-model-and-what-it-costs: "47de214ea9"
 ---
 
 Con el tiempo, una memoria se desordena. El mismo dato acaba en tres notas,
@@ -122,3 +122,8 @@ respondas. Con una clave de API se aplica el límite de gasto mensual que
 pusiste allí: cuando se alcanza, las ejecuciones se pausan hasta el mes
 siguiente y el registro lo indica. Cada grupo de notas es una llamada corta
 al modelo; una memoria sin cambios no hace ninguna.
+
+Si el modelo elegido no puede trabajar (la herramienta de IA tiene la sesión
+cerrada o ya no está instalada, palaia no puede ejecutarla de forma segura
+en este servidor, o la clave de API alcanzó su límite mensual), el Resumen
+dice **palaia no puede ordenar ahora**, con **Arreglar**.

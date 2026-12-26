@@ -8,9 +8,9 @@
 ## The short version
 
 palaia v3 is a full rewrite: one self-hosted hub your AI tools all connect
-to, instead of a Python package each machine installs separately. v2 still
-works and still gets hotfixes — nobody has to move today. When you're ready,
-your existing knowledge comes with you: one command reads your old store and
+to, instead of a Python package each machine installs separately. v2 is
+retired: it still works, but gets critical fixes only. Your existing
+knowledge comes with you: one command reads your old store and
 writes every entry into a new v3 memory library, unchanged, alongside its
 full history of where it came from.
 
@@ -36,9 +36,11 @@ written. Drop `--dry-run` to actually write. The full field-by-field mapping
 an unrecognized entry type) is in
 [`import-mappings.md`](import-mappings.md#palaia-v2--v3).
 
-Running the same command again is safe and does nothing new — every entry
-already imported is recognized and skipped, so re-running after saving a few
-more things in v2 only brings over what's new.
+Running the same command again is safe: entries already imported are
+skipped, so re-running after saving a few more things in v2 brings over
+what's new. An entry you edited in v2 since then is not updated in v3. One
+whose title changed — its first line, if it has no title — comes in a second
+time.
 
 No shell on the hub's machine? Zip the `hot/`, `warm/` and `cold/` folders
 and upload the zip on the dashboard's **Memories › Import** page: it shows
@@ -87,16 +89,16 @@ yet; don't move a workflow that depends on one of these until it lands.
 | `palaia init`, `setup claude-code`, `setup --multi-agent` | Carried, changed | The hub's first-run setup screen and per-tool connect pages replace these; nothing to run per machine. |
 | `palaia ui` | Carried, changed | Always-on web dashboard, reachable from any device on the network — not a localhost-only, opt-in extra. |
 | `palaia status`, `upgrade` | Carried, changed | Health lives in the dashboard; updates are one click from there instead of a command. |
-| `palaia curate analyze`, `curate apply` | Carried | The curator runs the same two-pass review, now on a schedule or on demand via `palaia curator run` / `curator apply`. |
+| `palaia curate analyze`, `curate apply` | Carried, changed | Tidying up merges duplicates and marks outdated notes, on a schedule or on demand: **Memories › Tidying up** in the dashboard, or `palaia consolidate <memory>`. It can also only suggest changes for you to approve. |
 | `palaia project create/list/show/write/query/set-scope/set-owner/delete` | Carried, changed | Multiple memory libraries and their access scopes are a dashboard/config concern now, not a `project` subcommand. |
 | `palaia memo send/broadcast/inbox/ack/gc` | Carried, changed | Replaced by the built-in agent-to-agent messenger (structured handoffs between sessions), not a like-for-like command. |
 | `palaia config list/get/set/set-chain/set-alias/get-aliases/remove-alias` | Carried, changed | One `config.yaml` plus dashboard settings screens; no `set-chain`/alias equivalent — v3's embedding setup is one choice, not a fallback chain. |
 | `palaia warmup`, `embed-server` | Carried, changed | Indexing and embeddings run inside the hub process; there's no separate server to start or index to pre-warm by hand. |
 | `palaia mcp-server --read-only` | Carried, changed | Read-only access is a scope on a tool's own credential, granted when it's connected — not a server flag. |
 | `palaia doctor` | Carried, changed | `palaia doctor` checks the whole hub at once — memory libraries, search, connected tools, configuration, storage — and names the fix for everything it finds. `--fix` performs the repairs that cannot lose anything (clearing a stale lock, sweeping leftovers from an interrupted write, rebuilding the search index from your files, narrowing file permissions); anything riskier is reported with the command to run. It works on a hub that will not start, and it changes nothing unless you pass `--fix`. The same report in the dashboard, with one-click fixes, is still to come. |
-| `palaia prune`, `gc` (knowledge cleanup, decay-based) | **Missing** | v3 records the same tiering data on import (`import.tier`, `import.decay_seed`) but nothing yet recomputes or prunes by it — see the honest scope note in [`import-mappings.md`](import-mappings.md#cold-embed-as-a-background-job-honest-scope-note). |
+| `palaia prune`, `gc` (knowledge cleanup, decay-based) | **Missing** | v3 records the same tiering data on import (`import.tier`, `import.decay_seed`) but nothing yet recomputes or prunes by it (tidying up merges and marks notes, it never deletes one) — see the honest scope note in [`import-mappings.md`](import-mappings.md#cold-embed-as-a-background-job-honest-scope-note). |
 | `palaia priorities` (injection budget control) | **Missing** | No equivalent yet. |
-| `palaia ingest <source>` (document indexing) | **Missing** | No bulk "index this folder of documents" command yet. |
+| `palaia ingest <source>` (document indexing) | Carried in part | A folder of Markdown files can be imported (**Memories › Import**, or `palaia import markdown <folder> --vault <memory folder>`). Other document formats and web pages can't. |
 | `palaia sync export/import` (git-based exchange) | Carried, changed | Every v3 memory library already keeps its own version history as it's written — nothing separate to export or import. |
 | `palaia package export/import/info` (portable bundles) | **Missing** | No portable-bundle format yet; a memory library is moved by moving/copying its files directly. |
 | `palaia process list/run` | **Missing** | No equivalent yet. |
@@ -107,7 +109,7 @@ yet; don't move a workflow that depends on one of these until it lands.
 | `palaia skill` | Carried, changed | Each AI tool gets its own connect-and-teach package from the hub's setup pages, in that tool's own format — not one printed file. |
 
 If something you rely on is marked **Missing** above, stay on v2 for that
-workflow — it keeps getting hotfixes on `v2-maintenance` — and re-check this
+workflow — it gets critical fixes only, on `v2-maintenance` — and re-check this
 page later; it's kept current as v3 gains ground.
 
 ## Rolling back

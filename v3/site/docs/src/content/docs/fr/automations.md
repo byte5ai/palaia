@@ -4,11 +4,11 @@ description: "Quand ceci arrive, fais cela : de petites règles qui réagissent 
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "7e195a1607"
+  the-shape-of-a-rule: "bc87ebefd8"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "6e8305fb4f"
   agent-targets: "d0ba6f44e7"
-  webhooks: "832df82e01"
+  webhooks: "da8af098ad"
 ---
 
 Une automatisation est une simple règle « quand ceci arrive, alors fais
@@ -22,7 +22,7 @@ Chaque automatisation a les trois mêmes parties :
 1. **Quand** : quelque chose qui s'est passé. Une note est créée, modifiée
    ou capturée, palaia a besoin de ta relecture, palaia a fini de classer
    des notes, un problème est détecté, une app d'IA se connecte pour la
-   première fois, ou n'importe quoi d'autre.
+   première fois depuis le démarrage de palaia, ou n'importe quoi d'autre.
 2. **Seulement quand** : une condition facultative pour restreindre la
    règle, afin qu'elle ne se déclenche que dans les cas qui t'intéressent
    vraiment. Elle vérifie ce qui s'est passé, d'où ça vient, la mémoire où
@@ -41,8 +41,7 @@ Ce que palaia fait lui-même pour une règle n'a lieu qu'une fois par
 événement. Si palaia s'arrête en plein milieu, il termine la règle après le
 redémarrage, sans deuxième message, notification, note ni exécution d'agent.
 
-<!-- screenshot: the automations editor, three cards (when / if / then)
-     stacked in a rule -->
+![Le formulaire d'une nouvelle automatisation : le nom, quand elle démarre (un problème est trouvé), une condition facultative et ce qu'elle fait (envoyer une notification)](./images/automations-editor.webp)
 
 ## Quelques règles pour commencer {#a-few-to-start-from}
 
@@ -145,7 +144,7 @@ ou un webhook :
 | `curator.run.finished` | palaia a fini de classer des notes |
 | `consolidation.run.finished` | palaia a fini de ranger une mémoire |
 | `doctor.finding` | un problème est détecté |
-| `client.connected` | une app d'IA se connecte pour la première fois |
+| `client.connected` | une app d'IA se connecte pour la première fois depuis le démarrage de palaia |
 
 La liste complète, avec ce que contient chaque événement, se trouve dans la
 [référence des événements](https://github.com/byte5ai/palaia/blob/main/v3/docs/events.md).

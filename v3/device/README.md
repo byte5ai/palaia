@@ -57,18 +57,19 @@ palaia version
    `HOME`, in any case of the name (`run.Reserved`, issue #942): such a
    name is left out with a notice on stderr.
 
-`palaia signout` says the device is signed out only when the hub no longer
-accepts its key. If the key cannot be read (a locked keychain) or the hub
-cannot be told, nothing changes on the device and the error says so; after
-removing the device in the dashboard, `palaia signout --local` forgets the
-sign-in on the device without the hub (issue #934). Refusal notices on
-stderr name method, host and path, never the query (issue #939).
 6. Passes `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1`, `SIGUSR2` on
    to the child (a Ctrl+C typed at the terminal already reaches it, so it is
    not sent twice); on Windows the console delivers Ctrl+C to both. Exits
    with the child's exit code (`128 + n` when a signal ended it); `125` when
    palaia could not prepare the run, `126`/`127` when the command cannot run
    or does not exist.
+
+`palaia signout` says the device is signed out only when the hub no longer
+accepts its key. If the key cannot be read (a locked keychain) or the hub
+cannot be told, nothing changes on the device and the error says so; after
+removing the device in the dashboard, `palaia signout --local` forgets the
+sign-in on the device without the hub (issue #934). Refusal notices on
+stderr name method, host and path, never the query (issue #939).
 
 The "system roots" are the file `SSL_CERT_FILE` already names, if set;
 otherwise the OS bundle (Linux: the same files Go's `crypto/x509` reads;
@@ -148,6 +149,9 @@ palaia agents hook briefing --app A | HOOK-ID     (run by the apps)
   `--files`/`--no-files`; `--yes` then also allows adding the block to
   existing files. The choices go to `agents.json` in the config folder
   (readable only by you, like `device.json`), then a first sync runs.
+  They belong to that sign-in: after the device signs in again or to another
+  hub, `sync` stops and asks for `palaia agents remove`, then `setup`; until
+  then the hooks do nothing.
 - `sync` tells the hub which apps and modes, file slots and registered repos
   (with their git remotes) this computer serves, writes what comes back, and
   reports each file's and hook's state to the hub. The remotes are read

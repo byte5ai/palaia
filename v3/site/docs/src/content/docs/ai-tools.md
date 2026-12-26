@@ -73,6 +73,10 @@ gives you the link and the code, and for Claude Code and Antigravity it
 asks for the code the browser shows you afterwards. It never sees your password or the
 tool's sign-in data.
 
+If a [network route](/network-route/) sends a tool through a proxy or an exit
+node, its row says whether palaia can block every other way online. A tool
+whose route does not work is not started.
+
 The rows appear only when palaia was installed with the installer
 (`get.palaia.ai`) or the Raspberry Pi image. With Docker Compose, Synology
 or an app store there is nothing to sign in to on the server; use an API

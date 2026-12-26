@@ -47,7 +47,9 @@ docs, and what to update on every release.
   is the only palaia container with docker access, runs as root with every
   capability dropped except CHOWN, has no network and a read-only root
   filesystem, and shares only a control folder (`/run/palaia-addons`) with
-  the hub. CasaOS, Runtipi and TrueNAS give it the host's docker socket,
+  the hub. With a network route set in the dashboard, it also starts a
+  `palaia-route` gateway container from the same image, which has internet
+  access. CasaOS, Runtipi and TrueNAS give it the host's docker socket,
   as their Portainer apps get it. Umbrel refuses the host socket in its
   linter, so the Umbrel package brings its own Docker daemon (`docker`,
   `docker:dind`, privileged, as Umbrel's Portainer app does), listening

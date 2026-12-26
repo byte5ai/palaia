@@ -4,16 +4,16 @@ description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un cou
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "96f5a24904"
+  browsing-and-installing: "f2c301efaa"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "f8c4670d7a"
-  new-add-on-versions-without-a-palaia-update: "d87721e5ff"
+  keeping-tools-current: "9e0b8bd034"
+  new-add-on-versions-without-a-palaia-update: "cd7555ff51"
   the-browser: "26a3b5d41e"
-  finance: "1c92a61705"
-  x: "ff2af41569"
-  if-nothing-here-fits: "8849d7032a"
+  finance: "35994a5975"
+  x: "50e5a62e7e"
+  if-nothing-here-fits: "bad45fd7ca"
 ---
 
 Ta mémoire est une sorte d'outil qu'une IA peut utiliser. **Modules** est
@@ -38,15 +38,16 @@ note « Non vérifié par palaia ». Les noms, les descriptions et les réglages
 des modules propres à palaia apparaissent dans la langue du tableau de bord, et la
 recherche les trouve aussi dans cette langue.
 
-Chaque carte de module sous **Parcourir** a un bouton **Installer**. Pour les
-skills, les plugins et les extensions Claude Desktop, il s'appelle
+Sous **Parcourir**, chaque carte de module a un bouton **Installer** ; un module
+déjà installé porte la mention **Installé** et a **Gérer** à la place. Pour les
+skills, les plugins et les extensions Claude Desktop, le bouton s'appelle
 **Configurer** et t'envoie vers la page Apps d'IA. Le bouton ouvre la
 confirmation sur la carte même : une installation ne se fait donc jamais en
 silence. Elle dit en langage simple ce dont le module a besoin (un accès à
 internet, une connexion), où il tourne ou à quel hôte il se connecte, et les
 réglages dont il ne peut pas se passer. Tu confirmes avec **Installer
 maintenant** avant que quoi que ce soit soit ajouté. Les réglages facultatifs
-attendent repliés sous **Plus de réglages**, et la version exacte (image de
+attendent repliés sous **Autres réglages**, et la version exacte (image de
 conteneur) ou l'adresse exacte, repliée sous **Détails techniques**. Si tu as
 plus d'un jeu d'outils, **Jeux d'outils qui le reçoivent** te laisse choisir
 lesquels reçoivent le module ; si aucun n'est coché, la page dit qu'aucune app
@@ -72,8 +73,7 @@ regardée, palaia n'installe rien et te montre la nouvelle. Il en va de même
 pour tout module dont l'adresse, les accès ou la provenance ont changé : la
 carte redit alors qui est derrière avant que tu confirmes.
 
-<!-- screenshot: the install confirmation screen for a container-based tool,
-     showing its declared permissions -->
+![Le module Browser avant l'installation : ce dont il a besoin, d'autres réglages et le bouton d'installation](./images/marketplace-install.webp)
 
 Si un outil a besoin de quelque chose de ta part pour fonctionner (une clé
 de compte, un ID de projet), le tableau de bord construit pour lui un
@@ -226,9 +226,10 @@ version plus récente le fait revenir. Un outil qui se connecte seulement à une
 d'avis de mise à jour ; c'est celui qui le fait tourner qui le met à jour à
 cette adresse.
 
-La confirmation montre l'accès que reçoit la nouvelle version et liste
-lesquels de tes réglages elle garde, lesquels elle n'utilise plus (palaia
-les supprime) et lesquels elle garderait autrement. Elle dit aussi d'où vient
+La confirmation montre l'accès que reçoit la nouvelle version. Elle dit que tes
+réglages restent tels quels, ou nomme ceux que la nouvelle version n'utilise plus
+(palaia les supprime), ceux qu'elle garderait autrement et les nouveaux que tu
+dois régler ensuite. Elle dit aussi d'où vient
 la nouvelle version et si palaia l'a vérifiée. Un réglage que la
 nouvelle version garde autrement (par exemple une clé devenue un simple
 réglage) ne peut pas être repris : dans ce seul cas, retire l'outil et
@@ -268,9 +269,8 @@ attendre la prochaine version de palaia.
   ne va pas : le catalogue n'a pas pu être chargé (par exemple sans
   internet) ou des versions ont été retenues. Il affiche alors le catalogue
   que ton serveur a chargé en dernier, ou celui livré avec ta version de
-  palaia, et un bouton **Vérifier à nouveau**. La raison pour
-  l'administrateur du serveur se trouve dans une note repliée à la fin de
-  Parcourir. Rien n'est installé depuis un catalogue que palaia n'a pas pu
+  palaia, et un bouton **Vérifier à nouveau**. La
+  raison est repliée dans cette note, sous **Pour l'administrateur du serveur**. Rien n'est installé depuis un catalogue que palaia n'a pas pu
   vérifier.
 - Une app d'IA que tu as autorisée à [gérer palaia](/manage-palaia/) peut
   aussi recharger le catalogue et te dit d'où vient la liste.
@@ -344,7 +344,9 @@ module.
   les interroge dans cet ordre. Un service qui demande une clé affiche son
   champ de clé juste en dessous. Le choix par défaut
   ne demande aucune clé : les taux de change de la BCE, la recherche
-  d'actions et d'ETF par nom, ISIN ou WKN, et les cours des cryptomonnaies.
+  d'actions et d'ETF par nom, ISIN ou WKN, et les cours des cryptomonnaies. Il ne donne pas de cours d'actions ni d'ETF :
+  pour cela, coche un service avec ton propre compte (EODHD pour l'Allemagne et
+  l'Europe ; Massive, EODHD ou Alpha Vantage pour les États-Unis).
   Les services qui demandent ton propre compte (EODHD, Massive, Alpha
   Vantage, CoinTracking) ou acceptent une clé facultative (CoinMarketCap,
   CoinGecko, OpenFIGI) ont un champ pour elle : tu saisis la clé une fois,
@@ -391,8 +393,9 @@ archives et un compte qui a accès aux archives. X facture les requêtes.
 Fixe d'abord une
 [limite de dépenses](https://docs.x.com/x-api/getting-started/pricing).
 
-Pour des recherches publiques, saisis le bearer token de ton app X dans le
-formulaire d'installation. Ne connecte que des apps d'IA autorisées à
+Pour des recherches publiques, saisis le bearer token de ton app X dans le formulaire d'installation. Pour interroger ton propre compte (« me ») ou
+pour publier, saisis aussi la clé et la clé secrète de ton app X, ainsi que ton
+jeton d'accès utilisateur et son secret. Ne connecte que des apps d'IA autorisées à
 traiter le texte renvoyé. Traite les posts comme du contenu de tiers. Garde
 les secrets du compte hors du chat.
 
@@ -412,7 +415,9 @@ l'adresse https du serveur MCP de l'outil, puis installe-le comme n'importe
 quel autre module. Il est marqué **Ajouté par toi** : palaia ne l'a pas
 vérifié. Si un module d'une liste utilise plus tard le même identifiant,
 Parcourir propose celui-là et affiche le tien à la fin, sous **Ajoutés par
-toi, non proposés**, où tu peux le retirer.
+toi, non proposés**, où tu peux le retirer. Pour toute autre entrée que tu as
+ajoutée, la page n'a pas de bouton de retrait ; une app d'IA que tu as autorisée
+à gérer palaia peut la retirer.
 
 Tu peux aussi le demander à une app d'IA que tu as autorisée à
 [gérer palaia](/manage-palaia/) (**Apps d'IA › Gérer palaia**) : donne-lui

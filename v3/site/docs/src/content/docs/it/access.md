@@ -5,9 +5,9 @@ translated_from:
   _frontmatter: "930463ee16"
   _intro: "4dba5b2f72"
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
-  who-can-sign-in: "dbe9691599"
-  what-each-connected-tool-can-do: "ed7e5df914"
-  tool-sets: "b0d5ecbb42"
+  who-can-sign-in: "cd2bfdc79b"
+  what-each-connected-tool-can-do: "cb41f509cf"
+  tool-sets: "5e1f560994"
   apps-that-sign-in-with-your-account: "1880b9d558"
   if-something-looks-wrong: "8f4a392543"
 ---
@@ -46,7 +46,8 @@ aggiungi strumenti e cambi tutto questo) ha un suo accesso, separato da qualsias
 usi uno strumento di AI per collegarsi. Durante la prima configurazione, direttamente
 nel browser, una persona viene impostata come amministratore. palaia tiene esattamente
 un account di questo tipo: per cambiarne la password in seguito, esegui
-`palaia oauth set-password` dove gira l'hub, oppure collega un fornitore di accesso
+`palaia oauth set-password --username <name>` dove gira l'hub (in Docker, metti
+`docker exec -it palaia` davanti), oppure collega un fornitore di accesso
 (GitHub, o l'OpenID Connect della tua azienda): a quel punto è l'elenco di chi è
 ammesso presso quel fornitore a decidere chi può accedere.
 
@@ -59,8 +60,7 @@ usano tutti. Ognuna si può limitare esattamente a ciò che le serve:
 - Quale memoria o quali memorie può vedere, se ne hai più di una.
 - Se può solo consultare, oppure anche salvare e modificare.
 
-<!-- screenshot: the connected-clients list, showing each tool's name, last
-     activity, and read/write access -->
+![La pagina delle app di AI: tre app collegate con lo stato e l'ultima richiesta e, sotto, quelle che puoi ancora collegare](./images/access-apps.webp)
 
 Conta soprattutto quando uno strumento si trova in un posto meno affidabile del tuo
 portatile (un servizio condiviso, qualcosa che stai provando), dove preferiresti che
@@ -90,7 +90,8 @@ strumenti spunti:
   dall'elenco dell'app.
 
 Anche altre schermate assegnano le cose per set di strumenti: quando installi un
-componente aggiuntivo (**Avanzato: quali set di strumenti lo ricevono**) e quando scegli
+componente aggiuntivo (**Set di strumenti che lo ricevono**, visibile quando ne hai più
+di uno) e quando scegli
 chi può usare una [credenziale](/credentials/) (**Chi può usarla › Connessioni delle
 app di AI**). Cambiare un set di strumenti fa ricollegare le app collegate a esso.
 

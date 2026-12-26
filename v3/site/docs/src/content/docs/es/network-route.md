@@ -3,13 +3,13 @@ title: Elegir cómo llega palaia a internet
 description: Envía palaia, sus complementos y las herramientas de IA de tu servidor a través de un proxy o de un nodo de salida de tu red de Tailscale, para todos o uno por uno, y comprueba que cada uno lo usa de verdad.
 translated_from:
   _frontmatter: "fe8c1c1175"
-  _intro: "8c9810f6a4"
+  _intro: "b980009446"
   choose-a-route: "671e496c50"
   a-proxy: "e6abccf181"
   a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
-  what-always-stays-direct: "70aae6643f"
-  check-that-it-works: "82db9f2366"
+  what-always-stays-direct: "693cd5776a"
+  check-that-it-works: "1c12d8df41"
   if-palaia-asks-for-the-password-again: "d25d17a173"
   let-your-ai-change-the-route: "ba45379da4"
   what-the-route-does-not-cover: "4dadde427b"
@@ -34,7 +34,7 @@ En **Ajustes › Ruta de red** puedes enviar ese tráfico por otro camino:
 Eliges una ruta para todo el servidor y, donde la necesites, otra para una
 sola parte de palaia.
 
-<!-- screenshot: Settings › Network route with the proxy route chosen and the route per component -->
+![La página de la ruta de red en los ajustes, con el proxy elegido como ruta para todo el servidor y, debajo, el campo para su dirección](./images/network-route.webp)
 
 ## Elegir una ruta {#choose-a-route}
 
@@ -103,8 +103,9 @@ IA por el nodo de salida.
 Las direcciones de tus propias redes nunca pasan por la ruta: el propio
 servidor, la red de tu casa u oficina y tu red de Tailscale (direcciones de
 `10.x`, de `172.16.x` a `172.31.x`, `192.168.x` y de `100.64.x` a
-`100.127.x`, y nombres que terminan en `.local`, `.lan`, `.internal`,
-`.home.arpa` o `.ts.net`). Un servidor conectado o un webhook en tu propia red
+`100.127.x`, las direcciones IPv6 locales, nombres sin punto como `nas` y
+nombres que terminan en `.local`, `.lan`, `.internal`, `.home.arpa` o
+`.ts.net`). Un servidor conectado o un webhook en tu propia red
 sigue funcionando como antes.
 
 ## Comprobar que funciona {#check-that-it-works}
@@ -119,8 +120,9 @@ Cada fila de **Ruta por componente** dice cómo va esa parte:
 |---|---|
 | Funciona | Su tráfico pasa por la ruta; la fila muestra la dirección por la que sale. |
 | Falla | La ruta está fijada, pero ahora mismo no funciona. La fila dice por qué. |
+| Sin comprobar todavía | palaia aún no ha comprobado esta parte. |
 | Aún sin tráfico por la ruta | La ruta está fijada, pero la parte no se ha conectado a nada desde entonces. |
-| Ignora la ruta | Se ha ejecutado desde que se fijó la ruta, pero nada de su tráfico pasó por ella. |
+| Ignora la ruta | Se ha ejecutado desde que se fijó la ruta, pero nada de su tráfico pasó por ella. También aparece en un complemento que no usa los ajustes de proxy: con una ruta no tiene acceso a internet. |
 | No se impone en este servidor | Este servidor no puede obligarla a usar la ruta, así que aún podría conectarse directamente. |
 
 Una parte configurada con un proxy o un nodo de salida nunca recurre a la
