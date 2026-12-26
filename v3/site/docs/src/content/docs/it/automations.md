@@ -6,7 +6,7 @@ translated_from:
   _intro: "3d90bd74b6"
   the-shape-of-a-rule: "bc87ebefd8"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "6e8305fb4f"
+  trying-a-rule-before-its-live: "74b28d29bf"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -52,8 +52,8 @@ controllata e salvata tu.
 ## Provare una regola prima che sia attiva {#trying-a-rule-before-its-live}
 
 Ogni regola ha un pulsante **Prova** che la esegue una volta, subito. La prova non manda
-dati di un evento reale: una regola con una condizione di solito mostra quindi che la
-condizione non è stata soddisfatta, e non fa nulla. Una regola senza condizione esegue
+dati di un evento reale: una regola con una condizione di solito mostra quindi
+**Condizione non soddisfatta** e non fa nulla. Una regola senza condizione esegue
 davvero la sua azione (manda la notifica, salva la nota o imposta il valore), quindi
 controlla cosa fa la parte "allora" prima di provarla. Ogni volta che una regola scatta,
 dal vivo o come prova, viene registrata insieme all'esito, così vedi a colpo d'occhio se

@@ -103,6 +103,28 @@ describe("Automations (SPEC-307, issue 570)", () => {
     expect(await screen.findByText(/test run/i)).toHaveTextContent("Done");
   });
 
+  it("says in the history that a run did nothing because its condition was not met (issue 1287)", async () => {
+    vi.spyOn(api, "listHooks").mockRejectedValue(NOT_MOUNTED);
+    vi.spyOn(api, "listAutomations").mockResolvedValue([ENABLED]);
+    vi.spyOn(api, "automationDeliveries").mockResolvedValue([
+      {
+        id: 1,
+        automation_id: "a1",
+        event_id: "test-1",
+        event_name: "doctor.finding",
+        status: "condition_not_matched",
+        attempts: 0,
+        last_error: "",
+        created_at: "2026-08-24T00:00:00Z",
+        test: true,
+      },
+    ]);
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "History" }));
+    expect(await screen.findByText("Condition not met")).toBeInTheDocument();
+  });
+
   it("shows the hub's reason when an automation is refused", async () => {
     vi.spyOn(api, "listHooks").mockRejectedValue(NOT_MOUNTED);
     vi.spyOn(api, "listAutomations").mockResolvedValue([]);

@@ -6,7 +6,7 @@ translated_from:
   _intro: "3d90bd74b6"
   the-shape-of-a-rule: "bc87ebefd8"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "6e8305fb4f"
+  trying-a-rule-before-its-live: "74b28d29bf"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -56,7 +56,7 @@ hast.
 
 Jede Regel hat einen Knopf **Testen**, der sie sofort einmal ausführt. Der
 Test schickt keine echten Ereignisdaten mit. Eine Regel mit Bedingung zeigt
-deshalb meist, dass ihre Bedingung nicht zutraf, und tut nichts. Eine Regel
+deshalb meist **Bedingung nicht erfüllt** und tut nichts. Eine Regel
 ohne Bedingung führt ihre Aktion wirklich aus: Sie schickt die
 Benachrichtigung, speichert die Notiz oder setzt den Wert. Prüf also, was
 der „Dann“-Teil tut, bevor du testest. Jedes Mal, wenn eine Regel auslöst,

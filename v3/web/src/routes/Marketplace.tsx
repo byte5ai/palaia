@@ -456,6 +456,7 @@ function EntryCard({
   onInstalled,
   installed,
   onManage,
+  onRemoved,
 }: {
   entry: MarketEntry;
   open: boolean;
@@ -465,6 +466,8 @@ function EntryCard({
   /** Issue 1219: already installed here — marked, and managed under Installed. */
   installed: boolean;
   onManage: () => void;
+  /** Issue 1286: a tool added by hand was removed, or is another one by now. */
+  onRemoved: () => void;
 }) {
   const t = useMessages(marketplaceMessages);
   const handedOff = HANDED_OFF_KINDS.includes(listed.kind);
@@ -479,6 +482,11 @@ function EntryCard({
     official && entry.kind === "container" ? null : t[KIND_KEY[entry.kind]],
     official || !publisher ? null : t.byPublisher(publisher),
   ].filter(Boolean);
+  // The listing shown, also while the open panel says what its plan says.
+  const remove =
+    listed.provenance === "manual" && listed.revision ? (
+      <RemoveEntryButton entry={listed} revision={listed.revision} onChanged={onRemoved} />
+    ) : null;
 
   return (
     <Card>
@@ -497,10 +505,12 @@ function EntryCard({
               <Button size="sm" onClick={onManage}>
                 {t.manage}
               </Button>
+              {remove}
             </>
           ) : open ? (
             <>
               {plan || !planning ? <OriginPill entry={entry} /> : null}
+              {remove}
               <IconButton title={t.close} onClick={onToggle} aria-expanded="true">
                 <CloseIcon className="icon" />
               </IconButton>
@@ -511,6 +521,7 @@ function EntryCard({
               <Button size="sm" onClick={onToggle} aria-expanded="false">
                 {handedOff ? t.setUp : t.install}
               </Button>
+              {remove}
             </>
           )
         }
@@ -1250,20 +1261,24 @@ function KeptDataRow({ kept, onChanged }: { kept: KeptAddonData; onChanged: () =
   );
 }
 
-/** A tool the owner added by hand whose id a listed add-on uses by now:
- * Browse offers that add-on, and this one can only be removed (rc24 review M8). */
-function HiddenEntryRow({
-  hidden,
+/** Removes the entry of a tool added by hand, after asking. An add-on installed
+ * from it stays installed. */
+function RemoveEntryButton({
+  entry,
+  revision,
   onChanged,
 }: {
-  hidden: HiddenMarketEntry;
+  entry: MarketEntry;
+  revision: string;
+  /** It is gone, or it is not the one shown any more. */
   onChanged: () => void;
 }) {
   const t = useMessages(marketplaceMessages);
   const toast = useToast();
-  const { entry } = hidden;
   // The entry the dialog shows, as for kept data.
-  const [confirming, setConfirming] = useState<HiddenMarketEntry | null>(null);
+  const [confirming, setConfirming] = useState<{ entry: MarketEntry; revision: string } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
 
   async function remove() {
@@ -1271,7 +1286,7 @@ function HiddenEntryRow({
     setBusy(true);
     try {
       await api.removeManualMarketEntry(confirming.entry.id, confirming.revision);
-      toast.show(t.removedToast(confirming.entry.name));
+      toast.show(t.entryRemovedToast(confirming.entry.name));
       setConfirming(null);
       onChanged();
     } catch (err) {
@@ -1287,33 +1302,49 @@ function HiddenEntryRow({
 
   return (
     <>
-      <ListRow
-        icon={<AddonMark name={entry.name} />}
-        title={entry.name}
-        description={t.hiddenBecause(hidden.hidden_by, entry.source.value)}
-        trailing={
-          <IconButton
-            title={t.removeOf(entry.name)}
-            className="iconbtn--danger"
-            onClick={() => setConfirming(hidden)}
-            disabled={busy}
-          >
-            <TrashIcon className="icon" />
-          </IconButton>
-        }
-      />
+      <IconButton
+        title={t.removeOf(entry.name)}
+        className="iconbtn--danger"
+        onClick={() => setConfirming({ entry, revision })}
+        disabled={busy}
+      >
+        <TrashIcon className="icon" />
+      </IconButton>
       <ConfirmDialog
         open={confirming !== null}
         onCancel={() => setConfirming(null)}
         onConfirm={() => void remove()}
-        title={t.removeTitle(entry.name)}
-        confirmLabel={t.hiddenRemoveConfirm}
+        title={t.removeTitle(confirming?.entry.name ?? entry.name)}
+        confirmLabel={t.entryRemoveConfirm}
         destructive
         busy={busy}
       >
-        <p>{t.hiddenRemoveText}</p>
+        <p>{t.entryRemoveText}</p>
       </ConfirmDialog>
     </>
+  );
+}
+
+/** A tool the owner added by hand whose id a listed add-on uses by now:
+ * Browse offers that add-on, and this one can only be removed (rc24 review M8). */
+function HiddenEntryRow({
+  hidden,
+  onChanged,
+}: {
+  hidden: HiddenMarketEntry;
+  onChanged: () => void;
+}) {
+  const t = useMessages(marketplaceMessages);
+  const { entry } = hidden;
+  return (
+    <ListRow
+      icon={<AddonMark name={entry.name} />}
+      title={entry.name}
+      description={t.hiddenBecause(hidden.hidden_by, entry.source.value)}
+      trailing={
+        <RemoveEntryButton entry={entry} revision={hidden.revision} onChanged={onChanged} />
+      }
+    />
   );
 }
 
@@ -1581,9 +1612,14 @@ function AddToolDialog({
         source: { type: "url", value: url.trim() },
         maintainer: host,
       });
+      // The list names its revision, which removing it takes (issue 1286).
+      const listed = await api
+        .searchMarket("", "manual")
+        .then((result) => result.entries.find((item) => item.id === entry.id))
+        .catch(() => undefined);
       setName("");
       setUrl("");
-      onAdded(entry);
+      onAdded(listed ?? entry);
     } catch (err) {
       setError(describeApiError(err));
     } finally {
@@ -1719,6 +1755,15 @@ function BrowseView({
         ? [pinned, ...entries]
         : entries;
 
+  /** Issue 1286: gone from the list at once, also where its open panel kept it
+   * on screen; the list is read again for what the server has now. */
+  function forget(entryId: string) {
+    setOpenId((current) => (current === entryId ? null : current));
+    setKnown((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== entryId)));
+    setEntries((prev) => prev?.filter((entry) => entry.id !== entryId) ?? prev);
+    setAttempt((n) => n + 1);
+  }
+
   function toggle(entry: MarketEntry) {
     setOpenId((current) => (current === entry.id ? null : entry.id));
   }
@@ -1805,6 +1850,7 @@ function BrowseView({
               entry={entry}
               installed={installedIds.has(entry.id)}
               onManage={() => onManage(entry.id)}
+              onRemoved={() => forget(entry.id)}
               open={openId === entry.id}
               onToggle={() => toggle(entry)}
               profiles={profiles}

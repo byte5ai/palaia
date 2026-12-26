@@ -89,6 +89,10 @@ const TELEGRAM_EVENTS = [
   "telegram.config.updated",
 ] as const;
 
+/** Issue 1288: a palaia agent's run ended, so whether it keeps failing may
+ * have changed. */
+const AGENT_RUN_EVENTS = ["agent.run.finished", "agent.run.failed"] as const;
+
 /** SPEC-705: a credential was used or refused (metadata only). */
 const CREDENTIAL_EVENTS = ["credential.used", "credential.refused"] as const;
 
@@ -122,6 +126,9 @@ export interface EventStreamState {
    * screen's refetch signal for its journal and daily counts. Optional for
    * the same reason as `telegramActivityCount`. */
   credentialActivityCount?: number;
+  /** Running count of `AGENT_RUN_EVENTS` (issue 1288) — the signal to read
+   * the palaia agents again. Optional for the same reason. */
+  agentRunCount?: number;
 }
 
 const INITIAL_STATE: EventStreamState = {
@@ -134,6 +141,7 @@ const INITIAL_STATE: EventStreamState = {
   agentActivityCount: 0,
   telegramActivityCount: 0,
   credentialActivityCount: 0,
+  agentRunCount: 0,
 };
 
 /** Build an `EventSource` unless a test/story has already provided one via
@@ -236,6 +244,17 @@ export function useEventStream(
     };
     for (const eventName of CREDENTIAL_EVENTS) {
       source.addEventListener(eventName, onCredentialEvent);
+    }
+
+    const onAgentRunEvent = () => {
+      setState((prev) => ({
+        ...prev,
+        connection: "open",
+        agentRunCount: (prev.agentRunCount ?? 0) + 1,
+      }));
+    };
+    for (const eventName of AGENT_RUN_EVENTS) {
+      source.addEventListener(eventName, onAgentRunEvent);
     }
 
     return () => {

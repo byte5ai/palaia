@@ -24,6 +24,9 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     on: "On",
     off_: "Off",
     running: "Running",
+    failing: "Keeps failing",
+    failingText:
+      "The last three runs of this agent all failed. Runs shows what went wrong. Fix that, then click Run now: this note goes away as soon as a run succeeds.",
     queued: (count: number) => `${count} waiting`,
     nextRun: (when: string) => `Next run ${when}`,
     noSchedule: "No schedule",
@@ -135,6 +138,9 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     on: "An",
     off_: "Aus",
     running: "Läuft",
+    failing: "Schlägt immer wieder fehl",
+    failingText:
+      "Die letzten drei Läufe dieses Agenten sind alle fehlgeschlagen. Unter Läufe steht, woran es lag. Behebe das und klicke auf Jetzt ausführen: Dieser Hinweis verschwindet, sobald ein Lauf gelingt.",
     queued: (count: number) => `${count} warten`,
     nextRun: (when: string) => `Nächster Lauf ${when}`,
     noSchedule: "Kein Zeitplan",
@@ -246,6 +252,9 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     on: "Activado",
     off_: "Desactivado",
     running: "En marcha",
+    failing: "Falla una y otra vez",
+    failingText:
+      "Las tres últimas ejecuciones de este agente han fallado. En Ejecuciones ves qué salió mal. Arréglalo y haz clic en Ejecutar ahora: este aviso desaparece en cuanto una ejecución termine bien.",
     queued: (count: number) => `${count} en espera`,
     nextRun: (when: string) => `Próxima ejecución ${when}`,
     noSchedule: "Sin horario",
@@ -357,6 +366,9 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     on: "Activé",
     off_: "Désactivé",
     running: "En cours",
+    failing: "Échoue à chaque fois",
+    failingText:
+      "Les trois dernières exécutions de cet agent ont toutes échoué. Exécutions montre ce qui n'a pas marché. Corrige-le, puis clique sur Exécuter maintenant : cet avis disparaît dès qu'une exécution réussit.",
     queued: (count: number) => `${count} en attente`,
     nextRun: (when: string) => `Prochaine exécution ${when}`,
     noSchedule: "Pas d'horaire",
@@ -468,6 +480,9 @@ export const palaiaAgentsMessages = defineMessages("palaiaAgents", {
     on: "Attivo",
     off_: "Disattivato",
     running: "In esecuzione",
+    failing: "Continua a fallire",
+    failingText:
+      "Le ultime tre esecuzioni di questo agente sono tutte fallite. In Esecuzioni vedi che cosa è andato storto. Correggilo, poi fai clic su Esegui ora: questo avviso scompare appena un'esecuzione riesce.",
     queued: (count: number) => `${count} in attesa`,
     nextRun: (when: string) => `Prossima esecuzione ${when}`,
     noSchedule: "Nessun orario",

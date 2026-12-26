@@ -6,7 +6,7 @@ translated_from:
   _intro: "3d90bd74b6"
   the-shape-of-a-rule: "bc87ebefd8"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "6e8305fb4f"
+  trying-a-rule-before-its-live: "74b28d29bf"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -54,7 +54,7 @@ ejecuta nada hasta que la revises y la guardes tú.
 
 Cada regla tiene un botón **Probar** que la ejecuta una vez, en ese momento.
 La prueba no envía datos de un evento real: por eso, una regla con una
-condición suele mostrar que su condición no se cumplió, y no hace nada. Una
+condición suele mostrar **Condición no cumplida** y no hace nada. Una
 regla sin condición sí ejecuta su acción de verdad (envía la notificación,
 guarda la nota o pone el valor), así que comprueba qué hace la parte
 «Entonces» antes de probarla. Cada vez que se dispara una regla, de verdad o

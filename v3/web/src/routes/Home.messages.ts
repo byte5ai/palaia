@@ -3,6 +3,7 @@
  * sends (an error's detail, a start-up problem, a component's status word)
  * stays as it comes.
  */
+import { fullStop } from "../lib/format";
 import { defineMessages } from "../lib/i18n";
 
 export const homeMessages = defineMessages("home", {
@@ -53,6 +54,12 @@ export const homeMessages = defineMessages("home", {
     notesCount: (n: number) => `${n} ${n === 1 ? "note" : "notes"}`,
 
     startUpProblem: "palaia found this while starting",
+
+    agentsFailingTitle: (names: string[]) =>
+      names.length === 1 ? `The agent ${names[0]} keeps failing` : `${names.length} agents keep failing`,
+    agentsFailingText: (names: string, n: number) =>
+      `The last three runs of ${names} all failed. Under Agents, Runs shows what went wrong. This note goes away once ${n === 1 ? "a run succeeds" : "each of them has run successfully"}.`,
+    agentsFailingOpen: "Open agents",
 
     addonUpdatesTitle: (n: number) =>
       n === 1 ? "An update for an add-on is ready" : `Updates for ${n} add-ons are ready`,
@@ -120,7 +127,7 @@ export const homeMessages = defineMessages("home", {
     backupNone: "Noch kein Backup geschrieben.",
     backupNoAuto: "Keine automatischen Backups. Du kannst jederzeit eines herunterladen.",
     backupFailed: (ago: string) => `Das letzte automatische Backup ist fehlgeschlagen (${ago}).`,
-    backupLast: (ago: string) => `Letztes Backup: ${ago}.`,
+    backupLast: (ago: string) => fullStop(`Letztes Backup: ${ago}`),
 
     unreachableTitle: "palaia ist nicht erreichbar",
     unreachableText:
@@ -157,6 +164,12 @@ export const homeMessages = defineMessages("home", {
 
     startUpProblem: "palaia hat beim Start Folgendes gefunden",
 
+    agentsFailingTitle: (names: string[]) =>
+      names.length === 1 ? `Der Agent ${names[0]} schlägt immer wieder fehl` : `${names.length} Agenten schlagen immer wieder fehl`,
+    agentsFailingText: (names: string, n: number) =>
+      `Die letzten drei Läufe von ${names} sind alle fehlgeschlagen. Woran es lag, steht auf der Seite Agenten unter Läufe. Dieser Hinweis verschwindet, sobald ${n === 1 ? "ein Lauf gelingt" : "jeder von ihnen erfolgreich gelaufen ist"}.`,
+    agentsFailingOpen: "Agenten öffnen",
+
     addonUpdatesTitle: (n: number) =>
       n === 1 ? "Ein Update für ein Add-on ist da" : `Updates für ${n} Add-ons sind da`,
     addonUpdatesText: (names: string) => `Neue Version verfügbar: ${names}. Du aktualisierst unter Add-ons.`,
@@ -184,7 +197,7 @@ export const homeMessages = defineMessages("home", {
       `Seit dieser Server abgesichert ist, startet palaia die KI-Werkzeuge als eigenen Benutzer, nicht mehr als ${fromUser}. Ihre Anmeldungen sind bei ${fromUser} geblieben. Prüfe ${tools} unter Einstellungen › KI-Werkzeuge und installiere sie oder melde dich erneut an, wo es verlangt wird.`,
 
     celebrationTitle: (duration: string) =>
-      `Erste Notiz gespeichert — die Einrichtung dauerte ${duration}.`,
+      fullStop(`Erste Notiz gespeichert — die Einrichtung dauerte ${duration}`),
     celebrationText:
       "Gemessen von der Installation bis zur ersten gespeicherten Notiz einer KI-App. Die Zeit bleibt auf diesem Server.",
 
@@ -260,6 +273,12 @@ export const homeMessages = defineMessages("home", {
     notesCount: (n: number) => `${n} ${n === 1 ? "nota" : "notas"}`,
 
     startUpProblem: "palaia encontró esto al arrancar",
+
+    agentsFailingTitle: (names: string[]) =>
+      names.length === 1 ? `El agente ${names[0]} falla una y otra vez` : `${names.length} agentes fallan una y otra vez`,
+    agentsFailingText: (names: string, n: number) =>
+      `Las tres últimas ejecuciones de ${names} han fallado. En la página Agentes, Ejecuciones muestra qué salió mal. Este aviso desaparece en cuanto ${n === 1 ? "una ejecución termine bien" : "cada uno de ellos se ejecute con éxito"}.`,
+    agentsFailingOpen: "Abrir agentes",
 
     addonUpdatesTitle: (n: number) =>
       n === 1 ? "Hay una actualización para un complemento" : `Hay actualizaciones para ${n} complementos`,
@@ -364,6 +383,12 @@ export const homeMessages = defineMessages("home", {
 
     startUpProblem: "palaia a trouvé ceci au démarrage",
 
+    agentsFailingTitle: (names: string[]) =>
+      names.length === 1 ? `L'agent ${names[0]} échoue à chaque fois` : `${names.length} agents échouent à chaque fois`,
+    agentsFailingText: (names: string, n: number) =>
+      `Les trois dernières exécutions de ${names} ont toutes échoué. Sur la page Agents, Exécutions montre ce qui n'a pas marché. Cet avis disparaît dès ${n === 1 ? "qu'une exécution réussit" : "que chacun d'eux a tourné avec succès"}.`,
+    agentsFailingOpen: "Ouvrir les agents",
+
     addonUpdatesTitle: (n: number) =>
       n === 1 ? "Une mise à jour de module est prête" : `Des mises à jour pour ${n} modules sont prêtes`,
     addonUpdatesText: (names: string) => `Nouvelle version disponible : ${names}. Mets à jour dans Modules.`,
@@ -467,6 +492,12 @@ export const homeMessages = defineMessages("home", {
     notesCount: (n: number) => `${n} ${n === 1 ? "nota" : "note"}`,
 
     startUpProblem: "palaia ha trovato questo all'avvio",
+
+    agentsFailingTitle: (names: string[]) =>
+      names.length === 1 ? `L'agente ${names[0]} continua a fallire` : `${names.length} agenti continuano a fallire`,
+    agentsFailingText: (names: string, n: number) =>
+      `Le ultime tre esecuzioni di ${names} sono tutte fallite. Nella pagina Agenti, Esecuzioni mostra che cosa è andato storto. Questo avviso scompare appena ${n === 1 ? "un'esecuzione riesce" : "ognuno di loro è stato eseguito con successo"}.`,
+    agentsFailingOpen: "Apri gli agenti",
 
     addonUpdatesTitle: (n: number) =>
       n === 1 ? "È pronto un aggiornamento per un componente aggiuntivo" : `Sono pronti aggiornamenti per ${n} componenti aggiuntivi`,

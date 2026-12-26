@@ -6,7 +6,7 @@ translated_from:
   _intro: "3d90bd74b6"
   the-shape-of-a-rule: "bc87ebefd8"
   a-few-to-start-from: "73219c70f0"
-  trying-a-rule-before-its-live: "6e8305fb4f"
+  trying-a-rule-before-its-live: "74b28d29bf"
   agent-targets: "d0ba6f44e7"
   webhooks: "da8af098ad"
 ---
@@ -55,7 +55,7 @@ enregistrée toi-même.
 
 Chaque règle a un bouton **Tester** qui l'exécute une fois, tout de suite.
 Le test n'envoie aucune vraie donnée d'événement : une règle avec une
-condition indique donc en général que sa condition n'était pas remplie, et
+condition indique donc en général **Condition non remplie**, et
 ne fait rien. Une règle sans condition exécute vraiment son action (elle
 envoie la notification, enregistre la note ou définit la valeur), alors
 vérifie ce que fait la partie « alors » avant de la tester. Chaque fois
