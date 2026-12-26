@@ -6,7 +6,7 @@ translated_from:
   _intro: "f2a897d362"
   what-you-need: "865352a4f8"
   open-container-manager-and-start-a-new-project: "678b053d92"
-  paste-the-compose-file: "dbd763699a"
+  paste-the-compose-file: "7e281eb579"
   about-that-shared-folder-and-where-your-memory-actually-lives: "d46fbd9341"
   start-it: "e6fa4eb7d6"
   open-the-hub: "554b56bd1f"
@@ -41,11 +41,6 @@ L'étape suivante de Container Manager te demande comment fournir la configurati
 ```
 
 C'est le même fichier que celui de l'option Compose de la page [Installer palaia](/install/) — rien n'y a été modifié pour Synology, il reste donc correct tant que ce fichier l'est.
-
-<!-- rc-channel-note -->
-> **Version candidate :** tant que `3.0.0` n'est pas finale, il n'y a pas encore d'image `stable`. Avant de coller le
-> fichier ci-dessus, change sa ligne `image:` de `ghcr.io/byte5ai/palaia:stable` en
-> `ghcr.io/byte5ai/palaia:beta`.
 
 ## À propos de ce dossier partagé, et de l'endroit où vit vraiment ta mémoire {#about-that-shared-folder-and-where-your-memory-actually-lives}
 

@@ -32,11 +32,6 @@ Container Manager's next step asks how you want to provide the project's setup. 
 
 This is the same file the [Install it](/install/) page's Compose option uses — nothing Synology-specific has been changed, so it stays correct as that file does.
 
-<!-- rc-channel-note -->
-> **Release candidate:** until `3.0.0` is final there is no `stable` image yet. Before you paste the
-> file above, change its `image:` line from `ghcr.io/byte5ai/palaia:stable` to
-> `ghcr.io/byte5ai/palaia:beta`.
-
 ## About that shared folder, and where your memory actually lives
 
 The folder you picked two steps ago holds the project's own compose file — it is not where palaia keeps what you save. That lives in the `palaia_home` volume the pasted file declares at its bottom, which Docker manages on its own and keeps around even if you delete the project and recreate it later. You don't need to do anything about this; it's mentioned here only so deleting the project folder later doesn't look like it should have deleted your memory too — it doesn't.

@@ -12,7 +12,7 @@ translated_from:
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
-  a-backup-without-a-password-targz: "5ae1d271bf"
+  a-backup-without-a-password-targz: "2fc395d984"
   not-yet-supported: "cd93988382"
 ---
 
@@ -472,12 +472,6 @@ Ese último comando es el de Linux. Con Docker Desktop (macOS/Windows),
 vuelve a iniciarlo con el comando para Docker Desktop de
 [Instálalo](/install/): es el mismo, con `-p 8420:8420` en lugar de la línea
 `--network host`.
-
-<!-- rc-channel-note -->
-> **Versión candidata:** hasta que `3.0.0` sea definitiva todavía no hay
-> imagen `stable`. Donde un comando o un archivo de esta página diga
-> `ghcr.io/byte5ai/palaia:stable`, usa por ahora
-> `ghcr.io/byte5ai/palaia:beta`.
 
 Si instalaste con el archivo docker-compose, las primeras líneas buscan el
 nombre de su volumen de datos (consulta

@@ -10,6 +10,32 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## 3.0.0
+
+The first final release of palaia v3. Since rc24, every known bug is fixed
+and the whole documentation was checked and corrected.
+
+- **Automations on "A note is captured" start** (#1284). Notifications about
+  a problem always carry its text, the recipe for the last AI app also works
+  for apps that sign in through the browser, and a run whose condition did
+  not match says so (#1287).
+- **Importing again from palaia v2 or basic-memory** recognises a retitled
+  note and names one whose text changed (#1285).
+- **A tool you added can be removed in the dashboard** while it is offered
+  (#1286).
+- **After a restore on a new server, container add-ons start again** in the
+  version you approved (#1293).
+- **The dashboard shows when an agent keeps failing** (#1288).
+- **On Umbrel, CasaOS and Runtipi, the access mode chosen in the dashboard
+  stays** (#1291).
+- **The self-test of the public address checks the credential gateway**
+  (#1292).
+- **Texts that did not match the behaviour** are corrected (#1289).
+- **Documentation:** every page checked against the code, with pictures of
+  the dashboard in all five languages (#1290).
+- **The `stable` channel exists.** The install commands, the compose file and
+  the store packages use it.
+
 ## 3.0.0-rc24 — 2026-12-25 (release candidate)
 
 The add-on page is rebuilt, removing an add-on keeps its data, Finance can
