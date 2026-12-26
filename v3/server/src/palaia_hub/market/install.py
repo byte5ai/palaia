@@ -195,6 +195,9 @@ CONSENT_TTL_SECONDS = 600.0
 
 #: How long an installed container add-on may take to become ready.
 READY_TIMEOUT_SECONDS = 120.0
+#: How long a change of the network route waits for add-ons that are being
+#: installed, updated or started at that moment.
+ROUTE_WAIT_SECONDS = 2.0
 READY_POLL_SECONDS = 1.0
 #: How much of an add-on's own output an error quotes when it stopped right
 #: after starting (issue #1210): its last lines, so the owner reads its reason.
@@ -2939,7 +2942,7 @@ class InstallService:
         self._busy: set[str] = set()
         #: Add-ons whose lock was taken when the route changed: each is put
         #: on its route as soon as it is free (:meth:`apply_routes`).
-        self._route_later: set[str] = set()
+        self._route_later: dict[str, asyncio.Task[None]] = {}
         self._route_tasks: set[asyncio.Task[None]] = set()
 
     # ---------------------------------------------------------- consent
@@ -5381,7 +5384,8 @@ class InstallService:
         keeps the others from their route.
 
         One whose install, update or start is under way gets its turn right
-        after that, in the background (:meth:`_apply_route_later`).
+        after that; one that takes longer than :data:`ROUTE_WAIT_SECONDS`
+        gets it in the background (:meth:`_apply_route_later`).
 
         Each one that could not be put on its route is listed by
         :meth:`route_failures` until it is.
@@ -5391,11 +5395,12 @@ class InstallService:
                 their route; every other one was.
         """
         failed: list[str] = []
+        later: list[asyncio.Task[None]] = []
         for record in self.installed_store.list():
             if record.addon_key is None:
                 continue
             if self._lock_for(record.upstream_key).locked():
-                self._apply_route_later(record.upstream_key)
+                later.append(self._apply_route_later(record.upstream_key))
                 continue
             async with self._lock_for(record.upstream_key):
                 try:
@@ -5406,24 +5411,28 @@ class InstallService:
                     self._route_failures[record.addon_key] = str(exc)
                 else:
                     self._route_failures.pop(record.addon_key, None)
+        if later:
+            # Most of what holds the lock is over in a moment.
+            await asyncio.wait(later, timeout=ROUTE_WAIT_SECONDS)
         if failed:
             raise MarketInstallError(
                 "palaia could not put these add-ons on the network route: " + "; ".join(failed)
             )
 
-    def _apply_route_later(self, key: str) -> None:
+    def _apply_route_later(self, key: str) -> asyncio.Task[None]:
         """Put the add-on on its route as soon as its lock is free, without
         keeping the others or whoever changed the route waiting: an install,
         an update or a start that downloads its image holds it for minutes
         and may have begun with the route from before."""
-        if key in self._route_later:
-            return
+        waiting = self._route_later.get(key)
+        if waiting is not None:
+            return waiting
 
         async def _run() -> None:
             async with self._lock_for(key):
                 # From here on a further change of the route needs a turn of
                 # its own: this one reads the route now.
-                self._route_later.discard(key)
+                self._route_later.pop(key, None)
                 record = self.installed_store.get(key)
                 if record is None or record.addon_key is None:
                     return
@@ -5436,9 +5445,10 @@ class InstallService:
                     self._route_failures.pop(record.addon_key, None)
 
         task = asyncio.create_task(_run())
-        self._route_later.add(key)
+        self._route_later[key] = task
         self._route_tasks.add(task)
         task.add_done_callback(self._route_tasks.discard)
+        return task
 
     async def recheck_routes(self) -> None:
         """Check every add-on's real network state, as the supervisor sees
