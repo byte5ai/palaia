@@ -255,7 +255,7 @@ function AgentsScreen() {
   }
 
   return (
-    <div className="page">
+    <div className="stack">
       <PageHeader
         title={t.title}
         description={t.description}
