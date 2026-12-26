@@ -89,6 +89,10 @@ from .policy import (
     volume_name,
 )
 
+#: The ``code`` of an answer that says an add-on's image could not be
+#: downloaded: the hub tells the owner so in their language (#1293).
+IMAGE_PULL_FAILED = "image_pull_failed"
+
 logger = logging.getLogger("palaia_hub.supervisor")
 
 STOP_SECONDS = 10
@@ -213,6 +217,10 @@ def own_container_ids(mountinfo: Path = Path("/proc/self/mountinfo")) -> list[st
     if _SHORT_ID.match(host) and host not in found:
         found.append(host)
     return found
+
+
+class ImagePullError(DockerAPIError):
+    """An add-on's image is not on this server and could not be downloaded."""
 
 
 class AddonSupervisor:
@@ -439,7 +447,10 @@ class AddonSupervisor:
         check_key(key)
         async with self._locks[key]:
             if await self.engine.inspect_image(spec.image) is None:
-                await self.engine.pull(spec.image)
+                try:
+                    await self.engine.pull(spec.image)
+                except DockerAPIError as exc:
+                    raise ImagePullError(str(exc), status=exc.status) from exc
             await self._ensure_volume(key, volume=volume, owner=owner)
             await self._ensure_network(key)
             existing = await self._managed_container(key)
@@ -1038,10 +1049,12 @@ class AddonSupervisor:
 
 
 __all__ = [
+    "IMAGE_PULL_FAILED",
     "AddonStatus",
     "AddonSupervisor",
     "ContainerIdentity",
     "DataVolume",
+    "ImagePullError",
     "RouteGatewayStatus",
     "SupervisorInfo",
     "own_container_ids",

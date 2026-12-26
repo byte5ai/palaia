@@ -467,6 +467,15 @@ Open the dashboard once it's back up — everything should look exactly the
 way it did when you took the backup, including your connected tools. The
 exception is what add-ons saved for themselves, which is not in a backup
 (see [Back up](#back-up)).
+
+Add-ons that run on palaia's server come back by themselves: palaia downloads
+each one again and starts it in exactly the version you approved, with the
+same settings and on the same network route. The server needs the internet for
+that, and it can take a few minutes. Meanwhile **Add-ons › Installed** says
+what palaia is doing. If an add-on cannot be downloaded or started, it says
+why, and palaia tries again by itself. An add-on palaia cannot start exactly
+as you approved it stays off, and the same place says what to do.
+
 Setting this up on a brand-new machine works the same way: install palaia
 there first (so the empty saved-data location exists), then run the
 restore steps against it before connecting anything.

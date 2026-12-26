@@ -12,7 +12,7 @@ translated_from:
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
-  a-backup-without-a-password-targz: "5ae1d271bf"
+  a-backup-without-a-password-targz: "e80dae57f4"
   not-yet-supported: "cd93988382"
 ---
 
@@ -517,6 +517,16 @@ Ouvre le tableau de bord une fois qu'il est revenu — tout devrait être
 exactement comme au moment de la sauvegarde, y compris tes outils connectés.
 L'exception : ce que les modules ont enregistré pour eux-mêmes n'est dans
 aucune sauvegarde (voir [Sauvegarder](#back-up)).
+
+Les modules qui tournent sur le serveur de palaia reviennent d'eux-mêmes :
+palaia retélécharge chacun d'eux et le démarre exactement dans la version que
+tu as approuvée, avec les mêmes réglages et sur la même route réseau. Pour
+cela, le serveur a besoin d'internet, et cela peut prendre quelques minutes.
+En attendant, **Modules › Installés** indique ce que fait palaia. Si un module
+ne peut pas être téléchargé ou démarré, la raison y est indiquée, et palaia
+réessaie de lui-même. Un module que palaia ne peut pas démarrer exactement
+comme tu l'as approuvé reste arrêté, et le même endroit dit quoi faire.
+
 L'installation sur une machine toute neuve se fait de la même façon :
 installe d'abord palaia dessus (pour que l'emplacement vide des données
 enregistrées existe), puis lance les étapes de restauration dessus avant de

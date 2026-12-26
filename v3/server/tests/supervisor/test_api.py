@@ -11,7 +11,11 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from palaia_hub.market.supervisor_client import SupervisorClient, SupervisorRequestError
+from palaia_hub.market.supervisor_client import (
+    IMAGE_PULL_FAILED,
+    SupervisorClient,
+    SupervisorRequestError,
+)
 from palaia_hub.supervisor import server as server_module
 from palaia_hub.supervisor.api import build_supervisor_app
 from palaia_hub.supervisor.docker_api import (
@@ -106,6 +110,8 @@ async def test_docker_errors_come_back_as_bad_gateway(
         )
     assert response.status_code == 502
     assert "denied" in response.json()["detail"]
+    # The hub says this one in the owner's language (#1293).
+    assert response.json()["code"] == "image_pull_failed"
 
 
 def test_the_token_and_socket_are_only_for_the_hub_user(tmp_path: Path) -> None:
@@ -273,6 +279,22 @@ async def test_the_hub_reads_an_add_ons_last_lines(
     assert await client.logs("browser", tail=3) == "hello\n"
     with pytest.raises(SupervisorRequestError):
         await client.logs("not-installed", tail=3)
+
+
+async def test_the_hub_can_tell_a_failed_download_from_other_refusals(
+    engine: DockerEngine, fake_docker: FakeDocker, tmp_path: Path
+) -> None:
+    """#1293: that one it explains in the owner's language."""
+    (tmp_path / "token").write_text(TOKEN, encoding="utf-8")
+    app = build_supervisor_app(AddonSupervisor(engine, hub_container=None), token=TOKEN)
+    client = SupervisorClient(tmp_path, transport=httpx.ASGITransport(app=app))
+    with pytest.raises(SupervisorRequestError) as refused:
+        await client.start("browser")
+    assert refused.value.code is None
+    fake_docker.pull_error = "no route to host"
+    with pytest.raises(SupervisorRequestError, match="no route to host") as failed:
+        await client.apply("browser", AddonSpec(image=IMAGE, port=8931))
+    assert failed.value.code == IMAGE_PULL_FAILED
 
 
 async def test_the_hub_names_the_volume_and_tolerates_an_older_supervisor(

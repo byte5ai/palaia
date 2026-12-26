@@ -119,7 +119,7 @@ from ..gateway.build import GatewayConfigError
 from ..gateway.config import MODEL_SESSION_PROFILE_PATHS
 from ..gateway.dynamic import DynamicGateway
 from ..gateway.settings_bridge import persist_gateway_settings, snapshot_gateway_settings
-from ..i18n import define_messages
+from ..i18n import Text, define_messages
 from ..netroute.provider import AddonRouteMode, DirectRoutes, RouteProvider
 from ..startup import report_problem
 from ..state import StateError
@@ -155,6 +155,7 @@ from .screen import (
 )
 from .service import MarketService, unknown_entry_message
 from .supervisor_client import (
+    IMAGE_PULL_FAILED,
     AddonRuntime,
     SupervisorClient,
     SupervisorRequestError,
@@ -205,6 +206,11 @@ LAST_WORDS_CHARS = 400
 RECONCILE_ATTEMPTS = 24
 RECONCILE_RETRY_SECONDS = 5.0
 RECONCILE_MAX_RETRY_SECONDS = 60.0
+#: Starting an add-on again whose container is gone (#1293): an attempt that
+#: failed is repeated after this long, then after twice as long each time up
+#: to the longest wait, so a download that fails is not asked for all the time.
+START_RETRY_SECONDS = 60.0
+START_MAX_RETRY_SECONDS = 900.0
 
 _KIND_LABEL_KEYS: dict[str, str] = {
     "skill": "kind_skill",
@@ -407,6 +413,51 @@ _T = define_messages(
                 "The add-on {name!r} runs a version or settings palaia did not approve, "
                 "so palaia does not connect it. Fix: update it in Add-ons, or uninstall it and "
                 "install it again."
+            ),
+            "starting_again": (
+                "palaia is starting {name!r} again, because it was no longer on this server, "
+                "for example after a restore. That can take a few minutes."
+            ),
+            "not_downloaded": (
+                "palaia could not download {name!r}, so it is not running. palaia tries again "
+                "by itself. Fix, if this stays so: check that this server reaches the internet. "
+                "The reason: {reason}"
+            ),
+            "not_started_again": (
+                "palaia could not start {name!r} again. It tries again by itself. The reason: "
+                "{reason}"
+            ),
+            "supervisor_down": (
+                "palaia's add-on supervisor does not answer on this server, so {name!r} is not "
+                "connected. palaia connects it by itself once the supervisor runs. Fix, if this "
+                "stays so: update palaia with its current installer, which starts the "
+                "supervisor."
+            ),
+            "approval_unknown": (
+                "{name!r} is no longer on this server, and an older palaia did not save which "
+                "version and rights of it you approved, so palaia does not start it again. Fix: "
+                "remove {name!r} and keep its data, then install it again."
+            ),
+            "start_settings_changed": (
+                "{name!r} is no longer on this server, and one of its stored settings is "
+                "missing or was changed since you approved it, so palaia does not start it "
+                "again. Fix: remove {name!r} and keep its data, then install it again and enter "
+                "its settings."
+            ),
+            "data_unsure": (
+                "palaia cannot tell whether the data on this server is the data of {name!r}, so "
+                "it does not start it again. Fix: remove {name!r} and keep its data, then "
+                "install it again."
+            ),
+            "data_unchecked": (
+                "palaia cannot check now whether the data on this server is the data of "
+                "{name!r}, so it does not start it again yet. palaia tries again by itself. "
+                "Fix, if this stays so: update palaia with its current installer."
+            ),
+            "started_empty": (
+                "{name!r} runs again. If it had saved data of its own, that data is missing "
+                "now: it was not on this server, and a palaia backup does not contain it. If "
+                "you still have the server it ran on before, the data is there."
             ),
             "required_missing": (
                 "{name!r} needs the setting {settings}, so it cannot be left without a value. "
@@ -643,6 +694,55 @@ _T = define_messages(
                 "nicht freigegeben hat, deshalb verbindet palaia es nicht. Aktualisiere es "
                 "unter Add-ons oder deinstalliere es und installiere es neu."
             ),
+            "starting_again": (
+                "palaia startet {name!r} gerade neu, weil es auf diesem Server nicht mehr da "
+                "war, zum Beispiel nach einer Wiederherstellung. Das kann ein paar Minuten "
+                "dauern."
+            ),
+            "not_downloaded": (
+                "palaia konnte {name!r} nicht herunterladen, deshalb läuft es nicht. palaia "
+                "versucht es von selbst noch einmal. Wenn es dabei bleibt: Prüfe, ob dieser "
+                "Server das Internet erreicht. Der Grund: {reason}"
+            ),
+            "not_started_again": (
+                "palaia konnte {name!r} nicht wieder starten. Es versucht es von selbst noch "
+                "einmal. Der Grund: {reason}"
+            ),
+            "supervisor_down": (
+                "Der Add-on-Supervisor von palaia antwortet auf diesem Server nicht, deshalb "
+                "ist {name!r} nicht verbunden. palaia verbindet es von selbst, sobald der "
+                "Supervisor läuft. Wenn es dabei bleibt: Aktualisiere palaia mit dem aktuellen "
+                "Installationsprogramm, das startet den Supervisor."
+            ),
+            "approval_unknown": (
+                "{name!r} ist auf diesem Server nicht mehr da, und ein älteres palaia hat nicht "
+                "gespeichert, welche Version und welche Rechte du freigegeben hast. Deshalb "
+                "startet palaia es nicht wieder. Lösung: Entferne {name!r}, behalte seine Daten "
+                "und installiere es dann neu."
+            ),
+            "start_settings_changed": (
+                "{name!r} ist auf diesem Server nicht mehr da, und eine seiner gespeicherten "
+                "Einstellungen fehlt oder wurde seit deiner Freigabe geändert. Deshalb startet "
+                "palaia es nicht wieder. Lösung: Entferne {name!r}, behalte seine Daten, "
+                "installiere es dann neu und gib seine Einstellungen ein."
+            ),
+            "data_unsure": (
+                "palaia kann nicht erkennen, ob die Daten auf diesem Server die von {name!r} "
+                "sind, und startet es deshalb nicht wieder. Lösung: Entferne {name!r}, behalte "
+                "seine Daten und installiere es dann neu."
+            ),
+            "data_unchecked": (
+                "palaia kann gerade nicht prüfen, ob die Daten auf diesem Server die von "
+                "{name!r} sind, und startet es deshalb noch nicht wieder. palaia versucht es "
+                "von selbst noch einmal. Wenn es dabei bleibt: Aktualisiere palaia mit dem "
+                "aktuellen Installationsprogramm."
+            ),
+            "started_empty": (
+                "{name!r} läuft wieder. Falls es selbst Daten gespeichert hatte, fehlen sie "
+                "jetzt: Sie waren nicht auf diesem Server, und ein Backup von palaia enthält "
+                "sie nicht. Falls du den Server noch hast, auf dem es vorher lief, sind die "
+                "Daten dort."
+            ),
             "required_missing": (
                 "{name!r} braucht die Einstellung {settings}, sie darf nicht leer bleiben. "
                 "Gib einen Wert dafür ein."
@@ -865,6 +965,53 @@ _T = define_messages(
                 "El complemento {name!r} ejecuta una versión o unos ajustes que palaia no "
                 "aprobó, así que palaia no lo conecta. Actualízalo en Complementos o "
                 "desinstálalo e instálalo de nuevo."
+            ),
+            "starting_again": (
+                "palaia está iniciando {name!r} de nuevo porque ya no estaba en este servidor, "
+                "por ejemplo tras una restauración. Puede tardar unos minutos."
+            ),
+            "not_downloaded": (
+                "palaia no pudo descargar {name!r}, así que no está en marcha. palaia lo vuelve "
+                "a intentar por sí solo. Solución, si sigue así: comprueba que este servidor "
+                "llega a internet. El motivo: {reason}"
+            ),
+            "not_started_again": (
+                "palaia no pudo iniciar {name!r} de nuevo. Lo vuelve a intentar por sí solo. El "
+                "motivo: {reason}"
+            ),
+            "supervisor_down": (
+                "El supervisor de complementos de palaia no responde en este servidor, así que "
+                "{name!r} no está conectado. palaia lo conecta por sí solo en cuanto el "
+                "supervisor esté en marcha. Solución, si sigue así: actualiza palaia con su "
+                "instalador actual, que inicia el supervisor."
+            ),
+            "approval_unknown": (
+                "{name!r} ya no está en este servidor, y una versión anterior de palaia no "
+                "guardó qué versión y qué permisos aprobaste, así que palaia no lo inicia de "
+                "nuevo. Solución: elimina {name!r}, conserva sus datos e instálalo otra vez."
+            ),
+            "start_settings_changed": (
+                "{name!r} ya no está en este servidor, y uno de sus ajustes guardados falta o "
+                "ha cambiado desde que lo aprobaste, así que palaia no lo inicia de nuevo. "
+                "Solución: elimina {name!r}, conserva sus datos, instálalo otra vez e introduce "
+                "sus ajustes."
+            ),
+            "data_unsure": (
+                "palaia no puede saber si los datos de este servidor son los de {name!r}, así "
+                "que no lo inicia de nuevo. Solución: elimina {name!r}, conserva sus datos e "
+                "instálalo otra vez."
+            ),
+            "data_unchecked": (
+                "palaia no puede comprobar ahora si los datos de este servidor son los de "
+                "{name!r}, así que todavía no lo inicia de nuevo. palaia lo vuelve a intentar "
+                "por sí solo. Solución, si sigue así: actualiza palaia con su instalador "
+                "actual."
+            ),
+            "started_empty": (
+                "{name!r} está en marcha de nuevo. Si había guardado datos propios, ahora "
+                "faltan: no estaban en este servidor, y una copia de seguridad de palaia no los "
+                "contiene. Si todavía tienes el servidor en el que estaba antes, los datos "
+                "siguen allí."
             ),
             "required_missing": (
                 "{name!r} necesita el ajuste {settings}; no puede quedarse sin valor. "
@@ -1093,6 +1240,54 @@ _T = define_messages(
                 "approuvés, donc palaia ne le connecte pas. Mets-le à jour dans Modules ou "
                 "désinstalle-le et réinstalle-le."
             ),
+            "starting_again": (
+                "palaia redémarre {name!r}, car il n'était plus sur ce serveur, par exemple "
+                "après une restauration. Cela peut prendre quelques minutes."
+            ),
+            "not_downloaded": (
+                "palaia n'a pas pu télécharger {name!r}, donc il ne tourne pas. palaia réessaie "
+                "de lui-même. Solution, si cela persiste : vérifie que ce serveur a accès à "
+                "internet. La raison : {reason}"
+            ),
+            "not_started_again": (
+                "palaia n'a pas pu redémarrer {name!r}. Il réessaie de lui-même. La raison : "
+                "{reason}"
+            ),
+            "supervisor_down": (
+                "Le superviseur des modules de palaia ne répond pas sur ce serveur, donc "
+                "{name!r} n'est pas connecté. palaia le connecte de lui-même dès que le "
+                "superviseur tourne. Solution, si cela persiste : mets palaia à jour avec son "
+                "programme d'installation actuel, qui démarre le superviseur."
+            ),
+            "approval_unknown": (
+                "{name!r} n'est plus sur ce serveur, et une ancienne version de palaia n'a pas "
+                "enregistré la version et les droits que tu as approuvés, donc palaia ne le "
+                "redémarre pas. Solution : retire {name!r} en conservant ses données, puis "
+                "réinstalle-le."
+            ),
+            "start_settings_changed": (
+                "{name!r} n'est plus sur ce serveur, et l'un de ses réglages enregistrés manque "
+                "ou a changé depuis ton approbation, donc palaia ne le redémarre pas. Solution "
+                ": retire {name!r} en conservant ses données, puis réinstalle-le et saisis ses "
+                "réglages."
+            ),
+            "data_unsure": (
+                "palaia ne peut pas savoir si les données de ce serveur sont celles de "
+                "{name!r}, donc il ne le redémarre pas. Solution : retire {name!r} en "
+                "conservant ses données, puis réinstalle-le."
+            ),
+            "data_unchecked": (
+                "palaia ne peut pas vérifier maintenant si les données de ce serveur sont "
+                "celles de {name!r}, donc il ne le redémarre pas encore. palaia réessaie de "
+                "lui-même. Solution, si cela persiste : mets palaia à jour avec son programme "
+                "d'installation actuel."
+            ),
+            "started_empty": (
+                "{name!r} tourne de nouveau. S'il avait enregistré ses propres données, elles "
+                "manquent maintenant : elles n'étaient pas sur ce serveur, et une sauvegarde de "
+                "palaia ne les contient pas. Si tu as encore le serveur où il tournait avant, "
+                "les données y sont toujours."
+            ),
             "required_missing": (
                 "{name!r} a besoin du réglage {settings}, il ne peut pas rester vide. "
                 "Saisis une valeur."
@@ -1320,6 +1515,51 @@ _T = define_messages(
                 "palaia non ha approvato, quindi palaia non lo collega. Aggiornalo in "
                 "Componenti aggiuntivi oppure disinstallalo e installalo di nuovo."
             ),
+            "starting_again": (
+                "palaia sta riavviando {name!r}, perché non era più su questo server, per "
+                "esempio dopo un ripristino. Può richiedere qualche minuto."
+            ),
+            "not_downloaded": (
+                "palaia non è riuscito a scaricare {name!r}, quindi non è in esecuzione. palaia "
+                "riprova da solo. Soluzione, se resta così: controlla che questo server "
+                "raggiunga internet. Il motivo: {reason}"
+            ),
+            "not_started_again": (
+                "palaia non è riuscito a riavviare {name!r}. Riprova da solo. Il motivo: {reason}"
+            ),
+            "supervisor_down": (
+                "Il supervisore dei componenti aggiuntivi di palaia non risponde su questo "
+                "server, quindi {name!r} non è collegato. palaia lo collega da solo appena il "
+                "supervisore è in esecuzione. Soluzione, se resta così: aggiorna palaia con il "
+                "suo programma di installazione attuale, che avvia il supervisore."
+            ),
+            "approval_unknown": (
+                "{name!r} non è più su questo server, e una versione precedente di palaia non "
+                "ha salvato quale versione e quali permessi hai approvato, quindi palaia non lo "
+                "riavvia. Soluzione: rimuovi {name!r}, conserva i suoi dati e installalo di "
+                "nuovo."
+            ),
+            "start_settings_changed": (
+                "{name!r} non è più su questo server, e una delle sue impostazioni salvate "
+                "manca o è cambiata da quando l'hai approvato, quindi palaia non lo riavvia. "
+                "Soluzione: rimuovi {name!r}, conserva i suoi dati, installalo di nuovo e "
+                "inserisci le sue impostazioni."
+            ),
+            "data_unsure": (
+                "palaia non può sapere se i dati su questo server sono quelli di {name!r}, "
+                "quindi non lo riavvia. Soluzione: rimuovi {name!r}, conserva i suoi dati e "
+                "installalo di nuovo."
+            ),
+            "data_unchecked": (
+                "palaia non può verificare ora se i dati su questo server sono quelli di "
+                "{name!r}, quindi non lo riavvia ancora. palaia riprova da solo. Soluzione, se "
+                "resta così: aggiorna palaia con il suo programma di installazione attuale."
+            ),
+            "started_empty": (
+                "{name!r} è di nuovo in esecuzione. Se aveva salvato dati propri, ora mancano: "
+                "non erano su questo server, e un backup di palaia non li contiene. Se hai "
+                "ancora il server su cui era prima, i dati sono lì."
+            ),
             "required_missing": (
                 "{name!r} ha bisogno dell'impostazione {settings}, non può restare senza "
                 "valore. Inserisci un valore."
@@ -1364,6 +1604,11 @@ class _ReconcileIncomplete(RuntimeError):
 
 class _NotRunning(RuntimeError):
     """The container does not run, so it has no address to connect to (#1172)."""
+
+
+class _NotStarted(RuntimeError):
+    """There is no container, or one that was created and never started: not
+    one the owner stopped, so palaia starts the approved version (#1293)."""
 
 
 #: The catalog entry whose add-on had route settings of its own before
@@ -1440,7 +1685,19 @@ class MarketInstallError(RuntimeError):
     verbatim — it never interpolates a secret value (every place a secret
     could appear instead names the secret by field/name only, the same
     rule :mod:`palaia_hub.upstream.secrets` already holds to).
+
+    ``text`` is the same message to keep for later, in the language it is
+    asked for then.
     """
+
+    def __init__(self, message: str | Text) -> None:
+        super().__init__(str(message))
+        self.text = message
+
+
+class _NotStartedAsApproved(MarketInstallError):
+    """An add-on whose container is gone cannot be started again as the owner
+    approved it, or its data cannot be told (#1293); ``text`` says what to do."""
 
 
 # --------------------------------------------------------------- consent
@@ -1824,7 +2081,9 @@ def _addon_spec(
             writable_root=approved.writable_root,
         )
     except ValidationError as exc:
-        raise MarketInstallError(_T("cannot_be_started", name=name, reason=_problems(exc))) from exc
+        raise MarketInstallError(
+            _T.later("cannot_be_started", name=name, reason=_problems(exc))
+        ) from exc
 
 
 async def _last_words(runtime: AddonRuntime, addon_key: str) -> str | None:
@@ -1854,15 +2113,17 @@ async def _start_and_wait(
     try:
         status = await runtime.apply(addon_key, spec, volume=record.volume, owner=record.entry_id)
     except (SupervisorUnavailable, SupervisorRequestError) as exc:
-        raise MarketInstallError(_T("could_not_start", name=name, reason=exc)) from exc
+        raise MarketInstallError(_T.later("could_not_start", name=name, reason=str(exc))) from exc
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while True:
         if status.state in {"exited", "dead"}:
             said = await _last_words(runtime, addon_key)
             if said is None:
-                raise MarketInstallError(_T("stopped_early", name=name, exit_code=status.exit_code))
+                raise MarketInstallError(
+                    _T.later("stopped_early", name=name, exit_code=status.exit_code)
+                )
             raise MarketInstallError(
-                _T("stopped_early_said", name=name, exit_code=status.exit_code, output=said)
+                _T.later("stopped_early_said", name=name, exit_code=status.exit_code, output=said)
             )
         ready = (
             status.state == "running"
@@ -1873,19 +2134,21 @@ async def _start_and_wait(
             return status
         if time.monotonic() >= deadline:
             raise MarketInstallError(
-                _T(
+                _T.later(
                     "not_ready",
                     name=name,
                     seconds=f"{READY_TIMEOUT_SECONDS:.0f}",
                     state=status.state,
-                    health=status.health or _T("health_none"),
+                    health=status.health or _T.later("health_none"),
                 )
             )
         await asyncio.sleep(READY_POLL_SECONDS)
         try:
             status = await runtime.status(addon_key)
         except (SupervisorUnavailable, SupervisorRequestError) as exc:
-            raise MarketInstallError(_T("could_not_start", name=name, reason=exc)) from exc
+            raise MarketInstallError(
+                _T.later("could_not_start", name=name, reason=str(exc))
+            ) from exc
 
 
 def _addon_url(status: AddonStatus, approved: ApprovedContainer) -> str:
@@ -2640,6 +2903,17 @@ class InstallService:
         #: so started) once possible. Also in the install record, for the
         #: time after a restart; this is for one that could not be written.
         self._route_stopped: dict[str, str] = {}
+        #: The supervisor did not answer the start's last try (#1293).
+        self._supervisor_down = False
+        #: Why an add-on whose container is gone does not run (yet), by
+        #: upstream key: what its card says while it is held (#1293).
+        self._why_off: dict[str, Text | str] = {}
+        #: When palaia tries to start such an add-on again, and how long it
+        #: waits after that, by upstream key.
+        self._start_after: dict[str, tuple[float, float]] = {}
+        #: Those that begin with an empty data volume: the owner is told once
+        #: they run.
+        self._starts_empty: set[str] = set()
 
     # ---------------------------------------------------------- consent
 
@@ -3250,6 +3524,8 @@ class InstallService:
         try:
             status = self.upstream_service.status(record.upstream_key)
             up, detail = status.up, status.localized_detail
+            if record.addon_key is not None and self.upstream_service.is_held(record.upstream_key):
+                detail = self._held_because(record) or detail
             tool_count = status.tool_count if status.up else None
             oauth = self.upstream_service.oauth
             upstream = self.upstream_service.config(record.upstream_key)
@@ -3333,6 +3609,14 @@ class InstallService:
             tool_count=tool_count,
             data_note=data_note,
         )
+
+    def _held_because(self, record: InstalledAddonRecord) -> str | None:
+        """Why the start has not connected ``record``'s add-on yet, in the
+        request's language; ``None``: nothing more than that it checks it."""
+        if self._supervisor_down:
+            return _T("supervisor_down", name=record.name)
+        why = self._why_off.get(record.upstream_key)
+        return None if why is None else str(why)
 
     async def _route(self, addon_key: str) -> AddonRouteOut | None:
         """The add-on's route per its health check (issue #1204); ``None``
@@ -3614,6 +3898,7 @@ class InstallService:
             logger.exception("could not put back the upstream of %s", record.name)
         if not (restored and back):
             # Off until the next start settles the change still on record.
+            self._why_off.pop(key, None)
             self.upstream_service.hold(key)
             try:
                 await self.dynamic_gateway.refresh_upstreams([key])
@@ -4395,6 +4680,11 @@ class InstallService:
         approved version stays held, and so does one whose container does
         not run (#1172), until a later try finds it running.
 
+        One that has no container (a backup restored on another server, a
+        container somebody deleted) is started again in its approved version
+        (#1293), once every other add-on was checked: its image may have to
+        be downloaded first.
+
         ``only``: just these keys (the ones the start still holds), also when
         their record has gone meanwhile, for instance a cut-off install that
         was taken back: their hold ends, so a new install under the same key
@@ -4413,37 +4703,168 @@ class InstallService:
             return 0
         if any(self._is_container(key) for key in keys):
             await self.runtime.attach_hub()
+        self._supervisor_down = False
         moved = 0
         failed: set[str] = set()
         waiting: set[str] = set()
+        gone: list[str] = []
         for key in keys:
             if key in unsettled:
                 # Its interrupted change is still open: it stays held.
                 failed.add(key)
                 continue
-            async with self._lock_for(key):
-                try:
-                    moved += await self._reconcile_one(key)
-                except SupervisorUnavailable:
-                    raise
-                except SupervisorRequestError as exc:
-                    logger.warning("the supervisor refused the check of %s: %s", key, exc)
-                    failed.add(key)
-                except _NotRunning:
-                    waiting.add(key)
-                except Exception:  # noqa: BLE001 - the others are checked; this one again later
-                    logger.exception("could not check the container add-on %s", key)
-                    failed.add(key)
+            try:
+                moved += await self._settle_one(key, failed, waiting)
+            except _NotStarted:
+                gone.append(key)
+        for key in gone:
+            moved += await self._settle_one(key, failed, waiting, start=True)
         if failed or waiting:
             raise _ReconcileIncomplete(failed, waiting)
         return moved
+
+    async def _settle_one(
+        self, key: str, failed: set[str], waiting: set[str], *, start: bool = False
+    ) -> int:
+        """:meth:`_reconcile_one` under the add-on's lock, its key added to
+        ``failed`` or ``waiting`` if it could not be settled. An add-on that
+        has no container raises :class:`_NotStarted`; with ``start`` it is
+        started."""
+        async with self._lock_for(key):
+            try:
+                try:
+                    return await self._reconcile_one(key)
+                except _NotStarted:
+                    if not start:
+                        raise
+                return await self._start_again(key)
+            except (SupervisorUnavailable, _NotStarted):
+                raise
+            except SupervisorRequestError as exc:
+                logger.warning("the supervisor refused the check of %s: %s", key, exc)
+                failed.add(key)
+            except _NotRunning:
+                waiting.add(key)
+            except Exception:  # noqa: BLE001 - the others are checked; this one again later
+                logger.exception("could not check the container add-on %s", key)
+                failed.add(key)
+        return 0
+
+    async def _start_again(self, key: str) -> int:
+        """Start an installed add-on whose container is gone, exactly as the
+        owner approved it (#1293); 1 if it moved. The caller holds its lock.
+
+        From its record alone: the image digest, rights and settings the
+        fingerprint on record was made of, never today's listing, and on its
+        network route. What cannot be shown to be that is not started. The
+        reason is kept for the add-on's card, and it is tried again, less and
+        less often.
+
+        Raises:
+            _NotRunning: it does not run yet.
+            SupervisorUnavailable: there is no supervisor to start it.
+        """
+        record = self.installed_store.get(key)
+        assert record is not None and record.addon_key is not None
+        try:
+            current = self.upstream_service.config(key)
+        except UpstreamNotConfiguredError:
+            # Its server was taken out of the configuration: nothing to connect.
+            self.upstream_service.release(key)
+            return 0
+        after, wait = self._start_after.get(key, (0.0, START_RETRY_SECONDS))
+        if time.monotonic() < after:
+            raise _NotRunning(key)
+        self._why_off[key] = _T.later("starting_again", name=record.name)
+        logger.warning("the container of %s is gone; starting it again as approved", record.name)
+        why: Text | str
+        try:
+            async with self._volume_lock(record.addon_key):
+                record, spec = await self._to_start_again(record)
+                status = await self._start(
+                    record, spec, name=record.name, mode=self._mode_of(record)
+                )
+                known = await self._with_volume(record)
+                if known != record:
+                    record = known
+                    self.installed_store.put(record)
+            assert record.approved is not None and record.addon_key is not None
+            self._on_its_route(record, status.route)
+            url = _addon_url(status, record.approved)
+            await self._point_upstream_at(current, url, untrusted_content=record.approved.network)
+        except SupervisorUnavailable:
+            raise
+        except _NotStartedAsApproved as exc:
+            why = exc.text
+        except MarketInstallError as exc:
+            cause = exc.__cause__
+            if isinstance(cause, SupervisorUnavailable):
+                raise cause from None
+            if isinstance(cause, SupervisorRequestError) and cause.code == IMAGE_PULL_FAILED:
+                why = _T.later("not_downloaded", name=record.name, reason=str(cause))
+            else:
+                why = _T.later("not_started_again", name=record.name, reason=exc.text)
+        except Exception as exc:  # noqa: BLE001 - said on its card; tried again later
+            logger.exception("could not start %s again", record.name)
+            why = _T.later("not_started_again", name=record.name, reason=_problems(exc))
+        else:
+            if key in self._starts_empty:
+                self._starts_empty.discard(key)
+                report_problem(_T.later("started_empty", name=record.name))
+            return 1 if current.url != url else 0
+        self._why_off[key] = why
+        self._start_after[key] = (
+            time.monotonic() + wait,
+            min(wait * 2, START_MAX_RETRY_SECONDS),
+        )
+        logger.warning("%s", why.render("en") if isinstance(why, Text) else why)
+        raise _NotRunning(key)
+
+    async def _to_start_again(
+        self, record: InstalledAddonRecord
+    ) -> tuple[InstalledAddonRecord, AddonSpec]:
+        """The approved version of ``record`` and the record to start it for,
+        saved with the id of the data volume it gets.
+
+        Raises:
+            _NotStartedAsApproved: palaia cannot show that this is what the
+                owner approved, or that the data on this server is its own.
+        """
+        assert record.addon_key is not None
+        if record.image is None or record.approved is None:
+            raise _NotStartedAsApproved(_T.later("approval_unknown", name=record.name))
+        spec = self._approved_spec(
+            record.name, record.image, record.approved, record.plain_env, record.secret_env
+        )
+        if spec is None or record.spec not in (None, spec.fingerprint()):
+            raise _NotStartedAsApproved(_T.later("start_settings_changed", name=record.name))
+        ready = replace(record, spec=spec.fingerprint())
+        found = await self.runtime.volume(record.addon_key)
+        if found.exists is False:
+            self._starts_empty.add(record.upstream_key)
+            if found.id is not None and not record.volume:
+                # As for an install: on record before it is made, so a try cut
+                # off in between still finds its own volume.
+                ready = replace(ready, volume=secrets_module.token_hex(16))
+        elif found.exists is None or found.id is None:
+            raise _NotStartedAsApproved(_T.later("data_unchecked", name=record.name))
+        elif record.volume is None:
+            # A volume without an id would pass for its own (proves_volume),
+            # but after a restore another add-on may have left it here.
+            raise _NotStartedAsApproved(_T.later("data_unsure", name=record.name))
+        elif not proves_volume(record.volume, found):
+            raise _NotStartedAsApproved(_T.later("data_not_its_own", name=record.name))
+        if ready != record:
+            self.installed_store.put(ready)
+        return ready, spec
 
     def _is_container(self, key: str) -> bool:
         record = self.installed_store.get(key)
         return record is not None and record.addon_key is not None
 
     async def _reconcile_one(self, key: str) -> int:
-        """Check and reconnect one container add-on; 1 if it moved. Holds its lock."""
+        """Check and reconnect one container add-on; 1 if it moved. Holds its
+        lock. :class:`_NotStarted` when there is no container to connect to."""
         record = self.installed_store.get(key)
         if record is None or record.addon_key is None:
             # Uninstalled, taken back or no container add-on any more:
@@ -4472,11 +4893,13 @@ class InstallService:
             if known != record:
                 record = known
                 self.installed_store.put(record)
+        if status.state in ("missing", "created"):
+            raise _NotStarted(key)
         if status.address is None:
-            # No container, or one that does not run: where it will listen
-            # is not known (#1172). Its recorded address may belong to
-            # another container by now, so it stays held, and the start
-            # checks it again until it runs.
+            # It does not run, for instance because the owner stopped it:
+            # where it will listen is not known (#1172). Its recorded address
+            # may belong to another container by now, so it stays held, and
+            # the start checks it again until it runs.
             raise _NotRunning(key)
         try:
             current = self.upstream_service.config(key)
@@ -4787,6 +5210,7 @@ class InstallService:
         message = _T.later("held_back", name=record.name)
         logger.error("%s", message.render("en"))
         report_problem(message)
+        self._why_off.pop(record.upstream_key, None)
         self.upstream_service.hold(record.upstream_key)
         await self.dynamic_gateway.refresh_upstreams([record.upstream_key])
 
@@ -4831,7 +5255,9 @@ class InstallService:
         try:
             env = await self.route_provider.addon_route_env(addon_key, mode)
         except Exception as exc:  # noqa: BLE001 - the provider's own plain words
-            raise MarketInstallError(_T("could_not_start", name=name, reason=exc)) from exc
+            raise MarketInstallError(
+                _T.later("could_not_start", name=name, reason=str(exc))
+            ) from exc
         base = spec.model_dump(exclude={"route"})
         try:
             return AddonSpec.model_validate(
@@ -4839,7 +5265,7 @@ class InstallService:
             )
         except ValidationError as exc:
             raise MarketInstallError(
-                _T("cannot_be_started", name=name, reason=_problems(exc))
+                _T.later("cannot_be_started", name=name, reason=_problems(exc))
             ) from exc
 
     async def _start(
@@ -4856,6 +5282,8 @@ class InstallService:
         self._route_failures.pop(addon_key, None)
         self._route_stopped.pop(addon_key, None)
         self._route_applied[addon_key] = status.route
+        self._why_off.pop(record.upstream_key, None)
+        self._start_after.pop(record.upstream_key, None)
         return status
 
     def route_components(self) -> list[AddonRouteInfo]:
@@ -5215,6 +5643,11 @@ class InstallService:
         for listed in self.installed_store.list():
             if listed.addon_key is None:
                 continue
+            if listed.network_route is not None and not _has_route_fields(listed):
+                # Nothing to take: do not wait for its lock, which the start
+                # may hold while it downloads the add-on again (#1293). The
+                # network route is applied only after this.
+                continue
             try:
                 async with self._lock_for(listed.upstream_key):
                     settings = await self._route_settings_of(listed.upstream_key, curated)
@@ -5427,6 +5860,7 @@ class InstallService:
                     todo = exc.keys
                     logger.warning("%s; try %d, the next in %g s", exc, attempt, delay)
                 except (SupervisorUnavailable, SupervisorRequestError) as exc:
+                    self._supervisor_down = isinstance(exc, SupervisorUnavailable)
                     logger.warning(
                         "add-on supervisor not ready (%s); try %d, the next in %g s",
                         exc,

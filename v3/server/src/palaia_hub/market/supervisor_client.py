@@ -17,6 +17,7 @@ from pydantic import ValidationError
 
 from ..supervisor.policy import AddonSpec, JobResult, JobSpec
 from ..supervisor.service import (
+    IMAGE_PULL_FAILED,
     AddonStatus,
     ContainerIdentity,
     DataVolume,
@@ -44,10 +45,13 @@ class SupervisorUnavailable(RuntimeError):
 class SupervisorRequestError(RuntimeError):
     """The supervisor answered, and refused. The message is its own, plain."""
 
-    def __init__(self, message: str, *, status: int | None = None) -> None:
+    def __init__(self, message: str, *, status: int | None = None, code: str | None = None) -> None:
         super().__init__(message)
         #: The HTTP status it answered with, when it answered.
         self.status = status
+        #: Which failure it was, where the hub answers it in its own way
+        #: (:data:`IMAGE_PULL_FAILED`).
+        self.code = code
 
 
 TOO_OLD_FOR_ROUTES = (
@@ -152,14 +156,16 @@ class SupervisorClient:
             )
         if response.status_code >= 400:
             try:
-                detail = response.json().get("detail")
+                answer = response.json()
             except ValueError:
-                detail = None
+                answer = {}
+            detail, code = answer.get("detail"), answer.get("code")
             if isinstance(detail, list):
                 detail = "; ".join(str(item.get("msg", item)) for item in detail)
             raise SupervisorRequestError(
                 str(detail or f"supervisor answered {response.status_code}"),
                 status=response.status_code,
+                code=code if isinstance(code, str) else None,
             )
         return response
 
@@ -311,6 +317,7 @@ class SupervisorClient:
 
 
 __all__ = [
+    "IMAGE_PULL_FAILED",
     "TOO_OLD_FOR_ROUTES",
     "AddonRuntime",
     "RouteGatewayRuntime",

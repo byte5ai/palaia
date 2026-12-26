@@ -12,7 +12,7 @@ translated_from:
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
-  a-backup-without-a-password-targz: "5ae1d271bf"
+  a-backup-without-a-password-targz: "e80dae57f4"
   not-yet-supported: "cd93988382"
 ---
 
@@ -520,7 +520,19 @@ läuft (`1000`); ohne es kann palaia nach einer Wiederherstellung aus einem
 aussehen wie zu dem Zeitpunkt, als du das Backup gemacht hast,
 einschließlich deiner verbundenen Tools. Ausgenommen ist, was Add-ons für
 sich selbst gespeichert haben: Das ist in keinem Backup (siehe
-[Sichern](#back-up)). Auf einem ganz neuen Rechner
+[Sichern](#back-up)).
+
+Add-ons, die auf dem Server von palaia laufen, kommen von selbst zurück:
+palaia lädt jedes noch einmal herunter und startet es in genau der Version,
+die du freigegeben hast, mit denselben Einstellungen und auf derselben
+Netzwerkroute. Dafür braucht der Server das Internet, und es kann ein paar
+Minuten dauern. Solange steht unter **Add-ons › Installiert**, was palaia
+gerade tut. Lässt sich ein Add-on nicht herunterladen oder starten, steht dort
+der Grund, und palaia versucht es von selbst noch einmal. Ein Add-on, das
+palaia nicht genau so starten kann, wie du es freigegeben hast, bleibt aus,
+und dort steht, was zu tun ist.
+
+Auf einem ganz neuen Rechner
 funktioniert das genauso: Installier palaia dort zuerst (damit der leere
 Speicherort für die Daten existiert) und führ dann die Schritte zum
 Wiederherstellen darauf aus, bevor du irgendetwas verbindest.
