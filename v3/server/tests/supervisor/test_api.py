@@ -13,8 +13,10 @@ import pytest
 
 from palaia_hub.market.supervisor_client import (
     IMAGE_PULL_FAILED,
+    SupervisorBusy,
     SupervisorClient,
     SupervisorRequestError,
+    SupervisorUnavailable,
 )
 from palaia_hub.supervisor import server as server_module
 from palaia_hub.supervisor.api import build_supervisor_app
@@ -336,3 +338,21 @@ async def test_the_hub_names_the_volume_and_tolerates_an_older_supervisor(
         del answers["/v1/addons/browser/volume"]
         await client.remove("browser", volume="ab12")
         assert "palaia-addon-browser-data" not in fake_docker.volumes
+
+
+@pytest.mark.parametrize(
+    ("error", "busy"), [(httpx.ReadTimeout, True), (httpx.ConnectError, False)]
+)
+async def test_the_hub_tells_a_busy_supervisor_from_one_that_is_not_there(
+    tmp_path: Path, error: type[httpx.TransportError], busy: bool
+) -> None:
+    """During a long download it does not answer about that add-on in time."""
+    (tmp_path / "token").write_text(TOKEN, encoding="utf-8")
+
+    def fail(_request: httpx.Request) -> httpx.Response:
+        raise error("no answer")
+
+    client = SupervisorClient(tmp_path, transport=httpx.MockTransport(fail))
+    with pytest.raises(SupervisorUnavailable) as raised:
+        await client.status("browser")
+    assert isinstance(raised.value, SupervisorBusy) is busy

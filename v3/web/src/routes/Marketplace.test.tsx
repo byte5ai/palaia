@@ -850,6 +850,27 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(screen.getAllByRole("link", { name: "Open screen" })).toHaveLength(1);
   });
 
+  it("follows an add-on on this server until it runs", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
+    const addon = { ...INSTALLED_FETCH, kind: "container" as const, update_available: false };
+    const list = vi
+      .spyOn(api, "listInstalledAddons")
+      .mockResolvedValueOnce([{ ...addon, up: false, status: "palaia is starting it again." }])
+      .mockResolvedValue([{ ...addon, up: true, status: "connected" }]);
+
+    mount("/add-ons");
+
+    expect(await screen.findByText(/palaia is starting it again/)).toBeInTheDocument();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await waitFor(() => expect(screen.queryByText(/palaia is starting it again/)).toBeNull());
+    // It runs: nothing to look for any more.
+    const asked = list.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(list.mock.calls.length).toBe(asked);
+  });
+
   it("shows the route an add-on reports and follows it while it is not direct (issue 1204)", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });

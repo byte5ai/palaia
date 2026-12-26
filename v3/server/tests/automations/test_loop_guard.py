@@ -15,6 +15,7 @@ delivery.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Collection
 from pathlib import Path
 
 import pytest
@@ -24,12 +25,18 @@ from palaia_hub.automations.dispatcher import (
     AutomationDispatcher,
     _matches_trigger,
 )
-from palaia_hub.automations.models import MemoryWriteAction, NotificationAction, StashSetAction
+from palaia_hub.automations.models import (
+    AgentAction,
+    MemoryWriteAction,
+    NotificationAction,
+    StashSetAction,
+)
 from palaia_hub.automations.outbox import AutomationOutbox
 from palaia_hub.automations.store import AutomationStore
 from palaia_hub.events.bridge import bridge_vault_events
 from palaia_hub.events.bus import EventBus, publish_event, publish_from_hook
 from palaia_hub.events.schema import Envelope
+from palaia_hub.memory_services import inbox_event_hook
 from palaia_hub.notifications.store import NotificationStore
 from palaia_hub.stash.service import StashService
 from palaia_hub.stash.store import StashStore
@@ -63,6 +70,7 @@ class _Rig:
             emit=lambda name, data: publish_from_hook(
                 self.hub_bus, name, data, origin="automations"
             ),
+            on_captured=inbox_event_hook(self.hub_bus),
         )
         self.hub_bus.on(self.dispatcher.on_event)
         self.seen: list[Envelope] = []
@@ -110,6 +118,67 @@ async def test_a_memory_write_does_not_retrigger_an_automation_on_note_events(
     # second simply matched nothing.
     assert len(created) == 2
     assert len([e for e in rig.seen if e.event == "automation.fired"]) == 1
+
+
+async def test_the_event_of_a_note_an_automation_saves_names_the_automation(
+    tmp_path: Path,
+) -> None:
+    """The curator is not woken by such a note (test_scheduler_and_wiring)."""
+    rig = _Rig(tmp_path)
+    await rig.registry.create("work", tmp_path / "vaults/work")
+    rule = rig.store.create(
+        name="log every run",
+        trigger_event="curator.run.finished",
+        action=MemoryWriteAction(
+            vault="work",
+            what_it_concerns_template="a curator run",
+            why_keep_template="A line per run.",
+            content_template="{{data.summary}}",
+        ),
+    )
+    publish_event(rig.hub_bus, "curator.run.finished", origin="test", data={"summary": "done"})
+    assert await rig.drain() == 1
+    [captured] = [e for e in rig.seen if e.event == "inbox.captured"]
+    assert captured.data["automation"] == rule.id
+
+
+class _Agents:
+    """The agent service's side of an ``agent`` action."""
+
+    async def on_automation(
+        self, agent: str, automation: str, text: str, *, delivery: str = ""
+    ) -> str:
+        return "started"
+
+    def causing_agents(self, envelope: Envelope) -> set[str]:
+        actor = str(envelope.data.get("actor") or "")
+        return {actor.removeprefix("agent ")} if actor.startswith("agent ") else set()
+
+    async def forget_deliveries(self, keep: Collection[str]) -> int:
+        return 0
+
+
+async def test_an_automation_does_not_start_the_agent_that_caused_the_event(
+    tmp_path: Path,
+) -> None:
+    rig = _Rig(tmp_path)
+    rig.dispatcher.agents = _Agents()
+    rig.store.create(
+        name="look at new notes",
+        trigger_event="inbox.captured",
+        action=AgentAction(agent="watcher"),
+    )
+    captured = {"capture_id": "cap-1"}
+    publish_event(
+        rig.hub_bus, "inbox.captured", origin="test", data={**captured, "actor": "agent watcher"}
+    )
+    assert await rig.drain() == 0
+    # Another agent's note and an app's note start it.
+    for actor in ("agent other", "Claude Code"):
+        publish_event(
+            rig.hub_bus, "inbox.captured", origin="test", data={**captured, "actor": actor}
+        )
+    assert await rig.drain() == 2
 
 
 async def test_a_stash_set_does_not_retrigger_a_wildcard_automation(tmp_path: Path) -> None:

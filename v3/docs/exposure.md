@@ -68,9 +68,13 @@ live; `restart_required` says so honestly instead.
 `fixed_by_environment` names each of these settings that an environment
 variable fixes, with the variable (`{"mode": "PALAIA_MODE"}`). The variable
 wins over `config.yaml` at every start, so `POST /api/mode` refuses to change
-such a setting (400, naming the variable) instead of saving a value that
-would never apply, and the dashboard shows the choice as fixed. The compose
-file and the app-store packages set no `PALAIA_MODE`: the dashboard decides.
+such a setting (400, naming the variable) instead of saving a value that would
+never apply, and the dashboard shows the choice as fixed. The compose file and
+the app-store packages set no `PALAIA_MODE`: the dashboard decides. Until
+3.0.0-rc24 the packages did set it, so a mode stored there may never have been
+used. If it cannot run with the other settings (for example `cloud` without
+sign-in), an app-store install starts in `locked` and says so under the
+start-up problems; every other install refuses to start, as before.
 
 `POST /api/mode` accepts any subset of `mode`, `host`, `auth_enabled`,
 `oauth_enabled`, `oauth_issuer`, `dashboard_require_sign_in`, `public_url`,

@@ -4,7 +4,7 @@ description: "Quando succede questo, fai quello: piccole regole che reagiscono a
 translated_from:
   _frontmatter: "174011e1b9"
   _intro: "3d90bd74b6"
-  the-shape-of-a-rule: "bc87ebefd8"
+  the-shape-of-a-rule: "839a186376"
   a-few-to-start-from: "73219c70f0"
   trying-a-rule-before-its-live: "74b28d29bf"
   agent-targets: "d0ba6f44e7"
@@ -39,6 +39,11 @@ Ogni automazione ha le stesse tre parti:
 Quello che palaia fa da sé per una regola succede una volta per evento. Se
 palaia si ferma proprio nel mezzo, completa la regola dopo il riavvio, senza
 un secondo messaggio, una seconda notifica, nota o esecuzione di un agente.
+
+Le regole non girano in tondo. Una nota salvata da una regola non avvia
+nessun'altra regola, e una regola non avvia mai un agente palaia per qualcosa
+che ha fatto quell'agente stesso. Le note salvate da regole e agenti palaia le
+sistema al suo prossimo passaggio regolare, di solito entro 15 minuti.
 
 ![Il modulo per una nuova automazione: il nome, quando parte (viene trovato un problema), una condizione facoltativa e che cosa fa (inviare una notifica)](./images/automations-editor.webp)
 

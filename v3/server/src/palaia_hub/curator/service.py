@@ -11,6 +11,9 @@ sessions: an agent that drops four captures in ten seconds should produce one
 curation pass, not four overlapping ones. And an empty inbox costs one
 catalog query per pass (:meth:`~palaia_hub.curator.runner.CuratorRunner.
 run_once`), so the interval fallback on an idle hub is genuinely almost free.
+
+What an automation or a palaia agent saves waits for the interval: either may
+be answering the pass that just ended.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import contextlib
 import logging
 from collections.abc import Callable, Mapping
 
+from ..auth.attribution import AGENT_ACTOR_PREFIX
 from ..events.schema import Envelope
 from .apply import ProposalApplier
 from .models import ApplyReport, CuratorRunReport
@@ -104,6 +108,13 @@ class CuratorScheduler:
         if envelope.data.get("duplicate"):
             # A duplicate capture wrote nothing, so there is nothing new to
             # curate — waking the curator for it would be pure cost.
+            return
+        if envelope.data.get("automation") or str(envelope.data.get("actor") or "").startswith(
+            AGENT_ACTOR_PREFIX
+        ):
+            # Saved by an automation or by an agent's run, which may answer
+            # what this curator reports: waking it here would let the two
+            # keep each other running. The timer's next pass files it.
             return
         self.nudge()
 

@@ -80,10 +80,10 @@ deliveries carry the same JSON as the POST body (§4).
 | `memory.entry.deleted` | `vault` | `path`, `external`, `kind`, `actor` | A note is removed from a vault. |
 | `memory.entry.moved` | `vault` | `path`, `previous_path`, `checksum`, `external`, `kind`, `actor` | A note changes path while keeping its identity — including watcher-observed external renames. |
 | `memory.vault.created` | `dashboard` | `key`, `purpose` | A new memory is created (dashboard or `POST /api/vaults`). |
-| `inbox.captured` | `inbox` | `permalink`, `capture_id`, `title`, `source`, `duplicate` | A `capture` tool call lands (or acknowledges a duplicate of) an `inbox/` note. Fires *in addition to* the `memory.entry.created` the underlying write itself produces — this event is the semantic "something was captured" signal; the other is the general "a file changed" signal. |
+| `inbox.captured` | `inbox` | `permalink`, `capture_id`, `title`, `source`, `duplicate`, plus `actor` (the app or agent that saved it, where known) and `automation` (the id of the automation that saved it) | A `capture` tool call or an automation's "save a note" lands (or acknowledges a duplicate of) an `inbox/` note. Fires *in addition to* the `memory.entry.created` the underlying write itself produces — this event is the semantic "something was captured" signal; the other is the general "a file changed" signal. |
 | `index.reindexed` | `index` | `count` | A vault's index finishes a full rebuild from files. |
 | `index.embed_backlog_drained` | `index` | `embedded`, `actors` | The embed backlog reaches zero after a batch of work (not fired on every batch — only once the backlog is actually caught up). `actors` names who made the changes it embedded (a palaia agent is never started by the indexing of its own notes). |
-| `doctor.finding` | `index`, `curator`, `consolidation`, `agents` | `code`, `severity` and `detail` (what is wrong, in one or two sentences), plus: from `index` and `consolidation` `vault`; from `curator` `vault`, `fix` and, for one note, `permalink`; from `agents` (`agent.failing`) `agent` | One problem found: one `verify()` finding (once per finding, not once per `verify()` call), or one of the failures named in §3.1, §3.14 and §3.15. |
+| `doctor.finding` | `index`, `curator`, `consolidation`, `agents` | `code`, `severity` and `detail` (what is wrong, in one or two sentences; `consolidation` and `agents` repeat it as `message`, the name the 3.0 release candidates used), plus: from `index` and `consolidation` `vault`; from `curator` `vault`, `fix` and, for one note, `permalink`; from `agents` (`agent.failing`) `agent` | One problem found: one `verify()` finding (once per finding, not once per `verify()` call), or one of the failures named in §3.1, §3.14 and §3.15. |
 
 `actor` on a `memory.entry.*` event is the AI app whose call made the change, as its access key names it ("Claude Code CLI"). It is absent for palaia's own writes, for an external edit, and for a connection that signed in with the owner's account instead of an access key.
 
@@ -534,6 +534,13 @@ fires on them — not the one that acted, not another one with a `"*"` or
 matching trigger — so a "log every note" recipe cannot write a note about
 its own note forever. The dispatcher knows which automation is acting
 while its action runs and skips whatever the action publishes.
+
+Two rules cover what comes back later, outside the action itself. The
+curator is not woken by a note an automation or a palaia agent saved; its
+next regular pass (every 15 minutes) files it. So a rule that saves a note
+on `curator.run.finished` does not keep the curator running. And an
+automation never starts the palaia agent whose own run caused the event,
+the same rule that holds for an agent's own event triggers.
 
 One exception: `target.failed` from an automation's call to an agent
 target reaches the other automations, so a rule that reports failed calls

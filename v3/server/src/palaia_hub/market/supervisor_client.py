@@ -36,10 +36,19 @@ NOT_RUNNING = (
     "cannot be installed. Reinstall or update palaia with its current installer, "
     "which starts it."
 )
+BUSY = (
+    "the add-on supervisor did not answer in time. It may still be working on this add-on, "
+    "for example downloading it. Try again in a few minutes."
+)
 
 
 class SupervisorUnavailable(RuntimeError):
     """There is no supervisor to ask (no socket, no token, nothing listening)."""
+
+
+class SupervisorBusy(SupervisorUnavailable):
+    """The supervisor runs, but did not answer this request in time: the
+    add-on it is about may have work under way, such as a download."""
 
 
 class SupervisorRequestError(RuntimeError):
@@ -148,6 +157,8 @@ class SupervisorClient:
         ) as client:
             try:
                 response = await client.request(method, path, json=body, params=params)
+            except httpx.ReadTimeout as exc:
+                raise SupervisorBusy(BUSY) from exc
             except httpx.TransportError as exc:
                 raise SupervisorUnavailable(NOT_RUNNING) from exc
         if response.status_code == 401:

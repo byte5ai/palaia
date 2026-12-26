@@ -86,6 +86,37 @@ async def test_a_duplicate_capture_does_not_wake_the_curator() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("data", "passes"),
+    [
+        ({"automation": "aut-1"}, 0),
+        ({"actor": "agent watcher"}, 0),
+        ({"actor": "Claude Code"}, 1),
+    ],
+)
+async def test_a_note_saved_by_a_rule_or_an_agent_waits_for_the_timer(
+    data: dict[str, str], passes: int
+) -> None:
+    """A rule on ``curator.run.finished`` that saves a note must not wake the
+    curator, whose end would fire the rule again."""
+    runner = _CountingRunner()
+    bus = EventBus()
+    scheduler = CuratorScheduler(
+        {"work": runner},  # type: ignore[dict-item]
+        debounce_seconds=0.0,
+        interval_seconds=3600,
+        subscribe=bus.on,
+    )
+    await scheduler.start()
+    try:
+        publish_event(bus, "inbox.captured", origin="test", data={"capture_id": "cap-1", **data})
+        await asyncio.sleep(0.1)
+    finally:
+        await scheduler.aclose()
+    assert runner.runs == passes
+
+
+@pytest.mark.anyio
 async def test_the_interval_fallback_runs_without_any_event() -> None:
     runner = _CountingRunner()
     scheduler = CuratorScheduler(
