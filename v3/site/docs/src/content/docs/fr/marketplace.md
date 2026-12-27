@@ -4,15 +4,16 @@ description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un cou
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "f2c301efaa"
+  browsing-and-installing: "c347383ed3"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "9e0b8bd034"
-  new-add-on-versions-without-a-palaia-update: "cd7555ff51"
-  the-browser: "26a3b5d41e"
+  new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
+  the-browser: "fd4615aa85"
   finance: "35994a5975"
   x: "50e5a62e7e"
+  phone-beta: "038fc24ec1"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -28,7 +29,7 @@ même façon qu'elles partagent déjà toutes ta mémoire.
 La page **Modules** du tableau de bord montre d'abord ce que tu as
 installé, et **Parcourir** liste ce qui est disponible. Chaque entrée
 indique ce qu'elle fait, qui l'a publiée (quand on le sait) et d'où elle
-vient. Seuls les modules propres à palaia (Browser, Finance et X) portent la
+vient. Seuls les modules propres à palaia (Browser, Finance, X et, en bêta, Téléphone) portent la
 mention **Vérifié par palaia** : la vérification propre à palaia, pas une
 garantie sur ce que fait l'outil une fois lancé. Un module d'une liste que
 ton serveur suit porte la mention **De ta liste de modules**, et un module
@@ -255,7 +256,7 @@ quoi faire.
 
 ## De nouvelles versions des modules sans mise à jour de palaia {#new-add-on-versions-without-a-palaia-update}
 
-Les modules propres à palaia (Browser, Finance et X) viennent avec un
+Les modules propres à palaia (Browser, Finance, X et, en bêta, Téléphone) viennent avec un
 catalogue : quelle version de chaque module palaia propose et quels réglages
 il demande. Ton serveur charge le catalogue actuel de palaia en ligne,
 environ une fois par heure pendant que tu utilises la page Modules : une
@@ -283,7 +284,7 @@ attendre la prochaine version de palaia.
 ## Le navigateur {#the-browser}
 
 **Browser** est le premier module propre à palaia (les autres sont
-[Finance](#finance) et [X](#x)). Il donne à tes apps d'IA un vrai
+[Finance](#finance), [X](#x) et la bêta de [Téléphone](#phone-beta)). Il donne à tes apps d'IA un vrai
 navigateur qui reste connecté à tes sites web : une app d'IA peut ainsi
 chercher quelque chose, remplir un formulaire ou lire une page derrière ta
 connexion. Tu le trouves sous **Modules › Parcourir** et tu l'installes
@@ -406,6 +407,13 @@ pas utiliser. Vérifie le compte et le texte exact avant d'approuver. Chaque
 approbation ne fonctionne qu'une fois, dans la même session, pendant cinq
 minutes. Si la publication expire, vérifie ta timeline avant de réessayer.
 Les réponses et les modifications de profil ne sont pas disponibles.
+
+## Téléphone (bêta) {#phone-beta}
+
+**Téléphone** est une bêta précoce : tu essaies une conversation vocale dans
+le navigateur avec un téléphone qui tourne sur ton propre serveur. Il ne peut
+appeler aucun numéro de téléphone et n'a pas de réglages. Tu le trouves sous
+**Modules › Parcourir** et tu l'installes comme tout autre module.
 
 ## Si rien ici ne convient {#if-nothing-here-fits}
 

@@ -205,7 +205,7 @@ describe("onboarding page snippets", () => {
   });
 
   it("isPrerelease() agrees with v3/VERSION", () => {
-    expect(isPrerelease()).toBe(loadVersion().includes("-"));
+    expect(isPrerelease()).toBe(loadVersion().startsWith("3.0.0-"));
   });
 
   it("gates the release-candidate :beta note on the same pre-release signal", () => {

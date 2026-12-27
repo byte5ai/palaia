@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.0.1` unless it says it is planned; the full list is in
+ships in `3.1.0-rc1` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -63,12 +63,16 @@ ships in `3.0.1` unless it says it is planned; the full list is in
   memory tools and services (palaia v2, basic-memory, MemPalace, Mem0, Zep, Graphiti,
   Supermemory, Honcho, Hindsight, OpenViking, Holographic, Letta agent files,
   OpenClaw's LanceDB memory and standing intents; where a service needs a key, a
-  short export script runs on your own computer, so the key stays there), what
+  short export script runs on your own computer, or you connect palaia directly), what
   claude.ai, ChatGPT and Gemini remember (through a prompt you paste there), note
   apps (Obsidian, Logseq, Foam, Dendron, Joplin, Evernote, Roam Research, Notion,
   Bear, Apple Notes) and any Markdown folder. The same import runs through the AI's
   own tools (an import session takes a whole library in batches), the dashboard
   (Memories › Import, exports of several GB uploaded in pieces) and `palaia import`.
+  Nine of them need no export: from basic-memory, MemPalace's facts, Hindsight,
+  Honcho, Mem0's hosted service, OpenViking, Roam, Supermemory and Zep, palaia reads
+  everything itself once you connect it there, with a sign-in or an access key, and
+  changes nothing in them.
   An import from the dashboard or an import session is a job of the hub: it goes on
   with the chat or browser closed and after a restart picks up where it stopped,
   without importing anything twice. It only adds, and running it again brings only
@@ -155,7 +159,8 @@ ships in `3.0.1` unless it says it is planned; the full list is in
   ([tools you sign in to](../site/docs/src/content/docs/marketplace.md#tools-you-sign-in-to)).
   An add-on list your server is set up to follow is shown next to palaia's own
   add-ons and marked as such: only palaia's own are marked "Reviewed by palaia",
-  and they show in the dashboard's language. palaia's own add-ons are Browser, Finance and X
+  and they show in the dashboard's language. palaia's own add-ons are Browser, Finance, X and,
+  as a beta, Phone
   ([add-ons](../site/docs/src/content/docs/marketplace.md)); their catalog is
   loaded online about once an hour and used only if its signature checks out
   against the key built into palaia, so a new add-on version arrives without a

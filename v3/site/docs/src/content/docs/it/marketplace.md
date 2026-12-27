@@ -4,15 +4,16 @@ description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un co
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "f2c301efaa"
+  browsing-and-installing: "c347383ed3"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "9e0b8bd034"
-  new-add-on-versions-without-a-palaia-update: "cd7555ff51"
-  the-browser: "26a3b5d41e"
+  new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
+  the-browser: "fd4615aa85"
   finance: "35994a5975"
   x: "50e5a62e7e"
+  phone-beta: "038fc24ec1"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -27,7 +28,7 @@ così come condividono già la tua memoria.
 La pagina **Componenti aggiuntivi** della dashboard mostra per prima cosa ciò che hai
 installato, e **Sfoglia** elenca ciò che è disponibile. Ogni voce dice cosa fa, chi
 l'ha pubblicata (quando si sa) e da dove viene. Solo i componenti aggiuntivi di palaia
-(Browser, Finance e X) sono segnati **Verificato da palaia**: è il controllo di palaia,
+(Browser, Finance, X e, in beta, Telefono) sono segnati **Verificato da palaia**: è il controllo di palaia,
 non una garanzia su ciò che lo strumento fa una volta in funzione. Un componente di un
 elenco che il tuo server segue è segnato **Dal tuo elenco di componenti aggiuntivi**, uno che hai
 aggiunto tu **Aggiunto da te**. palaia garantisce solo per i propri componenti, quindi
@@ -225,7 +226,7 @@ funzione non hai approvato non viene collegato, e palaia ti dice cosa fare.
 
 ## Nuove versioni dei componenti senza aggiornare palaia {#new-add-on-versions-without-a-palaia-update}
 
-I componenti aggiuntivi di palaia (Browser, Finance e X) arrivano con un
+I componenti aggiuntivi di palaia (Browser, Finance, X e, in beta, Telefono) arrivano con un
 catalogo: quale versione di ogni componente palaia offre e quali
 impostazioni chiede. Il tuo server carica online il catalogo attuale di
 palaia, circa una volta all'ora mentre usi la pagina **Componenti
@@ -253,7 +254,7 @@ come aggiornamento senza aspettare la prossima versione di palaia.
 ## Il browser {#the-browser}
 
 **Browser** è il primo componente aggiuntivo di palaia (gli altri sono
-[Finance](#finance) e [X](#x)). Dà alle tue app di AI un vero browser che resta
+[Finance](#finance), [X](#x) e la beta di [Telefono](#phone-beta)). Dà alle tue app di AI un vero browser che resta
 connesso ai tuoi siti web, così un'app di AI può cercare qualcosa, compilare un modulo o
 leggere una pagina protetta dal tuo login. Lo trovi in **Componenti aggiuntivi ›
 Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
@@ -361,6 +362,13 @@ Controlla l'account e il testo esatto prima di approvare. Ogni approvazione vale
 volta sola, nella stessa sessione, per cinque minuti. Se la pubblicazione va in timeout,
 controlla la tua timeline prima di riprovare. Risposte e modifiche al profilo non sono
 disponibili.
+
+## Telefono (Beta) {#phone-beta}
+
+**Telefono** è una prima beta: provi una chat vocale nel browser con un
+telefono che gira sul tuo server. Non può chiamare numeri di telefono e non
+ha impostazioni. Lo trovi in **Componenti aggiuntivi › Sfoglia** e lo installi come ogni altro
+componente aggiuntivo.
 
 ## Se qui non c'è niente di adatto {#if-nothing-here-fits}
 

@@ -10,7 +10,7 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.1.0-rc1 — 2026-12-27
 
 - **Import from basic-memory without an export file** (#1301). Under
   Memories › Import, palaia connects to a running basic-memory, signs in
@@ -21,6 +21,8 @@ capability a user would notice.
   server, and Hindsight, Honcho, Mem0's hosted service, OpenViking, Roam,
   Supermemory and Zep with an access key. The key is kept encrypted while
   palaia reads and removed afterwards.
+- **Phone (Beta) is among palaia's add-ons** (#1302): a voice chat in the
+  browser with a phone on your own server. It cannot call phone numbers.
 
 ## 3.0.1 — 2026-12-27
 
