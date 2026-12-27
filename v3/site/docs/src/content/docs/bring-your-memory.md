@@ -64,9 +64,11 @@ you don't need to know the details below.
   mark outdated ones as superseded, or suggest that for you to approve, or
   leave everything as it is. Nothing is deleted, and every change can be
   undone (see [Tidy up your memory](/tidy-up/)).
-- **Passwords and keys stay with you.** Where a tool needs a key to export,
-  you run the export on your own computer; only the exported files reach
-  palaia.
+- **Your AI never sees a password or key.** Where a tool needs a key to
+  export, you run the export on your own computer, and only the exported
+  files reach palaia. Or you enter the key on the import page yourself
+  (see **Connect palaia to the old tool** below): your hub keeps it
+  encrypted while it reads and then removes it.
 
 ## Four ways in
 
@@ -83,8 +85,10 @@ Your AI picks the one that fits; you can also take one yourself.
   directly**, and pick a server palaia knows or enter the address your AI app
   uses for it. You sign in there if it asks for it; your hub
   keeps that sign-in encrypted until you remove the connection under
-  **Add-ons**. palaia reads every note
-  itself and changes nothing there. If it cannot read everything, it imports
+  **Add-ons**. palaia reads every note itself and changes nothing there. MemPalace's facts
+  come in the same way. Hindsight, Honcho, Mem0, OpenViking, Roam,
+  Supermemory and Zep need an access key instead, which you create in the
+  tool and enter next to its address. If palaia cannot read everything, it imports
   nothing and says why. Your hub must be able to reach the address; a tool
   that runs only on your own computer comes in one of the other ways.
 - **Upload the export in the dashboard.** When you use your AI only in a
@@ -125,19 +129,19 @@ at all.
 |---|---|---|
 | palaia v2 | supported | The `.palaia/` folder of your v2 install. |
 | basic-memory | supported | Connect palaia to it directly, or its project folder, by default `~/basic-memory`. |
-| MemPalace facts (its knowledge graph) | supported | A listing of its facts, which your AI makes with MemPalace's own tools. |
+| MemPalace facts (its knowledge graph) | supported | Connect palaia to it directly, or a listing of its facts, which your AI makes with MemPalace's own tools. |
 | MemPalace drawers | supported | The folder `mempalace export` writes. |
-| Mem0 | supported | A listing your AI helps you make on your own computer, so your key stays there. |
-| Zep | supported | A listing your AI helps you make on your own computer with Zep's own tools, so your key stays there. |
+| Mem0 | supported | Connect palaia to Mem0's hosted service directly, or a listing your AI helps you make on your own computer, so your key stays there. |
+| Zep | supported | Connect palaia to it directly, or a listing your AI helps you make on your own computer with Zep's own tools, so your key stays there. |
 | Graphiti | supported | A listing made where your app runs, with Graphiti's own read functions. |
-| Supermemory | supported | A listing your AI helps you make on your own computer, so your key stays there. |
+| Supermemory | supported | Connect palaia to it directly, or a listing your AI helps you make on your own computer, so your key stays there. |
 | OpenClaw LanceDB memory (`memory-lancedb` plugin) | supported | A listing your AI makes with OpenClaw's `openclaw ltm list` on your computer, one file per agent. |
 | OpenClaw Honcho memory (`openclaw-honcho` plugin) | supported | A listing your AI helps you make on your own computer, as for Honcho with Hermes. |
 | OpenClaw standing intents | supported | A listing your AI makes from OpenClaw's running Gateway on your computer, one file per agent; its key stays there. |
 | Letta agent file (`.af`) | supported | The `.af` file Letta exports; its memory blocks come in, not the chat history. |
-| Hermes memory provider Honcho | supported | A listing your AI helps you make on your own computer, so your key stays there. |
-| Hermes memory provider Hindsight | supported | A listing made with Hindsight's own command-line tool. |
-| Hermes memory provider OpenViking | supported | The package OpenViking's own `ov export` writes. |
+| Hermes memory provider Honcho | supported | Connect palaia to it directly, or a listing your AI helps you make on your own computer, so your key stays there. |
+| Hermes memory provider Hindsight | supported | Connect palaia to it directly, or a listing made with Hindsight's own command-line tool. |
+| Hermes memory provider OpenViking | supported | Connect palaia to it directly, or the package OpenViking's own `ov export` writes. |
 | Hermes memory provider Holographic | supported | A listing made with Holographic's own memory map where Hermes runs. |
 | Claude Code | supported | Its memory and instruction files in `~/.claude/` and in your projects. |
 | OpenAI Codex | supported | Its memories in `~/.codex/`. |
@@ -162,7 +166,7 @@ at all.
 | Joplin JEX | supported | A JEX file unpacked into a folder, or Joplin's RAW export. |
 | Notion | supported | Notion's export as Markdown & CSV, in one import: the dashboard, the command line, or one import session of your AI. |
 | Evernote | supported | `.enex` files exported from the Evernote desktop app. |
-| Roam Research | supported | Its JSON export. |
+| Roam Research | supported | Connect palaia to it directly, or its JSON export. |
 | Bear | supported | A Bear backup (`.bear2bk`): File, Backup Notes. |
 | Apple Notes | supported | The folder palaia's export script writes on your Mac; your AI gives you the script. |
 | Any Markdown folder | supported | Any folder of `.md` files. |

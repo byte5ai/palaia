@@ -17,6 +17,10 @@ capability a user would notice.
   where it asks for that, reads every note itself and shows the usual
   preview. It only reads there, and imports nothing when it could not read
   everything. The export file stays as the second way.
+- **The same for further sources** (#1301): MemPalace's facts over its MCP
+  server, and Hindsight, Honcho, Mem0's hosted service, OpenViking, Roam,
+  Supermemory and Zep with an access key. The key is kept encrypted while
+  palaia reads and removed afterwards.
 
 ## 3.0.1 — 2026-12-27
 

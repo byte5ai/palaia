@@ -160,10 +160,20 @@ export interface ImportSources {
     live?: boolean;
     /** For those: what an address looks like. */
     example_url?: string | null;
+    /** `server`: an MCP server palaia connects to. `api`: the service's own
+     * API, with an access key. */
+    live_kind?: "server" | "api" | null;
+    /** For `api`: where the hosted service answers, "" when there is none. */
+    address?: string;
+    key_required?: boolean;
   }[];
   max_upload_bytes: number;
   chunk_bytes: number;
 }
+
+/** What a live import reads: a connected server, or a service's API at an
+ * address (its key is kept only until everything is read). */
+export type LiveFrom = { server: string } | { address: string; access_key: string };
 
 /** `palaia_hub.import_api.LiveServerOut` (issue 1301): a connected outside
  * server a live import could read. */
@@ -2652,8 +2662,12 @@ export const api = {
   liveServers: (source: string) =>
     getJson<LiveServer[]>(`/api/import/live-servers${queryString({ source })}`),
   /** Issue 1301: a new import that reads `server` instead of a file; its
-   * preview reads the whole service first. */
-  createLiveImportJob: (vaultKey: string, body: { source: string; server: string }) =>
+   * preview reads the whole service first. The access key goes to the hub
+   * once and never comes back. */
+  createLiveImportJob: (
+    vaultKey: string,
+    body: { source: string } & LiveFrom,
+  ) =>
     postJson<ImportJob>(`/api/vaults/${seg(vaultKey)}/import/live`, body),
   /** Issue 782: one chunk of the upload at `offset`. 409 carries the job,
    * whose `upload_received` says where the upload stands. */

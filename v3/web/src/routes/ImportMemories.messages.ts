@@ -6,6 +6,12 @@ import { defineMessages } from "../lib/i18n";
 
 export const importMessages = defineMessages("importMemories", {
   en: {
+    serviceHostedHint: "Change it only if you run the service yourself.",
+    serviceAddressHint: (example: string) =>
+      `For example ${example}. palaia's server must be able to reach it.`,
+    serviceKeyHint: (tool: string) =>
+      `Create one in ${tool}'s settings, one that can only read if it offers that. palaia keeps it encrypted while it reads and then removes it.`,
+    serviceReadOnly: (tool: string) => `palaia only reads: nothing in ${tool} changes.`,
     wayLabel: "How",
     wayLive: "Connect directly",
     wayFile: "Upload an export file",
@@ -29,7 +35,7 @@ export const importMessages = defineMessages("importMemories", {
     fetchingTitle: (server: string) => `Reading ${server}`,
     fetchingList: "palaia is finding out what is there…",
     fetchingProgress: (done: number, total: number) =>
-      `${done} of ${total} notes read. Nothing is written yet.`,
+      `${done} of ${total} items read. Nothing is written yet.`,
     unreadTitle: (server: string) => `${server} was not read completely`,
     unreadText: "Reading was interrupted. Nothing was imported.",
     readAgain: "Read again",
@@ -117,6 +123,12 @@ export const importMessages = defineMessages("importMemories", {
       `“${name}” was started from another window or app. Checking another file leaves it as it is; cancel it here if nobody needs it any more.`,
   },
   de: {
+    serviceHostedHint: "Ändere sie nur, wenn du den Dienst selbst betreibst.",
+    serviceAddressHint: (example: string) =>
+      `Zum Beispiel ${example}. Der palaia-Server muss sie erreichen.`,
+    serviceKeyHint: (tool: string) =>
+      `Erstell einen in den Einstellungen von ${tool}, wenn möglich nur mit Leserecht. palaia bewahrt ihn verschlüsselt auf, solange es liest, und löscht ihn dann.`,
+    serviceReadOnly: (tool: string) => `palaia liest nur: In ${tool} ändert sich nichts.`,
     wayLabel: "Weg",
     wayLive: "Direkt verbinden",
     wayFile: "Exportdatei hochladen",
@@ -141,7 +153,7 @@ export const importMessages = defineMessages("importMemories", {
     fetchingTitle: (server: string) => `${server} wird gelesen`,
     fetchingList: "palaia stellt fest, was da ist …",
     fetchingProgress: (done: number, total: number) =>
-      `${done} von ${total} Notizen gelesen. Geschrieben wird noch nichts.`,
+      `${done} von ${total} Einträgen gelesen. Geschrieben wird noch nichts.`,
     unreadTitle: (server: string) => `${server} wurde nicht vollständig gelesen`,
     unreadText: "Das Lesen wurde unterbrochen. Es wurde nichts importiert.",
     readAgain: "Noch einmal lesen",
@@ -231,6 +243,12 @@ export const importMessages = defineMessages("importMemories", {
       `„${name}“ wurde aus einem anderen Fenster oder einer anderen App begonnen. Prüfst du eine andere Datei, bleibt er, wie er ist; brich ihn hier ab, wenn ihn niemand mehr braucht.`,
   },
   es: {
+    serviceHostedHint: "Cámbiala solo si alojas el servicio tú.",
+    serviceAddressHint: (example: string) =>
+      `Por ejemplo ${example}. El servidor de palaia debe poder alcanzarla.`,
+    serviceKeyHint: (tool: string) =>
+      `Crea una en los ajustes de ${tool}, a ser posible solo de lectura. palaia la guarda cifrada mientras lee y después la borra.`,
+    serviceReadOnly: (tool: string) => `palaia solo lee: nada cambia en ${tool}.`,
     wayLabel: "Cómo",
     wayLive: "Conectar directamente",
     wayFile: "Subir un archivo de exportación",
@@ -254,7 +272,7 @@ export const importMessages = defineMessages("importMemories", {
     fetchingTitle: (server: string) => `Leyendo ${server}`,
     fetchingList: "palaia está averiguando qué hay…",
     fetchingProgress: (done: number, total: number) =>
-      `${done} de ${total} notas leídas. Todavía no se escribe nada.`,
+      `${done} de ${total} elementos leídos. Todavía no se escribe nada.`,
     unreadTitle: (server: string) => `${server} no se leyó por completo`,
     unreadText: "La lectura se interrumpió. No se importó nada.",
     readAgain: "Leer de nuevo",
@@ -341,6 +359,12 @@ export const importMessages = defineMessages("importMemories", {
       `“${name}” se empezó desde otra ventana o app. Si revisas otro archivo, esa sigue como está; cancélala aquí si ya nadie la necesita.`,
   },
   fr: {
+    serviceHostedHint: "Ne la change que si tu héberges le service toi-même.",
+    serviceAddressHint: (example: string) =>
+      `Par exemple ${example}. Le serveur palaia doit pouvoir l'atteindre.`,
+    serviceKeyHint: (tool: string) =>
+      `Crées-en une dans les réglages de ${tool}, en lecture seule si possible. palaia la garde chiffrée pendant la lecture, puis la supprime.`,
+    serviceReadOnly: (tool: string) => `palaia ne fait que lire : rien ne change dans ${tool}.`,
     wayLabel: "Comment",
     wayLive: "Se connecter directement",
     wayFile: "Téléverser un fichier d'export",
@@ -364,7 +388,7 @@ export const importMessages = defineMessages("importMemories", {
     fetchingTitle: (server: string) => `Lecture de ${server}`,
     fetchingList: "palaia regarde ce qui s'y trouve…",
     fetchingProgress: (done: number, total: number) =>
-      `${done} notes lues sur ${total}. Rien n'est encore écrit.`,
+      `${done} éléments lus sur ${total}. Rien n'est encore écrit.`,
     unreadTitle: (server: string) => `${server} n'a pas été lu entièrement`,
     unreadText: "La lecture a été interrompue. Rien n'a été importé.",
     readAgain: "Relire",
@@ -454,6 +478,12 @@ export const importMessages = defineMessages("importMemories", {
       `« ${name} » a été lancée depuis une autre fenêtre ou app. Si tu vérifies un autre fichier, elle reste telle quelle ; annule-la ici si plus personne n'en a besoin.`,
   },
   it: {
+    serviceHostedHint: "Cambialo solo se gestisci tu il servizio.",
+    serviceAddressHint: (example: string) =>
+      `Per esempio ${example}. Il server palaia deve poterlo raggiungere.`,
+    serviceKeyHint: (tool: string) =>
+      `Creane una nelle impostazioni di ${tool}, se possibile di sola lettura. palaia la conserva cifrata mentre legge, poi la elimina.`,
+    serviceReadOnly: (tool: string) => `palaia legge soltanto: in ${tool} non cambia nulla.`,
     wayLabel: "Come",
     wayLive: "Collega direttamente",
     wayFile: "Carica un file di esportazione",
@@ -477,7 +507,7 @@ export const importMessages = defineMessages("importMemories", {
     fetchingTitle: (server: string) => `Lettura di ${server}`,
     fetchingList: "palaia sta verificando che cosa c'è…",
     fetchingProgress: (done: number, total: number) =>
-      `${done} note lette su ${total}. Non viene ancora scritto nulla.`,
+      `${done} elementi letti su ${total}. Non viene ancora scritto nulla.`,
     unreadTitle: (server: string) => `${server} non è stato letto per intero`,
     unreadText: "La lettura è stata interrotta. Non è stato importato nulla.",
     readAgain: "Leggi di nuovo",

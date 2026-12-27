@@ -62,10 +62,11 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 from .consolidation.service import ConsolidationService, ConsolidationUnanswered
 from .gateway.vault_protocol import ImportReportResult
@@ -80,7 +81,9 @@ from .importers.jobs import (
     InsufficientDiskError,
     UnknownImportJobError,
 )
-from .importers.live import LiveImportError, get_reader, readers, tools_for
+from .importers.live import LiveImportError, api_readers, get_reader, readers, tools_for
+from .security.quiet_validation import QuietValidationRoute
+from .upstream.secrets import SecretStoreError
 from .upstream.service import UpstreamNotConfiguredError, UpstreamService
 from .vault import VaultNotFoundError
 
@@ -123,6 +126,13 @@ class ImportSourceOut(BaseModel):
     live: bool = False
     #: For those: what an address looks like.
     example_url: str | None = None
+    #: ``server``: an MCP server palaia connects to. ``api``: the service's
+    #: own API, with an access key.
+    live_kind: Literal["server", "api"] | None = None
+    #: For ``api``: where the hosted service answers, if there is one.
+    address: str = ""
+    #: For ``api``: whether it never answers without a key.
+    key_required: bool = False
 
 
 class LiveServerOut(BaseModel):
@@ -136,7 +146,12 @@ class LiveServerOut(BaseModel):
 
 class LiveImportIn(BaseModel):
     source: str
-    server: str
+    #: The key of a connected server, for a source read over MCP.
+    server: str = ""
+    #: The service's address, for one read through its API.
+    address: str = Field(default="", max_length=2000)
+    #: Kept in the secret store until everything is read; never returned.
+    access_key: SecretStr = Field(default=SecretStr(""), max_length=10_000)
 
 
 class ImportSourcesOut(BaseModel):
@@ -217,6 +232,29 @@ class UploadOut(BaseModel):
     chunks: list[UploadChunkOut]
 
 
+def _source_out(name: str, label: str, *, live: bool) -> ImportSourceOut:
+    out = ImportSourceOut(name=name, label=label)
+    if not live:
+        return out
+    server, api = readers().get(name), api_readers().get(name)
+    if server is not None:
+        out.live, out.live_kind, out.example_url = True, "server", server.example_url
+    elif api is not None:
+        out.live, out.live_kind, out.example_url = True, "api", api.example_url
+        out.address, out.key_required = api.default_address, api.key_required
+    return out
+
+
+def _service_name(source: str, address: str) -> str:
+    """How the job and its messages name the service: tool and host."""
+    label = sources()[source].label
+    try:
+        host = urlsplit(address).hostname
+    except ValueError:
+        host = None
+    return f"{label} ({host})" if host else label
+
+
 def build_import_router(
     jobs: ImportJobManager,
     *,
@@ -231,7 +269,8 @@ def build_import_router(
     start (409) until it is answered, and takes the answer as its setting.
     With ``upstreams``, an import can also read a connected server directly.
     """
-    router = APIRouter(tags=["dashboard"])
+    # Quiet: a live import is created with an access key (issue #1301).
+    router = APIRouter(tags=["dashboard"], route_class=QuietValidationRoute)
     consolidation_service = consolidation
 
     def http_error(exc: Exception) -> HTTPException:
@@ -253,20 +292,15 @@ def build_import_router(
     live_errors: tuple[type[Exception], ...] = (
         UpstreamNotConfiguredError,
         LiveImportError,
+        SecretStoreError,
         *caller_errors,
     )
 
     @router.get("/api/vaults/import-sources", response_model=ImportSourcesOut)
     async def import_sources() -> ImportSourcesOut:
-        live = readers()
         return ImportSourcesOut(
             sources=[
-                ImportSourceOut(
-                    name=source.name,
-                    label=source.label,
-                    live=upstreams is not None and source.name in live,
-                    example_url=live[source.name].example_url if source.name in live else None,
-                )
+                _source_out(source.name, source.label, live=upstreams is not None)
                 for source in sources().values()
             ],
             max_upload_bytes=jobs.limits.max_total_bytes,
@@ -328,13 +362,19 @@ def build_import_router(
         try:
             if upstreams is None:
                 raise UnknownImportJobError(body.server)
-            origin = upstreams.config(body.server).display_name
+            if body.source in api_readers():
+                server = body.address.strip()
+                origin = _service_name(body.source, server)
+            else:
+                server = body.server
+                origin = upstreams.config(server).display_name
             job = await jobs.create(
                 vault=vault_key,
                 source=body.source,
                 transport="live",
                 origin=origin,
-                server=body.server,
+                server=server,
+                access_key=body.access_key.get_secret_value().strip(),
             )
         except live_errors as exc:
             raise http_error(exc) from exc

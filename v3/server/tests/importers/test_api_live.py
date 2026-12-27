@@ -1,0 +1,679 @@
+"""Importing from a service through its HTTP API (issue #1301).
+
+Stand-ins hand out the records of the golden fixtures the way the services'
+API descriptions say: in pages, with their totals and cursors. The import
+jobs are the real ones over a real vault. What a service sends must import
+like its export files, so importing those afterwards creates nothing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import io
+import json
+import re
+import zipfile
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote
+
+import httpx
+import pytest
+
+from palaia_hub.config import load_config
+from palaia_hub.importers import api_live, api_readers, mempalace_live
+from palaia_hub.importers import jobs as jobs_module
+from palaia_hub.importers import live as live_module
+from palaia_hub.importers.jobs import ImportJob, ImportJobManager
+from palaia_hub.importers.live import LiveImportError, LiveServer
+from palaia_hub.serve import build_production_app
+from palaia_hub.upstream.secrets import SecretStore
+from palaia_hub.vault import VaultEngine, VaultRegistry
+
+pytestmark = pytest.mark.anyio
+
+FIXTURES = Path(__file__).parent.parent / "fixtures"
+KEY = "fixture-service-key"
+PAGE = 2
+
+
+def _load(path: str) -> Any:
+    return json.loads((FIXTURES / path).read_text(encoding="utf-8"))
+
+
+class FakeService:
+    """One service: answers a request as ``(method, path, query, body)``."""
+
+    source = ""
+    fixture = ""
+    address = "https://service.example.com"
+    header = ("authorization", f"Bearer {KEY}")
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        #: Added to every total.
+        self.off_by = 0
+        #: Answers before the service itself does, to disturb it.
+        self.before: Callable[[httpx.Request], httpx.Response | None] = lambda _request: None
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.raw_path.decode().split("?")[0]
+        self.calls.append((request.method, path))
+        early = self.before(request)
+        if early is not None:
+            return early
+        name, value = self.header
+        if request.headers.get(name) != value:
+            return httpx.Response(401, json={"detail": "no"})
+        body = json.loads(request.content) if request.content else None
+        answer = self.answer(request.method, path, dict(request.url.params), body)
+        if isinstance(answer, httpx.Response):
+            return answer
+        return httpx.Response(200, json=answer)
+
+    def answer(self, method: str, path: str, query: dict[str, str], body: Any) -> Any:
+        raise NotImplementedError
+
+    def by_cursor(self, records: list[Any], query: dict[str, str], size: str) -> tuple[Any, Any]:
+        start = int(query.get("cursor", "0"))
+        end = start + int(query[size])
+        return records[start:end], str(end) if end < len(records) else None
+
+
+NOT_FOUND = httpx.Response(404, json={"detail": "not found"})
+
+
+class Hindsight(FakeService):
+    source = fixture = "hindsight"
+
+    def answer(self, method: str, path: str, query: dict[str, str], body: Any) -> Any:
+        items = _load("import-hindsight/source/hermes/memories-0.json")["items"]
+        banks = [{"bank_id": "hermes"}, {"bank_id": "empty/one"}, {"bank_id": "third"}]
+        start, size = int(query["offset"]), int(query["limit"])
+        if path == "/v1/default/banks":
+            return {"banks": banks[start : start + size], "total": len(banks)}
+        bank = path.split("/")[4]
+        assert bank in ("hermes", "empty%2Fone", "third")
+        held = items if bank == "hermes" else []
+        total = len(held) + self.off_by
+        return {"items": held[start : start + size], "total": total, "limit": size, "offset": start}
+
+
+class Mem0(FakeService):
+    source = "mem0"
+    fixture = "mem0-platform"
+    header = ("authorization", f"Token {KEY}")
+
+    def answer(self, method: str, path: str, query: dict[str, str], body: Any) -> Any:
+        assert (method, path) == ("POST", "/v3/memories/")
+        ((owner, anyone),) = body["filters"].items()
+        assert anyone == "*"
+        # A memory of a user and an agent is listed under both.
+        records = _load("import-mem0-platform/source/page-1.json")["results"]
+        held = {"user_id": records, "agent_id": records[:1]}.get(owner, [])
+        page, size = int(query["page"]), int(query["page_size"])
+        return {
+            "count": len(held) + (self.off_by if held else 0),
+            "next": "https://elsewhere.example.com" if page * size < len(held) else None,
+            "previous": None,
+            "results": held[(page - 1) * size : page * size],
+        }
+
+
+class Zep(FakeService):
+    source = fixture = "zep"
+    header = ("authorization", f"Api-Key {KEY}")
+
+    def answer(self, method: str, path: str, query: dict[str, str], body: Any) -> Any:
+        held = _load("import-zep/source/alex.json")
+        graph = held["graph_uuid"]
+        if path == "/users/list":
+            records = [{"uuid": "u", "user_id": "alex", "graph_uuid": graph}]
+        elif path == "/graphs/list":
+            records = [{"uuid": graph}, {"uuid": "shared", "graph_id": "shared"}]
+        else:
+            _, _, of, kind, _ = path.split("/")
+            records = held.get(kind.replace("-", "_"), []) if of == graph else []
+        page, cursor = self.by_cursor(records, query, "page_size")
+        answer = {"next_cursor": cursor, "total_size": len(records) + self.off_by}
+        return {"items": page, **answer} if page else answer
+
+
+class Supermemory(FakeService):
+    source = fixture = "supermemory"
+
+    def answer(self, method: str, path: str, query: dict[str, str], body: Any) -> Any:
+        held = _load("import-supermemory/source/user_alex-001.json")["memories"]
+        if path == "/ns":
+            names = [{"namespace": name} for name in ("user_alex", "empty", "a b")]
+            page, size = int(query["page"]), int(query["limit"])
+            return {
+                "namespaces": names[(page - 1) * size : page * size],
+                "pagination": {"hasMore": page * size < len(names), "totalItems": len(names)},
+            }
+        assert body == {"include": {"forgotten": True}}
+        records = held if path == "/ns/user_alex/list/memories" else []
+        page_, cursor = self.by_cursor(records, query, "limit")
+        paging: dict[str, Any] = {"nextCursor": cursor}
+        if "cursor" not in query:
+            paging["totalItems"] = len(records) + self.off_by
+        return {"memories": page_, "documents": [], "chunks": [], "pagination": paging}
+
+
+class Honcho(FakeService):
+    source = fixture = "honcho"
+
+    def answer(self, method: str, path: str, query: dict[str, str], body: Any) -> Any:
+        if path.endswith("/card"):
+            if path == "/v3/workspaces/hermes/peers/hermes/card" and query == {"target": "alex"}:
+                card = _load("import-honcho/source/hermes/card-hermes-alex.json")["peer_card"]
+                return {"peer_card": card}
+            return NOT_FOUND if "/alex/" in path else {"peer_card": None}
+        records = {
+            "/v3/workspaces/list": [{"id": "hermes"}],
+            "/v3/workspaces/hermes/peers/list": [{"id": "alex"}, {"id": "hermes"}],
+            "/v3/workspaces/hermes/conclusions/list": _load(
+                "import-honcho/source/hermes/conclusions-001.json"
+            )["items"],
+        }[path]
+        page, size = int(query["page"]), int(query["size"])
+        return {
+            "items": records[(page - 1) * size : page * size],
+            "total": len(records) + self.off_by,
+            "page": page,
+        }
+
+
+class OpenViking(FakeService):
+    source = fixture = "openviking"
+    address = "http://service.example.com:1933/"
+    header = ("x-api-key", KEY)
+
+    def answer(self, method: str, path: str, query: dict[str, str], body: Any) -> Any:
+        if path == "/api/v1/fs/ls":
+            tree = {
+                "viking://user": ["alex", "bo"],
+                "viking://user/alex": ["memories", "peers"],
+                "viking://user/alex/peers": [],
+                "viking://user/bo": ["resources"],
+            }
+            if query["uri"] not in tree:
+                return NOT_FOUND
+            names = tree[query["uri"]]
+            start = int(query["offset"])
+            entries: list[dict[str, Any]] = [{"name": n, "isDir": True} for n in names]
+            entries.append({"name": "profile.md", "isDir": False})
+            return {"result": entries[start : start + 1], "has_more": start + 1 < len(entries)}
+        assert body["uri"] == "viking://user/alex/memories"
+        return httpx.Response(200, content=_zip(FIXTURES / "import-openviking" / "source"))
+
+
+class Roam(FakeService):
+    source = fixture = "roam"
+    address = "https://roamresearch.com/#/app/team-wiki/page/abc"
+    PEER = "https://peer-7.api.roamresearch.com:3001"
+
+    def answer(self, method: str, path: str, query: dict[str, str], body: Any) -> Any:
+        raise NotImplementedError
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.roamresearch.com":
+            self.calls.append((request.method, request.url.path))
+            early = self.before(request)
+            if early is not None:
+                return early
+            return httpx.Response(308, headers={"location": self.PEER + request.url.path})
+        assert str(request.url).startswith(self.PEER)
+        assert request.headers["x-authorization"] == f"Bearer {KEY}"
+        pages = {page["uid"]: page for page in _load("import-roam/source/team-wiki.json")}
+        body = json.loads(request.content)
+        if request.url.path == "/api/graph/team-wiki/q":
+            return httpx.Response(
+                200, json={"result": [[uid, page["title"]] for uid, page in pages.items()]}
+            )
+        assert request.url.path == "/api/graph/team-wiki/pull-many"
+        uids = re.findall(r'"([^"]+)"', body["eids"])
+        got = [self._pulled(pages[uid], 0) for uid in uids]
+        return httpx.Response(200, json={"result": got[: len(got) - self.off_by]})
+
+    def _pulled(self, block: dict[str, Any], order: int) -> dict[str, Any]:
+        words = {
+            "title": ":node/title",
+            "uid": ":block/uid",
+            "string": ":block/string",
+            "heading": ":block/heading",
+            "create-time": ":create/time",
+            "edit-time": ":edit/time",
+        }
+        raw: dict[str, Any] = {words[key]: block[key] for key in words if key in block}
+        raw[":block/order"] = order
+        if "children" in block:
+            children = [self._pulled(child, n) for n, child in enumerate(block["children"])]
+            raw[":block/children"] = children[::-1]  # they come in no order
+        return raw
+
+
+SERVICES = (Hindsight, Mem0, Zep, Supermemory, Honcho, OpenViking, Roam)
+ALL = pytest.mark.parametrize("kind", SERVICES, ids=lambda kind: kind.source)
+
+
+def _zip(folder: Path) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for path in sorted(p for p in folder.rglob("*") if p.is_file()):
+            archive.write(path, path.relative_to(folder).as_posix())
+    return buffer.getvalue()
+
+
+@pytest.fixture(autouse=True)
+def small_and_fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live_module, "RETRY_DELAYS", (0.0, 0.0))
+    monkeypatch.setattr(api_live, "MAX_WAIT", 0.0)
+    monkeypatch.setattr(api_readers, "_PAGE", PAGE)
+    monkeypatch.setattr(api_readers.RoamReader, "_BATCH", 3)
+    monkeypatch.setattr(mempalace_live, "_PAGE", 4)
+
+
+@pytest.fixture
+async def engine(tmp_path: Path) -> VaultEngine:
+    vault = VaultEngine(tmp_path / "vault", "work")
+    await vault.open(purpose="service import test vault")
+    return vault
+
+
+@pytest.fixture
+def secrets(tmp_path: Path) -> SecretStore:
+    return SecretStore(tmp_path / "home")
+
+
+@pytest.fixture
+def jobs(tmp_path: Path, engine: VaultEngine, secrets: SecretStore) -> ImportJobManager:
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    manager = ImportJobManager(tmp_path / "jobs", engine_for, free_bytes=lambda _path: 1 << 40)
+    manager.access_keys = secrets
+    return manager
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch, service: FakeService) -> None:
+    """Every service connection of the jobs goes to ``service``."""
+
+    def opened(*args: Any, **named: Any) -> Any:
+        return api_live.open_service(*args, **named, transport=httpx.MockTransport(service.handle))
+
+    monkeypatch.setattr(jobs_module, "open_service", opened)
+
+
+async def _create(jobs: ImportJobManager, service: FakeService, key: str = KEY) -> ImportJob:
+    return await jobs.create(
+        vault="work",
+        source=service.source,
+        transport="live",
+        origin="My service",
+        server=service.address,
+        access_key=key,
+    )
+
+
+async def _preview(jobs: ImportJobManager, job: ImportJob) -> ImportJob:
+    await jobs.preview(job.id)
+    return await jobs.wait(job.id, 60)
+
+
+async def _apply(jobs: ImportJobManager, job: ImportJob) -> dict[str, int]:
+    await jobs.start_apply(job.id)
+    job = await jobs.wait(job.id, 60)
+    assert job.state == "done", job.error
+    assert job.counts is not None
+    return job.counts
+
+
+async def _upload(jobs: ImportJobManager, source: str, fixture: str) -> ImportJob:
+    data = _zip(FIXTURES / f"import-{fixture}" / "source")
+    job = await jobs.create(
+        vault="work",
+        source=source,
+        transport="upload",
+        origin="export.zip",
+        upload_name="export.zip",
+        upload_size=len(data),
+    )
+    await jobs.receive_chunk(job.id, 0, data)
+    return await _preview(jobs, job)
+
+
+def _expected(fixture: str) -> int:
+    return len(list((FIXTURES / f"import-{fixture}" / "expected" / "vault").rglob("*.md")))
+
+
+@ALL
+async def test_reads_everything_and_the_export_file_then_adds_nothing(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch, kind: type[FakeService]
+) -> None:
+    service = kind()
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert job.error is None
+    created = (await _apply(jobs, job))["created"]
+    assert created == _expected(service.fixture)
+
+    again = await _apply(jobs, await _preview(jobs, await _create(jobs, service)))
+    assert (again["created"], again["already_imported"]) == (0, created)
+    counts = await _apply(jobs, await _upload(jobs, service.source, service.fixture))
+    assert (counts["created"], counts["already_imported"]) == (0, created)
+
+
+@ALL
+async def test_the_key_is_kept_apart_and_removed_once_everything_is_read(
+    jobs: ImportJobManager,
+    secrets: SecretStore,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    kind: type[FakeService],
+) -> None:
+    caplog.set_level("DEBUG")
+    service = kind()
+    _serve(monkeypatch, service)
+    job = await _create(jobs, service)
+    assert secrets.get(f"import-{job.id}") == KEY
+    job = await _preview(jobs, job)
+    assert job.staged, job.error
+    assert secrets.get(f"import-{job.id}") is None
+    await _apply(jobs, job)
+    for path in (p for p in jobs.root.rglob("*") if p.is_file()):
+        assert KEY.encode() not in path.read_bytes()
+    assert KEY not in caplog.text
+
+
+@ALL
+async def test_a_refused_key_says_so_and_imports_nothing(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch, kind: type[FakeService]
+) -> None:
+    service = kind()
+    service.before = lambda _request: httpx.Response(401)
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert (job.state, job.staged, len(service.calls)) == ("open", False, 1)
+    assert job.error is not None and "refused the access key" in job.error
+
+
+@pytest.mark.parametrize(
+    "kind", [k for k in SERVICES if k is not OpenViking], ids=lambda kind: kind.source
+)
+async def test_fewer_entries_than_the_service_counts_imports_nothing(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch, kind: type[FakeService]
+) -> None:
+    service = kind()
+    service.off_by = 1
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert (job.state, job.staged) == ("open", False)
+    assert job.error is not None and "rather than a part" in job.error
+
+
+@ALL
+async def test_an_answer_of_another_kind_imports_nothing(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch, kind: type[FakeService]
+) -> None:
+    for answer in (
+        httpx.Response(200, text="<html>Welcome</html>"),
+        httpx.Response(200, json={"hello": "world"}),
+        httpx.Response(200, json=[]),
+    ):
+        service = kind()
+        service.before = lambda _request, answer=answer: answer  # type: ignore[misc]
+        _serve(monkeypatch, service)
+        job = await _preview(jobs, await _create(jobs, service))
+        assert not job.staged
+        assert job.error is not None and "differently than palaia expects" in job.error
+
+
+async def test_a_repeated_cursor_ends_the_reading(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Zep()
+    _serve(monkeypatch, service)
+    service.before = lambda _request: httpx.Response(
+        200, json={"items": [{"uuid": "x"}], "next_cursor": "same"}
+    )
+    job = await _preview(jobs, await _create(jobs, service))
+    assert not job.staged and len(service.calls) == 2
+
+
+async def test_a_short_failure_is_tried_again_and_a_lasting_one_keeps_the_key(
+    jobs: ImportJobManager, secrets: SecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Supermemory()
+    _serve(monkeypatch, service)
+
+    def lost(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("lost", request=request)
+
+    for trouble, said in (
+        (lambda _request: httpx.Response(503), "an error (503)"),
+        (lambda _request: httpx.Response(429, headers={"retry-after": "5"}), "no more requests"),
+        (lost, "could not reach My service"),
+    ):
+        once = iter([True])
+        service.before = lambda request, trouble=trouble, once=once: (  # type: ignore[misc]
+            trouble(request) if next(once, False) else None
+        )
+        assert (await _preview(jobs, await _create(jobs, service))).staged
+
+        service.before = trouble
+        job = await _preview(jobs, await _create(jobs, service))
+        assert (job.state, job.staged) == ("open", False)
+        assert job.error is not None and said in job.error
+        # The same job reads again, without asking for the key.
+        assert secrets.get(f"import-{job.id}") == KEY
+        service.before = lambda _request: None
+        assert (await _preview(jobs, job)).staged
+
+
+async def test_a_cancelled_import_leaves_no_key(
+    jobs: ImportJobManager, secrets: SecretStore
+) -> None:
+    job = await _create(jobs, Zep())
+    await jobs.cancel(job.id)
+    assert secrets.get(f"import-{job.id}") is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "target"),
+    [
+        (Mem0, "https://elsewhere.example.com"),
+        (Roam, "https://elsewhere.example.com"),
+        (Roam, "https://peer-1.api.roamresearch.com.example.com"),
+        (Roam, "https://peer-1.api.roamresearch.com@example.com"),
+        (Roam, "http://peer-1.api.roamresearch.com"),
+    ],
+)
+async def test_the_key_never_follows_a_redirect_elsewhere(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch, kind: type[FakeService], target: str
+) -> None:
+    service = kind()
+    hosts: list[str] = []
+
+    def moved(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(308, headers={"location": target + request.url.path})
+
+    service.before = moved
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert not job.staged
+    assert set(hosts) <= {"service.example.com", "api.roamresearch.com"} and len(hosts) == 1
+
+
+async def test_a_reader_makes_only_the_calls_it_names() -> None:
+    service = Mem0()
+    reader = live_module.api_readers()["mem0"]
+    async with api_live.open_service(
+        reader, service.address, KEY, name="x", transport=httpx.MockTransport(service.handle)
+    ) as opened:
+        for method, path in (("POST", "/v1/memories/"), ("GET", "/v3/memories/")):
+            with pytest.raises(AssertionError):
+                await opened.ask(method, path)  # type: ignore[arg-type]
+    assert service.calls == []
+
+
+async def test_an_id_cannot_leave_its_place_in_the_path(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Hindsight()
+    bank = "../../admin?x=1#y"
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/default/banks":
+            banks = [{"bank_id": bank}] if request.url.params["offset"] == "0" else []
+            return httpx.Response(200, json={"banks": banks, "total": 1})
+        return httpx.Response(200, json={"items": [], "total": 0})
+
+    service.before = answer
+    _serve(monkeypatch, service)
+    await _preview(jobs, await _create(jobs, service))
+    asked = service.calls[-1][1]
+    assert unquote(asked.split("/")[4]) == bank and asked.endswith("/memories/list")
+
+
+async def test_a_file_the_import_cannot_take_ends_the_reading(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Roam()
+    _serve(monkeypatch, service)
+    monkeypatch.setattr(
+        api_readers,
+        "json_item",
+        lambda path, _doc: live_module.LiveItem(f"../{path}", content=b"[]", required=True),
+    )
+    job = await _preview(jobs, await _create(jobs, service))
+    assert not job.staged
+    assert job.error is not None and "cannot take what My service holds" in job.error
+
+
+@pytest.mark.parametrize(
+    ("address", "said"),
+    [
+        ("service.example.com", "not a web address"),
+        ("ftp://service.example.com", "not a web address"),
+        ("https://", "not a web address"),
+        ("https://me:secret@service.example.com", "Leave the user name"),
+    ],
+)
+async def test_an_address_palaia_cannot_ask_is_refused_at_once(
+    jobs: ImportJobManager, address: str, said: str
+) -> None:
+    service = Zep()
+    service.address = address
+    with pytest.raises(LiveImportError, match=said):
+        await _create(jobs, service)
+    assert jobs.list() == []
+
+
+async def test_a_missing_key_is_named_where_one_is_needed(jobs: ImportJobManager) -> None:
+    with pytest.raises(LiveImportError, match="without an access key"):
+        await _create(jobs, Zep(), key="")
+    assert (await _create(jobs, Honcho(), key="")).state == "open"  # may run without one
+
+
+async def test_mempalace_facts_import_like_the_files_the_ai_app_brings(
+    jobs: ImportJobManager,
+) -> None:
+    facts = [
+        fact
+        for offset in (0, 4, 8)
+        for fact in _load(f"import-mempalace/source/kg-timeline-{offset:03}.json")["timeline"]
+    ]
+    total = len(facts)
+
+    async def call(tool: str, arguments: dict[str, Any]) -> Any:
+        assert tool == "mempalace_kg_timeline"
+        start = arguments["offset"]
+        page = facts[start : start + arguments["limit"]]
+        return {"entity": "all", "timeline": page, "count": len(page), "total": total, **arguments}
+
+    @contextlib.asynccontextmanager
+    async def connect(_key: str) -> Any:
+        tools = {
+            "mempalace_kg_timeline": frozenset({"entity", "limit", "offset"}),
+            "mempalace_delete": frozenset({"drawer_id"}),
+        }
+        yield LiveServer("My palace", call, tools)
+
+    jobs.connect = connect
+
+    async def create() -> ImportJob:
+        return await jobs.create(
+            vault="work", source="mempalace", transport="live", origin="My palace", server="mp"
+        )
+
+    job = await _preview(jobs, await create())
+    assert job.error is None
+    created = (await _apply(jobs, job))["created"]
+    assert created == _expected("mempalace")
+    counts = await _apply(jobs, await _upload(jobs, "mempalace", "mempalace"))
+    assert (counts["created"], counts["already_imported"]) == (0, created)
+
+    total += 1  # one fact it counts but does not hand out
+    job = await _preview(jobs, await create())
+    assert not job.staged
+    assert job.error is not None and "completely" in job.error
+
+
+async def test_the_dashboard_reads_a_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What the import page calls, through the app ``palaia serve`` runs."""
+    service = Supermemory()
+    _serve(monkeypatch, service)
+    home = tmp_path / "home"
+    registry = VaultRegistry(home)
+    await registry.create("work", home / "vaults" / "work", purpose="Work vault.")
+    production = await build_production_app(load_config(home=home), home=home)
+    try:
+        async with (
+            production.app.router.lifespan_context(production.app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=production.app), base_url="https://testserver"
+            ) as http,
+        ):
+            listed = (await http.get("/api/vaults/import-sources")).json()["sources"]
+            kinds = {source["name"]: source["live_kind"] for source in listed}
+            assert {name for name, kind in kinds.items() if kind == "api"} == {
+                fake.source for fake in SERVICES
+            }
+            assert {name for name, kind in kinds.items() if kind == "server"} == {
+                "basic-memory",
+                "mempalace",
+            }
+            url = "/api/vaults/work/import/live"
+            body = {"source": "supermemory", "address": service.address, "access_key": KEY}
+            missing = await http.post(url, json={**body, "access_key": ""})
+            assert missing.status_code == 400 and "access key" in missing.text
+            # What is wrong with the request is said without repeating the key.
+            wrong = await http.post(url, json={**body, "access_key": [KEY]})
+            assert wrong.status_code == 422 and KEY not in wrong.text
+
+            created = await http.post(url, json=body)
+            job = created.json()
+            assert job["origin"] == "Supermemory (service.example.com)"
+            await http.post(f"/api/import/jobs/{job['id']}/preview", json={})
+            for _ in range(500):
+                shown = await http.get(f"/api/import/jobs/{job['id']}")
+                if shown.json()["state"] == "open" and shown.json()["preview_counts"]:
+                    break
+                await asyncio.sleep(0.02)
+            assert shown.json()["preview_counts"]["created"] == _expected("supermemory")
+            stored = await http.get("/api/secrets")
+            for answer in (created, shown, stored):
+                assert KEY not in answer.text
+            assert job["id"] not in stored.text
+    finally:
+        await production.dynamic_gateway.aclose()
+        if production.stash_store is not None:
+            production.stash_store.close()
+        for index in production.indexes.values():
+            await index.close()

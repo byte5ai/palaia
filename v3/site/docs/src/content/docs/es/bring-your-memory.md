@@ -5,9 +5,9 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "6d284347b1"
-  four-ways-in: "6d75c1ca76"
-  every-source: "71cf0e2b8b"
+  what-you-can-count-on: "a02b800757"
+  four-ways-in: "63a61cf7fa"
+  every-source: "82fd4c14db"
 ---
 
 Tus herramientas de IA y tus apps de notas ya saben mucho de ti y de tu
@@ -74,9 +74,12 @@ para esto, así que no necesitas conocer los detalles de abajo.
   obsoletas las desfasadas, o proponértelo para que lo apruebes, o dejarlo
   todo como está. No se borra nada y cada cambio se puede deshacer (consulta
   [Ordena tu memoria](/tidy-up/)).
-- **Las contraseñas y las claves se quedan contigo.** Cuando una herramienta
+- **Tu IA nunca ve una contraseña ni una clave.** Cuando una herramienta
   necesita una clave para exportar, haces la exportación en tu propio
-  ordenador; a palaia solo llegan los archivos exportados.
+  ordenador, y a palaia solo llegan los archivos exportados. O escribes tú la
+  clave en la página de importación (mira más abajo **Conecta palaia con la
+  herramienta antigua**): tu hub la guarda cifrada mientras lee y después la
+  borra.
 
 ## Cuatro caminos {#four-ways-in}
 
@@ -95,7 +98,10 @@ Tu IA elige el que encaja; también puedes elegir tú.
   palaia ya conozca o escribe la dirección que usa tu app de IA. Si pide
   iniciar sesión, lo haces allí; tu hub guarda ese acceso cifrado hasta que
   quites la conexión en **Add-ons**. palaia lee todas las notas por sí solo y no
-  cambia nada allí. Si no puede leerlo todo, no importa nada y dice por qué.
+  cambia nada allí. Los datos de MemPalace entran igual. Hindsight, Honcho,
+  Mem0, OpenViking, Roam, Supermemory y Zep piden en su lugar una clave de
+  acceso, que creas en la herramienta y escribes junto a su dirección. Si
+  palaia no puede leerlo todo, no importa nada y dice por qué.
   Tu hub debe poder alcanzar la dirección; una herramienta que solo funciona
   en tu ordenador entra por uno de los otros caminos.
 - **Sube la exportación en el panel.** Si usas tu IA solo en un navegador o
@@ -136,19 +142,19 @@ no ofrece ninguna exportación.
 |---|---|---|
 | palaia v2 | compatible | La carpeta `.palaia/` de tu instalación v2. |
 | basic-memory | compatible | Conecta palaia directamente, o su carpeta de proyecto, por defecto `~/basic-memory`. |
-| Datos de MemPalace (su grafo de conocimiento) | compatible | Una lista de sus datos, que tu IA hace con las propias herramientas de MemPalace. |
+| Datos de MemPalace (su grafo de conocimiento) | compatible | Conecta palaia directamente, o una lista de sus datos, que tu IA hace con las propias herramientas de MemPalace. |
 | Cajones de MemPalace | compatible | La carpeta que escribe `mempalace export`. |
-| Mem0 | compatible | Una lista que tu IA te ayuda a hacer en tu propio ordenador, así tu clave se queda allí. |
-| Zep | compatible | Una lista que tu IA te ayuda a hacer en tu propio ordenador con las propias herramientas de Zep, así tu clave se queda allí. |
+| Mem0 | compatible | Conecta palaia directamente con el servicio alojado de Mem0, o una lista que tu IA te ayuda a hacer en tu propio ordenador, así tu clave se queda allí. |
+| Zep | compatible | Conecta palaia directamente, o una lista que tu IA te ayuda a hacer en tu propio ordenador con las propias herramientas de Zep, así tu clave se queda allí. |
 | Graphiti | compatible | Una lista hecha donde funciona tu app, con las propias funciones de lectura de Graphiti. |
-| Supermemory | compatible | Una lista que tu IA te ayuda a hacer en tu propio ordenador, así tu clave se queda allí. |
+| Supermemory | compatible | Conecta palaia directamente, o una lista que tu IA te ayuda a hacer en tu propio ordenador, así tu clave se queda allí. |
 | Memoria LanceDB de OpenClaw (plugin `memory-lancedb`) | compatible | Una lista que tu IA hace con `openclaw ltm list` de OpenClaw en tu ordenador, un archivo por agente. |
 | Memoria Honcho de OpenClaw (plugin `openclaw-honcho`) | compatible | Una lista que tu IA te ayuda a hacer en tu propio ordenador, como con Honcho en Hermes. |
 | Intenciones permanentes de OpenClaw | compatible | Una lista que tu IA hace desde el Gateway de OpenClaw en marcha en tu ordenador, un archivo por agente; su clave se queda allí. |
 | Archivo de agente de Letta (`.af`) | compatible | El archivo `.af` que exporta Letta; entran sus bloques de memoria, no el historial del chat. |
-| Proveedor de memoria Honcho de Hermes | compatible | Una lista que tu IA te ayuda a hacer en tu propio ordenador, así tu clave se queda allí. |
-| Proveedor de memoria Hindsight de Hermes | compatible | Una lista hecha con la propia herramienta de línea de comandos de Hindsight. |
-| Proveedor de memoria OpenViking de Hermes | compatible | El paquete que escribe `ov export`, de OpenViking. |
+| Proveedor de memoria Honcho de Hermes | compatible | Conecta palaia directamente, o una lista que tu IA te ayuda a hacer en tu propio ordenador, así tu clave se queda allí. |
+| Proveedor de memoria Hindsight de Hermes | compatible | Conecta palaia directamente, o una lista hecha con la propia herramienta de línea de comandos de Hindsight. |
+| Proveedor de memoria OpenViking de Hermes | compatible | Conecta palaia directamente, o el paquete que escribe `ov export`, de OpenViking. |
 | Proveedor de memoria Holographic de Hermes | compatible | Una lista hecha con el propio mapa de memoria de Holographic, donde funciona Hermes. |
 | Claude Code | compatible | Sus archivos de memoria e instrucciones en `~/.claude/` y en tus proyectos. |
 | OpenAI Codex | compatible | Sus memorias en `~/.codex/`. |
@@ -173,7 +179,7 @@ no ofrece ninguna exportación.
 | Joplin JEX | compatible | Un archivo JEX descomprimido en una carpeta, o la exportación RAW de Joplin. |
 | Notion | compatible | La exportación de Notion como Markdown & CSV, en una sola importación: el panel, la línea de comandos o una sesión de importación de tu IA. |
 | Evernote | compatible | Archivos `.enex` exportados desde la app de escritorio de Evernote. |
-| Roam Research | compatible | Su exportación JSON. |
+| Roam Research | compatible | Conecta palaia directamente, o su exportación JSON. |
 | Bear | compatible | Una copia de seguridad de Bear (`.bear2bk`): File, Backup Notes. |
 | Apple Notes | compatible | La carpeta que escribe en tu Mac el script de exportación de palaia; tu IA te da el script. |
 | Cualquier carpeta de Markdown | compatible | Cualquier carpeta de archivos `.md`. |

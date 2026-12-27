@@ -1,5 +1,9 @@
 """Importing directly from a running service, without an export file (issue #1301).
 
+Two kinds of services can be read: an MCP server palaia is connected to
+(this module, :func:`readers`) and a service's own HTTP API, reached with an
+access key (:mod:`.api_live`, :func:`api_readers`).
+
 A live import differs from a file import only in how its files arrive: a
 :class:`LiveReader` lists everything a connected server holds and reads it
 item by item, and the import job stages what it reads as the files the
@@ -32,7 +36,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mappin
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from .api_live import ApiReader
 
 logger = logging.getLogger("palaia_hub.importers.live")
 
@@ -62,6 +69,9 @@ class LiveItem:
     content: bytes | None = None
     mtime: datetime | None = None
     reason: str = ""
+    #: A file that holds many entries: one the import cannot take ends the
+    #: reading, instead of being left out with a line in the report.
+    required: bool = False
 
 
 #: Calls one tool: ``(name, arguments)`` -> its result as plain data. Raises
@@ -129,10 +139,19 @@ Connect = Callable[[str], AbstractAsyncContextManager[LiveServer]]
 
 
 def readers() -> dict[str, LiveReader]:
-    """Every live reader by the name of its import source."""
+    """Every reader of an MCP server by the name of its import source."""
     from .basic_memory_live import BasicMemoryReader
+    from .mempalace_live import MemPalaceReader
 
-    return {reader.source: reader for reader in (BasicMemoryReader(),)}
+    return {reader.source: reader for reader in (BasicMemoryReader(), MemPalaceReader())}
+
+
+def api_readers() -> dict[str, ApiReader]:
+    """Every reader that uses a service's HTTP API (:mod:`.api_live`), by
+    the name of its import source."""
+    from .api_readers import READERS
+
+    return {reader.source: reader for reader in READERS}
 
 
 def get_reader(source: str) -> LiveReader:
@@ -212,6 +231,7 @@ __all__ = [
     "LiveReader",
     "LiveServer",
     "ToolAnswerError",
+    "api_readers",
     "get_reader",
     "open_reader",
     "plain_result",

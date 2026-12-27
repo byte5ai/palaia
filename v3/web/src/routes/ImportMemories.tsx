@@ -50,13 +50,14 @@ import type {
   ImportReport,
   ImportSources,
   VaultSummary,
+  LiveFrom,
 } from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
 import { crc32 } from "../lib/crc32";
 import { describeApiError } from "../lib/errors";
 import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { ModeChoice } from "./consolidation/ConsolidationChoice";
-import { ImportLive } from "./ImportLive";
+import { ImportLive, ImportService } from "./ImportLive";
 import { importMessages } from "./ImportMemories.messages";
 import "./memories.css";
 
@@ -327,8 +328,8 @@ export function ImportMemories() {
     }
   }
 
-  /** Read the connected server `server` and preview what it holds. */
-  async function checkLive(server: string) {
+  /** Read a service directly and preview what it holds. */
+  async function checkLive(from: LiveFrom) {
     if (!vault || checking.current) return;
     checking.current = true;
     setProblem(null);
@@ -336,7 +337,7 @@ export function ImportMemories() {
     try {
       const earlier = job ?? (aside.current?.vault === vault ? aside.current : null);
       aside.current = null;
-      const created = await api.createLiveImportJob(vault, { source, server });
+      const created = await api.createLiveImportJob(vault, { source, ...from });
       remember(created);
       if (earlier?.state === "open" && own(earlier)) void discard(earlier);
       setJob(created);
@@ -529,7 +530,18 @@ export function ImportMemories() {
               </select>
             </Field>
           ) : null}
-          {direct ? (
+          {direct && live.live_kind === "api" ? (
+            <ImportService
+              key={live.name}
+              label={live.label}
+              address={live.address ?? ""}
+              exampleUrl={live.example_url ?? ""}
+              keyRequired={live.key_required ?? false}
+              disabled={busy || running}
+              checking={busy || job?.state === "previewing"}
+              onReady={(address, key) => void checkLive({ address, access_key: key })}
+            />
+          ) : direct ? (
             <ImportLive
               key={live.name}
               source={live.name}
@@ -537,7 +549,7 @@ export function ImportMemories() {
               exampleUrl={live.example_url ?? ""}
               disabled={busy || running}
               checking={busy || job?.state === "previewing"}
-              onReady={(server) => void checkLive(server)}
+              onReady={(server) => void checkLive({ server })}
             />
           ) : (
             <>

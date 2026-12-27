@@ -137,7 +137,7 @@ and an agent can finish the job, or the other way round.
 | the MCP import session `<memory>_memory_import_session_open` / `_add` / `_preview` / `_apply`, `import_status` | a connected agent | any number of batches of 200 files / 4 MB (`BATCH_LIMITS`), one import of up to `JOB_LIMITS` |
 | the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | one batch of 200 files / 4 MB (`BATCH_LIMITS`), an import of its own |
 | the dashboard, **Memories › Import** | a person in the browser | one zip or export file, uploaded in chunks, up to `JOB_LIMITS` (as the CLI) and the hub's free disk space |
-| the dashboard, **Connect directly** (basic-memory) | a person in the browser | everything a running service holds, read by the hub over MCP, up to `JOB_LIMITS` |
+| the dashboard, **Connect directly** (over MCP: basic-memory, MemPalace's facts; through the service's API with an access key: Hindsight, Honcho, Mem0's hosted platform, OpenViking, Roam, Supermemory, Zep) | a person in the browser | everything a running service holds, read by the hub into the files the export would have, up to `JOB_LIMITS` |
 
 **The CLI** prints the report, or `--json`; `--dry-run` writes nothing. It
 holds no file in memory before the source reads it: a zip is unpacked into

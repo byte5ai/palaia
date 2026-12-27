@@ -246,29 +246,39 @@ rest, and the hub starts with the others. A job carries
 `consolidation`, the user's answer to SPEC-702's consolidation question;
 when the job ends, the hub starts the run it asks for (SPEC-702).
 
-**Live import** (`live.py`, `connect.py`, issue #1301). A job with
-`transport="live"` and `server=<upstream key>` has no upload: its preview
-first reads the whole service into the staged files (`staged` turns true;
+**Live import** (`live.py`, `connect.py`, `api_live.py`, issue #1301). A job
+with `transport="live"` has no upload; `server` is the key of an upstream (an
+MCP server, `readers()`: basic-memory, MemPalace's facts) or the address of a
+service's own HTTP API (`api_readers()`: Hindsight, Honcho, Mem0, OpenViking,
+Roam, Supermemory, Zep). Its preview first reads the whole service into the
+staged files (`staged` turns true;
 `done`/`total` count the items meanwhile), then runs as for a file, so
 preview, apply, resume and report are the same, and an import from the
-service and one from its export find each other's notes. A `LiveReader` per
-kind of service (`readers()`; today `basic_memory_live.py`) yields each item
-under the path the export would have. Rules:
+service and one from its export find each other's notes. A reader per kind
+of service yields each item under the path the export would have. Rules:
 
 - *Read-only*: a reader declares the tools it calls (`tool_sets`), all of
-  them reading; `LiveServer.call` refuses any other.
+  them reading; `LiveServer.call` refuses any other. An API reader declares
+  its `routes`, which `ApiService` holds it to in the same way.
 - *Complete or not at all*: it lists through a tool that names every item,
   never through a search, checks each listing against the service's own
-  count, and lists again after reading until nothing new turns up. A listing
+  count, and basic-memory is listed again after reading until nothing new
+  turns up. A listing
   that cannot be read or does not add up, or a connection that stays down
   after three attempts, stages nothing; the job goes back to `open` with the
   reason and the next preview reads from the start, as after a hub restart.
 - *One bad item is reported*: listed but not handed over, it is a skipped
-  item with its reason. Paths and sizes pass `make_item` and the job limits.
+  item with its reason. A page of many records the import cannot take
+  (`LiveItem.required`) ends the reading instead. Paths and sizes pass
+  `make_item` and the job limits.
 - The server is an outside server of the hub (SPEC-302), with its stored
   credential or sign-in (SPEC-706); neither reaches the job, its files, the
   report or the log. The import page connects one without a profile, so no
   AI app gets its tools.
+- *An API's access key* is entered on the import page and kept in the secret
+  store as `import-<job id>`, from creating the job until everything is read
+  or the job is cancelled; it is never returned, logged or written to the
+  job. Requests follow no redirect, except Roam's to its own peers.
 
 **Transports** (issue #739, #782). Each only loads files and renders the report:
 
@@ -310,8 +320,9 @@ under the path the export would have. Rules:
   …/report?kind=preview|apply`, `DELETE …`. For a live import: `GET
   /api/import/live-servers?source=` (the connected servers that offer the
   reader's tools or wait for a sign-in) and `POST
-  /api/vaults/{key}/import/live` (`source`, `server`); a source in
-  `import-sources` says with `live` whether it can. The upload is a zip (unpacked
+  /api/vaults/{key}/import/live` (`source`, and `server` or `address` with
+  `access_key`); a source in `import-sources` says with `live` whether it can
+  and with `live_kind` (`server`, `api`) how. The upload is a zip (unpacked
   with `extract_zip`) or one export file; `JOB_LIMITS` (as `CLI_LIMITS`) and
   the free disk space bound it. Errors: 404 unknown memory or job, 413 over
   a cap, 507 no disk space, 400 any other input error; an ambiguous source
