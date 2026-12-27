@@ -24,7 +24,6 @@ import pytest
 
 from palaia_hub.config import load_config
 from palaia_hub.importers import api_live, api_readers, mempalace_live
-from palaia_hub.importers import jobs as jobs_module
 from palaia_hub.importers import live as live_module
 from palaia_hub.importers.jobs import ImportJob, ImportJobManager
 from palaia_hub.importers.live import LiveImportError, LiveServer
@@ -301,10 +300,10 @@ def jobs(tmp_path: Path, engine: VaultEngine, secrets: SecretStore) -> ImportJob
 def _serve(monkeypatch: pytest.MonkeyPatch, service: FakeService) -> None:
     """Every service connection of the jobs goes to ``service``."""
 
-    def opened(*args: Any, **named: Any) -> Any:
-        return api_live.open_service(*args, **named, transport=httpx.MockTransport(service.handle))
+    def client(**named: Any) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(service.handle), **named)
 
-    monkeypatch.setattr(jobs_module, "open_service", opened)
+    monkeypatch.setattr(api_live, "routed_client", client)
 
 
 async def _create(jobs: ImportJobManager, service: FakeService, key: str = KEY) -> ImportJob:
@@ -508,12 +507,11 @@ async def test_the_key_never_follows_a_redirect_elsewhere(
     assert set(hosts) <= {"service.example.com", "api.roamresearch.com"} and len(hosts) == 1
 
 
-async def test_a_reader_makes_only_the_calls_it_names() -> None:
+async def test_a_reader_makes_only_the_calls_it_names(monkeypatch: pytest.MonkeyPatch) -> None:
     service = Mem0()
+    _serve(monkeypatch, service)
     reader = live_module.api_readers()["mem0"]
-    async with api_live.open_service(
-        reader, service.address, KEY, name="x", transport=httpx.MockTransport(service.handle)
-    ) as opened:
+    async with api_live.open_service(reader, service.address, KEY, name="x") as opened:
         for method, path in (("POST", "/v1/memories/"), ("GET", "/v3/memories/")):
             with pytest.raises(AssertionError):
                 await opened.ask(method, path)  # type: ignore[arg-type]

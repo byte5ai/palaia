@@ -27,6 +27,7 @@ from urllib.parse import quote, urlsplit
 
 import httpx
 
+from ..netroute.transport import routed_client
 from . import live
 from .live import CALL_ATTEMPTS, LiveImportError, LiveItem, Progress
 
@@ -136,7 +137,8 @@ class ApiService:
                 failed += 1
                 if failed == CALL_ATTEMPTS:
                     raise LiveImportError(
-                        f"palaia could not reach {self.name} ({type(exc).__name__}). Nothing was "
+                        f"palaia could not reach {self.name} ({str(exc) or type(exc).__name__}). "
+                        f"Nothing was "
                         f"imported. Check the address and that the service is running, then "
                         f"check again."
                     ) from exc
@@ -299,16 +301,15 @@ async def open_service(
     key: str,
     *,
     name: str,
-    transport: httpx.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[ApiService]:
-    """A connection for ``reader`` to the service at ``address``."""
+    """A connection for ``reader`` to the service at ``address``, on the
+    hub's network route."""
     headers = reader.headers(key) if key else {}
     try:
-        client = httpx.AsyncClient(
+        client = routed_client(
             headers={"User-Agent": "palaia-import", **headers},
             timeout=TIMEOUT,
             follow_redirects=False,
-            transport=transport,
         )
     except (UnicodeError, ValueError) as exc:
         raise LiveImportError(
