@@ -60,7 +60,7 @@ import { useLocale, useMessages } from "../lib/i18n";
 import { nextPollDelay, POLL_INITIAL_MS } from "../lib/polling";
 import { useCopy } from "../lib/useCopy";
 import { CheckIcon, CopyIcon } from "../shell/icons";
-import { Button } from "./Button";
+import { Button, IconButton } from "./Button";
 import { buttonClass } from "./buttonClass";
 import { Card, CardBody, CardFoot, CardHeader } from "./Card";
 import { connectPanelMessages } from "./ConnectPanel.messages";
@@ -574,10 +574,9 @@ export function ConnectPanel({
     return (
       <div className="snippet snippet--wrap">
         <code>{text}</code>
-        <Button size="sm" onClick={(e) => copy(text, what, e.currentTarget)}>
-          <CopyIcon className="icon--sm" />
-          {t.copy}
-        </Button>
+        <IconButton title={t.copy} onClick={(e) => copy(text, what, e.currentTarget)}>
+          <CopyIcon className="icon" />
+        </IconButton>
       </div>
     );
   }
@@ -590,10 +589,9 @@ export function ConnectPanel({
           <code>{text}</code>
         </div>
         <div className="row row--wrap">
-          <Button size="sm" onClick={(e) => copy(text, t.prompt, e.currentTarget)}>
-            <CopyIcon className="icon--sm" />
-            {t.copyPrompt}
-          </Button>
+          <IconButton title={t.copyPrompt} onClick={(e) => copy(text, t.prompt, e.currentTarget)}>
+            <CopyIcon className="icon" />
+          </IconButton>
           <span className="t-sm t-muted">{t.pasteIntoChat(app)}</span>
         </div>
       </div>
@@ -791,10 +789,9 @@ export function ConnectPanel({
       <div className="keyline">
         <span className="t-sm t-muted">{t.keyShownOnce}</span>
         <code>{plaintext}</code>
-        <Button size="sm" variant="plain" onClick={(e) => copy(plaintext, t.accessKey, e.currentTarget)}>
-          <CopyIcon className="icon--sm" />
-          {t.copy}
-        </Button>
+        <IconButton title={t.copy} onClick={(e) => copy(plaintext, t.accessKey, e.currentTarget)}>
+          <CopyIcon className="icon" />
+        </IconButton>
       </div>
       <p className="t-sm t-muted">{desktop ? t.keepKeyLocal : t.keyInCommand}</p>
     </div>
@@ -1006,10 +1003,12 @@ export function ConnectPanel({
                       <code>{configFile.content}</code>
                     </div>
                     <div>
-                      <Button size="sm" onClick={(e) => copy(configFile.content, t.settings, e.currentTarget)}>
-                        <CopyIcon className="icon--sm" />
-                        {t.copySettings}
-                      </Button>
+                      <IconButton
+                        title={t.copySettings}
+                        onClick={(e) => copy(configFile.content, t.settings, e.currentTarget)}
+                      >
+                        <CopyIcon className="icon" />
+                      </IconButton>
                     </div>
                   </>
                 ) : (

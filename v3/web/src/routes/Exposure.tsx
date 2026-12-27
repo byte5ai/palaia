@@ -17,7 +17,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
-import { Button } from "../components/Button";
+import { Button, IconButton } from "../components/Button";
 import { Card, CardHeader } from "../components/Card";
 import { Callout } from "../components/Callout";
 import { ConfirmDialog } from "../components/Dialog";
@@ -555,15 +555,14 @@ function TunnelGuide({
               <div className="snippet" key={command}>
                 <code>{command}</code>
                 {command.startsWith("#") ? null : (
-                  <Button
-                    size="sm"
+                  <IconButton
+                    title={t.copy}
                     onClick={(e) =>
                       copyText(command, toast, t.whatCommand, e.currentTarget, t, locale)
                     }
                   >
                     <CopyIcon className="icon" />
-                    {t.copy}
-                  </Button>
+                  </IconButton>
                 )}
               </div>
             ))}
@@ -575,15 +574,14 @@ function TunnelGuide({
                 <code>{guidance.config}</code>
               </div>
               <div>
-                <Button
-                  size="sm"
+                <IconButton
+                  title={t.copyConfiguration}
                   onClick={(e) =>
                     copyText(guidance.config, toast, t.whatConfiguration, e.currentTarget, t, locale)
                   }
                 >
                   <CopyIcon className="icon" />
-                  {t.copyConfiguration}
-                </Button>
+                </IconButton>
               </div>
             </Disclosure>
           ) : null}

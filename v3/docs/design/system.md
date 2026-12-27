@@ -298,9 +298,13 @@ Inline line icons from `v3/web/src/shell/icons.tsx`: 24-unit grid, 1.5 px
 stroke, round caps and joins, `currentColor`. Sizes 15 px (inside small text,
 chevrons), 18 px (default), 26 px (the Overview verdict), 40 px (empty pages).
 A button shows an icon instead of its word wherever the icon is generally
-understood: Settings (gear), Remove and Delete (trash), Close (X), Move up
-and down (chevrons). It is then an `IconButton`, whose word is its tooltip
-and its accessible name. Where an icon would need explaining (Install,
+understood: Settings (gear), Edit (pencil), Remove and Delete (trash), Copy
+(two sheets), Close and Dismiss (X), Move up and down (chevrons). It is then
+an `IconButton`, whose word is its tooltip and its accessible name. It sits
+next to what it acts on: in the row, the card head or the snippet; in a row of
+buttons the ones with words come first. A button on its own, with nothing
+beside it that says what it removes, and the buttons of a dialog keep their
+word. Where an icon would need explaining (Install,
 Update, Open screen), the button keeps its word. A status always keeps its
 word.
 No third-party logos and no emoji: an AI app is marked by a two-letter
@@ -373,7 +377,7 @@ not style its own buttons, pills, rows or fields.
 | `ListRow` | Optional round icon, title (`body-strong`), one line of description, and on the right a status pill, a value, a control or a chevron. `to` makes it a link, `onClick` a button, `setting` a label-and-control row. For navigation and for settings. |
 | `Table`, `.table--flush` | The list of a resource (AI apps, tool sets, live sessions, memory use): one row per item, a header row that names each column, group rows where they help ("In use · 2"), the row's one action on the right (`.table__action`). It fills its card edge to edge. A form that edits a row opens in a full-width row under it (`.table__detail`). Below 768 px the columns marked `.table__secondary` go; a status that would go with them moves under the name and stays a table cell for a screen reader. |
 | `Field`, `LabeledInput`, `Switch`, `Segmented` | Label above (`body-strong`), "Optional" after the label of optional fields only, helper below, an error replaces the helper. Placeholders are examples, never instructions. A select is an `.input` with the system's own chevron, never the browser's. |
-| `Callout` | A tinted box for a blocked or pending state: tone icon, a one-sentence title, at most one more sentence, and the button that fixes it when the dashboard can. |
+| `Callout` | A tinted box for a blocked or pending state: tone icon, a one-sentence title, at most one more sentence, and the button that fixes it when the dashboard can. A notice the person can put away has an X in its corner (`dismiss`). |
 | `Disclosure` | "What's included?", "Advanced", "Troubleshooting" — closed by default. |
 | `ConfigSchemaForm` | The settings form of an add-on, from its `config_schema`. `collapseOptional` keeps the required fields in view and folds the rest under "More settings", so installing with the defaults is one step. An `ordered-list` setting is a list of choices to tick and put in order (chevron buttons); a choice that needs a key shows that key's field with it. |
 | `EmptyState`, `InlineEmpty`, `LoadingState`, `ErrorState` | An empty page or pane (40 px icon, title, one sentence, one action); an empty section (one line); loading as skeleton lines after 300 ms; an error as a callout with the cause, **Try again** and **Details**. An error never looks empty. |
@@ -472,7 +476,7 @@ here first.
 | **Something destructive** | A `destructive` button, then a `ConfirmDialog` that names the object; only its confirm button is filled red. |
 | **Something is blocked** | A `Callout` in place that names the reason and holds the fix. Never a modal, never a disabled control without a reason beside it. |
 | **Nothing there yet** | `EmptyState` with how it fills and the one step that starts it. |
-| **Something to copy** | A `.snippet` with a **Copy** button; the button says "Copied" for a moment. |
+| **Something to copy** | A `.snippet` with the Copy icon button; a toast says "Copied". |
 | **Feedback after an action** | The changed state itself (the row now says "Connected"); a toast only when nothing visible changes. |
 | **A value the person may need exactly** | The plain form on screen ("2 min ago"), the exact one in a tooltip. |
 

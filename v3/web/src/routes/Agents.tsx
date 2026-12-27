@@ -26,6 +26,7 @@ import {
   Dialog,
   ErrorState,
   Field,
+  IconButton,
   InlineEmpty,
   ListRow,
   LoadingState,
@@ -48,6 +49,7 @@ import type { EventStreamState } from "../lib/events";
 import { exactTime, timeAgo } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
 import { AGENT_REFRESH_COALESCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
+import { TrashIcon } from "../shell/icons";
 import { agentsMessages } from "./Agents.messages";
 
 const MAX_BODY_BYTES = 4096;
@@ -133,9 +135,14 @@ function SessionRow({ session, onRemoved }: { session: SessionRecord; onRemoved:
         <StatusPill tone={status.tone}>{status.label}</StatusPill>
       </td>
       <td className="table__action">
-        <Button size="sm" variant="destructive" onClick={() => setConfirming(true)} disabled={busy}>
-          {t.remove}
-        </Button>
+        <IconButton
+          title={t.remove}
+          className="iconbtn--danger"
+          onClick={() => setConfirming(true)}
+          disabled={busy}
+        >
+          <TrashIcon className="icon" />
+        </IconButton>
         <ConfirmDialog
           open={confirming}
           onCancel={() => setConfirming(false)}

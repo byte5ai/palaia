@@ -45,7 +45,7 @@ right away: add-ons that change their route restart once.
   password in the address.
 - **User name** and **Password** only if the proxy asks for them. palaia
   keeps the password in its secret store and never shows it again; type a
-  new one to replace it, or **Remove password**.
+  new one to replace it, or click the trash button (**Remove password**).
 - The password belongs to the proxy address and user name you saved it with;
   palaia never sends it to another proxy. When you change either of them,
   the page clears a password you have typed and asks for it again, or you

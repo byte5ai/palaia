@@ -8,7 +8,7 @@ translated_from:
   encrypt-your-backups-with-a-password: "2d56b2c294"
   have-palaia-write-the-file-for-you: "d83df780a5"
   back-up-on-a-schedule: "ad3fd601e2"
-  copy-notes-to-git: "47ec6a52b8"
+  copy-notes-to-git: "9831b6fde1"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
@@ -314,8 +314,8 @@ une (voir plus haut). La copie va dans un seul sens, de palaia vers le
 dépôt : palaia n'en reprend jamais les modifications.
 
 - **Le jeton est stocké chiffré** dans le coffre des secrets de palaia et n'est
-  plus jamais affiché. Pour le remplacer, choisis **Modifier** et tapes-en un
-  nouveau ; laisse le champ vide pour le garder.
+  plus jamais affiché. Pour le remplacer, clique sur le crayon
+  (**Modifier**) et tapes-en un nouveau ; laisse le champ vide pour le garder.
 - **HTTPS uniquement.** Une adresse `http://`, une adresse SSH (`git@…`) ou
   une adresse contenant un mot de passe est refusée.
 - **Rien n'est jamais écrasé.** Si la branche a déjà des commits qui ne

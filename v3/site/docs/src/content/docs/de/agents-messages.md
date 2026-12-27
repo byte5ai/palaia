@@ -6,7 +6,7 @@ translated_from:
   _intro: "4eada4495d"
   whos-active-right-now: "76dd3a750e"
   letting-sessions-hand-work-to-each-other: "a40bd9d029"
-  what-you-can-do-about-it: "ea54bffbea"
+  what-you-can-do-about-it: "f76bdfd1dc"
 ---
 
 Dein Gedächtnis ist nicht nur ein Ort, an dem Dinge gespeichert werden.
@@ -57,7 +57,7 @@ Drei Bedienelemente, immer auf demselben Bildschirm:
   dieser Unterhaltung, die noch niemand gelesen hat, werden gelöscht und
   nicht zugestellt. Die Unterhaltung wird dadurch nicht gesperrt: Eine
   Nachricht, die danach darin gesendet wird, kommt trotzdem an.
-- **Entfernen** nimmt eine Sitzung aus der Liste. Ihre ID gilt dann nicht
+- **Entfernen** (der Papierkorb-Knopf) nimmt eine Sitzung aus der Liste. Ihre ID gilt dann nicht
   mehr: Sie kann sich nicht mehr melden und nicht mehr lesen, was an sie
   geschickt wurde. Läuft sie noch, kann sie sich neu registrieren und
   erscheint dann mit einer neuen ID. Entfernen entzieht keinen Zugriff. Dafür widerrufst du den Zugangsschlüssel oder

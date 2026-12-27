@@ -42,6 +42,7 @@ import {
   Disclosure,
   Dot,
   Field,
+  IconButton,
   InlineEmpty,
   LabeledInput,
   ListRow,
@@ -78,6 +79,7 @@ import {
   AGENT_REFRESH_COALESCE_MS,
   useDebouncedValue,
 } from "../lib/useDebouncedValue";
+import { EditIcon, TrashIcon } from "../shell/icons";
 import { telegramMessages } from "./Telegram.messages";
 import "./settings.css";
 import { SessionDestinationLabel, SessionFields } from "./TelegramSession";
@@ -255,9 +257,9 @@ function RemoveControl({
   const [busy, setBusy] = useState(false);
   if (!confirming) {
     return (
-      <Button variant="destructive" size="sm" onClick={() => setConfirming(true)}>
-        {label}
-      </Button>
+      <IconButton title={label} className="iconbtn--danger" onClick={() => setConfirming(true)}>
+        <TrashIcon className="icon" />
+      </IconButton>
     );
   }
   return (
@@ -550,9 +552,9 @@ function BotRow({
             </Button>
           ) : null}
           {editable && !editing ? (
-            <Button size="sm" onClick={() => onEdit(bot.key)}>
-              {t.edit}
-            </Button>
+            <IconButton title={t.edit} onClick={() => onEdit(bot.key)}>
+              <EditIcon className="icon" />
+            </IconButton>
           ) : null}
           {editable ? (
             <RemoveControl
@@ -1026,9 +1028,9 @@ function RoutesTable({
       header: "",
       render: (route) => (
         <span className="row row--wrap">
-          <Button size="sm" onClick={() => onEdit(route)}>
-            {t.edit}
-          </Button>
+          <IconButton title={t.edit} onClick={() => onEdit(route)}>
+            <EditIcon className="icon" />
+          </IconButton>
           <RemoveControl
             label={t.remove}
             confirmLabel={t.removeRuleConfirm}
@@ -1261,9 +1263,9 @@ function GrantRow({
       </div>
       {editable ? (
         <div className="listrow__trail row row--wrap">
-          <Button size="sm" onClick={onEdit}>
-            {t.edit}
-          </Button>
+          <IconButton title={t.edit} onClick={onEdit}>
+            <EditIcon className="icon" />
+          </IconButton>
           <RemoveControl
             label={t.remove}
             confirmLabel={t.stopSendingConfirm}

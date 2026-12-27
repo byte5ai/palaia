@@ -14,6 +14,7 @@ import {
   Dialog,
   EmptyState,
   Field,
+  IconButton,
   LabeledInput,
   StatusPill,
   Switch,
@@ -28,7 +29,7 @@ import type {
 } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { useMessages } from "../../lib/i18n";
-import { AutomationsIcon } from "../../shell/icons";
+import { AutomationsIcon, EditIcon, TrashIcon } from "../../shell/icons";
 import { CopyLine } from "../settings/Devices";
 import { agentRulesMessages } from "./AgentRules.messages";
 import {
@@ -176,17 +177,15 @@ function HookRow({
             onChange={(on) => void toggle(on)}
             labelledBy={labelId}
           />
+          <IconButton title={shared.edit} onClick={() => openHook(hook)}>
+            <EditIcon className="icon" />
+          </IconButton>
+          <IconButton title={t.delete} className="iconbtn--danger" onClick={onDelete}>
+            <TrashIcon className="icon" />
+          </IconButton>
         </div>
       </div>
       <HookOnComputers hook={hook} devices={devices} />
-      <div className="agentrules-row__tools">
-        <Button size="sm" onClick={() => openHook(hook)}>
-          {shared.edit}
-        </Button>
-        <Button size="sm" variant="destructive" onClick={onDelete}>
-          {t.delete}
-        </Button>
-      </div>
     </div>
   );
 }

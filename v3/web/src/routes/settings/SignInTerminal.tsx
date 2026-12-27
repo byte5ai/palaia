@@ -16,7 +16,7 @@ import "@xterm/xterm/css/xterm.css";
 import { Terminal } from "@xterm/xterm";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 
-import { Button } from "../../components/Button";
+import { Button, IconButton } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import type { AiToolName } from "../../lib/api/client";
 import { aiToolTerminalPath, api } from "../../lib/api/client";
@@ -239,10 +239,9 @@ export function SignInTerminal({
             <code className="aitools-code" data-testid="device-code">
               {code}
             </code>
-            <Button size="sm" onClick={copyCode}>
-              <CopyIcon className="icon--sm" />
-              {t.copy}
-            </Button>
+            <IconButton title={t.copy} onClick={copyCode}>
+              <CopyIcon className="icon" />
+            </IconButton>
           </div>
           <p className="t-sm t-muted">{t.codeHint}</p>
         </div>

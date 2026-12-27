@@ -18,6 +18,7 @@ import {
   Dialog,
   Disclosure,
   ErrorState,
+  IconButton,
   InlineEmpty,
   LabeledInput,
   ListRow,
@@ -40,7 +41,7 @@ import { describeApiError } from "../lib/errors";
 import { isGeneratedDescription } from "../lib/description";
 import { useMessages } from "../lib/i18n";
 import { copyAndTell } from "../lib/useCopy";
-import { CopyIcon } from "../shell/icons";
+import { CopyIcon, EditIcon, TrashIcon } from "../shell/icons";
 import { toolProfilesMessages } from "./ToolProfiles.messages";
 import "./settings.css";
 
@@ -296,8 +297,8 @@ function ProfileEditForm({
         <span className="field__label">{t.address}</span>
         <div className="snippet snippet--wrap">
           <code>{address}</code>
-          <Button
-            size="sm"
+          <IconButton
+            title={t.copy}
             onClick={(e) =>
               void copyAndTell(toast, address, {
                 copied: t.addressCopied,
@@ -307,8 +308,7 @@ function ProfileEditForm({
             }
           >
             <CopyIcon className="icon" />
-            {t.copy}
-          </Button>
+          </IconButton>
         </div>
         <span className="field__hint">{t.addressHint}</span>
       </div>
@@ -373,9 +373,14 @@ function ProfileEditForm({
         </Button>
         {/* The default set catches every AI app that chose none; palaia keeps it. */}
         {profile.path === "default" ? null : (
-          <Button variant="destructive" onClick={() => setConfirmDelete(true)} disabled={saving}>
-            {t.deleteToolSet}
-          </Button>
+          <IconButton
+            title={t.deleteToolSet}
+            className="iconbtn--danger"
+            onClick={() => setConfirmDelete(true)}
+            disabled={saving}
+          >
+            <TrashIcon className="icon" />
+          </IconButton>
         )}
       </div>
       <ConfirmDialog
@@ -428,13 +433,13 @@ function ProfileRow({
         <td className="table__secondary t-num">{t.toolCount(profile.tool_count)}</td>
         <td className="table__action">
           {profile.managed || editing ? null : (
-            <Button
-              size="sm"
+            <IconButton
+              title={t.edit}
               onClick={() => setEditing(true)}
               aria-label={t.editRow(profile.label ?? profile.path)}
             >
-              {t.edit}
-            </Button>
+              <EditIcon className="icon" />
+            </IconButton>
           )}
         </td>
       </tr>

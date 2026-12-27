@@ -13,13 +13,14 @@ import {
   Dialog,
   EmptyState,
   Field,
+  IconButton,
   LabeledInput,
   useToast,
 } from "../../components";
 import type { AgentProject } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { useMessages } from "../../lib/i18n";
-import { VaultsIcon } from "../../shell/icons";
+import { EditIcon, TrashIcon, VaultsIcon } from "../../shell/icons";
 import { agentRulesMessages } from "./AgentRules.messages";
 import { type Failure, useAgentRules, useFailure } from "./context";
 import { projectsTabMessages } from "./ProjectsTab.messages";
@@ -50,12 +51,12 @@ function ProjectCard({ project, onDelete }: { project: AgentProject; onDelete: (
         description={`${project.id} · ${t.rulesCount(rules)}`}
         actions={
           <div className="row row--tight">
-            <Button size="sm" onClick={() => openProject(project)}>
-              {shared.edit}
-            </Button>
-            <Button size="sm" variant="destructive" onClick={onDelete}>
-              {t.delete}
-            </Button>
+            <IconButton title={shared.edit} onClick={() => openProject(project)}>
+              <EditIcon className="icon" />
+            </IconButton>
+            <IconButton title={t.delete} className="iconbtn--danger" onClick={onDelete}>
+              <TrashIcon className="icon" />
+            </IconButton>
           </div>
         }
       />

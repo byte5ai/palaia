@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "b980009446"
   choose-a-route: "671e496c50"
-  a-proxy: "e6abccf181"
+  a-proxy: "07164d335c"
   a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "693cd5776a"
@@ -60,7 +60,8 @@ subito: i componenti aggiuntivi che cambiano percorso si riavviano una volta.
   password nell'indirizzo.
 - **Nome utente** e **Password** solo se il proxy li chiede. palaia conserva la
   password nel suo archivio dei segreti e non la mostra mai più; scrivine una
-  nuova per sostituirla, oppure premi **Rimuovi password**.
+  nuova per sostituirla, oppure premi il pulsante a forma di cestino
+  (**Rimuovi password**).
 - La password appartiene all'indirizzo del proxy e al nome utente con cui l'hai
   salvata; palaia non la invia mai a un altro proxy. Quando cambi uno dei due,
   la pagina cancella la password già scritta e la chiede di nuovo, oppure

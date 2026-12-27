@@ -1,6 +1,6 @@
 import { useRef } from "react";
 
-import { Button } from "../../components/Button";
+import { IconButton } from "../../components/Button";
 import { buttonClass } from "../../components/buttonClass";
 import type { UpdateGuidance } from "../../lib/api/client";
 import { useMessages } from "../../lib/i18n";
@@ -79,17 +79,15 @@ function CommandSnippet({ command, label }: { command: string; label: string }) 
   return (
     <div className="snippet snippet--wrap">
       <code ref={code}>{command}</code>
-      <Button
-        size="sm"
+      <IconButton
         title={label}
         aria-label={label}
         onClick={() => {
           void copy(command, { copied: t.copied, failed: t.copyFailed, select: code.current });
         }}
       >
-        <CopyIcon className="icon--sm" />
-        {t.copy}
-      </Button>
+        <CopyIcon className="icon" />
+      </IconButton>
     </div>
   );
 }
