@@ -15,6 +15,11 @@ capability a user would notice.
 - **The model choice shows that palaia is still looking.** While the server is
   searched for AI tools, or a found one is still being checked, its place in
   the list says so with a spinner; before, it looked as if there were none.
+- **AI apps shows every app that signed in.** Claude, ChatGPT, Grok, the Claude
+  Desktop extension and other apps signed in with your palaia account now count
+  as connected, with their last request, and can be signed out in their panel;
+  before, only Claude Code and ChatGPT desktop did. In German, the button that
+  takes back the permission to manage palaia says "Entziehen", not "Trennen".
 
 ## 3.0.0 — 2026-12-27
 

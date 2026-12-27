@@ -1229,6 +1229,8 @@ class AuthorizationServer:
         ):
             # Issue #589: the stored time is at most a minute old; this
             # process may know a newer one.
+            client = self.store.get_client(client_id)
+            redirects = client.redirect_uris if client is not None else ()
             uses = [t for t in (stored_use, self.client_use.latest(client_id, audience)) if t]
             apps.append(
                 SignedInApp(
@@ -1239,6 +1241,9 @@ class AuthorizationServer:
                     last_used_at=_iso_utc(max(uses)) if uses else None,
                     manages_palaia=self.store.grants_hold_scope(
                         client_id, audience, HUB_ADMIN_SCOPE
+                    ),
+                    redirect_hosts=sorted(
+                        {host for uri in redirects if (host := urlsplit(uri).hostname)}
                     ),
                 )
             )

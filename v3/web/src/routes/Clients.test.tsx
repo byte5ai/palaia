@@ -351,6 +351,46 @@ describe("AI apps › Apps (report §3.5)", () => {
     expect(row("Claude Code CLI")).toHaveTextContent("2 min ago");
   });
 
+  it("shows every other signed-in app too: cloud apps, the Claude Desktop extension, unknown ones", async () => {
+    const at = new Date(Date.now() - 3_600_000).toISOString();
+    const app = (client_id: string, client_name: string, host: string): SignedInApp => ({
+      client_id,
+      client_name,
+      profile: "default",
+      signed_in_at: at,
+      last_used_at: new Date(Date.now() - 120_000).toISOString(),
+      redirect_hosts: [host],
+    });
+    stub({
+      mode: "cloud",
+      issuer: "https://palaia.example.com",
+      signIns: [
+        app("dcr_1", "Claude", "claude.ai"),
+        app("https://chatgpt.com/oauth/client.json", "ChatGPT", "chatgpt.com"),
+        app("dcr_2", "palaia-proxy", "127.0.0.1"),
+        // Its name alone makes no app Claude.
+        app("dcr_3", "Claude", "notclaude.ai"),
+      ],
+    });
+    mount();
+
+    expect(await screen.findByText(`4 of ${CLIENTS.length} connected`)).toBeInTheDocument();
+    for (const name of ["Claude", "ChatGPT", "Claude Desktop", "Any other AI app"]) {
+      expect(row(name)).toHaveTextContent("Connected");
+      expect(row(name)).toHaveTextContent("2 min ago");
+    }
+    expect(row("Grok")).toHaveTextContent("Not connected");
+
+    const revoke = vi.spyOn(api, "revokeSignIn").mockResolvedValue({ revoked: 1 });
+    const panel = await openApp("Claude");
+    fireEvent.click(within(panel).getByRole("button", { name: "Sign out" }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog", { name: "Sign Claude out?" })).getByRole("button", { name: "Sign out" }),
+    );
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("dcr_1", "default"));
+    await waitFor(() => expect(row("Claude")).toHaveTextContent("Not connected"));
+  });
+
   it("moves a signed-out Claude Code back to the available apps", async () => {
     stub({ mode: "cloud", issuer: "https://palaia.example.com" });
     // As the hub does it: a revoked sign-in is gone from the list. Right after

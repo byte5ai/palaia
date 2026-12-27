@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 #: How a client came to exist. ``cimd`` — its ``client_id`` is an https URL
 #: resolving to a Client ID Metadata Document (MCP 2026-07-28's recommended
@@ -240,6 +240,10 @@ class SignedInApp(BaseModel):
     last_used_at: str | None = None
     #: SPEC-703: one of its live sign-ins for this tool set may manage palaia.
     manages_palaia: bool = False
+    #: The hosts its registered redirect addresses are on. An app that signs
+    #: in may register under a new ``client_id`` each time, and its name is
+    #: its own claim; where the answer goes back to says which app it is.
+    redirect_hosts: list[str] = Field(default_factory=list)
 
 
 __all__ = [

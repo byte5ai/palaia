@@ -401,6 +401,8 @@ export interface SignedInApp {
   last_used_at?: string | null;
   /** SPEC-703: whether the owner let this app manage palaia on this tool set. */
   manages_palaia?: boolean;
+  /** The hosts its redirect addresses are on: which cloud app it is. */
+  redirect_hosts?: string[];
 }
 
 /** SPEC-703: the scope that lets a connection manage palaia. */

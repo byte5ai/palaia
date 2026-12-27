@@ -27,6 +27,7 @@ import { api, ApiError } from "../lib/api/client";
 import {
   CLIENTS,
   type ClientEntry,
+  clientOfSignIn,
   desktopSignInIssuer,
   type DownloadClient,
   type HubMode,
@@ -46,6 +47,7 @@ import { CopyIcon, DownloadIcon } from "../shell/icons";
 import { ManagePalaiaCard } from "./ManagePalaiaCard";
 import { connectionsOf } from "./manageConnections";
 import { MemoryUseCard } from "./MemoryUse";
+import { SignedInList } from "./SignedInList";
 
 interface AppStatus {
   tone: StatusTone;
@@ -63,9 +65,7 @@ interface AppStatus {
 
 /** The app's sign-ins with the owner's account, newest first. */
 function signInsOf(client: ClientEntry, signIns: SignedInApp[]): SignedInApp[] {
-  if (client.kind !== "guided") return [];
-  const id = client.signIn?.clientId ?? client.desktopSetup?.clientId;
-  return signIns.filter((entry) => entry.client_id === id);
+  return signIns.filter((entry) => clientOfSignIn(entry).id === client.id);
 }
 
 /** The newest of some ISO 8601 times, `null` for none. */
@@ -100,7 +100,9 @@ function statusOf(
     keys.find((k) => k.last_used_at)?.last_used_at,
     ...mine.map(requestSinceSignIn),
   ]);
-  if (client.kind === "notYet") {
+  // A cloud app reaches palaia only while cloud access and sign-in are on;
+  // then its sign-in counts like any other app's (below).
+  if (client.kind === "notYet" && !(cloudReady && mine.length > 0)) {
     const base = { how: t.connectsFromInternet, untouched: false, lastUsed: null, signedInAt: null };
     if (cloudReady && client.oauthConnect) {
       return {
@@ -120,7 +122,8 @@ function statusOf(
     }
     return { ...base, tone: "warn", label: t.needsSignIn, line: t.turnOnSignInFirst };
   }
-  const how = client.kind === "download" ? t.oneClickDownload
+  const how = client.kind === "notYet" ? t.signsInWithAccount
+    : client.kind === "download" ? t.oneClickDownload
     : client.desktopSetup ? t.onPrivateNetwork : capitalize(clientText(client.estimate, ct));
   const signedIn = mine[0]?.signed_in_at ?? null;
   if (lastUsed) {
@@ -744,6 +747,15 @@ export function Clients() {
         <Dialog open onClose={close} size="side" title={clientText(selected.name, ct)} description={selectedStatus.how}>
           {/* Issue 734: when this app is the right one, as the setup's cards say it. */}
           <p className="t-muted">{clientText(whenToUse(selected, cloudReady), ct)}</p>
+          {/* Claude Code and ChatGPT desktop have their own sign-in in the
+              panel below; every other signed-in app is managed here. */}
+          {selected.kind === "guided" && (selected.signIn || selected.desktopSetup) ? null : (
+            <SignedInList
+              signIns={signInsOf(selected, signIns)}
+              appName={selected.id === "generic" ? null : selected.name}
+              onSignedOut={markSignedOut}
+            />
+          )}
           {keyStoreMissing && needsKeyStore ? (
             <Callout tone="neutral" title={t.noKeysTitle}>
               {t.noKeysBody(selected.name)}

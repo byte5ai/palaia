@@ -18,6 +18,7 @@ reads this list. What it must get right:
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -83,6 +84,7 @@ async def test_an_app_is_listed_once_it_finished_signing_in(harness: Harness) ->
             # Issue #589: no request yet since it signed in.
             "last_used_at": None,
             "manages_palaia": False,
+            "redirect_hosts": [urlsplit(CIMD_REDIRECT_URI).hostname],
         }
     ]
 
