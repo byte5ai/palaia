@@ -126,7 +126,7 @@ the note already there (`[[New title]]` → `[[<permalink>|New title]]`).
 
 ## Ways to run an import
 
-Three ways in (issue #739), all through the same import core: the same
+Several ways in (issues #739, #1301), all through the same import core: the same
 notes, the same report, the same idempotence. A file imported one way is
 `already-imported` the other ways, so a person can check in the dashboard
 and an agent can finish the job, or the other way round.
@@ -137,6 +137,7 @@ and an agent can finish the job, or the other way round.
 | the MCP import session `<memory>_memory_import_session_open` / `_add` / `_preview` / `_apply`, `import_status` | a connected agent | any number of batches of 200 files / 4 MB (`BATCH_LIMITS`), one import of up to `JOB_LIMITS` |
 | the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | one batch of 200 files / 4 MB (`BATCH_LIMITS`), an import of its own |
 | the dashboard, **Memories › Import** | a person in the browser | one zip or export file, uploaded in chunks, up to `JOB_LIMITS` (as the CLI) and the hub's free disk space |
+| the dashboard, **Connect directly** (basic-memory) | a person in the browser | everything a running service holds, read by the hub over MCP, up to `JOB_LIMITS` |
 
 **The CLI** prints the report, or `--json`; `--dry-run` writes nothing. It
 holds no file in memory before the source reads it: a zip is unpacked into
@@ -302,6 +303,15 @@ sides), and anything inside a fenced code block or a blockquote.
 file (basic-memory indexes attachments as opaque entities; v3 import does
 not ingest attachments in v1); a file whose frontmatter fence is present but
 unparseable YAML; a file that cannot be decoded as UTF-8.
+
+**From a running server** (issue #1301): the hub reads every project,
+folder by folder, over basic-memory's own read tools and gets each file as
+it is on disk, so the notes, their identity and the report are those of an
+import of the folder. With several projects, each project's name is the top
+folder. The modification time of a file is not handed over; `created` and
+`modified` in the frontmatter are. Checked on 2026-12-27 against
+basic-memory 0.22.0, 0.24.1 and 1.1.0: every note byte-identical to the
+folder, and importing a zip of it afterwards creates nothing.
 
 ## Markdown memories from other tools (#740)
 

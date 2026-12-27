@@ -6,8 +6,8 @@ translated_from:
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
   what-you-can-count-on: "6d284347b1"
-  three-ways-in: "07fe3b40a2"
-  every-source: "c37f73c4b7"
+  four-ways-in: "6d75c1ca76"
+  every-source: "71cf0e2b8b"
 ---
 
 I tuoi strumenti di AI e le tue app di note sanno già molto di te e del tuo lavoro.
@@ -76,7 +76,7 @@ dettagli qui sotto.
   esportare, l'esportazione la fai sul tuo computer; a palaia arrivano solo i file
   esportati.
 
-## Tre strade {#three-ways-in}
+## Quattro strade {#four-ways-in}
 
 La tua AI sceglie quella adatta; puoi anche sceglierne una tu.
 
@@ -86,6 +86,15 @@ La tua AI sceglie quella adatta; puoi anche sceglierne una tu.
   invio, la manda a blocchi all'interno di una sessione di importazione: palaia la
   tratta come un'unica importazione, così i link tra le note continuano a funzionare.
   L'importazione gira sul tuo hub, anche dopo la fine della chat.
+- **Collega palaia al vecchio strumento.** Per basic-memory non serve alcuna
+  esportazione: in **Memorie › Importa** scegli basic-memory, poi **Collega
+  direttamente**, e prendi un server che palaia conosce già oppure inserisci
+  l'indirizzo che usa la tua app di AI. Se chiede l'accesso, lo fai lì; il tuo hub conserva l'accesso cifrato finché non rimuovi il
+  collegamento in **Add-on**. palaia
+  legge da sola tutte le note e lì non cambia nulla. Se non riesce a leggere
+  tutto, non importa nulla e dice perché. Il tuo hub deve poter raggiungere
+  l'indirizzo; uno strumento che gira solo sul tuo computer entra per una
+  delle altre strade.
 - **Carica l'esportazione nella dashboard.** Se usi la tua AI solo in un browser o sul
   telefono, carica l'esportazione (uno zip della cartella, oppure l'unico file di
   esportazione) in **Memorie › Importa**. Vedi la stessa anteprima e importi con un clic
@@ -122,7 +131,7 @@ strumento non offre alcuna esportazione.
 | Fonte | Stato | Come portarla qui |
 |---|---|---|
 | palaia v2 | supportato | La cartella `.palaia/` della tua installazione v2. |
-| basic-memory | supportato | La sua cartella di progetto, per impostazione predefinita `~/basic-memory`. |
+| basic-memory | supportato | Collega palaia direttamente, oppure la sua cartella di progetto, per impostazione predefinita `~/basic-memory`. |
 | Fatti di MemPalace (il suo grafo della conoscenza) | supportato | Un elenco dei suoi fatti, che la tua AI crea con gli strumenti di MemPalace. |
 | Cassetti di MemPalace | supportato | La cartella che scrive `mempalace export`. |
 | Mem0 | supportato | Un elenco che la tua AI ti aiuta a creare sul tuo computer, così la tua chiave resta lì. |

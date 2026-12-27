@@ -351,6 +351,8 @@ class UpstreamOut(BaseModel):
     tool_renames: dict[str, str]
     #: For a server that uses a sign-in (SPEC-706): its state — never a token.
     sign_in: SignInStateOut | None = None
+    #: It answered the last check with a refusal (401 or 403).
+    sign_in_refused: bool = False
 
 
 class ConnectUpstreamRequest(BaseModel):
@@ -652,6 +654,7 @@ def build_upstreams_router(
             tools=list(status.tools),
             secret_names=_secret_names(upstream),
             tool_renames=dict(upstream.tool_renames),
+            sign_in_refused=status.sign_in_refused,
             sign_in=(
                 state_out(key, upstream_service.oauth.state(key))
                 if upstream.oauth is not None and upstream_service.oauth is not None

@@ -6,8 +6,8 @@ translated_from:
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
   what-you-can-count-on: "6d284347b1"
-  three-ways-in: "07fe3b40a2"
-  every-source: "c37f73c4b7"
+  four-ways-in: "6d75c1ca76"
+  every-source: "71cf0e2b8b"
 ---
 
 Tes outils d'IA et tes apps de notes en savent déjà beaucoup sur toi et
@@ -81,7 +81,7 @@ n'as donc pas besoin de connaître les détails ci-dessous.
   demande une clé pour exporter, tu lances l'export sur ton propre
   ordinateur ; seuls les fichiers exportés arrivent dans palaia.
 
-## Trois façons d'importer {#three-ways-in}
+## Quatre façons d'importer {#four-ways-in}
 
 Ton IA choisit celle qui convient ; tu peux aussi en prendre une toi-même.
 
@@ -93,6 +93,15 @@ Ton IA choisit celle qui convient ; tu peux aussi en prendre une toi-même.
   palaia les traite comme un seul import, donc les liens entre les notes
   continuent de fonctionner. L'import tourne sur ton hub, même une fois le
   chat terminé.
+- **Connecte palaia à l'ancien outil.** Pour basic-memory, aucun export
+  n'est nécessaire : sous **Mémoires › Importer**, choisis basic-memory, puis
+  **Se connecter directement**, et prends un serveur que palaia connaît déjà
+  ou saisis l'adresse que ton app d'IA utilise. S'il demande une connexion,
+  tu te connectes là-bas ; ton hub garde cet accès chiffré jusqu'à ce que tu
+  retires la connexion sous **Add-ons**. palaia lit lui-même toutes les notes et n'y change
+  rien. S'il ne peut pas tout lire, il n'importe rien et dit pourquoi. Ton hub
+  doit pouvoir atteindre l'adresse ; un outil qui ne tourne que sur ton
+  ordinateur arrive par l'une des autres façons.
 - **Envoie l'export dans le tableau de bord.** Quand tu n'utilises ton IA
   que dans un navigateur ou sur ton téléphone, envoie l'export (un zip du
   dossier, ou le fichier d'export unique) sous **Mémoires › Importer**. Tu
@@ -132,7 +141,7 @@ pas encore d'importateur ; il sera créé quand des gens le demanderont.
 | Source | État | Comment l'importer |
 |---|---|---|
 | palaia v2 | pris en charge | Le dossier `.palaia/` de ton installation v2. |
-| basic-memory | pris en charge | Son dossier de projet, par défaut `~/basic-memory`. |
+| basic-memory | pris en charge | Connecte palaia directement, ou son dossier de projet, par défaut `~/basic-memory`. |
 | Faits MemPalace (son graphe de connaissances) | pris en charge | Une liste de ses faits, que ton IA établit avec les outils propres à MemPalace. |
 | Tiroirs MemPalace (drawers) | pris en charge | Le dossier qu'écrit `mempalace export`. |
 | Mem0 | pris en charge | Une liste que ton IA t'aide à établir sur ton propre ordinateur, pour que ta clé y reste. |

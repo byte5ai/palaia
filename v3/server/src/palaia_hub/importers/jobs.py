@@ -2,8 +2,9 @@
 
 An import job is the hub's own piece of work, independent of the browser
 or the AI chat that started it. Its files are staged first in a folder on
-the hub's data volume — by a chunked, resumable dashboard upload, or by an
-agent's import session that sends any number of batches — and every
+the hub's data volume — by a chunked, resumable dashboard upload, by an
+agent's import session that sends any number of batches, or by the hub
+itself reading a connected service (issue #1301, :mod:`.live`) — and every
 preview and apply runs on the whole staged set, so the job is ONE import:
 links between notes in different batches resolve, a Notion database meets
 its row pages, a Logseq or Letta export is read across its files.
@@ -155,11 +156,14 @@ from .items import (
     ImportLimitError,
     ImportLimits,
     LoadResult,
+    SourceItem,
     UnsafePathError,
     extract_zip,
     items_from_directory,
+    make_item,
     normalize_item_path,
 )
+from .live import Connect, get_reader, open_reader
 from .models import Destination, ImportedItem, ImportOptions, ImportReport, SkippedItem
 from .registry import AUTO, AmbiguousSourceError, LoaderFilter, get_source
 from .runner import BATCH_SIZE, DISK_CHECK_BYTES
@@ -169,6 +173,14 @@ _T = define_messages(
     "importers.jobs",
     {
         "en": {
+            "no_live": "this palaia cannot read from connected services. Fix: import an export "
+            "file instead.",
+            "not_fetched": "palaia has not read anything from the service yet. Fix: check first, "
+            "then import.",
+            "source_locked_live": "this import reads from a connected service, so its source "
+            "cannot change. Fix: start a new import.",
+            "live_too_big": "the service holds more than one import takes ({count} files or "
+            "{limit}). Fix: import it from export files, in several parts.",
             "list_failed": "palaia could not list its import jobs in {root} "
             "({reason}), so imports under way do not continue. Fix: check the disk and "
             "the folder's permissions, then restart palaia.",
@@ -221,6 +233,14 @@ _T = define_messages(
             "import. Fix: leave one of them out or rename it, then send the batch again.",
         },
         "de": {
+            "no_live": "Dieses palaia kann nicht aus verbundenen Diensten lesen. Lösung: "
+            "importiere stattdessen eine Export-Datei.",
+            "not_fetched": "palaia hat noch nichts aus dem Dienst gelesen. Lösung: prüf zuerst, "
+            "dann importiere.",
+            "source_locked_live": "Dieser Import liest aus einem verbundenen Dienst, deshalb lässt "
+            "sich seine Quelle nicht ändern. Lösung: starte einen neuen Import.",
+            "live_too_big": "Der Dienst enthält mehr, als ein Import aufnimmt ({count} Dateien "
+            "oder {limit}). Lösung: importiere ihn aus Export-Dateien, in mehreren Teilen.",
             "list_failed": "palaia konnte seine Import-Aufträge in {root} nicht "
             "auflisten ({reason}), laufende Importe werden deshalb nicht fortgesetzt. "
             "Lösung: prüf die Platte und die Rechte des Ordners und starte palaia dann "
@@ -280,6 +300,15 @@ _T = define_messages(
             "Stapel noch einmal.",
         },
         "es": {
+            "no_live": "Este palaia no puede leer de servicios conectados. Solución: importa un "
+            "archivo de exportación.",
+            "not_fetched": "palaia aún no ha leído nada del servicio. Solución: comprueba primero "
+            "y luego importa.",
+            "source_locked_live": "Esta importación lee de un servicio conectado, así que su "
+            "origen no puede cambiar. Solución: inicia una nueva importación.",
+            "live_too_big": "El servicio contiene más de lo que admite una importación ({count} "
+            "archivos o {limit}). Solución: impórtalo desde archivos de exportación, en varias "
+            "partes.",
             "list_failed": "palaia no pudo listar sus tareas de importación en {root} "
             "({reason}), así que las importaciones en curso no continúan. Solución: "
             "comprueba el disco y los permisos de la carpeta y reinicia palaia.",
@@ -337,6 +366,15 @@ _T = define_messages(
             "otra vez.",
         },
         "fr": {
+            "no_live": "Ce palaia ne peut pas lire depuis des services connectés. Solution : "
+            "importe plutôt un fichier d'export.",
+            "not_fetched": "palaia n'a encore rien lu dans le service. Solution : vérifie d'abord, "
+            "puis importe.",
+            "source_locked_live": "Cet import lit depuis un service connecté, sa source ne peut "
+            "donc pas changer. Solution : démarre un nouvel import.",
+            "live_too_big": "Le service contient plus que ce qu'un import accepte ({count} "
+            "fichiers ou {limit}). Solution : importe-le depuis des fichiers d'export, en "
+            "plusieurs parties.",
             "list_failed": "palaia n'a pas pu lister ses tâches d'import dans {root} "
             "({reason}), les imports en cours ne reprennent donc pas. Solution : "
             "vérifie le disque et les droits du dossier, puis redémarre palaia.",
@@ -395,6 +433,14 @@ _T = define_messages(
             "le lot.",
         },
         "it": {
+            "no_live": "Questo palaia non può leggere da servizi collegati. Soluzione: importa "
+            "invece un file di esportazione.",
+            "not_fetched": "palaia non ha ancora letto nulla dal servizio. Soluzione: prima "
+            "controlla, poi importa.",
+            "source_locked_live": "Questa importazione legge da un servizio collegato, quindi la "
+            "sua origine non può cambiare. Soluzione: avvia una nuova importazione.",
+            "live_too_big": "Il servizio contiene più di quanto accetta un'importazione ({count} "
+            "file o {limit}). Soluzione: importalo da file di esportazione, in più parti.",
             "list_failed": "palaia non ha potuto elencare i suoi processi di "
             "importazione in {root} ({reason}), quindi le importazioni in corso non "
             "proseguono. Soluzione: controlla il disco e i permessi della cartella, "
@@ -461,7 +507,7 @@ _T = define_messages(
 logger = logging.getLogger("palaia_hub.importers.jobs")
 
 JobState = Literal["open", "previewing", "queued", "running", "done", "failed", "cancelled"]
-Transport = Literal["upload", "session"]
+Transport = Literal["upload", "session", "live"]
 
 #: States in which a job takes files and can be previewed or started.
 OPEN_STATES: frozenset[str] = frozenset({"open", "failed"})
@@ -559,6 +605,8 @@ class ImportJob:
     consolidation: str | None = None
     created_at: str = ""
     updated_at: str = ""
+    #: A live import (issue #1301): the key of the outside server it reads.
+    server: str = ""
     #: A dashboard upload: its file name and size, and how much arrived.
     upload_name: str = ""
     upload_size: int = 0
@@ -783,6 +831,9 @@ class ImportJobManager:
         #: Called with a job whose apply just ended ``done`` (SPEC-702: the
         #: consolidation run after an import). Set by the hub's assembly.
         self.on_done: Callable[[ImportJob], None] | None = None
+        #: Opens a connection to an outside server for a live import (issue
+        #: #1301). Set by the hub's assembly; without it there are none.
+        self.connect: Connect | None = None
         self.limits = limits
         self.batch_size = batch_size
         self._free_bytes = free_bytes or (lambda path: shutil.disk_usage(path).free)
@@ -985,6 +1036,7 @@ class ImportJobManager:
         upload_name: str = "",
         upload_size: int = 0,
         upload_modified: float | None = None,
+        server: str = "",
     ) -> ImportJob:
         """A new open job; for an upload, after checking its size against
         the caps and the free disk space."""
@@ -992,6 +1044,9 @@ class ImportJobManager:
         await self._engine_for(vault)  # an unknown memory fails here
         if source != AUTO:
             get_source(source)  # an unknown source fails here
+        if transport == "live":
+            get_reader(source)  # a source without a live reader fails here
+            self._check_disk(0)
         if transport == "upload":
             if upload_size <= 0:
                 raise ImportJobError(_T("empty_upload"))
@@ -1020,6 +1075,7 @@ class ImportJobManager:
             upload_name=upload_name,
             upload_size=upload_size,
             upload_modified=upload_modified,
+            server=server,
         )
         folder = self._folder(job)
         (folder / _FILES).mkdir(parents=True)
@@ -1234,6 +1290,76 @@ class ImportJobManager:
             state_fs.fsync_dir(files)
             state_fs.fsync_dir(folder)
 
+    async def _fetch(self, job: ImportJob) -> None:
+        """Read everything a live import's server holds into ``files/`` (once).
+
+        All or nothing: a fetch that stops on the way leaves the job without
+        staged files, and the next run reads from the start again (the
+        service may have changed meanwhile). The job counts as staged only
+        once every file and record is on stable storage.
+        """
+        if job.staged or job.transport != "live":
+            return
+        if self.connect is None:
+            raise ImportJobError(_T("no_live"))
+        folder = self._folder(job)
+        files = folder / _FILES
+        await asyncio.to_thread(state_fs.remove_tree, files)
+        await asyncio.to_thread(state_fs.ensure_dir, files)
+        skipped: list[SkippedItem] = []
+        untimed: list[str] = []
+        sizes: dict[str, int] = {}
+        total = 0
+
+        async def progress(done: int, total: int) -> None:
+            job.done, job.total = done, total
+            await asyncio.to_thread(self._save, job)
+
+        def stage(item: SourceItem) -> None:
+            target = files / item.path
+            state_fs.ensure_dir(target.parent)
+            stamp = item.mtime.timestamp() if item.mtime is not None else None
+            with item.open() as source:
+                sizes[item.path] = state_fs.write_new_from(target, source, mtime=stamp)
+
+        async with self.connect(job.server) as server:
+            reader = open_reader(job.source, server)
+            async for live in reader.read(server, progress):
+                if live.content is None:
+                    skipped.append(SkippedItem(live.path, live.reason))
+                    continue
+                item = make_item(live.path, live.content, live.mtime, limits=self.limits)
+                if isinstance(item, SkippedItem):
+                    skipped.append(item)
+                    continue
+                if item.path in sizes:
+                    skipped.append(SkippedItem(item.path, "listed twice under this path"))
+                    continue
+                total += item.size
+                if len(sizes) >= self.limits.max_items or total > self.limits.max_total_bytes:
+                    raise ImportLimitError(
+                        _T(
+                            "live_too_big",
+                            count=self.limits.max_items,
+                            limit=_size(self.limits.max_total_bytes),
+                        )
+                    )
+                self._check_disk(item.size, job)
+                await asyncio.to_thread(stage, item)
+                if item.mtime is None:
+                    untimed.append(item.path)
+
+        def record() -> None:
+            _write_json(folder / _STAGED_SKIPPED, [dataclasses.asdict(s) for s in skipped])
+            _write_json(folder / _UNTIMED, sorted(untimed))
+            state_fs.sync_tree(files)
+            state_fs.fsync_dir(folder)
+
+        await asyncio.to_thread(record)
+        job.staged, job.staged_files, job.staged_bytes = True, len(sizes), total
+        job.done = job.total = 0
+        self._save(job)
+
     # ---------------------------------------------------------- run control
 
     async def preview(self, job_id: str, *, source: str | None = None) -> ImportJob:
@@ -1270,6 +1396,7 @@ class ImportJobManager:
         with self._published_on_failure(job):
             self._check_source(job, source)
             self._require_files(job)
+            self._require_fetched(job)
             if job.transport == "upload":
                 await asyncio.to_thread(self._stage_upload, job)
             need = self._run_need(job, dry_run=False)
@@ -1329,6 +1456,8 @@ class ImportJobManager:
             return False
         if source != AUTO:
             get_source(source)  # an unknown source fails here
+        if job.transport == "live":
+            raise ImportJobError(_T("source_locked_live"))
         if job.transport == "upload" and job.staged and not job.staged_all:
             raise ImportJobError(_T("source_locked_unpacked"))
         if self._has_written(job):
@@ -1349,6 +1478,11 @@ class ImportJobManager:
             )
         if job.transport == "session" and not job.staged_files:
             raise ImportJobError(_T("no_files_yet"))
+
+    def _require_fetched(self, job: ImportJob) -> None:
+        """A live import is previewed before it is applied: that reads it."""
+        if job.transport == "live" and not job.staged:
+            raise ImportJobError(_T("not_fetched"))
 
     def _require_open(self, job: ImportJob) -> None:
         if job.state not in OPEN_STATES:
@@ -1378,6 +1512,7 @@ class ImportJobManager:
                 # stopping): the staging thread goes on regardless, and the
                 # run's state is stored only once it ended.
                 await _to_end(asyncio.to_thread(self._stage_upload, job))
+            await self._fetch(job)
             # Checked again when the run really starts: an apply may have
             # waited for another one, a resumed one was checked by nobody.
             need = self._run_need(job, dry_run=dry_run)

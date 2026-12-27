@@ -6,8 +6,8 @@ translated_from:
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
   what-you-can-count-on: "6d284347b1"
-  three-ways-in: "07fe3b40a2"
-  every-source: "c37f73c4b7"
+  four-ways-in: "6d75c1ca76"
+  every-source: "71cf0e2b8b"
 ---
 
 Tus herramientas de IA y tus apps de notas ya saben mucho de ti y de tu
@@ -78,7 +78,7 @@ para esto, así que no necesitas conocer los detalles de abajo.
   necesita una clave para exportar, haces la exportación en tu propio
   ordenador; a palaia solo llegan los archivos exportados.
 
-## Tres caminos {#three-ways-in}
+## Cuatro caminos {#four-ways-in}
 
 Tu IA elige el que encaja; también puedes elegir tú.
 
@@ -89,6 +89,15 @@ Tu IA elige el que encaja; también puedes elegir tú.
   partes dentro de una misma sesión de importación: palaia la trata como una
   sola importación, así que los enlaces entre notas siguen funcionando. La
   importación se hace en tu hub, también cuando el chat ya ha terminado.
+- **Conecta palaia con la herramienta antigua.** Con basic-memory no
+  necesitas ninguna exportación: en **Memorias › Importar**, elige
+  basic-memory y luego **Conectar directamente**, y toma un servidor que
+  palaia ya conozca o escribe la dirección que usa tu app de IA. Si pide
+  iniciar sesión, lo haces allí; tu hub guarda ese acceso cifrado hasta que
+  quites la conexión en **Add-ons**. palaia lee todas las notas por sí solo y no
+  cambia nada allí. Si no puede leerlo todo, no importa nada y dice por qué.
+  Tu hub debe poder alcanzar la dirección; una herramienta que solo funciona
+  en tu ordenador entra por uno de los otros caminos.
 - **Sube la exportación en el panel.** Si usas tu IA solo en un navegador o
   en el móvil, sube la exportación (un zip de la carpeta o el único archivo
   de exportación) en **Memorias › Importar**. Ves la misma vista previa e
@@ -126,7 +135,7 @@ no ofrece ninguna exportación.
 | Fuente | Estado | Cómo traerla |
 |---|---|---|
 | palaia v2 | compatible | La carpeta `.palaia/` de tu instalación v2. |
-| basic-memory | compatible | Su carpeta de proyecto, por defecto `~/basic-memory`. |
+| basic-memory | compatible | Conecta palaia directamente, o su carpeta de proyecto, por defecto `~/basic-memory`. |
 | Datos de MemPalace (su grafo de conocimiento) | compatible | Una lista de sus datos, que tu IA hace con las propias herramientas de MemPalace. |
 | Cajones de MemPalace | compatible | La carpeta que escribe `mempalace export`. |
 | Mem0 | compatible | Una lista que tu IA te ayuda a hacer en tu propio ordenador, así tu clave se queda allí. |

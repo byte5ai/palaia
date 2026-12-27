@@ -85,6 +85,7 @@ from .gateway.settings_bridge import (
 )
 from .gateway.wiring import EngineVaultService
 from .hooks import HookStore
+from .importers.connect import upstream_connector
 from .importers.jobs import IMPORT_JOBS_RELATIVE_PATH, ImportJobManager
 from .index import VaultIndex
 from .market import (
@@ -536,6 +537,8 @@ async def build_production_app(
         # dashboard's own when it has an HTTPS one, read at every sign-in.
         oauth=UpstreamOAuth(secret_store, https_base=lambda: dashboard_link_base(config)),
     )
+    # Issue #1301: an import can read a connected service directly.
+    import_jobs.connect = upstream_connector(upstream_service)
 
     # Issue #439: the Telegram connector. Built here because it needs the
     # secret store (every call reads its bot's token for that call only) and

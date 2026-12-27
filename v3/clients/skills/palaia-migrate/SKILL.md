@@ -54,6 +54,12 @@ fits:
 - **You can read files on the computer that holds the source** (Claude
   Code, Codex, Gemini CLI, a desktop app with file access): read what the
   table names and send it (step 3). Ask before reading outside the project.
+- **palaia can read the source itself** (basic-memory, when it runs as a
+  server the palaia server can reach, for example a connector of the user's
+  AI app): the user opens the palaia dashboard, **Memories › Import**,
+  chooses basic-memory and **Connect directly**, picks or enters its address
+  and signs in there. palaia reads all notes without an export and shows the
+  same preview. Prefer this to copying notes through the chat.
 - **You can only chat** (claude.ai, ChatGPT, Gemini on the web or phone):
   for a chat app's memory, give the user its export prompt (its steps); they
   paste it into a new chat in that app and paste the answer back to you
@@ -145,7 +151,7 @@ guide plus those steps. Give them to the user exactly as they come.
 | Source | Status | `source` | Where it is, what to send | Notes |
 |---|---|---|---|---|
 | palaia v2 | supported | `v2` | The `.palaia/` folder: in the project or a folder above it, `~/.palaia`, `~/.openclaw/workspace/.palaia`, or where `PALAIA_HOME` points. Send `hot/`, `warm/` and `cold/` with their files. | v2 tasks become entries for review. An entry without `id` or with an empty body is reported. |
-| basic-memory | supported | `basic-memory` | The project folder, by default `~/basic-memory`; `basic-memory project list` shows each project's folder. Send the `.md` files. | Attachments and other non-Markdown files are reported, not imported. |
+| basic-memory | supported | `basic-memory` | The project folder, by default `~/basic-memory`; `basic-memory project list` shows each project's folder. Send the `.md` files. A running server needs no files: the dashboard connects to it directly (step 2). | Attachments and other non-Markdown files are reported, not imported. |
 | MemPalace facts (its knowledge graph) | supported | `mempalace` | The answers of MemPalace's `mempalace_kg_timeline` tool, saved as files: see its steps. | Each fact becomes an entry for review; facts that ended come as history. `destination` `note` writes one note per subject, only from a complete listing. Lost: confidence, source drawer and file, extraction time, entity types. |
 | MemPalace drawers | supported | `mempalace-export` | The folder `mempalace export <folder>` writes. | Each drawer becomes an entry for review; `destination` `note` files them as notes. `index.md` is left out. |
 | Mem0 | supported | `mem0` | JSON files of Mem0's own listing, made on the user's computer: see its steps. The API key stays there. | Each memory becomes an entry for review; `destination` `note` files them as notes. Replaced and expired memories are left out; `options` `{"superseded": "include"}` or `{"expired": "include"}` bring them (import tools and shell only, not the dashboard). |

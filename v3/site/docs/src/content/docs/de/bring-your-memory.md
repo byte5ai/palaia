@@ -6,8 +6,8 @@ translated_from:
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
   what-you-can-count-on: "6d284347b1"
-  three-ways-in: "07fe3b40a2"
-  every-source: "c37f73c4b7"
+  four-ways-in: "6d75c1ca76"
+  every-source: "71cf0e2b8b"
 ---
 
 Deine KI-Apps und Notiz-Apps wissen schon eine Menge über dich und deine
@@ -81,7 +81,7 @@ dieselbe Anleitung, du musst die Details unten also nicht kennen.
   einen Schlüssel braucht, führst du den Export auf deinem eigenen Computer
   aus; nur die exportierten Dateien kommen bei palaia an.
 
-## Drei Wege hinein {#three-ways-in}
+## Vier Wege hinein {#four-ways-in}
 
 Deine KI wählt den passenden; du kannst auch selbst einen nehmen.
 
@@ -93,6 +93,17 @@ Deine KI wählt den passenden; du kannst auch selbst einen nehmen.
   behandelt sie als einen Import, sodass Links zwischen Notizen weiter
   funktionieren. Der Import läuft auf deinem Hub, auch nachdem der Chat
   vorbei ist.
+- **palaia direkt mit dem alten Tool verbinden.** Bei basic-memory brauchst
+  du gar keinen Export: Wähl unter **Gedächtnisse › Importieren**
+  basic-memory, dann **Direkt verbinden**, und nimm einen Server, den palaia
+  schon kennt, oder gib die Adresse ein, die deine KI-App dafür nutzt. Wenn
+  es eine Anmeldung verlangt, meldest du dich dort an; dein Hub bewahrt
+  die Anmeldung verschlüsselt auf, bis du die Verbindung unter **Add-ons**
+  entfernst. palaia liest alle
+  Notizen selbst und ändert dort nichts. Kann es nicht alles lesen,
+  importiert es nichts und sagt, warum. Dein Hub muss die Adresse erreichen;
+  ein Tool, das nur auf deinem Rechner läuft, kommt auf einem der anderen
+  Wege herein.
 - **Den Export im Dashboard hochladen.** Wenn du deine KI nur im Browser
   oder auf dem Handy nutzt, lade den Export (ein Zip des Ordners oder die
   eine Exportdatei) unter **Gedächtnisse › Importieren** hoch. Du siehst
@@ -132,7 +143,7 @@ Tool bietet überhaupt keinen Export.
 | Quelle | Status | So holst du es herein |
 |---|---|---|
 | palaia v2 | unterstützt | Der Ordner `.palaia/` deiner v2-Installation. |
-| basic-memory | unterstützt | Sein Projektordner, standardmäßig `~/basic-memory`. |
+| basic-memory | unterstützt | palaia direkt damit verbinden, oder sein Projektordner, standardmäßig `~/basic-memory`. |
 | MemPalace-Fakten (sein Wissensgraph) | unterstützt | Eine Liste seiner Fakten, die deine KI mit den eigenen Tools von MemPalace erstellt. |
 | MemPalace-Schubladen | unterstützt | Der Ordner, den `mempalace export` schreibt. |
 | Mem0 | unterstützt | Eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer erstellst, damit dein Schlüssel dort bleibt. |

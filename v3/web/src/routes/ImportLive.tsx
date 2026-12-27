@@ -1,0 +1,236 @@
+/**
+ * Memories › Import, "Connect directly" (issue 1301): choose a server palaia
+ * is connected to, or enter an address. A new server is connected without
+ * giving any AI app its tools. Whether it wants a sign-in is found out by
+ * asking it: one that refuses gets the sign-in dialog of the Add-ons page
+ * (SPEC-706), unless an access key was entered, which goes into the hub's
+ * secret store and never comes back here.
+ */
+import { useEffect, useState } from "react";
+
+import { Button, Callout, Disclosure, Field, LabeledInput } from "../components";
+import type { GatewayUpstream, LiveServer } from "../lib/api/client";
+import { api } from "../lib/api/client";
+import { describeApiError } from "../lib/errors";
+import { useLocale, useMessages } from "../lib/i18n";
+import { SignInDialog } from "./AddonSignIn";
+import { needsSignIn, type SignInTarget } from "./addonSignInState";
+import { importMessages } from "./ImportMemories.messages";
+
+const NEW = "";
+
+/** A free key for a new connection to `source`. */
+function freeKey(source: string, taken: Set<string>): string {
+  const base = `import-${source}`;
+  let key = base;
+  for (let n = 2; taken.has(key); n += 1) key = `${base}-${n}`;
+  return key;
+}
+
+/** The host of a web address, or "" when it is none. */
+function hostOf(address: string): string {
+  try {
+    const url = new URL(address.trim());
+    return /^https?:$/.test(url.protocol) ? url.host : "";
+  } catch {
+    return "";
+  }
+}
+
+export function ImportLive({
+  source,
+  label,
+  exampleUrl,
+  disabled,
+  checking,
+  onReady,
+}: {
+  source: string;
+  label: string;
+  exampleUrl: string;
+  /** An import is running or being started. */
+  disabled: boolean;
+  checking: boolean;
+  /** The server with this key is connected (and signed in): read it. */
+  onReady: (key: string) => void;
+}) {
+  const t = useMessages(importMessages);
+  const locale = useLocale();
+  const [servers, setServers] = useState<LiveServer[]>([]);
+  const [chosen, setChosen] = useState(NEW);
+  const [address, setAddress] = useState("");
+  const [accessKey, setAccessKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [signIn, setSignIn] = useState<SignInTarget | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .liveServers(source)
+      .then((found) => {
+        if (cancelled) return;
+        setServers(found);
+        // One that is ready is the likely one; one that only waits for a
+        // sign-in may be anything, so it is offered, not chosen.
+        setChosen(found.find((server) => !server.sign_in_needed)?.key ?? NEW);
+      })
+      .catch(() => {
+        // Nothing to offer: an address can still be entered.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [source]);
+
+  /** Connect the address entered; the server, or null when a message or the
+   * sign-in dialog is shown instead. */
+  async function connect(): Promise<string | null> {
+    const existing = await api.listGatewayUpstreams();
+    const url = address.trim();
+    const same = existing.find((upstream) => upstream.kind === "http" && upstream.target === url);
+    if (same && !accessKey) {
+      return askSignIn(same) ? null : same.key;
+    }
+    const key = freeKey(source, new Set(existing.map((upstream) => upstream.key)));
+    const base = { key, kind: "http" as const, display_name: `${label} (${hostOf(url)})`, url };
+    if (accessKey) await api.storeSecret(key, accessKey);
+    let connected: GatewayUpstream;
+    try {
+      connected = await api.connectGatewayUpstream(
+        accessKey ? { ...base, auth: { secret_name: key } } : base,
+      );
+    } catch (err) {
+      if (accessKey) await api.deleteUnusedSecret(key).catch(() => undefined);
+      throw err;
+    }
+    if (connected.up) {
+      setAccessKey("");
+      return key;
+    }
+    // Nothing that does not work stays behind.
+    await api.disconnectGatewayUpstream(key);
+    if (accessKey) await api.deleteUnusedSecret(key);
+    if (!connected.sign_in_refused) {
+      setProblem(t.liveNoAnswer(connected.status));
+      return null;
+    }
+    if (accessKey) {
+      setProblem(t.liveKeyRefused);
+      return null;
+    }
+    connected = await api.connectGatewayUpstream({ ...base, oauth: {} });
+    setServers((list) => [...list, { key, name: base.display_name, sign_in_needed: true }]);
+    setChosen(key);
+    return askSignIn(connected) ? null : key;
+  }
+
+  function askSignIn(upstream: GatewayUpstream): boolean {
+    if (!needsSignIn(upstream.sign_in)) return false;
+    setSignIn({
+      upstreamKey: upstream.key,
+      name: upstream.display_name,
+      signIn: upstream.sign_in ?? null,
+    });
+    return true;
+  }
+
+  async function check() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      if (chosen === NEW) {
+        const key = await connect();
+        if (key) onReady(key);
+        return;
+      }
+      const upstream = (await api.listGatewayUpstreams()).find((item) => item.key === chosen);
+      if (!upstream || !askSignIn(upstream)) onReady(chosen);
+    } catch (err) {
+      setProblem(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      {servers.length > 0 ? (
+        <Field label={t.liveServerLabel} hint={t.liveServerHint}>
+          <select
+            className="input input--short"
+            value={chosen}
+            disabled={disabled || busy}
+            onChange={(event) => {
+              setChosen(event.target.value);
+              setProblem(null);
+            }}
+          >
+            {servers.map((server) => (
+              <option key={server.key} value={server.key}>
+                {server.sign_in_needed ? t.liveSignInNeeded(server.name) : server.name}
+              </option>
+            ))}
+            <option value={NEW}>{t.liveOther}</option>
+          </select>
+        </Field>
+      ) : null}
+      {chosen === NEW ? (
+        <>
+          <LabeledInput
+            label={t.liveAddressLabel(label)}
+            hint={t.liveAddressHint(exampleUrl)}
+            type="url"
+            inputMode="url"
+            value={address}
+            disabled={disabled || busy}
+            onChange={(event) => setAddress(event.target.value)}
+          />
+          <Disclosure summary={t.liveKeySummary}>
+            <LabeledInput
+              label={t.liveKeyLabel}
+              hint={t.liveKeyHint}
+              optional
+              type="password"
+              autoComplete="new-password"
+              value={accessKey}
+              disabled={disabled || busy}
+              onChange={(event) => setAccessKey(event.target.value)}
+            />
+          </Disclosure>
+        </>
+      ) : null}
+      <p className="t-sm t-muted">{t.liveReadOnly(label)}</p>
+      {problem ? (
+        <Callout tone="error" title={t.errorTitle} role="alert">
+          {problem}
+        </Callout>
+      ) : null}
+      <div className="row">
+        <Button
+          variant="primary"
+          disabled={disabled || busy || (chosen === NEW && !hostOf(address))}
+          onClick={() => void check()}
+        >
+          {busy ? t.liveConnecting : checking ? t.checking : t.check}
+        </Button>
+      </div>
+      {signIn ? (
+        <SignInDialog
+          target={signIn}
+          onClose={() => setSignIn(null)}
+          onSignedIn={() => {
+            const key = signIn.upstreamKey;
+            setSignIn(null);
+            setServers((list) =>
+              list.map((server) =>
+                server.key === key ? { ...server, sign_in_needed: false } : server,
+              ),
+            );
+            onReady(key);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

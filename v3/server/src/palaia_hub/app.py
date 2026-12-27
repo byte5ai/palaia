@@ -1298,7 +1298,11 @@ def create_app(
         )
         # Issue #739, #782: the dashboard's import, as resumable jobs.
         if import_jobs is not None:
-            app.include_router(build_import_router(import_jobs, consolidation=consolidation))
+            app.include_router(
+                build_import_router(
+                    import_jobs, consolidation=consolidation, upstreams=upstream_service
+                )
+            )
 
     # SPEC-702: memory consolidation — settings, run now, journal, undo.
     if consolidation is not None:
