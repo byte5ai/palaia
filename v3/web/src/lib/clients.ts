@@ -73,6 +73,35 @@ export function requestSinceSignIn(entry: SignedInApp): string | null {
     : null;
 }
 
+/** The name palaia's own Claude Desktop extension signs in with
+ * (`tools/build-mcpb/proxy/palaia-proxy.mjs`). */
+const EXTENSION_CLIENT_NAME = "palaia-proxy";
+
+/**
+ * Which listed app a sign-in belongs to. By the published id for the apps
+ * that have a fixed one; the cloud apps by where their sign-in returns to,
+ * since they may register anew each time; the Claude Desktop extension by
+ * the name palaia gave it. Anything else is "Any other AI app", so a
+ * connected app is never missing from the list.
+ */
+export function clientOfSignIn(entry: SignedInApp): ClientEntry {
+  const known = CLIENTS.find(
+    (c) =>
+      c.kind === "guided" &&
+      (c.signIn?.clientId === entry.client_id || c.desktopSetup?.clientId === entry.client_id),
+  );
+  if (known) return known;
+  const hosts = entry.redirect_hosts ?? [];
+  const cloud = CLIENTS.find(
+    (c) =>
+      c.kind === "notYet" &&
+      c.signInHosts.some((own) => hosts.some((host) => host === own || host.endsWith(`.${own}`))),
+  );
+  if (cloud) return cloud;
+  const id = entry.client_name === EXTENSION_CLIENT_NAME ? "claude-desktop" : "generic";
+  return CLIENTS.find((c) => c.id === id)!;
+}
+
 /** The environment variable Codex reads the token from (`bearer_token_env_var`). */
 export const CODEX_TOKEN_ENV = "PALAIA_TOKEN";
 
@@ -165,6 +194,8 @@ export interface NotYetClient extends WhenToUse {
   /** What the vendor's plans allow, said once where the app is connected
    * (the AI apps page and the setup's connect step) and inside `reason`. */
   planNote: string;
+  /** The app's own hosts, which its sign-in returns to. */
+  signInHosts: readonly string[];
   /** SPEC-205 deliverable #3: once Cloud/Open mode has sign-in actually
    * turned on and configured (Settings › Access & sign-in), a cloud connector
    * unlocks here instead of staying stuck on `reason` above — the address
@@ -571,6 +602,7 @@ export const CLIENTS: ClientEntry[] = [
     subtitle: CLIENT_TEXTS.claudeSubtitle,
     when: CLIENT_TEXTS.claudeWhen,
     ...CLOUD_CONNECTOR("Claude", CLIENT_TEXTS.claudePlanNote),
+    signInHosts: ["claude.ai", "claude.com"],
     oauthConnect: OAUTH_CONNECT("Claude", claudeInstallLink, (texts) => texts.claudeByHand),
   },
   {
@@ -581,6 +613,7 @@ export const CLIENTS: ClientEntry[] = [
     subtitle: CLIENT_TEXTS.chatgptSubtitle,
     when: CLIENT_TEXTS.chatgptWhen,
     ...CLOUD_CONNECTOR("ChatGPT", CLIENT_TEXTS.chatgptPlanNote),
+    signInHosts: ["chatgpt.com", "openai.com"],
     oauthConnect: OAUTH_CONNECT("ChatGPT"),
   },
   {
@@ -627,6 +660,7 @@ export const CLIENTS: ClientEntry[] = [
     subtitle: CLIENT_TEXTS.grokSubtitle,
     when: CLIENT_TEXTS.grokWhen,
     ...CLOUD_CONNECTOR("Grok", CLIENT_TEXTS.grokPlanNote),
+    signInHosts: ["grok.com", "x.ai"],
     oauthConnect: OAUTH_CONNECT("Grok"),
   },
   {

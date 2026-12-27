@@ -72,7 +72,6 @@ export function ManagePalaiaCard({ connections }: { connections: ManageableConne
                   <th scope="row">
                     <span className="table__name">{connection.name}</span>
                     <span className="t-meta">
-                      {" · "}
                       {connection.kind === "key" ? t.howKey : t.howSignIn}
                     </span>
                   </th>

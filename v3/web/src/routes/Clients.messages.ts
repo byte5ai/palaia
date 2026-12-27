@@ -28,6 +28,14 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     connect: "Connect",
     rowAction: (action: string, app: string) => `${action}: ${app}`,
 
+    // Signed-in apps in a panel
+    toolSet: (name: string) => `Tool set: ${name}`,
+    signOut: "Sign out",
+    signOutTitle: (app: string) => `Sign ${app} out?`,
+    signOutBody: (app: string) =>
+      `${app} can no longer renew its sign-in and loses access to your memories within 15 minutes. To connect it again, sign in from the app once more.`,
+    signedOut: (app: string) => `${app} is signed out.`,
+
     // Claude Desktop card
     connectApp: (app: string) => `Connect ${app}`,
     desktopDescription: "Download the Claude Desktop extension, then open it.",
@@ -107,6 +115,14 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     howToConnect: "So verbindest du sie",
     connect: "Verbinden",
     rowAction: (action: string, app: string) => `${action}: ${app}`,
+
+    // Signed-in apps in a panel
+    toolSet: (name: string) => `Tool-Set: ${name}`,
+    signOut: "Abmelden",
+    signOutTitle: (app: string) => `${app} abmelden?`,
+    signOutBody: (app: string) =>
+      `${app} kann seine Anmeldung nicht mehr erneuern und verliert innerhalb von 15 Minuten den Zugriff auf deine Gedächtnisse. Um die App wieder zu verbinden, melde dich in ihr noch einmal an.`,
+    signedOut: (app: string) => `${app} ist abgemeldet.`,
 
     connectApp: (app: string) => `${app} verbinden`,
     desktopDescription: "Lade die Erweiterung für Claude Desktop herunter und öffne sie.",
@@ -188,6 +204,14 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     connect: "Conectar",
     rowAction: (action: string, app: string) => `${action}: ${app}`,
 
+    // Signed-in apps in a panel
+    toolSet: (name: string) => `Conjunto de herramientas: ${name}`,
+    signOut: "Cerrar sesión",
+    signOutTitle: (app: string) => `¿Cerrar la sesión de ${app}?`,
+    signOutBody: (app: string) =>
+      `${app} ya no podrá renovar su sesión y perderá el acceso a tus memorias en un máximo de 15 minutos. Para volver a conectarla, inicia sesión otra vez desde la app.`,
+    signedOut: (app: string) => `Se cerró la sesión de ${app}.`,
+
     connectApp: (app: string) => `Conectar ${app}`,
     desktopDescription: "Descarga la extensión de Claude Desktop y ábrela.",
     desktopStepsUnknown:
@@ -268,6 +292,14 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     connect: "Connecter",
     rowAction: (action: string, app: string) => `${action} : ${app}`,
 
+    // Signed-in apps in a panel
+    toolSet: (name: string) => `Jeu d'outils : ${name}`,
+    signOut: "Se déconnecter",
+    signOutTitle: (app: string) => `Déconnecter ${app} ?`,
+    signOutBody: (app: string) =>
+      `${app} ne pourra plus renouveler sa connexion et perdra l'accès à tes mémoires dans les 15 minutes. Pour la reconnecter, connecte-toi à nouveau depuis l'app.`,
+    signedOut: (app: string) => `${app} est déconnectée.`,
+
     connectApp: (app: string) => `Connecter ${app}`,
     desktopDescription: "Télécharge l'extension de Claude Desktop, puis ouvre-la.",
     desktopStepsUnknown:
@@ -347,6 +379,14 @@ export const clientsPageMessages = defineMessages("clientsPage", {
     howToConnect: "Come collegarla",
     connect: "Collega",
     rowAction: (action: string, app: string) => `${action}: ${app}`,
+
+    // Signed-in apps in a panel
+    toolSet: (name: string) => `Set di strumenti: ${name}`,
+    signOut: "Esci",
+    signOutTitle: (app: string) => `Disconnettere ${app}?`,
+    signOutBody: (app: string) =>
+      `${app} non potrà più rinnovare l'accesso e perderà l'accesso alle tue memorie entro 15 minuti. Per collegarla di nuovo, accedi ancora una volta dall'app.`,
+    signedOut: (app: string) => `${app} è disconnessa.`,
 
     connectApp: (app: string) => `Collega ${app}`,
     desktopDescription: "Scarica l'estensione di Claude Desktop, poi aprila.",
