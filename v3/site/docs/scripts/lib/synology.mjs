@@ -23,11 +23,7 @@
 // four-character sequence "-->" anywhere in its body — that would close it
 // early and spill the rest as rendered text. Referring to the screenshot
 // markers by what they say ("screenshot: ...") rather than quoting their full
-// "<!-- ... -->" syntax keeps that true. The `<!-- rc-channel-note -->`
-// marker (issue #326) stays in every language: the compose file pins the
-// `stable` channel, which the release workflow only creates on the final tag,
-// and server/tests/test_version_drift.py requires the note exactly while
-// VERSION carries a pre-release suffix.
+// "<!-- ... -->" syntax keeps that true.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

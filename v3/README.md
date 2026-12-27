@@ -1,13 +1,11 @@
 # palaia v3
 
-**Status: release candidate (`3.0.0-rc24`, see [VERSION](VERSION)).** This
-directory contains everything belonging to palaia v3 — a ground-up rewrite
-with a much larger scope than v2 ("Home Assistant for AI"). The Phase-5
-gate is held (`IMPLEMENTATION.md` §6, 2026-08-26; the two owner actions it
-named were withdrawn on 2026-10-02); `RELEASING.md` is the ordered path from
-here to a final, non-candidate `3.0.0`.
+**Status: released (`3.0.0`, see [VERSION](VERSION)).** This directory
+contains everything belonging to palaia v3, a ground-up rewrite with a much
+larger scope than v2 ("Home Assistant for AI"). `RELEASING.md` is the
+checklist for a release.
 
-Not yet tagged `3.0.0`. palaia v2 (the repo root) is retired; only critical
+palaia v2 (the repo root) is retired; only critical
 fixes land, on the `v2-maintenance` branch.
 
 ## Navigation
@@ -26,7 +24,7 @@ fixes land, on the `v2-maintenance` branch.
 | [docs/external-servers.md](docs/external-servers.md) | Connecting other people's MCP servers, and where their credentials live |
 | [SECURITY.md](SECURITY.md) | **Supported versions, and how to report a vulnerability** |
 | [docs/security/](docs/security/) | Threat model (as built) and the dependency policy |
-| [VERSION](VERSION) / [CHANGELOG.md](CHANGELOG.md) | The current release candidate's version, and what's in it, by capability |
+| [VERSION](VERSION) / [CHANGELOG.md](CHANGELOG.md) | The current version, and what's in it, by capability |
 | [RELEASING.md](RELEASING.md) | The ordered checklist from "the gate is held" to a tagged, published `3.0.0` |
 | [docs/client-matrix-results.md](docs/client-matrix-results.md) | Real, run evidence for every phase gate, including the Phase-5 RC (§9) |
 

@@ -16,7 +16,7 @@ docker run -d --name palaia \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
   --read-only --tmpfs /tmp --tmpfs /run \
-  ghcr.io/byte5ai/palaia:beta
+  ghcr.io/byte5ai/palaia:stable
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v palaia_addons_control:/run/palaia-addons \
@@ -26,7 +26,7 @@ docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
   --read-only --tmpfs /tmp \
-  ghcr.io/byte5ai/palaia:beta supervisor
+  ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
 The second command starts the add-on supervisor. It lets palaia run the add-ons you install from its store; it is the only palaia container with access to Docker, and it has no network.
@@ -43,21 +43,15 @@ virtual machine, publish the port instead. Each command is one line, so they pas
 same into Terminal on a Mac and into PowerShell or Command Prompt on Windows:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
+docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
 Then open `http://localhost:8420/`. A name like `palaia.local` cannot reach
 your network from inside Docker Desktop's virtual machine.
 
 Each pair pulls the image channel of this release, the same one
-`curl -fsSL https://get.palaia.ai | sh` installs: `beta` for a release
-candidate, `stable` from `3.0.0` on.
-
-<!-- rc-channel-note -->
-> **Release candidate:** until `3.0.0` is final there is no `stable` image yet. The
-> commands above and the script below already pull `beta`; the compose file still says
-> `ghcr.io/byte5ai/palaia:stable` — use `ghcr.io/byte5ai/palaia:beta` there for now.
+`curl -fsSL https://get.palaia.ai | sh` installs: `stable`, the newest release.
 
 The five hardening flags are explained in [`docker-compose.yml`](docker-compose.yml)
 and in [Container posture](#container-posture) below; the container runs as a

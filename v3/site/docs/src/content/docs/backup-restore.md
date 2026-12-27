@@ -429,11 +429,6 @@ start it again with the Docker Desktop command from [Install it](/install/)
 instead — the same, with `-p 8420:8420` in place of the `--network host`
 line.
 
-<!-- rc-channel-note -->
-> **Release candidate:** until `3.0.0` is final there is no `stable` image yet. Where a
-> command or file on this page says `ghcr.io/byte5ai/palaia:stable`, use
-> `ghcr.io/byte5ai/palaia:beta` for now.
-
 If you installed with the docker-compose file, the first lines look up
 the name of its data volume (see
 [Where palaia's data is](#where-palaias-data-is)):

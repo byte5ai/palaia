@@ -6,7 +6,7 @@ translated_from:
   _intro: "f2a897d362"
   what-you-need: "865352a4f8"
   open-container-manager-and-start-a-new-project: "678b053d92"
-  paste-the-compose-file: "dbd763699a"
+  paste-the-compose-file: "7e281eb579"
   about-that-shared-folder-and-where-your-memory-actually-lives: "d46fbd9341"
   start-it: "e6fa4eb7d6"
   open-the-hub: "554b56bd1f"
@@ -41,12 +41,6 @@ El siguiente paso de Container Manager pregunta cómo quieres indicar la configu
 ```
 
 Es el mismo archivo que usa la opción Compose de la página [Instálalo](/install/): no se ha cambiado nada específico para Synology, así que sigue siendo correcto mientras lo sea ese archivo.
-
-<!-- rc-channel-note -->
-> **Versión candidata:** hasta que `3.0.0` sea definitiva todavía no hay
-> imagen `stable`. Antes de pegar el archivo de arriba, cambia su línea
-> `image:` de `ghcr.io/byte5ai/palaia:stable` a
-> `ghcr.io/byte5ai/palaia:beta`.
 
 ## Esa carpeta compartida, y dónde vive de verdad tu memoria {#about-that-shared-folder-and-where-your-memory-actually-lives}
 

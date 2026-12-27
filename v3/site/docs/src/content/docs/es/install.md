@@ -4,7 +4,7 @@ description: "Cinco minutos, un comando y luego tu navegador: cómo instalar pal
 translated_from:
   _frontmatter: "1eb7c066b3"
   _intro: "8a48df9444"
-  the-one-command: "58f02f1ec4"
+  the-one-command: "854c23b83c"
   raspberry-pi: "7ced49d695"
   prefer-a-config-file-or-already-run-other-containers: "899bc90072"
   on-a-server-that-already-runs-other-things: "b40f42c327"
@@ -16,7 +16,7 @@ translated_from:
   update-or-start-fresh: "fbfa28672d"
   from-a-claude-chat-the-setup-extension: "44c93d5369"
   finding-it-on-your-network-palaialocal: "16f6b89435"
-  later-updating: "acd2c6c5b6"
+  later-updating: "b082d0a766"
 ---
 
 palaia funciona como un único contenedor. Si ya tienes Docker (Docker Engine
@@ -36,7 +36,7 @@ docker run -d --name palaia \
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL \
   --read-only --tmpfs /tmp --tmpfs /run \
-  ghcr.io/byte5ai/palaia:beta
+  ghcr.io/byte5ai/palaia:stable
 docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v palaia_addons_control:/run/palaia-addons \
@@ -46,7 +46,7 @@ docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --
   --restart unless-stopped \
   --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN \
   --read-only --tmpfs /tmp \
-  ghcr.io/byte5ai/palaia:beta supervisor
+  ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
 El segundo comando inicia el supervisor de complementos. Permite que palaia ejecute los complementos que instalas desde su tienda; es el único contenedor de palaia con acceso a Docker, y no tiene red.
@@ -55,8 +55,8 @@ Con Docker Desktop en macOS o Windows, cada comando ocupa una sola línea, así
 que se pegan igual en Terminal, PowerShell o Command Prompt:
 
 ```bash
-docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:beta
-docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:beta supervisor
+docker run -d --name palaia -p 8420:8420 -e PALAIA_INSTALL=docker -v palaia_home:/data -v palaia_addons_control:/run/palaia-addons --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --read-only --tmpfs /tmp --tmpfs /run ghcr.io/byte5ai/palaia:stable
+docker run -d --name palaia-addons --entrypoint palaia --workdir / --user 0:0 --network none -v /var/run/docker.sock:/var/run/docker.sock -v palaia_addons_control:/run/palaia-addons -e PALAIA_HUB_CONTAINER=palaia --health-cmd "grep -qF /run/palaia-addons/supervisor.sock /proc/net/unix" --health-interval 30s --health-timeout 5s --health-start-period 10s --health-retries 3 --restart unless-stopped --security-opt no-new-privileges:true --cap-drop ALL --cap-add CHOWN --read-only --tmpfs /tmp ghcr.io/byte5ai/palaia:stable supervisor
 ```
 
 Los dos comandos del hub solo se diferencian en la parte de red; el comando
@@ -66,13 +66,6 @@ otros dispositivos (consulta [más abajo](#finding-it-on-your-network-palaialoca
 y `PALAIA_CLOUD_BIND` mantiene la entrada para las apps de IA en la nube en
 el propio equipo. Docker Desktop ejecuta los contenedores dentro de una
 máquina virtual oculta, así que allí, en su lugar, se publica el puerto.
-
-<!-- rc-channel-note -->
-> **Versión candidata:** hasta que `3.0.0` sea definitiva todavía no hay
-> imagen `stable`. Los dos comandos ya descargan `beta`, y el script de más
-> abajo instala hasta entonces la versión de prueba más reciente (y lo
-> dice); el archivo Compose todavía pone `ghcr.io/byte5ai/palaia:stable`:
-> usa allí por ahora `ghcr.io/byte5ai/palaia:beta`.
 
 Las cinco opciones extra del hub cierran lo que un proceso sin root dentro
 del contenedor podría alcanzar todavía. La instalación no cambia en nada si
@@ -523,10 +516,10 @@ viven en el volumen `palaia_home`, separados del programa.
   dos comandos. El panel lo muestra todo, listo para copiar, con la
   etiqueta de la versión disponible: en Linux, un comando que se detiene si
   falla la descarga; con Docker Desktop, dos pasos, primero la descarga.
-  Para una versión de prueba:
+  Para una versión publicada:
 
   ```bash
-  docker pull ghcr.io/byte5ai/palaia:beta
+  docker pull ghcr.io/byte5ai/palaia:stable
   # only once the download worked:
   docker rm -f palaia palaia-addons
   # then both `docker run` commands from "The one command", unchanged
