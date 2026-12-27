@@ -8,7 +8,7 @@ translated_from:
   encrypt-your-backups-with-a-password: "2d56b2c294"
   have-palaia-write-the-file-for-you: "d83df780a5"
   back-up-on-a-schedule: "ad3fd601e2"
-  copy-notes-to-git: "47ec6a52b8"
+  copy-notes-to-git: "9831b6fde1"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
@@ -307,8 +307,8 @@ copia va in una sola direzione, da palaia al repository: palaia non prende
 mai modifiche da lì.
 
 - **Il token viene salvato cifrato** nell'archivio dei segreti di palaia e
-  non viene più mostrato. Per sostituirlo, scegli **Modifica** e scrivine
-  uno nuovo; lascia vuoto il campo per tenerlo.
+  non viene più mostrato. Per sostituirlo, premi la matita (**Modifica**) e
+  scrivine uno nuovo; lascia vuoto il campo per tenerlo.
 - **Solo HTTPS.** Un indirizzo `http://`, un indirizzo SSH (`git@…`) o un
   indirizzo con dentro una password viene rifiutato.
 - **Niente viene mai sovrascritto.** Se il branch ha già dei commit che non

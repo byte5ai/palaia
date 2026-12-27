@@ -96,18 +96,13 @@ function UpdateBannerBody() {
   if (!check || check.state !== "update_available" || !check.latest_version) return null;
   const latest = check.latest_version;
   if (latest === dismissedVersion) return null;
-  const dismiss = (
-    <Button
-      variant="plain"
-      size="sm"
-      onClick={() => {
-        writeDismissedVersion(latest);
-        setDismissedVersion(latest);
-      }}
-    >
-      {t.dismiss}
-    </Button>
-  );
+  const dismiss = {
+    label: t.dismiss,
+    onClick: () => {
+      writeDismissedVersion(latest);
+      setDismissedVersion(latest);
+    },
+  };
   const offer = t.bannerOffer(check.current_version, latest, check.latest_tag === "beta");
 
   if (flow.hasUpdater) {
@@ -128,9 +123,9 @@ function UpdateBannerBody() {
                 {flow.requesting ? t.requesting : t.updateNow}
               </Button>
               {flow.error ? <DetailsLink label={t.showDetails} /> : null}
-              {dismiss}
             </>
           }
+          dismiss={dismiss}
         >
           <p>
             {offer} {t.updateNowHint}
@@ -147,12 +142,8 @@ function UpdateBannerBody() {
         tone="info"
         role="status"
         title={t.updateAvailable}
-        actions={
-          <>
-            <DetailsLink label={t.showDetails} />
-            {dismiss}
-          </>
-        }
+        actions={<DetailsLink label={t.showDetails} />}
+        dismiss={dismiss}
       >
         <div className="stack stack--2">
           <p>{offer}</p>
@@ -198,11 +189,7 @@ function RunResult({
 }) {
   const version = run.version ?? "";
   const note = failedRunNote(run, currentVersion, t);
-  const close = (
-    <Button variant="plain" size="sm" onClick={onClose}>
-      {t.dismiss}
-    </Button>
-  );
+  const dismiss = { label: t.dismiss, onClick: onClose };
   if (run.state === "done") {
     return (
       <div className="update-banner">
@@ -215,10 +202,9 @@ function RunResult({
               <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
                 {t.reload}
               </Button>
-            ) : (
-              close
-            )
+            ) : undefined
           }
+          dismiss={newVersionRuns ? undefined : dismiss}
         >
           {newVersionRuns ? <p>{t.reloadText}</p> : null}
         </Callout>
@@ -231,12 +217,8 @@ function RunResult({
         tone={run.state === "rejected" ? "warn" : "error"}
         role="alert"
         title={run.state === "rejected" ? t.rejected(version) : t.failed(version)}
-        actions={
-          <>
-            <DetailsLink label={t.showDetails} />
-            {close}
-          </>
-        }
+        actions={<DetailsLink label={t.showDetails} />}
+        dismiss={dismiss}
       >
         {run.message ? <p>{run.message}</p> : null}
         {note ? <p>{note}</p> : null}

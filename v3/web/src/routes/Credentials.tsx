@@ -32,6 +32,7 @@ import {
   ConfirmDialog,
   Dialog,
   Field,
+  IconButton,
   InlineEmpty,
   LabeledInput,
   ListRow,
@@ -58,6 +59,7 @@ import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
 import { useLocale, useMessages } from "../lib/i18n";
+import { TrashIcon } from "../shell/icons";
 import { credentialsMessages } from "./Credentials.messages";
 import "./settings.css";
 
@@ -474,13 +476,13 @@ function RulesForm({ credential, onSaved }: { credential: Credential; onSaved: (
           {credential.rules.map((rule) => (
             <div key={rule.id} className="row row--wrap">
               <span className="grow">{describe(rule)}</span>
-              <Button
-                size="sm"
-                variant="plain"
+              <IconButton
+                title={t.remove}
+                className="iconbtn--danger"
                 onClick={() => void save(current.filter((r) => r.id !== rule.id))}
               >
-                {t.remove}
-              </Button>
+                <TrashIcon className="icon" />
+              </IconButton>
             </div>
           ))}
         </div>

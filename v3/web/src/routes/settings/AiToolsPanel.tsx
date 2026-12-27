@@ -7,7 +7,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-import { Button, LinkButton } from "../../components/Button";
+import { Button, IconButton, LinkButton } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import { Card } from "../../components/Card";
 import { ConfirmDialog } from "../../components/Dialog";
@@ -18,6 +18,7 @@ import type { AiToolRow, AiToolsView, AiToolState } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { screenText, stripAnsi } from "../../lib/terminalText";
+import { CloseIcon } from "../../shell/icons";
 import { aiToolsMessages } from "./AiTools.messages";
 import { aiToolError, aiToolErrorText } from "./aiToolErrors";
 import type { SignInEnd } from "./SignInTerminal";
@@ -422,19 +423,19 @@ function InstallOutput({
           : t.installFailed(active.exit);
   return (
     <div className="aitools-panel stack stack--3">
-      <p className={active.done && active.exit !== 0 ? "field__error" : "t-strong"} role="status">
-        {status}
-      </p>
+      <div className="row row--between">
+        <p className={active.done && active.exit !== 0 ? "field__error" : "t-strong"} role="status">
+          {status}
+        </p>
+        {active.done ? (
+          <IconButton title={t.close} onClick={onClose}>
+            <CloseIcon className="icon" />
+          </IconButton>
+        ) : null}
+      </div>
       <pre className="aitools-log" ref={log} role="log" aria-label={t.installOutput(row.label)}>
         {screenText(active.text)}
       </pre>
-      {active.done ? (
-        <div>
-          <Button size="sm" onClick={onClose}>
-            {t.close}
-          </Button>
-        </div>
-      ) : null}
     </div>
   );
 }

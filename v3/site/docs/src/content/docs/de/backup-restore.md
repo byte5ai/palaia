@@ -8,7 +8,7 @@ translated_from:
   encrypt-your-backups-with-a-password: "2d56b2c294"
   have-palaia-write-the-file-for-you: "d83df780a5"
   back-up-on-a-schedule: "ad3fd601e2"
-  copy-notes-to-git: "47ec6a52b8"
+  copy-notes-to-git: "9831b6fde1"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
@@ -316,8 +316,8 @@ drückst, und bei jedem geplanten Backup, falls du eins eingerichtet hast
 Repository: palaia übernimmt nie Änderungen daraus.
 
 - **Das Token wird verschlüsselt** im Geheimnis-Speicher von palaia abgelegt
-  und nie wieder angezeigt. Um es zu ersetzen, wähl **Ändern** und gib ein
-  neues ein; lass das Feld leer, um es zu behalten.
+  und nie wieder angezeigt. Um es zu ersetzen, klick auf den Stift
+  (**Ändern**) und gib ein neues ein; lass das Feld leer, um es zu behalten.
 - **Nur HTTPS.** Eine `http://`-Adresse, eine SSH-Adresse (`git@…`) oder
   eine Adresse mit einem Passwort darin wird abgelehnt.
 - **Nichts wird je überschrieben.** Hat der Branch schon Commits, die nicht

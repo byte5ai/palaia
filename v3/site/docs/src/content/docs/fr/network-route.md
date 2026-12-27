@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "b980009446"
   choose-a-route: "671e496c50"
-  a-proxy: "e6abccf181"
+  a-proxy: "07164d335c"
   a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "693cd5776a"
@@ -60,8 +60,8 @@ redémarrent une fois.
   d'utilisateur ni mot de passe dans l'adresse.
 - **Nom d'utilisateur** et **Mot de passe** seulement si le proxy les demande.
   palaia garde le mot de passe dans son coffre de secrets et ne l'affiche plus
-  jamais ; saisis-en un nouveau pour le remplacer, ou clique sur **Supprimer le
-  mot de passe**.
+  jamais ; saisis-en un nouveau pour le remplacer, ou clique sur le bouton
+  corbeille (**Supprimer le mot de passe**).
 - Le mot de passe appartient à l'adresse du proxy et au nom d'utilisateur avec
   lesquels tu l'as enregistré ; palaia ne l'envoie jamais à un autre proxy.
   Quand tu changes l'un des deux, la page efface le mot de passe déjà saisi et

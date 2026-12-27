@@ -26,7 +26,7 @@
 import { type MouseEvent, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { Button } from "../../components/Button";
+import { Button, IconButton } from "../../components/Button";
 import { Callout } from "../../components/Callout";
 import { Disclosure } from "../../components/Disclosure";
 import { Field, Input } from "../../components/Field";
@@ -652,10 +652,9 @@ function AccountStep({ status, onDone }: StepProps) {
                 <code className="ob__password" data-testid="suggested-password">
                   {suggested}
                 </code>
-                <Button size="sm" onClick={copySuggestion}>
-                  <CopyIcon className="icon--sm" />
-                  {t.copy}
-                </Button>
+                <IconButton title={t.copy} onClick={copySuggestion}>
+                  <CopyIcon className="icon" />
+                </IconButton>
               </div>
               <p className="t-sm t-muted">{t.suggestedHint}</p>
             </div>

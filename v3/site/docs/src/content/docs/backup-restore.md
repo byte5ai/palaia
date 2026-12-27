@@ -277,8 +277,8 @@ every scheduled backup if you have set one up (see above). The copy goes
 one way, from palaia to the repository: palaia never takes changes from it.
 
 - **The token is stored encrypted** in palaia's secret store and never shown
-  again. To replace it, choose **Change** and type a new one; leave the
-  field empty to keep it.
+  again. To replace it, click the pencil (**Change**) and type a new one;
+  leave the field empty to keep it.
 - **HTTPS only.** An `http://` address, an SSH address (`git@…`) or an
   address with a password in it is refused.
 - **Nothing is ever overwritten.** If the branch already has commits that

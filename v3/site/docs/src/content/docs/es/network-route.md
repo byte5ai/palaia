@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "b980009446"
   choose-a-route: "671e496c50"
-  a-proxy: "e6abccf181"
+  a-proxy: "07164d335c"
   a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "693cd5776a"
@@ -59,7 +59,8 @@ enseguida: los complementos que cambian de ruta se reinician una vez.
   contraseña en la dirección.
 - **Usuario** y **Contraseña** solo si el proxy los pide. palaia guarda la
   contraseña en su almacén de secretos y no vuelve a mostrarla nunca; escribe
-  otra para reemplazarla, o pulsa **Quitar contraseña**.
+  otra para reemplazarla, o pulsa el botón de papelera
+  (**Quitar contraseña**).
 - La contraseña pertenece a la dirección del proxy y al usuario con los que la
   guardaste; palaia nunca la envía a otro proxy. Cuando cambias uno de los dos,
   la página borra la contraseña que hayas escrito y vuelve a pedirla, o eliges

@@ -24,6 +24,7 @@ import {
   CardHeader,
   ConfirmDialog,
   ErrorState,
+  IconButton,
   InlineEmpty,
   LabeledInput,
   LinkButton,
@@ -62,8 +63,7 @@ export function CopyLine({ label, line }: { label: string; line: string }) {
       <p className="t-strong">{label}</p>
       <div className="snippet snippet--wrap">
         <code ref={code}>{line}</code>
-        <Button
-          size="sm"
+        <IconButton
           title={t.copyTitle}
           aria-label={`${t.copyTitle}: ${label}`}
           onClick={() => {
@@ -74,9 +74,8 @@ export function CopyLine({ label, line }: { label: string; line: string }) {
             });
           }}
         >
-          <CopyIcon className="icon--sm" />
-          {t.copy}
-        </Button>
+          <CopyIcon className="icon" />
+        </IconButton>
       </div>
     </div>
   );

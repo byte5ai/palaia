@@ -12,7 +12,7 @@ import { useSearchParams } from "react-router-dom";
 import "./apps.css";
 
 import { AddToClaudeButton } from "../components/AddToClaudeButton";
-import { Button, LinkButton } from "../components/Button";
+import { Button, IconButton, LinkButton } from "../components/Button";
 import { Callout } from "../components/Callout";
 import { Card, CardBody, CardFoot, CardHeader } from "../components/Card";
 import { ConnectPanel, ToolSetPicker } from "../components/ConnectPanel";
@@ -385,8 +385,8 @@ function CloudAppCard({
             <p>{t.pasteAddress(Boolean(connect.installLink), client.name)}</p>
             <div className="snippet snippet--wrap">
               <code>{connect.url}</code>
-              <Button
-                size="sm"
+              <IconButton
+                title={t.copy}
                 onClick={(e) =>
                   void copyAndTell(toast, connect.url, {
                     copied: t.addressCopied,
@@ -395,9 +395,8 @@ function CloudAppCard({
                   }, locale)
                 }
               >
-                <CopyIcon className="icon--sm" />
-                {t.copy}
-              </Button>
+                <CopyIcon className="icon" />
+              </IconButton>
             </div>
             {/* Issue 734: the address ends in the tool set, not a memory's name. */}
             <p className="t-sm t-muted">{ct.toolSetAddress(toolSet)}</p>

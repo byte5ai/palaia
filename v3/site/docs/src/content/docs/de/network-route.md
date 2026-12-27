@@ -5,7 +5,7 @@ translated_from:
   _frontmatter: "fe8c1c1175"
   _intro: "b980009446"
   choose-a-route: "671e496c50"
-  a-proxy: "e6abccf181"
+  a-proxy: "07164d335c"
   a-tailscale-exit-node: "74fb6283be"
   a-different-route-for-one-part: "796b3acde4"
   what-always-stays-direct: "693cd5776a"
@@ -60,8 +60,8 @@ Fülle dann aus, was die Route braucht, und drück **Speichern**. palaia
   kein Passwort in die Adresse.
 - **Benutzername** und **Passwort** nur, wenn der Proxy sie verlangt. palaia
   bewahrt das Passwort in seinem Geheimnisspeicher auf und zeigt es nie wieder
-  an; gib ein neues ein, um es zu ersetzen, oder klick auf **Passwort
-  entfernen**.
+  an; gib ein neues ein, um es zu ersetzen, oder klick auf den
+  Papierkorb-Knopf (**Passwort entfernen**).
 - Das Passwort gehört zu der Proxy-Adresse und dem Benutzernamen, mit denen du
   es gespeichert hast; palaia schickt es nie an einen anderen Proxy. Wenn du
   eins davon änderst, leert die Seite ein schon eingegebenes Passwort und fragt

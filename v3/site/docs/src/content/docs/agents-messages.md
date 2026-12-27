@@ -48,7 +48,7 @@ Three controls, always available from the same screen:
   conversation that nobody has read yet are deleted and won't be delivered.
   It does not block the conversation: a message sent on it afterwards still
   goes through.
-- **Remove** a session from the list. Its ID stops working: it can no longer
+- **Remove** (the trash button) a session from the list. Its ID stops working: it can no longer
   check in or read what was sent to it. If it is still running, it can register
   again and then appears with a new ID. Removing takes no access away — to do that, revoke the app's access key or
   sign-in under **AI apps** (**Revoke access**).

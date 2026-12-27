@@ -31,6 +31,7 @@ import {
   ConfirmDialog,
   ErrorState,
   Field,
+  IconButton,
   Input,
   LoadingState,
   PageHeader,
@@ -55,6 +56,7 @@ import { docsUrl } from "../../lib/docs";
 import { describeApiError, describeSaveError } from "../../lib/errors";
 import { exactTime, timeAgo } from "../../lib/format";
 import { useLocale, useMessages } from "../../lib/i18n";
+import { TrashIcon } from "../../shell/icons";
 import "./networkRoute.css";
 import { networkRouteMessages } from "./NetworkRoute.messages";
 
@@ -737,9 +739,9 @@ function SecretField({
         {stored ? (
           <>
             <StatusPill tone="ok">{t.secretSaved}</StatusPill>
-            <Button size="sm" variant="destructive" onClick={onRemove}>
-              {removeLabel}
-            </Button>
+            <IconButton title={removeLabel} className="iconbtn--danger" onClick={onRemove}>
+              <TrashIcon className="icon" />
+            </IconButton>
           </>
         ) : (
           <span className="t-sm t-muted">{t.secretNotSet}</span>

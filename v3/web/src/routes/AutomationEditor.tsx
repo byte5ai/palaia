@@ -17,6 +17,7 @@ import {
   Disclosure,
   EmptyState,
   Field,
+  IconButton,
   LabeledInput,
   ListRow,
   StatusPill,
@@ -37,7 +38,7 @@ import { api } from "../lib/api/client";
 import { describeApiError, describeSaveError } from "../lib/errors";
 import { exactTime, timeAgo } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
-import { AutomationsIcon } from "../shell/icons";
+import { AutomationsIcon, TrashIcon } from "../shell/icons";
 import { automationEditorMessages } from "./AutomationEditor.messages";
 
 type EditorTexts = (typeof automationEditorMessages)["byLocale"]["en"];
@@ -506,9 +507,9 @@ function ConditionEditor({
               value={clause.value}
               onChange={(e) => update(index, { value: e.target.value })}
             />
-            <Button variant="plain" size="sm" onClick={() => remove(index)}>
-              {t.remove}
-            </Button>
+            <IconButton title={t.remove} className="iconbtn--danger" onClick={() => remove(index)}>
+              <TrashIcon className="icon" />
+            </IconButton>
           </div>
         );
       })}
@@ -822,9 +823,13 @@ function AutomationRow({ automation, onChanged }: { automation: AutomationInfo; 
         >
           {showLog ? t.hideHistory : t.history}
         </Button>
-        <Button size="sm" variant="destructive" onClick={() => setConfirmDelete(true)}>
-          {t.delete}
-        </Button>
+        <IconButton
+          title={t.delete}
+          className="iconbtn--danger"
+          onClick={() => setConfirmDelete(true)}
+        >
+          <TrashIcon className="icon" />
+        </IconButton>
       </div>
       {testResult ? (
         <p className="t-sm" role="status">

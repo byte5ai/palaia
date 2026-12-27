@@ -659,19 +659,14 @@ export function Home() {
             tone="warn"
             title={t.movedTitle}
             actions={
-              <>
-                <LinkButton size="sm" variant="primary" to="/settings/ai-tools">
-                  {t.movedOpen}
-                </LinkButton>
-                <Button
-                  size="sm"
-                  variant="plain"
-                  onClick={() => dismissNotice("ai-tools-moved", movedSignature(toolsMoved))}
-                >
-                  {t.dismiss}
-                </Button>
-              </>
+              <LinkButton size="sm" variant="primary" to="/settings/ai-tools">
+                {t.movedOpen}
+              </LinkButton>
             }
+            dismiss={{
+              label: t.dismiss,
+              onClick: () => dismissNotice("ai-tools-moved", movedSignature(toolsMoved)),
+            }}
           >
             {t.movedText(
               toolsMoved.from_user,
@@ -767,19 +762,14 @@ export function Home() {
             tone="info"
             title={t.addonUpdatesTitle(addonUpdates.length)}
             actions={
-              <>
-                <LinkButton size="sm" variant="primary" to="/add-ons">
-                  {t.addonUpdatesOpen}
-                </LinkButton>
-                <Button
-                  size="sm"
-                  variant="plain"
-                  onClick={() => dismissNotice("addon-updates", updatesValue)}
-                >
-                  {t.dismiss}
-                </Button>
-              </>
+              <LinkButton size="sm" variant="primary" to="/add-ons">
+                {t.addonUpdatesOpen}
+              </LinkButton>
             }
+            dismiss={{
+              label: t.dismiss,
+              onClick: () => dismissNotice("addon-updates", updatesValue),
+            }}
           >
             {t.addonUpdatesText(
               new Intl.ListFormat(locale, { type: "conjunction" }).format(
@@ -795,15 +785,7 @@ export function Home() {
           <Callout
             tone="ok"
             title={t.celebrationTitle(spokenDuration(funnel?.time_to_first_memory_display ?? "", locale))}
-            actions={
-              <Button
-                size="sm"
-                variant="plain"
-                onClick={() => dismissNotice("first-memory", "1")}
-              >
-                {t.dismiss}
-              </Button>
-            }
+            dismiss={{ label: t.dismiss, onClick: () => dismissNotice("first-memory", "1") }}
           >
             {t.celebrationText}
           </Callout>

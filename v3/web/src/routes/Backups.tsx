@@ -24,6 +24,7 @@ import {
   CardHeader,
   Disclosure,
   ErrorState,
+  IconButton,
   LabeledInput,
   LoadingState,
   PageHeader,
@@ -54,7 +55,7 @@ import { exactTime, formatRelative } from "../lib/format";
 import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { POLL_INITIAL_MS } from "../lib/polling";
 import { copyAndTell } from "../lib/useCopy";
-import { DownloadIcon } from "../shell/icons";
+import { CopyIcon, DownloadIcon, EditIcon } from "../shell/icons";
 import { backupsMessages } from "./Backups.messages";
 import "./settings.css";
 
@@ -136,8 +137,8 @@ function CommandLine({ command }: { command: string }) {
   return (
     <div className="snippet">
       <code>{command}</code>
-      <Button
-        size="sm"
+      <IconButton
+        title={t.copy}
         onClick={(e) =>
           void copyAndTell(
             toast,
@@ -147,8 +148,8 @@ function CommandLine({ command }: { command: string }) {
           )
         }
       >
-        {t.copy}
-      </Button>
+        <CopyIcon className="icon" />
+      </IconButton>
     </div>
   );
 }
@@ -1029,9 +1030,13 @@ function VaultRemotesCard({ scheduled }: { scheduled: boolean }) {
                           >
                             {busy ? t.copying : t.copyNow}
                           </Button>
-                          <Button size="sm" onClick={() => setEditing(entry.vault)} disabled={busy}>
-                            {t.change}
-                          </Button>
+                          <IconButton
+                            title={t.change}
+                            onClick={() => setEditing(entry.vault)}
+                            disabled={busy}
+                          >
+                            <EditIcon className="icon" />
+                          </IconButton>
                           <Button
                             variant="destructive"
                             size="sm"
