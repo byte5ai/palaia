@@ -71,9 +71,10 @@ export function AiToolsPanel({
 
   if (view === undefined) {
     return (
-      <p className="t-muted" role="status">
+      <div className="aitools-wait" role="status">
+        <span className="radiocard__spinner" aria-hidden="true" />
         {t.loading}
-      </p>
+      </div>
     );
   }
   if (view === null) {

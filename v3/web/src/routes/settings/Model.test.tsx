@@ -340,4 +340,45 @@ describe("Settings › Model", () => {
     expect(await group.findByRole("radio", { name: /^Codex/ })).toBeInTheDocument();
     expect(hub.calls.filter((c) => c.method === "POST" && c.path === "/api/ai-tools/refresh")).toHaveLength(1);
   });
+
+  it("shows among the choices that the server is still being searched for tools", async () => {
+    fakeHub(modelView());
+    const answer = globalThis.fetch;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/api/ai-tools")) await held;
+      return answer(input, init);
+    });
+    renderPage();
+    const group = await choices();
+    expect(group.getByRole("status")).toHaveTextContent("Looking for AI tools on the server…");
+    expect(screen.queryByText(/No AI tool on the server is ready yet/)).not.toBeInTheDocument();
+    release();
+    expect(await group.findByRole("radio", { name: /^Codex/ })).toBeInTheDocument();
+    expect(group.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("shows a tool that is still being checked as such, not as missing", async () => {
+    fakeHub(modelView(), {
+      ...TOOLS,
+      tools: [tool({ tool: "claude", label: "Claude Code", state: "checking" })],
+    });
+    renderPage();
+    const group = await choices();
+    const wait = await group.findByText("Claude Code");
+    expect(wait.closest("[role=status]")).toHaveTextContent(/Being checked/);
+    expect(group.queryByRole("radio", { name: /Claude Code/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No AI tool on the server is ready yet/)).not.toBeInTheDocument();
+  });
+
+  it("shows the search again when Check again starts from no tool", async () => {
+    const hub = fakeHub(modelView(), { ...TOOLS, tools: [tool({ tool: "codex", label: "Codex", state: "signed_out" })] });
+    renderPage();
+    const group = await choices();
+    fireEvent.click(await screen.findByRole("button", { name: "Check again" }));
+    expect(group.getByRole("status")).toHaveTextContent("Looking for AI tools on the server…");
+    hub.state.tools = TOOLS;
+    await waitFor(() => expect(group.queryByRole("status")).not.toBeInTheDocument());
+  });
 });

@@ -10,6 +10,12 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+- **The model choice shows that palaia is still looking.** While the server is
+  searched for AI tools, or a found one is still being checked, its place in
+  the list says so with a spinner; before, it looked as if there were none.
+
 ## 3.0.0 — 2026-12-27
 
 The first final release of palaia v3. Since rc24, every known bug is fixed
