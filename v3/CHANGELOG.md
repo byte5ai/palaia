@@ -10,7 +10,7 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.0.1 — 2026-12-27
 
 - **The model choice shows that palaia is still looking.** While the server is
   searched for AI tools, or a found one is still being checked, its place in

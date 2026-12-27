@@ -8,7 +8,7 @@ translated_from:
   who-can-sign-in: "cd2bfdc79b"
   what-each-connected-tool-can-do: "cb41f509cf"
   tool-sets: "5e1f560994"
-  apps-that-sign-in-with-your-account: "1880b9d558"
+  apps-that-sign-in-with-your-account: "7055ef7015"
   if-something-looks-wrong: "8f4a392543"
 ---
 
@@ -101,10 +101,10 @@ Le app che si collegano da internet, come Claude e ChatGPT, accedono con il tuo 
 palaia invece di usare una chiave. Una volta attivo l'accesso cloud, Claude Code può
 fare lo stesso, tramite l'indirizzo cloud di palaia (vedi [Claude Code
 CLI](/connect/clients/claude-code-cli/)). Un accesso del genere non ha una chiave da
-revocare. Per Claude Code, il suo pannello nella pagina **App di AI** dice quando ha
-fatto l'accesso e offre **Esci**. Dopo, Claude Code non può più rinnovare il suo accesso
-e smette di consultare e salvare non appena scade quello attuale, entro 15 minuti per
-impostazione predefinita.
+revocare. Ogni app che ha fatto l'accesso risulta collegata nella pagina **App di AI**.
+Il suo pannello dice quando ha fatto l'accesso o inviato l'ultima richiesta e offre
+**Esci**. Dopo, l'app non può più rinnovare il suo accesso e smette di consultare e
+salvare non appena scade quello attuale, entro 15 minuti per impostazione predefinita.
 
 Un'app resta collegata solo se l'ha chiesto quando si è collegata la prima volta, oppure
 se non ha indicato alcun metodo di accesso. Claude, Claude Code, Codex e l'estensione
