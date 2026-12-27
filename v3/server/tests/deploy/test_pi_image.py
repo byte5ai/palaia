@@ -148,10 +148,10 @@ _INSTALLER_CHANNEL_RE = re.compile(r'^DEFAULT_CHANNEL="([a-z]+)"$', re.M)
 
 
 def _release_channel() -> str:
-    """The channel this release's images carry: `beta` for a pre-release,
-    `stable` once final (v3-release.yml tags them so)."""
+    """The channel to install from: `beta` while only pre-releases of 3.0.0
+    existed, `stable` ever since, also in a candidate of a later version."""
     version = (DEPLOY_ROOT.parent / "VERSION").read_text(encoding="utf-8").strip()
-    return "beta" if "-" in version else "stable"
+    return "beta" if version.startswith("3.0.0-") else "stable"
 
 
 def _run_release_channel(script: Path, *args: str) -> subprocess.CompletedProcess[str]:

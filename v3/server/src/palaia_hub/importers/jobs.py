@@ -141,16 +141,17 @@ import time
 import types
 import zipfile
 import zlib
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
+from typing import Any, Literal, Protocol, Union, get_args, get_origin, get_type_hints
 
 from ..i18n import Text, define_messages
 from ..startup import report_problem
 from ..state import StateDamaged, StateError, read_bytes, write_file
 from ..state import fs as state_fs
+from .api_live import address_problem, open_service
 from .items import (
     JOB_LIMITS,
     ImportLimitError,
@@ -163,7 +164,15 @@ from .items import (
     make_item,
     normalize_item_path,
 )
-from .live import Connect, get_reader, open_reader
+from .live import (
+    Connect,
+    LiveImportError,
+    LiveItem,
+    Progress,
+    api_readers,
+    get_reader,
+    open_reader,
+)
 from .models import Destination, ImportedItem, ImportOptions, ImportReport, SkippedItem
 from .registry import AUTO, AmbiguousSourceError, LoaderFilter, get_source
 from .runner import BATCH_SIZE, DISK_CHECK_BYTES
@@ -605,7 +614,9 @@ class ImportJob:
     consolidation: str | None = None
     created_at: str = ""
     updated_at: str = ""
-    #: A live import (issue #1301): the key of the outside server it reads.
+    #: A live import (issue #1301): the key of the outside server it reads,
+    #: or the address of the service whose HTTP API it reads. Never the
+    #: access key, which only :attr:`ImportJobManager.access_keys` holds.
     server: str = ""
     #: A dashboard upload: its file name and size, and how much arrived.
     upload_name: str = ""
@@ -806,6 +817,20 @@ def _read_job(path: Path, folder_name: str) -> ImportJob:
     return ImportJob.from_json(raw)
 
 
+class AccessKeys(Protocol):
+    """Keeps the access keys of live imports (the hub's secret store)."""
+
+    def put(self, name: str, value: str) -> object: ...
+
+    def get(self, name: str) -> str | None: ...
+
+    def delete(self, name: str) -> object: ...
+
+
+def _key_name(job: ImportJob) -> str:
+    return f"import-{job.id}"
+
+
 class ImportJobManager:
     """Every import job of one hub: create, stage, preview, apply, resume.
 
@@ -834,6 +859,9 @@ class ImportJobManager:
         #: Opens a connection to an outside server for a live import (issue
         #: #1301). Set by the hub's assembly; without it there are none.
         self.connect: Connect | None = None
+        #: Where the access key of a live import is kept until everything
+        #: is read or the import is cancelled. Set by the hub's assembly.
+        self.access_keys: AccessKeys | None = None
         self.limits = limits
         self.batch_size = batch_size
         self._free_bytes = free_bytes or (lambda path: shutil.disk_usage(path).free)
@@ -1037,6 +1065,7 @@ class ImportJobManager:
         upload_size: int = 0,
         upload_modified: float | None = None,
         server: str = "",
+        access_key: str = "",
     ) -> ImportJob:
         """A new open job; for an upload, after checking its size against
         the caps and the free disk space."""
@@ -1045,7 +1074,7 @@ class ImportJobManager:
         if source != AUTO:
             get_source(source)  # an unknown source fails here
         if transport == "live":
-            get_reader(source)  # a source without a live reader fails here
+            self._check_live(source, server, access_key)
             self._check_disk(0)
         if transport == "upload":
             if upload_size <= 0:
@@ -1080,10 +1109,14 @@ class ImportJobManager:
         folder = self._folder(job)
         (folder / _FILES).mkdir(parents=True)
         try:
+            if access_key and self.access_keys is not None:
+                self.access_keys.put(_key_name(job), access_key)
             self._save(job)
         except BaseException:
             # Never stored, so never shown: nothing of it stays.
             shutil.rmtree(folder, ignore_errors=True)
+            if access_key:
+                self._forget_key(job)
             raise
         self._jobs[job.id] = job
         if transport == "upload":
@@ -1290,6 +1323,49 @@ class ImportJobManager:
             state_fs.fsync_dir(files)
             state_fs.fsync_dir(folder)
 
+    def _check_live(self, source: str, server: str, access_key: str) -> None:
+        reader = api_readers().get(source)
+        if reader is None:
+            get_reader(source)  # a source without a live reader fails here
+            return
+        if access_key and self.access_keys is None:
+            raise ImportJobError(_T("no_live"))
+        problem = address_problem(server)
+        if problem is not None:
+            raise LiveImportError(problem)
+        if reader.key_required and not access_key:
+            raise LiveImportError(
+                f"{get_source(source).label} gives nothing out without an access key. Enter "
+                f"the key, then check again."
+            )
+
+    def _forget_key(self, job: ImportJob) -> None:
+        """Remove the job's access key: it is needed for reading only."""
+        if job.transport != "live" or self.access_keys is None:
+            return
+        try:
+            self.access_keys.delete(_key_name(job))
+        except Exception:  # noqa: BLE001 - never fails what the job did
+            logger.exception("import job %s: could not remove its access key", job.id)
+
+    @contextlib.asynccontextmanager
+    async def _reading(
+        self, job: ImportJob, progress: Progress
+    ) -> AsyncIterator[AsyncIterator[LiveItem]]:
+        """What the job's service holds, over a connection that is closed
+        when this ends."""
+        api = api_readers().get(job.source)
+        if api is not None:
+            store = self.access_keys
+            key = store.get(_key_name(job)) if store is not None else None
+            async with open_service(api, job.server, key or "", name=job.origin) as service:
+                yield api.read(service, progress)
+            return
+        if self.connect is None:
+            raise ImportJobError(_T("no_live"))
+        async with self.connect(job.server) as server:
+            yield open_reader(job.source, server).read(server, progress)
+
     async def _fetch(self, job: ImportJob) -> None:
         """Read everything a live import's server holds into ``files/`` (once).
 
@@ -1300,8 +1376,6 @@ class ImportJobManager:
         """
         if job.staged or job.transport != "live":
             return
-        if self.connect is None:
-            raise ImportJobError(_T("no_live"))
         folder = self._folder(job)
         files = folder / _FILES
         await asyncio.to_thread(state_fs.remove_tree, files)
@@ -1322,14 +1396,19 @@ class ImportJobManager:
             with item.open() as source:
                 sizes[item.path] = state_fs.write_new_from(target, source, mtime=stamp)
 
-        async with self.connect(job.server) as server:
-            reader = open_reader(job.source, server)
-            async for live in reader.read(server, progress):
+        async with self._reading(job, progress) as items:
+            async for live in items:
                 if live.content is None:
                     skipped.append(SkippedItem(live.path, live.reason))
                     continue
                 item = make_item(live.path, live.content, live.mtime, limits=self.limits)
                 if isinstance(item, SkippedItem):
+                    if live.required:
+                        raise LiveImportError(
+                            f"palaia cannot take what {job.origin} holds ({item.reason}), so it "
+                            f"imported nothing rather than a part. Import its export files "
+                            f"instead."
+                        )
                     skipped.append(item)
                     continue
                 if item.path in sizes:
@@ -1358,7 +1437,11 @@ class ImportJobManager:
         await asyncio.to_thread(record)
         job.staged, job.staged_files, job.staged_bytes = True, len(sizes), total
         job.done = job.total = 0
+        if job.source in api_readers() and job.exported_at is None:
+            # What had expired by then is told by the day it was read.
+            job.exported_at = _now()[:10]
         self._save(job)
+        self._forget_key(job)
 
     # ---------------------------------------------------------- run control
 
@@ -1434,6 +1517,7 @@ class ImportJobManager:
             job.state = "cancelled"
             job.finished_at = _now()
             self._save(job)
+            self._forget_key(job)
         self._claim(job.id, 0)
         await self._drop_leftovers(job)
         return job

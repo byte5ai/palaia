@@ -5,9 +5,9 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "6d284347b1"
-  four-ways-in: "6d75c1ca76"
-  every-source: "71cf0e2b8b"
+  what-you-can-count-on: "a02b800757"
+  four-ways-in: "63a61cf7fa"
+  every-source: "82fd4c14db"
 ---
 
 Tes outils d'IA et tes apps de notes en savent déjà beaucoup sur toi et
@@ -77,9 +77,12 @@ n'as donc pas besoin de connaître les détails ci-dessous.
   et marquer les notes dépassées comme remplacées, ou te le suggérer pour
   que tu décides, ou tout laisser tel quel. Rien n'est supprimé, et chaque
   modification peut être annulée (voir [Ranger ta mémoire](/tidy-up/)).
-- **Les mots de passe et les clés restent chez toi.** Quand un outil
-  demande une clé pour exporter, tu lances l'export sur ton propre
-  ordinateur ; seuls les fichiers exportés arrivent dans palaia.
+- **Ton IA ne voit jamais ni mot de passe ni clé.** Quand un outil demande
+  une clé pour exporter, tu lances l'export sur ton propre ordinateur, et
+  seuls les fichiers exportés arrivent dans palaia. Ou tu saisis toi-même la
+  clé sur la page d'import (voir plus bas **Connecte palaia à l'ancien
+  outil**) : ton hub la garde chiffrée pendant la lecture, puis la
+  supprime.
 
 ## Quatre façons d'importer {#four-ways-in}
 
@@ -98,8 +101,11 @@ Ton IA choisit celle qui convient ; tu peux aussi en prendre une toi-même.
   **Se connecter directement**, et prends un serveur que palaia connaît déjà
   ou saisis l'adresse que ton app d'IA utilise. S'il demande une connexion,
   tu te connectes là-bas ; ton hub garde cet accès chiffré jusqu'à ce que tu
-  retires la connexion sous **Add-ons**. palaia lit lui-même toutes les notes et n'y change
-  rien. S'il ne peut pas tout lire, il n'importe rien et dit pourquoi. Ton hub
+  retires la connexion sous **Add-ons**. palaia lit lui-même toutes les
+  notes et n'y change rien. Les faits de MemPalace arrivent de la même façon.
+  Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory et Zep demandent à la
+  place une clé d'accès, que tu crées dans l'outil et saisis à côté de son
+  adresse. Si palaia ne peut pas tout lire, il n'importe rien et dit pourquoi. Ton hub
   doit pouvoir atteindre l'adresse ; un outil qui ne tourne que sur ton
   ordinateur arrive par l'une des autres façons.
 - **Envoie l'export dans le tableau de bord.** Quand tu n'utilises ton IA
@@ -142,19 +148,19 @@ pas encore d'importateur ; il sera créé quand des gens le demanderont.
 |---|---|---|
 | palaia v2 | pris en charge | Le dossier `.palaia/` de ton installation v2. |
 | basic-memory | pris en charge | Connecte palaia directement, ou son dossier de projet, par défaut `~/basic-memory`. |
-| Faits MemPalace (son graphe de connaissances) | pris en charge | Une liste de ses faits, que ton IA établit avec les outils propres à MemPalace. |
+| Faits MemPalace (son graphe de connaissances) | pris en charge | Connecte palaia directement, ou une liste de ses faits, que ton IA établit avec les outils propres à MemPalace. |
 | Tiroirs MemPalace (drawers) | pris en charge | Le dossier qu'écrit `mempalace export`. |
-| Mem0 | pris en charge | Une liste que ton IA t'aide à établir sur ton propre ordinateur, pour que ta clé y reste. |
-| Zep | pris en charge | Une liste que ton IA t'aide à établir sur ton propre ordinateur avec les outils propres à Zep, pour que ta clé y reste. |
+| Mem0 | pris en charge | Connecte palaia directement au service hébergé de Mem0, ou une liste que ton IA t'aide à établir sur ton propre ordinateur, pour que ta clé y reste. |
+| Zep | pris en charge | Connecte palaia directement, ou une liste que ton IA t'aide à établir sur ton propre ordinateur avec les outils propres à Zep, pour que ta clé y reste. |
 | Graphiti | pris en charge | Une liste établie là où tourne ton app, avec les fonctions de lecture propres à Graphiti. |
-| Supermemory | pris en charge | Une liste que ton IA t'aide à établir sur ton propre ordinateur, pour que ta clé y reste. |
+| Supermemory | pris en charge | Connecte palaia directement, ou une liste que ton IA t'aide à établir sur ton propre ordinateur, pour que ta clé y reste. |
 | Mémoire LanceDB d'OpenClaw (plugin `memory-lancedb`) | pris en charge | Une liste que ton IA établit avec `openclaw ltm list` d'OpenClaw sur ton ordinateur, un fichier par agent. |
 | Mémoire Honcho d'OpenClaw (plugin `openclaw-honcho`) | pris en charge | Une liste que ton IA t'aide à établir sur ton propre ordinateur, comme pour Honcho avec Hermes. |
 | Intentions permanentes d'OpenClaw (standing intents) | pris en charge | Une liste que ton IA établit à partir du Gateway d'OpenClaw en cours d'exécution sur ton ordinateur, un fichier par agent ; sa clé y reste. |
 | Fichier d'agent Letta (`.af`) | pris en charge | Le fichier `.af` qu'exporte Letta ; ses blocs de mémoire sont importés, pas l'historique des chats. |
-| Fournisseur de mémoire Hermes : Honcho | pris en charge | Une liste que ton IA t'aide à établir sur ton propre ordinateur, pour que ta clé y reste. |
-| Fournisseur de mémoire Hermes : Hindsight | pris en charge | Une liste établie avec l'outil en ligne de commande propre à Hindsight. |
-| Fournisseur de mémoire Hermes : OpenViking | pris en charge | Le paquet qu'écrit `ov export`, la commande propre à OpenViking. |
+| Fournisseur de mémoire Hermes : Honcho | pris en charge | Connecte palaia directement, ou une liste que ton IA t'aide à établir sur ton propre ordinateur, pour que ta clé y reste. |
+| Fournisseur de mémoire Hermes : Hindsight | pris en charge | Connecte palaia directement, ou une liste établie avec l'outil en ligne de commande propre à Hindsight. |
+| Fournisseur de mémoire Hermes : OpenViking | pris en charge | Connecte palaia directement, ou le paquet qu'écrit `ov export`, la commande propre à OpenViking. |
 | Fournisseur de mémoire Hermes : Holographic | pris en charge | Une liste établie avec la carte mémoire propre à Holographic, là où tourne Hermes. |
 | Claude Code | pris en charge | Ses fichiers de mémoire et d'instructions dans `~/.claude/` et dans tes projets. |
 | OpenAI Codex | pris en charge | Ses mémoires dans `~/.codex/`. |
@@ -179,7 +185,7 @@ pas encore d'importateur ; il sera créé quand des gens le demanderont.
 | Joplin JEX | pris en charge | Un fichier JEX décompressé dans un dossier, ou l'export RAW de Joplin. |
 | Notion | pris en charge | L'export de Notion en Markdown & CSV, en un seul import : le tableau de bord, la ligne de commande, ou une session d'import de ton IA. |
 | Evernote | pris en charge | Des fichiers `.enex` exportés depuis l'app de bureau d'Evernote. |
-| Roam Research | pris en charge | Son export JSON. |
+| Roam Research | pris en charge | Connecte palaia directement, ou son export JSON. |
 | Bear | pris en charge | Une sauvegarde Bear (`.bear2bk`) : File, Backup Notes. |
 | Apple Notes | pris en charge | Le dossier qu'écrit le script d'export de palaia sur ton Mac ; ton IA te donne le script. |
 | N'importe quel dossier Markdown | pris en charge | N'importe quel dossier de fichiers `.md`. |

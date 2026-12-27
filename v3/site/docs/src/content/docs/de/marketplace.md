@@ -4,15 +4,16 @@ description: Füg jeder verbundenen KI-App auf einmal ein neues Tool hinzu, aus 
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "f2c301efaa"
+  browsing-and-installing: "c347383ed3"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "9e0b8bd034"
-  new-add-on-versions-without-a-palaia-update: "cd7555ff51"
-  the-browser: "26a3b5d41e"
+  new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
+  the-browser: "fd4615aa85"
   finance: "35994a5975"
   x: "50e5a62e7e"
+  phone-beta: "038fc24ec1"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -27,7 +28,7 @@ hast, bekommt es auf einmal, so wie sie sich schon dein Gedächtnis teilen.
 Die Seite **Add-ons** im Dashboard zeigt zuerst, was du installiert hast,
 und **Entdecken** listet auf, was es gibt. Jeder Eintrag zeigt, was er tut,
 wer ihn veröffentlicht hat (wenn das bekannt ist) und woher er kommt. Nur
-palaias eigene Add-ons (Browser, Finance und X) sind mit **Von palaia
+palaias eigene Add-ons (Browser, Finance, X und als Beta Telefon) sind mit **Von palaia
 geprüft** markiert — palaias eigene Prüfung, keine Garantie dafür, was das
 Tool selbst tut, wenn es läuft. Ein Add-on aus einer Liste, der dein Server
 folgt, ist mit **Aus deiner Add-on-Liste** markiert, eines, das du selbst
@@ -253,7 +254,7 @@ zu tun ist.
 
 ## Neue Add-on-Versionen ohne palaia-Update {#new-add-on-versions-without-a-palaia-update}
 
-palaias eigene Add-ons (Browser, Finance und X) kommen mit einem Katalog:
+palaias eigene Add-ons (Browser, Finance, X und als Beta Telefon) kommen mit einem Katalog:
 welche Version jedes Add-ons palaia anbietet und nach welchen Einstellungen
 es fragt. Dein Server lädt den aktuellen Katalog online von palaia, etwa
 einmal pro Stunde, während du die Seite Add-ons nutzt. So erscheint eine neue
@@ -282,7 +283,7 @@ zu warten.
 ## Der Browser {#the-browser}
 
 **Browser** ist palaias erstes eigenes Add-on (die anderen sind
-[Finance](#finance) und [X](#x)). Es gibt deinen KI-Apps einen echten
+[Finance](#finance), [X](#x) und die Beta von [Telefon](#phone-beta)). Es gibt deinen KI-Apps einen echten
 Browser, der bei deinen Websites angemeldet bleibt. So kann eine KI-App
 etwas nachschlagen, ein Formular ausfüllen oder eine Seite hinter deinem
 Login lesen. Du findest ihn unter **Add-ons › Entdecken** und installierst
@@ -399,6 +400,13 @@ bedienen kann. Prüf das Konto und den genauen Text, bevor du freigibst. Jede
 Freigabe gilt einmal, in derselben Sitzung, für fünf Minuten. Läuft das
 Veröffentlichen in eine Zeitüberschreitung, prüf deine Timeline, bevor du
 es noch einmal versuchst. Antworten und Profiländerungen sind nicht möglich.
+
+## Telefon (Beta) {#phone-beta}
+
+**Telefon** ist eine frühe Beta: Du probierst einen Sprachchat im Browser
+aus, mit einem Telefon, das auf deinem eigenen Server läuft. Es kann keine
+Telefonnummern anrufen und hat keine Einstellungen. Du findest es unter
+**Add-ons › Stöbern** und installierst es wie jedes andere Add-on.
 
 ## Wenn hier nichts passt {#if-nothing-here-fits}
 

@@ -114,6 +114,20 @@ async def test_webhook_delivery(routed: FakeRoutes, gateway: FakeGateway) -> Non
     await delivery._client.aclose()  # noqa: SLF001
 
 
+async def test_import_from_a_service(
+    routed: FakeRoutes, gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from palaia_hub.importers import live
+    from palaia_hub.importers.api_live import open_service
+
+    monkeypatch.setattr(live, "RETRY_DELAYS", (0.0, 0.0))
+    reader = live.api_readers()["hindsight"]
+    async with open_service(reader, f"https://{PUBLIC}", "key", name="x") as service:
+        with pytest.raises(live.LiveImportError):
+            await service.ask("GET", "/v1/default/banks")
+    _reached(gateway, f"{PUBLIC}:443")
+
+
 async def test_sign_in_provider(routed: FakeRoutes, gateway: FakeGateway) -> None:
     from palaia_hub.oauth.errors import OAuthError
     from palaia_hub.oauth.idp import HttpxIdpHttp

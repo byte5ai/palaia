@@ -609,7 +609,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       expect(screen.queryByLabelText(/export file/i, { selector: "input" })).toBeNull();
       await screen.findByRole("option", { name: "My notes" });
       fireEvent.click(screen.getByRole("button", { name: "Check" }));
-      expect(await screen.findByText(/4 of 9 notes read/)).toBeTruthy();
+      expect(await screen.findByText(/4 of 9 items read/)).toBeTruthy();
       expect(calls.create).toHaveBeenCalledWith("notes", { source: "basic-memory", server: "bm" });
       calls.set({ state: "open", staged: true, preview_counts: COUNTS });
       expect(
@@ -636,7 +636,8 @@ describe("Memories › Import (issue 739, 782)", () => {
       fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
         target: { value: ADDRESS },
       });
-      fireEvent.change(screen.getByLabelText(/^Access key/), { target: { value: "k3y" } });
+      // Pasted with a space at its end, as copying often leaves one.
+      fireEvent.change(screen.getByLabelText(/^Access key/), { target: { value: "k3y " } });
       fireEvent.click(check);
       await waitFor(() => expect(calls.create).toHaveBeenCalled());
       expect(store).toHaveBeenCalledWith(SERVER.key, "k3y");
@@ -700,7 +701,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       await choose();
       await screen.findByRole("option", { name: "My notes" });
       fireEvent.click(screen.getByRole("button", { name: "Check" }));
-      await screen.findByText(/4 of 9 notes read/);
+      await screen.findByText(/4 of 9 items read/);
       calls.set({ state: "open", error: "The connection to My notes failed" });
       expect(
         await screen.findByText("The connection to My notes failed", {}, { timeout: 3000 }),
@@ -708,6 +709,61 @@ describe("Memories › Import (issue 739, 782)", () => {
       expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Read again" }));
       await waitFor(() => expect(calls.preview).toHaveBeenCalledTimes(2));
+    });
+
+    describe("a service read with an access key", () => {
+      const ZEP = "https://api.example.com/v4";
+
+      async function chooseService(extra: Partial<ImportSources["sources"][number]>) {
+        setLanguages(["en-US"]);
+        const calls = live();
+        const servers = vi.spyOn(api, "liveServers");
+        const store = vi.spyOn(api, "storeSecret");
+        vi.spyOn(api, "importSources").mockResolvedValue({
+          ...SOURCES,
+          sources: [
+            { name: "zep", label: "Zep", live: true, live_kind: "api", example_url: ZEP, ...extra },
+          ],
+        });
+        mount();
+        await screen.findByRole("option", { name: "Zep" });
+        fireEvent.change(screen.getByLabelText("Comes from"), { target: { value: "zep" } });
+        return { ...calls, servers, store };
+      }
+
+      it("fills in the hosted address and hands the key over with the import only", async () => {
+        const calls = await chooseService({ address: ZEP, key_required: true });
+        expect(screen.getByLabelText<HTMLInputElement>(/Address of Zep/).value).toBe(ZEP);
+        const check = screen.getByRole("button", { name: "Check" });
+        expect(check).toBeDisabled();
+        const key = screen.getByLabelText<HTMLInputElement>(/^Access key/);
+        expect(key.type).toBe("password");
+        fireEvent.change(key, { target: { value: "k3y" } });
+        fireEvent.click(check);
+        expect(await screen.findByText(/4 of 9 items read/)).toBeTruthy();
+        expect(calls.create).toHaveBeenCalledExactlyOnceWith("notes", {
+          source: "zep",
+          address: ZEP,
+          access_key: "k3y",
+        });
+        expect(calls.servers).not.toHaveBeenCalled();
+        expect(calls.store).not.toHaveBeenCalled();
+      });
+
+      it("asks for the address of a service without a hosted one, the key being optional", async () => {
+        const calls = await chooseService({ address: "", key_required: false });
+        const check = screen.getByRole("button", { name: "Check" });
+        expect(check).toBeDisabled();
+        fireEvent.change(screen.getByLabelText(/Address of Zep/), { target: { value: ZEP } });
+        fireEvent.click(check);
+        await waitFor(() =>
+          expect(calls.create).toHaveBeenCalledWith("notes", {
+            source: "zep",
+            address: ZEP,
+            access_key: "",
+          }),
+        );
+      });
     });
   });
 });

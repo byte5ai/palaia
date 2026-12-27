@@ -5,9 +5,9 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "6d284347b1"
-  four-ways-in: "6d75c1ca76"
-  every-source: "71cf0e2b8b"
+  what-you-can-count-on: "a02b800757"
+  four-ways-in: "63a61cf7fa"
+  every-source: "82fd4c14db"
 ---
 
 I tuoi strumenti di AI e le tue app di note sanno già molto di te e del tuo lavoro.
@@ -72,9 +72,11 @@ dettagli qui sotto.
   proporti queste modifiche da approvare, oppure lasciare tutto com'è. Non viene
   cancellato nulla e ogni modifica si può annullare (vedi [Riordina la tua
   memoria](/tidy-up/)).
-- **Password e chiavi restano a te.** Dove uno strumento ha bisogno di una chiave per
-  esportare, l'esportazione la fai sul tuo computer; a palaia arrivano solo i file
-  esportati.
+- **La tua AI non vede mai una password o una chiave.** Dove uno strumento ha bisogno
+  di una chiave per esportare, l'esportazione la fai sul tuo computer e a palaia
+  arrivano solo i file esportati. Oppure inserisci tu la chiave nella pagina di
+  importazione (vedi sotto **Collega palaia al vecchio strumento**): il tuo hub la
+  conserva cifrata mentre legge e poi la elimina.
 
 ## Quattro strade {#four-ways-in}
 
@@ -91,8 +93,10 @@ La tua AI sceglie quella adatta; puoi anche sceglierne una tu.
   direttamente**, e prendi un server che palaia conosce già oppure inserisci
   l'indirizzo che usa la tua app di AI. Se chiede l'accesso, lo fai lì; il tuo hub conserva l'accesso cifrato finché non rimuovi il
   collegamento in **Add-on**. palaia
-  legge da sola tutte le note e lì non cambia nulla. Se non riesce a leggere
-  tutto, non importa nulla e dice perché. Il tuo hub deve poter raggiungere
+  legge da sola tutte le note e lì non cambia nulla. I fatti di MemPalace entrano
+  allo stesso modo. Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory e Zep
+  chiedono invece una chiave di accesso, che crei nello strumento e inserisci
+  accanto al suo indirizzo. Se palaia non riesce a leggere tutto, non importa nulla e dice perché. Il tuo hub deve poter raggiungere
   l'indirizzo; uno strumento che gira solo sul tuo computer entra per una
   delle altre strade.
 - **Carica l'esportazione nella dashboard.** Se usi la tua AI solo in un browser o sul
@@ -132,19 +136,19 @@ strumento non offre alcuna esportazione.
 |---|---|---|
 | palaia v2 | supportato | La cartella `.palaia/` della tua installazione v2. |
 | basic-memory | supportato | Collega palaia direttamente, oppure la sua cartella di progetto, per impostazione predefinita `~/basic-memory`. |
-| Fatti di MemPalace (il suo grafo della conoscenza) | supportato | Un elenco dei suoi fatti, che la tua AI crea con gli strumenti di MemPalace. |
+| Fatti di MemPalace (il suo grafo della conoscenza) | supportato | Collega palaia direttamente, oppure un elenco dei suoi fatti, che la tua AI crea con gli strumenti di MemPalace. |
 | Cassetti di MemPalace | supportato | La cartella che scrive `mempalace export`. |
-| Mem0 | supportato | Un elenco che la tua AI ti aiuta a creare sul tuo computer, così la tua chiave resta lì. |
-| Zep | supportato | Un elenco che la tua AI ti aiuta a creare sul tuo computer con gli strumenti di Zep, così la tua chiave resta lì. |
+| Mem0 | supportato | Collega palaia direttamente al servizio ospitato di Mem0, oppure un elenco che la tua AI ti aiuta a creare sul tuo computer, così la tua chiave resta lì. |
+| Zep | supportato | Collega palaia direttamente, oppure un elenco che la tua AI ti aiuta a creare sul tuo computer con gli strumenti di Zep, così la tua chiave resta lì. |
 | Graphiti | supportato | Un elenco creato dove gira la tua app, con le funzioni di lettura di Graphiti. |
-| Supermemory | supportato | Un elenco che la tua AI ti aiuta a creare sul tuo computer, così la tua chiave resta lì. |
+| Supermemory | supportato | Collega palaia direttamente, oppure un elenco che la tua AI ti aiuta a creare sul tuo computer, così la tua chiave resta lì. |
 | Memoria LanceDB di OpenClaw (plugin `memory-lancedb`) | supportato | Un elenco che la tua AI crea con `openclaw ltm list` di OpenClaw sul tuo computer, un file per agente. |
 | Memoria Honcho di OpenClaw (plugin `openclaw-honcho`) | supportato | Un elenco che la tua AI ti aiuta a creare sul tuo computer, come per Honcho con Hermes. |
 | Standing intents di OpenClaw | supportato | Un elenco che la tua AI crea dal Gateway di OpenClaw in funzione sul tuo computer, un file per agente; la sua chiave resta lì. |
 | File agente di Letta (`.af`) | supportato | Il file `.af` che esporta Letta; entrano i suoi blocchi di memoria, non la cronologia della chat. |
-| Provider di memoria Honcho di Hermes | supportato | Un elenco che la tua AI ti aiuta a creare sul tuo computer, così la tua chiave resta lì. |
-| Provider di memoria Hindsight di Hermes | supportato | Un elenco creato con lo strumento a riga di comando di Hindsight. |
-| Provider di memoria OpenViking di Hermes | supportato | Il pacchetto che scrive `ov export` di OpenViking. |
+| Provider di memoria Honcho di Hermes | supportato | Collega palaia direttamente, oppure un elenco che la tua AI ti aiuta a creare sul tuo computer, così la tua chiave resta lì. |
+| Provider di memoria Hindsight di Hermes | supportato | Collega palaia direttamente, oppure un elenco creato con lo strumento a riga di comando di Hindsight. |
+| Provider di memoria OpenViking di Hermes | supportato | Collega palaia direttamente, oppure il pacchetto che scrive `ov export` di OpenViking. |
 | Provider di memoria Holographic di Hermes | supportato | Un elenco creato con la mappa della memoria di Holographic, dove gira Hermes. |
 | Claude Code | supportato | I suoi file di memoria e di istruzioni in `~/.claude/` e nei tuoi progetti. |
 | OpenAI Codex | supportato | Le sue memorie in `~/.codex/`. |
@@ -169,7 +173,7 @@ strumento non offre alcuna esportazione.
 | Joplin JEX | supportato | Un file JEX estratto in una cartella, oppure l'esportazione RAW di Joplin. |
 | Notion | supportato | L'esportazione di Notion come Markdown & CSV, in un'unica importazione: la dashboard, la riga di comando o una sessione di importazione della tua AI. |
 | Evernote | supportato | File `.enex` esportati dall'app desktop di Evernote. |
-| Roam Research | supportato | La sua esportazione JSON. |
+| Roam Research | supportato | Collega palaia direttamente, oppure la sua esportazione JSON. |
 | Bear | supportato | Un backup di Bear (`.bear2bk`): File, Backup Notes. |
 | Apple Notes | supportato | La cartella che lo script di esportazione di palaia scrive sul tuo Mac; lo script te lo dà la tua AI. |
 | Qualsiasi cartella Markdown | supportato | Qualsiasi cartella di file `.md`. |

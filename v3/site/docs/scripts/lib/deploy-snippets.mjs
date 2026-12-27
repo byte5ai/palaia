@@ -29,16 +29,17 @@ const FENCE_RE = /```bash\n([\s\S]*?)```/g;
 
 /**
  * `v3/VERSION`'s content — the single source of truth the onboarding page
- * reads to decide whether the release-candidate channel note applies. A
- * pre-release carries a SemVer suffix (`-rc2`, `-beta1`), the same test
- * `server/tests/test_version_drift.py` uses to gate every `rc-channel-note`.
+ * reads to decide whether the release-candidate channel note applies: only
+ * before 3.0.0, the first final release, while `:stable` did not exist. The
+ * same test `server/tests/test_version_drift.py` uses to gate every
+ * `rc-channel-note`.
  */
 export function loadVersion() {
   return readFileSync(path.join(V3_ROOT, "VERSION"), "utf8").trim();
 }
 
 export function isPrerelease() {
-  return loadVersion().includes("-");
+  return loadVersion().startsWith("3.0.0-");
 }
 
 /**

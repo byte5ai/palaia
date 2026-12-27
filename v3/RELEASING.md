@@ -186,6 +186,19 @@ no dates filled in before the release.
       is what `deploy/pi-image/README.md` and `BOOT-TEST.md` tell people to
       flash. A release without that asset is not finished.
 
+### A candidate of a later version (`3.1.0-rc1`)
+
+The `stable` channel exists since 3.0.0, so a later candidate is published on
+`beta` next to it and nobody gets it without choosing test versions. The
+steps are those above with these differences:
+
+- `DEFAULT_CHANNEL`, the `docker run` commands and the install docs stay on
+  `stable`, and there is no `rc-channel-note`; `test_version_drift.py` checks
+  both.
+- The root README and `v3/README.md` keep naming the newest final release and
+  add one sentence with the candidate's version. The final release removes it.
+- The release notes say how to get the candidate and what was not tested.
+
 ## 4. After the tag: what becomes reachable
 
 - [ ] `docker pull ghcr.io/byte5ai/palaia:stable` now serves `3.0.0`

@@ -5,6 +5,9 @@
  * asking it: one that refuses gets the sign-in dialog of the Add-ons page
  * (SPEC-706), unless an access key was entered, which goes into the hub's
  * secret store and never comes back here.
+ *
+ * `ImportService` is the same step for a service read through its own API:
+ * its address, filled in where there is a hosted one, and its access key.
  */
 import { useEffect, useState } from "react";
 
@@ -88,20 +91,21 @@ export function ImportLive({
   async function connect(): Promise<string | null> {
     const existing = await api.listGatewayUpstreams();
     const url = address.trim();
+    const typedKey = accessKey.trim();
     const same = existing.find((upstream) => upstream.kind === "http" && upstream.target === url);
-    if (same && !accessKey) {
+    if (same && !typedKey) {
       return askSignIn(same) ? null : same.key;
     }
     const key = freeKey(source, new Set(existing.map((upstream) => upstream.key)));
     const base = { key, kind: "http" as const, display_name: `${label} (${hostOf(url)})`, url };
-    if (accessKey) await api.storeSecret(key, accessKey);
+    if (typedKey) await api.storeSecret(key, typedKey);
     let connected: GatewayUpstream;
     try {
       connected = await api.connectGatewayUpstream(
-        accessKey ? { ...base, auth: { secret_name: key } } : base,
+        typedKey ? { ...base, auth: { secret_name: key } } : base,
       );
     } catch (err) {
-      if (accessKey) await api.deleteUnusedSecret(key).catch(() => undefined);
+      if (typedKey) await api.deleteUnusedSecret(key).catch(() => undefined);
       throw err;
     }
     if (connected.up) {
@@ -110,12 +114,12 @@ export function ImportLive({
     }
     // Nothing that does not work stays behind.
     await api.disconnectGatewayUpstream(key);
-    if (accessKey) await api.deleteUnusedSecret(key);
+    if (typedKey) await api.deleteUnusedSecret(key);
     if (!connected.sign_in_refused) {
       setProblem(t.liveNoAnswer(connected.status));
       return null;
     }
-    if (accessKey) {
+    if (typedKey) {
       setProblem(t.liveKeyRefused);
       return null;
     }
@@ -231,6 +235,64 @@ export function ImportLive({
           }}
         />
       ) : null}
+    </>
+  );
+}
+
+export function ImportService({
+  label,
+  address: initial,
+  exampleUrl,
+  keyRequired,
+  disabled,
+  checking,
+  onReady,
+}: {
+  label: string;
+  /** Where the hosted service answers, "" when there is none. */
+  address: string;
+  exampleUrl: string;
+  keyRequired: boolean;
+  disabled: boolean;
+  checking: boolean;
+  onReady: (address: string, accessKey: string) => void;
+}) {
+  const t = useMessages(importMessages);
+  const [address, setAddress] = useState(initial);
+  const [accessKey, setAccessKey] = useState("");
+  return (
+    <>
+      <LabeledInput
+        label={t.liveAddressLabel(label)}
+        hint={initial ? t.serviceHostedHint : t.serviceAddressHint(exampleUrl)}
+        type="url"
+        inputMode="url"
+        value={address}
+        disabled={disabled}
+        onChange={(event) => setAddress(event.target.value)}
+      />
+      <LabeledInput
+        label={t.liveKeyLabel}
+        hint={t.serviceKeyHint(label)}
+        optional={!keyRequired}
+        type="password"
+        autoComplete="new-password"
+        value={accessKey}
+        disabled={disabled}
+        onChange={(event) => setAccessKey(event.target.value)}
+      />
+      <p className="t-sm t-muted">{t.serviceReadOnly(label)}</p>
+      <div className="row">
+        <Button
+          variant="primary"
+          disabled={disabled || !hostOf(address) || (keyRequired && !accessKey.trim())}
+          onClick={() => {
+            onReady(address.trim(), accessKey);
+          }}
+        >
+          {checking ? t.checking : t.check}
+        </Button>
+      </div>
     </>
   );
 }

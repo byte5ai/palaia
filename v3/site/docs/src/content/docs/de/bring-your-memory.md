@@ -5,9 +5,9 @@ translated_from:
   _frontmatter: "5de1c9086a"
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
-  what-you-can-count-on: "6d284347b1"
-  four-ways-in: "6d75c1ca76"
-  every-source: "71cf0e2b8b"
+  what-you-can-count-on: "a02b800757"
+  four-ways-in: "63a61cf7fa"
+  every-source: "82fd4c14db"
 ---
 
 Deine KI-Apps und Notiz-Apps wissen schon eine Menge über dich und deine
@@ -77,9 +77,12 @@ dieselbe Anleitung, du musst die Details unten also nicht kennen.
   vorschlagen, damit du entscheidest, oder alles lassen, wie es ist. Es wird
   nichts gelöscht, und jede Änderung lässt sich rückgängig machen (siehe
   [Dein Gedächtnis aufräumen](/tidy-up/)).
-- **Passwörter und Schlüssel bleiben bei dir.** Wo ein Tool für den Export
-  einen Schlüssel braucht, führst du den Export auf deinem eigenen Computer
-  aus; nur die exportierten Dateien kommen bei palaia an.
+- **Deine KI sieht nie ein Passwort oder einen Schlüssel.** Wo ein Tool für
+  den Export einen Schlüssel braucht, führst du den Export auf deinem eigenen
+  Computer aus, und nur die exportierten Dateien kommen bei palaia an. Oder
+  du gibst den Schlüssel selbst auf der Import-Seite ein (siehe unten
+  **palaia direkt mit dem alten Tool verbinden**): Dein Hub bewahrt ihn
+  verschlüsselt auf, solange er liest, und löscht ihn dann.
 
 ## Vier Wege hinein {#four-ways-in}
 
@@ -100,7 +103,10 @@ Deine KI wählt den passenden; du kannst auch selbst einen nehmen.
   es eine Anmeldung verlangt, meldest du dich dort an; dein Hub bewahrt
   die Anmeldung verschlüsselt auf, bis du die Verbindung unter **Add-ons**
   entfernst. palaia liest alle
-  Notizen selbst und ändert dort nichts. Kann es nicht alles lesen,
+  Notizen selbst und ändert dort nichts. Die Fakten von MemPalace kommen
+  genauso herein. Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory und
+  Zep brauchen statt einer Anmeldung einen Zugangsschlüssel, den du im Tool
+  erstellst und neben der Adresse eingibst. Kann palaia nicht alles lesen,
   importiert es nichts und sagt, warum. Dein Hub muss die Adresse erreichen;
   ein Tool, das nur auf deinem Rechner läuft, kommt auf einem der anderen
   Wege herein.
@@ -144,19 +150,19 @@ Tool bietet überhaupt keinen Export.
 |---|---|---|
 | palaia v2 | unterstützt | Der Ordner `.palaia/` deiner v2-Installation. |
 | basic-memory | unterstützt | palaia direkt damit verbinden, oder sein Projektordner, standardmäßig `~/basic-memory`. |
-| MemPalace-Fakten (sein Wissensgraph) | unterstützt | Eine Liste seiner Fakten, die deine KI mit den eigenen Tools von MemPalace erstellt. |
+| MemPalace-Fakten (sein Wissensgraph) | unterstützt | palaia direkt damit verbinden, oder eine Liste seiner Fakten, die deine KI mit den eigenen Tools von MemPalace erstellt. |
 | MemPalace-Schubladen | unterstützt | Der Ordner, den `mempalace export` schreibt. |
-| Mem0 | unterstützt | Eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer erstellst, damit dein Schlüssel dort bleibt. |
-| Zep | unterstützt | Eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer mit Zeps eigenen Tools erstellst, damit dein Schlüssel dort bleibt. |
+| Mem0 | unterstützt | palaia direkt mit dem gehosteten Dienst von Mem0 verbinden, oder eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer erstellst, damit dein Schlüssel dort bleibt. |
+| Zep | unterstützt | palaia direkt damit verbinden, oder eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer mit Zeps eigenen Tools erstellst, damit dein Schlüssel dort bleibt. |
 | Graphiti | unterstützt | Eine Liste, erstellt dort, wo deine App läuft, mit Graphitis eigenen Lesefunktionen. |
-| Supermemory | unterstützt | Eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer erstellst, damit dein Schlüssel dort bleibt. |
+| Supermemory | unterstützt | palaia direkt damit verbinden, oder eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer erstellst, damit dein Schlüssel dort bleibt. |
 | OpenClaw-LanceDB-Gedächtnis (Plugin `memory-lancedb`) | unterstützt | Eine Liste, die deine KI mit OpenClaws `openclaw ltm list` auf deinem Computer erstellt, eine Datei pro Agent. |
 | OpenClaw-Honcho-Gedächtnis (Plugin `openclaw-honcho`) | unterstützt | Eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer erstellst, wie bei Honcho mit Hermes. |
 | OpenClaw Standing Intents | unterstützt | Eine Liste, die deine KI aus dem laufenden Gateway von OpenClaw auf deinem Computer erstellt, eine Datei pro Agent; sein Schlüssel bleibt dort. |
 | Letta-Agentendatei (`.af`) | unterstützt | Die `.af`-Datei, die Letta exportiert; ihre Gedächtnisblöcke kommen herein, nicht der Chatverlauf. |
-| Hermes-Gedächtnisanbieter Honcho | unterstützt | Eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer erstellst, damit dein Schlüssel dort bleibt. |
-| Hermes-Gedächtnisanbieter Hindsight | unterstützt | Eine Liste, erstellt mit dem eigenen Kommandozeilen-Tool von Hindsight. |
-| Hermes-Gedächtnisanbieter OpenViking | unterstützt | Das Paket, das OpenVikings eigenes `ov export` schreibt. |
+| Hermes-Gedächtnisanbieter Honcho | unterstützt | palaia direkt damit verbinden, oder eine Liste, die du mit Hilfe deiner KI auf deinem eigenen Computer erstellst, damit dein Schlüssel dort bleibt. |
+| Hermes-Gedächtnisanbieter Hindsight | unterstützt | palaia direkt damit verbinden, oder eine Liste, erstellt mit dem eigenen Kommandozeilen-Tool von Hindsight. |
+| Hermes-Gedächtnisanbieter OpenViking | unterstützt | palaia direkt damit verbinden, oder das Paket, das OpenVikings eigenes `ov export` schreibt. |
 | Hermes-Gedächtnisanbieter Holographic | unterstützt | Eine Liste, erstellt mit Holographics eigener Gedächtniskarte dort, wo Hermes läuft. |
 | Claude Code | unterstützt | Seine Gedächtnis- und Anweisungsdateien in `~/.claude/` und in deinen Projekten. |
 | OpenAI Codex | unterstützt | Seine Erinnerungen in `~/.codex/`. |
@@ -181,7 +187,7 @@ Tool bietet überhaupt keinen Export.
 | Joplin JEX | unterstützt | Eine JEX-Datei, in einen Ordner entpackt, oder Joplins RAW-Export. |
 | Notion | unterstützt | Notions Export als Markdown & CSV, in einem Import: das Dashboard, die Kommandozeile oder eine Import-Sitzung deiner KI. |
 | Evernote | unterstützt | `.enex`-Dateien, exportiert aus der Evernote-Desktop-App. |
-| Roam Research | unterstützt | Sein JSON-Export. |
+| Roam Research | unterstützt | palaia direkt damit verbinden, oder sein JSON-Export. |
 | Bear | unterstützt | Ein Bear-Backup (`.bear2bk`): File, Backup Notes. |
 | Apple Notes | unterstützt | Der Ordner, den palaias Export-Skript auf deinem Mac schreibt; das Skript gibt dir deine KI. |
 | Jeder Markdown-Ordner | unterstützt | Jeder Ordner mit `.md`-Dateien. |

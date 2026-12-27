@@ -25,8 +25,9 @@ one of the sources below.
 - Never delete, move or change anything in the source.
 - Never ask for, paste or send a password, API key or token, and never send
   files that hold one (`.env`, `auth.json`, `settings.json`, credentials).
-  A source that needs a key is exported on the user's own computer; only
-  the exported files reach palaia.
+  A source that needs a key is exported on the user's own computer, so only
+  the exported files reach palaia, or the user enters the key themselves in
+  the palaia dashboard (step 2, **Connect directly**).
 - An import only adds. Notes land under `imported/<source>/` in the chosen
   memory; what a chat app or a memory database claimed about the user lands
   in `inbox/` as entries for review, which palaia files or drops later.
@@ -54,12 +55,14 @@ fits:
 - **You can read files on the computer that holds the source** (Claude
   Code, Codex, Gemini CLI, a desktop app with file access): read what the
   table names and send it (step 3). Ask before reading outside the project.
-- **palaia can read the source itself** (basic-memory, when it runs as a
-  server the palaia server can reach, for example a connector of the user's
-  AI app): the user opens the palaia dashboard, **Memories › Import**,
-  chooses basic-memory and **Connect directly**, picks or enters its address
-  and signs in there. palaia reads all notes without an export and shows the
-  same preview. Prefer this to copying notes through the chat.
+- **palaia can read the source itself**, when the palaia server can reach
+  it: the user opens the palaia dashboard, **Memories › Import**, chooses the
+  source and **Connect directly**. basic-memory and MemPalace (its facts), as
+  a server the user's AI app may already use: they pick or enter its address
+  and sign in there. Hindsight, Honcho, Mem0 (hosted), OpenViking, Roam,
+  Supermemory and Zep: they enter an access key, which palaia removes after
+  reading. palaia reads everything without an export and shows the same
+  preview. Prefer this to copying notes through the chat.
 - **You can only chat** (claude.ai, ChatGPT, Gemini on the web or phone):
   for a chat app's memory, give the user its export prompt (its steps); they
   paste it into a new chat in that app and paste the answer back to you

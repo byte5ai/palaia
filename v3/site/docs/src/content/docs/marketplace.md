@@ -14,7 +14,7 @@ way they all already share your memory.
 The dashboard's **Add-ons** page shows what you have installed first, and
 **Browse** lists what's available, each entry showing what it does, who
 published it (when that is known), and where it comes from. Only palaia's
-own add-ons (Browser, Finance and X) are marked **Reviewed by palaia** —
+own add-ons (Browser, Finance, X and, as a beta, Phone) are marked **Reviewed by palaia** —
 palaia's own review, not a guarantee about what the tool itself does once
 running. An add-on from a list your server follows is marked **From your
 add-on list**, and one you added yourself **Added by you**. palaia vouches
@@ -214,7 +214,7 @@ you did not approve is not connected, and palaia says what to do.
 
 ## New add-on versions without a palaia update
 
-palaia's own add-ons (Browser, Finance and X) come with a catalog: which
+palaia's own add-ons (Browser, Finance, X and, as a beta, Phone) come with a catalog: which
 version of each add-on palaia offers and which settings it asks for. Your
 server loads the current catalog from palaia online, about once an hour
 while you use the Add-ons page, so a new version of one of these add-ons
@@ -238,8 +238,7 @@ shows up as an update without waiting for the next palaia version.
 
 ## The browser
 
-**Browser** is palaia's first own add-on (the others are [Finance](#finance)
-and [X](#x)). It gives your AI apps a real
+**Browser** is palaia's first own add-on (the others are [Finance](#finance), [X](#x) and the beta of [Phone](#phone-beta)). It gives your AI apps a real
 browser that stays signed in to your websites, so an AI app can look
 something up, fill in a form or read a page behind your login. Find it under
 **Add-ons › Browse** and install it like any other add-on.
@@ -343,6 +342,13 @@ Use the local approval page on a device your agent cannot operate. Check
 the account and exact text before approving. Each approval works once in
 the same session for five minutes. If publishing times out, check your
 timeline before trying again. Replies and profile changes are unavailable.
+
+## Phone (Beta)
+
+**Phone** is an early beta: you try out a voice chat in the browser with a
+phone that runs on your own server. It cannot call phone numbers, and it has
+no settings. Find it under **Add-ons › Browse** and install it like any
+other add-on.
 
 ## If nothing here fits
 

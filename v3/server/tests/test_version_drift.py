@@ -57,6 +57,14 @@ def _read_version_file() -> str:
     return (V3_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 
 
+def _before_the_first_final_release() -> bool:
+    """Whether only pre-releases of palaia v3 exist, so the ``stable`` channel
+    does not. It has existed since 3.0.0: a candidate of a later version is
+    published on ``beta`` next to it, and every install path stays on
+    ``stable``."""
+    return _read_version_file().startswith("3.0.0-")
+
+
 def test_version_file_exists_and_is_valid_semver() -> None:
     version = _read_version_file()
     assert _SEMVER_RE.match(version), (
@@ -119,7 +127,7 @@ def test_mcpb_build_script_never_hardcodes_a_release_version() -> None:
 #: adjust pin the `stable` channel tag and add a note to use `beta` instead;
 #: install.sh (see ``_UNATTENDED_CHANNEL_FILES`` below) defaults to `beta`
 #: directly and its note explains that the final tag flips it to `stable`.
-#: Either way the note is present only while `VERSION` is a pre-release. The
+#: Either way the note is present only before 3.0.0, the first final. The
 #: generated Synology page is included: its generator emits the note.
 #: get-palaia.sh is not: it finds the newest release itself and falls back to
 #: the newest test version while there is none (issue #783), so it behaves the
@@ -144,13 +152,13 @@ _RC_CHANNEL_NOTE_FILES = (
 )
 
 
-def test_rc_channel_notes_exist_exactly_while_version_is_a_prerelease() -> None:
+def test_rc_channel_notes_exist_exactly_before_the_first_final_release() -> None:
     """During an RC the `stable` image does not exist (the release workflow
     only creates it on the final tag), yet every install path pins it —
     so each carries an `rc-channel-note` pointing at `beta`. The note must
-    be present while `VERSION` is a pre-release and gone once it is not:
+    be present until the first final release, 3.0.0, and stay away after it:
     RELEASING.md §3 lists removing them, and this is what enforces it."""
-    prerelease = "-" in _read_version_file()
+    prerelease = _before_the_first_final_release()
     for relative in _RC_CHANNEL_NOTE_FILES:
         text = (V3_ROOT / relative).read_text(encoding="utf-8")
         present = "rc-channel-note" in text
@@ -172,7 +180,7 @@ def test_compose_pins_the_stable_channel_tag_not_a_literal_version() -> None:
 #: *exists at the moment it runs* — a `stable` alias that the release workflow
 #: only creates on the final tag would 404 mid-install. install.sh
 #: (`get.palaia.ai/docker`) has a fixed default, so it matches `VERSION`
-#: directly — `beta` during a pre-release, `stable` once final — the same
+#: directly — `beta` before 3.0.0, `stable` ever since — the same
 #: reasoning ``test_home_assistant_addon_version_is_this_version`` applies to
 #: the HA add-on, and the Pi image takes the same line (release-channel.sh).
 #: `RELEASING.md` §3 flips it on the final tag; this test is what forces that
@@ -185,7 +193,7 @@ _DEFAULT_CHANNEL_RE = re.compile(r'^DEFAULT_CHANNEL="([a-z]+)"$', re.M)
 
 def test_unattended_install_paths_pin_the_channel_matching_version() -> None:
     version = _read_version_file()
-    expected = "beta" if "-" in version else "stable"
+    expected = "beta" if _before_the_first_final_release() else "stable"
     for relative in _UNATTENDED_CHANNEL_FILES:
         text = (V3_ROOT / relative).read_text(encoding="utf-8")
         channels = _DEFAULT_CHANNEL_RE.findall(text)
@@ -237,7 +245,7 @@ def test_the_readme_quick_start_commands_pull_a_tag_that_exists_now() -> None:
     pre-release, `stable` once final — like the installers' DEFAULT_CHANNEL.
     RELEASING.md §3 flips them together on the final tag."""
     version = _read_version_file()
-    expected = "beta" if "-" in version else "stable"
+    expected = "beta" if _before_the_first_final_release() else "stable"
     readme = (V3_ROOT / "deploy" / "README.md").read_text(encoding="utf-8")
     quick_start = readme[
         readme.index("## Quick start") : readme.index("\n## ", readme.index("## Quick start") + 1)
@@ -367,8 +375,8 @@ def test_release_candidate_wording_is_gone_once_version_is_final() -> None:
 #: 2026-09-29): 3.0.0-rc3 was cut with the root README still naming rc2 and
 #: how-it-works still naming rc1.
 _DOCS_NAMING_THE_CURRENT_VERSION: tuple[tuple[str, str], ...] = (
-    ("../README.md", r"release candidate \(`([^`]+)`\)"),
-    ("README.md", r"release candidate \(`([^`]+)`"),
+    ("../README.md", r"test version of the next release is `([^`]+)`"),
+    ("README.md", r"test version of the next release is\s+`([^`]+)`"),
     ("docs/how-it-works.md", r"ships in `([^`]+)`"),
 )
 
@@ -380,9 +388,8 @@ def test_readmes_and_docs_name_this_version(relative: str, pattern: str) -> None
     match = re.search(pattern, text)
     if match is None:
         if "-" not in version:
-            # A final release drops the "release candidate" wording entirely
-            # (test_release_candidate_wording_is_gone_once_version_is_final).
-            pytest.skip(f"{relative} names no release candidate for the final {version!r}")
+            # A final release drops the sentence about the test version.
+            pytest.skip(f"{relative} names no test version for the final {version!r}")
         raise AssertionError(f"{relative} no longer names the current version ({pattern!r})")
     assert match.group(1) == version, (
         f"{relative} names {match.group(1)!r}, but v3/VERSION is {version!r} — update it "

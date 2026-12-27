@@ -94,6 +94,10 @@ _T = define_messages(
                 "hub has no secret store. Fix: run the hub with a home directory "
                 "it can write to."
             ),
+            "secret_unusable": (
+                "The access key of {name} (secret {secret!r}) holds characters no key "
+                "has, such as a line break. Copy the key again and enter it anew."
+            ),
             "secret_missing": (
                 "{name} needs a secret called {secret!r}, which is "
                 "not stored yet. Fix: add it under Settings (it is written once "
@@ -128,6 +132,11 @@ _T = define_messages(
                 "{name} braucht das gespeicherte Geheimnis {secret!r}, aber dieser Hub hat "
                 "keinen Geheimnisspeicher. Starte den Hub mit einem Home-Verzeichnis, in das "
                 "er schreiben kann."
+            ),
+            "secret_unusable": (
+                "Der Zugangsschlüssel von {name} (Geheimnis {secret!r}) enthält Zeichen, die "
+                "kein Schlüssel hat, etwa einen Zeilenumbruch. Kopiere ihn noch einmal und "
+                "gib ihn neu ein."
             ),
             "secret_missing": (
                 "{name} braucht ein Geheimnis namens {secret!r}, das noch nicht gespeichert "
@@ -166,6 +175,11 @@ _T = define_messages(
                 "almacén de secretos. Ejecuta el hub con un directorio de usuario en el que "
                 "pueda escribir."
             ),
+            "secret_unusable": (
+                "La clave de acceso de {name} (secreto {secret!r}) contiene caracteres que "
+                "ninguna clave tiene, como un salto de línea. Cópiala otra vez y vuelve a "
+                "introducirla."
+            ),
             "secret_missing": (
                 "{name} necesita un secreto llamado {secret!r}, que aún no está guardado. "
                 "Añádelo en Ajustes (se escribe una vez y no se vuelve a mostrar)."
@@ -198,6 +212,11 @@ _T = define_messages(
                 "{name} nécessite le secret enregistré {secret!r}, mais ce hub n'a pas de "
                 "stockage de secrets. Lance le hub avec un répertoire personnel où il peut "
                 "écrire."
+            ),
+            "secret_unusable": (
+                "La clé d'accès de {name} (secret {secret!r}) contient des caractères "
+                "qu'aucune clé n'a, comme un saut de ligne. Copie-la à nouveau et "
+                "ressaisis-la."
             ),
             "secret_missing": (
                 "{name} nécessite un secret nommé {secret!r}, qui n'est pas encore "
@@ -233,6 +252,11 @@ _T = define_messages(
                 "{name} richiede il segreto salvato {secret!r}, ma questo hub non ha un "
                 "archivio dei segreti. Avvia l'hub con una home directory in cui può "
                 "scrivere."
+            ),
+            "secret_unusable": (
+                "La chiave di accesso di {name} (segreto {secret!r}) contiene caratteri che "
+                "nessuna chiave ha, come un'interruzione di riga. Copiala di nuovo e "
+                "inseriscila un'altra volta."
             ),
             "secret_missing": (
                 "{name} richiede un segreto chiamato {secret!r}, che non è ancora salvato. "
@@ -444,12 +468,19 @@ def refuses_sign_in(exc: BaseException) -> bool:
     return False
 
 
+def is_header_text(value: str) -> bool:
+    """Whether ``value`` is printable ASCII, as an access key in a header is."""
+    return bool(value) and value.isascii() and value.isprintable()
+
+
 def one_line(exc: BaseException) -> str:
     """Collapse an exception into one plain-language line, credential-free.
 
     Only the exception *type* and its own message are used — never a repr of
     the client, transport or headers, any of which could carry a token.
     """
+    if "header value" in str(exc):  # it goes on to quote the header
+        return "a request header holds characters it must not"
     message = str(exc).strip().splitlines()
     text = message[0] if message else exc.__class__.__name__
     if len(text) > 200:
@@ -800,7 +831,7 @@ class UpstreamService:
         if config.kind == "http":
             headers = dict(config.headers)
             if config.auth is not None:
-                secret = self._require_secret(config, config.auth.secret_name)
+                secret = self._header_secret(config, config.auth.secret_name)
                 headers[config.auth.header] = config.auth.value_template.format(secret=secret)
             assert config.url is not None  # guaranteed by UpstreamConfig's validator
             auth = None
@@ -870,6 +901,17 @@ class UpstreamService:
         if value is None:
             raise UpstreamCredentialError(
                 _T.later("secret_missing", name=config.display_name, secret=name)
+            )
+        return value
+
+    def _header_secret(self, config: UpstreamConfig, name: str) -> str:
+        """The secret as it goes into a request header. One that cannot is
+        refused here: the HTTP client would refuse it with an error that
+        quotes the header, key included."""
+        value = self._require_secret(config, name).strip()
+        if not is_header_text(value):
+            raise UpstreamCredentialError(
+                _T.later("secret_unusable", name=config.display_name, secret=name)
             )
         return value
 

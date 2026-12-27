@@ -4,15 +4,16 @@ description: Añade una herramienta nueva a todas las apps de IA conectadas a la
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "f2c301efaa"
+  browsing-and-installing: "c347383ed3"
   changing-a-tools-settings: "e6cc8e081f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
   keeping-tools-current: "9e0b8bd034"
-  new-add-on-versions-without-a-palaia-update: "cd7555ff51"
-  the-browser: "26a3b5d41e"
+  new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
+  the-browser: "fd4615aa85"
   finance: "35994a5975"
   x: "50e5a62e7e"
+  phone-beta: "038fc24ec1"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -27,7 +28,7 @@ IA que has conectado la reciben a la vez, igual que ya comparten tu memoria.
 La página **Complementos** del panel muestra primero lo que ya tienes
 instalado, y **Explorar** lista lo que hay disponible. Cada entrada indica qué
 hace, quién lo publicó (cuando se sabe) y de dónde viene. Solo los
-complementos propios de palaia (Browser, Finance y X) llevan la marca
+complementos propios de palaia (Browser, Finance, X y, como beta, Teléfono) llevan la marca
 **Revisado por palaia**: es la revisión de palaia, no una garantía de lo que
 hace la herramienta una vez en marcha. Un complemento de una lista que sigue
 tu servidor lleva la marca **De tu lista de complementos**, y uno que añadiste
@@ -244,7 +245,7 @@ no se conecta, y palaia te dice qué hacer.
 
 ## Versiones nuevas de complementos sin actualizar palaia {#new-add-on-versions-without-a-palaia-update}
 
-Los complementos propios de palaia (Browser, Finance y X) vienen con un
+Los complementos propios de palaia (Browser, Finance, X y, como beta, Teléfono) vienen con un
 catálogo: qué versión de cada complemento ofrece palaia y qué ajustes pide.
 Tu servidor carga el catálogo actual de palaia en línea, más o menos una vez
 por hora mientras usas la página Complementos, así que una versión nueva de
@@ -273,7 +274,7 @@ próxima versión de palaia.
 ## El navegador {#the-browser}
 
 **Browser** es el primer complemento propio de palaia (los otros son
-[Finance](#finance) y [X](#x)). Da a tus apps de IA un navegador de verdad que
+[Finance](#finance), [X](#x) y la beta de [Teléfono](#phone-beta)). Da a tus apps de IA un navegador de verdad que
 mantiene tu sesión iniciada en tus sitios web, así una app de IA puede buscar
 algo, rellenar un formulario o leer una página que necesita tu inicio de
 sesión. Lo encontrarás en **Complementos › Explorar** y se instala como
@@ -390,6 +391,13 @@ manejar. Comprueba la cuenta y el texto exacto antes de aprobar. Cada
 aprobación sirve una sola vez, en la misma sesión, durante cinco minutos. Si
 la publicación agota el tiempo, revisa tu cronología antes de volver a
 intentarlo. Las respuestas y los cambios de perfil no están disponibles.
+
+## Teléfono (Beta) {#phone-beta}
+
+**Teléfono** es una beta temprana: pruebas un chat de voz en el navegador con
+un teléfono que funciona en tu propio servidor. No puede llamar a números de
+teléfono y no tiene ajustes. Lo encuentras en **Complementos › Explorar** y se instala como
+cualquier otro complemento.
 
 ## Si nada de esto te sirve {#if-nothing-here-fits}
 

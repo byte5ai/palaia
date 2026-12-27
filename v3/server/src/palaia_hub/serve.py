@@ -539,6 +539,7 @@ async def build_production_app(
     )
     # Issue #1301: an import can read a connected service directly.
     import_jobs.connect = upstream_connector(upstream_service)
+    import_jobs.access_keys = secret_store
 
     # Issue #439: the Telegram connector. Built here because it needs the
     # secret store (every call reads its bot's token for that call only) and

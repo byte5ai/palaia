@@ -42,6 +42,8 @@ Think Home Assistant, for your AI tools.
 
 > [!NOTE]
 > **palaia v3 is here (`3.0.1`).** Something not working? [Tell us](https://github.com/byte5ai/palaia/issues).
+> Want to try what comes next? The test version of the next release is `3.1.0-rc1`
+> ([what is new and how to get it](v3/docs/release-notes/3.1.0-rc1.md)).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
 ## What it does for you
@@ -52,7 +54,8 @@ Think Home Assistant, for your AI tools.
 - **Bring the memory you already have.** Tell any connected AI "bring my old memory
   into palaia". It brings notes and memories over from close to 40 tools, apps and
   memory services, such as Claude Code, ChatGPT, OpenClaw, Obsidian, Notion, Evernote,
-  Apple Notes, Mem0 and Zep, and shows you what it would import before it does. Large
+  Apple Notes, Mem0 and Zep, and shows you what it would import before it does. From
+  basic-memory, Mem0, Zep and six others palaia reads directly, without an export. Large
   imports run on your palaia server until they are done, also with the chat or browser
   closed ([how](v3/site/docs/src/content/docs/bring-your-memory.md)).
 - **Filed by the AI you already pay for.** palaia files and tidies your memory with
