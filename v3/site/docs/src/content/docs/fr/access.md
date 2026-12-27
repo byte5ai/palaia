@@ -8,7 +8,7 @@ translated_from:
   who-can-sign-in: "cd2bfdc79b"
   what-each-connected-tool-can-do: "cb41f509cf"
   tool-sets: "5e1f560994"
-  apps-that-sign-in-with-your-account: "1880b9d558"
+  apps-that-sign-in-with-your-account: "7055ef7015"
   if-something-looks-wrong: "8f4a392543"
 ---
 
@@ -112,9 +112,10 @@ Les apps qui se connectent depuis internet, comme Claude et ChatGPT, se
 connectent avec ton compte palaia au lieu d'utiliser une clé. Une fois
 l'accès cloud activé, Claude Code peut faire de même, via l'adresse cloud
 de palaia (voir [Claude Code CLI](/connect/clients/claude-code-cli/)). Une
-telle connexion n'a pas de clé à révoquer. Pour Claude Code, son panneau
-sur la page **Apps d'IA** indique quand il s'est connecté et propose
-**Se déconnecter**. Ensuite, Claude Code ne peut plus renouveler sa
+telle connexion n'a pas de clé à révoquer. Chaque app qui s'est connectée
+ainsi apparaît comme connectée sur la page **Apps d'IA**. Son panneau
+indique quand elle s'est connectée ou a envoyé sa dernière requête et
+propose **Se déconnecter**. Ensuite, l'app ne peut plus renouveler sa
 connexion et arrête de lire et d'enregistrer dès que la connexion en cours
 expire, en 15 minutes au plus par défaut.
 

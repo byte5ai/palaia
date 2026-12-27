@@ -41,7 +41,7 @@ Think Home Assistant, for your AI tools.
 </p>
 
 > [!NOTE]
-> **palaia v3 is here (`3.0.0`).** Something not working? [Tell us](https://github.com/byte5ai/palaia/issues).
+> **palaia v3 is here (`3.0.1`).** Something not working? [Tell us](https://github.com/byte5ai/palaia/issues).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
 ## What it does for you
@@ -246,7 +246,7 @@ five languages:
 - **[Documentation](v3/site/docs/src/content/docs/index.md):** getting started, connecting each tool, backup and restore, troubleshooting.
 - **[How it works](v3/docs/how-it-works.md):** the full feature list, the architecture, the test evidence behind the claims, and when palaia is not the right fit.
 - **[Security](v3/SECURITY.md)** and the [threat model](v3/docs/security/threat-model.md).
-- **[What is left before 3.0.0](v3/RELEASING.md)** and [what shipped](v3/CHANGELOG.md).
+- **[What shipped](v3/CHANGELOG.md)** and [how a release is made](v3/RELEASING.md).
 - **For contributors:** [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`v3/README.md`](v3/README.md) for the dev setup.
 
 ## Already using palaia v2?

@@ -90,8 +90,9 @@ Apps that connect from the internet, such as Claude and ChatGPT, sign in
 with your palaia account instead of using a key. Once cloud access is on,
 Claude Code can do the same, through palaia's cloud address (see
 [Claude Code CLI](/connect/clients/claude-code-cli/)). Such a sign-in has
-no key to revoke. For Claude Code, its panel on the **AI apps** page says
-when it signed in and offers **Sign out**. After that, Claude Code can no longer renew its
+no key to revoke. Each app that signed in counts as connected on the
+**AI apps** page. Its panel there says when it signed in or last asked for
+something and offers **Sign out**. After that, the app can no longer renew its
 sign-in and stops reading and saving once the current one runs out,
 within 15 minutes by default.
 

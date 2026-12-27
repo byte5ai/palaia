@@ -8,7 +8,7 @@ translated_from:
   who-can-sign-in: "cd2bfdc79b"
   what-each-connected-tool-can-do: "cb41f509cf"
   tool-sets: "5e1f560994"
-  apps-that-sign-in-with-your-account: "1880b9d558"
+  apps-that-sign-in-with-your-account: "7055ef7015"
   if-something-looks-wrong: "8f4a392543"
 ---
 
@@ -108,11 +108,11 @@ Las apps que se conectan desde internet, como Claude y ChatGPT, inician
 sesión con tu cuenta de palaia en vez de usar una clave. Con el acceso en la
 nube activado, Claude Code puede hacer lo mismo, a través de la dirección en
 la nube de palaia (consulta [Claude Code CLI](/connect/clients/claude-code-cli/)).
-Un inicio de sesión así no tiene clave que revocar. Para Claude Code, su
-panel en la página **Apps de IA** dice cuándo inició sesión y ofrece
-**Cerrar sesión**. Después, Claude Code ya no puede renovar su inicio de
-sesión y deja de leer y guardar cuando caduca el actual, por defecto en un
-máximo de 15 minutos.
+Un inicio de sesión así no tiene clave que revocar. Cada app que inició
+sesión figura como conectada en la página **Apps de IA**. Su panel dice
+cuándo inició sesión o hizo su última petición y ofrece **Cerrar sesión**.
+Después, la app ya no puede renovar su inicio de sesión y deja de leer y
+guardar cuando caduca el actual, por defecto en un máximo de 15 minutos.
 
 Una app solo mantiene la sesión iniciada si lo pidió al conectarse por
 primera vez o si no indicó ningún método de inicio de sesión. Claude, Claude

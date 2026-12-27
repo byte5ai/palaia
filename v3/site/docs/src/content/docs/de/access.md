@@ -8,7 +8,7 @@ translated_from:
   who-can-sign-in: "cd2bfdc79b"
   what-each-connected-tool-can-do: "cb41f509cf"
   tool-sets: "5e1f560994"
-  apps-that-sign-in-with-your-account: "1880b9d558"
+  apps-that-sign-in-with-your-account: "7055ef7015"
   if-something-looks-wrong: "8f4a392543"
 ---
 
@@ -109,11 +109,12 @@ Apps, die sich aus dem Internet verbinden, etwa Claude und ChatGPT, melden
 sich mit deinem palaia-Konto an, statt einen Schlüssel zu benutzen. Sobald
 der Cloud-Zugang an ist, kann Claude Code das auch, über palaias
 Cloud-Adresse (siehe [Claude Code CLI](/connect/clients/claude-code-cli/)).
-Für so eine Anmeldung gibt es keinen Schlüssel zum Widerrufen. Bei Claude
-Code zeigt sein Bereich auf der Seite **KI-Apps**, wann es sich angemeldet
-hat, und bietet **Abmelden** an. Danach kann Claude Code seine Anmeldung
-nicht mehr erneuern und hört auf zu lesen und zu speichern, sobald die
-aktuelle abläuft, standardmäßig innerhalb von 15 Minuten.
+Für so eine Anmeldung gibt es keinen Schlüssel zum Widerrufen. Jede
+angemeldete App gilt auf der Seite **KI-Apps** als verbunden. Ihr Bereich
+dort zeigt, wann sie sich angemeldet oder zuletzt etwas angefragt hat, und
+bietet **Abmelden** an. Danach kann die App ihre Anmeldung nicht mehr
+erneuern und hört auf zu lesen und zu speichern, sobald die aktuelle
+abläuft, standardmäßig innerhalb von 15 Minuten.
 
 Eine App bleibt nur angemeldet, wenn sie das beim ersten Verbinden verlangt
 hat oder gar keine Anmeldeverfahren genannt hat. Claude, Claude Code, Codex

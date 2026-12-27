@@ -1,6 +1,6 @@
 # palaia v3
 
-**Status: released (`3.0.0`, see [VERSION](VERSION)).** This directory
+**Status: released (`3.0.1`, see [VERSION](VERSION)).** This directory
 contains everything belonging to palaia v3, a ground-up rewrite with a much
 larger scope than v2 ("Home Assistant for AI"). `RELEASING.md` is the
 checklist for a release.
@@ -25,7 +25,7 @@ fixes land, on the `v2-maintenance` branch.
 | [SECURITY.md](SECURITY.md) | **Supported versions, and how to report a vulnerability** |
 | [docs/security/](docs/security/) | Threat model (as built) and the dependency policy |
 | [VERSION](VERSION) / [CHANGELOG.md](CHANGELOG.md) | The current version, and what's in it, by capability |
-| [RELEASING.md](RELEASING.md) | The ordered checklist from "the gate is held" to a tagged, published `3.0.0` |
+| [RELEASING.md](RELEASING.md) | The ordered checklist from "the gate is held" to a tagged, published release |
 | [docs/client-matrix-results.md](docs/client-matrix-results.md) | Real, run evidence for every phase gate, including the Phase-5 RC (§9) |
 
 ## Dev setup
