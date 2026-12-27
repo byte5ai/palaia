@@ -7,6 +7,9 @@
 .aitools-note { display: block; }
 .aitools-warn { display: block; margin-top: var(--space-1); color: var(--warn); }
 
+/* While the server is searched for AI tools. */
+.aitools-wait { display: flex; align-items: center; gap: var(--space-2); color: var(--text-2); }
+
 /* Install output and the sign-in terminal, under their row. */
 .aitools-panel { padding: 0 var(--space-5) var(--space-5); min-width: 0; }
 .aitools-log { margin: 0; max-height: 280px; overflow: auto; padding: var(--space-3) var(--space-4);

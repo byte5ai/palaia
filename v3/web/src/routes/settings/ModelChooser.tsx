@@ -198,6 +198,14 @@ export function ModelChooser({
     }
   }
 
+  // Detection takes seconds, and so does the check of a tool it finds
+  // first: until both are through, the list of choices says so where the
+  // tool will appear, never "no tool" (which reads as the final answer).
+  const beingChecked = rows.filter((row) => row.state === "checking" && !others.includes(row));
+  const searching =
+    tools.view === undefined ||
+    (tools.checking && usable.length + others.length + beingChecked.length === 0);
+
   const isPicked = (candidate: Pick) =>
     pick !== null &&
     pick.kind === candidate.kind &&
@@ -212,6 +220,7 @@ export function ModelChooser({
     const on = isPicked(candidate);
     return (
       <button
+        key={candidate.kind === "tool" ? candidate.tool : candidate.kind}
         type="button"
         role="radio"
         aria-checked={on}
@@ -234,6 +243,17 @@ export function ModelChooser({
     );
   };
 
+  /** Holds the place of a choice that is still being looked for or checked. */
+  const waitingCard = (key: string, name: ReactNode, when: ReactNode) => (
+    <div key={key} className="radiocard radiocard--wait" role="status">
+      <span className="radiocard__spinner" aria-hidden="true" />
+      <span className="grow">
+        <span className="radiocard__name">{name}</span>
+        <span className="radiocard__when">{when}</span>
+      </span>
+    </div>
+  );
+
   // `null`: the hub cannot read its spending record; API-key runs stop
   // until it can, and every other choice stays open.
   const usage = model.usage;
@@ -251,15 +271,11 @@ export function ModelChooser({
       <div className="stack stack--2">
         <h2 className="model-section-title">{t.toolsTitle}</h2>
         <p className="t-sm t-muted">{t.toolsText}</p>
-        {tools.view === undefined ? (
-          <p className="t-sm t-muted" role="status">
-            {t.toolsLoading}
-          </p>
-        ) : tools.view === null ? (
+        {tools.view === undefined ? null : tools.view === null ? (
           <p className="t-sm t-muted">{t.toolsFailed}</p>
         ) : !tools.view.available ? (
           <p className="t-sm t-muted">{t.toolsUnavailable}</p>
-        ) : usable.length === 0 ? (
+        ) : usable.length === 0 && beingChecked.length === 0 && !searching ? (
           <p className="t-sm t-muted">{t.toolsNone}</p>
         ) : null}
         {tools.view?.available ? (
@@ -276,7 +292,20 @@ export function ModelChooser({
       <div className="model-choices radiocards" role="radiogroup" aria-label={t.title}>
         {usable.map((row) => card({ kind: "tool", tool: row.tool }, row.label, toolLine(row)))}
         {/* A saved tool that is no longer ready stays visible as chosen. */}
-        {others.map((row) => card({ kind: "tool", tool: row.tool }, row.label, toolLine(row)))}
+        {others.map((row) =>
+          card(
+            { kind: "tool", tool: row.tool },
+            row.label,
+            toolLine(row),
+            row.state === "checking" ? (
+              <StatusPill tone="info" busy>
+                {t.checking}
+              </StatusPill>
+            ) : undefined,
+          ),
+        )}
+        {beingChecked.map((row) => waitingCard(row.tool, row.label, toolLine(row)))}
+        {searching ? waitingCard("searching", t.toolsLoading, t.toolsLoadingTakes) : null}
         {card(
           { kind: "api" },
           t.apiTitle,

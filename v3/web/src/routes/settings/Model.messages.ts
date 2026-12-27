@@ -16,6 +16,7 @@ export const modelMessages = defineMessages("model", {
     toolsText:
       "Uses your own subscription. Runs draw from the same usage limits as your own use of the tool.",
     toolsLoading: "Looking for AI tools on the server…",
+    toolsLoadingTakes: "This takes a few seconds. What it finds appears here as a choice.",
     toolsFailed: "Couldn't read which AI tools are on the server.",
     toolsUnavailable:
       "This install can't use AI tools on its server. Use an API key instead, or no model.",
@@ -83,6 +84,7 @@ export const modelMessages = defineMessages("model", {
     toolsText:
       "Nutzt deinen eigenen Tarif. Jeder Lauf zählt auf dieselben Nutzungsgrenzen wie deine eigene Nutzung des Werkzeugs.",
     toolsLoading: "Suche KI-Werkzeuge auf dem Server …",
+    toolsLoadingTakes: "Das dauert ein paar Sekunden. Was gefunden wird, erscheint hier zur Auswahl.",
     toolsFailed: "Konnte nicht lesen, welche KI-Werkzeuge auf dem Server sind.",
     toolsUnavailable:
       "Diese Installation kann keine KI-Werkzeuge auf ihrem Server nutzen. Nimm stattdessen einen API-Schlüssel oder kein Modell.",
@@ -151,6 +153,7 @@ export const modelMessages = defineMessages("model", {
     toolsText:
       "Usa tu propio plan. Las ejecuciones consumen los mismos límites de uso que tu propio uso de la herramienta.",
     toolsLoading: "Buscando herramientas de IA en el servidor…",
+    toolsLoadingTakes: "Tarda unos segundos. Lo que encuentre aparecerá aquí para elegir.",
     toolsFailed: "No se pudo leer qué herramientas de IA hay en el servidor.",
     toolsUnavailable:
       "Esta instalación no puede usar herramientas de IA en su servidor. Usa una clave de API o ningún modelo.",
@@ -218,6 +221,7 @@ export const modelMessages = defineMessages("model", {
     toolsText:
       "Utilise ton propre forfait. Les exécutions puisent dans les mêmes limites d'utilisation que ton usage personnel de l'outil.",
     toolsLoading: "Recherche des outils d'IA sur le serveur…",
+    toolsLoadingTakes: "Cela prend quelques secondes. Ce qui est trouvé apparaîtra ici au choix.",
     toolsFailed: "Impossible de lire quels outils d'IA sont sur le serveur.",
     toolsUnavailable:
       "Cette installation ne peut pas utiliser d'outils d'IA sur son serveur. Utilise une clé d'API ou aucun modèle.",
@@ -285,6 +289,7 @@ export const modelMessages = defineMessages("model", {
     toolsText:
       "Usa il tuo piano. Le esecuzioni attingono agli stessi limiti di utilizzo del tuo uso personale dello strumento.",
     toolsLoading: "Cerco strumenti di AI sul server…",
+    toolsLoadingTakes: "Ci vuole qualche secondo. Quello che trova compare qui tra le scelte.",
     toolsFailed: "Impossibile leggere quali strumenti di AI ci sono sul server.",
     toolsUnavailable:
       "Questa installazione non può usare strumenti di AI sul suo server. Usa una chiave API oppure nessun modello.",

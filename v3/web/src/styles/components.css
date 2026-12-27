@@ -664,6 +664,10 @@ select.input, select.vaultpick { appearance: none; -webkit-appearance: none; pad
 .radiocard--on .radiocard__pick { border-color: var(--action); border-width: 6px; }
 .radiocard__name { font-size: var(--type-body-strong-size); line-height: var(--type-body-strong-lh); font-weight: var(--type-body-strong-weight); }
 .radiocard__when { display: block; font-size: var(--type-secondary-size); line-height: var(--type-secondary-lh); color: var(--text-2); margin-top: 2px; }
+/* Holds the place of a choice that is still being looked for. */
+.radiocard--wait, .radiocard--wait:hover { border-style: dashed; border-color: var(--border-control); cursor: default; }
+.radiocard__spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--action);
+  border-right-color: transparent; animation: spin 700ms linear infinite; flex: none; margin-top: 2px; }
 .clientgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: var(--space-3); }
 .clientcard { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); cursor: pointer; text-align: left; }
