@@ -571,6 +571,17 @@ async def test_an_address_palaia_cannot_ask_is_refused_at_once(
     assert jobs.list() == []
 
 
+@pytest.mark.parametrize("key", ["fixture\nkey", "fixture-kéy"])
+async def test_a_key_no_header_can_carry_is_never_quoted(
+    jobs: ImportJobManager, caplog: pytest.LogCaptureFixture, key: str
+) -> None:
+    caplog.set_level("DEBUG")
+    job = await _preview(jobs, await _create(jobs, Zep(), key=key))
+    assert not job.staged
+    assert job.error is not None and "characters no key has" in job.error
+    assert "fixture" not in job.error and key not in caplog.text
+
+
 async def test_a_missing_key_is_named_where_one_is_needed(jobs: ImportJobManager) -> None:
     with pytest.raises(LiveImportError, match="without an access key"):
         await _create(jobs, Zep(), key="")

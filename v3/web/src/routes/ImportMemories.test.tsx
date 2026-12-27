@@ -636,7 +636,8 @@ describe("Memories › Import (issue 739, 782)", () => {
       fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
         target: { value: ADDRESS },
       });
-      fireEvent.change(screen.getByLabelText(/^Access key/), { target: { value: "k3y" } });
+      // Pasted with a space at its end, as copying often leaves one.
+      fireEvent.change(screen.getByLabelText(/^Access key/), { target: { value: "k3y " } });
       fireEvent.click(check);
       await waitFor(() => expect(calls.create).toHaveBeenCalled());
       expect(store).toHaveBeenCalledWith(SERVER.key, "k3y");

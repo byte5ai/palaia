@@ -28,6 +28,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from ..netroute.transport import routed_client
+from ..upstream.service import is_header_text, one_line
 from . import live
 from .live import CALL_ATTEMPTS, LiveImportError, LiveItem, Progress
 
@@ -137,7 +138,7 @@ class ApiService:
                 failed += 1
                 if failed == CALL_ATTEMPTS:
                     raise LiveImportError(
-                        f"palaia could not reach {self.name} ({str(exc) or type(exc).__name__}). "
+                        f"palaia could not reach {self.name} ({one_line(exc)}). "
                         f"Nothing was "
                         f"imported. Check the address and that the service is running, then "
                         f"check again."
@@ -304,17 +305,16 @@ async def open_service(
 ) -> AsyncIterator[ApiService]:
     """A connection for ``reader`` to the service at ``address``, on the
     hub's network route."""
-    headers = reader.headers(key) if key else {}
-    try:
-        client = routed_client(
-            headers={"User-Agent": "palaia-import", **headers},
-            timeout=TIMEOUT,
-            follow_redirects=False,
-        )
-    except (UnicodeError, ValueError) as exc:
+    if key and not is_header_text(key):
+        # The HTTP client would refuse it with an error that quotes it.
         raise LiveImportError(
-            "The access key holds characters no key has. Copy it again, then check again."
-        ) from exc
+            "The access key holds characters no key has. Copy it again and start a new import."
+        )
+    client = routed_client(
+        headers={"User-Agent": "palaia-import", **(reader.headers(key) if key else {})},
+        timeout=TIMEOUT,
+        follow_redirects=False,
+    )
     async with client:
         yield ApiService(
             name=name,

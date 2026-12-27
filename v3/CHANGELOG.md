@@ -23,6 +23,9 @@ capability a user would notice.
   palaia reads and removed afterwards.
 - **Phone (Beta) is among palaia's add-ons** (#1302): a voice chat in the
   browser with a phone on your own server. It cannot call phone numbers.
+- **A tool's access key pasted with a space or line break around it works**,
+  and one no request can carry is named as such. Before, the error could show
+  the key in the dashboard and the log.
 
 ## 3.0.1 — 2026-12-27
 

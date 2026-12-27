@@ -91,20 +91,21 @@ export function ImportLive({
   async function connect(): Promise<string | null> {
     const existing = await api.listGatewayUpstreams();
     const url = address.trim();
+    const typedKey = accessKey.trim();
     const same = existing.find((upstream) => upstream.kind === "http" && upstream.target === url);
-    if (same && !accessKey) {
+    if (same && !typedKey) {
       return askSignIn(same) ? null : same.key;
     }
     const key = freeKey(source, new Set(existing.map((upstream) => upstream.key)));
     const base = { key, kind: "http" as const, display_name: `${label} (${hostOf(url)})`, url };
-    if (accessKey) await api.storeSecret(key, accessKey);
+    if (typedKey) await api.storeSecret(key, typedKey);
     let connected: GatewayUpstream;
     try {
       connected = await api.connectGatewayUpstream(
-        accessKey ? { ...base, auth: { secret_name: key } } : base,
+        typedKey ? { ...base, auth: { secret_name: key } } : base,
       );
     } catch (err) {
-      if (accessKey) await api.deleteUnusedSecret(key).catch(() => undefined);
+      if (typedKey) await api.deleteUnusedSecret(key).catch(() => undefined);
       throw err;
     }
     if (connected.up) {
@@ -113,12 +114,12 @@ export function ImportLive({
     }
     // Nothing that does not work stays behind.
     await api.disconnectGatewayUpstream(key);
-    if (accessKey) await api.deleteUnusedSecret(key);
+    if (typedKey) await api.deleteUnusedSecret(key);
     if (!connected.sign_in_refused) {
       setProblem(t.liveNoAnswer(connected.status));
       return null;
     }
-    if (accessKey) {
+    if (typedKey) {
       setProblem(t.liveKeyRefused);
       return null;
     }
