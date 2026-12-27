@@ -119,6 +119,15 @@ def test_the_finance_entry_installs_the_finance_add_on() -> None:
     assert {"market_data_tools", "portfolio_tools", "watchlist_tools"} <= set(properties)
 
 
+def test_phone_beta_offers_a_local_screen_without_account_settings() -> None:
+    (entry,) = [e for e in load_starter_index()["entries"] if e["id"] == "palaia.phone"]
+    assert entry["source"]["value"].startswith("ghcr.io/byte5ai/palaia-phone:")
+    assert entry["container"] == {"port": 8000, "path": "/mcp", "web_port": 6080}
+    assert entry["permissions"] == ["network"]
+    assert entry["config_schema"] == {"type": "object", "properties": {}}
+    assert "cannot call phone numbers" in entry["one_liner"]
+
+
 def test_x_keeps_credentials_secret_and_publishing_optional() -> None:
     """The form must keep the four user credentials and app bearer out of plain settings."""
     (entry,) = [e for e in load_starter_index()["entries"] if e["id"] == "palaia.x"]
