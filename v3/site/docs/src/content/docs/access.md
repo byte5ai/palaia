@@ -79,9 +79,8 @@ tick:
   set.
 - Under **Hide single tools**, any tool you want gone from the app's list.
 
-Other screens hand things out by tool set too: when you install an add-on
-(**Tool sets that get it**, shown once you have more than one tool set),
-and when you choose who may use a [credential](/credentials/) (**Who may use it › AI app connections**).
+A new add-on is in the standard tool set; give it to others here. You also
+hand things out by tool set when you choose who may use a [credential](/credentials/) (**Who may use it › AI app connections**).
 Changing a tool set makes the apps connected to it reconnect.
 
 ## Apps that sign in with your account

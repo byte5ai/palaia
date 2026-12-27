@@ -7,7 +7,7 @@ translated_from:
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
   who-can-sign-in: "cd2bfdc79b"
   what-each-connected-tool-can-do: "cb41f509cf"
-  tool-sets: "5e1f560994"
+  tool-sets: "e9a76ac355"
   apps-that-sign-in-with-your-account: "7055ef7015"
   if-something-looks-wrong: "8f4a392543"
 ---
@@ -96,9 +96,8 @@ y no se puede cambiar después. En el conjunto de herramientas marcas:
 - En **Ocultar herramientas concretas**, cualquier herramienta que quieras
   quitar de la lista de la app.
 
-Otras pantallas también reparten cosas por conjunto de herramientas: al
-instalar un complemento (**Conjuntos de herramientas que lo reciben**,
-visible en cuanto tienes más de uno) y al elegir quién puede usar una [credencial](/credentials/)
+Un complemento nuevo está en el conjunto estándar; aquí se lo das a otros.
+También repartes por conjunto de herramientas al elegir quién puede usar una [credencial](/credentials/)
 (**Quién puede usarla › Conexiones de apps de IA**). Cambiar un conjunto de
 herramientas hace que las apps conectadas a él se vuelvan a conectar.
 

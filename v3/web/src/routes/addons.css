@@ -3,9 +3,22 @@
 .addons-filters { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 .addons-filters .searchbox { flex: 1 1 260px; max-width: 420px; }
 
-.addons-needs { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-4);
-  list-style: disc; font-size: var(--type-secondary-size); line-height: var(--type-secondary-lh); color: var(--text-2); }
-.addons-needs code { overflow-wrap: anywhere; }
+/* A Browse card: one surface. Open, a foot says what the add-on needs, with
+   the install button beside it; fields to fill in stand above it. */
+.addons-entry .card__head:last-child { border-bottom: 0; }
+.addons-entry .card__head:has(+ .addons-meta) { border-bottom: 0; }
+.addons-entry .card__head + .card__foot { border-top: 0; }
+.addons-meta { margin-top: calc(-1 * var(--space-2)); }
+.addons-meta + .card__body { border-top: 1px solid var(--border); }
+.addons-install__foot { justify-content: space-between; }
+.addons-install__foot .btn { flex: none; margin-left: auto; }
+.addons-install__form { max-width: 480px; }
+.addons-install__sets { border: 0; margin: 0; padding: 0; min-width: 0; }
+.addons-needs { flex: 1 1 260px; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2);
+  margin: 0; padding: 0; list-style: none; font-size: var(--type-secondary-size);
+  line-height: var(--type-secondary-lh); color: var(--text-2); }
+.addons-needs.field__error { color: var(--error); overflow-wrap: anywhere; }
+.addons-needs li { overflow-wrap: anywhere; }
 
 .addons-installed .listrow { flex-wrap: wrap; row-gap: var(--space-2); }
 .addons-installed .listrow__main { flex: 1 1 220px; }
@@ -26,6 +39,10 @@
 
 @media (max-width: 767px) {
   .addons-filters .searchbox { max-width: none; }
+  /* A mark and several buttons go under the name instead of over it. */
+  .addons-entry .card__head > .grow { flex: 1 1 200px; }
+  .addons-entry .card__head-end { margin-left: auto; }
+  .addons-entry .addons-meta { padding-left: var(--space-4); padding-right: var(--space-4); }
   .addons-installed .listrow { flex-wrap: wrap; row-gap: var(--space-2); }
 .addons-installed .listrow__main { flex: 1 1 220px; }
 .addons-installed .listrow__trail { margin-left: auto; }

@@ -16,16 +16,15 @@
  * in order; the value stays one comma-separated string. A choice that needs
  * a key names that secret field, or several (`option.secret`), and they are
  * shown with the ticked choice instead of on their own; unticking it drops
- * what was typed there, unless another ticked choice uses the field. `collapseOptional` keeps
- * the required fields in view and folds the rest under "More settings", so
- * an install with the defaults is one step.
+ * what was typed there, unless another ticked choice uses the field. `requiredOnly`
+ * leaves out what is not required: before an install the rest keeps its
+ * defaults, and the owner changes it afterwards under Settings.
  */
 import { useId, type ReactNode } from "react";
 import type { MarketConfigOption, MarketConfigSchema } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
 import { ChevronDownIcon, ChevronUpIcon } from "../shell/icons";
 import { IconButton } from "./Button";
-import { Disclosure } from "./Disclosure";
 import { choiceFields, dropUnusedInput, optionSecrets, orderedValues } from "../lib/configSchema";
 import { Field, LabeledInput, SwitchRow } from "./Field";
 import { fieldMessages } from "./Field.messages";
@@ -145,7 +144,7 @@ export function ConfigSchemaForm({
   storedSecrets = [],
   cleared = [],
   onClearedChange,
-  collapseOptional = false,
+  requiredOnly = false,
 }: {
   schema: MarketConfigSchema | null | undefined;
   values: ConfigFormValues;
@@ -157,8 +156,8 @@ export function ConfigSchemaForm({
   /** Secret fields whose saved value is to be removed. */
   cleared?: readonly string[];
   onClearedChange?: (cleared: string[]) => void;
-  /** Fold the fields that are not required under "More settings". */
-  collapseOptional?: boolean;
+  /** Show only the fields that have to be filled in. */
+  requiredOnly?: boolean;
 }) {
   const t = useMessages(sharedComponentsMessages);
   const formId = useId();
@@ -319,19 +318,15 @@ export function ConfigSchemaForm({
     (key) => !linked.has(key) || (storedSecrets.includes(key) && unused.has(key)),
   );
 
-  if (!collapseOptional) {
-    return <div className="stack stack--3">{shown.map(renderField)}</div>;
-  }
-  const needed = shown.filter((key) => required.has(key));
-  const more = shown.filter((key) => !required.has(key));
+  // A list whose choice needs a required key is where that key is typed.
+  const needed = shown.filter(
+    (key) =>
+      required.has(key) ||
+      (properties[key]?.options ?? []).some((option) =>
+        optionSecrets(option).some((secret) => required.has(secret)),
+      ),
+  );
   return (
-    <div className="stack stack--3">
-      {needed.map(renderField)}
-      {more.length > 0 ? (
-        <Disclosure summary={t.moreSettings}>
-          <div className="stack stack--3">{more.map(renderField)}</div>
-        </Disclosure>
-      ) : null}
-    </div>
+    <div className="stack stack--3">{(requiredOnly ? needed : shown).map(renderField)}</div>
   );
 }
