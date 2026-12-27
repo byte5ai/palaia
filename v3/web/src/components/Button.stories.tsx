@@ -1,7 +1,7 @@
 import type { Story } from "@ladle/react";
 import { MemoryRouter } from "react-router-dom";
 
-import { DownloadIcon, TrashIcon } from "../shell/icons";
+import { CopyIcon, DownloadIcon, EditIcon, TrashIcon } from "../shell/icons";
 import { Button, IconButton, LinkButton } from "./Button";
 
 export default {
@@ -54,7 +54,13 @@ export const AsLink: Story = () => (
 
 export const IconOnly: Story = () => (
   <div className="row row--wrap">
-    <IconButton title="Remove add-on">
+    <IconButton title="Copy">
+      <CopyIcon className="icon" />
+    </IconButton>
+    <IconButton title="Edit">
+      <EditIcon className="icon" />
+    </IconButton>
+    <IconButton title="Remove add-on" className="iconbtn--danger">
       <TrashIcon className="icon" />
     </IconButton>
   </div>

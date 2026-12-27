@@ -17,6 +17,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  IconButton,
   LabeledInput,
   LoadingState,
   SignInRequired,
@@ -37,7 +38,7 @@ import type {
 import { ApiError, api } from "../lib/api/client";
 import { describeApiError, describeSaveError } from "../lib/errors";
 import { useMessages } from "../lib/i18n";
-import { AutomationsIcon } from "../shell/icons";
+import { AutomationsIcon, EditIcon, TrashIcon } from "../shell/icons";
 import { targetsMessages } from "./Targets.messages";
 
 type T = (typeof targetsMessages)["byLocale"]["en"];
@@ -459,13 +460,13 @@ function HeaderEditor({
                 <option value="plain">{t.headerPlain}</option>
                 <option value="secret">{t.headerSecret}</option>
               </select>
-              <Button
-                variant="plain"
-                size="sm"
+              <IconButton
+                title={t.removeHeader}
+                className="iconbtn--danger"
                 onClick={() => onChange(rows.filter((r) => r.key !== row.key))}
               >
-                {t.removeHeader}
-              </Button>
+                <TrashIcon className="icon" />
+              </IconButton>
             </div>
             {row.secret ? (
               <div className="stack stack--2">
@@ -1131,12 +1132,12 @@ function TargetRow({
         <Button size="sm" onClick={() => void test()} loading={testing}>
           {testing ? t.testing : t.testIt}
         </Button>
-        <Button size="sm" onClick={onEdit}>
-          {t.edit}
-        </Button>
-        <Button size="sm" variant="destructive" onClick={onDelete}>
-          {t.delete}
-        </Button>
+        <IconButton title={t.edit} onClick={onEdit}>
+          <EditIcon className="icon" />
+        </IconButton>
+        <IconButton title={t.delete} className="iconbtn--danger" onClick={onDelete}>
+          <TrashIcon className="icon" />
+        </IconButton>
       </div>
       {result ? <TestResult t={t} result={result} /> : null}
     </div>

@@ -16,6 +16,7 @@ import {
   Disclosure,
   EmptyState,
   Field,
+  IconButton,
   InlineEmpty,
   LabeledInput,
   Segmented,
@@ -29,7 +30,7 @@ import type { AgentRuleKind, AgentRuleRow } from "../../lib/api/client";
 import { api } from "../../lib/api/client";
 import { shortDate } from "../../lib/format";
 import { useLocale, useMessages } from "../../lib/i18n";
-import { ReviewIcon } from "../../shell/icons";
+import { EditIcon, ReviewIcon, TrashIcon } from "../../shell/icons";
 import { agentRulesMessages } from "./AgentRules.messages";
 import {
   type Failure,
@@ -148,15 +149,15 @@ function RuleRow({
         </div>
       </div>
       <div className="agentrules-row__tools">
-        <Button size="sm" onClick={() => openRule(rule)}>
-          {shared.edit}
-        </Button>
         <Button size="sm" onClick={onHistory}>
           {shared.history}
         </Button>
-        <Button size="sm" variant="destructive" onClick={onRemove}>
-          {t.remove}
-        </Button>
+        <IconButton title={shared.edit} onClick={() => openRule(rule)}>
+          <EditIcon className="icon" />
+        </IconButton>
+        <IconButton title={t.remove} className="iconbtn--danger" onClick={onRemove}>
+          <TrashIcon className="icon" />
+        </IconButton>
       </div>
     </div>
   );

@@ -6,7 +6,7 @@ translated_from:
   _intro: "4eada4495d"
   whos-active-right-now: "76dd3a750e"
   letting-sessions-hand-work-to-each-other: "a40bd9d029"
-  what-you-can-do-about-it: "ea54bffbea"
+  what-you-can-do-about-it: "f76bdfd1dc"
 ---
 
 Tu memoria no es solo un lugar donde se guardan cosas: las sesiones de IA
@@ -55,7 +55,7 @@ Tres controles, siempre disponibles en la misma pantalla:
   conversación que nadie ha leído todavía se borran y no se entregarán. No
   bloquea la conversación: un mensaje enviado en ella después sigue
   llegando.
-- **Quitar** una sesión de la lista. Su ID deja de funcionar: ya no puede
+- **Quitar** (el botón de papelera) una sesión de la lista. Su ID deja de funcionar: ya no puede
   dar señales ni leer lo que se le envió. Si sigue en marcha, puede volver a
   registrarse y entonces aparece con un ID nuevo. Quitarla no retira ningún
   acceso; para eso, revoca la clave de acceso o el inicio de

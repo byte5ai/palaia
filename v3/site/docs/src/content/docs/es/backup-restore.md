@@ -8,7 +8,7 @@ translated_from:
   encrypt-your-backups-with-a-password: "2d56b2c294"
   have-palaia-write-the-file-for-you: "d83df780a5"
   back-up-on-a-schedule: "ad3fd601e2"
-  copy-notes-to-git: "47ec6a52b8"
+  copy-notes-to-git: "9831b6fde1"
   restore: "20c90c37d3"
   where-palaias-data-is: "f1c66ad569"
   an-encrypted-backup-zip: "1d00595e2f"
@@ -313,8 +313,8 @@ arriba). La copia va en un solo sentido, de palaia al repositorio: palaia
 nunca toma cambios de él.
 
 - **El token se guarda cifrado** en el almacén de secretos de palaia y no se
-  vuelve a mostrar nunca. Para sustituirlo, elige **Cambiar** y escribe uno
-  nuevo; deja el campo vacío para conservarlo.
+  vuelve a mostrar nunca. Para sustituirlo, pulsa el lápiz (**Cambiar**) y
+  escribe uno nuevo; deja el campo vacío para conservarlo.
 - **Solo HTTPS.** Se rechaza una dirección `http://`, una dirección SSH
   (`git@…`) o una dirección que lleve una contraseña dentro.
 - **Nunca se sobrescribe nada.** Si la rama ya tiene commits que no vienen

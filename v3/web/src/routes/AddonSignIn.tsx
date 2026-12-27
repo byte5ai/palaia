@@ -18,6 +18,7 @@ import {
   Dialog,
   Disclosure,
   Field,
+  IconButton,
   Input,
   LabeledInput,
   StatusPill,
@@ -32,6 +33,7 @@ import type {
 import { api, ApiError } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { useMessages } from "../lib/i18n";
+import { TrashIcon } from "../shell/icons";
 import { addonSignInMessages } from "./AddonSignIn.messages";
 import { type SignInTarget } from "./addonSignInState";
 
@@ -466,14 +468,14 @@ export function SignInDialog({
                 {options.registration === "pre-registered" ? (
                   <p className="t-sm t-muted">
                     {t.usesOwnClient}{" "}
-                    <Button
-                      size="sm"
-                      variant="plain"
+                    <IconButton
+                      title={t.removeClient}
+                      className="iconbtn--danger"
                       onClick={() => void forgetClient()}
-                      loading={busy === "client"}
+                      disabled={busy === "client"}
                     >
-                      {t.removeClient}
-                    </Button>
+                      <TrashIcon className="icon" />
+                    </IconButton>
                   </p>
                 ) : (
                   <Disclosure summary={t.ownClient}>

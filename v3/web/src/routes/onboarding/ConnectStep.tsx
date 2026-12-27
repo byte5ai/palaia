@@ -10,7 +10,7 @@
 import { type MouseEvent, useState } from "react";
 
 import { AddToClaudeButton } from "../../components/AddToClaudeButton";
-import { Button } from "../../components/Button";
+import { Button, IconButton } from "../../components/Button";
 import { Card, CardBody } from "../../components/Card";
 import { ConnectPanel } from "../../components/ConnectPanel";
 import { StatusPill } from "../../components/StatusPill";
@@ -31,7 +31,7 @@ import { saveBlob } from "../../lib/download";
 import { describeApiError } from "../../lib/errors";
 import { useLocale, useMessages } from "../../lib/i18n";
 import { useCopy } from "../../lib/useCopy";
-import { ArrowRightIcon, CopyIcon } from "../../shell/icons";
+import { ArrowRightIcon, CheckIcon, CopyIcon } from "../../shell/icons";
 import { connectStepMessages } from "./ConnectStep.messages";
 import { goalOf } from "./steps";
 
@@ -251,10 +251,9 @@ function CloudConnector({
         ) : null}
         <div className="snippet snippet--wrap">
           <code>{connect.url}</code>
-          <Button size="sm" onClick={copyAddress}>
-            <CopyIcon className="icon--sm" />
-            {copied ? t.copied : t.copy}
-          </Button>
+          <IconButton title={copied ? t.copied : t.copy} onClick={copyAddress}>
+            {copied ? <CheckIcon className="icon" /> : <CopyIcon className="icon" />}
+          </IconButton>
         </div>
         {/* Issue 734: the address ends in the tool set, not a memory's name. */}
         <p className="t-sm t-muted">{ct.toolSetAddress(profile)}</p>

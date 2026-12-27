@@ -14,6 +14,7 @@ import {
   Dialog,
   EmptyState,
   ErrorState,
+  IconButton,
   LabeledInput,
   LoadingState,
   PageHeader,
@@ -31,7 +32,7 @@ import { exactTime, shortDate } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
 import { copyAndTell } from "../lib/useCopy";
 import { useTabParam } from "../lib/useTabParam";
-import { CopyIcon, LinkIcon } from "../shell/icons";
+import { CopyIcon, LinkIcon, TrashIcon } from "../shell/icons";
 import { AutomationDialog, AutomationList, type Recipe } from "./AutomationEditor";
 import { automationsMessages } from "./Automations.messages";
 import { TargetDialog, TargetList } from "./Targets";
@@ -102,12 +103,10 @@ function HookRow({
             {hook.enabled ? t.on : t.off}
           </span>
           <Switch checked={hook.enabled} onChange={onToggle} labelledBy={labelId} />
+          <IconButton title={t.delete} className="iconbtn--danger" onClick={onDelete}>
+            <TrashIcon className="icon" />
+          </IconButton>
         </div>
-      </div>
-      <div className="automations-row__tools">
-        <Button variant="destructive" size="sm" onClick={onDelete}>
-          {t.delete}
-        </Button>
       </div>
     </div>
   );
@@ -293,10 +292,9 @@ function WebhooksView({
           <p>{t.createdBody}</p>
           <div className="snippet snippet--wrap automations-secret">
             <code>{justCreated.secret}</code>
-            <Button size="sm" onClick={(e) => copy(justCreated.secret, e.currentTarget)}>
+            <IconButton title={t.copy} onClick={(e) => copy(justCreated.secret, e.currentTarget)}>
               <CopyIcon className="icon" />
-              {t.copy}
-            </Button>
+            </IconButton>
           </div>
         </Callout>
       ) : null}

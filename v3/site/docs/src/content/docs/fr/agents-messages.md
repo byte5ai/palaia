@@ -6,7 +6,7 @@ translated_from:
   _intro: "4eada4495d"
   whos-active-right-now: "76dd3a750e"
   letting-sessions-hand-work-to-each-other: "a40bd9d029"
-  what-you-can-do-about-it: "ea54bffbea"
+  what-you-can-do-about-it: "f76bdfd1dc"
 ---
 
 Ta mémoire n'est pas seulement un endroit où l'on enregistre des choses : les
@@ -57,7 +57,7 @@ Trois commandes, toujours disponibles sur le même écran :
   cette conversation que personne n'a encore lus sont supprimés et ne seront
   pas distribués. Cela ne bloque pas la conversation : un message envoyé
   dedans par la suite passe quand même.
-- **Retirer** une session de la liste. Son ID ne fonctionne plus : elle ne
+- **Retirer** (le bouton corbeille) une session de la liste. Son ID ne fonctionne plus : elle ne
   peut plus se signaler ni lire ce qui lui a été envoyé. Si elle tourne
   encore, elle peut s'enregistrer à nouveau et apparaît alors avec un nouvel
   ID. Retirer une session ne retire aucun accès ; pour cela, révoque la clé d'accès ou

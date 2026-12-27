@@ -19,6 +19,7 @@ import {
   EmptyState,
   ErrorState,
   Field,
+  IconButton,
   LabeledInput,
   ListRow,
   LoadingState,
@@ -41,7 +42,7 @@ import type { EventStreamState } from "../lib/events";
 import { exactTime, shortDateTime } from "../lib/format";
 import { browserLocale, useLocale, useMessages } from "../lib/i18n";
 import { LocaleProvider } from "../lib/LocaleProvider";
-import { SparkleIcon } from "../shell/icons";
+import { SparkleIcon, TrashIcon } from "../shell/icons";
 import { palaiaAgentsMessages } from "./PalaiaAgents.messages";
 import "./automations.css";
 
@@ -383,9 +384,9 @@ function AgentRow({
         <Button size="sm" aria-expanded={showRuns} onClick={() => setShowRuns((open) => !open)}>
           {t.runs}
         </Button>
-        <Button variant="destructive" size="sm" onClick={onDelete}>
-          {t.delete}
-        </Button>
+        <IconButton title={t.delete} className="iconbtn--danger" onClick={onDelete}>
+          <TrashIcon className="icon" />
+        </IconButton>
       </div>
       {/* Loaded only when opened: one request per agent the person looks at. */}
       {showRuns && <RunJournal name={agent.name} lastRunId={last?.id ?? null} />}

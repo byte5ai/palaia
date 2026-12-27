@@ -6,7 +6,7 @@ translated_from:
   _intro: "4eada4495d"
   whos-active-right-now: "76dd3a750e"
   letting-sessions-hand-work-to-each-other: "a40bd9d029"
-  what-you-can-do-about-it: "ea54bffbea"
+  what-you-can-do-about-it: "f76bdfd1dc"
 ---
 
 La tua memoria non è solo un posto dove si salvano le cose: le sessioni di AI collegate
@@ -52,7 +52,7 @@ Tre comandi, sempre disponibili dalla stessa schermata:
 - **Termina la conversazione** (prima apri un messaggio): i messaggi di quella
   conversazione che nessuno ha ancora letto vengono cancellati e non saranno consegnati.
   Non blocca la conversazione: un messaggio inviato dopo passa comunque.
-- **Rimuovi** una sessione dall'elenco. Il suo ID smette di funzionare: non può più
+- **Rimuovi** (il pulsante a forma di cestino) una sessione dall'elenco. Il suo ID smette di funzionare: non può più
   farsi viva né leggere ciò che le è stato inviato. Se è ancora in corso, può
   registrarsi di nuovo e allora compare con un nuovo ID. Rimuoverla non toglie
   alcun accesso: per farlo, revoca la chiave di accesso o l'accesso dell'app in **App di
