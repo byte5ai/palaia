@@ -759,6 +759,48 @@
       }
     },
     {
+      "id": "palaia.phone",
+      "name": "Phone (Beta)",
+      "one_liner": "Test a voice chat in a browser with a local phone. This beta cannot call phone numbers.",
+      "kind": "container",
+      "maintainer": "palaia",
+      "source": {
+        "type": "image",
+        "value": "ghcr.io/byte5ai/palaia-phone:0.0.1-beta.1"
+      },
+      "container": {
+        "port": 8000,
+        "path": "/mcp",
+        "web_port": 6080
+      },
+      "permissions": [
+        "network"
+      ],
+      "config_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "verified": true,
+      "translations": {
+        "de": {
+          "name": "Telefon (Beta)",
+          "one_liner": "Teste einen Sprachchat im Browser mit einem lokalen Telefon. Diese Beta kann keine Telefonnummern anrufen."
+        },
+        "es": {
+          "name": "Teléfono (Beta)",
+          "one_liner": "Prueba un chat de voz en el navegador con un teléfono local. Esta beta no puede llamar a números de teléfono."
+        },
+        "fr": {
+          "name": "Téléphone (bêta)",
+          "one_liner": "Testez une conversation vocale dans le navigateur avec un téléphone local. Cette bêta ne peut appeler aucun numéro de téléphone."
+        },
+        "it": {
+          "name": "Telefono (Beta)",
+          "one_liner": "Prova una chat vocale nel browser con un telefono locale. Questa beta non può chiamare numeri di telefono."
+        }
+      }
+    },
+    {
       "id": "palaia.x",
       "name": "X",
       "one_liner": "Read posts and profiles, research topics and publish standalone posts you approve.",
@@ -932,7 +974,7 @@
       }
     }
   ],
-  "generated_at": "2026-12-24T19:45:12Z",
+  "generated_at": "2026-12-27T14:00:28Z",
   "schema_version": 1,
-  "signature": "uTxljDshHipRmfg8goUeMi9xH+8MWYSkUztCEely2//mdu6JSKOycucGvEbfQ1vBYKasAdR52dT/OnfLofUXCw=="
+  "signature": "eJuE/zwu1QVuYbmcdk6YINnX9Gn1Ge1p4m4ToVcINZQz8vKUn4WnntHN2iDfiEGZT7GCYA5pHn0sWSuy02r9DQ=="
 }
