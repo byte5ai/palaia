@@ -607,13 +607,34 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
     vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
 
+    installable();
+
     mount("/add-ons?install=palaia.fetch");
 
     expect(await screen.findByText("Fetch")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Browse" })).toHaveAttribute("aria-selected", "true");
-    expect(
-      await screen.findByRole("button", { name: /install now/i }),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /install now/i })).toBeEnabled(),
+    );
+  });
+
+  it("says why an add-on cannot be installed and looks again on request", async () => {
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [FETCH_ENTRY], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    vi.spyOn(api, "getMarketPlan")
+      .mockRejectedValueOnce(new ApiError("/x", 502, { detail: "the image is not reachable" }))
+      .mockResolvedValue(CONTAINER_PLAN);
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/can't install it/i);
+    expect(screen.queryByRole("button", { name: /install now/i })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /install now/i })).toBeEnabled(),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("lists an installed add-on with its state and update, and lets it be updated", async () => {
