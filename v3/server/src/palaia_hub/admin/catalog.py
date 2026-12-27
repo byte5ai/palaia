@@ -151,6 +151,11 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
         "Replaces a lost backup password with a new key; SPEC-705 keeps every backup "
         "password out of MCP, so only the owner types it."
     ),
+    ("POST", "/api/vaults/{vault_key}/import/live"): (
+        "Prepares an import that reads a connected server (issue #1301); the owner connects "
+        "and signs in to it in the browser, and reading it can outlast a tool call. The "
+        "migration guide sends the user to Memories > Import for it."
+    ),
     ("DELETE", "/api/import/jobs/{job_id}"): (
         "Cancels an import job the dashboard prepared but did not start; "
         "palaia_memory_import starts its job in the same call, so it leaves none to cancel."

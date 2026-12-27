@@ -68,7 +68,7 @@ you don't need to know the details below.
   you run the export on your own computer; only the exported files reach
   palaia.
 
-## Three ways in
+## Four ways in
 
 Your AI picks the one that fits; you can also take one yourself.
 
@@ -78,6 +78,15 @@ Your AI picks the one that fits; you can also take one yourself.
   export too big for one go, it sends in batches of one import session:
   palaia treats them as one import, so links between notes keep working.
   The import runs on your hub, also after the chat has ended.
+- **Connect palaia to the old tool.** For basic-memory you need no export
+  at all: under **Memories › Import**, choose basic-memory, then **Connect
+  directly**, and pick a server palaia knows or enter the address your AI app
+  uses for it. You sign in there if it asks for it; your hub
+  keeps that sign-in encrypted until you remove the connection under
+  **Add-ons**. palaia reads every note
+  itself and changes nothing there. If it cannot read everything, it imports
+  nothing and says why. Your hub must be able to reach the address; a tool
+  that runs only on your own computer comes in one of the other ways.
 - **Upload the export in the dashboard.** When you use your AI only in a
   browser or on your phone, upload the export (a zip of the folder, or the
   one export file) under **Memories › Import**. You see the same preview
@@ -115,7 +124,7 @@ at all.
 | Source | Status | How to bring it in |
 |---|---|---|
 | palaia v2 | supported | The `.palaia/` folder of your v2 install. |
-| basic-memory | supported | Its project folder, by default `~/basic-memory`. |
+| basic-memory | supported | Connect palaia to it directly, or its project folder, by default `~/basic-memory`. |
 | MemPalace facts (its knowledge graph) | supported | A listing of its facts, which your AI makes with MemPalace's own tools. |
 | MemPalace drawers | supported | The folder `mempalace export` writes. |
 | Mem0 | supported | A listing your AI helps you make on your own computer, so your key stays there. |

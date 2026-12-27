@@ -278,7 +278,7 @@ class UpstreamStatus:
 
     ``detail`` is the "clear one-line status" the SPEC asks for: plain
     language, no stack trace, and never a credential (the probe's own
-    exception text is normalized by :func:`_one_line` before it lands here).
+    exception text is normalized by :func:`one_line` before it lands here).
     """
 
     key: str
@@ -420,7 +420,7 @@ def _disable_inbound_header_forwarding(transport: ClientTransport) -> None:
 _REFUSED_SIGN_IN = frozenset({401, 403})
 
 
-def _refuses_sign_in(exc: BaseException) -> bool:
+def refuses_sign_in(exc: BaseException) -> bool:
     """Whether ``exc`` is, or was caused by, a 401 or 403 answer (#1092).
 
     The MCP client raises the transport's :class:`httpx.HTTPStatusError`,
@@ -444,7 +444,7 @@ def _refuses_sign_in(exc: BaseException) -> bool:
     return False
 
 
-def _one_line(exc: BaseException) -> str:
+def one_line(exc: BaseException) -> str:
     """Collapse an exception into one plain-language line, credential-free.
 
     Only the exception *type* and its own message are used — never a repr of
@@ -613,9 +613,9 @@ class UpstreamService:
             return self._replace_status(
                 key,
                 up=False,
-                detail=_one_line(exc),
+                detail=one_line(exc),
                 tools=(),
-                sign_in_refused=_refuses_sign_in(exc),
+                sign_in_refused=refuses_sign_in(exc),
             )
         if key in self._held:
             # Held while this probe was out: what answered is not connected.
@@ -670,6 +670,29 @@ class UpstreamService:
                 if config.untrusted_content:
                     connection.proxy.add_middleware(UntrustedContentMiddleware(config.display_name))
             return connection.proxy
+
+    async def open_client(self, key: str, *, timeout: float) -> Client[ClientTransport]:
+        """A connected client of its own for ``key``, for the caller to close.
+
+        For long work (a live import, issue #1301) that must neither wait
+        for nor hold up the tools mounted from the same server. The
+        configured credential or sign-in is used as for every other call.
+        """
+        config = self.config(key)
+        connection = await self._build_connection(
+            config.model_copy(
+                update={"connect_timeout": max(config.connect_timeout, timeout), "stateful": False}
+            )
+        )
+        _disable_inbound_header_forwarding(connection.transport)
+        await connection.client.__aenter__()  # type: ignore[no-untyped-call]
+        return connection.client
+
+    def needs_sign_in(self, key: str) -> bool:
+        """Whether ``key`` uses a sign-in its owner has not made (or it ended)."""
+        return self.config(key).oauth is not None and (
+            self._oauth is None or not self._oauth.is_signed_in(key)
+        )
 
     # ------------------------------------------------------------- teardown
 

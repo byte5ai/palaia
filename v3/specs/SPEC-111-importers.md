@@ -246,6 +246,30 @@ rest, and the hub starts with the others. A job carries
 `consolidation`, the user's answer to SPEC-702's consolidation question;
 when the job ends, the hub starts the run it asks for (SPEC-702).
 
+**Live import** (`live.py`, `connect.py`, issue #1301). A job with
+`transport="live"` and `server=<upstream key>` has no upload: its preview
+first reads the whole service into the staged files (`staged` turns true;
+`done`/`total` count the items meanwhile), then runs as for a file, so
+preview, apply, resume and report are the same, and an import from the
+service and one from its export find each other's notes. A `LiveReader` per
+kind of service (`readers()`; today `basic_memory_live.py`) yields each item
+under the path the export would have. Rules:
+
+- *Read-only*: a reader declares the tools it calls (`tool_sets`), all of
+  them reading; `LiveServer.call` refuses any other.
+- *Complete or not at all*: it lists through a tool that names every item,
+  never through a search, checks each listing against the service's own
+  count, and lists again after reading until nothing new turns up. A listing
+  that cannot be read or does not add up, or a connection that stays down
+  after three attempts, stages nothing; the job goes back to `open` with the
+  reason and the next preview reads from the start, as after a hub restart.
+- *One bad item is reported*: listed but not handed over, it is a skipped
+  item with its reason. Paths and sizes pass `make_item` and the job limits.
+- The server is an outside server of the hub (SPEC-302), with its stored
+  credential or sign-in (SPEC-706); neither reaches the job, its files, the
+  report or the log. The import page connects one without a profile, so no
+  AI app gets its tools.
+
 **Transports** (issue #739, #782). Each only loads files and renders the report:
 
 - *CLI* — `palaia import` as above, `CLI_LIMITS`, the run's `workdir` a
@@ -283,7 +307,11 @@ when the job ends, the hub starts the run it asks for (SPEC-702).
   (`application/octet-stream`, at most `chunk_bytes` = 8 MB, 409 with the
   job at a wrong offset); `POST …/preview?source=`, `POST …/start`, `GET
   /api/import/jobs/{id}`, `GET /api/vaults/{key}/import/jobs`, `GET
-  …/report?kind=preview|apply`, `DELETE …`. The upload is a zip (unpacked
+  …/report?kind=preview|apply`, `DELETE …`. For a live import: `GET
+  /api/import/live-servers?source=` (the connected servers that offer the
+  reader's tools or wait for a sign-in) and `POST
+  /api/vaults/{key}/import/live` (`source`, `server`); a source in
+  `import-sources` says with `live` whether it can. The upload is a zip (unpacked
   with `extract_zip`) or one export file; `JOB_LIMITS` (as `CLI_LIMITS`) and
   the free disk space bound it. Errors: 404 unknown memory or job, 413 over
   a cap, 507 no disk space, 400 any other input error; an ambiguous source

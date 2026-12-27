@@ -153,9 +153,24 @@ export interface CloseVaultResult {
  * (issue 739, 782): the tools an import can read, the largest import in
  * bytes (the hub checks its free disk space on top) and the upload's chunk size. */
 export interface ImportSources {
-  sources: { name: string; label: string }[];
+  sources: {
+    name: string;
+    label: string;
+    /** Issue 1301: palaia can read it directly from a running service. */
+    live?: boolean;
+    /** For those: what an address looks like. */
+    example_url?: string | null;
+  }[];
   max_upload_bytes: number;
   chunk_bytes: number;
+}
+
+/** `palaia_hub.import_api.LiveServerOut` (issue 1301): a connected outside
+ * server a live import could read. */
+export interface LiveServer {
+  key: string;
+  name: string;
+  sign_in_needed: boolean;
 }
 
 /** Counts of an import job's preview or apply. */
@@ -173,7 +188,9 @@ export interface ImportJob {
   id: string;
   vault: string;
   source: string;
-  transport: "upload" | "session";
+  /** `live`: read directly from the outside server `server` (issue 1301). */
+  transport: "upload" | "session" | "live";
+  server?: string;
   origin: string;
   state: "open" | "previewing" | "queued" | "running" | "done" | "failed" | "cancelled";
   upload_name: string;
@@ -484,6 +501,8 @@ export interface GatewayUpstream {
   tool_renames: Record<string, string>;
   /** SPEC-706: the sign-in of a server that uses one. */
   sign_in?: UpstreamSignIn | null;
+  /** It answered the last check with a refusal (401 or 403). */
+  sign_in_refused?: boolean;
 }
 
 /** `palaia_hub.gateway.api.GatewayToolOut`. */
@@ -2629,6 +2648,13 @@ export const api = {
       exported_at?: string;
     },
   ) => postJson<ImportJob>(`/api/vaults/${seg(vaultKey)}/import/jobs`, body),
+  /** Issue 1301: the connected servers an import of `source` could read. */
+  liveServers: (source: string) =>
+    getJson<LiveServer[]>(`/api/import/live-servers${queryString({ source })}`),
+  /** Issue 1301: a new import that reads `server` instead of a file; its
+   * preview reads the whole service first. */
+  createLiveImportJob: (vaultKey: string, body: { source: string; server: string }) =>
+    postJson<ImportJob>(`/api/vaults/${seg(vaultKey)}/import/live`, body),
   /** Issue 782: one chunk of the upload at `offset`. 409 carries the job,
    * whose `upload_received` says where the upload stands. */
   uploadImportChunk: (jobId: string, offset: number, chunk: Blob) =>
@@ -2724,6 +2750,18 @@ export const api = {
   // can offer an upstream-server checkbox next to the vault checkboxes.
   listGatewayUpstreams: () =>
     getJson<GatewayUpstream[]>("/api/gateway/upstreams"),
+  /** SPEC-302: connect an outside server; without `profiles` no AI app gets
+   * its tools. */
+  connectGatewayUpstream: (upstream: {
+    key: string;
+    kind: "http";
+    display_name: string;
+    url: string;
+    auth?: { secret_name: string };
+    oauth?: { scopes?: string[] };
+  }) => postJson<GatewayUpstream>("/api/gateway/upstreams", { upstream }),
+  disconnectGatewayUpstream: (key: string) =>
+    deleteRequest(`/api/gateway/upstreams/${seg(key)}`),
 
   // ---- SPEC-108's token surface, consumed here for "connected clients" ----
   listTokens: () => getJson<TokenInfo[]>("/api/auth/tokens"),

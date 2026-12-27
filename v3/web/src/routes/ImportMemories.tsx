@@ -20,6 +20,10 @@
  * that way, only with its own button (issues 1049, 1091), which the format
  * choice and a failed check show as well. The end is also reported in the notification center.
  *
+ * A tool palaia can read directly (issue 1301) offers that first, with the
+ * file as the second way: `ImportLive` connects and signs in, then the job
+ * reads the service during its preview.
+ *
  * The page speaks the browser's language (issue 704) and is its own page
  * rather than a tab, so the English Memories tabs never sit above German.
  */
@@ -52,6 +56,7 @@ import { crc32 } from "../lib/crc32";
 import { describeApiError } from "../lib/errors";
 import { type Locale, useLocale, useMessages } from "../lib/i18n";
 import { ModeChoice } from "./consolidation/ConsolidationChoice";
+import { ImportLive } from "./ImportLive";
 import { importMessages } from "./ImportMemories.messages";
 import "./memories.css";
 
@@ -109,6 +114,8 @@ export function ImportMemories() {
   const [source, setSource] = useState(AUTO);
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0);
+  /** For a tool palaia can read directly: that way, or its export file. */
+  const [way, setWay] = useState<"live" | "file">("live");
   const [current, setJob] = useState<ImportJob | null>(null);
   const [loaded, setLoaded] = useState<LoadedReport | null>(null);
   const [uploaded, setUploaded] = useState<number | null>(null);
@@ -320,6 +327,42 @@ export function ImportMemories() {
     }
   }
 
+  /** Read the connected server `server` and preview what it holds. */
+  async function checkLive(server: string) {
+    if (!vault || checking.current) return;
+    checking.current = true;
+    setProblem(null);
+    setBusy(true);
+    try {
+      const earlier = job ?? (aside.current?.vault === vault ? aside.current : null);
+      aside.current = null;
+      const created = await api.createLiveImportJob(vault, { source, server });
+      remember(created);
+      if (earlier?.state === "open" && own(earlier)) void discard(earlier);
+      setJob(created);
+      setJob(await api.previewImportJob(created.id));
+    } catch (err) {
+      setProblem(describeApiError(err, locale));
+    } finally {
+      checking.current = false;
+      setBusy(false);
+    }
+  }
+
+  /** Read the service again after a fetch that did not finish. */
+  async function readAgain() {
+    if (!job) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      setJob(await api.previewImportJob(job.id));
+    } catch (err) {
+      setProblem(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function pick(name: string) {
     if (!job) return;
     setSource(name);
@@ -412,6 +455,12 @@ export function ImportMemories() {
   const running = job !== null && RUNNING.includes(job.state);
   const halfUploaded = job !== null && uploadCut(job);
   const previewed = job !== null && job.state === "open" && job.preview_counts !== null;
+  const live = choices.sources.sources.find((s) => s.name === source && s.live);
+  const direct = live !== undefined && way === "live";
+  const fetching = job?.transport === "live" && job.state === "previewing" && !job.staged;
+  /** A live job whose service was not read to the end: a failed connection,
+   * or a restart of the hub meanwhile. */
+  const unread = job?.transport === "live" && job.state === "open" && !job.staged && !busy;
   const cancelButton =
     job !== null && job.state === "open" ? (
       <Button disabled={busy} onClick={() => void cancelShown()}>
@@ -464,6 +513,34 @@ export function ImportMemories() {
               ))}
             </select>
           </Field>
+          {live ? (
+            <Field label={t.wayLabel}>
+              <select
+                className="input input--short"
+                value={way}
+                disabled={busy}
+                onChange={(event) => {
+                  setWay(event.target.value === "file" ? "file" : "live");
+                  changed();
+                }}
+              >
+                <option value="live">{t.wayLive}</option>
+                <option value="file">{t.wayFile}</option>
+              </select>
+            </Field>
+          ) : null}
+          {direct ? (
+            <ImportLive
+              key={live.name}
+              source={live.name}
+              label={live.label}
+              exampleUrl={live.example_url ?? ""}
+              disabled={busy || running}
+              checking={busy || job?.state === "previewing"}
+              onReady={(server) => void checkLive(server)}
+            />
+          ) : (
+            <>
           <Field label={t.fileLabel} hint={t.fileHint(size(choices.sources.max_upload_bytes, locale))}>
             <Input
               key={fileKey}
@@ -488,10 +565,32 @@ export function ImportMemories() {
                   : t.check}
             </Button>
           </div>
+            </>
+          )}
         </CardBody>
       </Card>
 
-      {otherOpen ? (
+      {fetching ? (
+        <Callout tone="info" role="status" title={t.fetchingTitle(job.origin)}>
+          {job.total > 0 ? t.fetchingProgress(job.done, job.total) : t.fetchingList}
+        </Callout>
+      ) : null}
+      {unread && job ? (
+        <Callout
+          tone={job.error ? "error" : "info"}
+          role={job.error ? "alert" : "status"}
+          title={t.unreadTitle(job.origin)}
+          actions={
+            <>
+              <Button onClick={() => void readAgain()}>{t.readAgain}</Button>
+              {cancelButton}
+            </>
+          }
+        >
+          {job.error ?? t.unreadText}
+        </Callout>
+      ) : null}
+      {otherOpen && !unread ? (
         <Callout tone="info" title={t.otherOpenTitle} actions={previewed ? null : cancelButton}>
           {t.otherOpenText(job.upload_name || job.origin)}
         </Callout>
@@ -514,7 +613,7 @@ export function ImportMemories() {
             </div>
           </div>
         </Callout>
-      ) : job?.error && job.state !== "failed" ? (
+      ) : job?.error && job.state !== "failed" && !unread ? (
         <Callout tone="error" title={t.errorTitle} role="alert" actions={cancelAtProblem}>
           {job.error}
         </Callout>
@@ -720,6 +819,7 @@ async function discard(job: ImportJob): Promise<void> {
 
 /** An upload the browser stopped sending half-way. */
 function uploadCut(job: ImportJob): boolean {
+  if (job.transport !== "upload") return false;
   return job.state === "open" && !job.staged && job.upload_received < job.upload_size;
 }
 

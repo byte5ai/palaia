@@ -6,9 +6,36 @@ import { defineMessages } from "../lib/i18n";
 
 export const importMessages = defineMessages("importMemories", {
   en: {
+    wayLabel: "How",
+    wayLive: "Connect directly",
+    wayFile: "Upload an export file",
+    liveServerLabel: "Server",
+    liveServerHint: "Servers palaia is already connected to.",
+    liveSignInNeeded: (name: string) => `${name} (sign-in needed)`,
+    liveOther: "Another address…",
+    liveAddressLabel: (tool: string) => `Address of ${tool}`,
+    liveAddressHint: (example: string) =>
+      `The same address you gave your AI app for it, for example ${example}. palaia's server must be able to reach it: if it only runs on your own computer, upload an export file or ask your AI app to bring it over.`,
+    liveKeySummary: "I have an access key",
+    liveKeyLabel: "Access key",
+    liveKeyHint:
+      "Only if the tool gave you one. Without it, palaia opens the tool's sign-in when it needs one.",
+    liveReadOnly: (tool: string) =>
+      `palaia only reads: nothing in ${tool} changes, and your AI apps don't get its tools.`,
+    liveConnecting: "Connecting…",
+    liveNoAnswer: (reason: string) =>
+      `palaia could not connect: ${reason}. Check the address and that the tool is running.`,
+    liveKeyRefused: "The tool refused this access key. Check it, then try again.",
+    fetchingTitle: (server: string) => `Reading ${server}`,
+    fetchingList: "palaia is finding out what is there…",
+    fetchingProgress: (done: number, total: number) =>
+      `${done} of ${total} notes read. Nothing is written yet.`,
+    unreadTitle: (server: string) => `${server} was not read completely`,
+    unreadText: "Reading was interrupted. Nothing was imported.",
+    readAgain: "Read again",
     title: "Import memory",
     description:
-      "Bring in what another tool remembers: choose its export, check what palaia would do, then import. palaia imports on its own: you can close this page.",
+      "Bring in what another tool remembers: connect to it or choose its export, check what palaia would do, then import. palaia imports on its own: you can close this page.",
     back: "Memories",
     loading: "Loading…",
     loadErrorTitle: "Couldn't load the import options",
@@ -21,7 +48,7 @@ export const importMessages = defineMessages("importMemories", {
     sourceLabel: "Comes from",
     sourceAuto: "Detect automatically",
     sourceHint:
-      "palaia recognises the export by its files. Choose the tool if it can't.",
+      "Choose the tool to connect to it directly, where that is possible. palaia recognises an export file by itself.",
     fileLabel: "Export file",
     fileHint: (max: string) =>
       `A .zip of the exported folder, or one export file (such as an Evernote .enex), up to ${max}.`,
@@ -90,9 +117,37 @@ export const importMessages = defineMessages("importMemories", {
       `“${name}” was started from another window or app. Checking another file leaves it as it is; cancel it here if nobody needs it any more.`,
   },
   de: {
+    wayLabel: "Weg",
+    wayLive: "Direkt verbinden",
+    wayFile: "Exportdatei hochladen",
+    liveServerLabel: "Server",
+    liveServerHint: "Server, mit denen palaia schon verbunden ist.",
+    liveSignInNeeded: (name: string) => `${name} (Anmeldung nötig)`,
+    liveOther: "Andere Adresse …",
+    liveAddressLabel: (tool: string) => `Adresse von ${tool}`,
+    liveAddressHint: (example: string) =>
+      `Dieselbe Adresse, die du deiner KI-App dafür gegeben hast, zum Beispiel ${example}. Der palaia-Server muss sie erreichen: Läuft das Tool nur auf deinem Rechner, lade eine Exportdatei hoch oder bitte deine KI-App, es herüberzuholen.`,
+    liveKeySummary: "Ich habe einen Zugangsschlüssel",
+    liveKeyLabel: "Zugangsschlüssel",
+    liveKeyHint:
+      "Nur wenn dir das Tool einen gegeben hat. Ohne Schlüssel öffnet palaia bei Bedarf die Anmeldung des Tools.",
+    liveReadOnly: (tool: string) =>
+      `palaia liest nur: In ${tool} ändert sich nichts, und deine KI-Apps bekommen seine Tools nicht.`,
+    liveConnecting: "Wird verbunden …",
+    liveNoAnswer: (reason: string) =>
+      `palaia konnte sich nicht verbinden: ${reason}. Prüf die Adresse und ob das Tool läuft.`,
+    liveKeyRefused:
+      "Das Tool hat diesen Zugangsschlüssel abgelehnt. Prüf ihn und versuch es noch einmal.",
+    fetchingTitle: (server: string) => `${server} wird gelesen`,
+    fetchingList: "palaia stellt fest, was da ist …",
+    fetchingProgress: (done: number, total: number) =>
+      `${done} von ${total} Notizen gelesen. Geschrieben wird noch nichts.`,
+    unreadTitle: (server: string) => `${server} wurde nicht vollständig gelesen`,
+    unreadText: "Das Lesen wurde unterbrochen. Es wurde nichts importiert.",
+    readAgain: "Noch einmal lesen",
     title: "Gedächtnis importieren",
     description:
-      "Hol dir, was ein anderes Tool gespeichert hat: Export wählen, prüfen, was palaia damit macht, dann importieren. palaia importiert selbstständig: Du kannst die Seite schließen.",
+      "Hol dir, was ein anderes Tool gespeichert hat: verbinden oder Export wählen, prüfen, was palaia damit macht, dann importieren. palaia importiert selbstständig: Du kannst die Seite schließen.",
     back: "Gedächtnisse",
     loading: "Wird geladen …",
     loadErrorTitle: "Die Importoptionen konnten nicht geladen werden",
@@ -106,7 +161,7 @@ export const importMessages = defineMessages("importMemories", {
     sourceLabel: "Stammt aus",
     sourceAuto: "Automatisch erkennen",
     sourceHint:
-      "palaia erkennt den Export an seinen Dateien. Wähl das Tool, wenn das nicht klappt.",
+      "Wähl das Tool, um dich direkt damit zu verbinden, wo das geht. Eine Exportdatei erkennt palaia auch von selbst.",
     fileLabel: "Exportdatei",
     fileHint: (max: string) =>
       `Eine .zip des exportierten Ordners oder eine Exportdatei (etwa eine Evernote-.enex), bis ${max}.`,
@@ -176,9 +231,36 @@ export const importMessages = defineMessages("importMemories", {
       `„${name}“ wurde aus einem anderen Fenster oder einer anderen App begonnen. Prüfst du eine andere Datei, bleibt er, wie er ist; brich ihn hier ab, wenn ihn niemand mehr braucht.`,
   },
   es: {
+    wayLabel: "Cómo",
+    wayLive: "Conectar directamente",
+    wayFile: "Subir un archivo de exportación",
+    liveServerLabel: "Servidor",
+    liveServerHint: "Servidores a los que palaia ya está conectado.",
+    liveSignInNeeded: (name: string) => `${name} (hay que iniciar sesión)`,
+    liveOther: "Otra dirección…",
+    liveAddressLabel: (tool: string) => `Dirección de ${tool}`,
+    liveAddressHint: (example: string) =>
+      `La misma dirección que le diste a tu app de IA, por ejemplo ${example}. El servidor de palaia debe poder alcanzarla: si solo funciona en tu ordenador, sube un archivo de exportación o pide a tu app de IA que lo traiga.`,
+    liveKeySummary: "Tengo una clave de acceso",
+    liveKeyLabel: "Clave de acceso",
+    liveKeyHint:
+      "Solo si la herramienta te dio una. Sin ella, palaia abre el inicio de sesión de la herramienta cuando hace falta.",
+    liveReadOnly: (tool: string) =>
+      `palaia solo lee: nada cambia en ${tool}, y tus apps de IA no reciben sus herramientas.`,
+    liveConnecting: "Conectando…",
+    liveNoAnswer: (reason: string) =>
+      `palaia no pudo conectarse: ${reason}. Comprueba la dirección y que la herramienta esté en marcha.`,
+    liveKeyRefused: "La herramienta rechazó esta clave de acceso. Compruébala e inténtalo de nuevo.",
+    fetchingTitle: (server: string) => `Leyendo ${server}`,
+    fetchingList: "palaia está averiguando qué hay…",
+    fetchingProgress: (done: number, total: number) =>
+      `${done} de ${total} notas leídas. Todavía no se escribe nada.`,
+    unreadTitle: (server: string) => `${server} no se leyó por completo`,
+    unreadText: "La lectura se interrumpió. No se importó nada.",
+    readAgain: "Leer de nuevo",
     title: "Importar memoria",
     description:
-      "Trae lo que recuerda otra herramienta: elige su exportación, comprueba qué haría palaia y luego importa. palaia importa por su cuenta: puedes cerrar esta página.",
+      "Trae lo que recuerda otra herramienta: conéctate a ella o elige su exportación, comprueba qué haría palaia y luego importa. palaia importa por su cuenta: puedes cerrar esta página.",
     back: "Memorias",
     loading: "Cargando…",
     loadErrorTitle: "No se pudieron cargar las opciones de importación",
@@ -191,7 +273,7 @@ export const importMessages = defineMessages("importMemories", {
     sourceLabel: "Procede de",
     sourceAuto: "Detectar automáticamente",
     sourceHint:
-      "palaia reconoce la exportación por sus archivos. Elige la herramienta si no lo consigue.",
+      "Elige la herramienta para conectarte a ella directamente, cuando sea posible. Un archivo de exportación también lo reconoce palaia por sí solo.",
     fileLabel: "Archivo de exportación",
     fileHint: (max: string) =>
       `Un .zip de la carpeta exportada, o un archivo de exportación (por ejemplo un .enex de Evernote), de hasta ${max}.`,
@@ -259,9 +341,36 @@ export const importMessages = defineMessages("importMemories", {
       `“${name}” se empezó desde otra ventana o app. Si revisas otro archivo, esa sigue como está; cancélala aquí si ya nadie la necesita.`,
   },
   fr: {
+    wayLabel: "Comment",
+    wayLive: "Se connecter directement",
+    wayFile: "Téléverser un fichier d'export",
+    liveServerLabel: "Serveur",
+    liveServerHint: "Les serveurs auxquels palaia est déjà connecté.",
+    liveSignInNeeded: (name: string) => `${name} (connexion nécessaire)`,
+    liveOther: "Une autre adresse…",
+    liveAddressLabel: (tool: string) => `Adresse de ${tool}`,
+    liveAddressHint: (example: string) =>
+      `La même adresse que tu as donnée à ton app d'IA, par exemple ${example}. Le serveur palaia doit pouvoir l'atteindre : si l'outil ne tourne que sur ton ordinateur, téléverse un fichier d'export ou demande à ton app d'IA de le rapatrier.`,
+    liveKeySummary: "J'ai une clé d'accès",
+    liveKeyLabel: "Clé d'accès",
+    liveKeyHint:
+      "Seulement si l'outil t'en a donné une. Sans elle, palaia ouvre la connexion de l'outil quand il le faut.",
+    liveReadOnly: (tool: string) =>
+      `palaia ne fait que lire : rien ne change dans ${tool}, et tes apps d'IA ne reçoivent pas ses outils.`,
+    liveConnecting: "Connexion…",
+    liveNoAnswer: (reason: string) =>
+      `palaia n'a pas pu se connecter : ${reason}. Vérifie l'adresse et que l'outil est en marche.`,
+    liveKeyRefused: "L'outil a refusé cette clé d'accès. Vérifie-la, puis réessaie.",
+    fetchingTitle: (server: string) => `Lecture de ${server}`,
+    fetchingList: "palaia regarde ce qui s'y trouve…",
+    fetchingProgress: (done: number, total: number) =>
+      `${done} notes lues sur ${total}. Rien n'est encore écrit.`,
+    unreadTitle: (server: string) => `${server} n'a pas été lu entièrement`,
+    unreadText: "La lecture a été interrompue. Rien n'a été importé.",
+    readAgain: "Relire",
     title: "Importer une mémoire",
     description:
-      "Récupère ce qu'un autre outil a gardé en mémoire : choisis son export, vérifie ce que palaia ferait, puis importe. palaia importe tout seul : tu peux fermer cette page.",
+      "Récupère ce qu'un autre outil a gardé en mémoire : connecte-toi à lui ou choisis son export, vérifie ce que palaia ferait, puis importe. palaia importe tout seul : tu peux fermer cette page.",
     back: "Mémoires",
     loading: "Chargement…",
     loadErrorTitle: "Impossible de charger les options d'import",
@@ -275,7 +384,7 @@ export const importMessages = defineMessages("importMemories", {
     sourceLabel: "Provient de",
     sourceAuto: "Détecter automatiquement",
     sourceHint:
-      "palaia reconnaît l'export à ses fichiers. Choisis l'outil s'il n'y arrive pas.",
+      "Choisis l'outil pour t'y connecter directement, quand c'est possible. palaia reconnaît aussi tout seul un fichier d'export.",
     fileLabel: "Fichier d'export",
     fileHint: (max: string) =>
       `Un .zip du dossier exporté, ou un fichier d'export (par exemple un .enex d'Evernote), jusqu'à ${max}.`,
@@ -345,9 +454,36 @@ export const importMessages = defineMessages("importMemories", {
       `« ${name} » a été lancée depuis une autre fenêtre ou app. Si tu vérifies un autre fichier, elle reste telle quelle ; annule-la ici si plus personne n'en a besoin.`,
   },
   it: {
+    wayLabel: "Come",
+    wayLive: "Collega direttamente",
+    wayFile: "Carica un file di esportazione",
+    liveServerLabel: "Server",
+    liveServerHint: "I server a cui palaia è già collegato.",
+    liveSignInNeeded: (name: string) => `${name} (accesso necessario)`,
+    liveOther: "Un altro indirizzo…",
+    liveAddressLabel: (tool: string) => `Indirizzo di ${tool}`,
+    liveAddressHint: (example: string) =>
+      `Lo stesso indirizzo che hai dato alla tua app di AI, per esempio ${example}. Il server palaia deve poterlo raggiungere: se lo strumento gira solo sul tuo computer, carica un file di esportazione o chiedi alla tua app di AI di portarlo qui.`,
+    liveKeySummary: "Ho una chiave di accesso",
+    liveKeyLabel: "Chiave di accesso",
+    liveKeyHint:
+      "Solo se lo strumento te ne ha data una. Senza, palaia apre l'accesso dello strumento quando serve.",
+    liveReadOnly: (tool: string) =>
+      `palaia legge soltanto: in ${tool} non cambia nulla e le tue app di AI non ricevono i suoi strumenti.`,
+    liveConnecting: "Collegamento…",
+    liveNoAnswer: (reason: string) =>
+      `palaia non è riuscito a collegarsi: ${reason}. Controlla l'indirizzo e che lo strumento sia in funzione.`,
+    liveKeyRefused: "Lo strumento ha rifiutato questa chiave di accesso. Controllala e riprova.",
+    fetchingTitle: (server: string) => `Lettura di ${server}`,
+    fetchingList: "palaia sta verificando che cosa c'è…",
+    fetchingProgress: (done: number, total: number) =>
+      `${done} note lette su ${total}. Non viene ancora scritto nulla.`,
+    unreadTitle: (server: string) => `${server} non è stato letto per intero`,
+    unreadText: "La lettura è stata interrotta. Non è stato importato nulla.",
+    readAgain: "Leggi di nuovo",
     title: "Importa memoria",
     description:
-      "Porta qui ciò che un altro strumento ricorda: scegli la sua esportazione, controlla cosa farebbe palaia, poi importa. palaia importa da sola: puoi chiudere questa pagina.",
+      "Porta qui ciò che un altro strumento ricorda: collegalo o scegli la sua esportazione, controlla cosa farebbe palaia, poi importa. palaia importa da sola: puoi chiudere questa pagina.",
     back: "Memorie",
     loading: "Caricamento…",
     loadErrorTitle: "Impossibile caricare le opzioni di importazione",
@@ -361,7 +497,7 @@ export const importMessages = defineMessages("importMemories", {
     sourceLabel: "Proviene da",
     sourceAuto: "Rileva automaticamente",
     sourceHint:
-      "palaia riconosce l'esportazione dai suoi file. Scegli lo strumento se non ci riesce.",
+      "Scegli lo strumento per collegarti direttamente, dove è possibile. Un file di esportazione palaia lo riconosce anche da sola.",
     fileLabel: "File di esportazione",
     fileHint: (max: string) =>
       `Uno .zip della cartella esportata, oppure un file di esportazione (ad esempio un .enex di Evernote), fino a ${max}.`,

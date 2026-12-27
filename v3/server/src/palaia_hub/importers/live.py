@@ -1,0 +1,221 @@
+"""Importing directly from a running service, without an export file (issue #1301).
+
+A live import differs from a file import only in how its files arrive: a
+:class:`LiveReader` lists everything a connected server holds and reads it
+item by item, and the import job stages what it reads as the files the
+source's export would have had. Preview, apply, resume and report are the
+ones of every import job (:mod:`.jobs`).
+
+Three rules every reader keeps:
+
+- **Read-only.** A reader names the tools it calls (:attr:`LiveReader.tool_sets`)
+  and :class:`LiveServer` refuses any other one, so an import can never
+  write to the source.
+- **Complete or not at all.** A reader lists through a tool that names every
+  item, never through a search, and checks the listing against the count the
+  service gives. A listing it cannot read, or that does not add up, raises
+  :class:`LiveImportError` and the job stages nothing: a part never passes
+  for the whole.
+- **One bad item is reported, not fatal.** An item the service lists but does
+  not hand over becomes a skipped item with its reason.
+
+The answers are untrusted input: paths and contents pass the same checks as
+a file from a zip (:func:`~.items.make_item`), done by the job.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Protocol
+
+logger = logging.getLogger("palaia_hub.importers.live")
+
+#: How often one call is tried when the connection fails (not when the
+#: service answers with an error: that answer is final).
+CALL_ATTEMPTS = 3
+#: Seconds before the second and the third attempt.
+RETRY_DELAYS = (1.0, 4.0)
+#: Items read at the same time.
+READ_CONCURRENCY = 4
+
+
+class LiveImportError(ValueError):
+    """A live import that cannot go on, with what to do, for the user."""
+
+
+class ToolAnswerError(LiveImportError):
+    """The service answered a call with an error (asking again is no use)."""
+
+
+@dataclass(frozen=True, slots=True)
+class LiveItem:
+    """One item read: its content under the path the export would use, or
+    why it could not be read."""
+
+    path: str
+    content: bytes | None = None
+    mtime: datetime | None = None
+    reason: str = ""
+
+
+#: Calls one tool: ``(name, arguments)`` -> its result as plain data. Raises
+#: :class:`ToolAnswerError` when the service answers with an error, anything
+#: else when the connection failed.
+CallTool = Callable[[str, dict[str, Any]], Awaitable[Any]]
+
+
+@dataclass
+class LiveServer:
+    """A connected server as a reader sees it: named, read-only."""
+
+    name: str
+    call_tool: CallTool
+    #: Every tool the server offers, with the names of its arguments.
+    offered: Mapping[str, frozenset[str]]
+    #: The tools the reader may call; set by :func:`open_reader`.
+    allowed: frozenset[str] = field(default_factory=frozenset)
+
+    def accepts(self, tool: str, argument: str) -> bool:
+        return argument in self.offered.get(tool, frozenset())
+
+    async def call(self, tool: str, arguments: dict[str, Any]) -> Any:
+        """The tool's answer; a failed connection is tried again."""
+        if tool not in self.allowed:
+            raise AssertionError(f"{tool!r} is not one of this reader's tools")
+        for attempt in range(CALL_ATTEMPTS):
+            try:
+                return await self.call_tool(tool, arguments)
+            except LiveImportError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - any transport failure
+                if attempt + 1 == CALL_ATTEMPTS:
+                    raise LiveImportError(
+                        f"The connection to {self.name} failed while palaia was reading from "
+                        f"it ({type(exc).__name__}). Nothing was imported. Check that it is "
+                        f"running, then check again."
+                    ) from exc
+                logger.warning("live import: %s failed (%s), trying again", tool, type(exc))
+                await asyncio.sleep(RETRY_DELAYS[attempt])
+        raise AssertionError("unreachable")
+
+
+#: Tells the job how far the reading is: items read, items in all.
+Progress = Callable[[int, int], Awaitable[None]]
+
+
+class LiveReader(Protocol):
+    """Reads one kind of service completely."""
+
+    #: The import source that maps what this reader delivers.
+    source: str
+    #: The tools it calls, all of them read-only: one set per generation of
+    #: the service. A server that offers a whole set is taken for this kind
+    #: of service, the first one that fits is used.
+    tool_sets: tuple[frozenset[str], ...]
+    #: An address to show as an example.
+    example_url: str
+
+    def read(self, server: LiveServer, progress: Progress) -> AsyncIterator[LiveItem]: ...
+
+
+#: Opens a connection to the outside server with this key.
+Connect = Callable[[str], AbstractAsyncContextManager[LiveServer]]
+
+
+def readers() -> dict[str, LiveReader]:
+    """Every live reader by the name of its import source."""
+    from .basic_memory_live import BasicMemoryReader
+
+    return {reader.source: reader for reader in (BasicMemoryReader(),)}
+
+
+def get_reader(source: str) -> LiveReader:
+    reader = readers().get(source)
+    if reader is None:
+        raise LiveImportError(
+            f"palaia cannot read {source!r} directly from a running service. "
+            f"Import its export file instead."
+        )
+    return reader
+
+
+def tools_for(reader: LiveReader, offered: Iterable[str]) -> frozenset[str] | None:
+    """The reader's tools for a server that offers these; ``None``: it is
+    not the kind of service the reader reads."""
+    names = set(offered)
+    return next((tools for tools in reader.tool_sets if tools <= names), None)
+
+
+def open_reader(source: str, server: LiveServer) -> LiveReader:
+    """The reader for ``source``, with ``server`` limited to its tools."""
+    reader = get_reader(source)
+    tools = tools_for(reader, server.offered)
+    if tools is None:
+        missing = sorted(reader.tool_sets[0] - set(server.offered))
+        raise LiveImportError(
+            f"{server.name} does not offer what palaia needs to read it ({', '.join(missing)}). "
+            f"Check that the address belongs to the tool you chose and that the tool is up to date."
+        )
+    server.allowed = tools
+    return reader
+
+
+def plain_result(structured: Any, text: str) -> Any:
+    """A tool result as plain data: the structured answer (without the
+    ``{"result": ...}`` a server wraps a bare value in), else its text.
+    Either is read as JSON when it is a text that holds JSON."""
+    answer = text if structured is None else structured
+    if isinstance(answer, dict) and set(answer) == {"result"}:
+        answer = answer["result"]
+    if isinstance(answer, str):
+        try:
+            return json.loads(answer)
+        except ValueError:
+            return answer
+    return answer
+
+
+async def read_all[T](
+    items: list[T],
+    read: Callable[[T], Awaitable[LiveItem]],
+    progress: Progress,
+) -> AsyncIterator[LiveItem]:
+    """``read`` every item, a few at a time, in order."""
+    total = len(items)
+    await progress(0, total)
+    for start in range(0, total, READ_CONCURRENCY):
+        group = items[start : start + READ_CONCURRENCY]
+        tasks = [asyncio.ensure_future(read(entry)) for entry in group]
+        try:
+            found = await asyncio.gather(*tasks)
+        finally:
+            # One that failed ends the reading: the others must not go on
+            # over a connection that is being closed.
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+        for item in found:
+            yield item
+        await progress(min(start + READ_CONCURRENCY, total), total)
+
+
+__all__ = [
+    "Connect",
+    "LiveImportError",
+    "LiveItem",
+    "LiveReader",
+    "LiveServer",
+    "ToolAnswerError",
+    "get_reader",
+    "open_reader",
+    "plain_result",
+    "read_all",
+    "readers",
+    "tools_for",
+]

@@ -10,6 +10,14 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+- **Import from basic-memory without an export file** (#1301). Under
+  Memories › Import, palaia connects to a running basic-memory, signs in
+  where it asks for that, reads every note itself and shows the usual
+  preview. It only reads there, and imports nothing when it could not read
+  everything. The export file stays as the second way.
+
 ## 3.0.1 — 2026-12-27
 
 - **The model choice shows that palaia is still looking.** While the server is

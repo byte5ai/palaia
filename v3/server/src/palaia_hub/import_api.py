@@ -22,6 +22,13 @@ registry, :func:`palaia_hub.app.create_app`):
   export file keeps as its own; without it the file has none). Checks the size
   against the cap and the free disk space first (413 over the cap, 507
   without the space).
+* ``GET /api/import/live-servers?source=`` — the connected outside servers a
+  live import of that source could read (issue #1301): those that offer the
+  tools its reader calls, and those waiting for a sign-in, whose tools are
+  not known yet.
+* ``POST /api/vaults/{vault}/import/live`` — a new job that reads such a
+  server instead of a file: ``{source, server}``. Its preview reads the
+  whole service first (``staged`` turns true), then maps it.
 * ``GET /api/vaults/{vault}/import/jobs`` — the memory's jobs, newest first.
 * ``PUT /api/import/jobs/{id}/upload?offset=N`` — one chunk of the file
   (``application/octet-stream``, at most 8 MB). A chunk that does not start
@@ -73,6 +80,8 @@ from .importers.jobs import (
     InsufficientDiskError,
     UnknownImportJobError,
 )
+from .importers.live import LiveImportError, get_reader, readers, tools_for
+from .upstream.service import UpstreamNotConfiguredError, UpstreamService
 from .vault import VaultNotFoundError
 
 logger = logging.getLogger("palaia_hub.import_api")
@@ -110,6 +119,24 @@ DEFAULT_UPLOAD_NAME = "uploaded file"
 class ImportSourceOut(BaseModel):
     name: str
     label: str
+    #: Whether palaia can read it directly from a running service.
+    live: bool = False
+    #: For those: what an address looks like.
+    example_url: str | None = None
+
+
+class LiveServerOut(BaseModel):
+    """A connected outside server a live import could read."""
+
+    key: str
+    name: str
+    #: It waits for its owner to sign in (again).
+    sign_in_needed: bool
+
+
+class LiveImportIn(BaseModel):
+    source: str
+    server: str
 
 
 class ImportSourcesOut(BaseModel):
@@ -139,6 +166,7 @@ class ImportJobOut(BaseModel):
     vault: str
     source: str
     transport: str
+    server: str
     origin: str
     state: str
     exported_at: str | None
@@ -190,7 +218,10 @@ class UploadOut(BaseModel):
 
 
 def build_import_router(
-    jobs: ImportJobManager, *, consolidation: ConsolidationService | None = None
+    jobs: ImportJobManager,
+    *,
+    consolidation: ConsolidationService | None = None,
+    upstreams: UpstreamService | None = None,
 ) -> APIRouter:
     """The import routes, bound to the hub's import jobs.
 
@@ -198,12 +229,13 @@ def build_import_router(
     consolidation question first: ``?consolidation=off|suggest|auto``
     answers it for this import; a memory nobody answered for refuses the
     start (409) until it is answered, and takes the answer as its setting.
+    With ``upstreams``, an import can also read a connected server directly.
     """
     router = APIRouter(tags=["dashboard"])
     consolidation_service = consolidation
 
     def http_error(exc: Exception) -> HTTPException:
-        if isinstance(exc, UnknownImportJobError | VaultNotFoundError):
+        if isinstance(exc, UnknownImportJobError | VaultNotFoundError | UpstreamNotConfiguredError):
             return HTTPException(status_code=404, detail=str(exc))
         if isinstance(exc, InsufficientDiskError):
             return HTTPException(status_code=507, detail=str(exc))
@@ -218,11 +250,23 @@ def build_import_router(
         *IMPORT_INPUT_ERRORS,
     )
 
+    live_errors: tuple[type[Exception], ...] = (
+        UpstreamNotConfiguredError,
+        LiveImportError,
+        *caller_errors,
+    )
+
     @router.get("/api/vaults/import-sources", response_model=ImportSourcesOut)
     async def import_sources() -> ImportSourcesOut:
+        live = readers()
         return ImportSourcesOut(
             sources=[
-                ImportSourceOut(name=source.name, label=source.label)
+                ImportSourceOut(
+                    name=source.name,
+                    label=source.label,
+                    live=upstreams is not None and source.name in live,
+                    example_url=live[source.name].example_url if source.name in live else None,
+                )
                 for source in sources().values()
             ],
             max_upload_bytes=jobs.limits.max_total_bytes,
@@ -254,6 +298,45 @@ def build_import_router(
                 ),
             )
         except caller_errors as exc:
+            raise http_error(exc) from exc
+        return ImportJobOut.of(job)
+
+    @router.get("/api/import/live-servers", response_model=list[LiveServerOut])
+    async def live_servers(source: str) -> list[LiveServerOut]:
+        if upstreams is None:
+            return []
+        try:
+            reader = get_reader(source)
+        except LiveImportError as exc:
+            raise http_error(exc) from exc
+        found: list[LiveServerOut] = []
+        for status in upstreams.statuses():
+            config = upstreams.config(status.key)
+            if not config.enabled:
+                continue
+            waiting = upstreams.needs_sign_in(status.key)
+            if waiting or tools_for(reader, status.tools) is not None:
+                found.append(
+                    LiveServerOut(key=status.key, name=status.display_name, sign_in_needed=waiting)
+                )
+        return found
+
+    @router.post(
+        "/api/vaults/{vault_key}/import/live", response_model=ImportJobOut, status_code=201
+    )
+    async def create_live_job(vault_key: str, body: LiveImportIn) -> ImportJobOut:
+        try:
+            if upstreams is None:
+                raise UnknownImportJobError(body.server)
+            origin = upstreams.config(body.server).display_name
+            job = await jobs.create(
+                vault=vault_key,
+                source=body.source,
+                transport="live",
+                origin=origin,
+                server=body.server,
+            )
+        except live_errors as exc:
             raise http_error(exc) from exc
         return ImportJobOut.of(job)
 

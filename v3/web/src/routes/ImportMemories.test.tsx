@@ -2,12 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ToastProvider } from "../components/Toast";
 import type {
   ConsolidationMode,
   ConsolidationStatus,
+  GatewayUpstream,
   ImportJob,
   ImportReport,
   ImportSources,
+  LiveServer,
   VaultSummary,
 } from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
@@ -88,9 +91,11 @@ function setLanguages(languages: string[]) {
 
 function mount() {
   return render(
-    <MemoryRouter>
-      <ImportMemories />
-    </MemoryRouter>,
+    <ToastProvider>
+      <MemoryRouter>
+        <ImportMemories />
+      </MemoryRouter>
+    </ToastProvider>,
     { wrapper: BrowserLocaleProvider },
   );
 }
@@ -551,5 +556,158 @@ describe("Memories › Import (issue 739, 782)", () => {
     expect(await screen.findByText("Der Import ist stehen geblieben")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Fortsetzen" })).toBeTruthy();
     expect(screen.getByLabelText("Exportdatei")).toBeTruthy();
+  });
+
+  describe("connect directly (issue 1301)", () => {
+    const ADDRESS = "https://notes.example.com/mcp";
+    const SERVER = {
+      key: "import-basic-memory",
+      kind: "http",
+      target: ADDRESS,
+      display_name: "basic-memory (notes.example.com)",
+      up: true,
+      status: "running",
+      sign_in: null,
+      sign_in_refused: false,
+    } as unknown as GatewayUpstream;
+
+    function live(servers: LiveServer[] = [], connected: GatewayUpstream[] = []) {
+      hub();
+      vi.spyOn(api, "importSources").mockResolvedValue({
+        ...SOURCES,
+        sources: [
+          { name: "v2", label: "palaia v2", live: false },
+          { name: "basic-memory", label: "basic-memory", live: true, example_url: ADDRESS },
+        ],
+      });
+      vi.spyOn(api, "liveServers").mockResolvedValue(servers);
+      vi.spyOn(api, "listGatewayUpstreams").mockResolvedValue(connected);
+      let current = job({ transport: "live", server: SERVER.key, origin: "My notes" });
+      const create = vi.spyOn(api, "createLiveImportJob").mockImplementation(async () => current);
+      const preview = vi.spyOn(api, "previewImportJob").mockImplementation(async () => {
+        current = { ...current, state: "previewing", error: null, done: 4, total: 9 };
+        return current;
+      });
+      const poll = vi.spyOn(api, "importJob").mockImplementation(async () => current);
+      return { create, preview, poll, set: (next: Partial<ImportJob>) => (current = { ...current, ...next }) };
+    }
+
+    async function choose() {
+      mount();
+      await screen.findByRole("option", { name: "basic-memory" });
+      fireEvent.change(screen.getByLabelText("Comes from"), {
+        target: { value: "basic-memory" },
+      });
+    }
+
+    it("reads a connected server without a file, and shows how far it is", async () => {
+      setLanguages(["en-US"]);
+      const calls = live([{ key: "bm", name: "My notes", sign_in_needed: false }], [
+        { ...SERVER, key: "bm" },
+      ]);
+      await choose();
+      expect(screen.queryByLabelText(/export file/i, { selector: "input" })).toBeNull();
+      await screen.findByRole("option", { name: "My notes" });
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      expect(await screen.findByText(/4 of 9 notes read/)).toBeTruthy();
+      expect(calls.create).toHaveBeenCalledWith("notes", { source: "basic-memory", server: "bm" });
+      calls.set({ state: "open", staged: true, preview_counts: COUNTS });
+      expect(
+        await screen.findByText("What an import would do", {}, { timeout: 3000 }),
+      ).toBeTruthy();
+    });
+
+    it("still takes an export file", async () => {
+      setLanguages(["en-US"]);
+      live();
+      await choose();
+      fireEvent.change(screen.getByLabelText("How"), { target: { value: "file" } });
+      expect(screen.getByLabelText(/export file/i, { selector: "input" })).toBeTruthy();
+    });
+
+    it("connects an address with an access key, giving no AI app its tools", async () => {
+      setLanguages(["en-US"]);
+      const calls = live();
+      const store = vi.spyOn(api, "storeSecret").mockResolvedValue({} as never);
+      const connect = vi.spyOn(api, "connectGatewayUpstream").mockResolvedValue(SERVER);
+      await choose();
+      const check = screen.getByRole("button", { name: "Check" });
+      expect(check).toBeDisabled();
+      fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
+        target: { value: ADDRESS },
+      });
+      fireEvent.change(screen.getByLabelText(/^Access key/), { target: { value: "k3y" } });
+      fireEvent.click(check);
+      await waitFor(() => expect(calls.create).toHaveBeenCalled());
+      expect(store).toHaveBeenCalledWith(SERVER.key, "k3y");
+      expect(connect).toHaveBeenCalledExactlyOnceWith({
+        key: SERVER.key,
+        kind: "http",
+        display_name: SERVER.display_name,
+        url: ADDRESS,
+        auth: { secret_name: SERVER.key },
+      });
+    });
+
+    it("opens the sign-in when the server asks for one, and reads nothing before it", async () => {
+      setLanguages(["en-US"]);
+      const calls = live();
+      const connect = vi
+        .spyOn(api, "connectGatewayUpstream")
+        .mockResolvedValueOnce({ ...SERVER, up: false, sign_in_refused: true })
+        .mockResolvedValueOnce({
+          ...SERVER,
+          up: false,
+          sign_in: { state: "needed" } as unknown as GatewayUpstream["sign_in"],
+        });
+      const remove = vi.spyOn(api, "disconnectGatewayUpstream").mockResolvedValue(undefined);
+      vi.spyOn(api, "getUpstreamSignInOptions").mockReturnValue(new Promise(() => {}));
+      await choose();
+      fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
+        target: { value: ADDRESS },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      expect(await screen.findByRole("dialog")).toBeTruthy();
+      expect(remove).toHaveBeenCalledWith(SERVER.key);
+      expect(connect.mock.calls[1]?.[0]).toMatchObject({ oauth: {} });
+      expect(calls.create).not.toHaveBeenCalled();
+    });
+
+    it("removes a server it cannot reach again and says why", async () => {
+      setLanguages(["en-US"]);
+      const calls = live();
+      vi.spyOn(api, "connectGatewayUpstream").mockResolvedValue({
+        ...SERVER,
+        up: false,
+        status: "connection refused",
+      });
+      const remove = vi.spyOn(api, "disconnectGatewayUpstream").mockResolvedValue(undefined);
+      await choose();
+      fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
+        target: { value: ADDRESS },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      expect(await screen.findByText(/connection refused/)).toBeTruthy();
+      expect(remove).toHaveBeenCalledWith(SERVER.key);
+      expect(calls.create).not.toHaveBeenCalled();
+    });
+
+    it("offers to read again when reading stopped half way", async () => {
+      setLanguages(["en-US"]);
+      const calls = live([{ key: "bm", name: "My notes", sign_in_needed: false }], [
+        { ...SERVER, key: "bm" },
+      ]);
+      await choose();
+      await screen.findByRole("option", { name: "My notes" });
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      await screen.findByText(/4 of 9 notes read/);
+      calls.set({ state: "open", error: "The connection to My notes failed" });
+      expect(
+        await screen.findByText("The connection to My notes failed", {}, { timeout: 3000 }),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+      await waitFor(() => expect(calls.preview).toHaveBeenCalledTimes(2));
+    });
   });
 });
