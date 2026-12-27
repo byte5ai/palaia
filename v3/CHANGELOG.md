@@ -10,7 +10,7 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## 3.0.0
+## 3.0.0 — 2026-12-27
 
 The first final release of palaia v3. Since rc24, every known bug is fixed
 and the whole documentation was checked and corrected.
@@ -39,6 +39,9 @@ and the whole documentation was checked and corrected.
   palaia starts as Private and says so.
 - **The self-test of the public address checks the credential gateway**
   (#1292), and Settings shows its result in your language.
+- **Edit, delete, copy and dismiss are icons across the dashboard** (#1297);
+  their names show as tooltips. On a phone, the buttons of a Telegram bot no
+  longer squeeze its text.
 - **Texts that did not match the behaviour** are corrected (#1289).
 - **Documentation:** every page checked against the code, with pictures of
   the dashboard in all five languages (#1290).
