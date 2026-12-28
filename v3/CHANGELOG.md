@@ -21,6 +21,11 @@ capability a user would notice.
   only what is not, a tool you added or one from another list, is marked.
 - **On a phone**, the mark and buttons of a tool you added no longer cover its
   name.
+- **X 0.1.1 reads profiles again.** The X add-on asks for your app's bearer
+  token when you install it, because it does not run without it.
+- **An update that needs a missing setting says so first.** If a new version of
+  an add-on requires a setting you have left empty, palaia names it and waits,
+  instead of starting a version that stops again.
 
 ## 3.1.0-rc1 — 2026-12-27
 

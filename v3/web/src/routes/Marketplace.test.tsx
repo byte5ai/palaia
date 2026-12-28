@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -761,13 +761,12 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
   it("shows which settings an update keeps, deletes or cannot carry over (rc16 H4.2)", async () => {
     vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
     vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([]);
-    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
-      {
-        ...INSTALLED_FETCH,
-        settings: { USER_AGENT: "plain", API_KEY: "secret", TOKEN: "secret" },
-        config_schema: { type: "object", properties: { api_key: { type: "secret", title: "API key" } } },
-      },
-    ]);
+    const installed: InstalledAddon = {
+      ...INSTALLED_FETCH,
+      settings: { USER_AGENT: "plain", API_KEY: "secret", TOKEN: "secret" },
+      config_schema: { type: "object", properties: { api_key: { type: "secret", title: "API key" } } },
+    };
+    const listSpy = vi.spyOn(api, "listInstalledAddons").mockResolvedValue([installed]);
     const consent = (properties: MarketConfigSchema["properties"], required: string[] = []) => ({
       token: "tok-2",
       expires_at: 0,
@@ -829,6 +828,20 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(within(dialog).getByTestId("update-settings")).toHaveTextContent(
       "Afterwards, set these under Settings: Region.",
     );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    // The installed version's form has it too and it is empty (issue 1314): the
+    // new version would stop without it, so it is entered before the update.
+    listSpy.mockResolvedValue([{ ...installed, config_schema: { type: "object", properties: { region: {} } } }]);
+    cleanup();
+    mount("/add-ons");
+    fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
+    dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "This version does not run without: Region. Enter it under Settings first, then update.",
+    );
+    expect(within(dialog).getByTestId("update-settings")).not.toHaveTextContent("Afterwards");
+    expect(within(dialog).getByRole("button", { name: "Update add-on" })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
     // A secret that the new version keeps as a plain value cannot be carried over.
