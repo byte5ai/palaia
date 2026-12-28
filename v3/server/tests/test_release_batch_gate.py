@@ -114,6 +114,17 @@ def test_a_required_job_missing_from_the_run_refuses_the_release() -> None:
     assert f"{gate.REQUIRED_JOBS[0]}: not in the run" in message
 
 
+@pytest.mark.parametrize("name", [n for n in gate.REQUIRED_JOBS if n.startswith("python (")])
+def test_every_part_of_the_server_suite_is_required(name: str) -> None:
+    """Issue #1312: the suite runs in parts, and each one counts."""
+    payload = _all_green()
+    payload["jobs"] = [job for job in payload["jobs"] if job["name"] != name]
+    fetch, _ = _fake_api(runs=[_run(41)], jobs={41: payload})
+    holds, message = gate.check(fetch, _REPO, _SHA)
+    assert not holds
+    assert f"{name}: not in the run" in message
+
+
 def test_an_older_complete_run_on_the_same_commit_still_counts() -> None:
     incomplete = _all_green()
     incomplete["jobs"][0]["conclusion"] = "skipped"

@@ -7,7 +7,7 @@ translated_from:
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
   who-can-sign-in: "cd2bfdc79b"
   what-each-connected-tool-can-do: "cb41f509cf"
-  tool-sets: "5e1f560994"
+  tool-sets: "e9a76ac355"
   apps-that-sign-in-with-your-account: "7055ef7015"
   if-something-looks-wrong: "8f4a392543"
 ---
@@ -89,10 +89,8 @@ strumenti spunti:
 - In **Nascondi singoli strumenti**, qualsiasi strumento che vuoi far sparire
   dall'elenco dell'app.
 
-Anche altre schermate assegnano le cose per set di strumenti: quando installi un
-componente aggiuntivo (**Set di strumenti che lo ricevono**, visibile quando ne hai più
-di uno) e quando scegli
-chi può usare una [credenziale](/credentials/) (**Chi può usarla › Connessioni delle
+Un componente aggiuntivo nuovo è nel set standard; qui lo dai ad altri. Assegni per set
+di strumenti anche quando scegli chi può usare una [credenziale](/credentials/) (**Chi può usarla › Connessioni delle
 app di AI**). Cambiare un set di strumenti fa ricollegare le app collegate a esso.
 
 ## App che accedono con il tuo account {#apps-that-sign-in-with-your-account}

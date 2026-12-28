@@ -171,6 +171,20 @@ the tool that uses it locally.
 commit is on `main` and a `v3-ci-batch.yml` run on exactly that commit
 succeeded with every required job run, none skipped. It starts no batch.
 
+## `server_test_parts.py` — the parts of the server test suite
+
+CI runs the server suite in parallel jobs, `python (<part>)` in `v3-ci.yml` and
+`v3-ci-batch.yml`. The table in this script says which test directory or file
+runs in which part. A new directory below `server/tests` must be added to it;
+until then the jobs and `test_server_test_parts.py` fail. A new part also goes
+into the `matrix` of both workflows and into `release_batch_gate.py`.
+
+```bash
+cd v3
+python3 tools/server_test_parts.py market > parts.txt
+uv run pytest -c pyproject.toml @parts.txt
+```
+
 ## `check_ai_tool_installers.py` — the AI tools' installer addresses (SPEC-701)
 
 Checks that each official installer address the AI tools helper runs still

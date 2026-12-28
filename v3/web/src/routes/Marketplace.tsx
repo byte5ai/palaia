@@ -13,10 +13,11 @@
  * (`?addon=<key>`, which Browse's "Manage" opens too; issue 1224).
  *
  * Every install goes through the same two steps regardless of kind: the
- * install panel (kind, source, review state and what it needs — always shown
- * before `POST …/install` can succeed: the hub refuses one without a fresh
- * consent token) and, for `remote`/`container` entries, a form generated
- * from the entry's `config_schema`. A `skill`/`mcpb`/`plugin` entry is set
+ * install panel (where it runs or connects to, what it needs, and a warning
+ * for what palaia has not reviewed — always shown before `POST …/install` can succeed: the hub refuses one without a fresh
+ * consent token) and, for `remote`/`container` entries, a form for the
+ * settings the entry's `config_schema` requires; the others are changed after
+ * the install. A `skill`/`mcpb`/`plugin` entry is set
  * up in the AI app itself, so this page only lists it and hands off.
  *
  * An installed add-on's settings change in place (issue 844): its
@@ -31,6 +32,7 @@ import {
   Callout,
   Card,
   CardBody,
+  CardFoot,
   CardHeader,
   ConfigSchemaForm,
   ConfirmDialog,
@@ -130,13 +132,11 @@ function isReviewed(entry: MarketEntry): boolean {
   return entry.verified && entry.provenance === "official";
 }
 
-/** Where an entry comes from. palaia vouches only for its official add-ons
- * (owner decision 2026-12-12); the hub marks only those `verified`. */
+/** Where an entry comes from, only when that is not palaia: its own add-ons
+ * are the normal case and carry no mark (owner decision 2026-12-28). */
 function OriginPill({ entry }: { entry: MarketEntry }) {
   const t = useMessages(marketplaceMessages);
-  if (isReviewed(entry)) {
-    return <StatusPill tone="info">{t.reviewed}</StatusPill>;
-  }
+  if (isReviewed(entry)) return null;
   return (
     <StatusPill tone="neutral">
       {entry.provenance === "manual" ? t.originManual : t.originList}
@@ -236,11 +236,10 @@ function InstallPanel({
   const [error, setError] = useState<string | null>(null);
   const [planError, setPlanError] = useState<string | null>(null);
   // ADR-008: when what it would run changed, the new version or address is
-  // shown open, not folded under the technical details.
+  // shown.
   const [changed, setChanged] = useState(false);
   const schema = plan?.config_schema ?? null;
   const missing = missingRequiredFields(schema, config);
-  const noToolSet = profiles.length > 0 && selectedProfiles.size === 0;
 
   // The plan shown last, also while a new one is loaded or could not be:
   // what was typed for it is never carried over to another.
@@ -330,7 +329,9 @@ function InstallPanel({
             ? t.installedNoToolSetToast(addon.name)
             : !addon.up
               ? t.installedStartingToast(addon.name)
-              : t.installedToast(addon.name),
+              : Object.keys(addon.config_schema?.properties ?? {}).length > 0
+                ? t.installedSettingsToast(addon.name)
+                : t.installedToast(addon.name),
       );
       onInstalled(addon);
     } catch (err) {
@@ -348,103 +349,113 @@ function InstallPanel({
     }
   }
 
-  return (
-    <div className="stack stack--4 addons-install">
-      {plan ? <NotReviewed entry={plan.entry} /> : null}
+  const reviewed = plan !== null && isReviewed(plan.entry);
+  // Owner decision 2026-12-28: before the install only what the owner has to
+  // know or fill in. Optional settings and tool sets are changed afterwards.
+  const asksFields = (schema?.required ?? []).some((key) => key in (schema?.properties ?? {}));
+  const asksToolSet = profiles.length > 0 && defaultProfiles(profiles).size === 0;
+  // ADR-008: the exact version or the whole address is shown when palaia has
+  // not reviewed the entry, or when it changed under the owner's eyes.
+  const exact = plan !== null && (changed || !reviewed);
+  const hasBody = asksFields || asksToolSet || exact || error !== null;
 
-      <div className="stack stack--2">
-        <span className="field__label">{t.needsLabel}</span>
-        <ul className="addons-needs">
-          {plan ? (
-            <>
-              <li data-testid="install-permissions">
-                {plan.permissions.length === 0
-                  ? t.needsNothing
-                  : t.needsAccess(permissionWords(plan.permissions, t))}
-              </li>
-              {plan.kind === "container" ? (
-                <li data-testid="install-plan">{t.runsHere}</li>
-              ) : (
-                <li data-testid="install-target">{t.connectsTo(hostOf(plan.url ?? ""))}</li>
-              )}
-              {plan.sign_in ? <li data-testid="install-sign-in">{t.needsSignIn}</li> : null}
-            </>
-          ) : !planError ? (
-            <li>{entry.kind === "container" ? t.lookingUpVersion : t.lookingUpAddress}</li>
+  return (
+    <>
+      {hasBody ? (
+        <CardBody className="stack stack--4">
+          {plan ? <NotReviewed entry={plan.entry} /> : null}
+
+          {plan?.kind === "container" && exact ? (
+            <p className="t-sm">
+              {t.exactVersion}{" "}
+              <code className="addons-code" data-testid="install-version">
+                {plan.image}
+              </code>
+            </p>
           ) : null}
-        </ul>
+
+          {plan && asksFields ? (
+            <div className="addons-install__form">
+              <ConfigSchemaForm
+                schema={schema}
+                values={config}
+                onChange={setConfig}
+                requiredOnly
+              />
+            </div>
+          ) : null}
+
+          {asksToolSet ? (
+            <fieldset className="stack stack--2 addons-install__sets">
+              <legend className="field__label">{t.toolSets}</legend>
+              {profiles.map((profile) => (
+                <label key={profile.path} className="checkrow">
+                  <input
+                    type="checkbox"
+                    checked={selectedProfiles.has(profile.path)}
+                    onChange={(event) => toggleProfile(profile.path, event.target.checked)}
+                  />
+                  <span>{profile.label ?? profile.path}</span>
+                </label>
+              ))}
+              {selectedProfiles.size === 0 ? (
+                <p className="field__hint" role="status" data-testid="install-no-tool-set">
+                  {t.noToolSetHint}
+                </p>
+              ) : null}
+            </fieldset>
+          ) : null}
+
+          {error ? (
+            <p className="field__error" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </CardBody>
+      ) : null}
+
+      <CardFoot className="addons-install__foot">
         {planError ? (
-          <p className="field__error" role="alert">
+          <p className="field__error addons-needs" role="alert">
             {t.cannotInstall(planError)}
           </p>
-        ) : null}
+        ) : (
+          <ul className="addons-needs">
+            {plan ? (
+              <>
+                {plan.kind === "container" ? (
+                  <li data-testid="install-plan">{t.runsHere}</li>
+                ) : (
+                  <li data-testid="install-target">
+                    {t.connectsTo(exact ? (plan.url ?? "") : hostOf(plan.url ?? ""))}
+                  </li>
+                )}
+                {plan.permissions.length > 0 ? (
+                  <li data-testid="install-permissions">
+                    {t.needsAccess(permissionWords(plan.permissions, t))}
+                  </li>
+                ) : null}
+                {plan.sign_in ? <li data-testid="install-sign-in">{t.needsSignIn}</li> : null}
+              </>
+            ) : (
+              <li>{entry.kind === "container" ? t.lookingUpVersion : t.lookingUpAddress}</li>
+            )}
+          </ul>
+        )}
         {planError ? (
-          <div>
-            <Button size="sm" onClick={() => void refreshPlan(ask())}>
-              {t.catalogCheckAgain}
-            </Button>
-          </div>
-        ) : null}
-      </div>
-
-      {plan ? (
-        <ConfigSchemaForm schema={schema} values={config} onChange={setConfig} collapseOptional />
-      ) : null}
-
-      {profiles.length > 1 ? (
-        <Disclosure summary={t.toolSets} defaultOpen={noToolSet}>
-          <div className="stack stack--2">
-            {profiles.map((profile) => (
-              <label key={profile.path} className="checkrow">
-                <input
-                  type="checkbox"
-                  checked={selectedProfiles.has(profile.path)}
-                  onChange={(event) => toggleProfile(profile.path, event.target.checked)}
-                />
-                <span>{profile.label ?? profile.path}</span>
-              </label>
-            ))}
-          </div>
-        </Disclosure>
-      ) : null}
-      {noToolSet ? (
-        <p className="field__hint" role="status" data-testid="install-no-tool-set">
-          {t.noToolSetHint}
-        </p>
-      ) : null}
-
-      {plan ? (
-        <Disclosure
-          key={plan.plan_hash}
-          summary={t.technicalDetails}
-          defaultOpen={changed || !isReviewed(plan.entry)}
-        >
-          <p className="t-sm">
-            {plan.kind === "container" ? t.exactVersion : t.exactAddress}{" "}
-            <code className="addons-code" data-testid="install-version">
-              {plan.kind === "container" ? plan.image : plan.url}
-            </code>
-          </p>
-        </Disclosure>
-      ) : null}
-
-      {error ? (
-        <p className="field__error" role="alert">
-          {error}
-        </p>
-      ) : null}
-
-      <div>
-        <Button
-          variant="primary"
-          onClick={() => void install()}
-          loading={installing}
-          disabled={missing.length > 0 || !plan}
-        >
-          {installing ? t.installing : t.installNow}
-        </Button>
-      </div>
-    </div>
+          <Button onClick={() => void refreshPlan(ask())}>{t.catalogCheckAgain}</Button>
+        ) : (
+          <Button
+            variant="primary"
+            onClick={() => void install()}
+            loading={installing}
+            disabled={missing.length > 0 || !plan}
+          >
+            {installing ? t.installing : t.installNow}
+          </Button>
+        )}
+      </CardFoot>
+    </>
   );
 }
 
@@ -474,14 +485,17 @@ function EntryCard({
   // While the install panel is open, the card says what its plan says.
   const [plan, setPlan] = useState<PlanPreview | null>(null);
   const entry = plan?.entry ?? listed;
-  const planning = open && !installed && !handedOff;
   const publisher = publisherOf(entry);
   const official = entry.provenance === "official";
-  // palaia's own container add-ons need no origin line: the pill says it.
-  const meta = [
-    official && entry.kind === "container" ? null : t[KIND_KEY[entry.kind]],
-    official || !publisher ? null : t.byPublisher(publisher),
-  ].filter(Boolean);
+  // palaia's own container add-ons need no origin line, and what the owner
+  // added says it in its pill and its description.
+  const meta =
+    entry.provenance === "manual"
+      ? []
+      : [
+          official && entry.kind === "container" ? null : t[KIND_KEY[entry.kind]],
+          official || !publisher ? null : t.byPublisher(publisher),
+        ].filter(Boolean);
   // The listing shown, also while the open panel says what its plan says.
   const remove =
     listed.provenance === "manual" && listed.revision ? (
@@ -489,7 +503,7 @@ function EntryCard({
     ) : null;
 
   return (
-    <Card>
+    <Card className="addons-entry">
       <CardHeader
         title={
           <span className="addons-title">
@@ -509,7 +523,7 @@ function EntryCard({
             </>
           ) : open ? (
             <>
-              {plan || !planning ? <OriginPill entry={entry} /> : null}
+              <OriginPill entry={entry} />
               {remove}
               <IconButton title={t.close} onClick={onToggle} aria-expanded="true">
                 <CloseIcon className="icon" />
@@ -526,31 +540,25 @@ function EntryCard({
           )
         }
       />
-      {meta.length > 0 || (open && !installed) ? (
-        <CardBody className="stack stack--3">
-          {meta.length > 0 ? <p className="t-sm t-muted">{meta.join(" · ")}</p> : null}
-          {open && !installed ? (
-            handedOff ? (
-              <div className="stack stack--3">
-                <p className="t-sm">{t.handedOff}</p>
-                <div>
-                  <LinkButton variant="primary" to="/apps">
-                    {t.goToApps}
-                  </LinkButton>
-                </div>
-              </div>
-            ) : (
-              <InstallPanel
-                entry={listed}
-                plan={plan}
-                onPlan={setPlan}
-                profiles={profiles}
-                onInstalled={onInstalled}
-              />
-            )
-          ) : null}
-        </CardBody>
+      {meta.length > 0 ? (
+        <p className="card__note addons-meta t-sm t-muted">{meta.join(" · ")}</p>
       ) : null}
+      {!open || installed ? null : handedOff ? (
+        <CardFoot className="addons-install__foot">
+          <p className="addons-needs">{t.handedOff}</p>
+          <LinkButton variant="primary" to="/apps">
+            {t.goToApps}
+          </LinkButton>
+        </CardFoot>
+      ) : (
+        <InstallPanel
+          entry={listed}
+          plan={plan}
+          onPlan={setPlan}
+          profiles={profiles}
+          onInstalled={onInstalled}
+        />
+      )}
     </Card>
   );
 }
@@ -581,10 +589,12 @@ function UpdateSummary({
   const mustSet = requiredNew(added, update.schema);
   return (
     <>
-      <p className="addons-row__actions" data-testid="update-origin">
-        <span>{update.entry.name}</span>
-        <OriginPill entry={update.entry} />
-      </p>
+      {isReviewed(update.entry) ? null : (
+        <p className="addons-row__actions" data-testid="update-origin">
+          <span>{update.entry.name}</span>
+          <OriginPill entry={update.entry} />
+        </p>
+      )}
       <NotReviewed entry={update.entry} />
       <p>{version ? t.updateIntro(addon.name, version) : t.updateIntroNoVersion(addon.name)}</p>
       <div data-testid="update-settings" className="stack stack--2">

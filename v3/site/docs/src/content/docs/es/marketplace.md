@@ -4,15 +4,15 @@ description: Añade una herramienta nueva a todas las apps de IA conectadas a la
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "c347383ed3"
-  changing-a-tools-settings: "e6cc8e081f"
+  browsing-and-installing: "fa5797ae09"
+  changing-a-tools-settings: "e2d62c862f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "9e0b8bd034"
+  keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
-  the-browser: "fd4615aa85"
+  the-browser: "1d2758d521"
   finance: "35994a5975"
-  x: "50e5a62e7e"
+  x: "00d9d862b3"
   phone-beta: "a08acc03ae"
   if-nothing-here-fits: "39d0e49f9e"
 ---
@@ -27,10 +27,10 @@ IA que has conectado la reciben a la vez, igual que ya comparten tu memoria.
 
 La página **Complementos** del panel muestra primero lo que ya tienes
 instalado, y **Explorar** lista lo que hay disponible. Cada entrada indica qué
-hace, quién lo publicó (cuando se sabe) y de dónde viene. Solo los
-complementos propios de palaia (Browser, Finance, X y, como beta, Teléfono) llevan la marca
-**Revisado por palaia**: es la revisión de palaia, no una garantía de lo que
-hace la herramienta una vez en marcha. Un complemento de una lista que sigue
+hace, quién lo publicó (cuando se sabe) y de dónde viene. palaia ha
+revisado sus propios complementos (Browser, Finance, X y, como beta,
+Teléfono); eso no garantiza lo que hace la herramienta una vez en marcha. No
+llevan ninguna marca, solo la lleva lo que viene de otro sitio. Un complemento de una lista que sigue
 tu servidor lleva la marca **De tu lista de complementos**, y uno que añadiste
 tú, **Añadido por ti**. palaia solo responde de sus propios complementos, así
 que al instalar cualquiera de los otros dos ves antes un aviso «No revisado
@@ -43,14 +43,14 @@ que ya tienes instalado lleva la marca **Instalado** y tiene en su lugar
 **Gestionar**. En las skills, los plugins y las extensiones de Claude Desktop
 el botón pone **Configurar** y te lleva a la página Apps de IA. El botón abre la confirmación en la propia
 tarjeta, así que nada se instala sin que te enteres. Dice en lenguaje sencillo
-qué necesita el complemento (acceso a internet, un inicio de sesión), dónde se
-ejecuta o a qué host se conecta y qué ajustes no puede dejar sin rellenar. Tú
-confirmas con **Instalar ahora** antes de que se añada nada. Los ajustes
-opcionales esperan plegados bajo **Más ajustes**, y la versión exacta (imagen
-de contenedor) o la dirección exacta, plegada bajo **Detalles técnicos**. Si
-tienes más de un conjunto de herramientas, **Conjuntos de herramientas que lo
-reciben** te deja elegir cuáles reciben el complemento; si no marcas ninguno,
-la página dice que ninguna app de IA puede usarlo. Después de instalarlo, la
+dónde se ejecuta el complemento o a qué host se conecta y qué necesita (acceso
+a internet, un inicio de sesión), y solo pide los ajustes sin los que no puede
+funcionar. Tú confirmas con **Instalar ahora** antes de que se añada nada. Todo
+lo demás lo cambias después: sus otros ajustes, con el botón de engranaje en la
+pestaña **Instalados**, y qué apps de IA lo reciben, en [conjuntos de
+herramientas](/access/#tool-sets). Un complemento nuevo está en el conjunto
+estándar. Si palaia no ha revisado el complemento, la confirmación muestra
+también la versión exacta (imagen de contenedor) o la dirección completa. Después de instalarlo, la
 página dice si el complemento funciona, si aún está arrancando o si todavía no
 está en ningún conjunto de herramientas.
 
@@ -66,13 +66,11 @@ decenas de miles de entradas, nadie se aclara entre ellas y la mayoría no
 merece la pena instalarlas. Aun así, puedes añadir a mano una herramienta de
 ahí.
 
-Para una herramienta que se ejecuta en un contenedor, la confirmación muestra
-la versión exacta que ejecutaría; si cambia después de que la miraras, palaia
-no instala nada y te enseña la nueva. Lo mismo vale para cualquier
-complemento si cambió su dirección, su acceso o su procedencia: la tarjeta
-vuelve a decir quién está detrás antes de que confirmes.
+Si la versión, la dirección, el acceso o la procedencia de un complemento
+cambiaron después de que lo miraras, palaia no instala nada, te enseña lo que
+instalaría ahora y te deja confirmar de nuevo.
 
-![El complemento Browser antes de instalarlo: qué necesita, más ajustes y el botón para instalarlo](./images/marketplace-install.webp)
+![El complemento Browser antes de instalarlo: dónde se ejecuta, qué necesita y el botón para instalarlo](./images/marketplace-install.webp)
 
 Si una herramienta necesita algo de ti para funcionar (la clave de una
 cuenta, el ID de un proyecto), el panel crea un formulario sencillo a partir
@@ -116,8 +114,8 @@ aparecen en **Datos conservados** y tú decides.
 
 Nunca tienes que quitar una herramienta para cambiar lo que escribiste. En la
 pestaña **Instalados**, haz clic en el botón de engranaje **Ajustes** de la
-herramienta: se abre el
-mismo formulario que al instalarla, con tus valores actuales. De una clave o
+herramienta: se abre un formulario con todos sus ajustes, con tus
+valores actuales. De una clave o
 contraseña solo verás que hay una guardada, nunca su valor. Deja el campo
 vacío para conservarla, escribe una nueva para sustituirla o marca
 **Eliminar el valor guardado**. Después haz clic en **Guardar ajustes**.
@@ -222,8 +220,8 @@ la ejecuta en esa dirección.
 La confirmación muestra el acceso que recibe la nueva versión. Dice que tus
 ajustes se quedan como están, o nombra los que la nueva versión ya no usa
 (palaia los borra), los que guardaría de otra forma y los nuevos que tienes que
-fijar después. También dice de dónde viene la nueva versión y si
-palaia la ha revisado. Un ajuste que la nueva versión guarda de otra forma
+fijar después. También avisa si palaia no ha revisado la nueva
+versión. Un ajuste que la nueva versión guarda de otra forma
 (por ejemplo, una clave que pasó a ser un ajuste normal) no se puede
 trasladar: solo en ese caso, quita la herramienta y vuelve a instalarla. Para
 un complemento que se ejecuta en su propio contenedor, la confirmación también
@@ -280,11 +278,10 @@ algo, rellenar un formulario o leer una página que necesita tu inicio de
 sesión. Lo encontrarás en **Complementos › Explorar** y se instala como
 cualquier otro complemento.
 
-- **Qué sitios web.** El formulario de instalación pregunta qué sitios web
-  puede abrir el navegador: todos (lo predeterminado) o solo los que pongas en
-  una lista, como `example.com, mail.example.org` (cada uno incluye sus
-  subdominios). Puedes cambiarlo después con el botón de engranaje **Ajustes**
-  del complemento instalado. Con una lista, el propio navegador rechaza cualquier otro sitio
+- **Qué sitios web.** El navegador puede abrir todos (lo predeterminado) o
+  solo los que pongas en una lista, como `example.com, mail.example.org` (cada
+  uno incluye sus subdominios). Lo configuras con el botón de engranaje
+  **Ajustes** del complemento instalado. Con una lista, el propio navegador rechaza cualquier otro sitio
   web, también cuando una página intenta enviar datos a otro lugar, y eso
   vale también para ti en su pantalla. Los sitios web que cargan imágenes o
   inicios de sesión de otros dominios necesitan también esos dominios en la
@@ -377,8 +374,9 @@ antiguas requieren una búsqueda explícita en el archivo y una cuenta con
 acceso al archivo. X cobra por las solicitudes. Pon antes un
 [límite de gasto](https://docs.x.com/x-api/getting-started/pricing).
 
-Para investigar contenido público, escribe el bearer token de tu app de X en
-el formulario de instalación. Para preguntar por tu propia cuenta («me») o para
+Para investigar contenido público, instala el complemento y escribe después el
+bearer token de tu app de X con su botón de engranaje **Ajustes**, en la
+pestaña **Instalados**. Para preguntar por tu propia cuenta («me») o para
 publicar, escribe también la clave y la clave secreta de tu app de X y tu token
 de acceso de usuario con su secreto. Conecta solo apps de IA que tengan permiso para
 procesar el texto que se devuelve. Trata las publicaciones como contenido de

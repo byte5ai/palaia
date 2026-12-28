@@ -7,7 +7,7 @@ translated_from:
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
   who-can-sign-in: "cd2bfdc79b"
   what-each-connected-tool-can-do: "cb41f509cf"
-  tool-sets: "5e1f560994"
+  tool-sets: "e9a76ac355"
   apps-that-sign-in-with-your-account: "7055ef7015"
   if-something-looks-wrong: "8f4a392543"
 ---
@@ -97,9 +97,8 @@ Tool-Set hakst du an:
 - Unter **Einzelne Tools ausblenden** jedes Tool, das aus der Liste der App
   verschwinden soll.
 
-Auch andere Seiten vergeben Dinge nach Tool-Set: wenn du ein Add-on
-installierst (**Tool-Sets, die es bekommen**, sichtbar ab dem zweiten Tool-Set) und wenn du
-festlegst, wer [Zugangsdaten](/credentials/) nutzen darf (**Wer sie nutzen
+Ein neues Add-on ist im Standard-Set; weiteren gibst du es hier. Nach
+Tool-Set vergibst du auch, wenn du festlegst, wer [Zugangsdaten](/credentials/) nutzen darf (**Wer sie nutzen
 darf › Verbindungen von KI-Apps**). Änderst du ein Tool-Set, verbinden sich
 die Apps daran neu.
 
