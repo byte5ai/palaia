@@ -110,13 +110,62 @@ jobs:
               - 'v3/tools/official_catalog.py'
               - '.github/workflows/v3-*.yml'
 
-  python:
+  python-lint:
     needs: changes
     if: ${{ needs.changes.outputs.v3 == 'true' }}
     runs-on: ubuntu-24.04
-    # Hang protection only, about 3x the typical run: the lane took 14-18
-    # minutes in the last 15 green runs (median 16), the unit suite alone 17.
-    timeout-minutes: 55
+    # Hang protection only: the job takes about a minute.
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: v3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.x"
+          enable-cache: true
+          cache-dependency-glob: "v3/uv.lock"
+
+      - name: Set up Python
+        run: uv python install "$(cat "$GITHUB_WORKSPACE/v3/.python-version")"
+
+      - name: the lockfile matches the manifests
+        run: uv lock --check
+
+      - name: uv sync
+        run: uv sync --all-packages
+
+      - name: ruff check
+        run: uv run ruff check .
+
+      - name: ruff format
+        # Issue #407: formatting is enforced. Fix locally with `just fmt`.
+        run: uv run ruff format --check .
+
+      - name: mypy
+        run: uv run mypy server/src
+
+  python:
+    # The unit suite in the same parallel parts as the batch (issue #1312).
+    # Cheap checks first: a lint or lockfile mistake stops the lane before
+    # the tests start.
+    needs: [changes, python-lint]
+    if: ${{ needs.changes.outputs.v3 == 'true' }}
+    strategy:
+      # Balanced test parts, each one's result counts on its own: one red
+      # part must not hide what the others find (CI standard, cost rule 15).
+      fail-fast: false
+      matrix:
+        # The parts of v3/tools/server_test_parts.py, which says what runs in
+        # each; test_release_workflow.py keeps the two lists equal.
+        part: [install-matrix, market, deploy, security, backup]
+    runs-on: ubuntu-24.04
+    # Hang protection only, about 3x the typical run: up to 11 minutes per
+    # part, computed from the per-file times of run 52160274166.
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: v3
@@ -135,23 +184,8 @@ jobs:
       - name: Set up Python
         run: uv python install "$(cat "$GITHUB_WORKSPACE/v3/.python-version")"
 
-      # Cheap checks first: a lint or lockfile mistake stops the lane
-      # before the tests start.
-      - name: the lockfile matches the manifests
-        run: uv lock --check
-
       - name: uv sync
         run: uv sync --all-packages
-
-      - name: ruff check
-        run: uv run ruff check .
-
-      - name: ruff format
-        # Issue #407: formatting is enforced. Fix locally with `just fmt`.
-        run: uv run ruff format --check .
-
-      - name: mypy
-        run: uv run mypy server/src
 
       # Same Node and bundle tooling as the batch, so a unit test that
       # shells out to node or the `mcpb` CLI runs here instead of skipping.
@@ -181,14 +215,18 @@ jobs:
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/age/age" --version
 
-      - name: pytest (unit)
+      - name: pytest (one part of the unit suite)
         # The server suite without the tests marked `integration` (real hub
         # subprocesses, real bundle packing, real installer runs — see the
         # marker in v3/pyproject.toml). Those, and the SPEC-113 e2e
         # scenarios, run in v3-ci-batch.yml. pytest exits non-zero if the
         # selection collects no test at all.
-        # --durations: the slowest tests, in the log (issue #405).
-        run: uv run pytest --ignore=server/tests/e2e -m "not integration" --durations=10
+        # -v and --durations: as in the batch.
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 tools/server_test_parts.py "$PART" > "$RUNNER_TEMP/part.txt"
+          uv run pytest -c pyproject.toml "@$RUNNER_TEMP/part.txt" -m "not integration" -v --durations=10
 
   sdk:
     # v3/sdk is its own uv project on purpose (independently installable,
@@ -574,7 +612,7 @@ jobs:
   # test_release_workflow.py checks that.
   required:
     name: v3-ci-required
-    needs: [changes, python, sdk, mcpb, web, docs-site, device-install-windows, device, device-e2e, official-catalog]
+    needs: [changes, python-lint, python, sdk, mcpb, web, docs-site, device-install-windows, device, device-e2e, official-catalog]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

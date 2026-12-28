@@ -74,6 +74,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateNewSettings:
       "This version brings new settings. You find them afterwards under Settings; until you change them, each new setting has its default value, or stays empty if it has none.",
     updateNeedsSettings: (names: string) => `Afterwards, set these under Settings: ${names}.`,
+    updateNeedsFirst: (names: string) =>
+      `This version does not run without: ${names}. Enter it under Settings first, then update.`,
     updateDrops: (names: string) => `No longer needed, so palaia deletes: ${names}.`,
     updateChanged: (names: string) =>
       `This version stores ${names} differently. Remove the add-on and install it again to enter the values.`,
@@ -244,6 +246,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateNewSettings:
       "Diese Version bringt neue Einstellungen mit. Du findest sie danach unter „Einstellungen“; bis du etwas änderst, gilt für jede neue Einstellung ihre Voreinstellung, oder sie bleibt leer, wenn sie keine hat.",
     updateNeedsSettings: (names: string) => `Lege danach unter „Einstellungen“ noch fest: ${names}.`,
+    updateNeedsFirst: (names: string) =>
+      `Diese Version läuft nicht ohne: ${names}. Trag das zuerst unter „Einstellungen“ ein und aktualisiere dann.`,
     updateDrops: (names: string) => `Nicht mehr gebraucht, darum löscht palaia: ${names}.`,
     updateChanged: (names: string) =>
       `Diese Version speichert ${names} anders. Entferne das Add-on und installiere es neu, um die Werte einzugeben.`,
@@ -416,6 +420,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateNewSettings:
       "Esta versión trae ajustes nuevos. Los encontrarás después en Ajustes; hasta que los cambies, cada ajuste nuevo usa su valor predeterminado, o queda vacío si no tiene ninguno.",
     updateNeedsSettings: (names: string) => `Después, define en Ajustes: ${names}.`,
+    updateNeedsFirst: (names: string) =>
+      `Esta versión no funciona sin: ${names}. Introdúcelo primero en Ajustes y actualiza después.`,
     updateDrops: (names: string) => `Ya no hace falta, así que palaia borra: ${names}.`,
     updateChanged: (names: string) =>
       `Esta versión guarda ${names} de otra forma. Quita el complemento e instálalo de nuevo para introducir los valores.`,
@@ -592,6 +598,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateNewSettings:
       "Cette version apporte de nouveaux réglages. Tu les trouveras ensuite dans Réglages ; tant que tu ne les changes pas, chaque nouveau réglage prend sa valeur par défaut, ou reste vide s'il n'en a pas.",
     updateNeedsSettings: (names: string) => `Ensuite, définis dans Réglages : ${names}.`,
+    updateNeedsFirst: (names: string) =>
+      `Cette version ne fonctionne pas sans : ${names}. Saisis-le d'abord dans Réglages, puis mets à jour.`,
     updateDrops: (names: string) => `Plus nécessaire, donc palaia supprime : ${names}.`,
     updateChanged: (names: string) =>
       `Cette version enregistre ${names} autrement. Retire le module et réinstalle-le pour saisir les valeurs.`,
@@ -764,6 +772,8 @@ export const marketplaceMessages = defineMessages("marketplace", {
     updateNewSettings:
       "Questa versione porta nuove impostazioni. Le trovi poi in Impostazioni; finché non le cambi, ogni nuova impostazione usa il suo valore predefinito, o resta vuota se non ne ha.",
     updateNeedsSettings: (names: string) => `Poi imposta in Impostazioni: ${names}.`,
+    updateNeedsFirst: (names: string) =>
+      `Questa versione non funziona senza: ${names}. Inseriscilo prima in Impostazioni, poi aggiorna.`,
     updateDrops: (names: string) => `Non serve più, quindi palaia elimina: ${names}.`,
     updateChanged: (names: string) =>
       `Questa versione salva ${names} in modo diverso. Rimuovi il componente aggiuntivo e installalo di nuovo per inserire i valori.`,

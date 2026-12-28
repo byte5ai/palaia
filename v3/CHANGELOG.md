@@ -37,6 +37,11 @@ capability a user would notice.
 - **A key in a header no request can carry is never shown** (#1310), also when
   the line break or space comes from the header's template, a fixed header or
   a sign-in.
+- **X 0.1.1 reads profiles again.** The X add-on asks for your app's bearer
+  token when you install it, because it does not run without it.
+- **An update that needs a missing setting says so first.** If a new version of
+  an add-on requires a setting you have left empty, palaia names it and waits,
+  instead of starting a version that stops again.
 
 ## 3.1.0-rc1 — 2026-12-27
 

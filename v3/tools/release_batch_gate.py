@@ -32,11 +32,17 @@ from typing import Any
 
 BATCH_WORKFLOW = "v3-ci-batch.yml"
 
-# Every job `v3-ci-batch.yml` runs. A release needs all of them green.
+# Every job `v3-ci-batch.yml` runs. A release needs all of them green. A matrix
+# job counts once per value, under the name GitHub gives it: `job (value)`.
 # server/tests/test_release_workflow.py pins this tuple to the jobs the batch
 # workflow actually defines, so a job added there cannot be forgotten here.
 REQUIRED_JOBS: tuple[str, ...] = (
-    "python",
+    "python-lint",
+    "python (install-matrix)",
+    "python (market)",
+    "python (deploy)",
+    "python (security)",
+    "python (backup)",
     "sdk",
     "e2e",
     "mcpb",

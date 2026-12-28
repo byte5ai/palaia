@@ -586,7 +586,8 @@ function UpdateSummary({
   const showImage =
     moved || !isReviewed(update.entry) || version === null || version === imageVersion(addon.installed_ref);
   const { kept, dropped, added, changed } = update.settings;
-  const mustSet = requiredNew(added, update.schema);
+  const first = requiredFirst(addon, update);
+  const mustSet = requiredNew(added, update.schema).filter((name) => !first.includes(name));
   return (
     <>
       {isReviewed(update.entry) ? null : (
@@ -601,9 +602,12 @@ function UpdateSummary({
         {kept.length > 0 && dropped.length === 0 && changed.length === 0 ? (
           <p>{t.updateKeepsAll}</p>
         ) : null}
+        {first.length > 0 ? (
+          <p role="alert">{t.updateNeedsFirst(settingTitles(first, update.schema))}</p>
+        ) : null}
         {mustSet.length > 0 ? (
           <p>{t.updateNeedsSettings(settingTitles(mustSet, update.schema))}</p>
-        ) : added.length > 0 ? (
+        ) : added.length > first.length ? (
           <p>{t.updateNewSettings}</p>
         ) : null}
         {dropped.length > 0 ? (
@@ -686,6 +690,16 @@ function requiredNew(added: string[], schema: MarketConfigSchema | null): string
     const entry = Object.entries(schema?.properties ?? {}).find(([key]) => key.toUpperCase() === name);
     return entry?.[1].default === undefined;
   });
+}
+
+/** Required settings without a value that the installed version's form has too
+ * (issue 1314): the new version would stop without them, so the hub refuses the
+ * update until the owner has entered them. */
+function requiredFirst(addon: InstalledAddon, update: PendingUpdate): string[] {
+  const had = new Set(
+    Object.keys(addon.config_schema?.properties ?? {}).map((key) => key.toUpperCase()),
+  );
+  return requiredNew(update.settings.added, update.schema).filter((name) => had.has(name));
 }
 
 /** What an update does with the settings an add-on was installed with
@@ -1139,7 +1153,8 @@ function InstalledRow({
         confirmDisabled={
           pendingUpdate !== null &&
           pendingUpdate.token !== null &&
-          pendingUpdate.settings.changed.length > 0
+          (pendingUpdate.settings.changed.length > 0 ||
+            requiredFirst(addon, pendingUpdate).length > 0)
         }
       >
         {pendingUpdate ? <UpdateSummary addon={addon} update={pendingUpdate} t={t} /> : null}

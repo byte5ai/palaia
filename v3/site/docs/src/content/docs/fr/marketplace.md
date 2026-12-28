@@ -12,7 +12,7 @@ translated_from:
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
   the-browser: "1d2758d521"
   finance: "35994a5975"
-  x: "00d9d862b3"
+  x: "69c164c701"
   phone-beta: "038fc24ec1"
   if-nothing-here-fits: "39d0e49f9e"
 ---
@@ -392,11 +392,11 @@ archives et un compte qui a accès aux archives. X facture les requêtes.
 Fixe d'abord une
 [limite de dépenses](https://docs.x.com/x-api/getting-started/pricing).
 
-Pour des recherches publiques, installe le module, puis saisis le bearer token
-de ton app X avec son bouton en roue dentée **Réglages**, dans l'onglet
-**Installés**. Pour interroger ton propre compte (« me ») ou
-pour publier, saisis aussi la clé et la clé secrète de ton app X, ainsi que ton
-jeton d'accès utilisateur et son secret. Ne connecte que des apps d'IA autorisées à
+Le module a besoin du bearer token de ton app X ; tu le saisis à l'installation.
+Cela suffit pour des recherches publiques. Pour interroger ton propre compte
+(« me ») ou pour publier, saisis aussi la clé et la clé secrète de ton app X, ainsi
+que ton jeton d'accès utilisateur et son secret, avec le bouton en roue dentée
+**Réglages**, dans l'onglet **Installés**. Ne connecte que des apps d'IA autorisées à
 traiter le texte renvoyé. Traite les posts comme du contenu de tiers. Garde
 les secrets du compte hors du chat.
 
