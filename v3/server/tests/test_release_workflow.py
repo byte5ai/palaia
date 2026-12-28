@@ -17,6 +17,7 @@ import shlex
 import shutil
 import subprocess
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import yaml
@@ -573,7 +574,7 @@ def test_v3_ci_runs_on_every_pull_request_and_nothing_else() -> None:
 def test_v3_ci_runs_for_changes_to_the_v3_workflow_files_themselves() -> None:
     workflow = _load_ci_workflow()
     python = workflow["jobs"]["python"]
-    assert python["needs"] == "changes"
+    assert "changes" in python["needs"]
     assert "needs.changes.outputs.v3 == 'true'" in python["if"]
     v3 = _ci_filters(workflow)["v3"]
     assert "v3/**" in v3
@@ -638,7 +639,7 @@ def test_heavy_work_stays_off_the_pull_request_workflow() -> None:
     for call in pytest_calls:
         targets = [t for t in shlex.split(call) if t.startswith("server/tests/e2e")]
         assert not targets, f"the e2e scenarios run in the batch, not on the PR: {call}"
-    server_calls = [call for call in pytest_calls if "--ignore=server/tests/e2e" in call]
+    server_calls = [call for call in pytest_calls if "part.txt" in call]
     assert server_calls, "the python lane runs the server suite"
     for call in server_calls:
         assert '-m "not integration"' in call, (
@@ -652,6 +653,9 @@ def test_the_batch_runs_everything_the_pull_request_leaves_out() -> None:
     assert "uv run pytest server/tests/e2e" in "\n".join(_runs(batch, "e2e"))
     full = [r for r in _runs(batch, "python") if "pytest" in r]
     assert full and all("-m " not in r for r in full), "the batch runs the full server suite"
+    lint = "\n".join(_runs(batch, "python-lint"))
+    for check in ("ruff check", "ruff format --check", "mypy server/src"):
+        assert check in lint, f"the batch must run `{check}`"
     for job in ("web", "docs-site", "mcpb"):
         assert "npm run build" in "\n".join(_runs(batch, job)), f"batch `{job}` must build"
     audits = "\n".join(_runs(batch, "dependency-audit"))
@@ -659,7 +663,55 @@ def test_the_batch_runs_everything_the_pull_request_leaves_out() -> None:
 
 
 def test_the_pull_request_lane_still_gates_the_lockfile() -> None:
-    assert "uv lock --check" in "\n".join(_runs(_load_ci_workflow(), "python"))
+    assert "uv lock --check" in "\n".join(_runs(_load_ci_workflow(), "python-lint"))
+
+
+def _load_tool(name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, _V3_ROOT / "tools" / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize("path", [_CI_WORKFLOW_PATH, _BATCH_WORKFLOW_PATH], ids=lambda p: p.name)
+def test_the_python_jobs_run_every_part_of_the_server_suite(path: Path) -> None:
+    """Issue #1312: a part missing from a workflow's matrix would drop its
+    tests there without a red check."""
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    strategy = workflow["jobs"]["python"]["strategy"]
+    assert strategy["matrix"] == {"part": list(_load_tool("server_test_parts").PARTS)}
+    assert strategy["fail-fast"] is False
+    [step] = [s for s in workflow["jobs"]["python"]["steps"] if "pytest" in s.get("run", "")]
+    assert step["env"]["PART"] == "${{ matrix.part }}"
+    assert 'tools/server_test_parts.py "$PART" > "$RUNNER_TEMP/part.txt"' in step["run"]
+    assert '"@$RUNNER_TEMP/part.txt"' in step["run"]
+
+
+@pytest.mark.parametrize(
+    ("path", "job"),
+    [
+        (_CI_WORKFLOW_PATH, "python"),
+        (_BATCH_WORKFLOW_PATH, "python"),
+        (_BATCH_WORKFLOW_PATH, "e2e"),
+    ],
+    ids=lambda v: v.name if isinstance(v, Path) else v,
+)
+def test_a_hanging_test_is_named_before_the_job_limit(
+    path: Path, job: str, pytestconfig: pytest.Config
+) -> None:
+    """Issue #1312: pytest ends a hanging test itself, in time, and `-v` has
+    written its name by then."""
+    definition = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"][job]
+    [run] = [s["run"] for s in definition["steps"] if "uv run pytest" in s.get("run", "")]
+    arguments = shlex.split(run)
+    assert "-v" in arguments
+    override = [a for a in arguments if a.startswith("faulthandler_timeout=")]
+    seconds = float(
+        override[0].split("=")[1] if override else pytestconfig.getini("faulthandler_timeout")
+    )
+    assert 0 < seconds <= definition["timeout-minutes"] * 60 / 2
+    assert pytestconfig.getini("faulthandler_exit_on_timeout") is True
 
 
 def test_the_integration_marker_is_registered_and_used() -> None:
@@ -684,15 +736,21 @@ def test_every_v3_ci_job_has_a_hang_timeout(path: Path) -> None:
     assert not missing, f"{path.name}: jobs without timeout-minutes: {missing}"
 
 
+def _reported_names(key: str, job: dict) -> set[str]:
+    """The names GitHub reports a job under: a matrix job has one per value."""
+    name = job.get("name", key)
+    matrix = job.get("strategy", {}).get("matrix")
+    if matrix is None:
+        return {name}
+    assert "name" not in job and len(matrix) == 1, f"{key}: teach this test the job's names"
+    [values] = matrix.values()
+    return {f"{name} ({value})" for value in values}
+
+
 def test_the_release_gate_requires_every_batch_job() -> None:
-    spec = importlib.util.spec_from_file_location(
-        "release_batch_gate", _V3_ROOT / "tools" / "release_batch_gate.py"
-    )
-    assert spec is not None and spec.loader is not None
-    gate = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(gate)
+    gate = _load_tool("release_batch_gate")
     jobs = _load_batch_workflow()["jobs"]
-    names = {job.get("name", key) for key, job in jobs.items()}
+    names = set().union(*(_reported_names(key, job) for key, job in jobs.items()))
     assert set(gate.REQUIRED_JOBS) == names, (
         "release_batch_gate.REQUIRED_JOBS must list exactly the jobs of v3-ci-batch.yml"
     )
