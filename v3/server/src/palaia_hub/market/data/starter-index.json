@@ -807,7 +807,7 @@
       "kind": "container",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-x:0.1.0"
+        "value": "ghcr.io/byte5ai/palaia-x:0.1.1"
       },
       "permissions": [
         "network"
@@ -827,7 +827,8 @@
           },
           "x_key": {
             "type": "secret",
-            "title": "X app key"
+            "title": "X app key",
+            "description": "Needed with the next three fields to ask about your own profile or to publish. Fill in all four or none."
           },
           "x_secret": {
             "type": "secret",
@@ -844,14 +845,17 @@
           "x_user_id": {
             "type": "string",
             "title": "Account ID for publishing",
-            "description": "Enter your numeric X user ID to lock publishing to this account."
+            "description": "Your numeric X user ID, so that only this account can publish. Save your account's four fields first, then ask your AI app for your X profile to find it."
           },
           "x_approval_key": {
             "type": "string",
             "title": "Public key from the X approval page",
-            "description": "Leave blank for read-only access. Each post requires approval in your browser."
+            "description": "Leave this and the account ID blank for read-only access. Each post requires approval in your browser."
           }
-        }
+        },
+        "required": [
+          "x_bearer"
+        ]
       },
       "verified": true,
       "translations": {
@@ -863,7 +867,8 @@
               "description": "X berechnet Anfragen. Leg in der X Developer Console ein Ausgabenlimit fest. Verbinde nur Apps, die diese Inhalte verarbeiten dürfen."
             },
             "x_key": {
-              "title": "Schlüssel der X-App"
+              "title": "Schlüssel der X-App",
+              "description": "Zusammen mit den nächsten drei Feldern nötig, um dein eigenes Profil abzufragen oder zu veröffentlichen. Füll alle vier aus oder keines."
             },
             "x_secret": {
               "title": "Geheimnis zum Schlüssel der X-App"
@@ -876,11 +881,11 @@
             },
             "x_user_id": {
               "title": "Konto-ID zum Veröffentlichen",
-              "description": "Gib deine numerische X-Nutzer-ID ein, damit nur dieses Konto veröffentlichen kann."
+              "description": "Deine numerische X-Nutzer-ID, damit nur dieses Konto veröffentlichen kann. Speichere zuerst die vier Felder deines Kontos und frag dann deine KI-App nach deinem X-Profil, um sie zu finden."
             },
             "x_approval_key": {
               "title": "Öffentlicher Schlüssel von der X-Freigabeseite",
-              "description": "Leer lassen für reinen Lesezugriff. Jeder Beitrag braucht deine Freigabe im Browser."
+              "description": "Lass dieses Feld und die Konto-ID leer für reinen Lesezugriff. Jeder Beitrag braucht deine Freigabe im Browser."
             }
           }
         },
@@ -892,7 +897,8 @@
               "description": "X cobra por las solicitudes. Fija un límite de gasto en la X Developer Console. Conecta solo apps que puedan procesar este contenido."
             },
             "x_key": {
-              "title": "Clave de la app de X"
+              "title": "Clave de la app de X",
+              "description": "Necesario junto con los tres campos siguientes para consultar tu propio perfil o publicar. Rellena los cuatro o ninguno."
             },
             "x_secret": {
               "title": "Secreto de la clave de la app de X"
@@ -905,11 +911,11 @@
             },
             "x_user_id": {
               "title": "ID de la cuenta para publicar",
-              "description": "Introduce tu ID numérico de usuario de X para que solo esta cuenta pueda publicar."
+              "description": "Tu ID numérico de usuario de X, para que solo esta cuenta pueda publicar. Guarda primero los cuatro campos de tu cuenta y pide después tu perfil de X a tu app de IA para encontrarlo."
             },
             "x_approval_key": {
               "title": "Clave pública de la página de aprobación de X",
-              "description": "Déjalo vacío para acceso de solo lectura. Cada publicación necesita tu aprobación en el navegador."
+              "description": "Deja vacíos este campo y el ID de la cuenta para acceso de solo lectura. Cada publicación necesita tu aprobación en el navegador."
             }
           }
         },
@@ -921,7 +927,8 @@
               "description": "X facture les requêtes. Fixe une limite de dépenses dans la X Developer Console. Ne connecte que des apps autorisées à traiter ce contenu."
             },
             "x_key": {
-              "title": "Clé de l'app X"
+              "title": "Clé de l'app X",
+              "description": "Nécessaire avec les trois champs suivants pour consulter ton propre profil ou publier. Remplis les quatre ou aucun."
             },
             "x_secret": {
               "title": "Secret de la clé de l'app X"
@@ -934,11 +941,11 @@
             },
             "x_user_id": {
               "title": "Identifiant du compte qui publie",
-              "description": "Saisis ton identifiant numérique X pour que seul ce compte puisse publier."
+              "description": "Ton identifiant numérique X, pour que seul ce compte puisse publier. Enregistre d'abord les quatre champs de ton compte, puis demande ton profil X à ton app d'IA pour le trouver."
             },
             "x_approval_key": {
               "title": "Clé publique de la page d'approbation X",
-              "description": "Laisse vide pour un accès en lecture seule. Chaque post demande ton approbation dans le navigateur."
+              "description": "Laisse ce champ et l'identifiant du compte vides pour un accès en lecture seule. Chaque post demande ton approbation dans le navigateur."
             }
           }
         },
@@ -950,7 +957,8 @@
               "description": "X fa pagare le richieste. Imposta un limite di spesa nella X Developer Console. Collega solo app autorizzate a trattare questi contenuti."
             },
             "x_key": {
-              "title": "Chiave dell'app X"
+              "title": "Chiave dell'app X",
+              "description": "Serve insieme ai tre campi successivi per consultare il tuo profilo o pubblicare. Compila tutti e quattro o nessuno."
             },
             "x_secret": {
               "title": "Segreto della chiave dell'app X"
@@ -963,11 +971,11 @@
             },
             "x_user_id": {
               "title": "ID dell'account che pubblica",
-              "description": "Inserisci il tuo ID utente numerico di X, così solo questo account può pubblicare."
+              "description": "Il tuo ID utente numerico di X, così solo questo account può pubblicare. Salva prima i quattro campi del tuo account, poi chiedi il tuo profilo X alla tua app di IA per trovarlo."
             },
             "x_approval_key": {
               "title": "Chiave pubblica dalla pagina di approvazione di X",
-              "description": "Lascia vuoto per l'accesso in sola lettura. Ogni post richiede la tua approvazione nel browser."
+              "description": "Lascia vuoti questo campo e l'ID dell'account per l'accesso in sola lettura. Ogni post richiede la tua approvazione nel browser."
             }
           }
         }

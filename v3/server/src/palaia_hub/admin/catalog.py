@@ -1323,13 +1323,16 @@ def _describe_plan(plan: dict[str, Any]) -> str:
     return f"{what} ({_describe_source(plan.get('entry'))}; plan_hash {plan.get('plan_hash')})"
 
 
-def _describe_settings_change(installed: Any, plan: dict[str, Any]) -> str:
+def _describe_settings_change(
+    installed: Any, plan: dict[str, Any], installed_schema: Any = None
+) -> str:
     """What an update does with the add-on's settings (rc16 review H4.2).
 
     The hub carries over only a setting the new version declares and keeps
     the same way; it deletes one the new version no longer declares and
-    refuses the update when one is kept differently. The dashboard's update
-    dialog says the same.
+    refuses the update when one is kept differently, or when one the
+    installed version has too is required now and has no value (#1314). The
+    dashboard's update dialog says the same.
     """
     properties = (plan.get("config_schema") or {}).get("properties") or {}
     declared: dict[str, str] = {}
@@ -1345,13 +1348,27 @@ def _describe_settings_change(installed: Any, plan: dict[str, Any]) -> str:
     dropped = sorted(n for n in settings if n not in declared)
     changed = sorted(n for n, k in settings.items() if n in declared and declared[n] != k)
     added = sorted(n for n in declared if n not in settings)
+    must = {
+        str(name).upper()
+        for name in (plan.get("config_schema") or {}).get("required") or []
+        if (properties.get(name) or {}).get("default") is None
+    }
+    before = installed_schema if isinstance(installed_schema, dict) else {}
+    had = {str(name).upper() for name in before.get("properties") or {}}
     parts = []
     if kept:
         parts.append(f"It keeps the settings {', '.join(kept)}.")
     if dropped:
         parts.append(f"The new version no longer uses {', '.join(dropped)}; palaia deletes them.")
-    if added:
-        parts.append(f"It asks for new settings that stay empty: {', '.join(added)}.")
+    first = [n for n in added if n in must and n in had]
+    later = [n for n in added if n not in first]
+    if later:
+        parts.append(f"It asks for new settings that stay empty: {', '.join(later)}.")
+    if first:
+        parts.append(
+            f"It does not run without {', '.join(first)}, so palaia refuses this update: "
+            "the user enters them in the add-on's settings first."
+        )
     if changed:
         parts.append(
             f"It keeps {', '.join(changed)} differently, so palaia refuses this update: "
@@ -1441,7 +1458,8 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         return (
             f"update the add-on {_quoted(addon.get('name'))} from {addon.get('installed_ref')} "
             f"to what the marketplace lists now: palaia would {_describe_plan(plan)}. It "
-            f"restarts. {_describe_settings_change(addon.get('settings'), plan)} "
+            "restarts. "
+            f"{_describe_settings_change(addon.get('settings'), plan, addon.get('config_schema'))} "
             f"Pass plan_hash {plan.get('plan_hash')} with confirm."
         )
 

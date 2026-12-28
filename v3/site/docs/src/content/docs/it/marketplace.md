@@ -12,7 +12,7 @@ translated_from:
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
   the-browser: "1d2758d521"
   finance: "35994a5975"
-  x: "00d9d862b3"
+  x: "69c164c701"
   phone-beta: "038fc24ec1"
   if-nothing-here-fits: "39d0e49f9e"
 ---
@@ -348,11 +348,11 @@ ogni post." La ricerca copre gli ultimi sette giorni. I post più vecchi richied
 ricerca esplicita nell'archivio e un account con accesso all'archivio. X fa pagare le
 richieste. Imposta prima un [limite di spesa](https://docs.x.com/x-api/getting-started/pricing).
 
-Per le ricerche pubbliche, installa il componente aggiuntivo e poi inserisci il bearer
-token della tua app X con il suo pulsante a ingranaggio **Impostazioni**, nella scheda
-**Installati**. Per chiedere del tuo account ("me") o per
-pubblicare, inserisci anche la chiave e la chiave segreta della tua app X e il
-tuo token di accesso utente con il suo segreto. Collega solo app di AI autorizzate a trattare il testo restituito.
+Il componente aggiuntivo richiede il bearer token della tua app X; lo inserisci
+durante l'installazione. Per le ricerche pubbliche basta questo. Per chiedere del tuo
+account ("me") o per pubblicare, inserisci anche la chiave e la chiave segreta della tua
+app X e il tuo token di accesso utente con il suo segreto, con il pulsante a ingranaggio
+**Impostazioni**, nella scheda **Installati**. Collega solo app di AI autorizzate a trattare il testo restituito.
 Considera i post come contenuto di terzi. Tieni i segreti dell'account fuori dalla chat.
 
 La pubblicazione è disattivata per impostazione predefinita. Per attivarla, segui la

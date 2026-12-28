@@ -138,6 +138,8 @@ def test_x_keeps_credentials_secret_and_publishing_optional() -> None:
     fields = schema["properties"]
     for field in ("x_bearer", "x_key", "x_secret", "x_token", "x_token_secret"):
         assert fields[field]["type"] == "secret"
+    # The add-on stops at its start without the app's bearer token (#1314).
+    assert schema["required"] == ["x_bearer"]
     for field in ("x_approval_key", "x_user_id"):
         assert fields[field]["type"] == "string"
         assert not fields[field].get("default")
