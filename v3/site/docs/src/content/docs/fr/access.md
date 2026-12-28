@@ -7,7 +7,7 @@ translated_from:
   where-your-hub-can-be-reached-from: "ca81b2ba9e"
   who-can-sign-in: "cd2bfdc79b"
   what-each-connected-tool-can-do: "cb41f509cf"
-  tool-sets: "5e1f560994"
+  tool-sets: "e9a76ac355"
   apps-that-sign-in-with-your-account: "7055ef7015"
   if-something-looks-wrong: "8f4a392543"
 ---
@@ -99,10 +99,8 @@ changé ensuite. Dans le jeu d'outils, tu coches :
 - Sous **Masquer des outils**, chaque outil que tu veux retirer de la liste
   de l'app.
 
-D'autres écrans attribuent aussi des choses par jeu d'outils : quand tu
-installes un module (**Jeux d'outils qui le reçoivent**, visible dès que tu
-en as plus d'un), et
-quand tu choisis qui peut utiliser un [identifiant](/credentials/)
+Un nouveau module est dans le jeu standard ; ici, tu le donnes à d'autres. Tu
+attribues aussi par jeu d'outils quand tu choisis qui peut utiliser un [identifiant](/credentials/)
 (**Qui peut l'utiliser › Connexions d'apps d'IA**). Modifier un jeu
 d'outils oblige les apps qui y sont connectées à se reconnecter.
 

@@ -15,20 +15,17 @@ export const marketplaceMessages = defineMessages("marketplace", {
     kindRemote: "Connects over the internet",
     kindContainer: "Runs on this server",
     installedPill: "Installed",
-    installedHere: "Installed on this server",
     manage: "Manage",
     kindMcpb: "Installs in Claude Desktop",
     kindSkill: "Skill for an AI app",
     kindPlugin: "Plugin for an AI app",
     byPublisher: (publisher: string) => `by ${publisher}`,
-    reviewed: "Reviewed by palaia",
     close: "Close",
 
     notReviewedTitle: "Not reviewed by palaia",
     addedByYou: "You added this one yourself.",
     notReviewedListed:
       "It comes from the add-on list this server follows, and palaia has not reviewed it. Check what it needs before you install it.",
-    needsLabel: "What it needs",
     needsNothing: "Nothing beyond running.",
     needsAccess: (permissions: string) => `Needs ${permissions}.`,
     /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
@@ -41,10 +38,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
     lookingUpAddress: "Checking where it would connect…",
     cannotInstall: (reason: string) => `Can't install it: ${reason}`,
     planChanged:
-      "What this add-on would run changed since you opened it. Check the details above, type any keys in again, then install again.",
+      "What this add-on would run changed since you opened it. Check the details, type any keys in again, then install again.",
     toolSets: "Tool sets that get it",
     install: "Install",
     installing: "Installing…",
+    installedSettingsToast: (name: string) =>
+      `${name} is installed and running. You find its settings under Manage.`,
     installedToast: (name: string) => `${name} is installed and running. Your AI apps can use it now.`,
     needsSignIn:
       "A sign-in to the service. You sign in right after installing, and everyone using it through palaia acts as you there.",
@@ -126,8 +125,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     originList: "From your add-on list",
     setUp: "Set up",
     installNow: "Install now",
-    runsHere: "Runs on this server, in its own container.",
-    exactAddress: "Address:",
+    runsHere: "Runs on this server.",
     noToolSetHint: "With no tool set ticked, no AI app can use it.",
     installedNoToolSetToast: (name: string) =>
       `${name} is installed, but no tool set has it yet, so no AI app can use it.`,
@@ -186,20 +184,17 @@ export const marketplaceMessages = defineMessages("marketplace", {
     kindRemote: "Verbindet sich über das Internet",
     kindContainer: "Läuft auf diesem Server",
     installedPill: "Installiert",
-    installedHere: "Auf diesem Server installiert",
     manage: "Verwalten",
     kindMcpb: "Wird in Claude Desktop installiert",
     kindSkill: "Skill für eine KI-App",
     kindPlugin: "Plugin für eine KI-App",
     byPublisher: (publisher: string) => `von ${publisher}`,
-    reviewed: "Von palaia geprüft",
     close: "Schließen",
 
     notReviewedTitle: "Nicht von palaia geprüft",
     addedByYou: "Du hast es selbst hinzugefügt.",
     notReviewedListed:
       "Es kommt aus der Add-on-Liste, der dieser Server folgt, und palaia hat es nicht geprüft. Sieh dir an, was es braucht, bevor du es installierst.",
-    needsLabel: "Was es braucht",
     needsNothing: "Keine besonderen Zugriffe.",
     needsAccess: (permissions: string) => `Braucht ${permissions}.`,
     /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
@@ -212,10 +207,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
     lookingUpAddress: "Prüfe, womit es sich verbinden würde …",
     cannotInstall: (reason: string) => `Kann nicht installiert werden: ${reason}`,
     planChanged:
-      "Was dieses Add-on ausführen würde, hat sich geändert, seit du es geöffnet hast. Prüf die Angaben oben, gib Schlüssel neu ein und installiere dann noch einmal.",
+      "Was dieses Add-on ausführen würde, hat sich geändert, seit du es geöffnet hast. Prüf die Angaben, gib Schlüssel neu ein und installiere dann noch einmal.",
     toolSets: "Tool-Sets, die es bekommen",
     install: "Installieren",
     installing: "Installiere …",
+    installedSettingsToast: (name: string) =>
+      `${name} ist installiert und läuft. Die Einstellungen findest du unter „Verwalten“.`,
     installedToast: (name: string) =>
       `${name} ist installiert und läuft. Deine KI-Apps können es jetzt nutzen.`,
     needsSignIn:
@@ -300,8 +297,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     originList: "Aus deiner Add-on-Liste",
     setUp: "Einrichten",
     installNow: "Jetzt installieren",
-    runsHere: "Läuft auf diesem Server, in einem eigenen Container.",
-    exactAddress: "Adresse:",
+    runsHere: "Läuft auf diesem Server.",
     noToolSetHint: "Ohne angehaktes Tool-Set kann keine KI-App es nutzen.",
     installedNoToolSetToast: (name: string) =>
       `${name} ist installiert, aber noch in keinem Tool-Set, also kann keine KI-App es nutzen.`,
@@ -361,20 +357,17 @@ export const marketplaceMessages = defineMessages("marketplace", {
     kindRemote: "Se conecta por internet",
     kindContainer: "Se ejecuta en este servidor",
     installedPill: "Instalado",
-    installedHere: "Instalado en este servidor",
     manage: "Gestionar",
     kindMcpb: "Se instala en Claude Desktop",
     kindSkill: "Skill para una app de IA",
     kindPlugin: "Plugin para una app de IA",
     byPublisher: (publisher: string) => `de ${publisher}`,
-    reviewed: "Revisado por palaia",
     close: "Cerrar",
 
     notReviewedTitle: "No revisado por palaia",
     addedByYou: "Lo añadiste tú mismo.",
     notReviewedListed:
       "Viene de la lista de complementos que sigue este servidor, y palaia no lo ha revisado. Comprueba lo que necesita antes de instalarlo.",
-    needsLabel: "Lo que necesita",
     needsNothing: "Nada aparte de ejecutarse.",
     needsAccess: (permissions: string) => `Necesita ${permissions}.`,
     /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
@@ -387,10 +380,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
     lookingUpAddress: "Comprobando a dónde se conectaría…",
     cannotInstall: (reason: string) => `No se puede instalar: ${reason}`,
     planChanged:
-      "Lo que ejecutaría este complemento ha cambiado desde que lo abriste. Revisa los detalles de arriba, vuelve a escribir las claves y luego instala de nuevo.",
+      "Lo que ejecutaría este complemento ha cambiado desde que lo abriste. Revisa los detalles, vuelve a escribir las claves y luego instala de nuevo.",
     toolSets: "Conjuntos de herramientas que lo reciben",
     install: "Instalar",
     installing: "Instalando…",
+    installedSettingsToast: (name: string) =>
+      `${name} está instalado y en marcha. Sus ajustes están en «Gestionar».`,
     installedToast: (name: string) => `${name} está instalado y en marcha. Tus apps de IA ya pueden usarlo.`,
     needsSignIn:
       "Un inicio de sesión en el servicio. Inicias sesión justo después de instalar, y todos los que lo usen a través de palaia actúan allí como tú.",
@@ -474,8 +469,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     originList: "De tu lista de complementos",
     setUp: "Configurar",
     installNow: "Instalar ahora",
-    runsHere: "Se ejecuta en este servidor, en su propio contenedor.",
-    exactAddress: "Dirección:",
+    runsHere: "Se ejecuta en este servidor.",
     noToolSetHint: "Si no marcas ningún conjunto de herramientas, ninguna app de IA podrá usarlo.",
     installedNoToolSetToast:
       (name: string) => `${name} está instalado, pero todavía ningún conjunto de herramientas lo tiene, así que ninguna app de IA puede usarlo.`,
@@ -538,20 +532,17 @@ export const marketplaceMessages = defineMessages("marketplace", {
     kindRemote: "Se connecte via internet",
     kindContainer: "Tourne sur ce serveur",
     installedPill: "Installé",
-    installedHere: "Installé sur ce serveur",
     manage: "Gérer",
     kindMcpb: "S'installe dans Claude Desktop",
     kindSkill: "Skill pour une app d'IA",
     kindPlugin: "Plugin pour une app d'IA",
     byPublisher: (publisher: string) => `par ${publisher}`,
-    reviewed: "Vérifié par palaia",
     close: "Fermer",
 
     notReviewedTitle: "Non vérifié par palaia",
     addedByYou: "Tu l'as ajouté toi-même.",
     notReviewedListed:
       "Il vient de la liste de modules que suit ce serveur, et palaia ne l'a pas vérifié. Regarde ce dont il a besoin avant de l'installer.",
-    needsLabel: "Ce dont il a besoin",
     needsNothing: "Rien de plus que de tourner.",
     needsAccess: (permissions: string) => `A besoin de ${permissions}.`,
     /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
@@ -564,10 +555,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
     lookingUpAddress: "Vérification de ce à quoi il se connecterait…",
     cannotInstall: (reason: string) => `Installation impossible : ${reason}`,
     planChanged:
-      "Ce que ce module exécuterait a changé depuis que tu l'as ouvert. Vérifie les détails ci-dessus, ressaisis les clés éventuelles, puis installe à nouveau.",
+      "Ce que ce module exécuterait a changé depuis que tu l'as ouvert. Vérifie les détails, ressaisis les clés éventuelles, puis installe à nouveau.",
     toolSets: "Jeux d'outils qui le reçoivent",
     install: "Installer",
     installing: "Installation…",
+    installedSettingsToast: (name: string) =>
+      `${name} est installé et tourne. Tu trouves ses réglages sous « Gérer ».`,
     installedToast:
       (name: string) => `${name} est installé et tourne. Tes apps d'IA peuvent l'utiliser maintenant.`,
     needsSignIn:
@@ -651,8 +644,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     originList: "De ta liste de modules",
     setUp: "Configurer",
     installNow: "Installer maintenant",
-    runsHere: "Tourne sur ce serveur, dans son propre conteneur.",
-    exactAddress: "Adresse :",
+    runsHere: "Tourne sur ce serveur.",
     noToolSetHint: "Si aucun jeu d'outils n'est coché, aucune app d'IA ne peut l'utiliser.",
     installedNoToolSetToast:
       (name: string) => `${name} est installé, mais aucun jeu d'outils ne l'a encore, donc aucune app d'IA ne peut l'utiliser.`,
@@ -712,20 +704,17 @@ export const marketplaceMessages = defineMessages("marketplace", {
     kindRemote: "Si collega tramite internet",
     kindContainer: "Funziona su questo server",
     installedPill: "Installato",
-    installedHere: "Installato su questo server",
     manage: "Gestisci",
     kindMcpb: "Si installa in Claude Desktop",
     kindSkill: "Skill per un'app di AI",
     kindPlugin: "Plugin per un'app di AI",
     byPublisher: (publisher: string) => `di ${publisher}`,
-    reviewed: "Verificato da palaia",
     close: "Chiudi",
 
     notReviewedTitle: "Non verificato da palaia",
     addedByYou: "L'hai aggiunto tu stesso.",
     notReviewedListed:
       "Viene dall'elenco di componenti aggiuntivi che questo server segue, e palaia non lo ha verificato. Controlla di cosa ha bisogno prima di installarlo.",
-    needsLabel: "Di cosa ha bisogno",
     needsNothing: "Nient'altro che essere eseguito.",
     needsAccess: (permissions: string) => `Richiede ${permissions}.`,
     /** Issue 1217: a permission in words; one palaia does not know keeps its name. */
@@ -738,10 +727,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
     lookingUpAddress: "Controllo a cosa si collegherebbe…",
     cannotInstall: (reason: string) => `Impossibile installarlo: ${reason}`,
     planChanged:
-      "Ciò che questo componente aggiuntivo eseguirebbe è cambiato da quando l'hai aperto. Controlla i dettagli qui sopra, inserisci di nuovo le eventuali chiavi, poi installa di nuovo.",
+      "Ciò che questo componente aggiuntivo eseguirebbe è cambiato da quando l'hai aperto. Controlla i dettagli, inserisci di nuovo le eventuali chiavi, poi installa di nuovo.",
     toolSets: "Set di strumenti che lo ricevono",
     install: "Installa",
     installing: "Installazione…",
+    installedSettingsToast: (name: string) =>
+      `${name} è installato e in funzione. Trovi le sue impostazioni sotto "Gestisci".`,
     installedToast:
       (name: string) => `${name} è installato e in esecuzione. Le tue app di AI possono usarlo subito.`,
     needsSignIn:
@@ -826,8 +817,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
     originList: "Dal tuo elenco di componenti aggiuntivi",
     setUp: "Configura",
     installNow: "Installa ora",
-    runsHere: "Funziona su questo server, in un container a sé.",
-    exactAddress: "Indirizzo:",
+    runsHere: "Funziona su questo server.",
     noToolSetHint: "Se non selezioni nessun set di strumenti, nessuna app di AI può usarlo.",
     installedNoToolSetToast:
       (name: string) => `${name} è installato, ma nessun set di strumenti lo include ancora, quindi nessuna app di AI può usarlo.`,

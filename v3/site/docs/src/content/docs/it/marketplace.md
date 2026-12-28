@@ -4,15 +4,15 @@ description: Aggiungi un nuovo strumento a tutte le app di AI collegate in un co
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "c347383ed3"
-  changing-a-tools-settings: "e6cc8e081f"
+  browsing-and-installing: "fa5797ae09"
+  changing-a-tools-settings: "e2d62c862f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "9e0b8bd034"
+  keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
-  the-browser: "fd4615aa85"
+  the-browser: "1d2758d521"
   finance: "35994a5975"
-  x: "50e5a62e7e"
+  x: "00d9d862b3"
   phone-beta: "038fc24ec1"
   if-nothing-here-fits: "39d0e49f9e"
 ---
@@ -27,9 +27,10 @@ così come condividono già la tua memoria.
 
 La pagina **Componenti aggiuntivi** della dashboard mostra per prima cosa ciò che hai
 installato, e **Sfoglia** elenca ciò che è disponibile. Ogni voce dice cosa fa, chi
-l'ha pubblicata (quando si sa) e da dove viene. Solo i componenti aggiuntivi di palaia
-(Browser, Finance, X e, in beta, Telefono) sono segnati **Verificato da palaia**: è il controllo di palaia,
-non una garanzia su ciò che lo strumento fa una volta in funzione. Un componente di un
+l'ha pubblicata (quando si sa) e da dove viene. palaia ha verificato i propri componenti
+aggiuntivi (Browser, Finance, X e, in beta, Telefono); non è una garanzia su ciò che lo
+strumento fa una volta in funzione. Non portano alcun segno, lo porta solo ciò che viene
+da altrove. Un componente di un
 elenco che il tuo server segue è segnato **Dal tuo elenco di componenti aggiuntivi**, uno che hai
 aggiunto tu **Aggiunto da te**. palaia garantisce solo per i propri componenti, quindi
 installando uno degli altri due vedi prima un avviso "Non verificato da palaia". I nomi,
@@ -40,15 +41,14 @@ In **Sfoglia**, ogni scheda di componente ha un pulsante **Installa**; uno che
 hai già installato è segnato **Installato** e ha invece **Gestisci**. Per skill,
 plugin ed estensioni di Claude Desktop il pulsante si chiama **Configura** e ti
 porta alla pagina App di AI. Il pulsante apre la conferma sulla scheda stessa, quindi nessuna
-installazione avviene di nascosto. Dice in parole semplici di cosa ha bisogno il
-componente (accesso a internet, un accesso con account), dove gira o a quale host si
-collega e quali impostazioni non può fare a meno di avere. Confermi tu con **Installa
-ora** prima che venga aggiunto qualcosa. Le impostazioni facoltative restano ripiegate
-sotto **Altre impostazioni**, e la versione esatta (immagine del container) o
-l'indirizzo esatto, ripiegati sotto **Dettagli tecnici**. Se hai più di un set di
-strumenti, **Set di strumenti che lo ricevono** ti fa scegliere quali ricevono il
-componente; se non ne spunti nessuno, la pagina dice che nessuna app di AI può usarlo.
-Dopo l'installazione, la pagina dice se il componente gira, sta ancora partendo o non è
+installazione avviene di nascosto. Dice in parole semplici dove gira il componente o
+a quale host si collega e di cosa ha bisogno (accesso a internet, un accesso con
+account), e chiede solo le impostazioni di cui non può fare a meno. Confermi tu con
+**Installa ora** prima che venga aggiunto qualcosa. Tutto il resto lo cambi dopo: le
+altre impostazioni con il pulsante a ingranaggio nella scheda **Installati**, e quali
+app di AI lo ricevono nei [set di strumenti](/access/#tool-sets). Un componente nuovo è
+nel set standard. Per un componente che palaia non ha verificato, la conferma mostra
+anche la versione esatta (immagine del container) o l'indirizzo completo. Dopo l'installazione, la pagina dice se il componente gira, sta ancora partendo o non è
 ancora in nessun set di strumenti.
 
 Sfoglia elenca i componenti aggiuntivi ufficiali di palaia, cioè [Browser](#the-browser),
@@ -62,13 +62,11 @@ palaia non elenca i server del registro MCP pubblico. Il registro contiene decin
 migliaia di voci, nessuno riesce a orientarsi tra di esse e per la maggior parte non vale la
 pena installarle. Uno strumento da lì si può comunque aggiungere a mano.
 
-Per uno strumento che gira in un container, la conferma mostra la build esatta che
-eseguirebbe; se questa cambia dopo che l'hai vista, palaia non installa nulla e ti
-mostra quella nuova. Lo stesso vale per ogni componente aggiuntivo se sono cambiati il
-suo indirizzo, il suo accesso o la sua provenienza: la scheda dice di nuovo chi c'è
-dietro prima che tu confermi.
+Se la versione, l'indirizzo, l'accesso o la provenienza di un componente aggiuntivo sono
+cambiati dopo che hai guardato, palaia non installa nulla, ti mostra che cosa
+installerebbe ora e ti fa confermare di nuovo.
 
-![Il componente aggiuntivo Browser prima dell'installazione: di cosa ha bisogno, altre impostazioni e il pulsante per installarlo](./images/marketplace-install.webp)
+![Il componente aggiuntivo Browser prima dell'installazione: dove gira, di cosa ha bisogno e il pulsante per installarlo](./images/marketplace-install.webp)
 
 Se uno strumento ha bisogno di qualcosa da te per funzionare, come una chiave di un
 account o l'ID di un progetto, la dashboard crea un semplice modulo a partire da ciò di cui
@@ -106,8 +104,8 @@ sono, non li usa e non li elimina: compaiono in **Dati conservati** e decidi tu.
 ## Cambiare le impostazioni di uno strumento {#changing-a-tools-settings}
 
 Non devi mai rimuovere uno strumento per cambiare ciò che hai inserito. Nella scheda
-**Installati**, clicca sul pulsante a ingranaggio **Impostazioni** dello strumento: si apre lo stesso modulo
-dell'installazione, compilato con le tue scelte attuali. Di una chiave o di una password
+**Installati**, clicca sul pulsante a ingranaggio **Impostazioni** dello strumento: si apre un modulo
+con tutte le sue impostazioni, compilato con le tue scelte attuali. Di una chiave o di una password
 si vede solo che ne è salvata una, mai il suo valore. Lascia vuoto il campo per tenerla,
 scrivine una nuova per sostituirla, oppure spunta **Rimuovi il valore salvato**. Poi clicca
 su **Salva impostazioni**.
@@ -204,7 +202,7 @@ avvisi di aggiornamento; lo aggiorna chi lo gestisce, a quell'indirizzo.
 La conferma mostra l'accesso che riceve la nuova versione. Dice che le tue
 impostazioni restano come sono, oppure nomina quelle che la nuova versione non usa
 più (palaia le cancella), quelle che conserverebbe in modo diverso e quelle nuove
-che devi impostare dopo. Dice anche da dove arriva la nuova versione e se palaia l'ha verificata.
+che devi impostare dopo. Avvisa anche se palaia non ha verificato la nuova versione.
 Un'impostazione che la nuova versione conserva in modo diverso (per esempio una
 chiave diventata un'impostazione normale) non si può trasferire: solo in questo caso,
 rimuovi lo strumento e installalo di nuovo. Per un componente aggiuntivo che gira in un
@@ -259,10 +257,10 @@ connesso ai tuoi siti web, così un'app di AI può cercare qualcosa, compilare u
 leggere una pagina protetta dal tuo login. Lo trovi in **Componenti aggiuntivi ›
 Sfoglia** e lo installi come qualsiasi altro componente aggiuntivo.
 
-- **Quali siti web.** Il modulo di installazione chiede quali siti web il browser può
-  aprire: tutti (l'impostazione predefinita), oppure solo quelli che elenchi, come
-  `example.com, mail.example.org` (ognuno include i suoi sottodomini). Puoi cambiarlo in
-  seguito con il pulsante a ingranaggio **Impostazioni** del componente aggiuntivo installato. Con un elenco, il
+- **Quali siti web.** Il browser può aprirli tutti (l'impostazione predefinita), oppure
+  solo quelli che elenchi, come `example.com, mail.example.org` (ognuno include i suoi
+  sottodomini). Lo imposti con il pulsante a ingranaggio **Impostazioni** del componente
+  aggiuntivo installato. Con un elenco, il
   browser stesso rifiuta ogni altro sito web, anche quando una pagina prova a inviare
   dati altrove, e questo vale anche per te sulla sua schermata. I siti web che caricano
   immagini o accessi da altri domini hanno bisogno di avere anche quei domini
@@ -350,7 +348,9 @@ ogni post." La ricerca copre gli ultimi sette giorni. I post più vecchi richied
 ricerca esplicita nell'archivio e un account con accesso all'archivio. X fa pagare le
 richieste. Imposta prima un [limite di spesa](https://docs.x.com/x-api/getting-started/pricing).
 
-Per le ricerche pubbliche, inserisci il bearer token della tua app X nel modulo di installazione. Per chiedere del tuo account ("me") o per
+Per le ricerche pubbliche, installa il componente aggiuntivo e poi inserisci il bearer
+token della tua app X con il suo pulsante a ingranaggio **Impostazioni**, nella scheda
+**Installati**. Per chiedere del tuo account ("me") o per
 pubblicare, inserisci anche la chiave e la chiave segreta della tua app X e il
 tuo token di accesso utente con il suo segreto. Collega solo app di AI autorizzate a trattare il testo restituito.
 Considera i post come contenuto di terzi. Tieni i segreti dell'account fuori dalla chat.
