@@ -85,8 +85,18 @@ Assistant's add-on store."
    message and keeps what was typed. The consent screen
    renders target, permissions and the form from that plan, not from the
    list entry; the plan, the consent and the update preview carry `entry`,
-   the listing they were made from, and the review badge, the "not reviewed"
-   notice and the texts come from it alone. It shows a changed plan again (typed secrets cleared) before
+   the listing they were made from, and the origin mark, the "not reviewed"
+   notice and the texts come from it alone.
+   **Amendment 2026-12-28 (owner decision).** Before an install the screen
+   shows only what the owner has to know or fill in: where the add-on runs or
+   connects to, its permissions and the fields `config_schema` requires.
+   Optional fields keep their defaults and are changed after the install; the
+   add-on goes into the standard tool set, and tool sets are asked for only
+   when there is no standard one. palaia's own add-ons are the normal case and
+   carry no mark; a listed or hand-added entry names its origin, gets the "not
+   reviewed" warning and shows the pinned image or the whole address. For
+   palaia's own add-ons the image, pinned by the signed catalog, is shown only
+   when it changed while the screen was open. It shows a changed plan again (typed secrets cleared) before
    it installs. Title, mark and panel show the same plan. An answer counts
    only for the open panel that asked for it: closing the panel before the
    consent came installs nothing, and a late answer changes nothing in a

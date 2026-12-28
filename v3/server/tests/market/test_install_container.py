@@ -824,6 +824,67 @@ async def test_an_update_that_keeps_a_setting_differently_is_refused(
         assert production.install_service.installed_store.get("acme-tool") == record  # type: ignore[union-attr]
 
 
+async def test_an_update_waits_for_a_setting_the_new_version_requires(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """#1314: a setting both versions have, that only the new one requires,
+    has no value. The new version would stop at its start, so the update
+    starts nothing and names the setting; once entered, it goes through."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+
+    def schema(*required: str) -> dict[str, Any]:
+        properties = {
+            "region": {"type": "string"},
+            "api_key": {"type": "secret"},
+            "token": {"type": "secret", "title": "Access token"},
+        }
+        return {"type": "object", "properties": properties, "required": list(required)}
+
+    async with _running(production) as http:
+        old = _entry("acme.tool", http_upstream, config_schema=schema())
+        listing = _follow(production, old)
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+
+        fake.digest = DIGEST_2
+        new = _entry("acme.tool", http_upstream, config_schema=schema("token"))
+        listing["result"] = _listed(new)
+        refused = await _update(http)
+        assert refused.status_code == 409, refused.text
+        assert "does not run without the setting Access token" in refused.json()["detail"]
+        assert len(fake.applied) == 1
+
+        saved = await http.post(
+            "/api/market/installed/acme-tool/settings", json={"config": {"token": "t-1"}}
+        )
+        assert saved.status_code == 200, saved.text
+        updated = await _update(http)
+        assert updated.status_code == 200, updated.text
+        assert fake.applied[-1][1].env == {"REGION": "eu", "API_KEY": SECRET, "TOKEN": "t-1"}
+
+
+async def test_an_update_goes_ahead_when_a_required_setting_is_new_or_has_a_default(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """#1314: a setting that only the new version has can be entered only
+    after the update, and one with a default needs no value."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    old = {"region": {"type": "string"}, "api_key": {"type": "secret"}, "size": {"type": "string"}}
+    new = {**old, "size": {"type": "string", "default": "s"}, "team": {"type": "string"}}
+    async with _running(production) as http:
+        first = {"type": "object", "properties": old}
+        listing = _follow(production, _entry("acme.tool", http_upstream, config_schema=first))
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        fake.digest = DIGEST_2
+        second = {"type": "object", "properties": new, "required": ["size", "team"]}
+        listing["result"] = _listed(_entry("acme.tool", http_upstream, config_schema=second))
+        updated = await _update(http)
+        assert updated.status_code == 200, updated.text
+
+
 async def test_a_failed_update_with_more_rights_restores_exactly_what_was_approved(
     tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:

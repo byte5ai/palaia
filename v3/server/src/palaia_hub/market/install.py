@@ -471,6 +471,10 @@ _T = define_messages(
                 "{name!r} needs the setting {settings}, so it cannot be left without a value. "
                 "Fix: enter a value for it."
             ),
+            "required_first": (
+                "the new version of {name!r} does not run without the setting {settings}. "
+                "Fix: enter it in the add-on's settings first, then update."
+            ),
             "settings_back_at_start": (
                 "palaia could not put the previous settings back yet; it does so when it "
                 "starts next. Fix: restart palaia."
@@ -759,6 +763,10 @@ _T = define_messages(
                 "{name!r} braucht die Einstellung {settings}, sie darf nicht leer bleiben. "
                 "Gib einen Wert dafür ein."
             ),
+            "required_first": (
+                "Die neue Version von {name!r} läuft nicht ohne die Einstellung {settings}. "
+                "Trag sie zuerst in den Einstellungen des Add-ons ein und aktualisiere dann."
+            ),
             "settings_back_at_start": (
                 "palaia konnte die vorherigen Einstellungen noch nicht zurückholen; das "
                 "geschieht beim nächsten Start. Starte palaia neu."
@@ -1032,6 +1040,10 @@ _T = define_messages(
             "required_missing": (
                 "{name!r} necesita el ajuste {settings}; no puede quedarse sin valor. "
                 "Introduce un valor."
+            ),
+            "required_first": (
+                "La nueva versión de {name!r} no funciona sin el ajuste {settings}. "
+                "Introdúcelo primero en los ajustes del complemento y actualiza después."
             ),
             "settings_back_at_start": (
                 "palaia aún no pudo restaurar los ajustes anteriores; lo hará en su próximo "
@@ -1312,6 +1324,10 @@ _T = define_messages(
                 "{name!r} a besoin du réglage {settings}, il ne peut pas rester vide. "
                 "Saisis une valeur."
             ),
+            "required_first": (
+                "La nouvelle version de {name!r} ne fonctionne pas sans le réglage {settings}. "
+                "Saisis-le d'abord dans les réglages du module, puis mets-le à jour."
+            ),
             "settings_back_at_start": (
                 "palaia n'a pas encore pu remettre les réglages précédents ; il le fera à "
                 "son prochain démarrage. Redémarre palaia."
@@ -1587,6 +1603,10 @@ _T = define_messages(
             "required_missing": (
                 "{name!r} ha bisogno dell'impostazione {settings}, non può restare senza "
                 "valore. Inserisci un valore."
+            ),
+            "required_first": (
+                "La nuova versione di {name!r} non funziona senza l'impostazione {settings}. "
+                "Inseriscila prima nelle impostazioni del componente aggiuntivo, poi aggiorna."
             ),
             "settings_back_at_start": (
                 "palaia non è ancora riuscito a ripristinare le impostazioni precedenti; lo "
@@ -2318,8 +2338,35 @@ def _carried_settings(record: InstalledAddonRecord, entry: MarketEntry) -> Carri
         raise MarketInstallError(
             _T("keeps_differently", name=record.name, settings=", ".join(changed))
         )
+    missing = _required_first(record, entry, {*plain, *secret})
+    if missing:
+        raise MarketInstallError(
+            _T("required_first", name=record.name, settings=", ".join(missing))
+        )
     dropped = [name for env, name in record.secret_env.items() if env not in secret]
     return CarriedSettings(plain_env=plain, secret_env=secret, dropped_secrets=dropped)
+
+
+def _required_first(record: InstalledAddonRecord, entry: MarketEntry, kept: set[str]) -> list[str]:
+    """The settings, by their title, to enter before an update (#1314).
+
+    The new version requires them, has no default for them and got no value,
+    so it would stop right after its start and be rolled back. Only a setting
+    the installed version's form has too can be entered before; one that is
+    new in this version is entered after the update.
+    """
+    schema = localized_schema(entry.config_schema, translation_for(entry)) or {}
+    properties = _properties(schema)
+    required = schema.get("required")
+    installed = {name.upper() for name in _field_classes(record.config_schema)}
+    titles = []
+    for key in required if isinstance(required, list) else []:
+        prop = properties.get(key)
+        if not isinstance(prop, dict) or prop.get("default") is not None:
+            continue
+        if str(key).upper() in installed and str(key).upper() not in kept:
+            titles.append(str(prop.get("title") or key))
+    return titles
 
 
 def _new_secret_name(entry_id: str, field_name: str, taken: frozenset[str]) -> str:

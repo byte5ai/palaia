@@ -10,6 +10,23 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## Unreleased
+
+- **Installing an add-on asks only what matters.** Under Browse, an opened
+  add-on says where it runs and what it needs, next to the install button.
+  Optional settings are changed afterwards with the gear button under
+  Installed, and tool sets under Settings; a new add-on starts in the standard
+  tool set.
+- **"Reviewed by palaia" is gone.** palaia's own add-ons are always reviewed;
+  only what is not, a tool you added or one from another list, is marked.
+- **On a phone**, the mark and buttons of a tool you added no longer cover its
+  name.
+- **X 0.1.1 reads profiles again.** The X add-on asks for your app's bearer
+  token when you install it, because it does not run without it.
+- **An update that needs a missing setting says so first.** If a new version of
+  an add-on requires a setting you have left empty, palaia names it and waits,
+  instead of starting a version that stops again.
+
 ## 3.1.0-rc1 — 2026-12-27
 
 - **Import from basic-memory without an export file** (#1301). Under

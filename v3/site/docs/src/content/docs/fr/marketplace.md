@@ -4,15 +4,15 @@ description: Ajoute un nouvel outil à toutes les apps d'IA connectées d'un cou
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "c347383ed3"
-  changing-a-tools-settings: "e6cc8e081f"
+  browsing-and-installing: "fa5797ae09"
+  changing-a-tools-settings: "e2d62c862f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "9e0b8bd034"
+  keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
-  the-browser: "fd4615aa85"
+  the-browser: "1d2758d521"
   finance: "35994a5975"
-  x: "50e5a62e7e"
+  x: "69c164c701"
   phone-beta: "038fc24ec1"
   if-nothing-here-fits: "39d0e49f9e"
 ---
@@ -29,9 +29,10 @@ même façon qu'elles partagent déjà toutes ta mémoire.
 La page **Modules** du tableau de bord montre d'abord ce que tu as
 installé, et **Parcourir** liste ce qui est disponible. Chaque entrée
 indique ce qu'elle fait, qui l'a publiée (quand on le sait) et d'où elle
-vient. Seuls les modules propres à palaia (Browser, Finance, X et, en bêta, Téléphone) portent la
-mention **Vérifié par palaia** : la vérification propre à palaia, pas une
-garantie sur ce que fait l'outil une fois lancé. Un module d'une liste que
+vient. palaia a vérifié ses propres modules (Browser, Finance, X et, en bêta,
+Téléphone) ; ce n'est pas une garantie sur ce que fait l'outil une fois lancé.
+Ils ne portent aucune mention, seul ce qui vient d'ailleurs en porte une. Un
+module d'une liste que
 ton serveur suit porte la mention **De ta liste de modules**, et un module
 que tu as ajouté toi-même **Ajouté par toi**. palaia ne se porte garant que
 de ses propres modules : installer l'un des deux autres affiche d'abord une
@@ -44,15 +45,15 @@ déjà installé porte la mention **Installé** et a **Gérer** à la place. Pou
 skills, les plugins et les extensions Claude Desktop, le bouton s'appelle
 **Configurer** et t'envoie vers la page Apps d'IA. Le bouton ouvre la
 confirmation sur la carte même : une installation ne se fait donc jamais en
-silence. Elle dit en langage simple ce dont le module a besoin (un accès à
-internet, une connexion), où il tourne ou à quel hôte il se connecte, et les
-réglages dont il ne peut pas se passer. Tu confirmes avec **Installer
-maintenant** avant que quoi que ce soit soit ajouté. Les réglages facultatifs
-attendent repliés sous **Autres réglages**, et la version exacte (image de
-conteneur) ou l'adresse exacte, repliée sous **Détails techniques**. Si tu as
-plus d'un jeu d'outils, **Jeux d'outils qui le reçoivent** te laisse choisir
-lesquels reçoivent le module ; si aucun n'est coché, la page dit qu'aucune app
-d'IA ne peut l'utiliser. Après l'installation, la page dit si le module
+silence. Elle dit en langage simple où le module tourne ou à quel hôte il se
+connecte et ce dont il a besoin (un accès à internet, une connexion), et ne
+demande que les réglages dont il ne peut pas se passer. Tu confirmes avec
+**Installer maintenant** avant que quoi que ce soit soit ajouté. Tout le reste
+se change ensuite : ses autres réglages avec le bouton en roue dentée de
+l'onglet **Installés**, et les apps d'IA qui le reçoivent sous [jeux
+d'outils](/access/#tool-sets). Un nouveau module est dans le jeu standard. Pour
+un module que palaia n'a pas vérifié, la confirmation montre aussi la version
+exacte (image de conteneur) ou l'adresse complète. Après l'installation, la page dit si le module
 tourne, démarre encore ou n'est dans aucun jeu d'outils pour l'instant.
 
 Parcourir liste les modules officiels de palaia ([Browser](#the-browser),
@@ -68,13 +69,11 @@ contient des dizaines de milliers d'entrées, personne ne s'y retrouve, et
 la plupart ne valent pas la peine d'être installées. Un outil de ce
 registre peut quand même être ajouté à la main.
 
-Pour un outil qui tourne dans un conteneur, la confirmation montre la
-version exacte qu'il ferait tourner ; si elle change après que tu l'as
-regardée, palaia n'installe rien et te montre la nouvelle. Il en va de même
-pour tout module dont l'adresse, les accès ou la provenance ont changé : la
-carte redit alors qui est derrière avant que tu confirmes.
+Si la version, l'adresse, les accès ou la provenance d'un module ont changé
+après que tu as regardé, palaia n'installe rien, te montre ce qu'il
+installerait maintenant et te laisse confirmer à nouveau.
 
-![Le module Browser avant l'installation : ce dont il a besoin, d'autres réglages et le bouton d'installation](./images/marketplace-install.webp)
+![Le module Browser avant l'installation : où il tourne, ce dont il a besoin et le bouton d'installation](./images/marketplace-install.webp)
 
 Si un outil a besoin de quelque chose de ta part pour fonctionner (une clé
 de compte, un ID de projet), le tableau de bord construit pour lui un
@@ -120,7 +119,7 @@ il ne les utilise pas et ne les supprime pas : elles apparaissent sous
 
 Tu n'as jamais besoin de retirer un outil pour changer ce que tu as saisi
 pour lui. Dans l'onglet **Installés**, clique sur le bouton en roue dentée **Réglages**
-de l'outil : le même formulaire qu'à l'installation s'ouvre, rempli avec tes choix
+de l'outil : un formulaire avec tous ses réglages s'ouvre, rempli avec tes choix
 actuels. Pour une clé ou un mot de passe, il indique seulement qu'une
 valeur est enregistrée, jamais la valeur elle-même. Laisse son champ vide
 pour la garder, tapes-en une nouvelle pour la remplacer, ou coche
@@ -230,8 +229,8 @@ cette adresse.
 La confirmation montre l'accès que reçoit la nouvelle version. Elle dit que tes
 réglages restent tels quels, ou nomme ceux que la nouvelle version n'utilise plus
 (palaia les supprime), ceux qu'elle garderait autrement et les nouveaux que tu
-dois régler ensuite. Elle dit aussi d'où vient
-la nouvelle version et si palaia l'a vérifiée. Un réglage que la
+dois régler ensuite. Elle signale aussi que palaia
+n'a pas vérifié la nouvelle version, le cas échéant. Un réglage que la
 nouvelle version garde autrement (par exemple une clé devenue un simple
 réglage) ne peut pas être repris : dans ce seul cas, retire l'outil et
 réinstalle-le. Pour un module qui tourne dans son propre conteneur, la
@@ -290,11 +289,10 @@ chercher quelque chose, remplir un formulaire ou lire une page derrière ta
 connexion. Tu le trouves sous **Modules › Parcourir** et tu l'installes
 comme n'importe quel autre module.
 
-- **Quels sites web.** Le formulaire d'installation demande quels sites le
-  navigateur peut ouvrir : tous les sites (par défaut), ou seulement ceux
-  que tu listes, comme `example.com, mail.example.org` (chacun inclut ses
-  sous-domaines). Tu peux le changer plus tard avec le bouton en roue dentée
-  **Réglages** du module installé. Avec une liste, le navigateur refuse lui-même tout autre
+- **Quels sites web.** Le navigateur peut ouvrir tous les sites (par
+  défaut), ou seulement ceux que tu listes, comme
+  `example.com, mail.example.org` (chacun inclut ses sous-domaines). Tu le
+  règles avec le bouton en roue dentée **Réglages** du module installé. Avec une liste, le navigateur refuse lui-même tout autre
   site, y compris quand une page essaie d'envoyer des données ailleurs, et
   cela vaut aussi pour toi sur son écran. Les sites qui chargent des images
   ou des connexions depuis d'autres domaines ont aussi besoin de ces
@@ -394,9 +392,11 @@ archives et un compte qui a accès aux archives. X facture les requêtes.
 Fixe d'abord une
 [limite de dépenses](https://docs.x.com/x-api/getting-started/pricing).
 
-Pour des recherches publiques, saisis le bearer token de ton app X dans le formulaire d'installation. Pour interroger ton propre compte (« me ») ou
-pour publier, saisis aussi la clé et la clé secrète de ton app X, ainsi que ton
-jeton d'accès utilisateur et son secret. Ne connecte que des apps d'IA autorisées à
+Le module a besoin du bearer token de ton app X ; tu le saisis à l'installation.
+Cela suffit pour des recherches publiques. Pour interroger ton propre compte
+(« me ») ou pour publier, saisis aussi la clé et la clé secrète de ton app X, ainsi
+que ton jeton d'accès utilisateur et son secret, avec le bouton en roue dentée
+**Réglages**, dans l'onglet **Installés**. Ne connecte que des apps d'IA autorisées à
 traiter le texte renvoyé. Traite les posts comme du contenu de tiers. Garde
 les secrets du compte hors du chat.
 

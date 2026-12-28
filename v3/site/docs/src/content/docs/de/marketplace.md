@@ -4,15 +4,15 @@ description: Füg jeder verbundenen KI-App auf einmal ein neues Tool hinzu, aus 
 translated_from:
   _frontmatter: "9671039d86"
   _intro: "92068fc22f"
-  browsing-and-installing: "c347383ed3"
-  changing-a-tools-settings: "e6cc8e081f"
+  browsing-and-installing: "fa5797ae09"
+  changing-a-tools-settings: "e2d62c862f"
   tools-you-sign-in-to: "e44525139d"
   a-few-kinds-one-list: "90bec81d9a"
-  keeping-tools-current: "9e0b8bd034"
+  keeping-tools-current: "f9f44d4301"
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
-  the-browser: "fd4615aa85"
+  the-browser: "1d2758d521"
   finance: "35994a5975"
-  x: "50e5a62e7e"
+  x: "69c164c701"
   phone-beta: "038fc24ec1"
   if-nothing-here-fits: "39d0e49f9e"
 ---
@@ -27,10 +27,10 @@ hast, bekommt es auf einmal, so wie sie sich schon dein Gedächtnis teilen.
 
 Die Seite **Add-ons** im Dashboard zeigt zuerst, was du installiert hast,
 und **Entdecken** listet auf, was es gibt. Jeder Eintrag zeigt, was er tut,
-wer ihn veröffentlicht hat (wenn das bekannt ist) und woher er kommt. Nur
-palaias eigene Add-ons (Browser, Finance, X und als Beta Telefon) sind mit **Von palaia
-geprüft** markiert — palaias eigene Prüfung, keine Garantie dafür, was das
-Tool selbst tut, wenn es läuft. Ein Add-on aus einer Liste, der dein Server
+wer ihn veröffentlicht hat (wenn das bekannt ist) und woher er kommt. Seine
+eigenen Add-ons (Browser, Finance, X und als Beta Telefon) hat palaia geprüft;
+das ist keine Garantie dafür, was das Tool selbst tut, wenn es läuft. Sie
+tragen keine Markierung, nur was von anderswo kommt. Ein Add-on aus einer Liste, der dein Server
 folgt, ist mit **Aus deiner Add-on-Liste** markiert, eines, das du selbst
 hinzugefügt hast, mit **Von dir hinzugefügt**. palaia bürgt nur für die
 eigenen Add-ons; wer eines der beiden anderen installiert, sieht zuerst den
@@ -43,15 +43,15 @@ Add-on, das du schon installiert hast, ist mit **Installiert** markiert und hat
 stattdessen **Verwalten**. Bei Skills, Plugins und Claude-Desktop-Erweiterungen
 heißt der Knopf **Einrichten** und führt dich zur Seite KI-Apps. Der Knopf öffnet die
 Bestätigung direkt auf der Karte, eine Installation passiert also nie
-stillschweigend. Sie sagt in einfachen Worten, was das Add-on braucht
-(Internetzugang, eine Anmeldung), wo es läuft oder mit welchem Host es sich
-verbindet und welche Einstellungen es unbedingt braucht. Du bestätigst mit
-**Jetzt installieren**, bevor irgendetwas hinzugefügt wird. Optionale
-Einstellungen warten eingeklappt unter **Weitere Einstellungen**, die genaue
-Version (Container-Image) oder die genaue Adresse eingeklappt unter
-**Technische Details**. Hast du mehr als ein Tool-Set, wählst du unter
-**Tool-Sets, die es bekommen**, welche das Add-on erhalten; ist keines
-angehakt, sagt die Seite, dass keine KI-App es nutzen kann. Nach der
+stillschweigend. Sie sagt in einfachen Worten, wo das Add-on läuft oder mit
+welchem Host es sich verbindet und was es braucht (Internetzugang, eine
+Anmeldung), und fragt nur nach Einstellungen, ohne die es nicht geht. Du
+bestätigst mit **Jetzt installieren**, bevor irgendetwas hinzugefügt wird.
+Alles andere änderst du danach: seine übrigen Einstellungen über den
+Zahnrad-Knopf im Reiter **Installiert** und welche KI-Apps es bekommen unter
+[Tool-Sets](/access/#tool-sets). Ein neues Add-on ist im Standard-Set. Bei
+einem Add-on, das palaia nicht geprüft hat, zeigt die Bestätigung auch die
+genaue Version (Container-Image) oder die ganze Adresse. Nach der
 Installation sagt die Seite, ob das Add-on läuft, noch startet oder in noch
 keinem Tool-Set ist.
 
@@ -68,14 +68,11 @@ enthält Zehntausende Einträge, niemand findet sich darin zurecht, und die
 meisten sind es nicht wert, installiert zu werden. Ein Tool von dort kannst
 du trotzdem von Hand hinzufügen.
 
-Bei einem Tool, das in einem Container läuft, zeigt die Bestätigung genau
-den Build, den es ausführen würde; ändert der sich, nachdem du nachgesehen
-hast, installiert palaia nichts und zeigt dir den neuen. Dasselbe gilt für
-jedes Add-on, wenn sich seine Adresse, sein Zugriff oder seine Herkunft
-geändert hat: Die Karte sagt dann neu, wer dahintersteht, bevor du
-bestätigst.
+Haben sich Version, Adresse, Zugriff oder Herkunft eines Add-ons geändert,
+nachdem du nachgesehen hast, installiert palaia nichts, zeigt dir, was es
+jetzt installieren würde, und lässt dich neu bestätigen.
 
-![Das Add-on Browser vor der Installation: was es braucht, weitere Einstellungen und der Knopf Jetzt installieren](./images/marketplace-install.webp)
+![Das Add-on Browser vor der Installation: wo es läuft, was es braucht und der Knopf Jetzt installieren](./images/marketplace-install.webp)
 
 Braucht ein Tool etwas von dir, um zu funktionieren — einen Kontoschlüssel,
 eine Projekt-ID —, baut das Dashboard dafür ein einfaches Formular aus dem,
@@ -120,9 +117,8 @@ Sind sie es nicht, nutzt und löscht palaia sie nicht: Sie stehen dann unter
 
 Du musst nie ein Tool entfernen, um zu ändern, was du dafür eingegeben hast.
 Klick im Reiter **Installiert** beim Tool auf den Zahnrad-Knopf
-**Einstellungen**: Es öffnet
-sich dasselbe Formular wie bei der Installation, ausgefüllt mit deinen
-aktuellen Angaben. Bei einem Schlüssel oder Passwort steht nur, dass einer
+**Einstellungen**: Es öffnet sich ein Formular mit allen Einstellungen,
+ausgefüllt mit deinen aktuellen Angaben. Bei einem Schlüssel oder Passwort steht nur, dass einer
 gespeichert ist, nie sein Wert. Lass das Feld leer, um ihn zu behalten, tipp
 einen neuen ein, um ihn zu ersetzen, oder hak **Gespeicherten Wert
 entfernen** an. Klick dann auf **Einstellungen speichern**.
@@ -228,8 +224,8 @@ aktualisiert es unter dieser Adresse.
 Die Bestätigung zeigt den Zugriff, den die neue Version bekommt. Sie sagt, dass
 deine Einstellungen bleiben, wie sie sind, oder nennt die, die die neue Version
 nicht mehr nutzt (palaia löscht sie), die, die sie anders aufbewahren würde, und
-neue, die du danach setzen musst. Sie sagt auch, woher die
-neue Version kommt und ob palaia sie geprüft hat. Eine Einstellung, die
+neue, die du danach setzen musst. Sie sagt auch, wenn palaia die
+neue Version nicht geprüft hat. Eine Einstellung, die
 die neue Version anders aufbewahrt (zum Beispiel ein Schlüssel, der zu einer
 normalen Einstellung geworden ist), lässt sich nicht übernehmen: In diesem
 einen Fall entfernst du das Tool und installierst es neu. Bei einem Add-on,
@@ -289,11 +285,10 @@ etwas nachschlagen, ein Formular ausfüllen oder eine Seite hinter deinem
 Login lesen. Du findest ihn unter **Add-ons › Entdecken** und installierst
 ihn wie jedes andere Add-on.
 
-- **Welche Websites.** Das Installationsformular fragt, welche Websites der
-  Browser öffnen darf: alle Websites (die Voreinstellung) oder nur die, die
-  du aufzählst, etwa `example.com, mail.example.org` (jede samt ihren
-  Subdomains). Du kannst das später über den Zahnrad-Knopf **Einstellungen**
-  beim installierten Add-on ändern. Mit einer Liste lehnt der Browser selbst jede
+- **Welche Websites.** Der Browser darf alle Websites öffnen (die
+  Voreinstellung) oder nur die, die du aufzählst, etwa
+  `example.com, mail.example.org` (jede samt ihren Subdomains). Du stellst
+  das über den Zahnrad-Knopf **Einstellungen** beim installierten Add-on ein. Mit einer Liste lehnt der Browser selbst jede
   andere Website ab, auch wenn eine Seite versucht, Daten anderswohin zu
   schicken, und das gilt auch für dich auf seinem Bildschirm. Websites, die
   Bilder oder Anmeldungen von anderen Domains laden, brauchen auch diese
@@ -386,9 +381,10 @@ Posts brauchen eine ausdrückliche Archivsuche und ein Konto mit
 Archivzugriff. X berechnet Anfragen. Leg zuerst ein
 [Ausgabenlimit](https://docs.x.com/x-api/getting-started/pricing) fest.
 
-Für öffentliche Recherche gib im Installationsformular das Bearer-Token
-deiner X-App ein. Um nach deinem eigenen Konto („me“) zu fragen oder zu
-veröffentlichen, trag auch Key und Key-Secret deiner X-App sowie dein
+Das Add-on braucht das Bearer-Token deiner X-App; du gibst es beim Installieren
+ein. Für öffentliche Recherche reicht das. Um nach deinem eigenen Konto („me“) zu
+fragen oder zu veröffentlichen, trag über den Zahnrad-Knopf **Einstellungen** im
+Reiter **Installiert** auch Key und Key-Secret deiner X-App sowie dein
 Nutzer-Access-Token und dessen Secret ein. Verbinde nur KI-Apps, die den zurückgegebenen Text
 verarbeiten dürfen. Behandle Posts als Inhalte von Dritten. Halte
 Kontogeheimnisse aus dem Chat heraus.

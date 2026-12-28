@@ -13,10 +13,10 @@ way they all already share your memory.
 
 The dashboard's **Add-ons** page shows what you have installed first, and
 **Browse** lists what's available, each entry showing what it does, who
-published it (when that is known), and where it comes from. Only palaia's
-own add-ons (Browser, Finance, X and, as a beta, Phone) are marked **Reviewed by palaia** —
-palaia's own review, not a guarantee about what the tool itself does once
-running. An add-on from a list your server follows is marked **From your
+published it (when that is known), and where it comes from. palaia has
+reviewed its own add-ons (Browser, Finance, X and, as a beta, Phone); that is
+not a guarantee about what the tool itself does once running. They carry no
+mark, only what comes from elsewhere does. An add-on from a list your server follows is marked **From your
 add-on list**, and one you added yourself **Added by you**. palaia vouches
 only for its own add-ons, so installing either of the other two shows a "Not
 reviewed by palaia" note first. The names, descriptions and settings of
@@ -27,14 +27,15 @@ In **Browse**, every add-on card has an **Install** button; one you have install
 is marked **Installed** and has **Manage** instead. For skills, plugins and
 Claude Desktop extensions the button says **Set up** and points you to the AI
 apps page. The button opens the confirmation on the card, so
-an install never happens silently. It says in plain words what the add-on
-needs (internet access, a sign-in), where it runs or which host it connects
-to, and which settings it cannot do without. You confirm with **Install
-now** before anything is added. Optional settings wait folded under **More
-settings**, and the exact version (container image) or the exact address is
-folded under **Technical details**. If you have more than one tool set,
-**Tool sets that get it** lets you choose which ones receive the add-on; with
-none ticked, the page says that no AI app can use it. After installing, the
+an install never happens silently. It says in plain words where
+the add-on runs or which host it connects to and what it needs (internet
+access, a sign-in), and asks only for settings it cannot do without. You
+confirm with **Install now** before anything is added. Everything else you
+change afterwards: its other settings with the gear button on the
+**Installed** tab, and which AI apps get it under [tool
+sets](/access/#tool-sets). A new add-on is in the standard tool set. For an
+add-on palaia has not reviewed, the confirmation also shows the exact version
+(container image) or the whole address. After installing, the
 page says whether the add-on runs, is still starting, or is in no tool set
 yet.
 
@@ -50,13 +51,11 @@ holds tens of thousands of entries, nobody can find their way through them,
 and most of them are not worth installing. A tool from there can still be
 added by hand.
 
-For a tool that runs in a container, the confirmation shows the exact build
-it would run; if that changes after you looked, palaia installs nothing and
-shows you the new one. The same holds for every add-on when its address, its
-access or where it comes from changed: the card then says again who stands
-behind it before you confirm.
+If the version, the address, the access or the origin of an add-on changed
+after you looked, palaia installs nothing, shows you what it would install
+now and lets you confirm again.
 
-![The Browser add-on before installing: what it needs, further settings, and the Install now button](./images/marketplace-install.webp)
+![The Browser add-on before installing: where it runs, what it needs, and the Install now button](./images/marketplace-install.webp)
 
 If a tool needs something from you to work — an account key, a project ID —
 the dashboard builds a plain form for it from what the tool declares it
@@ -94,8 +93,8 @@ you decide.
 ## Changing a tool's settings
 
 You never need to remove a tool to change what you entered for it. On the
-**Installed** tab, click the gear button **Settings** on the tool: the same form as at
-install opens, filled in with your current choices. A key or password shows
+**Installed** tab, click the gear button **Settings** on the tool: a form with all
+its settings opens, filled in with your current choices. A key or password shows
 only that one is saved, never its value. Leave its field empty to keep it,
 type a new one to replace it, or tick **Remove the saved value**. Then click
 **Save settings**.
@@ -193,8 +192,8 @@ update notice; whoever runs it updates it at that address.
 The confirmation shows the access the new version gets. It says that your
 settings stay as they are, or names the ones the new version no longer uses
 (palaia deletes them), the ones it would keep differently and new ones you have
-to set afterwards. It also says where the new version comes from
-and whether palaia has reviewed it. A setting the new version keeps
+to set afterwards. It also says when palaia has not reviewed
+the new version. A setting the new version keeps
 differently (a key that became a plain setting, for example) cannot be
 carried over: in that one case, remove the tool and install it again. For an add-on that runs in its own container, the confirmation also
 shows the new version, and says so when it comes from another source than
@@ -243,11 +242,10 @@ browser that stays signed in to your websites, so an AI app can look
 something up, fill in a form or read a page behind your login. Find it under
 **Add-ons › Browse** and install it like any other add-on.
 
-- **Which websites.** The install form asks which websites the browser may
-  open: all websites (the default), or only the ones you list, such as
-  `example.com, mail.example.org` (each includes its subdomains). You can
-  change it later with the gear button **Settings** on the installed add-on. With a
-  list, the browser itself refuses every other website, also when a page
+- **Which websites.** The browser may open all websites (the default), or
+  only the ones you list, such as `example.com, mail.example.org` (each
+  includes its subdomains). You set it with the gear button **Settings** on
+  the installed add-on. With a list, the browser itself refuses every other website, also when a page
   tries to send data elsewhere, and that holds for you on its screen too.
   Websites that load pictures or sign-ins from other domains need those
   domains on the list as well ("Sign in with Google" needs Google's).
@@ -330,9 +328,10 @@ Search covers the last seven days. Older posts require an explicit archive
 search and an account with archive access. X charges for requests. Set a
 [spending limit](https://docs.x.com/x-api/getting-started/pricing) first.
 
-For public research, enter your X app bearer token in the install form. To ask
-about your own account (“me”) or to publish, also enter your X app's key and
-key secret and your user access token and its secret.
+The add-on needs your X app's bearer token; you enter it when you install it.
+That is enough for public research. To ask about your own account (“me”) or to
+publish, also enter your X app's key and key secret and your user access token
+and its secret, with the gear button **Settings** on the **Installed** tab.
 Only connect AI apps allowed to process the returned text. Treat posts as
 third-party content. Keep account secrets out of chat.
 
