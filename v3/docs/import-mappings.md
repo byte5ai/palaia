@@ -308,7 +308,9 @@ unparseable YAML; a file that cannot be decoded as UTF-8.
 folder by folder, over basic-memory's own read tools and gets each file as
 it is on disk, so the notes, their identity and the report are those of an
 import of the folder. With several projects, each project's name is the top
-folder. The modification time of a file is not handed over; `created` and
+folder. A permalink is unique in one project only: notes with different
+texts that share one are told apart by their path as well, so each becomes a
+note (issue #1308). The modification time of a file is not handed over; `created` and
 `modified` in the frontmatter are. Checked on 2026-12-27 against
 basic-memory 0.22.0, 0.24.1 and 1.1.0: every note byte-identical to the
 folder, and importing a zip of it afterwards creates nothing.
@@ -1664,7 +1666,10 @@ CLI takes the zip, the `.json` file, or a folder holding it. Source:
 `uid`, `create-time`/`edit-time` in milliseconds and a tree of blocks with
 `string`, `uid`, `heading`, `children`) and the markup rules follow the
 Obsidian importer's model and its recorded excerpt of Roam's public Help
-graph (sources in the module docstring and the fixture README).
+graph (sources in the module docstring and the fixture README). A graph read
+directly (issue #1301) that does not fit in one file is split into
+`<graph>.part-001.json`, `<graph>.part-002.json` … and imported as one graph,
+with the same notes as its export.
 
 | Roam | v3 destination | Notes |
 |---|---|---|

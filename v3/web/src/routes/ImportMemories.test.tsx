@@ -11,6 +11,7 @@ import type {
   ImportReport,
   ImportSources,
   LiveServer,
+  UpstreamSignInOptions,
   VaultSummary,
 } from "../lib/api/client";
 import { ApiError, api } from "../lib/api/client";
@@ -571,6 +572,17 @@ describe("Memories › Import (issue 739, 782)", () => {
       sign_in_refused: false,
     } as unknown as GatewayUpstream;
 
+    const OPTIONS: UpstreamSignInOptions = {
+      issuer: "https://login.example.com",
+      resource: ADDRESS,
+      key: SERVER.key,
+      offered_scopes: [],
+      default_scopes: [],
+      registration: "dynamic",
+      redirect_uri: "https://hub.example.com/callback",
+      paste_address: false,
+    };
+
     function live(servers: LiveServer[] = [], connected: GatewayUpstream[] = []) {
       hub();
       vi.spyOn(api, "importSources").mockResolvedValue({
@@ -590,6 +602,31 @@ describe("Memories › Import (issue 739, 782)", () => {
       });
       const poll = vi.spyOn(api, "importJob").mockImplementation(async () => current);
       return { create, preview, poll, set: (next: Partial<ImportJob>) => (current = { ...current, ...next }) };
+    }
+
+    /** From now on the hub lists the server connected here as readable. */
+    function readable() {
+      vi.spyOn(api, "liveServers").mockResolvedValue([
+        { key: SERVER.key, name: SERVER.display_name, sign_in_needed: false },
+      ]);
+    }
+
+    function enterAddress() {
+      fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
+        target: { value: ADDRESS },
+      });
+    }
+
+    /** A server that asks for a sign-in, and the calls that remove it. */
+    function wantsSignIn() {
+      vi.spyOn(api, "connectGatewayUpstream")
+        .mockResolvedValueOnce({ ...SERVER, up: false, sign_in_refused: true })
+        .mockResolvedValueOnce({
+          ...SERVER,
+          up: false,
+          sign_in: { state: "needed" } as unknown as GatewayUpstream["sign_in"],
+        });
+      return vi.spyOn(api, "disconnectGatewayUpstream").mockResolvedValue(undefined);
     }
 
     async function choose() {
@@ -631,6 +668,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       const store = vi.spyOn(api, "storeSecret").mockResolvedValue({} as never);
       const connect = vi.spyOn(api, "connectGatewayUpstream").mockResolvedValue(SERVER);
       await choose();
+      readable();
       const check = screen.getByRole("button", { name: "Check" });
       expect(check).toBeDisabled();
       fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
@@ -662,7 +700,7 @@ describe("Memories › Import (issue 739, 782)", () => {
           sign_in: { state: "needed" } as unknown as GatewayUpstream["sign_in"],
         });
       const remove = vi.spyOn(api, "disconnectGatewayUpstream").mockResolvedValue(undefined);
-      vi.spyOn(api, "getUpstreamSignInOptions").mockReturnValue(new Promise(() => {}));
+      vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue(OPTIONS);
       await choose();
       fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
         target: { value: ADDRESS },
@@ -691,6 +729,85 @@ describe("Memories › Import (issue 739, 782)", () => {
       expect(await screen.findByText(/connection refused/)).toBeTruthy();
       expect(remove).toHaveBeenCalledWith(SERVER.key);
       expect(calls.create).not.toHaveBeenCalled();
+    });
+
+    it("disconnects another kind of server again, with its key", async () => {
+      setLanguages(["en-US"]);
+      const calls = live();
+      vi.spyOn(api, "storeSecret").mockResolvedValue({} as never);
+      vi.spyOn(api, "connectGatewayUpstream").mockResolvedValue(SERVER);
+      const remove = vi.spyOn(api, "disconnectGatewayUpstream").mockResolvedValue(undefined);
+      const forget = vi.spyOn(api, "deleteUnusedSecret").mockResolvedValue(undefined);
+      await choose();
+      enterAddress();
+      fireEvent.change(screen.getByLabelText(/^Access key/), { target: { value: "k3y" } });
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      expect(await screen.findByText(/is not basic-memory/)).toBeTruthy();
+      expect(remove).toHaveBeenCalledExactlyOnceWith(SERVER.key);
+      expect(forget).toHaveBeenCalledExactlyOnceWith(SERVER.key);
+      expect(calls.create).not.toHaveBeenCalled();
+    });
+
+    it("disconnects a server that wants a sign-in but offers none", async () => {
+      setLanguages(["en-US"]);
+      const calls = live();
+      const remove = wantsSignIn();
+      vi.spyOn(api, "getUpstreamSignInOptions").mockRejectedValue(
+        new ApiError("/options", 502, { detail: "It names no sign-in." }),
+      );
+      await choose();
+      enterAddress();
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      expect(await screen.findByText(/found no way to sign in/)).toBeTruthy();
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(calls.create).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])("after the sign-in, reads the server only if it can (%s)", async (can) => {
+      setLanguages(["en-US"]);
+      const calls = live();
+      const remove = wantsSignIn();
+      vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue(OPTIONS);
+      vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
+        authorization_url: "https://login.example.com/authorize",
+        paste_address: false,
+      } as never);
+      vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue({ state: "signed_in" } as never);
+      vi.spyOn(window, "open").mockReturnValue(null);
+      await choose();
+      enterAddress();
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      const dialog = await screen.findByRole("dialog");
+      if (can) readable();
+      fireEvent.click(await within(dialog).findByRole("button", { name: /continue|sign in/i }));
+      await waitFor(() => expect(api.startUpstreamSignIn).toHaveBeenCalled());
+      await waitFor(() => {
+        window.dispatchEvent(new Event("focus"));
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      if (can) {
+        await waitFor(() => expect(calls.create).toHaveBeenCalled());
+        expect(remove).toHaveBeenCalledTimes(1);
+      } else {
+        expect(await screen.findByText(/is not basic-memory/)).toBeTruthy();
+        expect(remove).toHaveBeenCalledTimes(2);
+        expect(calls.create).not.toHaveBeenCalled();
+      }
+    });
+
+    it("cancels while the service is still being read", async () => {
+      setLanguages(["en-US"]);
+      live([{ key: "bm", name: "My notes", sign_in_needed: false }], [{ ...SERVER, key: "bm" }]);
+      const cancel = vi.spyOn(api, "cancelImportJob");
+      await choose();
+      await screen.findByRole("option", { name: "My notes" });
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      await screen.findByText(/4 of 9 items read/);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel this import" }));
+      await waitFor(() => expect(screen.queryByText(/items read/)).toBeNull());
+      expect(cancel).toHaveBeenCalledExactlyOnceWith("j1");
+      expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
     });
 
     it("offers to read again when reading stopped half way", async () => {

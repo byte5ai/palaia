@@ -91,6 +91,7 @@ from .oauth_protocol import (
     encode,
     exchange_code,
     host_header_matches,
+    is_header_text,
     is_loopback_host,
     is_unambiguous_path,
     parse_challenge,
@@ -1320,6 +1321,14 @@ class UpstreamOAuthAuth(httpx.Auth):
         self._oauth = oauth
         self._key = key
 
+    def _bearer(self, token: str, generation: int) -> str:
+        """The header for ``token``. One stored before tokens were checked
+        may be none a header can carry; the HTTP client would quote it."""
+        if not is_header_text(token):
+            self._oauth.rejected(self._key, generation=generation)
+            raise SignInNeededError("the stored access token cannot be sent")
+        return f"Bearer {token}"
+
     def sync_auth_flow(self, request: httpx.Request) -> Any:  # pragma: no cover
         raise RuntimeError("the sign-in to an outside server works on the async client only")
 
@@ -1331,13 +1340,13 @@ class UpstreamOAuthAuth(httpx.Auth):
         generation = self._oauth.generation(self._key)
         self._oauth.check_target(self._key, str(request.url), host=request.headers.get("host"))
         token = await self._oauth.access_token(self._key, generation=generation)
-        request.headers["Authorization"] = f"Bearer {token}"
+        request.headers["Authorization"] = self._bearer(token, generation)
         response = yield request
         if response.status_code == 401:
             with contextlib.suppress(Exception):
                 await response.aread()
             renewed = await self._oauth.after_unauthorized(self._key, token, generation=generation)
-            request.headers["Authorization"] = f"Bearer {renewed}"
+            request.headers["Authorization"] = self._bearer(renewed, generation)
             response = yield request
             if response.status_code == 401:
                 self._oauth.rejected(self._key, generation=generation)

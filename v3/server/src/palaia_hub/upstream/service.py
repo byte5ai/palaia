@@ -54,6 +54,7 @@ from ..i18n import Text, define_messages
 from ..netroute.transport import RouteUnavailable, mcp_client_factory, process_route_env
 from .models import UpstreamConfig
 from .oauth import UpstreamOAuth
+from .oauth_protocol import is_header_text
 from .secrets import SecretStore, SecretStoreError
 from .untrusted import UntrustedContentMiddleware
 
@@ -94,6 +95,11 @@ _T = define_messages(
                 "hub has no secret store. Fix: run the hub with a home directory "
                 "it can write to."
             ),
+            "header_unusable": (
+                "The connection to {name} sets the header {header!r} to a value no request "
+                "can carry (a line break, a special character, or a space at its start or "
+                "end). Fix: correct `headers` or `auth.value_template` of this server."
+            ),
             "secret_unusable": (
                 "The access key of {name} (secret {secret!r}) holds characters no key "
                 "has, such as a line break. Copy the key again and enter it anew."
@@ -132,6 +138,12 @@ _T = define_messages(
                 "{name} braucht das gespeicherte Geheimnis {secret!r}, aber dieser Hub hat "
                 "keinen Geheimnisspeicher. Starte den Hub mit einem Home-Verzeichnis, in das "
                 "er schreiben kann."
+            ),
+            "header_unusable": (
+                "Die Verbindung zu {name} setzt den Header {header!r} auf einen Wert, den keine "
+                "Anfrage tragen kann (ein Zeilenumbruch, ein Sonderzeichen oder ein Leerzeichen "
+                "am Anfang oder Ende). Lösung: `headers` oder `auth.value_template` dieses "
+                "Servers berichtigen."
             ),
             "secret_unusable": (
                 "Der Zugangsschlüssel von {name} (Geheimnis {secret!r}) enthält Zeichen, die "
@@ -175,6 +187,12 @@ _T = define_messages(
                 "almacén de secretos. Ejecuta el hub con un directorio de usuario en el que "
                 "pueda escribir."
             ),
+            "header_unusable": (
+                "La conexión con {name} da a la cabecera {header!r} un valor que ninguna "
+                "petición puede llevar (un salto de línea, un carácter especial o un espacio "
+                "al principio o al final). Solución: corrige `headers` o "
+                "`auth.value_template` de este servidor."
+            ),
             "secret_unusable": (
                 "La clave de acceso de {name} (secreto {secret!r}) contiene caracteres que "
                 "ninguna clave tiene, como un salto de línea. Cópiala otra vez y vuelve a "
@@ -212,6 +230,12 @@ _T = define_messages(
                 "{name} nécessite le secret enregistré {secret!r}, mais ce hub n'a pas de "
                 "stockage de secrets. Lance le hub avec un répertoire personnel où il peut "
                 "écrire."
+            ),
+            "header_unusable": (
+                "La connexion à {name} donne à l'en-tête {header!r} une valeur qu'aucune "
+                "requête ne peut porter (un saut de ligne, un caractère spécial ou une espace "
+                "au début ou à la fin). Solution : corrige `headers` ou "
+                "`auth.value_template` de ce serveur."
             ),
             "secret_unusable": (
                 "La clé d'accès de {name} (secret {secret!r}) contient des caractères "
@@ -252,6 +276,12 @@ _T = define_messages(
                 "{name} richiede il segreto salvato {secret!r}, ma questo hub non ha un "
                 "archivio dei segreti. Avvia l'hub con una home directory in cui può "
                 "scrivere."
+            ),
+            "header_unusable": (
+                "La connessione a {name} dà all'intestazione {header!r} un valore che nessuna "
+                "richiesta può portare (un'interruzione di riga, un carattere speciale o uno "
+                "spazio all'inizio o alla fine). Soluzione: correggi `headers` o "
+                "`auth.value_template` di questo server."
             ),
             "secret_unusable": (
                 "La chiave di accesso di {name} (segreto {secret!r}) contiene caratteri che "
@@ -468,18 +498,13 @@ def refuses_sign_in(exc: BaseException) -> bool:
     return False
 
 
-def is_header_text(value: str) -> bool:
-    """Whether ``value`` is printable ASCII, as an access key in a header is."""
-    return bool(value) and value.isascii() and value.isprintable()
-
-
 def one_line(exc: BaseException) -> str:
     """Collapse an exception into one plain-language line, credential-free.
 
     Only the exception *type* and its own message are used — never a repr of
     the client, transport or headers, any of which could carry a token.
     """
-    if "header value" in str(exc):  # it goes on to quote the header
+    if "Illegal header value" in str(exc):  # it goes on to quote the header
         return "a request header holds characters it must not"
     message = str(exc).strip().splitlines()
     text = message[0] if message else exc.__class__.__name__
@@ -833,6 +858,12 @@ class UpstreamService:
             if config.auth is not None:
                 secret = self._header_secret(config, config.auth.secret_name)
                 headers[config.auth.header] = config.auth.value_template.format(secret=secret)
+            for header, value in headers.items():
+                if not is_header_text(value) and value:
+                    # Refused here: the HTTP client's error would quote it.
+                    raise UpstreamCredentialError(
+                        _T.later("header_unusable", name=config.display_name, header=header)
+                    )
             assert config.url is not None  # guaranteed by UpstreamConfig's validator
             auth = None
             if config.oauth is not None:

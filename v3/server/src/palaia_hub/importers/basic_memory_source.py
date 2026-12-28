@@ -16,6 +16,9 @@ Mapping:
   (deterministic, from the old permalink so re-imports are idempotent) and
   keeps the old value as an alias, per the interop note in
   ``docs/vault-format.md`` §11.
+- A permalink is unique in one basic-memory project only (issue #1308). Notes
+  of one import that share it and differ get their address from their path
+  as well, so each becomes a note of its own.
 - A note imported before is recognised by what basic-memory keeps for it
   (issue #1285; docs.basicmemory.com, "Configuration", read 2026-12-26). Its
   id (``external_id``) is in basic-memory's database, not in the file, so an
@@ -127,8 +130,11 @@ def entries_from_items(items: Sequence[SourceItem]) -> Iterator[BMSourceEntry]:
         )
 
 
-def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
-    """Map one basic-memory entity to a v3 :class:`MappedNote`."""
+def map_bm_entry(
+    entry: BMSourceEntry, shared: frozenset[str] = frozenset()
+) -> MappedNote | SkippedItem:
+    """Map one basic-memory entity to a v3 :class:`MappedNote`. ``shared``:
+    the permalinks several different notes of this import have."""
     if not entry.is_markdown:
         return SkippedItem(
             entry.source_path,
@@ -145,6 +151,8 @@ def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
     old_permalink_raw = entry.frontmatter.get("permalink")
     old_permalink = str(old_permalink_raw) if old_permalink_raw else None
     stable_key = old_permalink or entry.source_path
+    if old_permalink in shared:
+        stable_key = f"{entry.source_path}\n{old_permalink}"
     hash8 = hashlib.sha256(stable_key.encode("utf-8")).hexdigest()[:10]
 
     raw_title = entry.frontmatter.get("title")
@@ -237,6 +245,21 @@ def _recognised_by(
     return tuple(ways)
 
 
+def _shared_permalinks(items: Sequence[SourceItem]) -> frozenset[str]:
+    """The permalinks that notes with different texts have. Copies that say
+    the same stay one note."""
+    text_of: dict[str, str] = {}
+    shared: set[str] = set()
+    for entry in entries_from_items(items):
+        permalink = entry.frontmatter.get("permalink")
+        if not permalink or entry.malformed_frontmatter:
+            continue
+        digest = content_digest(entry.body)
+        if text_of.setdefault(str(permalink), digest) != digest:
+            shared.add(str(permalink))
+    return frozenset(shared)
+
+
 def _stem(relative: str) -> str:
     name = relative.rsplit("/", 1)[-1]
     return name[: -len(".md")] if name.endswith(".md") else name
@@ -326,8 +349,9 @@ class BasicMemorySource:
     def map(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[MappedNote | SkippedItem]:
+        shared = _shared_permalinks(items)
         for entry in entries_from_items(items):
-            yield map_bm_entry(entry)
+            yield map_bm_entry(entry, shared)
 
 
 SOURCE = BasicMemorySource()

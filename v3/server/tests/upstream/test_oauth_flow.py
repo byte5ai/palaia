@@ -15,6 +15,7 @@ import base64
 import logging
 import sqlite3
 import time
+import traceback
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from pathlib import Path
@@ -394,6 +395,33 @@ async def test_tokens_are_encrypted_and_outside_the_ordinary_secrets(
     assert fixture.issued
     for token in fixture.issued:
         assert token.encode() not in raw
+
+
+@pytest.mark.parametrize("suffix", [" ", "\n", "ü"])
+async def test_an_access_token_no_header_can_carry_is_refused_and_never_quoted(
+    oauth: UpstreamOAuth, fixture: OAuthFixture, caplog: pytest.LogCaptureFixture, suffix: str
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    fixture.token_suffix = suffix
+    with pytest.raises(OAuthError, match="no request can carry") as refused:
+        await _sign_in(oauth, fixture)
+    assert not oauth.is_signed_in(KEY)
+    fixture.token_suffix = ""
+    await _sign_in(oauth, fixture)
+    # One stored before tokens were checked ends the sign-in instead.
+    stored = oauth._load(KEY)  # noqa: SLF001
+    assert stored is not None
+    good = stored.tokens.access_token
+    stored.tokens = replace(stored.tokens, access_token=good + suffix)
+    oauth._save(KEY, stored)  # noqa: SLF001
+    with pytest.raises(SignInNeededError) as ended:
+        await _sent_with_sign_in(oauth, fixture.mcp_url)
+    assert not oauth.is_signed_in(KEY)
+    said = "".join(
+        line for exc in (refused.value, ended.value) for line in traceback.format_exception(exc)
+    )
+    for token in (*(value.strip() for value in fixture.issued), good):
+        assert token not in said and token not in caplog.text
 
 
 async def _sent_with_sign_in(

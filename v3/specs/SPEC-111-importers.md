@@ -232,7 +232,7 @@ outside (`receive_chunk`, `add_files`, `preview`, `start_apply`, `cancel`)
 run one at a time per job and to their end even when their caller goes
 away, so a start reads exactly the files the job took before it and a file
 sent while it starts is refused; `cancel` is refused while a preview or an
-apply runs. A state is shown only once `job.json` stores it: a failed
+apply runs, but stops a live import that still reads its service. A state is shown only once `job.json` stores it: a failed
 write, or a change refused half-way, puts the job back to its last
 published state and raises; a worker that ends leaves its job at rest in
 the hub even when that cannot be stored (that rest is then its published
@@ -263,22 +263,32 @@ of service yields each item under the path the export would have. Rules:
 - *Complete or not at all*: it lists through a tool that names every item,
   never through a search, checks each listing against the service's own
   count, and basic-memory is listed again after reading until nothing new
-  turns up. A listing
+  turns up. The other listings go through `whole_listing`: one of more than
+  one page is read again until a pass brings nothing new (an entry deleted
+  meanwhile moves the ones behind it over a page's edge), at most
+  `MAX_ROUNDS` times, and a page that repeats entries of the same pass ends
+  the reading, because the service ignores the page asked for. A listing
   that cannot be read or does not add up, or a connection that stays down
   after three attempts, stages nothing; the job goes back to `open` with the
   reason and the next preview reads from the start, as after a hub restart.
 - *One bad item is reported*: listed but not handed over, it is a skipped
   item with its reason. A page of many records the import cannot take
-  (`LiveItem.required`) ends the reading instead. Paths and sizes pass
+  (`LiveItem.required`) ends the reading instead, so an API reader
+  splits records into files of about 4 MB (`record_items`; a Roam graph into
+  `<graph>.part-001.json` …, which its source reads as one graph) and
+  reports a single record over 15 MB as skipped. Paths and sizes pass
   `make_item` and the job limits.
 - The server is an outside server of the hub (SPEC-302), with its stored
   credential or sign-in (SPEC-706); neither reaches the job, its files, the
   report or the log. The import page connects one without a profile, so no
-  AI app gets its tools.
+  AI app gets its tools, and disconnects one it just connected that offers
+  no sign-in or lacks the tools the reader needs.
 - *An API's access key* is entered on the import page and kept in the secret
   store as `import-<job id>`, from creating the job until everything is read
-  or the job is cancelled; it is never returned, logged or written to the
-  job. Requests follow no redirect, except Roam's to its own peers.
+  or the job is cancelled; a hub start removes the key of every job that is
+  read or ended. It is never returned, logged or written to the
+  job. Requests follow no redirect, except Roam's to its own peers; the
+  message names the server a redirect points to.
 
 **Transports** (issue #739, #782). Each only loads files and renders the report:
 

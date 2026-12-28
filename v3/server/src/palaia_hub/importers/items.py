@@ -146,7 +146,7 @@ _READ_CHUNK = _MIB
 
 #: The compression methods whose reads stay within the requested size:
 #: zipfile inflates deflate in bounded steps, but bzip2 and LZMA in one go.
-_BOUNDED_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+BOUNDED_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
 #: Suffixes of exports a source reads as a stream (one ``<note>`` at a
 #: time, issue #760); only these may exceed the per-file cap.
@@ -672,7 +672,7 @@ def items_from_zip(
             if info.flag_bits & 0x1:
                 result.skipped.append(SkippedItem(path, "encrypted zip entry; cannot read it"))
                 continue
-            if info.compress_type not in _BOUNDED_METHODS:
+            if info.compress_type not in BOUNDED_METHODS:
                 result.skipped.append(SkippedItem(path, COMPRESSION_REASON))
                 continue
             if info.file_size > limits.max_item_bytes:
@@ -776,7 +776,7 @@ def extract_zip(
                 reason = SYMLINK_REASON
             elif info.flag_bits & 0x1:
                 reason = "encrypted zip entry; cannot read it"
-            elif info.compress_type not in _BOUNDED_METHODS:
+            elif info.compress_type not in BOUNDED_METHODS:
                 reason = COMPRESSION_REASON
             elif info.file_size > cap:
                 reason = _too_large(info.file_size, replace(limits, max_item_bytes=cap))
@@ -959,6 +959,7 @@ def _size(count: int) -> str:
 
 
 __all__ = [
+    "BOUNDED_METHODS",
     "MAX_JSON_DEPTH",
     "ATTACHMENT_REASON",
     "BATCH_LIMITS",

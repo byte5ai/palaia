@@ -89,7 +89,7 @@ Your AI picks the one that fits; you can also take one yourself.
   come in the same way. Hindsight, Honcho, Mem0, OpenViking, Roam,
   Supermemory and Zep need an access key instead, which you create in the
   tool and enter next to its address. If palaia cannot read everything, it imports
-  nothing and says why. Your hub must be able to reach the address; a tool
+  nothing and says why. You can cancel at any time while it reads. Your hub must be able to reach the address; a tool
   that runs only on your own computer comes in one of the other ways.
 - **Upload the export in the dashboard.** When you use your AI only in a
   browser or on your phone, upload the export (a zip of the folder, or the

@@ -9,7 +9,7 @@
  * `ImportService` is the same step for a service read through its own API:
  * its address, filled in where there is a hosted one, and its access key.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button, Callout, Disclosure, Field, LabeledInput } from "../components";
 import type { GatewayUpstream, LiveServer } from "../lib/api/client";
@@ -66,6 +66,10 @@ export function ImportLive({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [signIn, setSignIn] = useState<SignInTarget | null>(null);
+  /** The connection made here that waits for its first sign-in: only then
+   * does it show whether it can be read. */
+  const [made, setMade] = useState<string | null>(null);
+  const finishing = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,6 +89,22 @@ export function ImportLive({
       cancelled = true;
     };
   }, [source]);
+
+  /** Whether the server just connected as `key` can be read as `source`.
+   * One that cannot is disconnected again, with a message. */
+  async function keepIfReadable(key: string, withSecret: boolean): Promise<boolean> {
+    if ((await api.liveServers(source)).some((server) => server.key === key)) return true;
+    await disconnect(key, withSecret);
+    setProblem(t.liveWrongTool(label));
+    return false;
+  }
+
+  async function disconnect(key: string, withSecret: boolean) {
+    await api.disconnectGatewayUpstream(key);
+    if (withSecret) await api.deleteUnusedSecret(key);
+    setServers((list) => list.filter((server) => server.key !== key));
+    setChosen((current) => (current === key ? NEW : current));
+  }
 
   /** Connect the address entered; the server, or null when a message or the
    * sign-in dialog is shown instead. */
@@ -109,12 +129,12 @@ export function ImportLive({
       throw err;
     }
     if (connected.up) {
+      if (!(await keepIfReadable(key, typedKey !== ""))) return null;
       setAccessKey("");
       return key;
     }
     // Nothing that does not work stays behind.
-    await api.disconnectGatewayUpstream(key);
-    if (typedKey) await api.deleteUnusedSecret(key);
+    await disconnect(key, typedKey !== "");
     if (!connected.sign_in_refused) {
       setProblem(t.liveNoAnswer(connected.status));
       return null;
@@ -124,6 +144,14 @@ export function ImportLive({
       return null;
     }
     connected = await api.connectGatewayUpstream({ ...base, oauth: {} });
+    try {
+      await api.getUpstreamSignInOptions(key);
+    } catch (err) {
+      await disconnect(key, false);
+      setProblem(t.liveNoSignIn(describeApiError(err, locale)));
+      return null;
+    }
+    setMade(key);
     setServers((list) => [...list, { key, name: base.display_name, sign_in_needed: true }]);
     setChosen(key);
     return askSignIn(connected) ? null : key;
@@ -139,7 +167,32 @@ export function ImportLive({
     return true;
   }
 
+  /** The dialog may report one sign-in twice: it looks again whenever the
+   * window gets the focus. */
+  async function signedIn(key: string) {
+    if (finishing.current) return;
+    finishing.current = true;
+    setSignIn(null);
+    setBusy(true);
+    setProblem(null);
+    try {
+      if (made === key) {
+        if (!(await keepIfReadable(key, false))) return;
+        setMade(null);
+      }
+      setServers((list) =>
+        list.map((server) => (server.key === key ? { ...server, sign_in_needed: false } : server)),
+      );
+      onReady(key);
+    } catch (err) {
+      setProblem(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function check() {
+    finishing.current = false;
     setBusy(true);
     setProblem(null);
     try {
@@ -223,16 +276,7 @@ export function ImportLive({
         <SignInDialog
           target={signIn}
           onClose={() => setSignIn(null)}
-          onSignedIn={() => {
-            const key = signIn.upstreamKey;
-            setSignIn(null);
-            setServers((list) =>
-              list.map((server) =>
-                server.key === key ? { ...server, sign_in_needed: false } : server,
-              ),
-            );
-            onReady(key);
-          }}
+          onSignedIn={() => void signedIn(signIn.upstreamKey)}
         />
       ) : null}
     </>

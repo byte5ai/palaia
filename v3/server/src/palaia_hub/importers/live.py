@@ -50,6 +50,8 @@ CALL_ATTEMPTS = 3
 RETRY_DELAYS = (1.0, 4.0)
 #: Items read at the same time.
 READ_CONCURRENCY = 4
+#: How often a listing is read again when entries came or went meanwhile.
+MAX_ROUNDS = 5
 
 
 class LiveImportError(ValueError):
@@ -200,6 +202,79 @@ def plain_result(structured: Any, text: str) -> Any:
     return answer
 
 
+@dataclass(frozen=True, slots=True)
+class Page:
+    """One page of a listing, as the service answered it."""
+
+    records: list[Any]
+    #: How many entries the service counts; ``None`` when it does not say.
+    total: Any = None
+    answer: Mapping[str, Any] = field(default_factory=dict)
+
+
+def _identity(record: Any) -> str:
+    """What tells one record from another: its id, else all it says."""
+    ident = record.get("id") if isinstance(record, dict) else None
+    return str(ident) if ident else json.dumps(record, sort_keys=True, ensure_ascii=False)
+
+
+async def whole_listing(
+    name: str,
+    pages: Callable[[], AsyncIterator[Page]],
+    identity: Callable[[Any], str] = _identity,
+) -> AsyncIterator[Page]:
+    """Every page of a listing asked for by position, each with only the
+    records no earlier one had.
+
+    An entry deleted meanwhile moves the ones behind it up, over the place
+    the next page starts at, so one is never seen, and the count still adds
+    up. A listing of more than one page is therefore read again until
+    nothing new turns up. ``pages`` reads it once from the start.
+    """
+    known: set[str] = set()
+    for again in range(MAX_ROUNDS):
+        seen: set[str] = set()
+        filled = fresh = 0
+        totals: list[Any] = []
+        async for page in pages():
+            totals.append(page.total)
+            if not page.records:
+                continue
+            keys = [identity(record) for record in page.records]
+            if seen.issuperset(keys):
+                raise LiveImportError(
+                    f"{name} answered with the same entries again when palaia asked for the "
+                    f"next ones, so palaia imported nothing rather than a part. Update the "
+                    f"tool, or import its export file instead."
+                )
+            seen.update(keys)
+            filled += 1
+            new: list[Any] = []
+            for key, record in zip(keys, page.records, strict=True):
+                if key not in known:
+                    known.add(key)
+                    new.append(record)
+            fresh += len(new)
+            yield Page(new, page.total, page.answer)
+        total = totals[-1] if totals else None
+        # One page then an empty one is a longer listing that shrank, unless
+        # the count stayed the same.
+        several = filled > 1 or (len(totals) > 1 and (total is None or total != totals[0]))
+        if several and (fresh or not again):
+            continue
+        if isinstance(total, int) and not isinstance(total, bool) and len(seen) < total:
+            raise LiveImportError(
+                f"{name} counts {total} entries but gave palaia only {len(seen)}, so palaia "
+                f"imported nothing rather than a part. If something was deleted there "
+                f"meanwhile, check again."
+            )
+        return
+    raise LiveImportError(
+        f"{name} kept changing while palaia was reading it, so palaia imported nothing rather "
+        f"than a part. Wait until nothing is written there, then check again."
+    )
+
+
 async def read_all[T](
     items: list[T],
     read: Callable[[T], Awaitable[LiveItem]],
@@ -230,6 +305,7 @@ __all__ = [
     "LiveItem",
     "LiveReader",
     "LiveServer",
+    "Page",
     "ToolAnswerError",
     "api_readers",
     "get_reader",
@@ -238,4 +314,5 @@ __all__ = [
     "read_all",
     "readers",
     "tools_for",
+    "whole_listing",
 ]

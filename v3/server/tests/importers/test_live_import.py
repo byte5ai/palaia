@@ -308,6 +308,20 @@ async def test_several_projects_become_folders(tmp_path: Path, engine: VaultEngi
     assert set(_staged(jobs, await _preview(jobs))) == {"main/a.md", "side-work/a.md"}
 
 
+async def test_notes_of_two_projects_with_one_permalink_stay_two(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    service = FakeBasicMemory("current", {"a.md": _note("A", "First."), "same.md": _note("Same")})
+    service.projects["side"] = {"a.md": _note("A", "Second."), "same.md": _note("Same")}
+    jobs = _jobs(tmp_path, engine, service)
+    # Copies that say the same stay one note.
+    assert (await _apply(jobs, await _preview(jobs)))["created"] == 3
+    texts = "".join(path.read_text("utf-8") for path in engine.root.rglob("*.md"))
+    assert "First." in texts and "Second." in texts
+    again = await _apply(jobs, await _preview(jobs))
+    assert again["created"] == 0
+
+
 async def test_a_path_out_of_the_folder_is_never_written(
     tmp_path: Path, engine: VaultEngine
 ) -> None:

@@ -184,6 +184,10 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} refused to issue a token{label}.",
             "no_access_token": "{issuer} answered without an access token.",
+            "unusable_access_token": (
+                "{issuer} issued an access token no request can carry (a line break, a special "
+                "character, or a space at its start or end)."
+            ),
             "not_bearer": "{issuer} issued a token palaia cannot use (not a bearer token).",
         },
         "de": {
@@ -282,6 +286,10 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} hat die Ausgabe eines Tokens verweigert{label}.",
             "no_access_token": "{issuer} hat ohne Zugriffstoken geantwortet.",
+            "unusable_access_token": (
+                "{issuer} hat ein Zugriffstoken ausgegeben, das keine Anfrage tragen kann (ein "
+                "Zeilenumbruch, ein Sonderzeichen oder ein Leerzeichen am Anfang oder Ende)."
+            ),
             "not_bearer": (
                 "{issuer} hat ein Token ausgegeben, das palaia nicht verwenden kann (kein "
                 "Bearer-Token)."
@@ -384,6 +392,10 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} se negó a emitir un token{label}.",
             "no_access_token": "{issuer} respondió sin un token de acceso.",
+            "unusable_access_token": (
+                "{issuer} emitió un token de acceso que ninguna petición puede llevar (un salto "
+                "de línea, un carácter especial o un espacio al principio o al final)."
+            ),
             "not_bearer": (
                 "{issuer} emitió un token que palaia no puede usar (no es un token bearer)."
             ),
@@ -480,6 +492,10 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} a refusé d'émettre un jeton{label}.",
             "no_access_token": "{issuer} a répondu sans jeton d'accès.",
+            "unusable_access_token": (
+                "{issuer} a émis un jeton d'accès qu'aucune requête ne peut porter (un saut de "
+                "ligne, un caractère spécial ou une espace au début ou à la fin)."
+            ),
             "not_bearer": (
                 "{issuer} a émis un jeton que palaia ne peut pas utiliser (ce n'est pas un "
                 "jeton bearer)."
@@ -578,6 +594,11 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} ha rifiutato di emettere un token{label}.",
             "no_access_token": "{issuer} ha risposto senza un token di accesso.",
+            "unusable_access_token": (
+                "{issuer} ha emesso un token di accesso che nessuna richiesta può portare "
+                "(un'interruzione di riga, un carattere speciale o uno spazio all'inizio o alla "
+                "fine)."
+            ),
             "not_bearer": (
                 "{issuer} ha emesso un token che palaia non può usare (non è un token bearer)."
             ),
@@ -1501,6 +1522,12 @@ def _client_auth(
     return form, None
 
 
+def is_header_text(value: str) -> bool:
+    """Whether ``value`` is printable ASCII without space around it, as an
+    access key in a header is."""
+    return bool(value) and value.isascii() and value.isprintable() and value == value.strip()
+
+
 async def _token_request(
     client: httpx.AsyncClient,
     server: ServerMetadata,
@@ -1552,6 +1579,9 @@ async def _token_request(
     token_type = document.get("token_type")
     if not isinstance(access, str) or not access:
         raise OAuthError(_T.later("no_access_token", issuer=server.issuer))
+    if not is_header_text(access):
+        # Refused here: the HTTP client's error would quote it.
+        raise OAuthError(_T.later("unusable_access_token", issuer=server.issuer))
     if not isinstance(token_type, str) or token_type.lower() != "bearer":
         raise OAuthError(_T.later("not_bearer", issuer=server.issuer))
     refresh_token = document.get("refresh_token")

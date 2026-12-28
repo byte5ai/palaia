@@ -21,6 +21,22 @@ capability a user would notice.
   only what is not, a tool you added or one from another list, is marked.
 - **On a phone**, the mark and buttons of a tool you added no longer cover its
   name.
+- **Importing directly from a running tool can be cancelled while palaia
+  reads** (#1306). What was read so far and the access key are removed at once.
+- **A direct import misses nothing when something is deleted meanwhile**
+  (#1307, #1306). palaia reads a longer listing again until nothing new turns
+  up, and stops with a message when a tool keeps sending the same page.
+- **Large Roam graphs and OpenViking packages import directly** (#1307). A
+  single entry too large to import is named in the report; before, it stopped
+  the import.
+- **Notes with the same address in two basic-memory projects** all come in
+  (#1308); before, only the first did.
+- **A wrong address leaves no connection behind** (#1309). If another tool
+  answers there, or one that offers no sign-in, palaia removes the connection
+  and says so. If a service has moved, the message names its new address.
+- **A key in a header no request can carry is never shown** (#1310), also when
+  the line break or space comes from the header's template, a fixed header or
+  a sign-in.
 
 ## 3.1.0-rc1 — 2026-12-27
 

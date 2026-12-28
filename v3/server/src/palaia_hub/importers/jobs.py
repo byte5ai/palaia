@@ -911,6 +911,10 @@ class ImportJobManager:
 
     async def _take_up(self, job: ImportJob) -> None:
         """What the hub's start does for ``job`` (see :meth:`start`)."""
+        if job.staged or job.state in FINAL_STATES:
+            # Needed for reading only; the hub stopped before it was gone,
+            # or could not remove it.
+            self._forget_key(job)
         if job.state in FINAL_STATES:
             # The hub stopped between storing the end and removing the
             # staged files: they only take room.
@@ -1378,8 +1382,8 @@ class ImportJobManager:
             return
         folder = self._folder(job)
         files = folder / _FILES
-        await asyncio.to_thread(state_fs.remove_tree, files)
-        await asyncio.to_thread(state_fs.ensure_dir, files)
+        await _to_end(asyncio.to_thread(state_fs.remove_tree, files))
+        await _to_end(asyncio.to_thread(state_fs.ensure_dir, files))
         skipped: list[SkippedItem] = []
         untimed: list[str] = []
         sizes: dict[str, int] = {}
@@ -1387,7 +1391,7 @@ class ImportJobManager:
 
         async def progress(done: int, total: int) -> None:
             job.done, job.total = done, total
-            await asyncio.to_thread(self._save, job)
+            await _to_end(asyncio.to_thread(self._save, job))
 
         def stage(item: SourceItem) -> None:
             target = files / item.path
@@ -1406,8 +1410,8 @@ class ImportJobManager:
                     if live.required:
                         raise LiveImportError(
                             f"palaia cannot take what {job.origin} holds ({item.reason}), so it "
-                            f"imported nothing rather than a part. Import its export files "
-                            f"instead."
+                            f"imported nothing rather than a part. Shorten or remove it "
+                            f"there, then check again."
                         )
                     skipped.append(item)
                     continue
@@ -1424,7 +1428,7 @@ class ImportJobManager:
                         )
                     )
                 self._check_disk(item.size, job)
-                await asyncio.to_thread(stage, item)
+                await _to_end(asyncio.to_thread(stage, item))
                 if item.mtime is None:
                     untimed.append(item.path)
 
@@ -1434,7 +1438,7 @@ class ImportJobManager:
             state_fs.sync_tree(files)
             state_fs.fsync_dir(folder)
 
-        await asyncio.to_thread(record)
+        await _to_end(asyncio.to_thread(record))
         job.staged, job.staged_files, job.staged_bytes = True, len(sizes), total
         job.done = job.total = 0
         if job.source in api_readers() and job.exported_at is None:
@@ -1497,7 +1501,8 @@ class ImportJobManager:
         return job
 
     async def cancel(self, job_id: str) -> ImportJob:
-        """Cancel a job that is not running and drop its staged files.
+        """Cancel a job that is not running and drop its staged files; the
+        reading of a live import is stopped.
 
         Notes an apply wrote stay in the memory (they are ordinary notes,
         and deleting is the user's call)."""
@@ -1505,6 +1510,13 @@ class ImportJobManager:
 
     async def _cancel(self, job_id: str) -> ImportJob:
         job = self.get(job_id)
+        if job.state == "previewing" and job.transport == "live" and not job.staged:
+            # Still reading the service, which may take hours. What it writes
+            # ends with it (:meth:`_fetch`), so nothing meets the removal.
+            task = self._tasks.get(job_id)
+            if task is not None:
+                task.cancel()
+                await asyncio.wait({task})
         if job.state == "previewing":
             # Its worker reads the files and writes its spill in threads
             # that a cancel cannot stop: they would meet the removal.

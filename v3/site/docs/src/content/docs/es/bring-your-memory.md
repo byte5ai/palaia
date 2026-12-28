@@ -6,7 +6,7 @@ translated_from:
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
   what-you-can-count-on: "a02b800757"
-  four-ways-in: "63a61cf7fa"
+  four-ways-in: "4cf1363076"
   every-source: "82fd4c14db"
 ---
 
@@ -101,7 +101,8 @@ Tu IA elige el que encaja; también puedes elegir tú.
   cambia nada allí. Los datos de MemPalace entran igual. Hindsight, Honcho,
   Mem0, OpenViking, Roam, Supermemory y Zep piden en su lugar una clave de
   acceso, que creas en la herramienta y escribes junto a su dirección. Si
-  palaia no puede leerlo todo, no importa nada y dice por qué.
+  palaia no puede leerlo todo, no importa nada y dice por qué. Mientras palaia lee,
+  puedes cancelar en cualquier momento.
   Tu hub debe poder alcanzar la dirección; una herramienta que solo funciona
   en tu ordenador entra por uno de los otros caminos.
 - **Sube la exportación en el panel.** Si usas tu IA solo en un navegador o

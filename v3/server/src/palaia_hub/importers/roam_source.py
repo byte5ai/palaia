@@ -29,6 +29,10 @@ read time the way Roam shows a reference in place; ``attribute:: value``
 becomes an observation ``- [attribute] value`` (§5.1). Pages without any
 block are reported, not imported (Roam keeps one for every reference and
 daily note).
+
+A graph palaia read itself (issue #1301) may come in several files,
+``<graph>.part-001.json`` and so on, each a list of pages: they are one graph,
+read file by file, so a large one never sits in memory whole.
 """
 
 from __future__ import annotations
@@ -36,8 +40,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from .compose import build_item, import_permalink
@@ -51,6 +56,8 @@ LABEL = "Roam Research (JSON export)"
 
 #: Pages listed by title in the "empty pages" report line before "… and N more".
 _EMPTY_LISTED = 10
+#: The files of a graph that did not fit in one.
+_PART_RE = re.compile(r"^(?P<graph>.+)\.part-\d{3,}\.json$")
 #: Pages looked at to recognise the export shape.
 _SNIFF_PAGES = 50
 
@@ -108,6 +115,11 @@ def _is_roam_export(data: Any) -> bool:
     return True
 
 
+def part_name(graph: str, number: int) -> str:
+    """The ``number``-th file of a graph that does not fit in one."""
+    return f"{graph}.part-{number:03d}.json"
+
+
 def _load(item: SourceItem) -> Any:
     try:
         return json.loads(item.text)
@@ -115,11 +127,18 @@ def _load(item: SourceItem) -> Any:
         return None
 
 
+def _loaded(files: list[list[Any]]) -> Iterator[list[Any]]:
+    return iter(files)
+
+
+def _loaded_from(items: Sequence[SourceItem]) -> Iterator[list[Any]]:
+    return (_load(item) for item in items)
+
+
 @dataclass(frozen=True, slots=True)
 class _Page:
     title: str
     uid: str
-    data: Mapping[str, Any]
     key: str
     display_path: str
     permalink: str
@@ -154,7 +173,12 @@ class RoamSource:
     def map(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[MappedNote | SkippedItem]:
+        parts: dict[str, list[SourceItem]] = {}
         for item in items:
+            part = _PART_RE.match(item.path)
+            if part is not None:
+                parts.setdefault(f"{part['graph']}.json", []).append(item)
+                continue
             data = _load(item)
             if data is None:
                 yield SkippedItem(item.path, "not valid JSON; export the graph from Roam again")
@@ -166,26 +190,53 @@ class RoamSource:
                     "and blocks); in Roam use Export All → JSON",
                 )
                 continue
-            yield from _GraphMapper(item, data, options).run()
+            yield from _GraphMapper(item, partial(_loaded, [data]), options).run()
+        for path, files in parts.items():
+            files.sort(key=lambda item: item.path)
+            whole: list[SourceItem] = []
+            for item in files:
+                data = _load(item)
+                if isinstance(data, list) and (whole or _is_roam_export(data)):
+                    whole.append(item)
+                else:
+                    yield SkippedItem(item.path, "not a part of a Roam graph palaia can read")
+            if whole:
+                yield from _GraphMapper(
+                    replace(whole[0], path=path),
+                    partial(_loaded_from, whole),
+                    options,
+                ).run()
 
 
 class _GraphMapper:
-    def __init__(self, item: SourceItem, data: list[Any], options: ImportOptions) -> None:
+    """Maps one graph. ``load`` reads its files, each a list of pages, one
+    after the other: once to index them, once to write the notes."""
+
+    def __init__(
+        self,
+        item: SourceItem,
+        load: Callable[[], Iterator[list[Any]]],
+        options: ImportOptions,
+    ) -> None:
         self.item = item
+        self.load = load
         self.options = options
         self.folder = item.path[: -len(item.suffix)] if item.suffix else item.path
-        self.pages: list[_Page] = []
+        self.pages: dict[str, _Page] = {}
         self.empty: list[str] = []
         self.invalid = 0
+        self.blocks: dict[str, _BlockTarget] = {}
+        self.referenced: set[str] = set()
+        #: Every block a text refers to, whether the graph has it or not.
+        self._named: set[str] = set()
         seen: set[str] = set()
-        for raw in data:
+        for raw in self._raw_pages():
             if not isinstance(raw, dict) or not isinstance(raw.get("title"), str):
                 self.invalid += 1
                 continue
             title = raw["title"]
-            raw_uid = raw.get("uid")
-            uid = raw_uid if isinstance(raw_uid, str) else ""
-            key = f"{self.folder}#{uid}" if uid else f"{self.folder}#title:{title}"
+            uid = _uid(raw)
+            key = self._key(raw)
             if key in seen:
                 self.invalid += 1
                 continue
@@ -194,52 +245,58 @@ class _GraphMapper:
                 self.empty.append(title)
                 continue
             display = f"{self.folder}/{_title_path(title)}.md"
-            self.pages.append(
-                _Page(
-                    title=title,
-                    uid=uid,
-                    data=raw,
-                    key=key,
-                    display_path=display,
-                    permalink=import_permalink(NAME, display, key=key),
-                )
+            page = _Page(
+                title=title,
+                uid=uid,
+                key=key,
+                display_path=display,
+                permalink=import_permalink(NAME, display, key=key),
             )
-        self.by_title = {page.title: page for page in self.pages}
-        self.blocks: dict[str, _BlockTarget] = {}
-        self.referenced: set[str] = set()
-        self._index()
+            self.pages[key] = page
+            self._index(page, raw)
+        self.by_title = {page.title: page for page in self.pages.values()}
+        self.referenced = self._named & self.blocks.keys()
+
+    def _raw_pages(self) -> Iterator[Any]:
+        for data in self.load():
+            yield from data
+
+    def _key(self, raw: Mapping[str, Any]) -> str:
+        uid = _uid(raw)
+        return f"{self.folder}#{uid}" if uid else f"{self.folder}#title:{raw['title']}"
 
     # -- indexes ------------------------------------------------------------
 
-    def _index(self) -> None:
-        for page in self.pages:
-            for block in _walk(page.data):
-                uid = block.get("uid")
-                text = block.get("string")
-                if isinstance(uid, str) and uid and isinstance(text, str):
-                    self.blocks[uid] = _BlockTarget(
-                        permalink=page.permalink,
-                        title=page.title,
-                        anchor=_anchor(uid),
-                        single_line="\n" not in text.strip(),
-                    )
-        for page in self.pages:
-            for block in _walk(page.data):
-                text = block.get("string")
-                if isinstance(text, str) and "((" in text:
-                    outside_code(text, self._collect_refs)
+    def _index(self, page: _Page, raw: Mapping[str, Any]) -> None:
+        for block in _walk(raw):
+            uid = block.get("uid")
+            text = block.get("string")
+            if isinstance(uid, str) and uid and isinstance(text, str):
+                self.blocks[uid] = _BlockTarget(
+                    permalink=page.permalink,
+                    title=page.title,
+                    anchor=_anchor(uid),
+                    single_line="\n" not in text.strip(),
+                )
+            if isinstance(text, str) and "((" in text:
+                outside_code(text, self._collect_refs)
 
     def _collect_refs(self, text: str) -> str:
         for match in _BLOCK_REF_RE.finditer(text):
-            if match.group(1) in self.blocks:
-                self.referenced.add(match.group(1))
+            self._named.add(match.group(1))
         return text
 
     # -- mapping --------------------------------------------------------------
 
     def run(self) -> Iterator[MappedNote | SkippedItem]:
-        for page in self.pages:
-            yield self._note(page)
+        waiting = dict(self.pages)
+        for raw in self._raw_pages():
+            if not isinstance(raw, dict) or not isinstance(raw.get("title"), str):
+                continue
+            # A page that repeats a uid is written once, as its first copy.
+            page = waiting.pop(self._key(raw), None)
+            if page is not None:
+                yield self._note(page, raw)
         if self.empty:
             listed = ", ".join(repr(title) for title in self.empty[:_EMPTY_LISTED])
             more = len(self.empty) - _EMPTY_LISTED
@@ -256,11 +313,11 @@ class _GraphMapper:
                 f"title, or repeating the uid of an earlier page, were not imported",
             )
 
-    def _note(self, page: _Page) -> MappedNote:
-        body = "\n".join(self._render(page.data.get("children") or []))
+    def _note(self, page: _Page, raw: Mapping[str, Any]) -> MappedNote:
+        body = "\n".join(self._render(raw.get("children") or []))
         body = re.sub(r"\n{3,}", "\n\n", body).strip("\n")
-        created = page.data.get("create-time")
-        updated = _latest_edit(page.data)
+        created = raw.get("create-time")
+        updated = _latest_edit(raw)
         times = source_times(
             # The file's mtime is the export time, never a page's time.
             replace(self.item, mtime=None),
@@ -443,6 +500,11 @@ def _attribute(text: str) -> str:
     return f"[{name.lower()}] {value}"
 
 
+def _uid(page: Mapping[str, Any]) -> str:
+    uid = page.get("uid")
+    return uid if isinstance(uid, str) else ""
+
+
 def _walk(page: Mapping[str, Any]) -> Iterator[Mapping[str, Any]]:
     """Every block of a page, depth first (iterative)."""
     stack: list[Any] = list(reversed(page.get("children") or []))
@@ -487,4 +549,4 @@ def _anchor(uid: str) -> str:
 SOURCE = RoamSource()
 
 
-__all__ = ["LABEL", "NAME", "SOURCE", "RoamSource"]
+__all__ = ["LABEL", "NAME", "SOURCE", "RoamSource", "part_name"]

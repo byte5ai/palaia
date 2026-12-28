@@ -20,7 +20,7 @@ import contextlib
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 from urllib.parse import quote, urlsplit
@@ -28,7 +28,8 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from ..netroute.transport import routed_client
-from ..upstream.service import is_header_text, one_line
+from ..upstream.oauth_protocol import is_header_text
+from ..upstream.service import one_line
 from . import live
 from .live import CALL_ATTEMPTS, LiveImportError, LiveItem, Progress
 
@@ -42,9 +43,10 @@ MAX_ANSWER_BYTES = 256 * 1024 * 1024
 WAIT_ATTEMPTS = 12
 #: The longest wait before such a request is sent again, in seconds.
 MAX_WAIT = 60.0
-#: Records are grouped into files of about this size (a file an import
-#: takes may have 16 MB).
+#: Records are grouped into files of about this size.
 FILE_BYTES = 4 * 1024 * 1024
+#: The largest single record taken (a file an import takes may have 16 MB).
+MAX_RECORD_BYTES = 15 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,7 +159,7 @@ class ApiService:
                 if failed < CALL_ATTEMPTS:
                     await asyncio.sleep(live.RETRY_DELAYS[failed - 1])
                     continue
-            raise self._refusal(status)
+            raise self._refusal(status, headers.get("location", ""))
 
     async def _send(
         self, method: str, path: str, params: Mapping[str, Any] | None, body: Any
@@ -187,7 +189,16 @@ class ApiService:
                 return response.status_code, response.headers, bytes(data)
         raise self.unexpected()
 
-    def _refusal(self, status: int) -> LiveImportError:
+    def _refusal(self, status: int, target: str = "") -> LiveImportError:
+        if 300 <= status < 400:
+            # Not followed: the key would go along.
+            moved = _origin(target)
+            there = f" to {moved}" if moved else ""
+            return LiveImportError(
+                f"{self.name} sent palaia on{there} ({status}); palaia does not follow, because "
+                f"your access key would go there too. If the service has moved, start a new "
+                f"import with its new address."
+            )
         if status in (401, 403):
             return LiveImportError(
                 f"{self.name} refused the access key ({status}). Check that the key is complete, "
@@ -238,6 +249,18 @@ def _wait_of(headers: httpx.Headers, attempt: int) -> float:
     return min(live.RETRY_DELAYS[-1] * attempt, MAX_WAIT)
 
 
+def _origin(target: str) -> str:
+    """The server a redirect names, or "" when it is not fit to show."""
+    try:
+        parts = urlsplit(target)
+        host, port = parts.hostname or "", parts.port
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not re.fullmatch(r"[a-z0-9.-]{1,253}", host):
+        return ""
+    return f"{parts.scheme}://{host}{f':{port}' if port else ''}"
+
+
 def segment(value: str) -> str:
     """``value`` as one segment of a request path."""
     return quote(value, safe="")
@@ -256,8 +279,45 @@ def file_name(value: str, taken: set[str]) -> str:
 
 def json_item(path: str, document: Any) -> LiveItem:
     """``document`` as the export file ``path``; losing it loses many records."""
-    data = json.dumps(document, ensure_ascii=False, indent=1).encode("utf-8", "replace")
-    return LiveItem(path, content=data, required=True)
+    return LiveItem(path, content=_json(document), required=True)
+
+
+def _json(document: Any) -> bytes:
+    return json.dumps(document, ensure_ascii=False).encode("utf-8", "replace")
+
+
+def record_items(
+    stem: str, head: Mapping[str, Any], key: str, records: Sequence[Any]
+) -> Iterator[LiveItem]:
+    """``records`` as export files ``stem``.json of a size an import takes,
+    each ``head`` with its records under ``key``. A record too large for one
+    is left out, with its reason in the report."""
+    taken: list[Any] = []
+    for record in records:
+        if fits(record):
+            taken.append(record)
+        else:
+            yield too_large(f"{stem}.json", record)
+    groups = [group for group in in_files(taken) if group]
+    for number, group in enumerate(groups, 1):
+        part = f"-part-{number:03d}" if len(groups) > 1 else ""
+        yield json_item(f"{stem}{part}.json", {**head, key: group})
+
+
+def fits(record: Any) -> bool:
+    """Whether an import takes ``record`` in a file of its own."""
+    return len(_json(record)) <= MAX_RECORD_BYTES
+
+
+def too_large(path: str, record: Any, name: str = "") -> LiveItem:
+    """The report's line for a record no import takes, under the export file
+    it would be in: the report drops the reason of a path no source reads."""
+    name = name or str(record.get("id") or "" if isinstance(record, dict) else "")
+    return LiveItem(
+        path,
+        reason=f"the entry{f' {name[:100]!r}' if name else ''} is larger than "
+        f"{MAX_RECORD_BYTES // (1024 * 1024)} MB; shorten it in the tool, then import again",
+    )
 
 
 def in_files(records: Sequence[Any]) -> list[list[Any]]:
@@ -265,7 +325,7 @@ def in_files(records: Sequence[Any]) -> list[list[Any]]:
     groups: list[list[Any]] = [[]]
     size = 0
     for record in records:
-        length = len(json.dumps(record, ensure_ascii=False))
+        length = len(_json(record))
         if groups[-1] and size + length > FILE_BYTES:
             groups.append([])
             size = 0
@@ -332,9 +392,12 @@ __all__ = [
     "Route",
     "address_problem",
     "file_name",
+    "fits",
     "in_files",
     "json_item",
     "open_service",
     "plain_base",
+    "record_items",
     "segment",
+    "too_large",
 ]

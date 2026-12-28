@@ -392,10 +392,10 @@ export function ImportMemories() {
     }
   }
 
-  /** Cancel the open job shown, on the user's word: also one another
-   * window or client opened. */
+  /** Cancel the job shown, open or still reading a service, on the user's
+   * word: also one another window or client opened. */
   async function cancelShown() {
-    if (!job || job.state !== "open") return;
+    if (!job) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -463,7 +463,7 @@ export function ImportMemories() {
    * or a restart of the hub meanwhile. */
   const unread = job?.transport === "live" && job.state === "open" && !job.staged && !busy;
   const cancelButton =
-    job !== null && job.state === "open" ? (
+    job !== null && (job.state === "open" || fetching) ? (
       <Button disabled={busy} onClick={() => void cancelShown()}>
         {t.cancelImport}
       </Button>
@@ -583,7 +583,12 @@ export function ImportMemories() {
       </Card>
 
       {fetching ? (
-        <Callout tone="info" role="status" title={t.fetchingTitle(job.origin)}>
+        <Callout
+          tone="info"
+          role="status"
+          title={t.fetchingTitle(job.origin)}
+          actions={cancelButton}
+        >
           {job.total > 0 ? t.fetchingProgress(job.done, job.total) : t.fetchingList}
         </Callout>
       ) : null}

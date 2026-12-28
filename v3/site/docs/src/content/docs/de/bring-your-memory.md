@@ -6,7 +6,7 @@ translated_from:
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
   what-you-can-count-on: "a02b800757"
-  four-ways-in: "63a61cf7fa"
+  four-ways-in: "4cf1363076"
   every-source: "82fd4c14db"
 ---
 
@@ -107,7 +107,8 @@ Deine KI wählt den passenden; du kannst auch selbst einen nehmen.
   genauso herein. Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory und
   Zep brauchen statt einer Anmeldung einen Zugangsschlüssel, den du im Tool
   erstellst und neben der Adresse eingibst. Kann palaia nicht alles lesen,
-  importiert es nichts und sagt, warum. Dein Hub muss die Adresse erreichen;
+  importiert es nichts und sagt, warum. Solange palaia liest, kannst du jederzeit
+  abbrechen. Dein Hub muss die Adresse erreichen;
   ein Tool, das nur auf deinem Rechner läuft, kommt auf einem der anderen
   Wege herein.
 - **Den Export im Dashboard hochladen.** Wenn du deine KI nur im Browser

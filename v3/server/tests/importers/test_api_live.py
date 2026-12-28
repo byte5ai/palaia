@@ -480,6 +480,203 @@ async def test_a_cancelled_import_leaves_no_key(
     assert secrets.get(f"import-{job.id}") is None
 
 
+async def test_cancelling_a_running_read_stops_it_and_leaves_no_files_and_no_key(
+    jobs: ImportJobManager, secrets: SecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Zep()
+    reading = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        if len(service.calls) >= 4:  # some records are read and written by now
+            reading.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+        return service.handle(request)
+
+    def client(**named: Any) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(handle), **named)
+
+    monkeypatch.setattr(api_live, "routed_client", client)
+    job = await _create(jobs, service)
+    await jobs.preview(job.id)
+    await asyncio.wait_for(reading.wait(), 10)
+    cancelled = await asyncio.wait_for(jobs.cancel(job.id), 10)
+    assert cancelled.state == "cancelled" and stopped.is_set()
+    assert secrets.get(f"import-{job.id}") is None
+    assert not (jobs.root / job.id / "files").exists()
+    # The memory is free for the next import.
+    _serve(monkeypatch, Zep())
+    assert (await _preview(jobs, await _create(jobs, Zep()))).staged
+
+
+async def test_a_start_removes_the_key_of_every_job_that_needs_none(
+    tmp_path: Path, jobs: ImportJobManager, secrets: SecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Zep()
+    _serve(monkeypatch, service)
+    read = await _preview(jobs, await _create(jobs, service))
+    ended = await _create(jobs, service)
+    await jobs.cancel(ended.id)
+    service.before = lambda _request: httpx.Response(401)
+    unread = await _preview(jobs, await _create(jobs, service))
+    # As if palaia had stopped between saving the job and deleting its key.
+    for job in (read, ended):
+        secrets.put(f"import-{job.id}", KEY)
+    await jobs.aclose()
+
+    async def engine_for(_name: str) -> VaultEngine:
+        raise AssertionError
+
+    restarted = ImportJobManager(tmp_path / "jobs", engine_for, free_bytes=lambda _path: 1 << 40)
+    restarted.access_keys = secrets
+    await restarted.start()
+    try:
+        assert secrets.get(f"import-{read.id}") is None
+        assert secrets.get(f"import-{ended.id}") is None
+        assert secrets.get(f"import-{unread.id}") == KEY  # it can still be read again
+    finally:
+        await restarted.aclose()
+
+
+BY_POSITION = pytest.mark.parametrize(
+    ("kind", "first", "path", "key"),
+    [
+        (Hindsight, {"offset": "0"}, "/v1/default/banks/hermes/memories/list", "items"),
+        (Mem0, {"page": "1"}, "/v3/memories/", "results"),
+        (Honcho, {"page": "1"}, "/v3/workspaces/hermes/conclusions/list", "items"),
+    ],
+    ids=["hindsight", "mem0", "honcho"],
+)
+
+
+@BY_POSITION
+async def test_a_listing_that_ignores_the_page_asked_for_imports_nothing(
+    jobs: ImportJobManager,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: type[FakeService],
+    first: dict[str, str],
+    path: str,
+    key: str,
+) -> None:
+    monkeypatch.setattr(api_readers, "_PAGE", 1)
+    service = kind()
+    ordinary = service.answer
+    monkeypatch.setattr(
+        service,
+        "answer",
+        lambda m, p, q, b: ordinary(m, p, {**q, **(first if p == path else {})}, b),
+    )
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert not job.staged
+    assert job.error is not None and "the same entries again" in job.error
+
+
+@BY_POSITION
+async def test_an_entry_deleted_while_reading_hides_none_of_the_others(
+    jobs: ImportJobManager,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: type[FakeService],
+    first: dict[str, str],
+    path: str,
+    key: str,
+) -> None:
+    monkeypatch.setattr(api_readers, "_PAGE", 1)
+    service = kind()
+    ordinary = service.answer
+    whole = _load
+    deleted = False
+
+    def load(name: str) -> Any:
+        held = whole(name)
+        return {**held, key: held[key][1:]} if deleted and key in held else held
+
+    def answer(method: str, asked: str, query: dict[str, str], body: Any) -> Any:
+        nonlocal deleted
+        given = ordinary(method, asked, query, body)
+        # Its first page is out: the entry is gone, and the rest moves up.
+        deleted = deleted or asked == path
+        return given
+
+    monkeypatch.setitem(globals(), "_load", load)
+    monkeypatch.setattr(service, "answer", answer)
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert deleted and job.error is None
+    assert (await _apply(jobs, job))["created"] == _expected(service.fixture)
+
+
+async def test_a_graph_too_large_for_one_file_imports_like_its_export(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api_live, "FILE_BYTES", 400)
+    service = Roam()
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert job.error is None
+    assert job.staged_files > 1
+    created = (await _apply(jobs, job))["created"]
+    assert created == _expected("roam")
+    counts = await _apply(jobs, await _upload(jobs, "roam", "roam"))
+    assert (counts["created"], counts["already_imported"]) == (0, created)
+
+
+@pytest.mark.parametrize(
+    ("kind", "size"), [(Hindsight, 670), (Roam, 1500)], ids=["hindsight", "roam"]
+)
+async def test_a_record_no_import_takes_is_named_and_the_rest_is_read(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch, kind: type[FakeService], size: int
+) -> None:
+    service = kind()
+    _serve(monkeypatch, service)
+    whole = (await _preview(jobs, await _create(jobs, service))).preview_counts
+    monkeypatch.setattr(api_live, "MAX_RECORD_BYTES", size)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert job.staged, job.error
+    report = jobs.report(job.id, "preview")
+    assert report is not None and whole is not None and job.preview_counts is not None
+    left_out = [entry for entry in report["skipped"] if "is larger than" in entry["reason"]]
+    assert left_out
+    assert 0 < job.preview_counts["created"] < whole["created"]
+
+
+async def test_a_damaged_package_imports_nothing(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = OpenViking()
+    whole = _zip(FIXTURES / "import-openviking" / "source")
+    middle = len(whole) // 3
+    for data in (whole[:middle], whole[:middle] + b"\x00" * 40 + whole[middle + 40 :]):
+        service.before = lambda request, data=data: (  # type: ignore[misc]
+            httpx.Response(200, content=data) if request.method == "POST" else None
+        )
+        _serve(monkeypatch, service)
+        job = await _preview(jobs, await _create(jobs, service))
+        assert not job.staged
+        assert job.error is not None and "is damaged" in job.error
+
+
+async def test_a_moved_service_is_named_with_its_new_address(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Mem0()
+    _serve(monkeypatch, service)
+    for target, said in (
+        ("https://new.example.com:8443/v3?x=1", "on to https://new.example.com:8443 (301)"),
+        ("/elsewhere", "sent palaia on (301)"),
+        ("https://[bad", "sent palaia on (301)"),
+    ):
+        service.before = lambda _request, target=target: httpx.Response(  # type: ignore[misc]
+            301, headers={"location": target}
+        )
+        job = await _preview(jobs, await _create(jobs, service))
+        assert job.error is not None and said in job.error
+        assert "start a new import with its new address" in job.error
+
+
 @pytest.mark.parametrize(
     ("kind", "target"),
     [
@@ -625,6 +822,30 @@ async def test_mempalace_facts_import_like_the_files_the_ai_app_brings(
     assert created == _expected("mempalace")
     counts = await _apply(jobs, await _upload(jobs, "mempalace", "mempalace"))
     assert (counts["created"], counts["already_imported"]) == (0, created)
+
+    # A fact deleted after the first page is out moves the others up.
+    gone = False
+
+    async def shrinking(tool: str, arguments: dict[str, Any]) -> Any:
+        nonlocal facts, total, gone
+        given = await call(tool, arguments)
+        if not gone:
+            gone, facts, total = True, facts[1:], total - 1
+        return given
+
+    kept = facts
+
+    @contextlib.asynccontextmanager
+    async def connect_shrinking(_key: str) -> Any:
+        tools = {"mempalace_kg_timeline": frozenset({"entity", "limit", "offset"})}
+        yield LiveServer("My palace", shrinking, tools)
+
+    jobs.connect = connect_shrinking
+    job = await _preview(jobs, await create())
+    assert gone and job.error is None
+    counts = await _apply(jobs, job)
+    assert (counts["created"], counts["already_imported"]) == (0, created)
+    facts, total, jobs.connect = kept, len(kept), connect
 
     total += 1  # one fact it counts but does not hand out
     job = await _preview(jobs, await create())

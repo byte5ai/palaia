@@ -79,6 +79,8 @@ class OAuthFixture:
     issue_refresh: bool = True
     #: When set, every refresh is answered with this ``(status, JSON)``.
     refresh_answer: tuple[int, dict[str, Any]] | None = None
+    #: Put behind every access token issued.
+    token_suffix: str = ""
     #: Seconds the token endpoint waits before it answers.
     token_delay: float = 0.0
 
@@ -216,7 +218,7 @@ class OAuthFixture:
         return client_id if client_id in self.clients else None
 
     def _issue(self, client_id: str, scopes: list[str], resource: str) -> dict[str, Any]:
-        access = secrets.token_urlsafe(24)
+        access = secrets.token_urlsafe(24) + self.token_suffix
         refresh = secrets.token_urlsafe(24)
         self.access[access] = scopes
         self.refresh_tokens[refresh] = (client_id, scopes)
