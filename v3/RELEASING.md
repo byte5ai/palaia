@@ -119,9 +119,9 @@ no dates filled in before the release.
 - [ ] Run the batch on the merge commit: dispatch
       `.github/workflows/v3-ci-batch.yml` on `main` and wait until it is
       green, with no other merge in between. Pull requests run only the
-      light checks; the batch runs the full server suite, the e2e
-      scenarios, the dashboard and docs-site builds, the signed MCP bundle
-      and the dependency audits. Read the dependency-audit job's summary
+      light checks; the batch runs the full server suite (in parallel parts,
+      the `python (…)` jobs), the e2e scenarios, the dashboard and docs-site
+      builds, the signed MCP bundle and the dependency audits. Read the dependency-audit job's summary
       here: a high or critical advisory in something a user runs blocks the
       release (`docs/security/dependencies.md`). A red batch is fixed (or
       the cause reverted) through a new PR, and the batch runs again on the
