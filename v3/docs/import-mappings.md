@@ -104,8 +104,11 @@ the note already there (`[[New title]]` → `[[<permalink>|New title]]`).
 | Source | Recognised by, strongest first |
 |---|---|
 | v2 | `import.source_id`, whatever the entry's title, type or tier is now |
-| basic-memory | 1. `import.source_permalink` and `import.source_path`; 2. the permalink alone (the file was moved or renamed); 3. the path alone, when either side has no permalink (basic-memory added one since); 4. the path and `import.content_digest` (a new permalink, the same text); 5. `import.source_title` and `import.content_digest` (moved *and* a new permalink, as with basic-memory's `update_permalinks_on_move`) |
+| basic-memory | 1. `import.source_permalink` and `import.source_path`; 2. the permalink alone (the file was moved or renamed); 3. the path alone, when either side has no permalink (basic-memory added one since); 4. the path and `import.content_digest` (a new permalink, the same text); 5. `import.source_title` and `import.content_digest` (moved *and* a new permalink, as with basic-memory's `update_permalinks_on_move`). When two files of one import share a permalink, 2 asks for the same text too |
 
+- A basic-memory permalink is unique within one project only. Files of one
+  import that share one (the same note name in two projects) become a note
+  each: the address then comes from the permalink and the path (issue #1308).
 - A note moved or renamed in palaia is found through its permalink or alias;
   one that lost its `import` key through the end of its permalink, which
   comes from the v2 `id` or the basic-memory permalink.
@@ -133,7 +136,7 @@ and an agent can finish the job, or the other way round.
 
 | Way | Who uses it | How much at once |
 |---|---|---|
-| `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder, a zip, or one export file (an Evernote `.enex`, a Roam `.json`); `CLI_LIMITS` (200,000 files, 16 MB each, 8 GB, an `.enex` up to 4 GB) |
+| `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder, a zip, or one export file (an Evernote `.enex`, a Roam `.json`); `CLI_LIMITS` (200,000 files, 16 MB each, 8 GB, an `.enex` or a Roam `.json` up to 4 GB) |
 | the MCP import session `<memory>_memory_import_session_open` / `_add` / `_preview` / `_apply`, `import_status` | a connected agent | any number of batches of 200 files / 4 MB (`BATCH_LIMITS`), one import of up to `JOB_LIMITS` |
 | the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | one batch of 200 files / 4 MB (`BATCH_LIMITS`), an import of its own |
 | the dashboard, **Memories › Import** | a person in the browser | one zip or export file, uploaded in chunks, up to `JOB_LIMITS` (as the CLI) and the hub's free disk space |
@@ -142,7 +145,7 @@ and an agent can finish the job, or the other way round.
 **The CLI** prints the report, or `--json`; `--dry-run` writes nothing. It
 holds no file in memory before the source reads it: a zip is unpacked into
 a temporary folder first (under the same rules as a dashboard upload, so an
-`.enex` in a zip may be as large as on its own), and the files of a folder
+`.enex` or Roam `.json` in a zip may be as large as on its own), and the files of a folder
 are read where they are, so the folder must not change while the import
 runs. In
 the Docker install it runs inside the container; the steps (copy the zip
@@ -1680,8 +1683,16 @@ graph (sources in the module docstring and the fixture README).
 | `__italic__`, `^^highlight^^` | `*italic*`, `==highlight==` | Not inside code. |
 | other `{{…}}` components (queries, tables, videos) | kept as written | — |
 
-**Unmappable** (reported with a reason): a file that is not JSON or not a
-Roam graph; pages without any text (one line listing them: Roam keeps a
+A graph has no size limit of its own (issue #1308): the CLI and the
+dashboard take a `.json` up to 4 GB and read it page by page, twice (what the
+references need, then the notes), so memory never holds the graph. **Connect
+directly** stages a large graph as `<graph>.json`, `<graph>.part-002.json` and
+so on; files named like that are one graph, with the notes its single export
+file gives. Only a page that is larger than 16 MB by itself is left out when
+read directly, with a line in the report.
+
+**Unmappable** (reported with a reason): a file that is not JSON (or is
+damaged further on: then nothing of it is imported) or not a Roam graph; pages without any text (one line listing them: Roam keeps a
 page for every reference and every daily note); entries without a title
 or repeating an earlier page's uid. Block-level times, the users who
 edited, and the `:block/refs` index are not kept.

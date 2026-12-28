@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -127,8 +128,18 @@ def entries_from_items(items: Sequence[SourceItem]) -> Iterator[BMSourceEntry]:
         )
 
 
-def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
-    """Map one basic-memory entity to a v3 :class:`MappedNote`."""
+def _old_permalink(entry: BMSourceEntry) -> str | None:
+    value = entry.frontmatter.get("permalink")
+    return str(value) if value else None
+
+
+def map_bm_entry(entry: BMSourceEntry, *, shared: bool = False) -> MappedNote | SkippedItem:
+    """Map one basic-memory entity to a v3 :class:`MappedNote`.
+
+    ``shared``: another file of the import has the same permalink. It is
+    unique within one basic-memory project only (issue #1308), so the note's
+    own address comes from its path as well.
+    """
     if not entry.is_markdown:
         return SkippedItem(
             entry.source_path,
@@ -142,9 +153,10 @@ def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
             MALFORMED_REASON,
         )
 
-    old_permalink_raw = entry.frontmatter.get("permalink")
-    old_permalink = str(old_permalink_raw) if old_permalink_raw else None
+    old_permalink = _old_permalink(entry)
     stable_key = old_permalink or entry.source_path
+    if shared:
+        stable_key = f"{stable_key}\n{entry.source_path}"
     hash8 = hashlib.sha256(stable_key.encode("utf-8")).hexdigest()[:10]
 
     raw_title = entry.frontmatter.get("title")
@@ -197,6 +209,7 @@ def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
             permalink=old_permalink,
             title=source_title,
             digest=digest if entry.body.strip() else None,
+            shared=shared,
         ),
         address_key=hash8,
         link_names=(source_title, old_permalink) if old_permalink else (source_title,),
@@ -204,7 +217,7 @@ def map_bm_entry(entry: BMSourceEntry) -> MappedNote | SkippedItem:
 
 
 def _recognised_by(
-    *, path: str, permalink: str | None, title: str, digest: str | None
+    *, path: str, permalink: str | None, title: str, digest: str | None, shared: bool
 ) -> tuple[Recognition, ...]:
     """The ways to recognise a note imported before, strongest first.
 
@@ -216,7 +229,9 @@ def _recognised_by(
 
     A file whose path is known but whose permalink *and* text are others is
     a new note: another basic-memory project has an ``index.md`` too. ``digest``
-    is ``None`` for a note without text, which 4 and 5 must not match.
+    is ``None`` for a note without text, which 4 and 5 must not match. When the
+    permalink is ``shared``, 2 asks for the same text too: which of the files
+    was moved, the permalink alone does not say.
     """
     source = ("source", PROVENANCE)
     at_path = ("source_path", path)
@@ -225,11 +240,12 @@ def _recognised_by(
         ways.append((source, at_path))
     else:
         named = ("source_permalink", permalink)
-        ways += [
-            (source, named, at_path),
-            (source, named),
-            (source, at_path, ("source_permalink", None)),
-        ]
+        ways.append((source, named, at_path))
+        if not shared:
+            ways.append((source, named))
+        elif digest is not None:
+            ways.append((source, named, ("content_digest", digest)))
+        ways.append((source, at_path, ("source_permalink", None)))
         if digest is not None:
             ways.append((source, at_path, ("content_digest", digest)))
     if digest is not None:
@@ -326,8 +342,10 @@ class BasicMemorySource:
     def map(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[MappedNote | SkippedItem]:
+        held = Counter(_old_permalink(entry) for entry in entries_from_items(items))
         for entry in entries_from_items(items):
-            yield map_bm_entry(entry)
+            permalink = _old_permalink(entry)
+            yield map_bm_entry(entry, shared=permalink is not None and held[permalink] > 1)
 
 
 SOURCE = BasicMemorySource()

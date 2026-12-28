@@ -211,11 +211,13 @@ def test_the_limits_the_guide_quotes_are_the_import_cores() -> None:
     upload = (
         f"one zip or export file up to {JOB_LIMITS.max_total_bytes // _GB} GB, as long as the "
         f"palaia server has the disk space; at most {JOB_LIMITS.max_item_bytes // _MB} MB per "
-        f"file in a zip, an Evernote .enex up to {JOB_LIMITS.max_stream_bytes // _GB} GB"
+        f"file in a zip, an Evernote .enex or a Roam graph up to "
+        f"{JOB_LIMITS.max_stream_bytes // _GB} GB"
     )
     assert batch in guide
     assert upload in guide
     assert f"an .enex up to {CLI_LIMITS.max_stream_bytes // _GB} GB is read note by note" in guide
+    assert f"shell (up to {CLI_LIMITS.max_stream_bytes // _GB} GB, read page by page)" in guide
 
 
 # ------------------------------------------------------------------- paths

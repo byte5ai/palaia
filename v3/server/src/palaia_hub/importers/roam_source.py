@@ -21,6 +21,12 @@ zip or the JSON file. Format sources:
 
 No code was taken from that importer; it is read as a format reference.
 
+A graph may be larger than one file may be in memory (issue #1308). A large
+export is read page by page (:func:`~.items.iter_json_array`), and a graph
+read directly from Roam comes in parts, ``<graph>.json`` and
+``<graph>.part-002.json`` and so on (:func:`part_name`), which are one graph
+again here: a reference finds its page in any of them.
+
 Mapping: one note per page with blocks, the block tree as a nested list;
 page references become links to the imported note (``[[permalink|title]]``);
 a referenced block gets a block anchor (``^id``, format spec §5.4) and the
@@ -38,10 +44,11 @@ import json
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import islice
 from typing import Any
 
 from .compose import build_item, import_permalink
-from .items import SourceItem
+from .items import SourceItem, iter_json_array
 from .markup import outside_code
 from .models import ImportOptions, MappedNote, SkippedItem
 from .timestamps import source_times
@@ -53,6 +60,8 @@ LABEL = "Roam Research (JSON export)"
 _EMPTY_LISTED = 10
 #: Pages looked at to recognise the export shape.
 _SNIFF_PAGES = 50
+_PART_RE = re.compile(r"^(?P<graph>.+)\.part-\d{3,}\.json$", re.IGNORECASE | re.DOTALL)
+_NOT_JSON_REASON = "not valid JSON; export the graph from Roam again"
 
 _TODO_RE = re.compile(r"\{\{(?:\[\[)?TODO(?:\]\])?\}\}")
 _DONE_RE = re.compile(r"\{\{(?:\[\[)?DONE(?:\]\])?\}\}")
@@ -81,15 +90,20 @@ _ANCHOR_RE = re.compile(r"^[A-Za-z0-9-]{1,32}$")
 _CLOSING_FENCE_RE = re.compile(r"([^\n`])```[ \t]*$")
 
 
-def _is_roam_export(data: Any) -> bool:
-    """A list of page objects, most with a title, carrying Roam's own keys.
+def part_name(graph: str, number: int) -> str:
+    """The file of part ``number`` (from 1) of a graph in several files."""
+    return f"{graph}.json" if number == 1 else f"{graph}.part-{number:03d}.json"
+
+
+def _is_roam_export(pages: list[Any]) -> bool:
+    """The first pages are page objects, most with a title, carrying Roam's
+    own keys.
 
     A stray entry without a title does not disqualify the graph; the mapper
     reports it.
     """
-    if not isinstance(data, list) or not data:
+    if not pages:
         return False
-    pages = data[:_SNIFF_PAGES]
     if not all(isinstance(page, dict) for page in pages):
         return False
     titled = sum(1 for page in pages if isinstance(page.get("title"), str))
@@ -108,18 +122,28 @@ def _is_roam_export(data: Any) -> bool:
     return True
 
 
-def _load(item: SourceItem) -> Any:
+def _entries(item: SourceItem) -> Iterator[Any]:
+    """The entries of an export, none when it is no list; ``ValueError``
+    when it is not valid JSON."""
+    if item.streamed:
+        if item.head(_HEAD_BYTES).lstrip("\ufeff \t\r\n")[:1] == "[":
+            with item.open() as handle:
+                yield from iter_json_array(handle)
+        return
     try:
-        return json.loads(item.text)
-    except (ValueError, RecursionError):
-        return None
+        data = json.loads(item.text)
+    except RecursionError as exc:
+        raise ValueError("nested too deeply") from exc
+    if isinstance(data, list):
+        yield from data
+
+
+_HEAD_BYTES = 1024
 
 
 @dataclass(frozen=True, slots=True)
 class _Page:
     title: str
-    uid: str
-    data: Mapping[str, Any]
     key: str
     display_path: str
     permalink: str
@@ -138,6 +162,7 @@ class RoamSource:
 
     name = NAME
     label = LABEL
+    streams = frozenset({".json"})
 
     def wants(self, path: str) -> bool:
         return path.lower().endswith(".json")
@@ -146,46 +171,89 @@ class RoamSource:
         # Roam's hyphenated page keys (create-time, :create/user) and
         # blocks with a "string" are a shape only Roam writes.
         for item in items:
-            if item.suffix == ".json" and item.text.lstrip()[:1] == "[":
-                if _is_roam_export(_load(item)):
-                    return 100
+            if item.suffix == ".json" and item.head(_HEAD_BYTES).lstrip()[:1] == "[":
+                try:
+                    if _is_roam_export(list(islice(_entries(item), _SNIFF_PAGES))):
+                        return 100
+                except ValueError:
+                    continue
         return 0
 
     def map(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[MappedNote | SkippedItem]:
+        graphs: dict[str, list[SourceItem]] = {}
         for item in items:
-            data = _load(item)
-            if data is None:
-                yield SkippedItem(item.path, "not valid JSON; export the graph from Roam again")
-                continue
-            if not _is_roam_export(data):
+            part = _PART_RE.match(item.path)
+            whole = item.path[: -len(item.suffix)] if item.suffix else item.path
+            graphs.setdefault(part["graph"] if part else whole, []).append(item)
+        for folder, parts in graphs.items():
+            usable: list[SourceItem] = []
+            for item in parts:
+                try:
+                    known = _is_roam_export(list(islice(_entries(item), _SNIFF_PAGES)))
+                except ValueError:
+                    yield SkippedItem(item.path, _NOT_JSON_REASON)
+                    continue
+                if known:
+                    usable.append(item)
+                    continue
                 yield SkippedItem(
                     item.path,
                     "not a Roam Research JSON export (expected a list of pages with a title "
                     "and blocks); in Roam use Export All → JSON",
                 )
+            if not usable:
                 continue
-            yield from _GraphMapper(item, data, options).run()
+            try:
+                graph = _GraphMapper(folder, usable, options)
+            except ValueError:
+                # Damaged further on: a part never passes for the graph.
+                yield SkippedItem(usable[0].path, _NOT_JSON_REASON)
+                continue
+            yield from graph.run()
 
 
 class _GraphMapper:
-    def __init__(self, item: SourceItem, data: list[Any], options: ImportOptions) -> None:
-        self.item = item
+    """One graph, its files read twice: what references need, then page by
+    page, so memory never holds the graph."""
+
+    def __init__(self, folder: str, parts: Sequence[SourceItem], options: ImportOptions) -> None:
+        self.parts = parts
+        self.item = parts[0]
         self.options = options
-        self.folder = item.path[: -len(item.suffix)] if item.suffix else item.path
-        self.pages: list[_Page] = []
+        self.folder = folder
+        self.pages: dict[str, _Page] = {}
         self.empty: list[str] = []
         self.invalid = 0
+        self.by_title: dict[str, _Page] = {}
+        self.blocks: dict[str, _BlockTarget] = {}
+        self.referenced: set[str] = set()
+        self._index()
+
+    # -- indexes ------------------------------------------------------------
+
+    def _raw_pages(self) -> Iterator[Any]:
+        for part in self.parts:
+            yield from _entries(part)
+
+    def _key(self, raw: Mapping[str, Any]) -> str:
+        uid = raw.get("uid")
+        if isinstance(uid, str) and uid:
+            return f"{self.folder}#{uid}"
+        return f"{self.folder}#title:{raw['title']}"
+
+    def _index(self) -> None:
         seen: set[str] = set()
-        for raw in data:
+        #: Each block's page and whether it is one line; only the ones a
+        #: reference names are kept.
+        held: dict[str, tuple[_Page, bool]] = {}
+        for raw in self._raw_pages():
             if not isinstance(raw, dict) or not isinstance(raw.get("title"), str):
                 self.invalid += 1
                 continue
             title = raw["title"]
-            raw_uid = raw.get("uid")
-            uid = raw_uid if isinstance(raw_uid, str) else ""
-            key = f"{self.folder}#{uid}" if uid else f"{self.folder}#title:{title}"
+            key = self._key(raw)
             if key in seen:
                 self.invalid += 1
                 continue
@@ -194,52 +262,45 @@ class _GraphMapper:
                 self.empty.append(title)
                 continue
             display = f"{self.folder}/{_title_path(title)}.md"
-            self.pages.append(
-                _Page(
-                    title=title,
-                    uid=uid,
-                    data=raw,
-                    key=key,
-                    display_path=display,
-                    permalink=import_permalink(NAME, display, key=key),
-                )
+            page = _Page(
+                title=title,
+                key=key,
+                display_path=display,
+                permalink=import_permalink(NAME, display, key=key),
             )
-        self.by_title = {page.title: page for page in self.pages}
-        self.blocks: dict[str, _BlockTarget] = {}
-        self.referenced: set[str] = set()
-        self._index()
-
-    # -- indexes ------------------------------------------------------------
-
-    def _index(self) -> None:
-        for page in self.pages:
-            for block in _walk(page.data):
+            self.pages[key] = self.by_title[title] = page
+            for block in _walk(raw):
+                text = block.get("string")
+                if not isinstance(text, str):
+                    continue
                 uid = block.get("uid")
-                text = block.get("string")
-                if isinstance(uid, str) and uid and isinstance(text, str):
-                    self.blocks[uid] = _BlockTarget(
-                        permalink=page.permalink,
-                        title=page.title,
-                        anchor=_anchor(uid),
-                        single_line="\n" not in text.strip(),
-                    )
-        for page in self.pages:
-            for block in _walk(page.data):
-                text = block.get("string")
-                if isinstance(text, str) and "((" in text:
-                    outside_code(text, self._collect_refs)
+                if isinstance(uid, str) and uid:
+                    held[uid] = (page, "\n" not in text.strip())
+                if "((" in text:
+                    outside_code(_close_fences(text), self._collect_refs)
+        self.referenced &= held.keys()
+        for uid in self.referenced:
+            page, single_line = held[uid]
+            self.blocks[uid] = _BlockTarget(
+                permalink=page.permalink,
+                title=page.title,
+                anchor=_anchor(uid),
+                single_line=single_line,
+            )
 
     def _collect_refs(self, text: str) -> str:
-        for match in _BLOCK_REF_RE.finditer(text):
-            if match.group(1) in self.blocks:
-                self.referenced.add(match.group(1))
+        self.referenced.update(match.group(1) for match in _BLOCK_REF_RE.finditer(text))
         return text
 
     # -- mapping --------------------------------------------------------------
 
     def run(self) -> Iterator[MappedNote | SkippedItem]:
-        for page in self.pages:
-            yield self._note(page)
+        waiting = dict(self.pages)
+        for raw in self._raw_pages():
+            if isinstance(raw, dict) and isinstance(raw.get("title"), str):
+                page = waiting.pop(self._key(raw), None)  # the first of its key
+                if page is not None:
+                    yield self._note(page, raw)
         if self.empty:
             listed = ", ".join(repr(title) for title in self.empty[:_EMPTY_LISTED])
             more = len(self.empty) - _EMPTY_LISTED
@@ -256,11 +317,11 @@ class _GraphMapper:
                 f"title, or repeating the uid of an earlier page, were not imported",
             )
 
-    def _note(self, page: _Page) -> MappedNote:
-        body = "\n".join(self._render(page.data.get("children") or []))
+    def _note(self, page: _Page, raw: Mapping[str, Any]) -> MappedNote:
+        body = "\n".join(self._render(raw.get("children") or []))
         body = re.sub(r"\n{3,}", "\n\n", body).strip("\n")
-        created = page.data.get("create-time")
-        updated = _latest_edit(page.data)
+        created = raw.get("create-time")
+        updated = _latest_edit(raw)
         times = source_times(
             # The file's mtime is the export time, never a page's time.
             replace(self.item, mtime=None),
@@ -323,8 +384,7 @@ class _GraphMapper:
     # -- markup ---------------------------------------------------------------
 
     def _convert(self, text: str) -> str:
-        text = _CLOSING_FENCE_RE.sub(lambda match: f"{match.group(1)}\n```", text)
-        text = outside_code(text, self._convert_segment)
+        text = outside_code(_close_fences(text), self._convert_segment)
         return _attribute(text)
 
     def _convert_segment(self, text: str) -> str:
@@ -389,6 +449,11 @@ class _GraphMapper:
         if not target.single_line:
             return f"[[{target.permalink}|{target.title}]]"
         return f"![[{target.permalink}#^{target.anchor}]]"
+
+
+def _close_fences(text: str) -> str:
+    """A closing code fence on a line of its own, as Markdown wants it."""
+    return _CLOSING_FENCE_RE.sub(lambda match: f"{match.group(1)}\n```", text)
 
 
 def _outside_components(text: str, transform: Any) -> str:

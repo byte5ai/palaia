@@ -301,6 +301,22 @@ async def test_notes_added_while_reading_are_read_too(tmp_path: Path, engine: Va
     assert set(_staged(jobs, await _preview(jobs))) == {"a.md", "late.md"}
 
 
+async def test_a_folder_that_gives_the_same_page_for_ever_ends_the_reading(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    service = FakeBasicMemory("current", {"a.md": _note("A"), "b.md": _note("B")})
+    ordinary = service._page
+
+    def page(files: dict[str, str], folder: str, number: int, size: int) -> dict[str, Any]:
+        assert number < 5
+        return {**ordinary(files, folder, 1, size), "has_more": True}
+
+    service._page = page  # type: ignore[method-assign]
+    job = await _preview(_jobs(tmp_path, engine, service))
+    assert not job.staged
+    assert job.error is not None and "rather than a part" in job.error
+
+
 async def test_several_projects_become_folders(tmp_path: Path, engine: VaultEngine) -> None:
     service = FakeBasicMemory("paged", {"a.md": _note("A")})
     service.projects["side/work"] = {"a.md": _note("Other A")}
@@ -353,6 +369,63 @@ async def test_a_short_failure_is_tried_again_and_a_lasting_one_can_be_resumed(
     lasting = False
     job = await _preview(jobs, job)
     assert (job.error, len(_staged(jobs, job))) == (None, 2)
+
+
+async def test_a_reading_that_is_cancelled_stops_and_leaves_nothing(
+    tmp_path: Path, engine: VaultEngine
+) -> None:
+    service = FakeBasicMemory("current", {"a.md": _note("A"), "b.md": _note("B")})
+    jobs = _jobs(tmp_path, engine, service)
+    reading = asyncio.Event()
+    ordinary = service.call
+
+    async def call(tool: str, arguments: dict[str, Any]) -> Any:
+        if tool == "bm_read" and "b.md" in arguments["identifier"]:
+            reading.set()
+            await asyncio.Event().wait()  # for ever
+        return await ordinary(tool, arguments)
+
+    service.call = call  # type: ignore[method-assign]
+    job = await jobs.create(
+        vault="work", source="basic-memory", transport="live", origin="My notes", server="bm"
+    )
+    await jobs.preview(job.id)
+    await asyncio.wait_for(reading.wait(), 10)
+    job = await asyncio.wait_for(jobs.cancel(job.id), 10)
+    assert (job.state, job.staged, job.error) == ("cancelled", False, None)
+    assert jobs._tasks == {}
+    assert _staged(jobs, job) == {}
+    # Also as stored: a restart does not take it up again.
+    again = _jobs(tmp_path, engine, service)
+    await again.start()
+    assert again.get(job.id).state == "cancelled"
+
+
+async def test_a_preview_that_has_read_everything_is_still_not_cancelled(
+    tmp_path: Path, engine: VaultEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From there on its threads read the staged files."""
+    jobs = _jobs(tmp_path, engine, FakeBasicMemory("current", {"a.md": _note("A")}))
+    mapping, hold = threading.Event(), threading.Event()
+    ordinary = jobs._load_staged
+
+    def load(job: ImportJob, folder: Path) -> Any:
+        mapping.set()
+        hold.wait(10)
+        return ordinary(job, folder)
+
+    monkeypatch.setattr(jobs, "_load_staged", load)
+    job = await jobs.create(
+        vault="work", source="basic-memory", transport="live", origin="My notes", server="bm"
+    )
+    await jobs.preview(job.id)
+    await asyncio.to_thread(mapping.wait, 10)
+    try:
+        with pytest.raises(ImportJobError, match="a preview of this import is running"):
+            await jobs.cancel(job.id)
+    finally:
+        hold.set()
+    assert (await jobs.wait(job.id, 60)).preview_counts is not None
 
 
 async def test_a_restart_while_reading_leaves_a_job_that_reads_again(

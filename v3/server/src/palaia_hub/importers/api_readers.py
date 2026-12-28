@@ -23,17 +23,18 @@ Honcho     ``POST /v3/workspaces/list`` and ``.../conclusions/list``, by
 OpenViking ``GET /api/v1/fs/ls`` for the users and their peers, ``POST
            /api/v1/pack/export`` for the memories of each
 Roam       ``POST /api/graph/{graph}/q`` for the pages, ``/pull-many`` for
-           their blocks (as Roam's own backend SDK calls them)
+           their blocks (as Roam's own backend SDK calls them); a large
+           graph becomes several files, which the import takes as one
 ========== =================================================================
 """
 
 from __future__ import annotations
 
+import asyncio
 import io
 import re
 import zipfile
 from collections.abc import AsyncIterator, Mapping
-from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
@@ -44,10 +45,21 @@ from .api_live import (
     file_name,
     in_files,
     json_item,
+    json_size,
     plain_base,
+    record_items,
     segment,
 )
-from .live import LiveImportError, LiveItem, Progress
+from .items import (
+    BOUNDED_METHODS,
+    COMPRESSION_REASON,
+    JOB_LIMITS,
+    ZIP_READ_ERRORS,
+    too_large,
+    zip_mtime,
+)
+from .live import LiveImportError, LiveItem, Page, Progress, total_of, whole_listing
+from .roam_source import part_name
 
 _PAGE = 100
 #: One segment of a request path, as :func:`segment` writes it.
@@ -114,39 +126,50 @@ class HindsightReader(_Bearer):
     )
 
     async def read(self, service: ApiService, progress: Progress) -> AsyncIterator[LiveItem]:
-        banks: dict[str, None] = {}
-        while True:
-            answer = await service.ask(
-                "GET", "/v1/default/banks", params={"limit": _PAGE, "offset": len(banks)}
-            )
-            before = len(banks)
-            for bank in service.records(answer, "banks"):
-                if not isinstance(bank, dict) or not _text(bank.get("bank_id")):
-                    raise service.unexpected()
-                banks[bank["bank_id"]] = None
-            if len(banks) == before:
-                service.check_total(len(banks), answer.get("total"))
-                break
+        async def bank_page(_number: int, offset: int) -> Page:
+            params = {"limit": _PAGE, "offset": offset}
+            answer = await service.ask("GET", "/v1/default/banks", params=params)
+            ids = [
+                _text(bank.get("bank_id")) if isinstance(bank, dict) else ""
+                for bank in service.records(answer, "banks")
+            ]
+            if not all(ids):
+                raise service.unexpected()
+            return Page(ids, total_of(answer.get("total")), last=not ids)
+
         folders: set[str] = set()
         done = 0
-        for bank_id in banks:
-            folder = file_name(bank_id, folders)
-            path = f"/v1/default/banks/{segment(bank_id)}/memories/list"
-            seen: set[str] = set()
-            offset = 0
-            while True:
-                answer = await service.ask("GET", path, params={"limit": _PAGE, "offset": offset})
-                units = service.records(answer, "items")
-                if not units:
-                    service.check_total(len(seen), answer.get("total"))
-                    break
-                yield json_item(f"{folder}/memories-{offset}.json", answer)
-                seen.update(str(u.get("id")) for u in units if isinstance(u, dict))
-                offset += len(units)
-                done += len(units)
-                await progress(done, max(done, done - offset + _count(answer.get("total"))))
+        async for bank_ids, _total in whole_listing(service.name, bank_page, set()):
+            for bank_id in bank_ids:
+                folder = file_name(bank_id, folders)
+                held = 0
+                async for page, units, total in self._units(service, bank_id):
+                    for item in record_items(
+                        f"{folder}/memories-{held}.json", page, "items", units
+                    ):
+                        yield item
+                    held += len(units)
+                    done += len(units)
+                    await progress(done, max(done, done - held + total))
         if not done:
             raise _nothing(service)
+
+    async def _units(
+        self, service: ApiService, bank_id: str
+    ) -> AsyncIterator[tuple[dict[str, Any], list[Any], int]]:
+        """The memories of a bank not read before, each time with the page
+        they are on and the number the bank holds."""
+        path = f"/v1/default/banks/{segment(bank_id)}/memories/list"
+        page: dict[str, Any] = {}
+
+        async def fetch(_number: int, offset: int) -> Page:
+            nonlocal page
+            page = await service.ask("GET", path, params={"limit": _PAGE, "offset": offset})
+            units = service.records(page, "items")
+            return Page(units, total_of(page.get("total")), last=not units)
+
+        async for units, total in whole_listing(service.name, fetch, set()):
+            yield page, units, total
 
 
 def _count(value: Any) -> int:
@@ -165,29 +188,30 @@ class Mem0Reader(_Bearer):
     async def read(self, service: ApiService, progress: Progress) -> AsyncIterator[LiveItem]:
         seen: set[str] = set()
         for owner in ("user_id", "agent_id", "app_id", "run_id"):
-            page, listed = 1, set[str]()
-            while True:
+            answer: dict[str, Any] = {}
+
+            async def fetch(number: int, _offset: int, owner: str = owner) -> Page:
+                nonlocal answer
                 answer = await service.ask(
                     "POST",
                     "/v3/memories/",
-                    params={"page": page, "page_size": _PAGE},
+                    params={"page": number, "page_size": _PAGE},
                     body={"filters": {owner: "*"}, "show_expired": True},
                 )
                 records = service.records(answer, "results")
-                ids = {str(r.get("id")) for r in records if isinstance(r, dict)}
-                if records:
-                    # A memory of a user and an agent is in both listings:
-                    # the import takes it once, by its id.
-                    yield json_item(f"{owner}-{page:04d}.json", answer)
-                listed |= ids
-                seen |= ids
-                await progress(len(seen), max(len(seen), _count(answer.get("count"))))
-                if not answer.get("next"):
-                    service.check_total(len(listed), answer.get("count"))
-                    break
-                if not records:
+                more = bool(answer.get("next"))
+                if more and not records:
                     raise service.unexpected()
-                page += 1
+                return Page(records, total_of(answer.get("count")), last=not more)
+
+            files = 0
+            # A memory of a user and an agent is in both listings: ``seen``
+            # hands it out once.
+            async for records, total in whole_listing(service.name, fetch, seen):
+                files += 1
+                for item in record_items(f"{owner}-{files:04d}.json", answer, "results", records):
+                    yield item
+                await progress(len(seen), max(len(seen), total))
         if not seen:
             raise _nothing(service)
 
@@ -261,7 +285,11 @@ class ZepReader(_Bearer):
                 read += len(records)
                 for part, group in enumerate(in_files(records), 1):
                     if group:
-                        yield json_item(f"{name}/{kind}-{part:03d}.json", {**head, kind: group})
+                        yield json_item(
+                            f"{name}/{kind}-{part:03d}.json",
+                            {**head, kind: group},
+                            required=len(group) > 1,
+                        )
             await progress(number, len(graphs))
         if not read:
             raise _nothing(service)
@@ -274,24 +302,25 @@ class SupermemoryReader(_Bearer):
     routes: tuple[Route, ...] = (_route("GET", r"/ns"), _route("POST", rf"/ns/{_ID}/list/memories"))
 
     async def read(self, service: ApiService, progress: Progress) -> AsyncIterator[LiveItem]:
-        namespaces: dict[str, None] = {}
-        number = 1
-        while True:
+        async def fetch(number: int, _offset: int) -> Page:
             answer = await service.ask("GET", "/ns", params={"page": number, "limit": _PAGE})
-            found = service.records(answer, "namespaces")
+            found = [
+                _text(entry.get("namespace")) if isinstance(entry, dict) else ""
+                for entry in service.records(answer, "namespaces")
+            ]
             paging = answer.get("pagination")
-            if not isinstance(paging, dict):
+            if not isinstance(paging, dict) or not all(found):
                 raise service.unexpected()
-            for entry in found:
-                if not isinstance(entry, dict) or not _text(entry.get("namespace")):
-                    raise service.unexpected()
-                namespaces[entry["namespace"]] = None
-            if not paging.get("hasMore"):
-                service.check_total(len(namespaces), paging.get("totalItems"))
-                break
-            if not found:
+            more = bool(paging.get("hasMore"))
+            if more and not found:
                 raise service.unexpected()
-            number += 1
+            return Page(found, total_of(paging.get("totalItems")), last=not more)
+
+        namespaces = [
+            namespace
+            async for found, _total in whole_listing(service.name, fetch, set())
+            for namespace in found
+        ]
         names: set[str] = set()
         done = 0
         for namespace in namespaces:
@@ -311,8 +340,13 @@ class SupermemoryReader(_Bearer):
                 if number == 0:  # pages asked for by cursor carry no count
                     total = (page.get("pagination") or {}).get("totalItems")
                 number += 1
-                if memories:
-                    yield json_item(f"{name}-{number:04d}.json", {**page, "namespace": namespace})
+                for item in record_items(
+                    f"{name}-{number:04d}.json",
+                    {**page, "namespace": namespace},
+                    "memories",
+                    memories,
+                ):
+                    yield item
                 ids.update(str(m.get("id")) for m in memories if isinstance(m, dict))
                 done += len(memories)
                 await progress(done, max(done, done - len(ids) + _count(total)))
@@ -332,30 +366,30 @@ class HonchoReader(_Bearer):
         _route("GET", rf"/v3/workspaces/{_ID}/peers/{_ID}/card"),
     )
 
-    async def _pages(self, service: ApiService, path: str) -> AsyncIterator[Any]:
-        number, ids = 1, set[str]()
-        while True:
+    async def _pages(self, service: ApiService, path: str) -> AsyncIterator[tuple[Any, list[Any]]]:
+        """Every entry of a listing once: a page, and what is new on it."""
+        answer: Any = None
+
+        async def fetch(number: int, _offset: int) -> Page:
+            nonlocal answer
             # Oldest first: what is added meanwhile lands on the last page.
             answer = await service.ask(
                 "POST", path, params={"page": number, "size": _PAGE, "reverse": "true"}, body={}
             )
             items = service.records(answer, "items")
-            ids.update(str(entry.get("id")) for entry in items if isinstance(entry, dict))
-            if items:
-                yield answer
-            if len(items) < _PAGE:
-                if number == 1 or items:
-                    # An empty last page names an upper bound, not a count.
-                    if answer.get("total_kind", "exact") == "exact":
-                        service.check_total(len(ids), answer.get("total"))
-                return
-            number += 1
+            # An empty last page names an upper bound, not a count.
+            exact = answer.get("total_kind", "exact") == "exact" and (number == 1 or items)
+            total = total_of(answer.get("total")) if exact else None
+            return Page(items, total, last=len(items) < _PAGE)
+
+        async for items, _total in whole_listing(service.name, fetch, set()):
+            yield answer, items
 
     async def read(self, service: ApiService, progress: Progress) -> AsyncIterator[LiveItem]:
         workspaces = [
             _text(entry.get("id")) if isinstance(entry, dict) else ""
-            async for page in self._pages(service, "/v3/workspaces/list")
-            for entry in page["items"]
+            async for _page, items in self._pages(service, "/v3/workspaces/list")
+            for entry in items
         ]
         if not all(workspaces):
             raise service.unexpected()
@@ -366,22 +400,26 @@ class HonchoReader(_Bearer):
             at = f"/v3/workspaces/{segment(workspace)}"
             pairs: dict[tuple[str, str], None] = {}
             number = 0
-            async for page in self._pages(service, f"{at}/conclusions/list"):
+            async for page, items in self._pages(service, f"{at}/conclusions/list"):
                 number += 1
-                yield json_item(
-                    f"{folder}/conclusions-{number:04d}.json", {**page, "workspace": workspace}
-                )
-                for entry in page["items"]:
+                for item in record_items(
+                    f"{folder}/conclusions-{number:04d}.json",
+                    {**page, "workspace": workspace},
+                    "items",
+                    items,
+                ):
+                    yield item
+                for entry in items:
                     if isinstance(entry, dict):
                         observer = _text(entry.get("observer_id"))
                         observed = _text(entry.get("observed_id"))
                         if observer and observed:
                             pairs[observer, observed] = None
-                found += len(page["items"])
-                done += len(page["items"])
+                found += len(items)
+                done += len(items)
                 await progress(done, max(done, _count(page.get("total"))))
-            async for page in self._pages(service, f"{at}/peers/list"):
-                for peer in page["items"]:
+            async for _page, items in self._pages(service, f"{at}/peers/list"):
+                for peer in items:
                     if not isinstance(peer, dict) or not _text(peer.get("id")):
                         raise service.unexpected()
                     pairs[peer["id"], peer["id"]] = None
@@ -423,9 +461,8 @@ class OpenVikingReader(_Bearer):
     async def _folders(self, service: ApiService, uri: str) -> list[str]:
         """The names of the folders directly under ``uri``; none if it is
         not there."""
-        names: list[str] = []
-        offset = 0
-        while True:
+
+        async def fetch(_number: int, offset: int) -> Page:
             answer = await service.ask(
                 "GET",
                 "/api/v1/fs/ls",
@@ -433,16 +470,19 @@ class OpenVikingReader(_Bearer):
                 missing={"result": []},
             )
             entries = service.records(answer, "result")
-            for entry in entries:
-                if not isinstance(entry, dict) or not _text(entry.get("name")):
-                    raise service.unexpected()
-                if entry.get("isDir"):
-                    names.append(entry["name"].strip("/"))
-            if not answer.get("has_more"):
-                return names
-            if not entries:
+            if not all(isinstance(e, dict) and _text(e.get("name")) for e in entries):
                 raise service.unexpected()
-            offset += len(entries)
+            more = bool(answer.get("has_more"))
+            if more and not entries:
+                raise service.unexpected()
+            return Page([(e["name"], bool(e.get("isDir"))) for e in entries], None, last=not more)
+
+        return [
+            name.strip("/")
+            async for entries, _total in whole_listing(service.name, fetch, set())
+            for name, is_folder in entries
+            if is_folder
+        ]
 
     async def read(self, service: ApiService, progress: Progress) -> AsyncIterator[LiveItem]:
         owners: list[str] = []
@@ -457,43 +497,78 @@ class OpenVikingReader(_Bearer):
         names: set[str] = set()
         await progress(0, len(owners))
         for number, owner in enumerate(owners, 1):
+            uri = f"{owner}/memories"
             data = await service.raw(
                 "POST",
                 "/api/v1/pack/export",
-                body={"uri": f"{owner}/memories", "include_vectors": False, "wait": True},
+                body={"uri": uri, "include_vectors": False, "wait": True},
             )
             name = file_name(owner.removeprefix("viking://user/"), names)
-            for item in _unpack(service, data, name):
+            async for item in _unpack(service, data, name, uri):
                 yield item
             await progress(number, len(owners))
         if not owners:
             raise _nothing(service)
 
 
-def _unpack(service: ApiService, data: bytes, folder: str) -> list[LiveItem]:
-    """The files of a package, under ``folder``. Paths are checked by the job."""
-    items: list[LiveItem] = []
+#: The most a package may unpack to, and the most files it may hold.
+MAX_UNPACKED_BYTES = 1024 * 1024 * 1024
+_MANIFEST = "_ovpack/manifest.json"
+
+
+async def _unpack(
+    service: ApiService, data: bytes, folder: str, uri: str
+) -> AsyncIterator[LiveItem]:
+    """The files of a package, under ``folder``, one at a time: each is
+    unpacked in a thread when it is asked for, so other requests go on and
+    memory holds one of them. Paths are checked by the job."""
+
+    def by_hand(what: str) -> LiveImportError:
+        return LiveImportError(
+            f"{service.name} {what}, so palaia imported nothing rather than a part. Check "
+            f"again; if it happens again, run 'ov export {uri} memories.ovpack' where "
+            f"OpenViking runs and import that file here instead."
+        )
+
+    def read(archive: zipfile.ZipFile, entry: zipfile.ZipInfo) -> bytes:
+        with archive.open(entry) as handle:
+            # Never more than it declares, whatever it unpacks to.
+            return handle.read(entry.file_size)
+
+    damaged = "sent a damaged package"
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            for entry in archive.infolist():
-                if entry.is_dir():
-                    continue
+        archive = await asyncio.to_thread(zipfile.ZipFile, io.BytesIO(data))
+    except ZIP_READ_ERRORS as exc:
+        raise by_hand(damaged) from exc
+    with archive:
+        entries = [entry for entry in archive.infolist() if not entry.is_dir()]
+        if not any(entry.filename.endswith(_MANIFEST) for entry in entries):
+            raise service.unexpected()
+        limit = JOB_LIMITS.max_item_bytes
+        size = sum(entry.file_size for entry in entries if entry.file_size <= limit)
+        if size > MAX_UNPACKED_BYTES or len(entries) > JOB_LIMITS.max_items:
+            raise by_hand(
+                f"sent a package that is too large to read directly ({len(entries)} files, "
+                f"{size // (1024 * 1024)} MB unpacked)"
+            )
+        for entry in entries:
+            path = f"{folder}/{entry.filename}"
+            if entry.file_size > limit:
+                yield LiveItem(path, reason=too_large(entry.file_size, JOB_LIMITS))
+            elif entry.compress_type not in BOUNDED_METHODS:
+                yield LiveItem(path, reason=COMPRESSION_REASON)
+            else:
                 try:
-                    stamp = datetime(*entry.date_time, tzinfo=UTC)
-                except ValueError:
-                    stamp = None
-                if entry.file_size > 16 * 1024 * 1024:
-                    items.append(LiveItem(f"{folder}/{entry.filename}", reason="larger than 16 MB"))
-                    continue
-                with archive.open(entry) as handle:
-                    # Never more than it declares, whatever it unpacks to.
-                    content = handle.read(entry.file_size)
-                items.append(LiveItem(f"{folder}/{entry.filename}", content=content, mtime=stamp))
-    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError, EOFError) as exc:
-        raise service.unexpected() from exc
-    if not any(item.path.endswith("_ovpack/manifest.json") for item in items):
-        raise service.unexpected()
-    return items
+                    content = await asyncio.to_thread(read, archive, entry)
+                except ZIP_READ_ERRORS as exc:
+                    raise by_hand(damaged) from exc
+                yield LiveItem(path, content=content, mtime=zip_mtime(entry))
+
+
+PAGE_TOO_LARGE_REASON = (
+    "this page alone is larger than palaia takes (16 MB). Move part of its blocks to another "
+    "page in Roam, then import again; what is already imported stays as it is"
+)
 
 
 class RoamReader(_Bearer):
@@ -553,6 +628,8 @@ class RoamReader(_Bearer):
         if not uids:
             raise _nothing(service)
         await progress(0, len(uids))
+        name = file_name(graph, set())
+        files = read = 0
         pages: list[dict[str, Any]] = []
         for start in range(0, len(uids), self._BATCH):
             batch = uids[start : start + self._BATCH]
@@ -565,10 +642,20 @@ class RoamReader(_Bearer):
             got = [self._block(service, entry) for entry in service.records(answer, "result")]
             if {page.get("uid") for page in got} != set(batch):
                 raise service.unexpected()
-            pages += got
-            await progress(len(pages), len(uids))
-        # One file, as Roam exports it: references cross all pages.
-        yield json_item(f"{file_name(graph, set())}.json", pages)
+            read += len(got)
+            for page in got:
+                if json_size(page) > JOB_LIMITS.max_item_bytes:
+                    yield LiveItem(f"{name}/{page.get('title')}.json", reason=PAGE_TOO_LARGE_REASON)
+                else:
+                    pages.append(page)
+            # A full file is handed over at once; the last one may still grow.
+            *full, pages = in_files(pages)
+            for group in full:
+                files += 1
+                yield json_item(part_name(name, files), group)
+            await progress(read, len(uids))
+        if pages:
+            yield json_item(part_name(name, files + 1), pages)
 
     def _block(self, service: ApiService, raw: Any) -> dict[str, Any]:
         """A pulled page or block in the words of the JSON export."""

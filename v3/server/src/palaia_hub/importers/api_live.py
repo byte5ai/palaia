@@ -20,17 +20,17 @@ import contextlib
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
 
 from ..netroute.transport import routed_client
 from ..upstream.service import is_header_text, one_line
 from . import live
-from .live import CALL_ATTEMPTS, LiveImportError, LiveItem, Progress
+from .live import CALL_ATTEMPTS, LiveImportError, LiveItem, Progress, too_few, total_of
 
 logger = logging.getLogger("palaia_hub.importers.api_live")
 
@@ -157,6 +157,8 @@ class ApiService:
                 if failed < CALL_ATTEMPTS:
                     await asyncio.sleep(live.RETRY_DELAYS[failed - 1])
                     continue
+            if 300 <= status < 400:
+                raise self._redirected(status, headers.get("location", ""), path)
             raise self._refusal(status)
 
     async def _send(
@@ -186,6 +188,33 @@ class ApiService:
                         )
                 return response.status_code, response.headers, bytes(data)
         raise self.unexpected()
+
+    def _redirected(self, status: int, location: str, path: str) -> LiveImportError:
+        """The service answered ``path`` with a redirect palaia does not
+        follow: where it leads, without what the address may carry."""
+        base = self._moved or self.base
+        try:
+            target = urlsplit(urljoin(base + path, location))
+            host = f"{target.hostname}:{target.port}" if target.port else target.hostname
+        except ValueError:
+            return self.unexpected()
+        if self.redirect_re is not None or not location or not host:
+            return self.unexpected()
+        at = f"{target.scheme}://{host}"
+        if target.path.rstrip("/").endswith(path.rstrip("/")):
+            moved = at + target.path.rstrip("/").removesuffix(path.rstrip("/")).rstrip("/")
+            if moved != base:
+                return LiveImportError(
+                    f"{self.name} has moved: it sends palaia on to {moved} ({status}). palaia "
+                    f"does not follow, so that your key goes only to an address you entered. "
+                    f"Nothing was imported. If you trust the new address, start a new import "
+                    f"and enter it."
+                )
+        return LiveImportError(
+            f"{self.name} sends palaia on to {at}{target.path} ({status}) instead of answering, "
+            f"as a sign-in page or another website does. Nothing was imported. Enter the "
+            f"address of the tool's API in a new import."
+        )
 
     def _refusal(self, status: int) -> LiveImportError:
         if status in (401, 403):
@@ -224,12 +253,9 @@ class ApiService:
 
     def check_total(self, read: int, total: Any) -> None:
         """Fails when fewer records were read than the service counts."""
-        if isinstance(total, int) and not isinstance(total, bool) and read < total:
-            raise LiveImportError(
-                f"{self.name} counts {total} entries but gave palaia only {read}, so palaia "
-                f"imported nothing rather than a part. If something was deleted there "
-                f"meanwhile, check again."
-            )
+        counted = total_of(total)
+        if counted is not None and read < counted:
+            raise too_few(self.name, read, counted)
 
 
 def _wait_of(headers: httpx.Headers, attempt: int) -> float:
@@ -254,10 +280,30 @@ def file_name(value: str, taken: set[str]) -> str:
     return unique
 
 
-def json_item(path: str, document: Any) -> LiveItem:
-    """``document`` as the export file ``path``; losing it loses many records."""
-    data = json.dumps(document, ensure_ascii=False, indent=1).encode("utf-8", "replace")
-    return LiveItem(path, content=data, required=True)
+def _encoded(value: Any) -> bytes:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
+
+
+def json_size(value: Any) -> int:
+    """How many bytes ``value`` takes in a file of :func:`json_item`."""
+    return len(_encoded(value))
+
+
+def json_item(path: str, document: Any, *, required: bool = True) -> LiveItem:
+    """``document`` as the export file ``path``; losing it loses many
+    records, unless it holds a single one (not ``required``)."""
+    return LiveItem(path, content=_encoded(document), required=required)
+
+
+def record_items(
+    path: str, document: Mapping[str, Any], key: str, records: Sequence[Any]
+) -> Iterator[LiveItem]:
+    """The page ``document`` with ``records`` under ``key``, as one export
+    file or, when they are too large for one, as several."""
+    for part, group in enumerate(in_files(records), 1):
+        if group:
+            name = path if part == 1 else f"{path.removesuffix('.json')}-part{part}.json"
+            yield json_item(name, {**document, key: group}, required=len(group) > 1)
 
 
 def in_files(records: Sequence[Any]) -> list[list[Any]]:
@@ -265,7 +311,7 @@ def in_files(records: Sequence[Any]) -> list[list[Any]]:
     groups: list[list[Any]] = [[]]
     size = 0
     for record in records:
-        length = len(json.dumps(record, ensure_ascii=False))
+        length = json_size(record)
         if groups[-1] and size + length > FILE_BYTES:
             groups.append([])
             size = 0
@@ -334,7 +380,9 @@ __all__ = [
     "file_name",
     "in_files",
     "json_item",
+    "json_size",
     "open_service",
     "plain_base",
+    "record_items",
     "segment",
 ]

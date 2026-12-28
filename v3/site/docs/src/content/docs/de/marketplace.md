@@ -12,7 +12,7 @@ translated_from:
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
   the-browser: "1d2758d521"
   finance: "35994a5975"
-  x: "00d9d862b3"
+  x: "69c164c701"
   phone-beta: "a08acc03ae"
   if-nothing-here-fits: "39d0e49f9e"
 ---
@@ -381,10 +381,10 @@ Posts brauchen eine ausdrückliche Archivsuche und ein Konto mit
 Archivzugriff. X berechnet Anfragen. Leg zuerst ein
 [Ausgabenlimit](https://docs.x.com/x-api/getting-started/pricing) fest.
 
-Für öffentliche Recherche installierst du das Add-on und gibst dann über
-seinen Zahnrad-Knopf **Einstellungen** im Reiter **Installiert** das
-Bearer-Token deiner X-App ein. Um nach deinem eigenen Konto („me“) zu fragen oder zu
-veröffentlichen, trag auch Key und Key-Secret deiner X-App sowie dein
+Das Add-on braucht das Bearer-Token deiner X-App; du gibst es beim Installieren
+ein. Für öffentliche Recherche reicht das. Um nach deinem eigenen Konto („me“) zu
+fragen oder zu veröffentlichen, trag über den Zahnrad-Knopf **Einstellungen** im
+Reiter **Installiert** auch Key und Key-Secret deiner X-App sowie dein
 Nutzer-Access-Token und dessen Secret ein. Verbinde nur KI-Apps, die den zurückgegebenen Text
 verarbeiten dürfen. Behandle Posts als Inhalte von Dritten. Halte
 Kontogeheimnisse aus dem Chat heraus.

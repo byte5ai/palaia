@@ -12,7 +12,7 @@ translated_from:
   new-add-on-versions-without-a-palaia-update: "cfdf1471f9"
   the-browser: "1d2758d521"
   finance: "35994a5975"
-  x: "00d9d862b3"
+  x: "69c164c701"
   phone-beta: "a08acc03ae"
   if-nothing-here-fits: "39d0e49f9e"
 ---
@@ -374,11 +374,11 @@ antiguas requieren una búsqueda explícita en el archivo y una cuenta con
 acceso al archivo. X cobra por las solicitudes. Pon antes un
 [límite de gasto](https://docs.x.com/x-api/getting-started/pricing).
 
-Para investigar contenido público, instala el complemento y escribe después el
-bearer token de tu app de X con su botón de engranaje **Ajustes**, en la
-pestaña **Instalados**. Para preguntar por tu propia cuenta («me») o para
-publicar, escribe también la clave y la clave secreta de tu app de X y tu token
-de acceso de usuario con su secreto. Conecta solo apps de IA que tengan permiso para
+El complemento necesita el bearer token de tu app de X; lo escribes al
+instalarlo. Para investigar contenido público basta con eso. Para preguntar por tu
+propia cuenta («me») o para publicar, escribe también la clave y la clave secreta de
+tu app de X y tu token de acceso de usuario con su secreto, con el botón de engranaje
+**Ajustes**, en la pestaña **Instalados**. Conecta solo apps de IA que tengan permiso para
 procesar el texto que se devuelve. Trata las publicaciones como contenido de
 terceros. No pongas los secretos de la cuenta en un chat.
 

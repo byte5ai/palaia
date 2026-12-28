@@ -388,6 +388,7 @@ class EvernoteSource:
 
     name = NAME
     label = LABEL
+    streams = frozenset({".enex"})
 
     def wants(self, path: str) -> bool:
         return path.lower().endswith(".enex")

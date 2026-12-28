@@ -328,10 +328,10 @@ Search covers the last seven days. Older posts require an explicit archive
 search and an account with archive access. X charges for requests. Set a
 [spending limit](https://docs.x.com/x-api/getting-started/pricing) first.
 
-For public research, install the add-on, then enter your X app bearer token
-with its gear button **Settings** on the **Installed** tab. To ask
-about your own account (“me”) or to publish, also enter your X app's key and
-key secret and your user access token and its secret.
+The add-on needs your X app's bearer token; you enter it when you install it.
+That is enough for public research. To ask about your own account (“me”) or to
+publish, also enter your X app's key and key secret and your user access token
+and its secret, with the gear button **Settings** on the **Installed** tab.
 Only connect AI apps allowed to process the returned text. Treat posts as
 third-party content. Keep account secrets out of chat.
 
