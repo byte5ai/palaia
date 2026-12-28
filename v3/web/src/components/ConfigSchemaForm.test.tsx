@@ -140,13 +140,13 @@ function Harness({
   schema = SERVICES,
   initial = { services: "frankfurter, kraken" },
   storedSecrets,
-  collapseOptional,
+  requiredOnly,
   onValues,
 }: {
   schema?: MarketConfigSchema;
   initial?: ConfigFormValues;
   storedSecrets?: string[];
-  collapseOptional?: boolean;
+  requiredOnly?: boolean;
   onValues?: (values: ConfigFormValues) => void;
 }) {
   const [values, setValues] = useState<ConfigFormValues>(initial);
@@ -156,7 +156,7 @@ function Harness({
       values={values}
       storedSecrets={storedSecrets}
       onClearedChange={storedSecrets ? vi.fn() : undefined}
-      collapseOptional={collapseOptional}
+      requiredOnly={requiredOnly}
       onChange={(next) => {
         setValues(next);
         onValues?.(next);
@@ -245,18 +245,36 @@ describe("ConfigSchemaForm ordered-list (SPEC-304)", () => {
     expect(screen.getAllByLabelText(/coinTracking secret/i)).toHaveLength(1);
   });
 
-  it("folds the fields that are not required under More settings", () => {
+  it("leaves out what is not required before an install", () => {
     const schema: MarketConfigSchema = { ...SERVICES, required: ["region"] };
-    render(<Harness schema={schema} collapseOptional />);
+    render(<Harness schema={schema} requiredOnly />);
     expect(screen.getByLabelText(/^region/i)).toBeVisible();
-    expect(screen.getByRole("checkbox", { name: /kraken/i })).not.toBeVisible();
-    fireEvent.click(screen.getByText("More settings"));
-    expect(screen.getByRole("checkbox", { name: /kraken/i })).toBeVisible();
+    expect(screen.queryByRole("checkbox", { name: /kraken/i })).toBeNull();
   });
 
-  it("shows everything in place without collapseOptional", () => {
+  it("keeps the list whose choice needs a required key", () => {
+    const schema: MarketConfigSchema = {
+      type: "object",
+      properties: {
+        services: {
+          type: "string",
+          format: "ordered-list",
+          default: "kraken",
+          options: [{ value: "kraken", title: "Kraken", secret: "kraken_key" }],
+        },
+        kraken_key: { type: "secret", title: "Kraken key" },
+        note: { type: "string", title: "Note" },
+      },
+      required: ["kraken_key"],
+    };
+    render(<Harness schema={schema} initial={{ services: "kraken" }} requiredOnly />);
+    expect(screen.getByLabelText(/kraken key/i)).toBeVisible();
+    expect(screen.queryByLabelText(/note/i)).toBeNull();
+  });
+
+  it("shows everything without requiredOnly", () => {
     render(<Harness />);
-    expect(screen.queryByText("More settings")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: /kraken/i })).toBeVisible();
     expect(screen.getByLabelText(/^region/i)).toBeVisible();
   });
 });

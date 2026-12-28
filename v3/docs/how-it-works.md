@@ -158,8 +158,8 @@ ships in `3.1.0-rc1` unless it says it is planned; the full list is in
   in between, keeps the sign-in encrypted and renews it
   ([tools you sign in to](../site/docs/src/content/docs/marketplace.md#tools-you-sign-in-to)).
   An add-on list your server is set up to follow is shown next to palaia's own
-  add-ons and marked as such: only palaia's own are marked "Reviewed by palaia",
-  and they show in the dashboard's language. palaia's own add-ons are Browser, Finance, X and,
+  add-ons and marked as such, with a "Not reviewed by palaia" note before the
+  install; palaia's own carry no mark, and they show in the dashboard's language. palaia's own add-ons are Browser, Finance, X and,
   as a beta, Phone
   ([add-ons](../site/docs/src/content/docs/marketplace.md)); their catalog is
   loaded online about once an hour and used only if its signature checks out
