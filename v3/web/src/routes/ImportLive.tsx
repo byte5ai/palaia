@@ -4,7 +4,9 @@
  * giving any AI app its tools. Whether it wants a sign-in is found out by
  * asking it: one that refuses gets the sign-in dialog of the Add-ons page
  * (SPEC-706), unless an access key was entered, which goes into the hub's
- * secret store and never comes back here.
+ * secret store and never comes back here. A connection made here that the
+ * import cannot use (another kind of server, one without a sign-in) is
+ * removed again (issue 1309).
  *
  * `ImportService` is the same step for a service read through its own API:
  * its address, filled in where there is a hosted one, and its access key.
@@ -12,7 +14,7 @@
 import { useEffect, useState } from "react";
 
 import { Button, Callout, Disclosure, Field, LabeledInput } from "../components";
-import type { GatewayUpstream, LiveServer } from "../lib/api/client";
+import type { GatewayUpstream, LiveServer, UpstreamSignInOptions } from "../lib/api/client";
 import { api } from "../lib/api/client";
 import { describeApiError } from "../lib/errors";
 import { useLocale, useMessages } from "../lib/i18n";
@@ -28,6 +30,12 @@ function freeKey(source: string, taken: Set<string>): string {
   let key = base;
   for (let n = 2; taken.has(key); n += 1) key = `${base}-${n}`;
   return key;
+}
+
+/** Whether `freeKey` made this key: a connection for this import. */
+function madeHere(key: string, source: string): boolean {
+  const base = `import-${source}`;
+  return key === base || (key.startsWith(`${base}-`) && /^\d+$/.test(key.slice(base.length + 1)));
 }
 
 /** The host of a web address, or "" when it is none. */
@@ -65,7 +73,9 @@ export function ImportLive({
   const [accessKey, setAccessKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [signIn, setSignIn] = useState<SignInTarget | null>(null);
+  const [signIn, setSignIn] = useState<
+    (SignInTarget & { options: UpstreamSignInOptions }) | null
+  >(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,9 +103,7 @@ export function ImportLive({
     const url = address.trim();
     const typedKey = accessKey.trim();
     const same = existing.find((upstream) => upstream.kind === "http" && upstream.target === url);
-    if (same && !typedKey) {
-      return askSignIn(same) ? null : same.key;
-    }
+    if (same && !typedKey) return ready(same, false);
     const key = freeKey(source, new Set(existing.map((upstream) => upstream.key)));
     const base = { key, kind: "http" as const, display_name: `${label} (${hostOf(url)})`, url };
     if (typedKey) await api.storeSecret(key, typedKey);
@@ -108,13 +116,8 @@ export function ImportLive({
       if (typedKey) await api.deleteUnusedSecret(key).catch(() => undefined);
       throw err;
     }
-    if (connected.up) {
-      setAccessKey("");
-      return key;
-    }
-    // Nothing that does not work stays behind.
-    await api.disconnectGatewayUpstream(key);
-    if (typedKey) await api.deleteUnusedSecret(key);
+    if (connected.up) return ready(connected, true);
+    await remove(key);
     if (!connected.sign_in_refused) {
       setProblem(t.liveNoAnswer(connected.status));
       return null;
@@ -124,19 +127,78 @@ export function ImportLive({
       return null;
     }
     connected = await api.connectGatewayUpstream({ ...base, oauth: {} });
-    setServers((list) => [...list, { key, name: base.display_name, sign_in_needed: true }]);
-    setChosen(key);
-    return askSignIn(connected) ? null : key;
+    return ready(connected, true);
   }
 
-  function askSignIn(upstream: GatewayUpstream): boolean {
-    if (!needsSignIn(upstream.sign_in)) return false;
-    setSignIn({
-      upstreamKey: upstream.key,
-      name: upstream.display_name,
-      signIn: upstream.sign_in ?? null,
-    });
-    return true;
+  /** Nothing that does not work stays behind: neither the connection nor
+   * the access key stored for it. */
+  async function remove(key: string) {
+    setServers((list) => list.filter((server) => server.key !== key));
+    setChosen(NEW);
+    await api.disconnectGatewayUpstream(key);
+    await api.deleteUnusedSecret(key).catch(() => undefined); // there may be none
+  }
+
+  /** The key of a connected server the import can read, or null when the
+   * sign-in dialog or a message is shown instead. `ours`: it was connected
+   * for this import, so it goes again when it is of no use for it. */
+  async function ready(upstream: GatewayUpstream, ours: boolean): Promise<string | null> {
+    const { key, display_name: name } = upstream;
+    if (needsSignIn(upstream.sign_in)) {
+      let options: UpstreamSignInOptions;
+      try {
+        options = await api.getUpstreamSignInOptions(key);
+      } catch (err) {
+        if (ours) await remove(key);
+        setProblem(t.liveNoSignIn(describeApiError(err, locale)));
+        return null;
+      }
+      setServers((list) =>
+        list.some((server) => server.key === key)
+          ? list
+          : [...list, { key, name, sign_in_needed: true }],
+      );
+      setChosen(key);
+      setSignIn({ upstreamKey: key, name, signIn: upstream.sign_in ?? null, options });
+      return null;
+    }
+    let usable = false;
+    try {
+      usable = (await api.liveServers(source)).some((server) => server.key === key);
+    } finally {
+      if (!usable && ours) await remove(key);
+    }
+    if (!usable) {
+      setProblem(t.liveOtherTool(label));
+      return null;
+    }
+    setAccessKey("");
+    return key;
+  }
+
+  /** Signed in: only now does the server say what it offers. */
+  async function signedIn(key: string) {
+    setSignIn(null);
+    setBusy(true);
+    setProblem(null);
+    const ours = madeHere(key, source);
+    try {
+      const upstream = await api.probeGatewayUpstream(key);
+      if (!upstream.up && !needsSignIn(upstream.sign_in)) {
+        if (ours) await remove(key);
+        setProblem(t.liveNoAnswer(upstream.status));
+        return;
+      }
+      if (!(await ready(upstream, ours))) return;
+      setServers((list) =>
+        list.map((server) => (server.key === key ? { ...server, sign_in_needed: false } : server)),
+      );
+      onReady(key);
+    } catch (err) {
+      setProblem(describeApiError(err, locale));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function check() {
@@ -149,7 +211,8 @@ export function ImportLive({
         return;
       }
       const upstream = (await api.listGatewayUpstreams()).find((item) => item.key === chosen);
-      if (!upstream || !askSignIn(upstream)) onReady(chosen);
+      if (!upstream || !needsSignIn(upstream.sign_in)) onReady(chosen);
+      else await ready(upstream, madeHere(chosen, source));
     } catch (err) {
       setProblem(describeApiError(err, locale));
     } finally {
@@ -222,17 +285,9 @@ export function ImportLive({
       {signIn ? (
         <SignInDialog
           target={signIn}
+          loaded={signIn.options}
           onClose={() => setSignIn(null)}
-          onSignedIn={() => {
-            const key = signIn.upstreamKey;
-            setSignIn(null);
-            setServers((list) =>
-              list.map((server) =>
-                server.key === key ? { ...server, sign_in_needed: false } : server,
-              ),
-            );
-            onReady(key);
-          }}
+          onSignedIn={() => void signedIn(signIn.upstreamKey)}
         />
       ) : null}
     </>

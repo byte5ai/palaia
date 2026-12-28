@@ -184,10 +184,13 @@ function ClientForm({
 
 export function SignInDialog({
   target,
+  loaded = null,
   onClose,
   onSignedIn,
 }: {
   target: SignInTarget;
+  /** The server's sign-in options, when they were asked for already. */
+  loaded?: UpstreamSignInOptions | null;
   onClose: () => void;
   onSignedIn: () => void;
 }) {
@@ -195,9 +198,9 @@ export function SignInDialog({
   const toast = useToast();
   const key = target.upstreamKey;
   const name = target.name;
-  const [options, setOptions] = useState<UpstreamSignInOptions | null>(null);
+  const [options, setOptions] = useState<UpstreamSignInOptions | null>(loaded);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [chosen, setChosen] = useState<Set<string>>(new Set(loaded?.default_scopes));
   const [extra, setExtra] = useState("");
   const [started, setStarted] = useState<UpstreamSignInStart | null>(null);
   const [address, setAddress] = useState("");
@@ -217,8 +220,8 @@ export function SignInDialog({
   );
 
   useEffect(() => {
-    void fetchOptions();
-  }, [fetchOptions]);
+    if (!loaded) void fetchOptions();
+  }, [loaded, fetchOptions]);
 
   /** Ask again after the client changed: the way to sign in may differ. */
   function load() {

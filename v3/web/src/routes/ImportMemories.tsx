@@ -209,6 +209,9 @@ export function ImportMemories() {
   const report =
     loaded && job && loaded.id === job.id && loaded.kind === reportKind ? loaded.report : null;
 
+  /** Whether a live import still reads its service. */
+  const fetching = job?.transport === "live" && job.state === "previewing" && !job.staged;
+
   // Follow a running job until it rests; then fetch its report.
   useEffect(() => {
     if (!job) return;
@@ -392,10 +395,10 @@ export function ImportMemories() {
     }
   }
 
-  /** Cancel the open job shown, on the user's word: also one another
-   * window or client opened. */
+  /** Cancel the job shown, on the user's word: an open one, also one another
+   * window or client opened, or one still reading its service (issue 1306). */
   async function cancelShown() {
-    if (!job || job.state !== "open") return;
+    if (!job || !(job.state === "open" || fetching)) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -458,12 +461,11 @@ export function ImportMemories() {
   const previewed = job !== null && job.state === "open" && job.preview_counts !== null;
   const live = choices.sources.sources.find((s) => s.name === source && s.live);
   const direct = live !== undefined && way === "live";
-  const fetching = job?.transport === "live" && job.state === "previewing" && !job.staged;
   /** A live job whose service was not read to the end: a failed connection,
    * or a restart of the hub meanwhile. */
   const unread = job?.transport === "live" && job.state === "open" && !job.staged && !busy;
   const cancelButton =
-    job !== null && job.state === "open" ? (
+    job !== null && (job.state === "open" || fetching) ? (
       <Button disabled={busy} onClick={() => void cancelShown()}>
         {t.cancelImport}
       </Button>
@@ -472,7 +474,7 @@ export function ImportMemories() {
   const cutOwn = halfUploaded && !busy && job !== null && own(job);
   // The format choice and a failed check offer the way out too (issue
   // 1091), unless the notice above them already does.
-  const cancelAtProblem = (otherOpen && !previewed) || cutOwn ? null : cancelButton;
+  const cancelAtProblem = (otherOpen && !previewed) || cutOwn || fetching ? null : cancelButton;
 
   return (
     <div className="stack">
@@ -583,7 +585,12 @@ export function ImportMemories() {
       </Card>
 
       {fetching ? (
-        <Callout tone="info" role="status" title={t.fetchingTitle(job.origin)}>
+        <Callout
+          tone="info"
+          role="status"
+          title={t.fetchingTitle(job.origin)}
+          actions={cancelButton}
+        >
           {job.total > 0 ? t.fetchingProgress(job.done, job.total) : t.fetchingList}
         </Callout>
       ) : null}
