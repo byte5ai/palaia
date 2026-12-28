@@ -45,6 +45,7 @@ import base64
 import hashlib
 import ipaddress
 import json
+import re
 import secrets
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -184,6 +185,10 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} refused to issue a token{label}.",
             "no_access_token": "{issuer} answered without an access token.",
+            "bad_access_token": (
+                "{issuer} issued an access token palaia cannot send (it holds spaces, line "
+                "breaks or other characters no token has)."
+            ),
             "not_bearer": "{issuer} issued a token palaia cannot use (not a bearer token).",
         },
         "de": {
@@ -282,6 +287,10 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} hat die Ausgabe eines Tokens verweigert{label}.",
             "no_access_token": "{issuer} hat ohne Zugriffstoken geantwortet.",
+            "bad_access_token": (
+                "{issuer} hat ein Zugriffstoken ausgegeben, das palaia nicht senden kann (es "
+                "enthält Leerzeichen, Zeilenumbrüche oder andere Zeichen, die kein Token hat)."
+            ),
             "not_bearer": (
                 "{issuer} hat ein Token ausgegeben, das palaia nicht verwenden kann (kein "
                 "Bearer-Token)."
@@ -384,6 +393,10 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} se negó a emitir un token{label}.",
             "no_access_token": "{issuer} respondió sin un token de acceso.",
+            "bad_access_token": (
+                "{issuer} emitió un token de acceso que palaia no puede enviar (contiene "
+                "espacios, saltos de línea u otros caracteres que ningún token tiene)."
+            ),
             "not_bearer": (
                 "{issuer} emitió un token que palaia no puede usar (no es un token bearer)."
             ),
@@ -480,6 +493,10 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} a refusé d'émettre un jeton{label}.",
             "no_access_token": "{issuer} a répondu sans jeton d'accès.",
+            "bad_access_token": (
+                "{issuer} a émis un jeton d'accès que palaia ne peut pas envoyer (il contient "
+                "des espaces, des sauts de ligne ou d'autres caractères qu'aucun jeton n'a)."
+            ),
             "not_bearer": (
                 "{issuer} a émis un jeton que palaia ne peut pas utiliser (ce n'est pas un "
                 "jeton bearer)."
@@ -578,6 +595,10 @@ _T = define_messages(
             ),
             "token_refused": "{issuer} ha rifiutato di emettere un token{label}.",
             "no_access_token": "{issuer} ha risposto senza un token di accesso.",
+            "bad_access_token": (
+                "{issuer} ha emesso un token di accesso che palaia non può inviare (contiene "
+                "spazi, interruzioni di riga o altri caratteri che nessun token ha)."
+            ),
             "not_bearer": (
                 "{issuer} ha emesso un token che palaia non può usare (non è un token bearer)."
             ),
@@ -1455,6 +1476,18 @@ def check_authorization_response(
 # ------------------------------------------------------------ tokens
 
 
+#: An access token as a request header carries it (RFC 6750 section 2.1, a
+#: little wider: any visible ASCII character).
+_ACCESS_TOKEN_RE = re.compile(r"[\x21-\x7e]+")
+
+
+def is_access_token(value: str) -> bool:
+    """Whether ``value`` can be sent as a bearer token. One with a space or a
+    line break would be refused by the HTTP client with an error that quotes
+    it (issue #1310)."""
+    return _ACCESS_TOKEN_RE.fullmatch(value) is not None
+
+
 @dataclass(frozen=True, slots=True)
 class TokenSet:
     """Tokens as stored in the secret store."""
@@ -1477,8 +1510,11 @@ class TokenSet:
     @classmethod
     def from_json(cls, data: Mapping[str, Any]) -> TokenSet:
         expires = data.get("expires_at")
+        access = str(data["access_token"])
+        if not is_access_token(access):  # stored before palaia checked it
+            raise ValueError("the stored access token cannot be sent")
         return cls(
-            access_token=str(data["access_token"]),
+            access_token=access,
             refresh_token=data.get("refresh_token") or None,
             expires_at=float(expires) if isinstance(expires, int | float) else None,
             scopes=tuple(data.get("scopes") or ()),
@@ -1552,6 +1588,8 @@ async def _token_request(
     token_type = document.get("token_type")
     if not isinstance(access, str) or not access:
         raise OAuthError(_T.later("no_access_token", issuer=server.issuer))
+    if not is_access_token(access):
+        raise OAuthError(_T.later("bad_access_token", issuer=server.issuer))
     if not isinstance(token_type, str) or token_type.lower() != "bearer":
         raise OAuthError(_T.later("not_bearer", issuer=server.issuer))
     refresh_token = document.get("refresh_token")
