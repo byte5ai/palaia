@@ -350,7 +350,7 @@ export function RestartIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-/** Appearance: a half-filled circle. */
+/** A telephone receiver. */
 export function PhoneIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props}>
@@ -385,6 +385,7 @@ export function StopIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** Appearance: a half-filled circle. */
 export function AppearanceIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props}>
