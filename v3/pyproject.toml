@@ -41,6 +41,12 @@ dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11", "palaia[embeddings,mdns]"]
 
 [tool.pytest.ini_options]
 testpaths = ["server/tests"]
+# A test that hangs (issue #1312): after 15 minutes the stack of every thread is
+# written and the run ends red, while the job's log is still kept. A run
+# cancelled at the job's time limit has lost it before. The slowest test takes
+# about 4 minutes. Keep in sync with server/pyproject.toml.
+faulthandler_timeout = 900
+faulthandler_exit_on_timeout = true
 # Issue #544: pull requests run `-m "not integration"` (v3-ci.yml); the batch
 # (v3-ci-batch.yml) runs everything. Keep in sync with server/pyproject.toml.
 markers = [

@@ -33,12 +33,54 @@ defaults:
     shell: bash
 
 jobs:
-  python:
+  python-lint:
     runs-on: ubuntu-24.04
-    # Hang protection only, about 3x the typical run: this job is the batch's
-    # longest; the batch grew from 8 to 23 minutes over its last ten green
-    # runs, this job alone took 22.6 minutes in the latest.
-    timeout-minutes: 65
+    # Hang protection only: the job takes about a minute.
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: v3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.x"
+          enable-cache: true
+          cache-dependency-glob: "v3/uv.lock"
+
+      - name: Set up Python
+        run: uv python install "$(cat "$GITHUB_WORKSPACE/v3/.python-version")"
+
+      - name: uv sync
+        run: uv sync --all-packages
+
+      - name: ruff check
+        run: uv run ruff check .
+
+      - name: ruff format
+        run: uv run ruff format --check .
+
+      - name: mypy
+        run: uv run mypy server/src
+
+  python:
+    # The server suite in parallel parts (issue #1312): in one process it had
+    # grown to 57 minutes.
+    strategy:
+      # Balanced test parts, each one's result counts on its own: one red
+      # part must not hide what the others find (CI standard, cost rule 15).
+      fail-fast: false
+      matrix:
+        # The parts of v3/tools/server_test_parts.py, which says what runs in
+        # each; test_release_workflow.py keeps the two lists equal.
+        part: [install-matrix, market, deploy, security, backup]
+    runs-on: ubuntu-24.04
+    # Hang protection only, about 3x the typical run: 10 to 13 minutes per
+    # part, computed from the per-file times of runs 52115169469 and
+    # 52141307230.
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: v3
@@ -75,15 +117,6 @@ jobs:
         working-directory: v3/tools/build-mcpb
         run: npm ci
 
-      - name: ruff check
-        run: uv run ruff check .
-
-      - name: ruff format
-        run: uv run ruff format --check .
-
-      - name: mypy
-        run: uv run mypy server/src
-
       - name: Install age (backup encryption test)
         # SPEC-705: server/tests/backup/test_encrypted_backups.py decrypts an
         # archive with the real `age` command and fails in CI without it.
@@ -99,12 +132,19 @@ jobs:
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/age/age" --version
 
-      - name: pytest (full suite)
+      - name: pytest (one part of the full suite)
         # Every server test, the `integration` ones included — the PR lane
         # in v3-ci.yml leaves those out. SPEC-113's e2e scenarios have their
-        # own job below (timeout + failure bundle), so they are excluded here.
+        # own job below (timeout + failure bundle) and belong to no part.
+        # -v: each test's name is in the log before the test starts, so a hang
+        # is named there when `faulthandler_timeout` (v3/pyproject.toml) ends
+        # it, and every test has a time to balance the parts by.
         # --durations: the slowest tests, in the log (issue #405).
-        run: uv run pytest --ignore=server/tests/e2e --durations=10
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 tools/server_test_parts.py "$PART" > "$RUNNER_TEMP/part.txt"
+          uv run pytest -c pyproject.toml "@$RUNNER_TEMP/part.txt" -v --durations=10
 
   sdk:
     # v3/sdk is its own uv project on purpose (independently installable,
@@ -175,7 +215,8 @@ jobs:
         # a directory this job controls, so a failure's reproducible bundle
         # (SPEC-113 acceptance: "logs + vault + config") is exactly what
         # gets uploaded below.
-        run: uv run pytest server/tests/e2e -v --basetemp=e2e-artifacts
+        # faulthandler_timeout: a hang is named well before this job's limit.
+        run: uv run pytest server/tests/e2e -v --basetemp=e2e-artifacts -o faulthandler_timeout=300
 
       - name: upload failure artifacts
         if: failure()
