@@ -911,6 +911,10 @@ class ImportJobManager:
 
     async def _take_up(self, job: ImportJob) -> None:
         """What the hub's start does for ``job`` (see :meth:`start`)."""
+        if job.state in FINAL_STATES or job.staged:
+            # The hub stopped between storing that and removing the key, or
+            # could not remove it then.
+            self._forget_key(job)
         if job.state in FINAL_STATES:
             # The hub stopped between storing the end and removing the
             # staged files: they only take room.
@@ -1109,11 +1113,14 @@ class ImportJobManager:
         folder = self._folder(job)
         (folder / _FILES).mkdir(parents=True)
         try:
+            # The job before its key: a stop in between leaves no key that
+            # belongs to no job.
+            self._save(job)
             if access_key and self.access_keys is not None:
                 self.access_keys.put(_key_name(job), access_key)
-            self._save(job)
         except BaseException:
-            # Never stored, so never shown: nothing of it stays.
+            # Never shown: nothing of it stays.
+            self._published.pop(job.id, None)
             shutil.rmtree(folder, ignore_errors=True)
             if access_key:
                 self._forget_key(job)
@@ -1340,7 +1347,8 @@ class ImportJobManager:
             )
 
     def _forget_key(self, job: ImportJob) -> None:
-        """Remove the job's access key: it is needed for reading only."""
+        """Remove the job's access key: it is needed for reading only. One
+        that cannot be removed now goes at the hub's next start."""
         if job.transport != "live" or self.access_keys is None:
             return
         try:
@@ -1372,14 +1380,15 @@ class ImportJobManager:
         All or nothing: a fetch that stops on the way leaves the job without
         staged files, and the next run reads from the start again (the
         service may have changed meanwhile). The job counts as staged only
-        once every file and record is on stable storage.
+        once every file and record is on stable storage. A cancel stops it
+        between two writes: each one runs to its end first.
         """
         if job.staged or job.transport != "live":
             return
         folder = self._folder(job)
         files = folder / _FILES
-        await asyncio.to_thread(state_fs.remove_tree, files)
-        await asyncio.to_thread(state_fs.ensure_dir, files)
+        await _to_end(asyncio.to_thread(state_fs.remove_tree, files))
+        await _to_end(asyncio.to_thread(state_fs.ensure_dir, files))
         skipped: list[SkippedItem] = []
         untimed: list[str] = []
         sizes: dict[str, int] = {}
@@ -1387,7 +1396,7 @@ class ImportJobManager:
 
         async def progress(done: int, total: int) -> None:
             job.done, job.total = done, total
-            await asyncio.to_thread(self._save, job)
+            await _to_end(asyncio.to_thread(self._save, job))
 
         def stage(item: SourceItem) -> None:
             target = files / item.path
@@ -1424,7 +1433,7 @@ class ImportJobManager:
                         )
                     )
                 self._check_disk(item.size, job)
-                await asyncio.to_thread(stage, item)
+                await _to_end(asyncio.to_thread(stage, item))
                 if item.mtime is None:
                     untimed.append(item.path)
 
@@ -1434,7 +1443,7 @@ class ImportJobManager:
             state_fs.sync_tree(files)
             state_fs.fsync_dir(folder)
 
-        await asyncio.to_thread(record)
+        await _to_end(asyncio.to_thread(record))
         job.staged, job.staged_files, job.staged_bytes = True, len(sizes), total
         job.done = job.total = 0
         if job.source in api_readers() and job.exported_at is None:
@@ -1497,7 +1506,8 @@ class ImportJobManager:
         return job
 
     async def cancel(self, job_id: str) -> ImportJob:
-        """Cancel a job that is not running and drop its staged files.
+        """Cancel a job and drop its staged files and access key: one that
+        is not running, or one still reading a service (that is stopped).
 
         Notes an apply wrote stay in the memory (they are ordinary notes,
         and deleting is the user's call)."""
@@ -1505,6 +1515,8 @@ class ImportJobManager:
 
     async def _cancel(self, job_id: str) -> ImportJob:
         job = self.get(job_id)
+        if job.state == "previewing" and job.transport == "live" and not job.staged:
+            await self._stop_reading(job)
         if job.state == "previewing":
             # Its worker reads the files and writes its spill in threads
             # that a cancel cannot stop: they would meet the removal.
@@ -1521,6 +1533,19 @@ class ImportJobManager:
         self._claim(job.id, 0)
         await self._drop_leftovers(job)
         return job
+
+    async def _stop_reading(self, job: ImportJob) -> None:
+        """Stop the preview of a live import that still reads its service:
+        nothing is staged yet, and what it writes runs to its end first
+        (:meth:`_fetch`). Leaves the job open."""
+        task = self._tasks.get(job.id)
+        if task is not None:
+            task.cancel()
+            await asyncio.wait({task})
+        if job.state == "previewing" and not job.staged:
+            # Stopped before its worker began.
+            job.state = "open"
+            self._rest(job)
 
     async def _locked[T](self, job_id: str, change: Callable[..., Awaitable[T]], *args: Any) -> T:
         """Run ``change(job_id, *args)`` under the job's lock."""

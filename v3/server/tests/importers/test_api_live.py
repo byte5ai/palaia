@@ -480,6 +480,299 @@ async def test_a_cancelled_import_leaves_no_key(
     assert secrets.get(f"import-{job.id}") is None
 
 
+async def test_cancelling_a_running_reading_stops_it_and_removes_files_and_key(
+    jobs: ImportJobManager, secrets: SecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Hindsight()
+    reading = asyncio.Event()
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/memories/list") and request.url.params["offset"] != "0":
+            reading.set()
+            await asyncio.Event().wait()  # a service that takes for ever
+        return service.handle(request)
+
+    monkeypatch.setattr(
+        api_live,
+        "routed_client",
+        lambda **named: httpx.AsyncClient(transport=httpx.MockTransport(handle), **named),
+    )
+    job = await _create(jobs, service)
+    await jobs.preview(job.id)
+    await asyncio.wait_for(reading.wait(), 10)
+    assert list((jobs.root / job.id / "files").rglob("*.json"))
+    job = await asyncio.wait_for(jobs.cancel(job.id), 10)
+    assert (job.state, job.staged) == ("cancelled", False)
+    assert jobs._tasks == {}
+    assert [p for p in (jobs.root / job.id).rglob("*") if p.name != "job.json"] == []
+    assert secrets.get(f"import-{job.id}") is None
+
+
+async def test_a_start_removes_the_key_of_every_job_that_is_read_or_finished(
+    tmp_path: Path, jobs: ImportJobManager, secrets: SecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = Hindsight()
+    _serve(monkeypatch, service)
+
+    def locked(_name: str) -> None:
+        raise OSError("the store cannot be written right now")
+
+    with monkeypatch.context() as broken:
+        # As when the hub stops between storing the job and removing the key.
+        broken.setattr(secrets, "delete", locked)
+        read = await _preview(jobs, await _create(jobs, service))
+        done = await _preview(jobs, await _create(jobs, service))
+        await _apply(jobs, done)
+        cancelled = await _create(jobs, service)
+        await jobs.cancel(cancelled.id)
+    waiting = await _create(jobs, service)
+    assert read.staged
+    ended = [f"import-{job.id}" for job in (read, done, cancelled)]
+    assert all(secrets.get(name) == KEY for name in ended)
+
+    again = ImportJobManager(jobs.root, jobs._engine_for, free_bytes=lambda _path: 1 << 40)
+    again.access_keys = secrets
+    await again.start()
+    assert [secrets.get(name) for name in ended] == [None, None, None]
+    # One that is still to be read keeps it.
+    assert secrets.get(f"import-{waiting.id}") == KEY
+
+
+async def test_a_key_is_stored_only_for_a_job_that_is(
+    jobs: ImportJobManager, secrets: SecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stop in between leaves a job without its key, never a key alone."""
+    stored: list[bool] = []
+    ordinary = secrets.put
+
+    def put(name: str, value: str) -> object:
+        stored.append((jobs.root / name.removeprefix("import-") / "job.json").is_file())
+        return ordinary(name, value)
+
+    monkeypatch.setattr(secrets, "put", put)
+    await _create(jobs, Zep())
+    assert stored == [True]
+
+
+class Listing:
+    """A service whose listing comes in pages, and may change meanwhile."""
+
+    def __init__(self, count: int, *, ident: str = "id") -> None:
+        self.held = [{ident: f"m{n}", "text": f"Entry {n}"} for n in range(count)]
+        self.pages = 0
+        #: What happens after the page of this number was given.
+        self.after: dict[int, Callable[[], None]] = {}
+        self.stuck = False
+
+    def page(self, start: int, size: int) -> tuple[list[dict[str, str]], int]:
+        assert self.pages < 100, "this listing is read for ever"
+        self.pages += 1
+        start = 0 if self.stuck else start
+        answer = self.held[start : start + size], len(self.held)
+        self.after.get(self.pages, lambda: None)()
+        return answer
+
+
+def _hindsight(listing: Listing) -> Callable[..., Any]:
+    def answer(_method: str, path: str, query: dict[str, str], _body: Any) -> Any:
+        if path == "/v1/default/banks":
+            banks = [{"bank_id": "one"}] if query["offset"] == "0" else []
+            return {"banks": banks, "total": 1}
+        items, total = listing.page(int(query["offset"]), int(query["limit"]))
+        return {"items": items, "total": total, "limit": query["limit"], "offset": query["offset"]}
+
+    return answer
+
+
+def _hindsight_banks(listing: Listing) -> Callable[..., Any]:
+    def answer(_method: str, path: str, query: dict[str, str], _body: Any) -> Any:
+        if path == "/v1/default/banks":
+            banks, total = listing.page(int(query["offset"]), int(query["limit"]))
+            return {"banks": banks, "total": total}
+        bank = path.split("/")[4]
+        items = [{"id": bank, "text": bank}] if query["offset"] == "0" else []
+        return {"items": items, "total": 1, "limit": query["limit"], "offset": query["offset"]}
+
+    return answer
+
+
+def _mem0(listing: Listing) -> Callable[..., Any]:
+    def answer(_method: str, _path: str, query: dict[str, str], body: Any) -> Any:
+        page, size = int(query["page"]), int(query["page_size"])
+        if "user_id" not in body["filters"]:
+            return {"count": 0, "next": None, "results": []}
+        results, count = listing.page((page - 1) * size, size)
+        more = listing.stuck or page * size < count
+        return {"count": count, "next": "more" if more else None, "results": results}
+
+    return answer
+
+
+def _honcho(listing: Listing) -> Callable[..., Any]:
+    def answer(_method: str, path: str, query: dict[str, str], _body: Any) -> Any:
+        page, size = int(query["page"]), int(query["size"])
+        if path == "/v3/workspaces/list":
+            return {"items": [{"id": "w"}], "total": 1}
+        if path.endswith("/peers/list"):
+            return {"items": [], "total": 0}
+        items, total = listing.page((page - 1) * size, size)
+        return {"items": items, "total": total}
+
+    return answer
+
+
+def _supermemory(listing: Listing) -> Callable[..., Any]:
+    def answer(_method: str, path: str, query: dict[str, str], _body: Any) -> Any:
+        if path == "/ns":
+            page, size = int(query["page"]), int(query["limit"])
+            names, total = listing.page((page - 1) * size, size)
+            more = listing.stuck or page * size < total
+            return {"namespaces": names, "pagination": {"hasMore": more, "totalItems": total}}
+        name = path.split("/")[2]
+        return {"memories": [{"id": name}], "pagination": {"totalItems": 1}}
+
+    return answer
+
+
+READERS = pytest.mark.parametrize(
+    ("kind", "answering", "ident"),
+    [
+        (Hindsight, _hindsight, "id"),
+        (Hindsight, _hindsight_banks, "bank_id"),
+        (Mem0, _mem0, "id"),
+        (Honcho, _honcho, "id"),
+        (Supermemory, _supermemory, "namespace"),
+    ],
+    ids=["hindsight", "hindsight-banks", "mem0", "honcho", "supermemory-namespaces"],
+)
+
+
+async def _read(
+    monkeypatch: pytest.MonkeyPatch, kind: type[FakeService], answering: Any, listing: Listing
+) -> list[str]:
+    """The ids of everything the reader hands over, in every file."""
+    service = kind()
+    service.answer = answering(listing)  # type: ignore[method-assign]
+    _serve(monkeypatch, service)
+
+    async def progress(done: int, total: int) -> None:
+        assert 0 <= done <= total
+
+    found: list[str] = []
+    paths: list[str] = []
+    reader = live_module.api_readers()[kind.source]
+    async with api_live.open_service(reader, service.address, KEY, name="My service") as opened:
+        async for item in reader.read(opened, progress):
+            assert item.content is not None
+            paths.append(item.path)
+            document = json.loads(item.content)
+            records = next(document[k] for k in ("items", "results", "memories") if k in document)
+            found += [record["id"] for record in records]
+    assert len(set(paths)) == len(paths)
+    return found
+
+
+@READERS
+async def test_an_entry_deleted_while_reading_hides_no_other(
+    monkeypatch: pytest.MonkeyPatch, kind: type[FakeService], answering: Any, ident: str
+) -> None:
+    listing = Listing(7, ident=ident)
+    # m2 moves to the page palaia has read already.
+    listing.after = {1: lambda: listing.held.pop(0)}  # type: ignore[dict-item,return-value]
+    found = await _read(monkeypatch, kind, answering, listing)
+    assert sorted(found) == [f"m{n}" for n in range(7)]
+
+
+@READERS
+async def test_one_deleted_and_one_added_hide_no_other(
+    monkeypatch: pytest.MonkeyPatch, kind: type[FakeService], answering: Any, ident: str
+) -> None:
+    """The total stays the same, so it alone would say all is well."""
+    listing = Listing(7, ident=ident)
+
+    def swap() -> None:
+        del listing.held[0]
+        listing.held.append({ident: "m7", "text": "New"})
+
+    listing.after = {1: swap}
+    found = await _read(monkeypatch, kind, answering, listing)
+    assert sorted(found) == [f"m{n}" for n in range(8)]
+
+
+@READERS
+async def test_a_listing_that_keeps_changing_imports_nothing(
+    monkeypatch: pytest.MonkeyPatch, kind: type[FakeService], answering: Any, ident: str
+) -> None:
+    listing = Listing(7, ident=ident)
+    added = iter(range(7, 200))
+
+    def add() -> None:
+        listing.held.insert(0, {ident: f"m{next(added)}", "text": "New"})
+
+    listing.after = dict.fromkeys(range(1, 200, 3), add)
+    with pytest.raises(LiveImportError, match="kept changing while palaia was reading it"):
+        await _read(monkeypatch, kind, answering, listing)
+
+
+@READERS
+async def test_a_listing_that_ignores_the_page_ends_with_a_message(
+    monkeypatch: pytest.MonkeyPatch, kind: type[FakeService], answering: Any, ident: str
+) -> None:
+    listing = Listing(7, ident=ident)
+    listing.stuck = True
+    with pytest.raises(LiveImportError, match="gives the same entries again"):
+        await _read(monkeypatch, kind, answering, listing)
+    assert listing.pages == 2
+
+
+async def _facts(listing: Listing) -> list[str]:
+    async def call(_tool: str, arguments: dict[str, Any]) -> Any:
+        page, total = listing.page(arguments["offset"], arguments["limit"])
+        return {"entity": "all", "timeline": page, "count": len(page), "total": total}
+
+    async def progress(done: int, total: int) -> None:
+        assert 0 <= done <= total
+
+    server = LiveServer("My palace", call, {}, frozenset({"mempalace_kg_timeline"}))
+    pages = [
+        json.loads(item.content or b"")
+        async for item in mempalace_live.MemPalaceReader().read(server, progress)
+    ]
+    assert [page["offset"] for page in pages] == [
+        sum(page["count"] for page in pages[:n]) for n in range(len(pages))
+    ]
+    assert pages[-1]["total"] == sum(page["count"] for page in pages)
+    return [fact["text"] for page in pages for fact in page["timeline"]]
+
+
+async def test_a_fact_deleted_while_reading_hides_no_other() -> None:
+    listing = Listing(11, ident="subject")
+    listing.after = {1: lambda: listing.held.pop(0)}  # type: ignore[dict-item,return-value]
+    assert sorted(await _facts(listing)) == sorted(f"Entry {n}" for n in range(11))
+
+    # Two facts that say the same are two facts, however often it is read.
+    listing = Listing(6, ident="subject")
+    listing.held += listing.held[:2]
+    assert len(await _facts(listing)) == 8
+
+    listing = Listing(11, ident="subject")
+    listing.stuck = True
+    with pytest.raises(LiveImportError, match="gives the same entries again"):
+        await _facts(listing)
+
+
+async def test_a_large_page_becomes_several_files(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page of long entries may be larger than one file may be."""
+    monkeypatch.setattr(api_live, "FILE_BYTES", 60)
+    listing = Listing(5)
+    assert len(await _read(monkeypatch, Hindsight, _hindsight, listing)) == 5
+    items = list(api_live.record_items("a/b.json", {"total": 5}, "items", listing.held))
+    assert [item.path for item in items] == ["a/b.json", "a/b-part2.json", "a/b-part3.json"]
+    assert [item.required for item in items] == [True, True, False]
+
+
 @pytest.mark.parametrize(
     ("kind", "target"),
     [
@@ -533,7 +826,7 @@ async def test_an_id_cannot_leave_its_place_in_the_path(
     service.before = answer
     _serve(monkeypatch, service)
     await _preview(jobs, await _create(jobs, service))
-    asked = service.calls[-1][1]
+    (asked,) = {path for _method, path in service.calls if path != "/v1/default/banks"}
     assert unquote(asked.split("/")[4]) == bank and asked.endswith("/memories/list")
 
 
@@ -629,7 +922,7 @@ async def test_mempalace_facts_import_like_the_files_the_ai_app_brings(
     total += 1  # one fact it counts but does not hand out
     job = await _preview(jobs, await create())
     assert not job.staged
-    assert job.error is not None and "completely" in job.error
+    assert job.error is not None and "rather than a part" in job.error
 
 
 async def test_the_dashboard_reads_a_service(

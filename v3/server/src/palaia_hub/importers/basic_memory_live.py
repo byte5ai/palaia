@@ -43,6 +43,7 @@ from typing import Any
 
 from .items import is_ignored
 from .live import (
+    MAX_ROUNDS,
     LiveImportError,
     LiveItem,
     LiveServer,
@@ -65,10 +66,6 @@ _FOLDER_MARK = "📁 "
 _FILE_MARK = "📄 "
 _TOTAL_RE = re.compile(r"^Total: (\d+) items?\b", re.MULTILINE)
 _EMPTY = "No files found in directory"
-
-#: How often the folders are listed again when notes were added while palaia
-#: read (the service may still be indexing its files).
-MAX_ROUNDS = 5
 
 NOT_MARKDOWN_REASON = "not a Markdown note; basic-memory lists it, palaia imports notes only"
 NOT_RETURNED_REASON = (
@@ -231,6 +228,7 @@ async def _list_folder(server: LiveServer, project: _Project, folder: str) -> _L
         nodes = answer.get("nodes") if isinstance(answer, dict) else None
         if not isinstance(nodes, list):
             raise _unreadable(server, f"its folder /{folder}")
+        known = len(folders) + len(files)
         for node in nodes:
             path = node.get("file_path") or node.get("directory_path")
             if not isinstance(path, str):
@@ -241,7 +239,8 @@ async def _list_folder(server: LiveServer, project: _Project, folder: str) -> _L
                 files[path] = node.get("external_id") or path
         if not answer.get("has_more"):
             break
-        if not nodes:
+        if len(folders) + len(files) == known:
+            # Nothing on it, or the same as before: it would go on for ever.
             raise _unreadable(server, f"its folder /{folder}")
         page += 1
     if answer.get("total") != len(folders) + len(files):
