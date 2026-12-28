@@ -13,7 +13,7 @@ translated_from:
   the-browser: "fd4615aa85"
   finance: "35994a5975"
   x: "50e5a62e7e"
-  phone-beta: "038fc24ec1"
+  phone-beta: "a08acc03ae"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -394,10 +394,30 @@ intentarlo. Las respuestas y los cambios de perfil no están disponibles.
 
 ## Teléfono (Beta) {#phone-beta}
 
-**Teléfono** es una beta temprana: pruebas un chat de voz en el navegador con
-un teléfono que funciona en tu propio servidor. No puede llamar a números de
-teléfono y no tiene ajustes. Lo encuentras en **Complementos › Explorar** y se instala como
-cualquier otro complemento.
+**Teléfono** es una beta temprana: pruebas un chat de voz en ChatGPT con un
+teléfono que funciona en tu propio servidor. No puede llamar a números de
+teléfono y no tiene ajustes. Lo encuentras en **Complementos › Explorar** y se
+instala como cualquier otro complemento.
+
+**Abrir pantalla** en el complemento te guía por la prueba en cuatro pasos:
+
+1. **Audio**: palaia envía dos tonos de prueba y hace una llamada entre dos
+   teléfonos locales. Para esto no tienes que iniciar sesión en ningún sitio.
+2. **Sesión**: ChatGPT se abre en un navegador dentro del complemento, y allí
+   inicias sesión. A diferencia del navegador gestionado, Teléfono no conserva
+   las sesiones: esta desaparece cuando el complemento se detiene.
+3. **Voice**: inicias un chat de voz en ChatGPT y permites el micrófono.
+4. **Llamada**: el teléfono reproduce un tono corto y mide durante diez segundos
+   lo que vuelve. Ves los niveles en las dos direcciones, el tiempo que queda y
+   el número de paquetes de audio, y puedes detener la llamada en cualquier
+   momento.
+
+Puedes ocultar la ventana de ChatGPT o cerrar la página; el navegador y una
+llamada de prueba en curso siguen. Un resultado muestra que volvió sonido, no que
+ChatGPT entendiera el tono.
+
+Una versión de Teléfono anterior a estos controles (0.0.1-beta.2 o más antigua)
+muestra en su lugar su propia pantalla.
 
 ## Si nada de esto te sirve {#if-nothing-here-fits}
 

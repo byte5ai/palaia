@@ -13,7 +13,7 @@ translated_from:
   the-browser: "fd4615aa85"
   finance: "35994a5975"
   x: "50e5a62e7e"
-  phone-beta: "038fc24ec1"
+  phone-beta: "a08acc03ae"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -403,10 +403,30 @@ es noch einmal versuchst. Antworten und Profiländerungen sind nicht möglich.
 
 ## Telefon (Beta) {#phone-beta}
 
-**Telefon** ist eine frühe Beta: Du probierst einen Sprachchat im Browser
-aus, mit einem Telefon, das auf deinem eigenen Server läuft. Es kann keine
+**Telefon** ist eine frühe Beta: Du probierst einen Sprachchat in ChatGPT aus,
+mit einem Telefon, das auf deinem eigenen Server läuft. Es kann keine
 Telefonnummern anrufen und hat keine Einstellungen. Du findest es unter
 **Add-ons › Stöbern** und installierst es wie jedes andere Add-on.
+
+**Bildschirm öffnen** beim Add-on führt dich in vier Schritten durch den Test:
+
+1. **Audio**: palaia sendet zwei Testtöne und lässt zwei lokale Telefone
+   miteinander telefonieren. Dafür musst du dich nirgends anmelden.
+2. **Anmeldung**: ChatGPT öffnet sich in einem Browser im Add-on, und du meldest
+   dich dort an. Anders als der verwaltete Browser behält Telefon keine
+   Anmeldungen: Diese ist weg, sobald das Add-on stoppt.
+3. **Voice**: Du startest einen Sprachchat in ChatGPT und erlaubst das Mikrofon.
+4. **Testanruf**: Das Telefon spielt einen kurzen Ton und misst zehn Sekunden
+   lang, was zurückkommt. Du siehst die Pegel in beide Richtungen, die
+   verbleibende Zeit und die Zahl der Audiopakete und kannst den Anruf jederzeit
+   stoppen.
+
+Du kannst das Fenster von ChatGPT ausblenden oder die Seite schließen; der
+Browser und ein laufender Testanruf gehen weiter. Ein Ergebnis zeigt, dass Ton
+zurückkam, nicht, dass ChatGPT den Testton verstanden hat.
+
+Eine Telefon-Version von vor diesen Bedienelementen (0.0.1-beta.2 oder älter)
+zeigt stattdessen ihren eigenen Bildschirm.
 
 ## Wenn hier nichts passt {#if-nothing-here-fits}
 

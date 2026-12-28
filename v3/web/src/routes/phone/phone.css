@@ -1,0 +1,65 @@
+/* palaia's Phone add-on (issue 1316). Tokens only — see styles/tokens.css. */
+
+/* Takes the keyboard when the button that had it is gone; not a control. */
+.phone-focus:focus:not(:focus-visible) { outline: none; }
+
+.phone-steps { display: flex; gap: var(--space-2); }
+.phone-steps__step { flex: 1 1 0; display: flex; align-items: center; gap: var(--space-2); min-width: 0; color: var(--text-2);
+  font-size: var(--type-secondary-size); line-height: var(--type-secondary-lh); }
+.phone-steps__step:last-child { flex: 0 1 auto; }
+.phone-steps__step:not(:last-child)::after { content: ""; flex: 1; height: 1px; background: var(--border);
+  margin-right: var(--space-2); }
+.phone-steps__mark { width: 24px; height: 24px; flex: none; display: inline-flex; align-items: center; justify-content: center;
+  border: 1.5px solid var(--text-3); border-radius: 50%; font-size: var(--type-caption-size); font-weight: 600; }
+.phone-steps__step[aria-current] { color: var(--text); font-weight: 600; }
+.phone-steps__step[aria-current] .phone-steps__mark { border-color: var(--action); background: var(--action); color: var(--on-action); }
+.phone-steps__step--done .phone-steps__mark { border-color: var(--ok); background: var(--ok); color: var(--surface); }
+
+.phone-title { display: flex; align-items: center; gap: var(--space-2); font-size: var(--type-title-2-size);
+  line-height: var(--type-title-2-lh); font-weight: var(--type-title-2-weight); }
+.phone-title__problem { color: var(--warn); flex: none; }
+.phone-timer { flex: none; font-size: var(--type-title-2-size); line-height: var(--type-title-2-lh);
+  font-weight: var(--type-title-2-weight); font-variant-numeric: tabular-nums; color: var(--action); }
+
+.phone-progress { appearance: none; display: block; width: 100%; height: 4px; border: 0; background: var(--surface-muted);
+  border-radius: var(--radius-pill); overflow: hidden; }
+.phone-progress::-webkit-progress-bar { background: var(--surface-muted); }
+.phone-progress::-webkit-progress-value { background: var(--action); }
+.phone-progress::-moz-progress-bar { background: var(--action); }
+
+.phone-routes { border-block: 1px solid var(--border); }
+.phone-route { display: grid; grid-template-columns: auto 176px minmax(0, 1fr) minmax(92px, auto); align-items: center;
+  gap: var(--space-3); padding: var(--space-3) 0; }
+.phone-route + .phone-route { border-top: 1px solid var(--border); }
+.phone-route__icon { color: var(--text-2); display: inline-flex; }
+.phone-route__name { display: flex; flex-direction: column; min-width: 0; }
+.phone-route__levels { width: 100%; height: 44px; fill: none; stroke: var(--action); stroke-width: 2.5; }
+.phone-route__levels--quiet { stroke: var(--border-control); }
+.phone-route__state { justify-self: end; }
+.phone-packets { padding-bottom: var(--space-3); font-size: var(--type-secondary-size); line-height: var(--type-secondary-lh);
+  color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* The row keeps its height while a step has nothing to press. */
+.phone-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-height: var(--control-height); }
+
+.phone-facts { display: flex; flex-direction: column; gap: var(--space-2); }
+.phone-facts > div { display: flex; justify-content: space-between; gap: var(--space-4); }
+.phone-facts dt { color: var(--text-2); }
+.phone-facts dd { color: var(--text); text-align: right; }
+
+.phone-chat { scroll-margin: var(--space-4); }
+.phone-leave { font-size: var(--type-secondary-size); line-height: var(--type-secondary-lh); color: var(--text-2); }
+
+@media (max-width: 767px) {
+  .phone-steps__step, .phone-steps__step:last-child { flex: 1 1 0; flex-direction: column; text-align: center;
+    gap: var(--space-1); }
+  .phone-steps__step:not(:last-child)::after { display: none; }
+  .phone-route { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--space-2); }
+  .phone-route__levels { grid-row: 2; grid-column: 1 / -1; height: 32px; }
+  /* Clear of the app bar, and no taller than the picture. */
+  .phone-chat { scroll-margin-top: calc(var(--appbar-height) + var(--space-4)); }
+  .phone-chat .addons-screen { height: auto; min-height: 0; aspect-ratio: 8 / 5; }
+  /* No hint about a key where there is no keyboard. */
+  .phone-leave { display: none; }
+  .phone-actions { flex-direction: column; align-items: stretch; }
+}

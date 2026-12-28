@@ -13,7 +13,7 @@ translated_from:
   the-browser: "fd4615aa85"
   finance: "35994a5975"
   x: "50e5a62e7e"
-  phone-beta: "038fc24ec1"
+  phone-beta: "a08acc03ae"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -365,10 +365,30 @@ disponibili.
 
 ## Telefono (Beta) {#phone-beta}
 
-**Telefono** è una prima beta: provi una chat vocale nel browser con un
-telefono che gira sul tuo server. Non può chiamare numeri di telefono e non
-ha impostazioni. Lo trovi in **Componenti aggiuntivi › Sfoglia** e lo installi come ogni altro
-componente aggiuntivo.
+**Telefono** è una prima beta: provi una chat vocale in ChatGPT con un telefono
+che gira sul tuo server. Non può chiamare numeri di telefono e non ha
+impostazioni. Lo trovi in **Componenti aggiuntivi › Sfoglia** e lo installi come
+ogni altro componente aggiuntivo.
+
+**Apri la schermata** nel componente aggiuntivo ti guida nella prova in quattro
+passaggi:
+
+1. **Audio**: palaia invia due toni di prova e fa una chiamata tra due telefoni
+   locali. Per questo non devi accedere da nessuna parte.
+2. **Accesso**: ChatGPT si apre in un browser dentro il componente aggiuntivo, e
+   accedi lì. A differenza del browser gestito, Telefono non conserva gli accessi:
+   questo sparisce quando il componente aggiuntivo si ferma.
+3. **Voice**: avvii una chat vocale in ChatGPT e consenti il microfono.
+4. **Chiamata**: il telefono riproduce un tono breve e misura per dieci secondi
+   ciò che torna. Vedi i livelli nelle due direzioni, il tempo rimasto e il numero
+   di pacchetti audio, e puoi fermare la chiamata in ogni momento.
+
+Puoi nascondere la finestra di ChatGPT o chiudere la pagina; il browser e una
+chiamata di prova in corso continuano. Un risultato mostra che è tornato del
+suono, non che ChatGPT abbia capito il tono.
+
+Una versione di Telefono precedente a questi comandi (0.0.1-beta.2 o più vecchia)
+mostra invece la propria schermata.
 
 ## Se qui non c'è niente di adatto {#if-nothing-here-fits}
 

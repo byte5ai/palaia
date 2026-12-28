@@ -5,9 +5,12 @@ there: VNC over a WebSocket at ``/websockify``. The dashboard brings its own
 VNC client (noVNC, bundled into the dashboard build) and opens
 ``/api/market/installed/{key}/screen``; this module connects that
 WebSocket to the add-on's and copies messages both ways, untouched.
+palaia's Phone also speaks a small JSON protocol there, in text messages
+(issue #1316); the dashboard draws its controls for it itself.
 
-**Nothing of the add-on is rendered on the hub's origin.** Only the VNC
-byte stream passes, which the dashboard's client draws onto a canvas. An
+**Nothing of the add-on is rendered on the hub's origin.** Only messages
+pass: the VNC byte stream, which the dashboard's client draws onto a canvas,
+and Phone's state, which the dashboard checks and shows as text. An
 add-on's own web pages, served under the hub's address, would run with the
 dashboard's rights; that is why the hub never proxies HTTP to ``web_port``.
 
@@ -56,11 +59,12 @@ _MESSAGE_TOO_BIG = 1009
 #: Close codes the dashboard can tell apart (application range 4000-4999).
 CLOSE_NO_SCREEN = 4404  # no such add-on, or it has no screen
 CLOSE_UNREACHABLE = 4502  # the add-on is not running or does not answer
+CLOSE_ENDED = 4503  # the add-on answered, then ended the connection
 
 #: Normal closure, when the dashboard ends the session.
 CLOSE_NORMAL = 1000
 
-#: Sent with CLOSE_UNREACHABLE when the add-on's side closes first.
+#: Sent with CLOSE_ENDED when the add-on's side closes first.
 ADD_ON_ENDED = "The add-on ended the screen, for example by restarting. Connect again in a moment."
 
 #: Sent with CLOSE_UNREACHABLE when the add-on sent more than palaia relays.
@@ -126,7 +130,7 @@ async def relay_screen(websocket: WebSocket, source: ScreenSource, upstream_key:
                 )
                 await websocket.close(code=CLOSE_UNREACHABLE, reason=TOO_BIG)
             elif add_on_ended:
-                await websocket.close(code=CLOSE_UNREACHABLE, reason=ADD_ON_ENDED)
+                await websocket.close(code=CLOSE_ENDED, reason=ADD_ON_ENDED)
             else:
                 await websocket.close(code=CLOSE_NORMAL)
 
@@ -186,6 +190,7 @@ __all__ = [
     "ADD_ON_ENDED",
     "MAX_MESSAGE_BYTES",
     "TOO_BIG",
+    "CLOSE_ENDED",
     "CLOSE_NO_SCREEN",
     "CLOSE_UNREACHABLE",
     "ScreenSource",

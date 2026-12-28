@@ -20,6 +20,7 @@ from websockets.sync.server import Server, ServerConnection, serve
 
 from palaia_hub.market.screen import (
     ADD_ON_ENDED,
+    CLOSE_ENDED,
     CLOSE_NO_SCREEN,
     CLOSE_UNREACHABLE,
     MAX_MESSAGE_BYTES,
@@ -103,6 +104,9 @@ async def test_the_screen_relays_both_ways_with_a_ticket(
             assert ws.receive_bytes() == b"RFB 003.008\n"
             ws.send_bytes(bytes(range(256)) * 64)
             assert ws.receive_bytes() == bytes(range(256)) * 64
+            # Phone's controls speak in text (issue #1316): text stays text.
+            ws.send_text("palaia.phone/v1")
+            assert ws.receive_text() == "palaia.phone/v1"
 
         # The ticket opened the screen once.
         assert _refusal(client, f"{SCREEN}?ticket={ticket}") == WEBSOCKET_REFUSED_CODE
@@ -203,7 +207,7 @@ async def test_the_add_on_ending_the_screen_is_told_apart_from_a_normal_close(
             ws.send_bytes(b"hang up")
             closed = ws.receive()
         assert closed["type"] == "websocket.close"
-        assert closed["code"] == CLOSE_UNREACHABLE
+        assert closed["code"] == CLOSE_ENDED
         assert closed["reason"] == ADD_ON_ENDED
 
 
