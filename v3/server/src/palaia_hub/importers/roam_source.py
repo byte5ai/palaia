@@ -42,7 +42,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import islice
 from typing import Any
@@ -95,31 +95,29 @@ def part_name(graph: str, number: int) -> str:
     return f"{graph}.json" if number == 1 else f"{graph}.part-{number:03d}.json"
 
 
-def _is_roam_export(pages: list[Any]) -> bool:
+def _is_roam_export(pages: Iterable[Any]) -> bool:
     """The first pages are page objects, most with a title, carrying Roam's
-    own keys.
+    own keys. Holds one page at a time: each may be large.
 
     A stray entry without a title does not disqualify the graph; the mapper
     reports it.
     """
-    if not pages:
-        return False
-    if not all(isinstance(page, dict) for page in pages):
-        return False
-    titled = sum(1 for page in pages if isinstance(page.get("title"), str))
-    if titled * 2 < len(pages):
-        return False
     roam_keys = ("children", "create-time", "edit-time", ":create/user", ":edit/user")
-    if not any(key in page for page in pages for key in roam_keys):
-        return False
+    count = titled = 0
+    known = False
     for page in pages:
+        if not isinstance(page, dict):
+            return False
+        count += 1
+        titled += isinstance(page.get("title"), str)
+        known = known or any(key in page for key in roam_keys)
         children = page.get("children")
         if children is not None:
             if not isinstance(children, list):
                 return False
             if any(not isinstance(block, dict) or "string" not in block for block in children):
                 return False
-    return True
+    return known and titled * 2 >= count
 
 
 def _entries(item: SourceItem) -> Iterator[Any]:
@@ -173,7 +171,7 @@ class RoamSource:
         for item in items:
             if item.suffix == ".json" and item.head(_HEAD_BYTES).lstrip()[:1] == "[":
                 try:
-                    if _is_roam_export(list(islice(_entries(item), _SNIFF_PAGES))):
+                    if _is_roam_export(islice(_entries(item), _SNIFF_PAGES)):
                         return 100
                 except ValueError:
                     continue
@@ -191,7 +189,7 @@ class RoamSource:
             usable: list[SourceItem] = []
             for item in parts:
                 try:
-                    known = _is_roam_export(list(islice(_entries(item), _SNIFF_PAGES)))
+                    known = _is_roam_export(islice(_entries(item), _SNIFF_PAGES))
                 except ValueError:
                     yield SkippedItem(item.path, _NOT_JSON_REASON)
                     continue

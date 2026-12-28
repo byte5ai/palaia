@@ -51,7 +51,7 @@ import {
   useToast,
   type ConfigFormValues,
 } from "../components";
-import { configDefaults, installValues, missingRequiredFields } from "../lib/configSchema";
+import { configDefaults, installValues, missingRequiredFields, neededFields } from "../lib/configSchema";
 import type {
   AddonRoute,
   GatewayProfile,
@@ -167,7 +167,8 @@ function hostOf(url: string): string {
 /** The form values to keep when another plan replaces the one shown: no
  * secret typed for the old one is carried over (rc16 review: a key typed for
  * one address must not go to another), nor a value the new form has no field
- * for, and the new form's defaults fill in. */
+ * for, nor one the card does not show, whose old default would replace the new
+ * one unseen; the new form's defaults fill in. */
 function valuesForPlan(
   values: ConfigFormValues,
   previous: PlanPreview | null,
@@ -181,12 +182,26 @@ function valuesForPlan(
     ),
   );
   const declared = next.config_schema?.properties ?? {};
+  const asked = new Set([...neededFields(next.config_schema), ...keyFields(next)]);
   const kept = Object.fromEntries(
     Object.entries(values).filter(
-      ([key]) => key in declared && (previous === null || !secret.has(key)),
+      ([key]) =>
+        key in declared && asked.has(key) && (previous === null || !secret.has(key)),
     ),
   );
   return { ...configDefaults(next.config_schema), ...kept };
+}
+
+/** The keys a remote add-on may ask for, when it asks for several and requires
+ * none. The one filled in at the install is the one its server gets; afterwards
+ * palaia cannot tell which it is, so they are asked for now. */
+function keyFields(plan: PlanPreview): string[] {
+  if (plan.kind === "container") return [];
+  const secrets = Object.entries(plan.config_schema?.properties ?? {})
+    .filter(([, prop]) => prop.type === "secret")
+    .map(([key]) => key);
+  const required = plan.config_schema?.required ?? [];
+  return secrets.length > 1 && !secrets.some((key) => required.includes(key)) ? secrets : [];
 }
 
 /** The tool sets an install starts with: the standard one, where there is
@@ -352,7 +367,10 @@ function InstallPanel({
   const reviewed = plan !== null && isReviewed(plan.entry);
   // Owner decision 2026-12-28: before the install only what the owner has to
   // know or fill in. Optional settings and tool sets are changed afterwards.
-  const asksFields = (schema?.required ?? []).some((key) => key in (schema?.properties ?? {}));
+  const optionalKeys = plan ? keyFields(plan) : [];
+  const asksFields =
+    optionalKeys.length > 0 ||
+    (schema?.required ?? []).some((key) => key in (schema?.properties ?? {}));
   const asksToolSet = profiles.length > 0 && defaultProfiles(profiles).size === 0;
   // ADR-008: the exact version or the whole address is shown when palaia has
   // not reviewed the entry, or when it changed under the owner's eyes.
@@ -381,6 +399,7 @@ function InstallPanel({
                 values={config}
                 onChange={setConfig}
                 requiredOnly
+                alsoShown={optionalKeys}
               />
             </div>
           ) : null}
@@ -702,6 +721,16 @@ function requiredFirst(addon: InstalledAddon, update: PendingUpdate): string[] {
   return requiredNew(update.settings.added, update.schema).filter((name) => had.has(name));
 }
 
+/** How the hub keeps each setting of a form, by its environment name. */
+function settingKinds(schema: MarketConfigSchema | null): Map<string, "plain" | "secret" | "path"> {
+  return new Map(
+    Object.entries(schema?.properties ?? {}).map(([name, prop]) => [
+      name.toUpperCase(),
+      prop.type === "secret" ? "secret" : prop.format === "path" ? "path" : "plain",
+    ]),
+  );
+}
+
 /** What an update does with the settings an add-on was installed with
  * (rc16 review H4.2) — the rule the hub applies: a setting the new version
  * declares and keeps the same way carries over; one it no longer declares
@@ -709,12 +738,10 @@ function requiredFirst(addon: InstalledAddon, update: PendingUpdate): string[] {
 function compareSettings(
   installed: Record<string, "plain" | "secret">,
   schema: MarketConfigSchema | null,
+  before: MarketConfigSchema | null,
 ): SettingsChange {
-  const declared = new Map<string, "plain" | "secret" | "path">();
-  for (const [name, prop] of Object.entries(schema?.properties ?? {})) {
-    const kind = prop.type === "secret" ? "secret" : prop.format === "path" ? "path" : "plain";
-    declared.set(name.toUpperCase(), kind);
-  }
+  const declared = settingKinds(schema);
+  const had = settingKinds(before);
   const change: SettingsChange = { kept: [], dropped: [], added: [], changed: [] };
   for (const [name, kind] of Object.entries(installed)) {
     const now = declared.get(name);
@@ -723,7 +750,12 @@ function compareSettings(
     else change.changed.push(name);
   }
   for (const name of declared.keys()) {
-    if (!(name in installed)) change.added.push(name);
+    if (name in installed) continue;
+    // Empty now, required next and kept another way: the installed version's
+    // form would take a key as plain text (issue 1314).
+    const turned = had.has(name) && had.get(name) !== declared.get(name);
+    if (turned && requiredNew([name], schema).length > 0) change.changed.push(name);
+    else change.added.push(name);
   }
   for (const list of Object.values(change)) list.sort();
   return change;
@@ -968,7 +1000,11 @@ function InstalledRow({
       entry: consent.preview.entry,
       image: consent.preview.image ?? "",
       permissions: consent.preview.permissions,
-      settings: compareSettings(addon.settings, consent.preview.config_schema),
+      settings: compareSettings(
+        addon.settings,
+        consent.preview.config_schema,
+        addon.config_schema ?? null,
+      ),
       schema: consent.preview.config_schema,
     };
   }

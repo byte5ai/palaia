@@ -16,6 +16,7 @@ import {
   PHONE_PROTOCOL,
   type PhoneAction,
   phoneCommand,
+  type PhoneScene,
   type PhoneSnapshot,
 } from "./protocol";
 
@@ -25,6 +26,10 @@ const ANSWER_MS = 15_000;
 /** How long after its screen's greeting. That greeting can cross the request
  * for the controls; an image without them sends nothing else. */
 const AFTER_GREETING_MS = 4_000;
+/** How long a step the add-on ends by itself may show nothing new. Each takes
+ * seconds; after this, the add-on hangs. */
+const STEP_MS = 60_000;
+const PASSING: readonly PhoneScene[] = ["checking", "out", "in", "sip", "stopping"];
 /** How long a command waits for the change it asks for. */
 const COMMAND_MS = 2_000;
 
@@ -154,6 +159,7 @@ export function usePhoneControl(path: string, onNoControls: () => void) {
         if (snapshot) {
           answers = true;
           clearTimeout(timer);
+          if (PASSING.includes(snapshot.scene)) giveUpAfter(STEP_MS, () => close(t.lost));
           dispatch({ type: "snapshot", snapshot });
         } else if (answers) {
           close(t.unreadable);

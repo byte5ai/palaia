@@ -2330,9 +2330,18 @@ def _carried_settings(record: InstalledAddonRecord, entry: MarketEntry) -> Carri
     plain = {env: value for env, value in record.plain_env.items() if classes.get(env) == "plain"}
     secret = {env: name for env, name in record.secret_env.items() if classes.get(env) == "secret"}
     changed = sorted(
-        env
-        for env in [*record.plain_env, *record.secret_env]
-        if env in classes and env not in plain and env not in secret
+        {
+            env
+            for env in [*record.plain_env, *record.secret_env]
+            if env in classes and env not in plain and env not in secret
+        }
+        # Empty now, required next and kept another way: the installed
+        # version's form would take a key as plain text.
+        | {
+            key.upper()
+            for key in _required_empty(record, entry.config_schema, {*plain, *secret})
+            if _installed_class(record, key) != classes[key.upper()]
+        }
     )
     if changed:
         raise MarketInstallError(
@@ -2347,6 +2356,29 @@ def _carried_settings(record: InstalledAddonRecord, entry: MarketEntry) -> Carri
     return CarriedSettings(plain_env=plain, secret_env=secret, dropped_secrets=dropped)
 
 
+def _installed_class(record: InstalledAddonRecord, key: str) -> FieldClass | None:
+    """How the installed version's form keeps the setting ``key``."""
+    classes = _field_classes(record.config_schema)
+    return next((kind for name, kind in classes.items() if name.upper() == key.upper()), None)
+
+
+def _required_empty(
+    record: InstalledAddonRecord, schema: dict[str, Any] | None, kept: set[str]
+) -> list[str]:
+    """The settings ``schema`` requires that have no value and no default,
+    and that the installed version's form has too."""
+    properties = _properties(schema)
+    required = (schema or {}).get("required")
+    return [
+        str(key)
+        for key in (required if isinstance(required, list) else [])
+        if isinstance(prop := properties.get(key), dict)
+        and prop.get("default") is None
+        and str(key).upper() not in kept
+        and _installed_class(record, str(key)) is not None
+    ]
+
+
 def _required_first(record: InstalledAddonRecord, entry: MarketEntry, kept: set[str]) -> list[str]:
     """The settings, by their title, to enter before an update (#1314).
 
@@ -2355,18 +2387,11 @@ def _required_first(record: InstalledAddonRecord, entry: MarketEntry, kept: set[
     the installed version's form has too can be entered before; one that is
     new in this version is entered after the update.
     """
-    schema = localized_schema(entry.config_schema, translation_for(entry)) or {}
-    properties = _properties(schema)
-    required = schema.get("required")
-    installed = {name.upper() for name in _field_classes(record.config_schema)}
-    titles = []
-    for key in required if isinstance(required, list) else []:
-        prop = properties.get(key)
-        if not isinstance(prop, dict) or prop.get("default") is not None:
-            continue
-        if str(key).upper() in installed and str(key).upper() not in kept:
-            titles.append(str(prop.get("title") or key))
-    return titles
+    properties = _properties(localized_schema(entry.config_schema, translation_for(entry)))
+    return [
+        str(properties[key].get("title") or key)
+        for key in _required_empty(record, entry.config_schema, kept)
+    ]
 
 
 def _new_secret_name(entry_id: str, field_name: str, taken: frozenset[str]) -> str:

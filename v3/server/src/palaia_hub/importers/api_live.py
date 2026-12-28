@@ -191,7 +191,9 @@ class ApiService:
 
     def _redirected(self, status: int, location: str, path: str) -> LiveImportError:
         """The service answered ``path`` with a redirect palaia does not
-        follow: where it leads, without what the address may carry."""
+        follow: where it leads, without what the address may carry (this
+        goes into the log). Its path is named only when it is the address to
+        enter; a sign-in page's may hold a token."""
         base = self._moved or self.base
         try:
             target = urlsplit(urljoin(base + path, location))
@@ -211,7 +213,7 @@ class ApiService:
                     f"and enter it."
                 )
         return LiveImportError(
-            f"{self.name} sends palaia on to {at}{target.path} ({status}) instead of answering, "
+            f"{self.name} sends palaia on to {at} ({status}) instead of answering, "
             f"as a sign-in page or another website does. Nothing was imported. Enter the "
             f"address of the tool's API in a new import."
         )

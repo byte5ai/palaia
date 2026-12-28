@@ -26,6 +26,8 @@ capability a user would notice.
 - **An update that needs a missing setting says so first.** If a new version of
   an add-on requires a setting you have left empty, palaia names it and waits,
   instead of starting a version that stops again.
+- **A remote add-on that takes one of several keys** asks for them when you
+  install it.
 - **Connect directly: cancel while palaia reads.** What it read so far and the
   access key are removed. A restart also removes import keys no longer needed.
 - **Connect directly misses nothing** when entries are deleted in Hindsight,
@@ -39,14 +41,16 @@ capability a user would notice.
   imported; the second was left out before.
 - **Connect directly leaves no unused connection behind** when an address
   belongs to another kind of server or offers no sign-in, and names the new
-  address when a service has moved.
+  address when a service has moved. Connections and keys you already had are
+  never touched.
 - **Access keys and sign-in tokens with stray spaces or line breaks** no longer
   appear in error messages or the log; palaia says which setting to fix.
 - **Phone (Beta) has its own controls in the dashboard**: audio check,
   sign-in, Voice and a test call with measured levels, time left and a stop
   button. ChatGPT opens only when you need it, and hiding it does not interrupt
   a test. This needs Phone 0.0.1-beta.3, which the catalog now offers; older
-  versions keep showing their own screen.
+  versions keep showing their own screen. If a step hangs for a minute, the
+  page offers to connect again.
 - **Advice on signing in to websites** now appears only for the managed
   browser, not for every add-on with a screen.
 

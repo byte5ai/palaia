@@ -514,6 +514,7 @@ class OpenVikingReader(_Bearer):
 #: The most a package may unpack to, and the most files it may hold.
 MAX_UNPACKED_BYTES = 1024 * 1024 * 1024
 _MANIFEST = "_ovpack/manifest.json"
+_PLAIN_URI_RE = re.compile(r"viking://[\w./@-]+", re.ASCII)
 
 
 async def _unpack(
@@ -523,11 +524,18 @@ async def _unpack(
     unpacked in a thread when it is asked for, so other requests go on and
     memory holds one of them. Paths are checked by the job."""
 
+    # The names in it come from the service: only one a shell takes as it
+    # stands goes into a command to copy.
+    export = (
+        f"run 'ov export {uri} memories.ovpack' where OpenViking runs"
+        if _PLAIN_URI_RE.fullmatch(uri)
+        else "export these memories with 'ov export' where OpenViking runs"
+    )
+
     def by_hand(what: str) -> LiveImportError:
         return LiveImportError(
             f"{service.name} {what}, so palaia imported nothing rather than a part. Check "
-            f"again; if it happens again, run 'ov export {uri} memories.ovpack' where "
-            f"OpenViking runs and import that file here instead."
+            f"again; if it happens again, {export} and import that file here instead."
         )
 
     def read(archive: zipfile.ZipFile, entry: zipfile.ZipInfo) -> bytes:

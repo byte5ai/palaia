@@ -844,6 +844,23 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(within(dialog).getByRole("button", { name: "Update add-on" })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
+    // Empty too, but required as a secret from now on: entered before the
+    // update, the installed version would keep it as plain text.
+    consentSpy.mockResolvedValue(
+      consent(
+        { user_agent: { type: "string" }, token: { type: "secret" }, region: { type: "secret" } },
+        ["region"],
+      ),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
+    dialog = await screen.findByRole("dialog", { name: "Update Fetch?" });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      "This version stores region differently.",
+    );
+    expect(dialog).not.toHaveTextContent("Enter it under Settings first");
+    expect(within(dialog).getByRole("button", { name: "Update add-on" })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
     // A secret that the new version keeps as a plain value cannot be carried over.
     consentSpy.mockResolvedValue(consent({ user_agent: { type: "string" }, token: {} }));
     fireEvent.click(await screen.findByRole("button", { name: /^update$/i }));
@@ -2199,6 +2216,62 @@ describe("what the owner agrees to is what the hub does", () => {
     expect(screen.getByLabelText(/access token/i)).toHaveValue("typed-key");
     expect(screen.getByRole("button", { name: /install now/i })).toBeEnabled();
     expect(api.getMarketPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks a remote add-on's keys at the install when it takes one of several", async () => {
+    browse([MANUAL_SECRET_ENTRY]);
+    const plan: PlanPreview = {
+      ...TRACKER_PLAN,
+      config_schema: {
+        type: "object",
+        properties: {
+          token: { type: "secret", title: "Access token" },
+          api_key: { type: "secret", title: "API key" },
+          region: { type: "string", title: "Region" },
+        },
+      },
+    };
+    installable(plan);
+    const install = vi.spyOn(api, "installMarketEntry").mockResolvedValue(INSTALLED_FETCH);
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    fireEvent.change(await screen.findByLabelText(/API key/), { target: { value: "k-1" } });
+    expect(screen.getByLabelText(/Access token/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Region/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
+    await waitFor(() => expect(install).toHaveBeenCalled());
+    expect(install.mock.calls[0]![1].config).toEqual({ api_key: "k-1" });
+  });
+
+  it("takes over a default that changed in between for a setting it does not show", async () => {
+    browse([FETCH_ENTRY]);
+    installable();
+    const sized = (size: string): PlanPreview => ({
+      ...CONTAINER_PLAN,
+      config_schema: { type: "object", properties: { size: { type: "string", default: size } } },
+      plan_hash: size,
+    });
+    vi.spyOn(api, "getMarketPlan")
+      .mockResolvedValueOnce(sized("small"))
+      .mockResolvedValue(sized("large"));
+    const install = vi
+      .spyOn(api, "installMarketEntry")
+      .mockRejectedValueOnce(new ApiError("/x", 409, { detail: "changed", code: "plan_changed" }))
+      .mockResolvedValue(INSTALLED_FETCH);
+    vi.spyOn(api, "issueMarketConsent")
+      .mockResolvedValueOnce({ token: "a", expires_at: 9999999999, preview: sized("small") })
+      .mockResolvedValue({ token: "b", expires_at: 9999999999, preview: sized("large") });
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /install now/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
+    expect(await screen.findByText(/changed since you opened it/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: /install now/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(2));
+    expect(install.mock.calls[1]![1].config).toEqual({ size: "large" });
   });
 
   it("loads the plan again when it could not be loaded", async () => {

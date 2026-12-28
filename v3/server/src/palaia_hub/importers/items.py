@@ -407,6 +407,7 @@ def iter_json_array(handle: BinaryIO) -> Iterator[Any]:
         while True:
             start = _JSON_GAP_RE.match(buffer, at).end()  # type: ignore[union-attr]
             if first and buffer[start : start + 1] == "]":
+                _only_space(buffer[start + 1 :], text)
                 return
             try:
                 entry, end = decode(buffer, start)
@@ -427,10 +428,22 @@ def iter_json_array(handle: BinaryIO) -> Iterator[Any]:
         mark = buffer[end]
         if mark not in ",]":
             raise ValueError("the file is damaged")
+        if end - at > MAX_JSON_ENTRY:
+            raise ValueError("an entry is too large, or the file is damaged")
         yield entry
         if mark == "]":
+            _only_space(buffer[end + 1 :], text)
             return
         at, first = end + 1, False
+
+
+def _only_space(rest: str, text: io.TextIOWrapper) -> None:
+    """Nothing may follow the array: a second one would be left out unseen."""
+    while True:
+        if rest.strip(_JSON_SPACE):
+            raise ValueError("more data after the end of the list")
+        if not (rest := text.read(_READ_CHUNK)):
+            return
 
 
 _JSON_SPACE = " \t\r\n"

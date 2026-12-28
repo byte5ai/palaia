@@ -184,6 +184,8 @@ _T = define_messages(
         "en": {
             "no_live": "this palaia cannot read from connected services. Fix: import an export "
             "file instead.",
+            "key_gone": "palaia no longer has the access key you entered for this import. Fix: "
+            "cancel it and start a new import.",
             "not_fetched": "palaia has not read anything from the service yet. Fix: check first, "
             "then import.",
             "source_locked_live": "this import reads from a connected service, so its source "
@@ -244,6 +246,8 @@ _T = define_messages(
         "de": {
             "no_live": "Dieses palaia kann nicht aus verbundenen Diensten lesen. Lösung: "
             "importiere stattdessen eine Export-Datei.",
+            "key_gone": "palaia hat den Zugangsschlüssel nicht mehr, den du für diesen Import "
+            "eingegeben hast. Lösung: brich ihn ab und starte einen neuen Import.",
             "not_fetched": "palaia hat noch nichts aus dem Dienst gelesen. Lösung: prüf zuerst, "
             "dann importiere.",
             "source_locked_live": "Dieser Import liest aus einem verbundenen Dienst, deshalb lässt "
@@ -311,6 +315,8 @@ _T = define_messages(
         "es": {
             "no_live": "Este palaia no puede leer de servicios conectados. Solución: importa un "
             "archivo de exportación.",
+            "key_gone": "palaia ya no tiene la clave de acceso que introdujiste para esta "
+            "importación. Solución: cancélala e inicia una nueva importación.",
             "not_fetched": "palaia aún no ha leído nada del servicio. Solución: comprueba primero "
             "y luego importa.",
             "source_locked_live": "Esta importación lee de un servicio conectado, así que su "
@@ -377,6 +383,8 @@ _T = define_messages(
         "fr": {
             "no_live": "Ce palaia ne peut pas lire depuis des services connectés. Solution : "
             "importe plutôt un fichier d'export.",
+            "key_gone": "palaia n'a plus la clé d'accès que tu as saisie pour cet import. "
+            "Solution : annule-le et démarre un nouvel import.",
             "not_fetched": "palaia n'a encore rien lu dans le service. Solution : vérifie d'abord, "
             "puis importe.",
             "source_locked_live": "Cet import lit depuis un service connecté, sa source ne peut "
@@ -444,6 +452,8 @@ _T = define_messages(
         "it": {
             "no_live": "Questo palaia non può leggere da servizi collegati. Soluzione: importa "
             "invece un file di esportazione.",
+            "key_gone": "palaia non ha più la chiave di accesso che hai inserito per questa "
+            "importazione. Soluzione: annullala e avvia una nuova importazione.",
             "not_fetched": "palaia non ha ancora letto nulla dal servizio. Soluzione: prima "
             "controlla, poi importa.",
             "source_locked_live": "Questa importazione legge da un servizio collegato, quindi la "
@@ -618,6 +628,9 @@ class ImportJob:
     #: or the address of the service whose HTTP API it reads. Never the
     #: access key, which only :attr:`ImportJobManager.access_keys` holds.
     server: str = ""
+    #: Whether the user entered an access key for it (issue #1306): without
+    #: the key, the service is not read as if none were needed.
+    keyed: bool = False
     #: A dashboard upload: its file name and size, and how much arrived.
     upload_name: str = ""
     upload_size: int = 0
@@ -1109,6 +1122,7 @@ class ImportJobManager:
             upload_size=upload_size,
             upload_modified=upload_modified,
             server=server,
+            keyed=bool(access_key),
         )
         folder = self._folder(job)
         (folder / _FILES).mkdir(parents=True)
@@ -1366,6 +1380,9 @@ class ImportJobManager:
         if api is not None:
             store = self.access_keys
             key = store.get(_key_name(job)) if store is not None else None
+            if job.keyed and not key:
+                # The hub stopped before it was stored.
+                raise ImportJobError(_T("key_gone"))
             async with open_service(api, job.server, key or "", name=job.origin) as service:
                 yield api.read(service, progress)
             return

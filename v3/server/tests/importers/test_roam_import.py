@@ -8,11 +8,13 @@ times, and what is reported instead of imported.
 from __future__ import annotations
 
 import json
+import weakref
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
 from palaia_hub.importers import ImportOptions, MappedNote, SkippedItem, SourceItem
-from palaia_hub.importers.roam_source import SOURCE
+from palaia_hub.importers.roam_source import SOURCE, _is_roam_export
 
 
 def _block(uid: str, string: str, *children: dict[str, Any], **extra: Any) -> dict[str, Any]:
@@ -52,6 +54,25 @@ def test_detection_wants_roam_shaped_json_only() -> None:
     for text in ("{}", "[]", '[{"title": "x"}]', '[{"title": "x", "children": [{"text": "y"}]}]'):
         assert SOURCE.detect([SourceItem("other.json", text.encode())]) == 0, text
     assert SOURCE.detect([SourceItem("notes.md", b"[[A]]")]) == 0
+
+
+def test_detection_holds_one_page_at_a_time() -> None:
+    """Each page may be large, so they are not collected first."""
+    held: list[weakref.ref[_Page]] = []
+
+    def pages() -> Iterator[_Page]:
+        for n in range(5):
+            page = _Page(_page(f"P{n}", f"u{n}", _block(f"b{n}", "text")))
+            held.append(weakref.ref(page))
+            yield page
+            del page
+            assert sum(ref() is not None for ref in held) <= 1
+
+    assert _is_roam_export(pages())
+
+
+class _Page(dict[str, Any]):
+    """A page that can be referred to weakly."""
 
 
 def test_invalid_or_foreign_json_is_reported() -> None:
