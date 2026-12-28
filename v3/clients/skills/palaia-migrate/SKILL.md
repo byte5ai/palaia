@@ -71,7 +71,8 @@ fits:
   export file) in the palaia dashboard under **Memories › Import**, which
   shows the same preview and imports on their go (one zip or export file
   up to 8 GB, as long as the palaia server has the disk space; at most
-  16 MB per file in a zip, an Evernote .enex up to 4 GB) on its own.
+  16 MB per file in a zip, an Evernote .enex or a Roam graph up to 4 GB) on
+  its own.
 - **The user has a shell on the machine that runs palaia**: `palaia import
   <source> <folder or zip> --vault <memory folder> --dry-run`, then without
   `--dry-run`. In the Docker install it runs in the container (`docker exec
@@ -192,7 +193,7 @@ guide plus those steps. Give them to the user exactly as they come.
 | Joplin JEX | supported | `joplin-jex` | A `.jex` file unpacked into a folder (`mkdir notes && tar -xf notes.jex -C notes`), or Joplin's RAW export (desktop: File, Export all, RAW - Joplin Export Directory; terminal app: `export --format raw <folder>`). Send the folder. | Keeps notebooks, tags, times, links between notes and HTML notes. Attachments are named, not imported; encrypted, trashed and conflict notes are left out. |
 | Notion | supported | `notion` | Notion's Export, Markdown & CSV: the zip it downloads, or its unzipped folder. | Needs the whole export in one import (one session). Databases become tables, row properties searchable fields; attachments are reported. |
 | Evernote | supported | `evernote` | `.enex` files: in the Evernote desktop app select a notebook or notes, Export..., format ENEX. | Attachments are named in the note, not imported. A file over 1 MB cannot go through the import tools: upload it in the dashboard or use the shell (an .enex up to 4 GB is read note by note). |
-| Roam Research | supported | `roam` | Export All, JSON: a zip with one `.json`. | Pages without text are left out; block times and editors are not kept. A graph over 1 MB: dashboard or shell. |
+| Roam Research | supported | `roam` | Export All, JSON: a zip with one `.json`. | Pages without text are left out; block times and editors are not kept. A graph over 1 MB: dashboard or shell (up to 4 GB, read page by page). |
 | Bear | supported | `bear` | A backup: on a Mac File, Backup Notes; on iPhone or iPad the sidebar's more menu, Backup all notes. The dashboard and the shell take the `.bear2bk` file as it is. | Keeps tags, dates, archived and pinned. Attachments are named, not imported; locked and trashed notes are left out. A Markdown export imports with `markdown`, without dates. |
 | Apple Notes | supported | `apple-notes` | Notes exports one note at a time only, so palaia's export script reads them all on the Mac (it changes nothing in Notes; offer to show it first; the first run asks to let Terminal control Notes): `curl -fsSLo apple-notes-export.js https://raw.githubusercontent.com/byte5ai/palaia/main/v3/clients/apple-notes/apple-notes-export.js` then `osascript -l JavaScript apple-notes-export.js apple-notes-export`. Send the folder `apple-notes-export/`. The script writes only into a new or empty folder and stops at a file it cannot write; both times it prints the command to run instead. | Keeps folders and dates. Pictures are saved as files and named, not imported; a locked note is reported: unlock it in Notes and export again into a new folder. |
 | Any Markdown folder | supported | `markdown` | Any folder of `.md` files. | Title from `title`, the first heading or the file name. Other files are left out. |
