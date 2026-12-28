@@ -77,8 +77,8 @@ export function ImportLive({
   const [signIn, setSignIn] = useState<
     (SignInTarget & { options: UpstreamSignInOptions }) | null
   >(null);
-  // The connections made on this page, and the secret stored for each. Only
-  // these go again when they are of no use; a name says nothing about that.
+  // The connections made on this page that have not worked yet, and the secret
+  // stored for each. Only these go again; a name says nothing about that.
   const made = useRef(new Map<string, string | null>());
 
   useEffect(() => {
@@ -181,6 +181,8 @@ export function ImportLive({
       setProblem(t.liveOtherTool(label));
       return null;
     }
+    // It works, so it stays: no later trouble on this page removes it.
+    made.current.delete(key);
     setAccessKey("");
     return key;
   }

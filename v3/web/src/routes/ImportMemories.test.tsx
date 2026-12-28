@@ -736,6 +736,30 @@ describe("Memories › Import (issue 739, 782)", () => {
       expect(calls.create).not.toHaveBeenCalled();
     });
 
+    it("keeps a connection made here that worked, whatever fails later", async () => {
+      setLanguages(["en-US"]);
+      const calls = live();
+      vi.spyOn(api, "storeSecret").mockResolvedValue({} as never);
+      vi.spyOn(api, "connectGatewayUpstream").mockResolvedValue(SERVER);
+      const remove = removals();
+      calls.create.mockRejectedValue(new ApiError("/x", 502, { detail: "Not now." }));
+      await choose();
+      offers(SERVER.key);
+      enter("k3y");
+      await waitFor(() => expect(calls.create).toHaveBeenCalledTimes(1));
+
+      // The same address again, and now palaia cannot tell what it offers.
+      vi.spyOn(api, "listGatewayUpstreams").mockResolvedValue([SERVER]);
+      vi.spyOn(api, "liveServers").mockRejectedValue(
+        new ApiError("/x", 502, { detail: "The hub is busy." }),
+      );
+      await waitFor(() => expect(screen.getByRole("button", { name: "Check" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      expect(await screen.findByText(/The hub is busy/)).toBeTruthy();
+      expect(remove.connection).not.toHaveBeenCalled();
+      expect(remove.secret).not.toHaveBeenCalled();
+    });
+
     it("leaves a server alone that was connected before", async () => {
       setLanguages(["en-US"]);
       const calls = live([], [{ ...SERVER, key: "mine" }]);

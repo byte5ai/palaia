@@ -51,7 +51,13 @@ import {
   useToast,
   type ConfigFormValues,
 } from "../components";
-import { configDefaults, installValues, missingRequiredFields, neededFields } from "../lib/configSchema";
+import {
+  configDefaults,
+  installValues,
+  missingRequiredFields,
+  neededFields,
+  optionSecrets,
+} from "../lib/configSchema";
 import type {
   AddonRoute,
   GatewayProfile,
@@ -201,7 +207,16 @@ function keyFields(plan: PlanPreview): string[] {
     .filter(([, prop]) => prop.type === "secret")
     .map(([key]) => key);
   const required = plan.config_schema?.required ?? [];
-  return secrets.length > 1 && !secrets.some((key) => required.includes(key)) ? secrets : [];
+  if (secrets.length < 2 || secrets.some((key) => required.includes(key))) return [];
+  // A key that belongs to a choice is typed in the list of the choices.
+  const lists = Object.entries(plan.config_schema?.properties ?? {})
+    .filter(([, prop]) =>
+      (prop.options ?? []).some((option) =>
+        optionSecrets(option).some((key) => secrets.includes(key)),
+      ),
+    )
+    .map(([key]) => key);
+  return [...secrets, ...lists];
 }
 
 /** The tool sets an install starts with: the standard one, where there is
@@ -332,7 +347,12 @@ function InstallPanel({
       }
       const addon = await api.installMarketEntry(entry.id, {
         consent_token: consent.token,
-        config: installValues(schema, config),
+        // The hash leaves defaults out: one the card does not show may have
+        // changed, and the current one counts.
+        config: installValues(
+          consent.preview.config_schema,
+          valuesForPlan(config, null, consent.preview),
+        ),
         profiles: [...selectedProfiles],
       });
       // Codex review 2026-12-23: say only what is true now — signed in,

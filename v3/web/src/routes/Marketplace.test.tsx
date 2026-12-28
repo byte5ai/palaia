@@ -2244,6 +2244,64 @@ describe("what the owner agrees to is what the hub does", () => {
     expect(install.mock.calls[0]![1].config).toEqual({ api_key: "k-1" });
   });
 
+  it("asks for such keys where they are typed: in the list of their choices", async () => {
+    browse([MANUAL_SECRET_ENTRY]);
+    installable({
+      ...TRACKER_PLAN,
+      config_schema: {
+        type: "object",
+        properties: {
+          sources: {
+            type: "string",
+            title: "Sources",
+            format: "ordered-list",
+            options: [
+              { value: "a", title: "Source A", secret: "api_key" },
+              { value: "b", title: "Source B", secret: "signing_secret" },
+            ],
+          },
+          api_key: { type: "secret", title: "API key" },
+          signing_secret: { type: "secret", title: "Signing secret" },
+        },
+      },
+    });
+    const install = vi.spyOn(api, "installMarketEntry").mockResolvedValue(INSTALLED_FETCH);
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Source A/ }));
+    fireEvent.change(screen.getByLabelText(/API key/), { target: { value: "k-1" } });
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
+    await waitFor(() => expect(install).toHaveBeenCalled());
+    expect(install.mock.calls[0]![1].config).toEqual({ sources: "a", api_key: "k-1" });
+  });
+
+  it("sends the current default of a setting it does not show, which no hash names", async () => {
+    browse([FETCH_ENTRY]);
+    const sized = (size: string): PlanPreview => ({
+      ...CONTAINER_PLAN,
+      config_schema: {
+        type: "object",
+        properties: { size: { type: "string", default: size }, token: { type: "secret" } },
+        required: ["token"],
+      },
+    });
+    installable(sized("small"));
+    vi.spyOn(api, "issueMarketConsent").mockResolvedValue({
+      token: "a",
+      expires_at: 9999999999,
+      preview: sized("large"),
+    });
+    const install = vi.spyOn(api, "installMarketEntry").mockResolvedValue(INSTALLED_FETCH);
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Install" }));
+    fireEvent.change(await screen.findByLabelText(/token/), { target: { value: "t-1" } });
+    fireEvent.click(screen.getByRole("button", { name: /install now/i }));
+    await waitFor(() => expect(install).toHaveBeenCalled());
+    expect(install.mock.calls[0]![1].config).toEqual({ size: "large", token: "t-1" });
+  });
+
   it("takes over a default that changed in between for a setting it does not show", async () => {
     browse([FETCH_ENTRY]);
     installable();

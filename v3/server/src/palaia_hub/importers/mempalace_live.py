@@ -36,8 +36,9 @@ class MemPalaceReader:
             facts = page.get("timeline") if isinstance(page, dict) else None
             total = total_of(page.get("total")) if isinstance(page, dict) else None
             # A page from another place would pass for the one asked for: its
-            # facts have no id that tells a repeated one apart.
-            if not isinstance(facts, list) or total is None or page.get("offset", offset) != offset:
+            # facts have no id that tells a repeated one apart. MemPalace
+            # always names the place.
+            if not isinstance(facts, list) or total is None or page.get("offset") != offset:
                 raise LiveImportError(
                     f"palaia could not read the facts of {server.name} completely, so it "
                     f"imported nothing rather than a part. Update MemPalace, or let your AI app "

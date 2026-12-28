@@ -410,25 +410,28 @@ def iter_json_array(handle: BinaryIO) -> Iterator[Any]:
                 _only_space(buffer[start + 1 :], text)
                 return
             try:
-                entry, end = decode(buffer, start)
-                end = _JSON_GAP_RE.match(buffer, end).end()  # type: ignore[union-attr]
+                entry, stop = decode(buffer, start)
+                end = _JSON_GAP_RE.match(buffer, stop).end()  # type: ignore[union-attr]
             except RecursionError as exc:
                 raise ValueError("nested too deeply") from exc
             except ValueError:
-                end = len(buffer)
+                stop = end = len(buffer)
             if end < len(buffer):
                 break
-            if len(buffer) - at > MAX_JSON_ENTRY:
+            # The space around an entry is no part of its size; one is kept
+            # behind it, which ends a number or a word.
+            buffer = buffer[start:stop] + (" " if end > stop else "")
+            if len(buffer) > MAX_JSON_ENTRY + 1:
                 raise ValueError("an entry is too large, or the file is damaged")
             # As much again: an entry is tried a few times, however long.
-            more = text.read(max(_READ_CHUNK, len(buffer) - at))
+            more = text.read(max(_READ_CHUNK, len(buffer)))
             if not more:
                 raise ValueError("the file is damaged or cut off")
-            buffer, at = buffer[at:] + more, 0
+            buffer, at = buffer + more, 0
         mark = buffer[end]
         if mark not in ",]":
             raise ValueError("the file is damaged")
-        if end - at > MAX_JSON_ENTRY:
+        if stop - start > MAX_JSON_ENTRY:
             raise ValueError("an entry is too large, or the file is damaged")
         yield entry
         if mark == "]":

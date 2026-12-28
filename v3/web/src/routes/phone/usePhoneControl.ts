@@ -26,10 +26,18 @@ const ANSWER_MS = 15_000;
 /** How long after its screen's greeting. That greeting can cross the request
  * for the controls; an image without them sends nothing else. */
 const AFTER_GREETING_MS = 4_000;
-/** How long a step the add-on ends by itself may show nothing new. Each takes
- * seconds; after this, the add-on hangs. */
+/** How long a step the add-on ends by itself may last, a test call of ten
+ * seconds included. After this, the add-on hangs. */
 const STEP_MS = 60_000;
-const PASSING: readonly PhoneScene[] = ["checking", "out", "in", "sip", "stopping"];
+const PASSING: readonly PhoneScene[] = [
+  "checking",
+  "out",
+  "in",
+  "sip",
+  "starting",
+  "live",
+  "stopping",
+];
 /** How long a command waits for the change it asks for. */
 const COMMAND_MS = 2_000;
 
@@ -114,6 +122,7 @@ export function usePhoneControl(path: string, onNoControls: () => void) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let socket: WebSocket | null = null;
     let answers = false; // it has sent a snapshot
+    let revision = -1; // of the last snapshot
     let greeted = false; // it has sent something of its screen
 
     function end(then?: () => void) {
@@ -157,9 +166,13 @@ export function usePhoneControl(path: string, onNoControls: () => void) {
         }
         const snapshot = parsePhoneSnapshot(event.data);
         if (snapshot) {
+          // Only another step is progress: the same one can be sent for ever.
+          if (!answers || snapshot.revision !== revision) {
+            clearTimeout(timer);
+            if (PASSING.includes(snapshot.scene)) giveUpAfter(STEP_MS, () => close(t.lost));
+          }
           answers = true;
-          clearTimeout(timer);
-          if (PASSING.includes(snapshot.scene)) giveUpAfter(STEP_MS, () => close(t.lost));
+          revision = snapshot.revision;
           dispatch({ type: "snapshot", snapshot });
         } else if (answers) {
           close(t.unreadable);

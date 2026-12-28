@@ -742,7 +742,7 @@ async def test_a_listing_that_ignores_the_page_ends_with_a_message(
 async def _facts(listing: Listing) -> list[str]:
     async def call(_tool: str, arguments: dict[str, Any]) -> Any:
         page, total = listing.page(arguments["offset"], arguments["limit"])
-        return {"entity": "all", "timeline": page, "count": len(page), "total": total}
+        return {"timeline": page, "count": len(page), "total": total, **arguments}
 
     async def progress(done: int, total: int) -> None:
         assert 0 <= done <= total
@@ -759,11 +759,13 @@ async def _facts(listing: Listing) -> list[str]:
     return [fact["text"] for page in pages for fact in page["timeline"]]
 
 
-async def test_facts_from_another_place_than_asked_import_nothing() -> None:
+@pytest.mark.parametrize("place", [{"offset": 0}, {}])
+async def test_facts_from_another_place_than_asked_import_nothing(place: dict[str, int]) -> None:
     """Two such pages can add up to the total and still leave facts out."""
 
     async def call(_tool: str, arguments: dict[str, Any]) -> Any:
-        return {"timeline": [{"subject": "a"}], "total": 2, "offset": 0}
+        named = place if arguments["offset"] else {"offset": 0}
+        return {"timeline": [{"subject": "a"}], "total": 2, **named}
 
     async def progress(_done: int, _total: int) -> None: ...
 
@@ -834,8 +836,9 @@ async def test_the_key_never_follows_a_redirect_elsewhere(
     [
         (
             "https://eu.example.com/base/v3/memories/?key=canary",
-            "has moved: it sends palaia on to https://eu.example.com/base (301)",
+            "has moved: it sends palaia on to another path on https://eu.example.com (301)",
         ),
+        ("/login/canary/v3/memories/", "on to another path on https://service.example.com (301)"),
         (
             "https://service.example.com:8443/v3/memories",
             "on to https://service.example.com:8443 (",
