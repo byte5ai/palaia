@@ -79,7 +79,9 @@ describe("the app speaks the browser's language on every page", () => {
       await act(() => router.navigate(path));
       await screenLoaded();
       // The shell's page title and the page's own header.
-      await waitFor(() => expect(document.title).toBe(`${titles[key]} · palaia`));
+      await waitFor(() => expect(document.title).toBe(`${titles[key]} · palaia`), {
+        timeout: CHUNK_LOAD_MS,
+      });
       await waitFor(() => expect(content(), path).toContain(titles[key]), { timeout: CHUNK_LOAD_MS });
       if (titles[key] !== english[key]) {
         expect(content(), path).not.toContain(english[key]);
