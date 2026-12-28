@@ -23,7 +23,7 @@ import re
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 import httpx
 
@@ -157,6 +157,8 @@ class ApiService:
                 if failed < CALL_ATTEMPTS:
                     await asyncio.sleep(live.RETRY_DELAYS[failed - 1])
                     continue
+            if 300 <= status < 400:
+                raise self._redirected(status, headers.get("location", ""), path)
             raise self._refusal(status)
 
     async def _send(
@@ -186,6 +188,33 @@ class ApiService:
                         )
                 return response.status_code, response.headers, bytes(data)
         raise self.unexpected()
+
+    def _redirected(self, status: int, location: str, path: str) -> LiveImportError:
+        """The service answered ``path`` with a redirect palaia does not
+        follow: where it leads, without what the address may carry."""
+        base = self._moved or self.base
+        try:
+            target = urlsplit(urljoin(base + path, location))
+            host = f"{target.hostname}:{target.port}" if target.port else target.hostname
+        except ValueError:
+            return self.unexpected()
+        if self.redirect_re is not None or not location or not host:
+            return self.unexpected()
+        at = f"{target.scheme}://{host}"
+        if target.path.rstrip("/").endswith(path.rstrip("/")):
+            moved = at + target.path.rstrip("/").removesuffix(path.rstrip("/")).rstrip("/")
+            if moved != base:
+                return LiveImportError(
+                    f"{self.name} has moved: it sends palaia on to {moved} ({status}). palaia "
+                    f"does not follow, so that your key goes only to an address you entered. "
+                    f"Nothing was imported. If you trust the new address, start a new import "
+                    f"and enter it."
+                )
+        return LiveImportError(
+            f"{self.name} sends palaia on to {at}{target.path} ({status}) instead of answering, "
+            f"as a sign-in page or another website does. Nothing was imported. Enter the "
+            f"address of the tool's API in a new import."
+        )
 
     def _refusal(self, status: int) -> LiveImportError:
         if status in (401, 403):
@@ -255,6 +284,11 @@ def _encoded(value: Any) -> bytes:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace")
 
 
+def json_size(value: Any) -> int:
+    """How many bytes ``value`` takes in a file of :func:`json_item`."""
+    return len(_encoded(value))
+
+
 def json_item(path: str, document: Any, *, required: bool = True) -> LiveItem:
     """``document`` as the export file ``path``; losing it loses many
     records, unless it holds a single one (not ``required``)."""
@@ -277,7 +311,7 @@ def in_files(records: Sequence[Any]) -> list[list[Any]]:
     groups: list[list[Any]] = [[]]
     size = 0
     for record in records:
-        length = len(_encoded(record))
+        length = json_size(record)
         if groups[-1] and size + length > FILE_BYTES:
             groups.append([])
             size = 0
@@ -346,6 +380,7 @@ __all__ = [
     "file_name",
     "in_files",
     "json_item",
+    "json_size",
     "open_service",
     "plain_base",
     "record_items",

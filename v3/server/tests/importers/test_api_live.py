@@ -13,8 +13,9 @@ import contextlib
 import io
 import json
 import re
+import threading
 import zipfile
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
@@ -797,7 +798,204 @@ async def test_the_key_never_follows_a_redirect_elsewhere(
     _serve(monkeypatch, service)
     job = await _preview(jobs, await _create(jobs, service))
     assert not job.staged
+    assert job.error is not None and "answered with an error" not in job.error
     assert set(hosts) <= {"service.example.com", "api.roamresearch.com"} and len(hosts) == 1
+
+
+@pytest.mark.parametrize(
+    ("location", "said"),
+    [
+        (
+            "https://eu.example.com/base/v3/memories/?key=canary",
+            "has moved: it sends palaia on to https://eu.example.com/base (301)",
+        ),
+        (
+            "https://service.example.com:8443/v3/memories",
+            "on to https://service.example.com:8443 (",
+        ),
+        ("https://user:canary@eu.example.com/v3/memories/", "on to https://eu.example.com ("),
+        ("/login?next=canary", "on to https://service.example.com/login (301) instead of"),
+        ("", "differently than palaia expects"),
+        ("https://service.example.com/v3/memories/", "instead of answering"),
+    ],
+)
+async def test_a_redirect_is_named_with_the_address_to_enter(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch, location: str, said: str
+) -> None:
+    service = Mem0()
+    service.before = lambda _request: httpx.Response(301, headers={"location": location})
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert job.error is not None and said in job.error
+    assert "canary" not in job.error and "Check again later" not in job.error
+    assert len(service.calls) == 1
+
+
+def _package(entries: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("memories/_ovpack/manifest.json", b"{}")
+        for name, content in entries.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+async def _packaged(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch, package: bytes
+) -> ImportJob:
+    service = OpenViking()
+    service.before = lambda request: (
+        httpx.Response(200, content=package) if request.url.path.endswith("/export") else None
+    )
+    _serve(monkeypatch, service)
+    return await _preview(jobs, await _create(jobs, service))
+
+
+async def test_a_damaged_package_is_said_in_plain_words(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole = _package({"memories/a.md": bytes(range(97, 123)) * 400})
+    at = whole.index(b"memories/a.md") + len(b"memories/a.md")
+    in_the_middle = whole[:at] + b"\xff" * 20 + whole[at + 20 :]
+    for package in (in_the_middle, whole[: len(whole) // 2], b"PK\x03\x04"):
+        job = await _packaged(jobs, monkeypatch, package)
+        assert not job.staged
+        assert job.error is not None and "sent a damaged package" in job.error
+        assert "ov export viking://user/alex/memories memories.ovpack" in job.error
+        assert "decompress" not in job.error
+
+
+async def test_a_package_over_the_limit_is_refused_before_it_is_unpacked(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(api_readers, "MAX_UNPACKED_BYTES", 5_000_000)
+    package = _package({f"memories/{n}.md": b"a" * 1_000_000 for n in range(6)})
+    assert len(package) < 100_000
+    read: list[object] = []
+    monkeypatch.setattr(zipfile.ZipFile, "open", lambda *named: read.append(named))
+    job = await _packaged(jobs, monkeypatch, package)
+    assert not job.staged and read == []
+    assert job.error is not None and "too large to read directly (7 files, 5 MB" in job.error
+    assert "ov export" in job.error
+
+
+async def test_a_package_is_unpacked_off_the_event_loop_one_file_at_a_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    package = _package({f"memories/{n}.md": b"text" for n in range(3)})
+    threads: list[int] = []
+    ordinary = zipfile.ZipFile.open
+
+    def open_(self: zipfile.ZipFile, *args: Any, **named: Any) -> Any:
+        threads.append(threading.get_ident())
+        return ordinary(self, *args, **named)
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", open_)
+    service = OpenViking()
+    async with api_live.open_service(
+        live_module.api_readers()["openviking"], service.address, KEY, name="x"
+    ) as opened:
+        async for number, _item in _counted(
+            api_readers._unpack(opened, package, "alex", "viking://user/alex/memories")
+        ):
+            assert len(threads) == number
+    assert len(threads) == 4 and threading.get_ident() not in threads
+
+
+async def _counted(items: AsyncIterator[Any]) -> AsyncIterator[tuple[int, Any]]:
+    number = 0
+    async for item in items:
+        number += 1
+        yield number, item
+
+
+class BigRoam(Roam):
+    """A graph far larger than one file may be; every page names another."""
+
+    def __init__(self, sizes: list[int]) -> None:
+        super().__init__()
+        self.pages = [
+            {
+                "title": f"Page {n}",
+                "uid": f"page{n:05}",
+                "create-time": 1764577200000,
+                "children": [
+                    {"uid": f"b{n:08}", "string": f"see ((b{(n + 1) % len(sizes):08}))"},
+                    {"uid": f"t{n:08}", "string": "word " * (size // 5)},
+                ],
+            }
+            for n, size in enumerate(sizes)
+        ]
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.roamresearch.com":
+            return super().handle(request)
+        held = {str(page["uid"]): page for page in self.pages}
+        if request.url.path.endswith("/q"):
+            rows = [[uid, page["title"]] for uid, page in held.items()]
+            return httpx.Response(200, json={"result": rows})
+        uids = re.findall(r'"([^"]+)"', json.loads(request.content)["eids"])
+        return httpx.Response(200, json={"result": [self._pulled(held[u], 0) for u in uids]})
+
+    def exported(self) -> bytes:
+        """Roam's own JSON export of the graph."""
+        return json.dumps(self.pages, indent=1).encode()
+
+
+async def test_a_large_roam_graph_is_read_whole_and_so_is_its_export(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #1308: 16 MB is the most one file may have in memory, not the
+    most a graph may have; neither way leaves a page or a reference out."""
+    service = BigRoam([1_500_000] * 14)
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert job.error is None
+    files = sorted((jobs.root / job.id / "files").iterdir())
+    assert files[0].name == "team-wiki.json" and files[1].name == "team-wiki.part-002.json"
+    assert sum(path.stat().st_size for path in files) > 16 * 1024 * 1024
+    counts = await _apply(jobs, job)
+    assert (counts["created"], counts["unmappable"]) == (14, 0)
+    engine = await jobs._engine_for("work")
+    bodies = [
+        (await engine.read_note(entry.permalink)).body
+        for entry in engine.catalog.values()
+        if entry.permalink and entry.permalink.startswith("imported/")
+    ]
+    # Each reference was resolved, also the ones into another part.
+    assert sum("see ![[imported/roam/team-wiki/page-" in body for body in bodies) == 14
+
+    export = service.exported()
+    assert len(export) > 16 * 1024 * 1024
+    job = await jobs.create(
+        vault="work",
+        source="auto",
+        transport="upload",
+        origin="team-wiki.json",
+        upload_name="team-wiki.json",
+        upload_size=len(export),
+    )
+    for start in range(0, len(export), 8_000_000):
+        await jobs.receive_chunk(job.id, start, export[start : start + 8_000_000])
+    job = await _preview(jobs, job)
+    assert (job.error, job.detected_source) == (None, "roam")
+    counts = await _apply(jobs, job)
+    assert (counts["created"], counts["already_imported"], counts["unmappable"]) == (0, 14, 0)
+
+
+async def test_a_roam_page_too_large_alone_is_named_and_the_others_come_in(
+    jobs: ImportJobManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = BigRoam([10, 17 * 1024 * 1024, 10])
+    _serve(monkeypatch, service)
+    job = await _preview(jobs, await _create(jobs, service))
+    assert job.error is None and job.preview_counts is not None
+    assert job.preview_counts["created"] == 2
+    report = jobs.report(job.id, "preview")
+    assert report is not None
+    (skipped,) = report["skipped"]
+    assert skipped["source_path"] == "team-wiki/Page 1.json"
+    assert "Move part of its blocks to another page" in skipped["reason"]
 
 
 async def test_a_reader_makes_only_the_calls_it_names(monkeypatch: pytest.MonkeyPatch) -> None:

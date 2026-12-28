@@ -23,17 +23,18 @@ Honcho     ``POST /v3/workspaces/list`` and ``.../conclusions/list``, by
 OpenViking ``GET /api/v1/fs/ls`` for the users and their peers, ``POST
            /api/v1/pack/export`` for the memories of each
 Roam       ``POST /api/graph/{graph}/q`` for the pages, ``/pull-many`` for
-           their blocks (as Roam's own backend SDK calls them)
+           their blocks (as Roam's own backend SDK calls them); a large
+           graph becomes several files, which the import takes as one
 ========== =================================================================
 """
 
 from __future__ import annotations
 
+import asyncio
 import io
 import re
 import zipfile
 from collections.abc import AsyncIterator, Mapping
-from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import unquote, urlsplit
 
@@ -44,11 +45,21 @@ from .api_live import (
     file_name,
     in_files,
     json_item,
+    json_size,
     plain_base,
     record_items,
     segment,
 )
+from .items import (
+    BOUNDED_METHODS,
+    COMPRESSION_REASON,
+    JOB_LIMITS,
+    ZIP_READ_ERRORS,
+    too_large,
+    zip_mtime,
+)
 from .live import LiveImportError, LiveItem, Page, Progress, total_of, whole_listing
+from .roam_source import part_name
 
 _PAGE = 100
 #: One segment of a request path, as :func:`segment` writes it.
@@ -486,43 +497,78 @@ class OpenVikingReader(_Bearer):
         names: set[str] = set()
         await progress(0, len(owners))
         for number, owner in enumerate(owners, 1):
+            uri = f"{owner}/memories"
             data = await service.raw(
                 "POST",
                 "/api/v1/pack/export",
-                body={"uri": f"{owner}/memories", "include_vectors": False, "wait": True},
+                body={"uri": uri, "include_vectors": False, "wait": True},
             )
             name = file_name(owner.removeprefix("viking://user/"), names)
-            for item in _unpack(service, data, name):
+            async for item in _unpack(service, data, name, uri):
                 yield item
             await progress(number, len(owners))
         if not owners:
             raise _nothing(service)
 
 
-def _unpack(service: ApiService, data: bytes, folder: str) -> list[LiveItem]:
-    """The files of a package, under ``folder``. Paths are checked by the job."""
-    items: list[LiveItem] = []
+#: The most a package may unpack to, and the most files it may hold.
+MAX_UNPACKED_BYTES = 1024 * 1024 * 1024
+_MANIFEST = "_ovpack/manifest.json"
+
+
+async def _unpack(
+    service: ApiService, data: bytes, folder: str, uri: str
+) -> AsyncIterator[LiveItem]:
+    """The files of a package, under ``folder``, one at a time: each is
+    unpacked in a thread when it is asked for, so other requests go on and
+    memory holds one of them. Paths are checked by the job."""
+
+    def by_hand(what: str) -> LiveImportError:
+        return LiveImportError(
+            f"{service.name} {what}, so palaia imported nothing rather than a part. Check "
+            f"again; if it happens again, run 'ov export {uri} memories.ovpack' where "
+            f"OpenViking runs and import that file here instead."
+        )
+
+    def read(archive: zipfile.ZipFile, entry: zipfile.ZipInfo) -> bytes:
+        with archive.open(entry) as handle:
+            # Never more than it declares, whatever it unpacks to.
+            return handle.read(entry.file_size)
+
+    damaged = "sent a damaged package"
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            for entry in archive.infolist():
-                if entry.is_dir():
-                    continue
+        archive = await asyncio.to_thread(zipfile.ZipFile, io.BytesIO(data))
+    except ZIP_READ_ERRORS as exc:
+        raise by_hand(damaged) from exc
+    with archive:
+        entries = [entry for entry in archive.infolist() if not entry.is_dir()]
+        if not any(entry.filename.endswith(_MANIFEST) for entry in entries):
+            raise service.unexpected()
+        limit = JOB_LIMITS.max_item_bytes
+        size = sum(entry.file_size for entry in entries if entry.file_size <= limit)
+        if size > MAX_UNPACKED_BYTES or len(entries) > JOB_LIMITS.max_items:
+            raise by_hand(
+                f"sent a package that is too large to read directly ({len(entries)} files, "
+                f"{size // (1024 * 1024)} MB unpacked)"
+            )
+        for entry in entries:
+            path = f"{folder}/{entry.filename}"
+            if entry.file_size > limit:
+                yield LiveItem(path, reason=too_large(entry.file_size, JOB_LIMITS))
+            elif entry.compress_type not in BOUNDED_METHODS:
+                yield LiveItem(path, reason=COMPRESSION_REASON)
+            else:
                 try:
-                    stamp = datetime(*entry.date_time, tzinfo=UTC)
-                except ValueError:
-                    stamp = None
-                if entry.file_size > 16 * 1024 * 1024:
-                    items.append(LiveItem(f"{folder}/{entry.filename}", reason="larger than 16 MB"))
-                    continue
-                with archive.open(entry) as handle:
-                    # Never more than it declares, whatever it unpacks to.
-                    content = handle.read(entry.file_size)
-                items.append(LiveItem(f"{folder}/{entry.filename}", content=content, mtime=stamp))
-    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError, EOFError) as exc:
-        raise service.unexpected() from exc
-    if not any(item.path.endswith("_ovpack/manifest.json") for item in items):
-        raise service.unexpected()
-    return items
+                    content = await asyncio.to_thread(read, archive, entry)
+                except ZIP_READ_ERRORS as exc:
+                    raise by_hand(damaged) from exc
+                yield LiveItem(path, content=content, mtime=zip_mtime(entry))
+
+
+PAGE_TOO_LARGE_REASON = (
+    "this page alone is larger than palaia takes (16 MB). Move part of its blocks to another "
+    "page in Roam, then import again; what is already imported stays as it is"
+)
 
 
 class RoamReader(_Bearer):
@@ -582,6 +628,8 @@ class RoamReader(_Bearer):
         if not uids:
             raise _nothing(service)
         await progress(0, len(uids))
+        name = file_name(graph, set())
+        files = read = 0
         pages: list[dict[str, Any]] = []
         for start in range(0, len(uids), self._BATCH):
             batch = uids[start : start + self._BATCH]
@@ -594,10 +642,20 @@ class RoamReader(_Bearer):
             got = [self._block(service, entry) for entry in service.records(answer, "result")]
             if {page.get("uid") for page in got} != set(batch):
                 raise service.unexpected()
-            pages += got
-            await progress(len(pages), len(uids))
-        # One file, as Roam exports it: references cross all pages.
-        yield json_item(f"{file_name(graph, set())}.json", pages)
+            read += len(got)
+            for page in got:
+                if json_size(page) > JOB_LIMITS.max_item_bytes:
+                    yield LiveItem(f"{name}/{page.get('title')}.json", reason=PAGE_TOO_LARGE_REASON)
+                else:
+                    pages.append(page)
+            # A full file is handed over at once; the last one may still grow.
+            *full, pages = in_files(pages)
+            for group in full:
+                files += 1
+                yield json_item(part_name(name, files), group)
+            await progress(read, len(uids))
+        if pages:
+            yield json_item(part_name(name, files + 1), pages)
 
     def _block(self, service: ApiService, raw: Any) -> dict[str, Any]:
         """A pulled page or block in the words of the JSON export."""
