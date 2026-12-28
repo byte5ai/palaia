@@ -10,7 +10,7 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
-## Unreleased
+## 3.1.0-rc2 — 2026-12-28
 
 - **Installing an add-on asks only what matters.** Under Browse, an opened
   add-on says where it runs and what it needs, next to the install button.
