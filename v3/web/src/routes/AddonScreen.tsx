@@ -1,95 +1,87 @@
 /**
- * The screen of a container add-on (issue 493) — today the managed
- * browser's: the owner signs in to the sites their AI apps should use, and
- * the browser keeps those sign-ins.
+ * The page of a container add-on that has a screen (issue 493). What it
+ * shows depends on the add-on (issue 1316):
  *
- * The VNC client is noVNC, bundled into this build. The hub relays only the
- * VNC byte stream from the add-on (`palaia_hub.market.screen`); nothing the
- * add-on serves runs on the dashboard's origin. The WebSocket opens only
- * with a one-time ticket fetched just before (`POST /api/ws-tickets`), which
- * another site's page cannot get.
+ * - palaia's managed browser: its screen, where the owner signs in to the
+ *   sites their AI apps should use; the browser keeps those sign-ins.
+ * - palaia's Phone: the dashboard's own controls (`phone/PhoneControls`), or
+ *   its screen when the installed image is too old for them.
+ * - any other add-on: its screen, without advice on what to do there.
+ *
+ * The add-on is told apart by its place in palaia's official catalog, never
+ * by its name, which anyone can choose.
+ *
+ * The VNC client is noVNC, bundled into this build. The hub relays only
+ * messages from the add-on (`palaia_hub.market.screen`); nothing the add-on
+ * serves runs on the dashboard's origin.
  */
-import RFB from "@novnc/novnc";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 
-import { Button, Callout, LinkButton, PageHeader } from "../components";
-import { addonScreenPath, api } from "../lib/api/client";
-import { describeApiError } from "../lib/errors";
+import { LinkButton, PageHeader } from "../components";
+import { addonScreenPath, api, type InstalledAddon } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
-import { addonScreenMessages, closeReason } from "./AddonScreen.messages";
+import { addonScreenMessages } from "./AddonScreen.messages";
+import { AddonScreenViewer } from "./AddonScreenViewer";
+import { PhoneControls } from "./phone/PhoneControls";
 import "./addons.css";
 
-type ScreenState =
-  | { kind: "connecting" }
-  | { kind: "connected" }
-  | { kind: "closed"; reason: string };
+type Flow = "browser" | "phone" | "screen";
 
-/** `ws://` or `wss://`, the same host the dashboard came from. */
-function socketUrl(path: string, ticket: string): string {
-  const scheme = window.location.protocol === "https:" ? "wss" : "ws";
-  return `${scheme}://${window.location.host}${path}?ticket=${encodeURIComponent(ticket)}`;
+/** The add-ons with a page of their own, by their id in palaia's catalog. */
+const FLOWS = new Map<string, Flow>([
+  ["palaia.browser", "browser"],
+  ["palaia.phone", "phone"],
+]);
+
+function flowOf(addon: InstalledAddon | null): Flow {
+  if (addon?.provenance !== "official") return "screen";
+  return FLOWS.get(addon.entry_id) ?? "screen";
 }
 
 export function AddonScreen() {
-  const t = useMessages(addonScreenMessages);
   const { key = "" } = useParams();
-  const target = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<ScreenState>({ kind: "connecting" });
-  const [attempt, setAttempt] = useState(0);
-  const [name, setName] = useState<string | null>(null);
+  // Another add-on is another page: nothing of the last one stays.
+  return <AddonPage key={key} upstreamKey={key} />;
+}
+
+function AddonPage({ upstreamKey }: { upstreamKey: string }) {
+  const t = useMessages(addonScreenMessages);
+  // `undefined` while the list loads: which page to show, and so which
+  // connection to open, is only known after it.
+  const [addon, setAddon] = useState<InstalledAddon | null | undefined>(undefined);
+  const [withoutControls, setWithoutControls] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     api
       .listInstalledAddons()
-      .then((list) => {
-        if (!cancelled) setName(list.find((addon) => addon.upstream_key === key)?.name ?? null);
-      })
-      .catch(() => undefined);
+      .then((list) => list.find((item) => item.upstream_key === upstreamKey) ?? null)
+      // The screen itself still works without the list.
+      .catch(() => null)
+      .then((found) => {
+        if (!cancelled) setAddon(found);
+      });
     return () => {
       cancelled = true;
     };
-  }, [key]);
+  }, [upstreamKey]);
 
-  useEffect(() => {
-    let cancelled = false;
-    let rfb: RFB | null = null;
-    const path = addonScreenPath(key);
-    void (async () => {
-      let ticket: string;
-      try {
-        ticket = (await api.issueWebSocketTicket(path)).ticket;
-      } catch (err) {
-        if (!cancelled) setState({ kind: "closed", reason: describeApiError(err) });
-        return;
-      }
-      if (cancelled || !target.current) return;
-      const socket = new WebSocket(socketUrl(path, ticket));
-      socket.addEventListener("close", (event) => {
-        if (!cancelled) setState({ kind: "closed", reason: closeReason(event, t) });
-      });
-      rfb = new RFB(target.current, socket, { shared: true });
-      rfb.scaleViewport = true;
-      rfb.focusOnClick = true;
-      rfb.addEventListener("connect", () => {
-        if (cancelled) return;
-        setState({ kind: "connected" });
-        rfb?.focus();
-      });
-    })();
-    return () => {
-      cancelled = true;
-      rfb?.disconnect();
-    };
-  }, [key, attempt, t]);
-
-  const title = name ? t.title(name) : t.untitled;
+  const showScreen = useCallback(() => setWithoutControls(true), []);
+  const path = addonScreenPath(upstreamKey);
+  const flow = flowOf(addon ?? null);
+  const native = flow === "phone" && !withoutControls;
+  const screenTitle = addon ? t.title(addon.name) : t.untitled;
+  const description = { browser: t.description, phone: t.phoneDescription, screen: t.neutral };
   return (
     <>
       <PageHeader
-        title={title}
-        description={t.description}
+        title={native && addon ? addon.name : screenTitle}
+        description={
+          addon === undefined
+            ? undefined
+            : description[flow === "phone" && !native ? "screen" : flow]
+        }
         back={{ to: "/add-ons", label: t.back }}
         actions={
           <LinkButton to="/add-ons" variant="secondary">
@@ -97,38 +89,20 @@ export function AddonScreen() {
           </LinkButton>
         }
       />
-      {state.kind === "closed" ? (
-        <Callout
-          tone="error"
-          role="status"
-          title={t.closedTitle}
-          actions={
-            <Button
-              size="sm"
-              onClick={() => {
-                setState({ kind: "connecting" });
-                setAttempt((n) => n + 1);
-              }}
-            >
-              {t.connectAgain}
-            </Button>
-          }
-        >
-          {state.reason}
-        </Callout>
-      ) : null}
-      {state.kind === "connecting" ? (
+      {addon === undefined ? (
         <p className="addons-screen__status" role="status" aria-live="polite">
           {t.connecting}
         </p>
-      ) : null}
-      <div
-        ref={target}
-        className="addons-screen"
-        data-state={state.kind}
-        aria-label={name ? t.screenLabel(name) : t.untitled}
-        role="application"
-      />
+      ) : native ? (
+        <PhoneControls path={path} onNoControls={showScreen} />
+      ) : (
+        <AddonScreenViewer
+          path={path}
+          label={addon ? t.screenLabel(addon.name) : t.untitled}
+          // The add-on may have been updated meanwhile: ask for its controls again.
+          onReconnect={flow === "phone" ? () => setWithoutControls(false) : undefined}
+        />
+      )}
     </>
   );
 }

@@ -28,9 +28,11 @@ empty ``content``:
 
 - a file with a suffix in :data:`STREAM_SUFFIXES` that is over the per-file
   cap but within :attr:`ImportLimits.max_stream_bytes` (issue #760: an
-  Evernote ``.enex`` of up to 2 GB) is *streamed*: the source reads it with
-  :meth:`SourceItem.open`, a piece at a time, and :attr:`SourceItem.text`
-  is empty;
+  Evernote ``.enex`` of up to 2 GB; issue #1308: a Roam graph's ``.json``)
+  is *streamed*: the source reads it with :meth:`SourceItem.open`, a piece
+  at a time, and :attr:`SourceItem.text` is empty. Only a source that says
+  so (``streams``, see :class:`~.registry.ImportSource`) gets such a file;
+  for any other it is reported as too large;
 - every file of a folder loaded with ``lazy=True`` (an import job's staged
   files, which nothing changes while the job runs) is checked like any
   other and then read again only when a source asks for it
@@ -48,11 +50,12 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import stat
 import struct
 import zipfile
 import zlib
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -146,11 +149,14 @@ _READ_CHUNK = _MIB
 
 #: The compression methods whose reads stay within the requested size:
 #: zipfile inflates deflate in bounded steps, but bzip2 and LZMA in one go.
-_BOUNDED_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+BOUNDED_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
 
-#: Suffixes of exports a source reads as a stream (one ``<note>`` at a
-#: time, issue #760); only these may exceed the per-file cap.
-STREAM_SUFFIXES = frozenset({".enex"})
+#: Suffixes of exports a source reads as a stream (one ``<note>`` or one
+#: page at a time, issues #760 and #1308); only these may exceed the
+#: per-file cap.
+STREAM_SUFFIXES = frozenset({".enex", ".json"})
+#: The largest single entry :func:`iter_json_array` reads (in characters).
+MAX_JSON_ENTRY = 64 * _MIB
 
 #: The DOS epoch zip writers store when they know no time; not a real mtime.
 _ZIP_NO_TIME = (1980, 1, 1, 0, 0, 0)
@@ -191,7 +197,7 @@ class ImportLimits:
 _GIB = 1024 * _MIB
 
 #: The CLI reads a folder or zip on the hub's own disk: generous caps; an
-#: ENEX export up to 4 GB is streamed (issue #760).
+#: ENEX or Roam export up to 4 GB is streamed (issues #760, #1308).
 CLI_LIMITS = ImportLimits(
     max_items=200_000,
     max_item_bytes=16 * _MIB,
@@ -380,6 +386,57 @@ def parse_json(text: str) -> Any:
     return document
 
 
+def iter_json_array(handle: BinaryIO) -> Iterator[Any]:
+    """The entries of a JSON file that is one array, read a piece at a time:
+    memory holds the entry being read, not the file.
+
+    Raises:
+        ValueError: it is no JSON array, is damaged or cut off, or one entry
+            is larger than :data:`MAX_JSON_ENTRY`.
+    """
+    decode = json.JSONDecoder().raw_decode
+    text = io.TextIOWrapper(handle, encoding="utf-8-sig")
+    buffer = ""
+    while not buffer and (piece := text.read(_READ_CHUNK)):
+        buffer = piece.lstrip(_JSON_SPACE)
+    if not buffer.startswith("["):
+        raise ValueError("not a JSON array")
+    at, first = 1, True
+    while True:
+        # One entry and the mark behind it: a number or a word could go on.
+        while True:
+            start = _JSON_GAP_RE.match(buffer, at).end()  # type: ignore[union-attr]
+            if first and buffer[start : start + 1] == "]":
+                return
+            try:
+                entry, end = decode(buffer, start)
+                end = _JSON_GAP_RE.match(buffer, end).end()  # type: ignore[union-attr]
+            except RecursionError as exc:
+                raise ValueError("nested too deeply") from exc
+            except ValueError:
+                end = len(buffer)
+            if end < len(buffer):
+                break
+            if len(buffer) - at > MAX_JSON_ENTRY:
+                raise ValueError("an entry is too large, or the file is damaged")
+            # As much again: an entry is tried a few times, however long.
+            more = text.read(max(_READ_CHUNK, len(buffer) - at))
+            if not more:
+                raise ValueError("the file is damaged or cut off")
+            buffer, at = buffer[at:] + more, 0
+        mark = buffer[end]
+        if mark not in ",]":
+            raise ValueError("the file is damaged")
+        yield entry
+        if mark == "]":
+            return
+        at, first = end + 1, False
+
+
+_JSON_SPACE = " \t\r\n"
+_JSON_GAP_RE = re.compile(rf"[{_JSON_SPACE}]*")
+
+
 def make_item(
     path: str,
     content: bytes,
@@ -398,7 +455,7 @@ def make_item(
     except UnsafePathError:
         return SkippedItem(path, UNSAFE_PATH_REASON)
     if len(content) > limits.max_item_bytes:
-        return SkippedItem(normalized, _too_large(len(content), limits))
+        return SkippedItem(normalized, too_large(len(content), limits))
     reason = not_text_reason(normalized, content)
     if reason is not None:
         return SkippedItem(normalized, reason)
@@ -458,7 +515,7 @@ def _streamed_item(
         return None
     if size > limits.max_stream_bytes:
         cap = replace(limits, max_item_bytes=max(limits.max_stream_bytes, limits.max_item_bytes))
-        return SkippedItem(relative, _too_large(size, cap))
+        return SkippedItem(relative, too_large(size, cap))
     with absolute.open("rb") as handle:
         head = handle.read(_STREAM_SNIFF_BYTES)
     if b"\x00" in head:
@@ -506,7 +563,7 @@ def items_from_file(
             result.skipped.append(streamed)
         return result
     if info.st_size > limits.max_item_bytes:
-        result.skipped.append(SkippedItem(path.name, _too_large(info.st_size, limits)))
+        result.skipped.append(SkippedItem(path.name, too_large(info.st_size, limits)))
         return result
     outcome = make_item(path.name, path.read_bytes(), mtime, limits=limits)
     if isinstance(outcome, SkippedItem):
@@ -560,7 +617,7 @@ def items_from_directory(
             _check_count(len(result.items), limits)
             continue
         if info.st_size > limits.max_item_bytes:
-            result.skipped.append(SkippedItem(relative, _too_large(info.st_size, limits)))
+            result.skipped.append(SkippedItem(relative, too_large(info.st_size, limits)))
             continue
         try:
             content = absolute.read_bytes()
@@ -672,11 +729,11 @@ def items_from_zip(
             if info.flag_bits & 0x1:
                 result.skipped.append(SkippedItem(path, "encrypted zip entry; cannot read it"))
                 continue
-            if info.compress_type not in _BOUNDED_METHODS:
+            if info.compress_type not in BOUNDED_METHODS:
                 result.skipped.append(SkippedItem(path, COMPRESSION_REASON))
                 continue
             if info.file_size > limits.max_item_bytes:
-                result.skipped.append(SkippedItem(path, _too_large(info.file_size, limits)))
+                result.skipped.append(SkippedItem(path, too_large(info.file_size, limits)))
                 continue
             binary = _binary_reason(path)
             if binary is not None:
@@ -692,9 +749,9 @@ def items_from_zip(
                 result.skipped.append(SkippedItem(path, f"cannot read this zip entry ({error})"))
                 continue
             if len(content) > limits.max_item_bytes:
-                result.skipped.append(SkippedItem(path, _too_large(len(content), limits)))
+                result.skipped.append(SkippedItem(path, too_large(len(content), limits)))
                 continue
-            outcome = make_item(path, content, _zip_mtime(info), limits=limits)
+            outcome = make_item(path, content, zip_mtime(info), limits=limits)
             if isinstance(outcome, SkippedItem):
                 result.skipped.append(outcome)
                 continue
@@ -776,10 +833,10 @@ def extract_zip(
                 reason = SYMLINK_REASON
             elif info.flag_bits & 0x1:
                 reason = "encrypted zip entry; cannot read it"
-            elif info.compress_type not in _BOUNDED_METHODS:
+            elif info.compress_type not in BOUNDED_METHODS:
                 reason = COMPRESSION_REASON
             elif info.file_size > cap:
-                reason = _too_large(info.file_size, replace(limits, max_item_bytes=cap))
+                reason = too_large(info.file_size, replace(limits, max_item_bytes=cap))
             else:
                 reason = _binary_reason(path)
             if reason is not None:
@@ -806,7 +863,7 @@ def extract_zip(
                             guard(max(declared - total - inflated, len(chunk)))
                         out.write(chunk)
                         inflated += len(chunk)
-            except _ZIP_READ_ERRORS as exc:
+            except ZIP_READ_ERRORS as exc:
                 error = exc
             total += _charged(info, inflated, cap, failed=error is not None)
             _check_total(total, limits)
@@ -817,11 +874,11 @@ def extract_zip(
                         path,
                         f"cannot read this zip entry ({error})"
                         if error is not None
-                        else _too_large(inflated, replace(limits, max_item_bytes=cap)),
+                        else too_large(inflated, replace(limits, max_item_bytes=cap)),
                     )
                 )
                 continue
-            mtime = _zip_mtime(info)
+            mtime = zip_mtime(info)
             if mtime is not None:
                 stamp = mtime.timestamp()
                 os.utime(target, (stamp, stamp))
@@ -831,7 +888,8 @@ def extract_zip(
     return skipped
 
 
-_ZIP_READ_ERRORS = (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError)
+#: What reading a damaged or unsupported zip raises.
+ZIP_READ_ERRORS = (zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError, EOFError)
 
 
 def _open_binary(source: Path | BinaryIO) -> BinaryIO:
@@ -901,7 +959,7 @@ def _charged(info: zipfile.ZipInfo, inflated: int, cap: int, *, failed: bool) ->
     return max(inflated, min(info.file_size, cap + 1))
 
 
-def _zip_mtime(info: zipfile.ZipInfo) -> datetime | None:
+def zip_mtime(info: zipfile.ZipInfo) -> datetime | None:
     """The entry's mtime: exact from the extended-timestamp field when present.
 
     Without it, a zip stores only the zipping machine's local wall-clock
@@ -925,7 +983,8 @@ def _zip_mtime(info: zipfile.ZipInfo) -> datetime | None:
         return None
 
 
-def _too_large(size: int, limits: ImportLimits) -> str:
+def too_large(size: int, limits: ImportLimits) -> str:
+    """The skip reason of a file over the per-file cap."""
     return (
         f"file is {_size(size)}, over the per-file limit of {_size(limits.max_item_bytes)}; "
         f"not imported"
@@ -963,6 +1022,7 @@ __all__ = [
     "ATTACHMENT_REASON",
     "BATCH_LIMITS",
     "BINARY_SUFFIXES",
+    "BOUNDED_METHODS",
     "CLI_LIMITS",
     "COMPRESSION_REASON",
     "IGNORED_FILES",
@@ -984,6 +1044,7 @@ __all__ = [
     "check_limits",
     "extract_zip",
     "is_ignored",
+    "iter_json_array",
     "item_from_text",
     "items_from_batch",
     "items_from_directory",
@@ -994,4 +1055,7 @@ __all__ = [
     "parse_json",
     "not_text_reason",
     "path_sort_key",
+    "too_large",
+    "ZIP_READ_ERRORS",
+    "zip_mtime",
 ]

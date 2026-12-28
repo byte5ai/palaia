@@ -13,7 +13,7 @@ translated_from:
   the-browser: "1d2758d521"
   finance: "35994a5975"
   x: "69c164c701"
-  phone-beta: "038fc24ec1"
+  phone-beta: "a08acc03ae"
   if-nothing-here-fits: "39d0e49f9e"
 ---
 
@@ -411,9 +411,29 @@ Les réponses et les modifications de profil ne sont pas disponibles.
 ## Téléphone (bêta) {#phone-beta}
 
 **Téléphone** est une bêta précoce : tu essaies une conversation vocale dans
-le navigateur avec un téléphone qui tourne sur ton propre serveur. Il ne peut
-appeler aucun numéro de téléphone et n'a pas de réglages. Tu le trouves sous
+ChatGPT avec un téléphone qui tourne sur ton propre serveur. Il ne peut appeler
+aucun numéro de téléphone et n'a pas de réglages. Tu le trouves sous
 **Modules › Parcourir** et tu l'installes comme tout autre module.
+
+**Ouvrir l'écran** sur le module te guide dans le test en quatre étapes :
+
+1. **Audio** : palaia envoie deux sons de test et passe un appel entre deux
+   téléphones locaux. Tu n'as besoin de te connecter nulle part pour cela.
+2. **Connexion** : ChatGPT s'ouvre dans un navigateur à l'intérieur du module, et
+   tu t'y connectes. Contrairement au navigateur géré, Téléphone ne garde pas les
+   connexions : celle-ci disparaît quand le module s'arrête.
+3. **Voice** : tu démarres une conversation vocale dans ChatGPT et tu autorises
+   le micro.
+4. **Appel test** : le téléphone joue un son court et mesure pendant dix secondes
+   ce qui revient. Tu vois les niveaux dans les deux sens, le temps restant et le
+   nombre de paquets audio, et tu peux arrêter l'appel à tout moment.
+
+Tu peux masquer la fenêtre de ChatGPT ou fermer la page ; le navigateur et un
+appel test en cours continuent. Un résultat montre que du son est revenu, pas que
+ChatGPT a compris le son de test.
+
+Une version de Téléphone d'avant ces commandes (0.0.1-beta.2 ou plus ancienne)
+affiche son propre écran à la place.
 
 ## Si rien ici ne convient {#if-nothing-here-fits}
 

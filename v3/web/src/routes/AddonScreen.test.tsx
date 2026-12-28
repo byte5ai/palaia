@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "../lib/api/client";
+import { api, type InstalledAddon } from "../lib/api/client";
 import { AddonScreen } from "./AddonScreen";
 import { addonScreenMessages, closeReason } from "./AddonScreen.messages";
 
@@ -67,6 +67,54 @@ describe("AddonScreen (issue 493)", () => {
       `ws://${window.location.host}/api/market/installed/palaia-browser/screen?ticket=t-1`,
     ]);
     expect(rfb.instances[0].channel).toBeInstanceOf(FakeSocket);
+  });
+
+  const browser = {
+    upstream_key: "palaia-browser",
+    entry_id: "palaia.browser",
+    provenance: "official",
+    name: "Browser",
+  } as InstalledAddon;
+
+  it("tells the managed browser's owner to sign in to websites (issue 1316)", async () => {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([browser]);
+    vi.spyOn(api, "issueWebSocketTicket").mockResolvedValue({ ticket: "t-1", expires_in: 30 });
+
+    mount();
+
+    await waitFor(() => expect(rfb.instances).toHaveLength(1));
+    expect(FakeSocket.opened).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Browser: screen" })).toBeInTheDocument();
+    expect(screen.getByText(/The browser keeps the sign-in/)).toBeInTheDocument();
+    expect(screen.getByRole("application", { name: "Browser screen" })).toBeInTheDocument();
+  });
+
+  it.each<[string, Partial<InstalledAddon>]>([
+    ["any other add-on", { entry_id: "acme.tool", provenance: "manual", name: "Acme" }],
+    ["one that only calls itself Browser", { entry_id: "acme.tool" }],
+    ["one that only calls itself Phone", { entry_id: "acme.tool", name: "Phone (Beta)" }],
+    ["Phone's id from another list", { entry_id: "palaia.phone", provenance: "manual" }],
+  ])("shows the plain screen, without sign-in advice, for %s", async (_, other) => {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([{ ...browser, ...other }]);
+    vi.spyOn(api, "issueWebSocketTicket").mockResolvedValue({ ticket: "t-1", expires_in: 30 });
+
+    mount();
+
+    await waitFor(() => expect(rfb.instances).toHaveLength(1));
+    expect(screen.getByText(/what the add-on shows on your server/)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/sign in/i);
+  });
+
+  it("still shows the screen when the list of add-ons does not load", async () => {
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.spyOn(api, "listInstalledAddons").mockRejectedValue(new Error("down"));
+    vi.spyOn(api, "issueWebSocketTicket").mockResolvedValue({ ticket: "t-1", expires_in: 30 });
+
+    mount();
+
+    await waitFor(() => expect(rfb.instances).toHaveLength(1));
   });
 
   it("says why when the hub refuses the ticket", async () => {

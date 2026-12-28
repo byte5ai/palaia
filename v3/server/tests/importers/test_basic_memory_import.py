@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from palaia_hub.importers import ImportOptions, ImportRunner, items_from_directory
+from palaia_hub.importers import ImportOptions, ImportRunner, SourceItem, items_from_directory
 from palaia_hub.importers.basic_memory_source import SOURCE
 from palaia_hub.importers.models import MappedNote, SkippedItem
 from palaia_hub.vault import parse as vparse
@@ -122,3 +122,48 @@ async def test_rerun_is_idempotent(tmp_path: Path, bm_vault_fixture: Path) -> No
 
     await engine.refresh()
     assert set(engine.catalog) == paths_after_first
+
+
+def _bm(title: str, permalink: str, text: str) -> bytes:
+    return f"---\ntitle: {title}\npermalink: {permalink}\n---\n\n{text}\n".encode()
+
+
+async def test_two_projects_with_the_same_permalink_both_come_in(tmp_path: Path) -> None:
+    """A permalink is unique within one basic-memory project only (#1308)."""
+    engine = await _open(tmp_path)
+
+    async def run(files: dict[str, bytes]) -> dict[str, str]:
+        items = [SourceItem(path, content) for path, content in files.items()]
+        report = await ImportRunner(engine).run(
+            "basic-memory", "x", SOURCE.map(items, ImportOptions()), dry_run=False
+        )
+        assert report.skipped == []
+        return {item.source_path: item.outcome for item in report.items}
+
+    main = {"main/index.md": _bm("Index", "index", "About main.")}
+    side = {"side/index.md": _bm("Index", "index", "About side.")}
+    # The first one as an earlier palaia imported it, alone at its address.
+    assert await run(main) == {"main/index.md": "created"}
+    both = {**main, **side}
+    assert await run(both) == {"main/index.md": "already-imported", "side/index.md": "created"}
+    assert set((await run(both)).values()) == {"already-imported"}
+
+    # A project imported on its own before: its note is found by its text,
+    # and the other project's is not taken for it.
+    third = {"index.md": _bm("Index", "other", "About third.")}
+    assert await run(third) == {"index.md": "created"}
+    both = {
+        "a/index.md": _bm("Index", "other", "Something else."),
+        "third/index.md": third["index.md"],
+    }
+    assert await run(both) == {"a/index.md": "created", "third/index.md": "already-imported"}
+
+    bodies = "\n".join(
+        [
+            (await engine.read_note(entry.permalink)).body
+            for entry in engine.catalog.values()
+            if entry.permalink and entry.permalink.startswith("imported/")
+        ]
+    )
+    for text in ("About main.", "About side.", "About third.", "Something else."):
+        assert bodies.count(text) == 1

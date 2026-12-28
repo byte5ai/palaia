@@ -2776,6 +2776,9 @@ export const api = {
   }) => postJson<GatewayUpstream>("/api/gateway/upstreams", { upstream }),
   disconnectGatewayUpstream: (key: string) =>
     deleteRequest(`/api/gateway/upstreams/${seg(key)}`),
+  /** Ask the server now whether it answers, and for its tools. */
+  probeGatewayUpstream: (key: string) =>
+    postJson<GatewayUpstream>(`/api/gateway/upstreams/${seg(key)}/probe`, {}),
 
   // ---- SPEC-108's token surface, consumed here for "connected clients" ----
   listTokens: () => getJson<TokenInfo[]>("/api/auth/tokens"),

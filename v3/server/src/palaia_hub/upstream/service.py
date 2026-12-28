@@ -33,6 +33,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -98,6 +99,15 @@ _T = define_messages(
                 "The access key of {name} (secret {secret!r}) holds characters no key "
                 "has, such as a line break. Copy the key again and enter it anew."
             ),
+            "header_unusable": (
+                "The header {header} set for {name} holds characters no header can carry, "
+                "such as a line break or a space at its end. Fix: correct it in palaia's "
+                "config.yaml (headers, or value_template under auth)."
+            ),
+            "header_name_unusable": (
+                "One of the headers set for {name} has a name no header can have. Fix: "
+                "correct it in palaia's config.yaml (headers, or header under auth)."
+            ),
             "secret_missing": (
                 "{name} needs a secret called {secret!r}, which is "
                 "not stored yet. Fix: add it under Settings (it is written once "
@@ -137,6 +147,17 @@ _T = define_messages(
                 "Der Zugangsschlüssel von {name} (Geheimnis {secret!r}) enthält Zeichen, die "
                 "kein Schlüssel hat, etwa einen Zeilenumbruch. Kopiere ihn noch einmal und "
                 "gib ihn neu ein."
+            ),
+            "header_unusable": (
+                "Der für {name} eingestellte Header {header} enthält Zeichen, die kein Header "
+                "haben kann, etwa einen Zeilenumbruch oder ein Leerzeichen am Ende. Lösung: "
+                "korrigiere ihn in palaias config.yaml (headers, oder value_template unter "
+                "auth)."
+            ),
+            "header_name_unusable": (
+                "Einer der für {name} eingestellten Header hat einen Namen, den kein Header "
+                "haben kann. Lösung: korrigiere ihn in palaias config.yaml (headers, oder "
+                "header unter auth)."
             ),
             "secret_missing": (
                 "{name} braucht ein Geheimnis namens {secret!r}, das noch nicht gespeichert "
@@ -180,6 +201,17 @@ _T = define_messages(
                 "ninguna clave tiene, como un salto de línea. Cópiala otra vez y vuelve a "
                 "introducirla."
             ),
+            "header_unusable": (
+                "La cabecera {header} configurada para {name} contiene caracteres que ninguna "
+                "cabecera puede llevar, como un salto de línea o un espacio al final. "
+                "Solución: corrígela en el config.yaml de palaia (headers, o value_template "
+                "en auth)."
+            ),
+            "header_name_unusable": (
+                "Una de las cabeceras configuradas para {name} tiene un nombre que ninguna "
+                "cabecera puede tener. Solución: corrígelo en el config.yaml de palaia "
+                "(headers, o header en auth)."
+            ),
             "secret_missing": (
                 "{name} necesita un secreto llamado {secret!r}, que aún no está guardado. "
                 "Añádelo en Ajustes (se escribe una vez y no se vuelve a mostrar)."
@@ -217,6 +249,17 @@ _T = define_messages(
                 "La clé d'accès de {name} (secret {secret!r}) contient des caractères "
                 "qu'aucune clé n'a, comme un saut de ligne. Copie-la à nouveau et "
                 "ressaisis-la."
+            ),
+            "header_unusable": (
+                "L'en-tête {header} défini pour {name} contient des caractères qu'aucun "
+                "en-tête ne peut porter, comme un saut de ligne ou une espace à la fin. "
+                "Solution : corrige-le dans le config.yaml de palaia (headers, ou "
+                "value_template sous auth)."
+            ),
+            "header_name_unusable": (
+                "L'un des en-têtes définis pour {name} a un nom qu'aucun en-tête ne peut "
+                "avoir. Solution : corrige-le dans le config.yaml de palaia (headers, ou "
+                "header sous auth)."
             ),
             "secret_missing": (
                 "{name} nécessite un secret nommé {secret!r}, qui n'est pas encore "
@@ -257,6 +300,17 @@ _T = define_messages(
                 "La chiave di accesso di {name} (segreto {secret!r}) contiene caratteri che "
                 "nessuna chiave ha, come un'interruzione di riga. Copiala di nuovo e "
                 "inseriscila un'altra volta."
+            ),
+            "header_unusable": (
+                "L'intestazione {header} impostata per {name} contiene caratteri che nessuna "
+                "intestazione può avere, come un'interruzione di riga o uno spazio alla fine. "
+                "Soluzione: correggila nel config.yaml di palaia (headers, o value_template "
+                "sotto auth)."
+            ),
+            "header_name_unusable": (
+                "Una delle intestazioni impostate per {name} ha un nome che nessuna "
+                "intestazione può avere. Soluzione: correggilo nel config.yaml di palaia "
+                "(headers, o header sotto auth)."
             ),
             "secret_missing": (
                 "{name} richiede un segreto chiamato {secret!r}, che non è ancora salvato. "
@@ -468,9 +522,14 @@ def refuses_sign_in(exc: BaseException) -> bool:
     return False
 
 
+#: What a header may be named (RFC 9110 section 5.1: a token).
+_HEADER_NAME_RE = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+
 def is_header_text(value: str) -> bool:
-    """Whether ``value`` is printable ASCII, as an access key in a header is."""
-    return bool(value) and value.isascii() and value.isprintable()
+    """Whether ``value`` can be sent as a header, as an access key is:
+    printable ASCII without space around it."""
+    return bool(value) and value.isascii() and value.isprintable() and value == value.strip()
 
 
 def one_line(exc: BaseException) -> str:
@@ -479,7 +538,7 @@ def one_line(exc: BaseException) -> str:
     Only the exception *type* and its own message are used — never a repr of
     the client, transport or headers, any of which could carry a token.
     """
-    if "header value" in str(exc):  # it goes on to quote the header
+    if "Illegal header value" in str(exc):  # it goes on to quote the header
         return "a request header holds characters it must not"
     message = str(exc).strip().splitlines()
     text = message[0] if message else exc.__class__.__name__
@@ -829,10 +888,7 @@ class UpstreamService:
 
     async def _build_connection(self, config: UpstreamConfig) -> _Connection:
         if config.kind == "http":
-            headers = dict(config.headers)
-            if config.auth is not None:
-                secret = self._header_secret(config, config.auth.secret_name)
-                headers[config.auth.header] = config.auth.value_template.format(secret=secret)
+            headers = self._headers(config)
             assert config.url is not None  # guaranteed by UpstreamConfig's validator
             auth = None
             if config.oauth is not None:
@@ -904,10 +960,39 @@ class UpstreamService:
             )
         return value
 
+    def _headers(self, config: UpstreamConfig) -> dict[str, str]:
+        """The headers every request to ``config`` carries, complete.
+
+        One that cannot be sent is refused here, without its value: the HTTP
+        client would refuse it with an error that quotes the header, key
+        included, and that error ends up in the log (issue #1310)."""
+
+        def unusable(header: str) -> UpstreamCredentialError:
+            return UpstreamCredentialError(
+                _T.later("header_unusable", name=config.display_name, header=header)
+            )
+
+        headers = dict(config.headers)
+        if config.auth is not None:
+            secret = self._header_secret(config, config.auth.secret_name)
+            try:
+                value = config.auth.value_template.format(secret=secret)
+            except (LookupError, ValueError, AttributeError) as exc:
+                raise unusable(config.auth.header) from exc  # another field in the template
+            headers[config.auth.header] = value
+        for name, value in headers.items():
+            if not _HEADER_NAME_RE.fullmatch(name):
+                # Not named: a whole "Name: value" may stand there.
+                raise UpstreamCredentialError(
+                    _T.later("header_name_unusable", name=config.display_name)
+                )
+            if value and not is_header_text(value.replace("\t", " ")):
+                raise unusable(name)
+        return headers
+
     def _header_secret(self, config: UpstreamConfig, name: str) -> str:
         """The secret as it goes into a request header. One that cannot is
-        refused here: the HTTP client would refuse it with an error that
-        quotes the header, key included."""
+        named here, before the header around it is looked at."""
         value = self._require_secret(config, name).strip()
         if not is_header_text(value):
             raise UpstreamCredentialError(

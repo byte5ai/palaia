@@ -24,6 +24,7 @@ from .items import (
     ImportLimits,
     LoadResult,
     check_limits,
+    too_large,
 )
 from .models import ImportOptions, ImportReport, SkippedItem
 from .registry import (
@@ -132,9 +133,14 @@ class ImportService:
         # stays off the event loop, like the mapping in the runner (#777).
         chosen, detected = await asyncio.to_thread(resolve_source, source, load.items)
         items = [item for item in load.items if chosen.wants(item.path)]
+        streams: frozenset[str] = getattr(chosen, "streams", frozenset())
+        unstreamed = [item for item in items if item.streamed and item.suffix not in streams]
+        items = [item for item in items if not item.streamed or item.suffix in streams]
         # Every file the source does not read is reported as not imported.
         dropped = [item.path for item in load.items if not chosen.wants(item.path)]
-        loader_skips: list[SkippedItem] = []
+        loader_skips = [
+            SkippedItem(item.path, too_large(item.size, self.limits)) for item in unstreamed
+        ]
         for skip in load.skipped:
             # An unsafe path is always reported: it names no file of any source.
             if skip.reason == UNSAFE_PATH_REASON or chosen.wants(skip.source_path):

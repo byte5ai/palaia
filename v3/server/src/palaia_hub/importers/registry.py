@@ -121,6 +121,11 @@ class ImportSource(Protocol):
         whole folder of notes (a vault, a graph, a workspace). Auto-detection
         then asks rather than let a source that reads only some of the files
         win over it (see the module doc).
+
+        A source that reads a file too large to hold in memory piece by
+        piece names its suffixes in ``streams`` (a frozenset; see
+        :data:`~.items.STREAM_SUFFIXES`). Without it such a file is reported
+        as too large and never reaches the source.
         """
         ...
 

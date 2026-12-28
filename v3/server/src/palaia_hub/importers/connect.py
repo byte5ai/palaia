@@ -26,6 +26,8 @@ from .live import Connect, LiveImportError, LiveServer, ToolAnswerError, plain_r
 
 #: Seconds one call may take (a large note, a busy server).
 READ_TIMEOUT = 60.0
+#: Seconds a connection may take to close; then it is dropped.
+CLOSE_TIMEOUT = 5.0
 
 
 def _message(text: str) -> str:
@@ -103,7 +105,8 @@ def upstream_connector(upstreams: UpstreamService) -> Connect:
             )
         finally:
             with contextlib.suppress(Exception):
-                await client.close()  # type: ignore[no-untyped-call]
+                async with asyncio.timeout(CLOSE_TIMEOUT):
+                    await client.close()  # type: ignore[no-untyped-call]
 
     return connect
 

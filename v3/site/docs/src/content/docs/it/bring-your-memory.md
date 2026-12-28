@@ -6,7 +6,7 @@ translated_from:
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
   what-you-can-count-on: "a02b800757"
-  four-ways-in: "63a61cf7fa"
+  four-ways-in: "4b04fabc49"
   every-source: "82fd4c14db"
 ---
 
@@ -96,7 +96,9 @@ La tua AI sceglie quella adatta; puoi anche sceglierne una tu.
   legge da sola tutte le note e lì non cambia nulla. I fatti di MemPalace entrano
   allo stesso modo. Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory e Zep
   chiedono invece una chiave di accesso, che crei nello strumento e inserisci
-  accanto al suo indirizzo. Se palaia non riesce a leggere tutto, non importa nulla e dice perché. Il tuo hub deve poter raggiungere
+  accanto al suo indirizzo. Se palaia non riesce a leggere tutto, non importa nulla e dice perché.
+  Finché palaia sta ancora leggendo, puoi annullare: ciò che ha letto fino a quel
+  momento e la chiave di accesso vengono rimossi. Il tuo hub deve poter raggiungere
   l'indirizzo; uno strumento che gira solo sul tuo computer entra per una
   delle altre strade.
 - **Carica l'esportazione nella dashboard.** Se usi la tua AI solo in un browser o sul

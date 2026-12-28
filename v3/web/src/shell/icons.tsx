@@ -350,6 +350,41 @@ export function RestartIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** A telephone receiver. */
+export function PhoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M5 3.5h3l2 5-2.5 1.8a15 15 0 0 0 6.2 6.2l1.8-2.5 5 2v3a2 2 0 0 1-2 2A17.5 17.5 0 0 1 3 5.5a2 2 0 0 1 2-2z" />
+    </Icon>
+  );
+}
+
+export function MicrophoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="9" y="3" width="6" height="11.5" rx="3" />
+      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" />
+    </Icon>
+  );
+}
+
+export function SpeakerIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M3.5 9.5h3.5L12 5v14l-5-4.5H3.5z" />
+      <path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.3 6.5a8 8 0 0 1 0 11" />
+    </Icon>
+  );
+}
+
+export function StopIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="6" y="6" width="12" height="12" rx="1.5" />
+    </Icon>
+  );
+}
+
 /** Appearance: a half-filled circle. */
 export function AppearanceIcon(props: SVGProps<SVGSVGElement>) {
   return (

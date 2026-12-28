@@ -32,6 +32,10 @@ export const importMessages = defineMessages("importMemories", {
     liveNoAnswer: (reason: string) =>
       `palaia could not connect: ${reason}. Check the address and that the tool is running.`,
     liveKeyRefused: "The tool refused this access key. Check it, then try again.",
+    liveOtherTool: (tool: string) =>
+      `This server answers, but does not offer what palaia needs to read ${tool}. Check that the address belongs to ${tool} and that ${tool} is up to date.`,
+    liveNoSignIn: (reason: string) =>
+      `The tool lets nobody in without a sign-in, and palaia could not open one. If the tool gave you an access key, enter it here; otherwise check the address. Reason: ${reason}`,
     fetchingTitle: (server: string) => `Reading ${server}`,
     fetchingList: "palaia is finding out what is there…",
     fetchingProgress: (done: number, total: number) =>
@@ -150,6 +154,10 @@ export const importMessages = defineMessages("importMemories", {
       `palaia konnte sich nicht verbinden: ${reason}. Prüf die Adresse und ob das Tool läuft.`,
     liveKeyRefused:
       "Das Tool hat diesen Zugangsschlüssel abgelehnt. Prüf ihn und versuch es noch einmal.",
+    liveOtherTool: (tool: string) =>
+      `Dieser Server antwortet, bietet aber nicht an, was palaia zum Lesen von ${tool} braucht. Prüf, ob die Adresse zu ${tool} gehört und ob ${tool} aktuell ist.`,
+    liveNoSignIn: (reason: string) =>
+      `Das Tool lässt niemanden ohne Anmeldung hinein, und palaia konnte keine öffnen. Hast du vom Tool einen Zugangsschlüssel bekommen, gib ihn hier ein; sonst prüf die Adresse. Grund: ${reason}`,
     fetchingTitle: (server: string) => `${server} wird gelesen`,
     fetchingList: "palaia stellt fest, was da ist …",
     fetchingProgress: (done: number, total: number) =>
@@ -269,6 +277,10 @@ export const importMessages = defineMessages("importMemories", {
     liveNoAnswer: (reason: string) =>
       `palaia no pudo conectarse: ${reason}. Comprueba la dirección y que la herramienta esté en marcha.`,
     liveKeyRefused: "La herramienta rechazó esta clave de acceso. Compruébala e inténtalo de nuevo.",
+    liveOtherTool: (tool: string) =>
+      `Este servidor responde, pero no ofrece lo que palaia necesita para leer ${tool}. Comprueba que la dirección sea de ${tool} y que ${tool} esté actualizado.`,
+    liveNoSignIn: (reason: string) =>
+      `La herramienta no deja entrar a nadie sin iniciar sesión, y palaia no pudo abrir un inicio de sesión. Si la herramienta te dio una clave de acceso, introdúcela aquí; si no, comprueba la dirección. Motivo: ${reason}`,
     fetchingTitle: (server: string) => `Leyendo ${server}`,
     fetchingList: "palaia está averiguando qué hay…",
     fetchingProgress: (done: number, total: number) =>
@@ -385,6 +397,10 @@ export const importMessages = defineMessages("importMemories", {
     liveNoAnswer: (reason: string) =>
       `palaia n'a pas pu se connecter : ${reason}. Vérifie l'adresse et que l'outil est en marche.`,
     liveKeyRefused: "L'outil a refusé cette clé d'accès. Vérifie-la, puis réessaie.",
+    liveOtherTool: (tool: string) =>
+      `Ce serveur répond, mais n'offre pas ce dont palaia a besoin pour lire ${tool}. Vérifie que l'adresse est bien celle de ${tool} et que ${tool} est à jour.`,
+    liveNoSignIn: (reason: string) =>
+      `L'outil ne laisse entrer personne sans connexion, et palaia n'a pas pu en ouvrir une. Si l'outil t'a donné une clé d'accès, saisis-la ici ; sinon, vérifie l'adresse. Raison : ${reason}`,
     fetchingTitle: (server: string) => `Lecture de ${server}`,
     fetchingList: "palaia regarde ce qui s'y trouve…",
     fetchingProgress: (done: number, total: number) =>
@@ -504,6 +520,10 @@ export const importMessages = defineMessages("importMemories", {
     liveNoAnswer: (reason: string) =>
       `palaia non è riuscito a collegarsi: ${reason}. Controlla l'indirizzo e che lo strumento sia in funzione.`,
     liveKeyRefused: "Lo strumento ha rifiutato questa chiave di accesso. Controllala e riprova.",
+    liveOtherTool: (tool: string) =>
+      `Questo server risponde, ma non offre ciò che serve a palaia per leggere ${tool}. Controlla che l'indirizzo sia di ${tool} e che ${tool} sia aggiornato.`,
+    liveNoSignIn: (reason: string) =>
+      `Lo strumento non fa entrare nessuno senza accesso, e palaia non è riuscito ad aprirne uno. Se lo strumento ti ha dato una chiave di accesso, inseriscila qui; altrimenti controlla l'indirizzo. Motivo: ${reason}`,
     fetchingTitle: (server: string) => `Lettura di ${server}`,
     fetchingList: "palaia sta verificando che cosa c'è…",
     fetchingProgress: (done: number, total: number) =>

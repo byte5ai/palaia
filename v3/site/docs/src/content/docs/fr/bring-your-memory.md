@@ -6,7 +6,7 @@ translated_from:
   _intro: "a9af8b58c5"
   the-easiest-way-ask-your-ai: "570b09613e"
   what-you-can-count-on: "a02b800757"
-  four-ways-in: "63a61cf7fa"
+  four-ways-in: "4b04fabc49"
   every-source: "82fd4c14db"
 ---
 
@@ -105,7 +105,9 @@ Ton IA choisit celle qui convient ; tu peux aussi en prendre une toi-même.
   notes et n'y change rien. Les faits de MemPalace arrivent de la même façon.
   Hindsight, Honcho, Mem0, OpenViking, Roam, Supermemory et Zep demandent à la
   place une clé d'accès, que tu crées dans l'outil et saisis à côté de son
-  adresse. Si palaia ne peut pas tout lire, il n'importe rien et dit pourquoi. Ton hub
+  adresse. Si palaia ne peut pas tout lire, il n'importe rien et dit pourquoi.
+  Tant que palaia lit encore, tu peux annuler : ce qui a été lu jusque-là et la
+  clé d'accès sont supprimés. Ton hub
   doit pouvoir atteindre l'adresse ; un outil qui ne tourne que sur ton
   ordinateur arrive par l'une des autres façons.
 - **Envoie l'export dans le tableau de bord.** Quand tu n'utilises ton IA

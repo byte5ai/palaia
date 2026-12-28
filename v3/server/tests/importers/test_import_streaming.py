@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import json
 import zipfile
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -21,7 +22,7 @@ from pathlib import Path
 import pytest
 from peak_probe import measure_peak
 
-from palaia_hub.importers import ImportOptions, ImportService
+from palaia_hub.importers import ImportOptions, ImportService, items
 from palaia_hub.importers.evernote_source import iter_enex
 from palaia_hub.importers.items import (
     CLI_LIMITS,
@@ -30,7 +31,9 @@ from palaia_hub.importers.items import (
     extract_zip,
     items_from_directory,
     items_from_zip,
+    iter_json_array,
 )
+from palaia_hub.importers.registry import get_source, source_names
 from palaia_hub.vault import NewNote, VaultEngine
 from palaia_hub.vault.errors import VaultError
 from palaia_hub.vault.models import ENGINE
@@ -229,6 +232,81 @@ def test_an_enex_over_the_stream_cap_is_reported_not_read(tmp_path: Path) -> Non
 
 
 # -------------------------------------------------------------- zip staging
+
+
+# ------------------------------------------------------------- streamed JSON
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[]", " [ ] ", "[1]", '[1, 23 ,"a]b", {"a": [1, {"b": "\\"]"}]}, null]', '\ufeff[{"ü": "✓"}]'],
+)
+def test_a_json_array_is_read_like_json_reads_it(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    for chunk in (1, 2, 3, 1000):
+        monkeypatch.setattr(items, "_READ_CHUNK", chunk)
+        read = list(iter_json_array(io.BytesIO(text.encode())))
+        assert read == json.loads(text.removeprefix("\ufeff"))
+
+
+@pytest.mark.parametrize(
+    "text", ["", "{}", "[1", "[1,", '[{"a": 1]', "[1 2]", '["a', "[,1]", "[1,]"]
+)
+def test_a_damaged_json_array_is_refused(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
+    for chunk in (1, 1000):
+        monkeypatch.setattr(items, "_READ_CHUNK", chunk)
+        with pytest.raises(ValueError):
+            list(iter_json_array(io.BytesIO(text.encode())))
+    monkeypatch.setattr(items, "MAX_JSON_ENTRY", 100)
+    with pytest.raises(ValueError, match="too large"):
+        list(iter_json_array(io.BytesIO(b'["' + b"a" * 5000 + b'"]')))
+
+
+def _roam_pages(count: int) -> list[dict[str, object]]:
+    return [
+        {"title": f"P{n}", "uid": f"u{n}", "create-time": 1, "children": [{"string": f"text {n}"}]}
+        for n in range(count)
+    ]
+
+
+@pytest.mark.anyio
+async def test_only_a_source_that_streams_json_gets_a_large_one(tmp_path: Path) -> None:
+    """Any other source would read it as empty; it is named as too large."""
+    limits = ImportLimits(
+        max_items=10, max_item_bytes=100, max_total_bytes=10_000, max_stream_bytes=9000
+    )
+    export = tmp_path / "export"
+    export.mkdir()
+    (export / "graph.json").write_text(json.dumps(_roam_pages(9)))
+    engine = await _engine(tmp_path / "vault")
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    service = ImportService(engine_for, limits=limits)
+    load = items_from_directory(export, limits=limits, lazy=True)
+    assert [item.streamed for item in load.items] == [True]
+    roam = await service.preview(load, source="auto", vault="t")
+    assert (roam.source, roam.created_count, roam.skipped) == ("roam", 9, [])
+    for name in source_names():
+        if name in ("roam", "evernote"):
+            continue
+        # No source fails over it, neither when it looks nor when it reads.
+        assert get_source(name).detect(load.items) in range(101)
+        other = await service.preview(load, source=name, vault="t")
+        assert other.created_count == 0
+        assert [skip.source_path for skip in other.skipped] == ["graph.json"], name
+        if get_source(name).wants("graph.json"):
+            assert "over the per-file limit" in other.skipped[0].reason
+
+    # Damaged further on: nothing of the graph passes for the whole.
+    (export / "graph.json").write_text(json.dumps(_roam_pages(60))[:-3])
+    broken = await service.preview(
+        items_from_directory(export, limits=limits, lazy=True), source="roam", vault="t"
+    )
+    assert broken.created_count == 0
+    assert "not valid JSON" in broken.skipped[0].reason
 
 
 def _zip(entries: dict[str, bytes], *, symlink: str | None = None) -> bytes:

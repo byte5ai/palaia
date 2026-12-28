@@ -8,8 +8,11 @@ export const addonScreenMessages = defineMessages("addonScreen", {
   en: {
     title: (name: string) => `${name}: screen`,
     untitled: "Add-on screen",
+    /** For the managed browser only: it keeps the sign-ins. */
     description:
       "Sign in to the websites your AI apps should use. The browser keeps the sign-in; close this page when you are done.",
+    neutral: "This is what the add-on shows on your server. You use it here with your mouse and keyboard.",
+    phoneDescription: "Test a voice chat with a phone that runs on your server. It can't call phone numbers.",
     back: "Add-ons",
     done: "Done",
     connecting: "Connecting to the screen…",
@@ -26,6 +29,8 @@ export const addonScreenMessages = defineMessages("addonScreen", {
     untitled: "Bildschirm des Add-ons",
     description:
       "Melde dich bei den Websites an, die deine KI-Apps nutzen sollen. Der Browser behält die Anmeldung; schließ diese Seite, wenn du fertig bist.",
+    neutral: "Das zeigt das Add-on auf deinem Server an. Du bedienst es hier mit Maus und Tastatur.",
+    phoneDescription: "Teste einen Sprachchat mit einem Telefon, das auf deinem Server läuft. Es kann keine Telefonnummern anrufen.",
     back: "Add-ons",
     done: "Fertig",
     connecting: "Verbinde mit dem Bildschirm …",
@@ -42,6 +47,8 @@ export const addonScreenMessages = defineMessages("addonScreen", {
     untitled: "Pantalla del complemento",
     description:
       "Inicia sesión en los sitios web que deben usar tus apps de IA. El navegador conserva el inicio de sesión; cierra esta página cuando termines.",
+    neutral: "Esto es lo que muestra el complemento en tu servidor. Lo usas aquí con el ratón y el teclado.",
+    phoneDescription: "Prueba un chat de voz con un teléfono que funciona en tu servidor. No puede llamar a números de teléfono.",
     back: "Complementos",
     done: "Listo",
     connecting: "Conectando con la pantalla…",
@@ -58,6 +65,8 @@ export const addonScreenMessages = defineMessages("addonScreen", {
     untitled: "Écran du module",
     description:
       "Connecte-toi aux sites web que tes apps d'IA doivent utiliser. Le navigateur garde la connexion ; ferme cette page quand tu as fini.",
+    neutral: "Voici ce que le module affiche sur ton serveur. Tu l'utilises ici avec la souris et le clavier.",
+    phoneDescription: "Teste une conversation vocale avec un téléphone qui tourne sur ton serveur. Il ne peut appeler aucun numéro.",
     back: "Modules",
     done: "Terminé",
     connecting: "Connexion à l'écran…",
@@ -74,6 +83,8 @@ export const addonScreenMessages = defineMessages("addonScreen", {
     untitled: "Schermata del componente aggiuntivo",
     description:
       "Accedi ai siti web che le tue app di AI devono usare. Il browser conserva l'accesso; chiudi questa pagina quando hai finito.",
+    neutral: "Questo è ciò che il componente aggiuntivo mostra sul tuo server. Lo usi qui con mouse e tastiera.",
+    phoneDescription: "Prova una chat vocale con un telefono che gira sul tuo server. Non può chiamare numeri di telefono.",
     back: "Componenti aggiuntivi",
     done: "Fatto",
     connecting: "Connessione alla schermata…",
@@ -89,12 +100,16 @@ export const addonScreenMessages = defineMessages("addonScreen", {
 
 type AddonScreenText = (typeof addonScreenMessages)["byLocale"]["en"];
 
+/** The hub's close code for an add-on that answered and then ended the
+ * connection (`palaia_hub.market.screen.CLOSE_ENDED`). */
+export const CLOSE_ENDED = 4503;
+
 /** What to tell the owner when the screen's connection ends. Close codes
  * from `palaia_hub.admin_session` (4401) and `palaia_hub.security.cross_site`
  * (4403) carry no reason; `palaia_hub.market.screen` sends its own. */
 export function closeReason(
   event: Pick<CloseEvent, "code" | "reason" | "wasClean">,
-  t: AddonScreenText,
+  t: Pick<AddonScreenText, "signInAgain" | "refused" | "closed" | "lost">,
 ): string {
   if (event.reason) return event.reason;
   if (event.code === 4401) return t.signInAgain;

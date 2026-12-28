@@ -344,10 +344,29 @@ timeline before trying again. Replies and profile changes are unavailable.
 
 ## Phone (Beta)
 
-**Phone** is an early beta: you try out a voice chat in the browser with a
-phone that runs on your own server. It cannot call phone numbers, and it has
-no settings. Find it under **Add-ons › Browse** and install it like any
-other add-on.
+**Phone** is an early beta: you try out a voice chat in ChatGPT with a phone
+that runs on your own server. It cannot call phone numbers, and it has no
+settings. Find it under **Add-ons › Browse** and install it like any other
+add-on.
+
+**Open screen** on the add-on takes you through the test in four steps:
+
+1. **Audio**: palaia sends two test tones and makes a call between two local
+   phones. You don't need to sign in anywhere for this.
+2. **Sign-in**: ChatGPT opens in a browser inside the add-on, and you sign in
+   there. Unlike the managed browser, Phone keeps no sign-ins: this one is gone
+   when the add-on stops.
+3. **Voice**: you start a voice chat in ChatGPT and allow the microphone.
+4. **Test call**: the phone plays a short tone and measures for ten seconds
+   what comes back. You see the levels in both directions, the time left and
+   the number of audio packets, and can stop the call at any time.
+
+You can hide ChatGPT's window or close the page; the browser and a running test
+call go on. A result shows that sound came back, not that ChatGPT understood
+the tone.
+
+A Phone version from before these controls (0.0.1-beta.2 or older) shows its own
+screen instead.
 
 ## If nothing here fits
 

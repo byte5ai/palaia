@@ -48,8 +48,8 @@ registry, :func:`palaia_hub.app.create_app`):
 * ``GET /api/import/jobs/{id}/report?kind=preview|apply`` — the full
   report, the same JSON the CLI prints with ``--json`` and the MCP tools
   return (:class:`~palaia_hub.gateway.vault_protocol.ImportReportResult`).
-* ``DELETE /api/import/jobs/{id}`` — cancel a job that is not running and
-  drop its staged files.
+* ``DELETE /api/import/jobs/{id}`` — cancel a job that is not running, or
+  one that still reads a service (issue #1306), and drop its staged files.
 
 The upload is the untrusted input here. A zip is unpacked by
 :func:`~palaia_hub.importers.items.extract_zip` under the same rules as
