@@ -26,6 +26,22 @@ capability a user would notice.
 - **An update that needs a missing setting says so first.** If a new version of
   an add-on requires a setting you have left empty, palaia names it and waits,
   instead of starting a version that stops again.
+- **Connect directly: cancel while palaia reads.** What it read so far and the
+  access key are removed. A restart also removes import keys no longer needed.
+- **Connect directly misses nothing** when entries are deleted in Hindsight,
+  Honcho, Mem0 or MemPalace while palaia reads: it reads the list again until
+  nothing new turns up. A service that keeps sending the same page now ends
+  with a message.
+- **Large Roam graphs come in whole**, read directly or from an export file of
+  up to 4 GB; the limit was 16 MB. Large OpenViking packages no longer slow
+  palaia down, and a damaged one is explained with a way to import it.
+- **Notes with the same address in two basic-memory projects** are both
+  imported; the second was left out before.
+- **Connect directly leaves no unused connection behind** when an address
+  belongs to another kind of server or offers no sign-in, and names the new
+  address when a service has moved.
+- **Access keys and sign-in tokens with stray spaces or line breaks** no longer
+  appear in error messages or the log; palaia says which setting to fix.
 
 ## 3.1.0-rc1 — 2026-12-27
 
