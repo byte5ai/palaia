@@ -322,6 +322,45 @@ describe("ChatGPT's browser", () => {
   });
 });
 
+describe("a step the add-on ends by itself", () => {
+  it("offers to connect again when nothing follows for a minute", async () => {
+    const { control } = await phoneIn("first");
+    vi.useFakeTimers();
+    control.is("checking", 1);
+    act(() => void vi.advanceTimersByTime(59_000));
+    control.is("out", 2);
+    act(() => void vi.advanceTimersByTime(59_000));
+    noButton("Connect again");
+    act(() => void vi.advanceTimersByTime(1_000));
+    expect(button("Connect again")).toBeInTheDocument();
+    expect(screen.getByText(en.lost)).toBeInTheDocument();
+  });
+
+  it.each(["checking", "starting", "live", "stopping"] as const)(
+    "does not wait for ever while %s is only repeated",
+    async (scene) => {
+      const { control } = await phoneIn("first");
+      vi.useFakeTimers();
+      control.is(scene, 1);
+      act(() => void vi.advanceTimersByTime(30_000));
+      control.is(scene, 1);
+      noButton("Connect again");
+      act(() => void vi.advanceTimersByTime(30_000));
+      expect(button("Connect again")).toBeInTheDocument();
+    },
+  );
+
+  it("waits as long as it takes where the owner has to act", async () => {
+    const { control } = await phoneIn("first");
+    vi.useFakeTimers();
+    control.is("checking", 1);
+    control.is("login", 2);
+    act(() => void vi.advanceTimersByTime(600_000));
+    noButton("Connect again");
+    expect(button(en.openChat)).toBeInTheDocument();
+  });
+});
+
 describe("commands", () => {
   it("name the state they answer, and only one goes out per state", async () => {
     const { control } = await phoneIn("first", 0);

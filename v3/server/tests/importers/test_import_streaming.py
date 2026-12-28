@@ -251,7 +251,8 @@ def test_a_json_array_is_read_like_json_reads_it(
 
 
 @pytest.mark.parametrize(
-    "text", ["", "{}", "[1", "[1,", '[{"a": 1]', "[1 2]", '["a', "[,1]", "[1,]"]
+    "text",
+    ["", "{}", "[1", "[1,", '[{"a": 1]', "[1 2]", '["a', "[,1]", "[1,]", "[1] [2]", "[] x"],
 )
 def test_a_damaged_json_array_is_refused(monkeypatch: pytest.MonkeyPatch, text: str) -> None:
     for chunk in (1, 1000):
@@ -259,6 +260,16 @@ def test_a_damaged_json_array_is_refused(monkeypatch: pytest.MonkeyPatch, text: 
         with pytest.raises(ValueError):
             list(iter_json_array(io.BytesIO(text.encode())))
     monkeypatch.setattr(items, "MAX_JSON_ENTRY", 100)
+    with pytest.raises(ValueError, match="too large"):
+        list(iter_json_array(io.BytesIO(b'["' + b"a" * 5000 + b'"]')))
+    # The limit is the entry's own size, not that of the space around it.
+    monkeypatch.setattr(items, "_READ_CHUNK", 7)
+    largest = b'"' + b"a" * 98 + b'"'
+    for space in (b"", b" ", b" " * 500):
+        text_ = b"[" + space + largest + space + b"," + space + largest + space + b"]"
+        assert list(iter_json_array(io.BytesIO(text_))) == ["a" * 98] * 2
+    # Also when all of it was read at once.
+    monkeypatch.setattr(items, "_READ_CHUNK", 10_000)
     with pytest.raises(ValueError, match="too large"):
         list(iter_json_array(io.BytesIO(b'["' + b"a" * 5000 + b'"]')))
 

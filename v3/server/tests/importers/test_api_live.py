@@ -473,6 +473,19 @@ async def test_a_short_failure_is_tried_again_and_a_lasting_one_keeps_the_key(
         assert (await _preview(jobs, job)).staged
 
 
+async def test_an_import_whose_key_is_gone_says_so_and_asks_nothing(
+    jobs: ImportJobManager, secrets: SecretStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As when the hub stopped between storing the job and its key."""
+    service = Hindsight()
+    _serve(monkeypatch, service)
+    job = await _create(jobs, service)
+    secrets.delete(f"import-{job.id}")
+    job = await _preview(jobs, job)
+    assert job.error is not None and "no longer has the access key" in job.error
+    assert (job.staged, service.calls) == (False, [])
+
+
 async def test_a_cancelled_import_leaves_no_key(
     jobs: ImportJobManager, secrets: SecretStore
 ) -> None:
@@ -729,7 +742,7 @@ async def test_a_listing_that_ignores_the_page_ends_with_a_message(
 async def _facts(listing: Listing) -> list[str]:
     async def call(_tool: str, arguments: dict[str, Any]) -> Any:
         page, total = listing.page(arguments["offset"], arguments["limit"])
-        return {"entity": "all", "timeline": page, "count": len(page), "total": total}
+        return {"timeline": page, "count": len(page), "total": total, **arguments}
 
     async def progress(done: int, total: int) -> None:
         assert 0 <= done <= total
@@ -744,6 +757,22 @@ async def _facts(listing: Listing) -> list[str]:
     ]
     assert pages[-1]["total"] == sum(page["count"] for page in pages)
     return [fact["text"] for page in pages for fact in page["timeline"]]
+
+
+@pytest.mark.parametrize("place", [{"offset": 0}, {}])
+async def test_facts_from_another_place_than_asked_import_nothing(place: dict[str, int]) -> None:
+    """Two such pages can add up to the total and still leave facts out."""
+
+    async def call(_tool: str, arguments: dict[str, Any]) -> Any:
+        named = place if arguments["offset"] else {"offset": 0}
+        return {"timeline": [{"subject": "a"}], "total": 2, **named}
+
+    async def progress(_done: int, _total: int) -> None: ...
+
+    server = LiveServer("My palace", call, {}, frozenset({"mempalace_kg_timeline"}))
+    with pytest.raises(LiveImportError, match="rather than a part"):
+        async for _item in mempalace_live.MemPalaceReader().read(server, progress):
+            pass
 
 
 async def test_a_fact_deleted_while_reading_hides_no_other() -> None:
@@ -807,14 +836,16 @@ async def test_the_key_never_follows_a_redirect_elsewhere(
     [
         (
             "https://eu.example.com/base/v3/memories/?key=canary",
-            "has moved: it sends palaia on to https://eu.example.com/base (301)",
+            "has moved: it sends palaia on to another path on https://eu.example.com (301)",
         ),
+        ("/login/canary/v3/memories/", "on to another path on https://service.example.com (301)"),
         (
             "https://service.example.com:8443/v3/memories",
             "on to https://service.example.com:8443 (",
         ),
         ("https://user:canary@eu.example.com/v3/memories/", "on to https://eu.example.com ("),
-        ("/login?next=canary", "on to https://service.example.com/login (301) instead of"),
+        ("/login?next=canary", "on to https://service.example.com (301) instead of"),
+        ("https://sso.example.com/canary/start", "on to https://sso.example.com (301) instead of"),
         ("", "differently than palaia expects"),
         ("https://service.example.com/v3/memories/", "instead of answering"),
     ],
@@ -863,6 +894,19 @@ async def test_a_damaged_package_is_said_in_plain_words(
         assert job.error is not None and "sent a damaged package" in job.error
         assert "ov export viking://user/alex/memories memories.ovpack" in job.error
         assert "decompress" not in job.error
+
+
+@pytest.mark.parametrize("name", ["a; id", "$(id)", "a b", "`id`", "a\nid"])
+async def test_a_name_from_the_service_is_never_part_of_a_command(name: str) -> None:
+    service = OpenViking()
+    uri = f"viking://user/{name}/memories"
+    async with api_live.open_service(
+        live_module.api_readers()["openviking"], service.address, KEY, name="My service"
+    ) as opened:
+        with pytest.raises(LiveImportError) as caught:
+            async for _item in api_readers._unpack(opened, b"PK", "alex", uri):
+                pass
+    assert name not in str(caught.value) and "with 'ov export' where" in str(caught.value)
 
 
 async def test_a_package_over_the_limit_is_refused_before_it_is_unpacked(

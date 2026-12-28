@@ -25,7 +25,13 @@ import type { MarketConfigOption, MarketConfigSchema } from "../lib/api/client";
 import { useMessages } from "../lib/i18n";
 import { ChevronDownIcon, ChevronUpIcon } from "../shell/icons";
 import { IconButton } from "./Button";
-import { choiceFields, dropUnusedInput, optionSecrets, orderedValues } from "../lib/configSchema";
+import {
+  choiceFields,
+  dropUnusedInput,
+  neededFields,
+  optionSecrets,
+  orderedValues,
+} from "../lib/configSchema";
 import { Field, LabeledInput, SwitchRow } from "./Field";
 import { fieldMessages } from "./Field.messages";
 import { sharedComponentsMessages } from "./SharedComponents.messages";
@@ -145,6 +151,7 @@ export function ConfigSchemaForm({
   cleared = [],
   onClearedChange,
   requiredOnly = false,
+  alsoShown = [],
 }: {
   schema: MarketConfigSchema | null | undefined;
   values: ConfigFormValues;
@@ -158,6 +165,8 @@ export function ConfigSchemaForm({
   onClearedChange?: (cleared: string[]) => void;
   /** Show only the fields that have to be filled in. */
   requiredOnly?: boolean;
+  /** Fields shown with `requiredOnly` though they may stay empty. */
+  alsoShown?: readonly string[];
 }) {
   const t = useMessages(sharedComponentsMessages);
   const formId = useId();
@@ -318,14 +327,8 @@ export function ConfigSchemaForm({
     (key) => !linked.has(key) || (storedSecrets.includes(key) && unused.has(key)),
   );
 
-  // A list whose choice needs a required key is where that key is typed.
-  const needed = shown.filter(
-    (key) =>
-      required.has(key) ||
-      (properties[key]?.options ?? []).some((option) =>
-        optionSecrets(option).some((secret) => required.has(secret)),
-      ),
-  );
+  const asked = neededFields(schema);
+  const needed = shown.filter((key) => asked.has(key) || alsoShown.includes(key));
   return (
     <div className="stack stack--3">{(requiredOnly ? needed : shown).map(renderField)}</div>
   );

@@ -864,6 +864,37 @@ async def test_an_update_waits_for_a_setting_the_new_version_requires(
         assert fake.applied[-1][1].env == {"REGION": "eu", "API_KEY": SECRET, "TOKEN": "t-1"}
 
 
+async def test_an_empty_setting_that_turns_into_a_required_key_is_not_asked_for_first(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """The installed version would keep the key as plain text, so palaia says
+    to install the add-on again instead of asking for the key now."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+
+    def schema(token: str, *required: str) -> dict[str, Any]:
+        properties = {
+            "region": {"type": "string"},
+            "api_key": {"type": "secret"},
+            "token": {"type": token, "title": "Access token"},
+        }
+        return {"type": "object", "properties": properties, "required": list(required)}
+
+    async with _running(production) as http:
+        old = _entry("acme.tool", http_upstream, config_schema=schema("string"))
+        listing = _follow(production, old)
+        consent = await _consent(http, "acme.tool")
+        assert (await _install(http, "acme.tool", consent["token"])).status_code == 200
+        fake.digest = DIGEST_2
+        new = _entry("acme.tool", http_upstream, config_schema=schema("secret", "token"))
+        listing["result"] = _listed(new)
+        refused = await _update(http)
+        assert refused.status_code == 409, refused.text
+        assert "install it again" in refused.json()["detail"]
+        assert "does not run without" not in refused.json()["detail"]
+        assert len(fake.applied) == 1
+
+
 async def test_an_update_goes_ahead_when_a_required_setting_is_new_or_has_a_default(
     tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:

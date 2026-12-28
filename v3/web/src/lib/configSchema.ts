@@ -71,6 +71,23 @@ export function choiceFields(
   return { linked, unused: new Set([...linked].filter((name) => !used.has(name))) };
 }
 
+/** The fields that have to be filled in, by the key they are shown under: a
+ * list whose choice needs a required key is where that key is typed. */
+export function neededFields(schema: MarketConfigSchema | null | undefined): Set<string> {
+  const required = new Set(schema?.required ?? []);
+  return new Set(
+    Object.entries(schema?.properties ?? {})
+      .filter(
+        ([key, prop]) =>
+          required.has(key) ||
+          (prop.options ?? []).some((option) =>
+            optionSecrets(option).some((secret) => required.has(secret)),
+          ),
+      )
+      .map(([key]) => key),
+  );
+}
+
 /** `after`, without what was typed into fields that only a choice unticked
  * since `before` used (rc24 review B10): what the form no longer shows is
  * not sent. Such a field goes back to its saved value, or its default. */

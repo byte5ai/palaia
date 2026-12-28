@@ -191,7 +191,9 @@ class ApiService:
 
     def _redirected(self, status: int, location: str, path: str) -> LiveImportError:
         """The service answered ``path`` with a redirect palaia does not
-        follow: where it leads, without what the address may carry."""
+        follow: where it leads, without what the address may carry (this
+        goes into the log). Of its path only what the user entered is named:
+        the rest may hold a token."""
         base = self._moved or self.base
         try:
             target = urlsplit(urljoin(base + path, location))
@@ -202,16 +204,21 @@ class ApiService:
             return self.unexpected()
         at = f"{target.scheme}://{host}"
         if target.path.rstrip("/").endswith(path.rstrip("/")):
-            moved = at + target.path.rstrip("/").removesuffix(path.rstrip("/")).rstrip("/")
-            if moved != base:
+            place = target.path.rstrip("/").removesuffix(path.rstrip("/")).rstrip("/")
+            if at + place != base:
+                known = place in ("", urlsplit(base).path.rstrip("/"))
+                where, new = (
+                    (at + place, "the new address,")
+                    if known
+                    else (f"another path on {at}", "it, look up the new address,")
+                )
                 return LiveImportError(
-                    f"{self.name} has moved: it sends palaia on to {moved} ({status}). palaia "
+                    f"{self.name} has moved: it sends palaia on to {where} ({status}). palaia "
                     f"does not follow, so that your key goes only to an address you entered. "
-                    f"Nothing was imported. If you trust the new address, start a new import "
-                    f"and enter it."
+                    f"Nothing was imported. If you trust {new} start a new import and enter it."
                 )
         return LiveImportError(
-            f"{self.name} sends palaia on to {at}{target.path} ({status}) instead of answering, "
+            f"{self.name} sends palaia on to {at} ({status}) instead of answering, "
             f"as a sign-in page or another website does. Nothing was imported. Enter the "
             f"address of the tool's API in a new import."
         )

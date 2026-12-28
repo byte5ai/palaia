@@ -617,6 +617,9 @@ describe("Memories › Import (issue 739, 782)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Check" }));
     }
 
+    /** A name of its own for the key: storing it replaces no other secret. */
+    const SECRET = expect.stringMatching(/^import-basic-memory\.[0-9a-f]{12}$/) as unknown as string;
+
     /** What a new connection leaves: both are gone again. */
     function removals() {
       return {
@@ -682,13 +685,13 @@ describe("Memories › Import (issue 739, 782)", () => {
       fireEvent.change(screen.getByLabelText(/^Access key/), { target: { value: "k3y " } });
       fireEvent.click(check);
       await waitFor(() => expect(calls.create).toHaveBeenCalled());
-      expect(store).toHaveBeenCalledWith(SERVER.key, "k3y");
+      expect(store).toHaveBeenCalledExactlyOnceWith(SECRET, "k3y");
       expect(connect).toHaveBeenCalledExactlyOnceWith({
         key: SERVER.key,
         kind: "http",
         display_name: SERVER.display_name,
         url: ADDRESS,
-        auth: { secret_name: SERVER.key },
+        auth: { secret_name: store.mock.calls[0]?.[0] },
       });
     });
 
@@ -720,7 +723,7 @@ describe("Memories › Import (issue 739, 782)", () => {
     it("does not stay connected to another kind of server, and says so", async () => {
       setLanguages(["en-US"]);
       const calls = live();
-      vi.spyOn(api, "storeSecret").mockResolvedValue({} as never);
+      const store = vi.spyOn(api, "storeSecret").mockResolvedValue({} as never);
       vi.spyOn(api, "connectGatewayUpstream").mockResolvedValue(SERVER);
       const remove = removals();
       await choose();
@@ -729,8 +732,32 @@ describe("Memories › Import (issue 739, 782)", () => {
         await screen.findByText(/does not offer what palaia needs to read basic-memory/),
       ).toBeTruthy();
       expect(remove.connection).toHaveBeenCalledExactlyOnceWith(SERVER.key);
-      expect(remove.secret).toHaveBeenCalledExactlyOnceWith(SERVER.key);
+      expect(remove.secret).toHaveBeenCalledExactlyOnceWith(store.mock.calls[0]?.[0]);
       expect(calls.create).not.toHaveBeenCalled();
+    });
+
+    it("keeps a connection made here that worked, whatever fails later", async () => {
+      setLanguages(["en-US"]);
+      const calls = live();
+      vi.spyOn(api, "storeSecret").mockResolvedValue({} as never);
+      vi.spyOn(api, "connectGatewayUpstream").mockResolvedValue(SERVER);
+      const remove = removals();
+      calls.create.mockRejectedValue(new ApiError("/x", 502, { detail: "Not now." }));
+      await choose();
+      offers(SERVER.key);
+      enter("k3y");
+      await waitFor(() => expect(calls.create).toHaveBeenCalledTimes(1));
+
+      // The same address again, and now palaia cannot tell what it offers.
+      vi.spyOn(api, "listGatewayUpstreams").mockResolvedValue([SERVER]);
+      vi.spyOn(api, "liveServers").mockRejectedValue(
+        new ApiError("/x", 502, { detail: "The hub is busy." }),
+      );
+      await waitFor(() => expect(screen.getByRole("button", { name: "Check" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      expect(await screen.findByText(/The hub is busy/)).toBeTruthy();
+      expect(remove.connection).not.toHaveBeenCalled();
+      expect(remove.secret).not.toHaveBeenCalled();
     });
 
     it("leaves a server alone that was connected before", async () => {
@@ -758,20 +785,40 @@ describe("Memories › Import (issue 739, 782)", () => {
       enter();
       expect(await screen.findByText(/palaia could not open one.*names no sign-in/)).toBeTruthy();
       expect(remove.connection).toHaveBeenCalledTimes(2); // without, then with a sign-in
+      expect(remove.secret).not.toHaveBeenCalled(); // no key was entered, so none is its own
       expect(screen.queryByRole("dialog")).toBeNull();
       expect(screen.queryByRole("option", { name: /sign-in needed/ })).toBeNull();
       expect(calls.create).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ["reads it when it is the right kind", true],
-      ["removes it when it is another kind", false],
-    ])("after the sign-in %s", async (_what, right) => {
+    it("leaves an earlier connection alone whose sign-in cannot be opened", async () => {
       setLanguages(["en-US"]);
-      const calls = live(
-        [{ key: SERVER.key, name: "basic-memory", sign_in_needed: true }],
-        [NEEDS_SIGN_IN],
+      live([{ key: SERVER.key, name: "basic-memory", sign_in_needed: true }], [NEEDS_SIGN_IN]);
+      const remove = removals();
+      vi.spyOn(api, "getUpstreamSignInOptions").mockRejectedValue(
+        new ApiError("/x", 502, { detail: "The sign-in service is away." }),
       );
+      await choose();
+      fireEvent.change(await screen.findByLabelText("Server"), { target: { value: SERVER.key } });
+      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      expect(await screen.findByText(/The sign-in service is away/)).toBeTruthy();
+      expect(remove.connection).not.toHaveBeenCalled();
+      expect(remove.secret).not.toHaveBeenCalled();
+      expect(screen.getByRole("option", { name: /sign-in needed/ })).toBeTruthy();
+    });
+
+    it.each([
+      ["reads an earlier connection of the right kind", false, true],
+      ["keeps an earlier connection of another kind", false, false],
+      ["removes one made here when it is another kind", true, false],
+    ])("after the sign-in %s", async (_what, madeHere, right) => {
+      setLanguages(["en-US"]);
+      const calls = madeHere
+        ? live()
+        : live([{ key: SERVER.key, name: "basic-memory", sign_in_needed: true }], [NEEDS_SIGN_IN]);
+      vi.spyOn(api, "connectGatewayUpstream")
+        .mockResolvedValueOnce({ ...SERVER, up: false, sign_in_refused: true })
+        .mockResolvedValueOnce(NEEDS_SIGN_IN);
       const remove = removals();
       vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue(SIGN_IN_OPTIONS);
       vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
@@ -782,9 +829,13 @@ describe("Memories › Import (issue 739, 782)", () => {
       vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue({ state: "signed_in" } as never);
       const probe = vi.spyOn(api, "probeGatewayUpstream").mockResolvedValue(SERVER);
       await choose();
-      fireEvent.change(await screen.findByLabelText("Server"), { target: { value: SERVER.key } });
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      if (madeHere) enter();
+      else {
+        fireEvent.change(await screen.findByLabelText("Server"), { target: { value: SERVER.key } });
+        fireEvent.click(screen.getByRole("button", { name: "Check" }));
+      }
       const dialog = await screen.findByRole("dialog");
+      remove.connection.mockClear();
       offers(right ? SERVER.key : null);
       fireEvent.click(within(dialog).getByRole("button", { name: /Continue|Sign in|Next/ }));
       await waitFor(() => expect(api.startUpstreamSignIn).toHaveBeenCalled());
@@ -797,7 +848,7 @@ describe("Memories › Import (issue 739, 782)", () => {
         expect(remove.connection).not.toHaveBeenCalled();
       } else {
         expect(await screen.findByText(/does not offer what palaia needs/)).toBeTruthy();
-        expect(remove.connection).toHaveBeenCalledWith(SERVER.key);
+        expect(remove.connection.mock.calls).toEqual(madeHere ? [[SERVER.key]] : []);
         expect(calls.create).not.toHaveBeenCalled();
       }
     });

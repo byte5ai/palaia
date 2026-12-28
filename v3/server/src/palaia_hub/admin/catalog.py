@@ -1323,6 +1323,20 @@ def _describe_plan(plan: dict[str, Any]) -> str:
     return f"{what} ({_describe_source(plan.get('entry'))}; plan_hash {plan.get('plan_hash')})"
 
 
+def _setting_kinds(schema: Any) -> dict[str, str]:
+    """``{SETTING: how the hub keeps it}`` for every field of a form."""
+    kinds: dict[str, str] = {}
+    properties = (schema if isinstance(schema, dict) else {}).get("properties") or {}
+    for name, prop in properties.items():
+        kind = "plain"
+        if isinstance(prop, dict) and prop.get("type") == "secret":
+            kind = "secret"
+        elif isinstance(prop, dict) and prop.get("format") == "path":
+            kind = "path"
+        kinds[str(name).upper()] = kind
+    return kinds
+
+
 def _describe_settings_change(
     installed: Any, plan: dict[str, Any], installed_schema: Any = None
 ) -> str:
@@ -1334,34 +1348,29 @@ def _describe_settings_change(
     installed version has too is required now and has no value (#1314). The
     dashboard's update dialog says the same.
     """
-    properties = (plan.get("config_schema") or {}).get("properties") or {}
-    declared: dict[str, str] = {}
-    for name, prop in properties.items():
-        kind = "plain"
-        if isinstance(prop, dict) and prop.get("type") == "secret":
-            kind = "secret"
-        elif isinstance(prop, dict) and prop.get("format") == "path":
-            kind = "path"
-        declared[str(name).upper()] = kind
+    declared = _setting_kinds(plan.get("config_schema"))
     settings = installed if isinstance(installed, dict) else {}
     kept = sorted(n for n, k in settings.items() if declared.get(n) == k)
     dropped = sorted(n for n in settings if n not in declared)
-    changed = sorted(n for n, k in settings.items() if n in declared and declared[n] != k)
     added = sorted(n for n in declared if n not in settings)
+    properties = (plan.get("config_schema") or {}).get("properties") or {}
     must = {
         str(name).upper()
         for name in (plan.get("config_schema") or {}).get("required") or []
         if (properties.get(name) or {}).get("default") is None
     }
-    before = installed_schema if isinstance(installed_schema, dict) else {}
-    had = {str(name).upper() for name in before.get("properties") or {}}
+    had = _setting_kinds(installed_schema)
+    first = [n for n in added if n in must and had.get(n) == declared[n]]
+    turned = [n for n in added if n in must and n in had and n not in first]
+    changed = sorted(
+        [n for n, k in settings.items() if n in declared and declared[n] != k] + turned
+    )
+    later = [n for n in added if n not in first and n not in turned]
     parts = []
     if kept:
         parts.append(f"It keeps the settings {', '.join(kept)}.")
     if dropped:
         parts.append(f"The new version no longer uses {', '.join(dropped)}; palaia deletes them.")
-    first = [n for n in added if n in must and n in had]
-    later = [n for n in added if n not in first]
     if later:
         parts.append(f"It asks for new settings that stay empty: {', '.join(later)}.")
     if first:

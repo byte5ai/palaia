@@ -399,7 +399,10 @@ async def test_the_add_on_update_preview_says_which_settings_carry_over(
         "name": "Addon Tool",
         "installed_ref": "ghcr.io/acme/addon-tool:1.0.0",
         "settings": {"REGION": "plain", "API_KEY": "secret", "TOKEN": "secret"},
-        "config_schema": {"type": "object", "properties": {"zone": {"type": "string"}}},
+        "config_schema": {
+            "type": "object",
+            "properties": {"zone": {"type": "string"}, "pin": {"type": "string"}},
+        },
     }
     plan = {
         "kind": "container",
@@ -412,8 +415,9 @@ async def test_the_add_on_update_preview_says_which_settings_carry_over(
                 "token": {"type": "string"},
                 "zone": {"type": "string"},
                 "team": {"type": "string"},
+                "pin": {"type": "secret"},
             },
-            "required": ["zone", "team"],
+            "required": ["zone", "team", "pin"],
         },
         "plan_hash": "h",
     }
@@ -429,7 +433,8 @@ async def test_the_add_on_update_preview_says_which_settings_carry_over(
     text = str(result.content)
     assert "It keeps the settings REGION." in text
     assert "no longer uses API_KEY; palaia deletes them" in text
-    assert "keeps TOKEN differently, so palaia refuses this update" in text
+    # PIN is empty, but its form would keep a key as plain text until then.
+    assert "keeps PIN, TOKEN differently, so palaia refuses this update" in text
     # Required now, in the installed version's form too, and empty (#1314).
     assert "does not run without ZONE, so palaia refuses this update" in text
     assert "new settings that stay empty: TEAM." in text
