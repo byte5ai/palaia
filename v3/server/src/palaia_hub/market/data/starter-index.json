@@ -766,7 +766,7 @@
       "maintainer": "palaia",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-phone:0.0.1-beta.2"
+        "value": "ghcr.io/byte5ai/palaia-phone:0.0.1-beta.3"
       },
       "container": {
         "port": 8000,
