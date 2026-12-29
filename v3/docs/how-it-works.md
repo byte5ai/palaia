@@ -8,7 +8,7 @@ to understand it before they trust it.
 ## What you get, in detail
 
 Grouped by what it does for you, not by what module it lives in. Every item below
-ships in `3.1.0-rc2` unless it says it is planned; the full list is in
+ships in `3.1.0-rc3` unless it says it is planned; the full list is in
 [`CHANGELOG.md`](../CHANGELOG.md).
 
 ### Memory that outlives the session
@@ -155,7 +155,8 @@ ships in `3.1.0-rc2` unless it says it is planned; the full list is in
   right on the add-on page by its address.
   A tool that asks for your account instead of a key is signed in to once from
   the dashboard: palaia registers itself with the service, with no palaia service
-  in between, keeps the sign-in encrypted and renews it
+  in between, continues by itself when the hub has a public address or the dashboard
+  is open over HTTPS, keeps the sign-in encrypted and renews it
   ([tools you sign in to](../site/docs/src/content/docs/marketplace.md#tools-you-sign-in-to)).
   An add-on list your server is set up to follow is shown next to palaia's own
   add-ons and marked as such, with a "Not reviewed by palaia" note before the

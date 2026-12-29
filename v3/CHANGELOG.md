@@ -10,6 +10,20 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## 3.1.0-rc3 — 2026-12-29
+
+- **Signing in to an outside service finishes by itself.** Where palaia can be
+  reached from the internet (Cloud and Public mode), or the dashboard is open
+  over HTTPS, also inside a private network, there is no address to copy
+  any more: allow access on the service's page and palaia carries on. This
+  covers add-ons you sign in to and importing directly from basic-memory.
+- **Where pasting stays, the dialog says it in one sentence.** It is needed only
+  when neither applies, or when a service refuses palaia's return address.
+- **An unfinished new sign-in no longer endangers the current one:** palaia keeps
+  renewing it as before until the new one is complete.
+- **Phone (Beta) 0.0.1-beta.4** in the catalog, for 3.1.0-rc2 and later: health
+  checks no longer use up the sign-in attempts of its display.
+
 ## 3.1.0-rc2 — 2026-12-28
 
 - **Installing an add-on asks only what matters.** Under Browse, an opened

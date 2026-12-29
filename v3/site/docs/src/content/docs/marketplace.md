@@ -124,11 +124,15 @@ one and says that a sign-in follows. Right after installing, the dashboard
 asks what access to allow (preselected is what the service asks for; you
 can allow less) and opens the service's sign-in page in a new tab.
 
-- If your dashboard has its own HTTPS address, that tab comes back to
-  palaia by itself and you are done.
+- If palaia can be reached from the internet, or you opened the dashboard over
+  HTTPS (an address that works only in your own network is fine), palaia
+  carries on by itself once you have allowed access.
 - Otherwise your browser ends on an error page after you allow access.
-  That is expected: copy the full address from the address bar and paste it
-  into the dialog.
+  That is expected: copy the address of that page and paste it into the
+  dialog.
+
+If the service's page refuses palaia's return address, choose **Paste the
+address instead** in the dialog.
 
 palaia keeps the sign-in encrypted on your server, renews it on its own and
 never shows it. If the service ends it, the tool shows **Sign-in needed**
