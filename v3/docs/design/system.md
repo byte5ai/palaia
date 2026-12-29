@@ -470,7 +470,7 @@ here first.
 | **Getting somewhere, or finding a note, without the mouse** | The command palette. A new page or Settings area is listed under **Go to** when it gets its route; an action goes under **Actions** only when it is done the moment it is chosen, or opens exactly the place where it is done ("Connect Codex" opens that app's panel). A note opens in Memories under its own address (`/memories?memory=work&note=projects/api`). |
 | **Several areas of one place** | Tabs when they are views of the same thing (Memories: Browse, Needs review); a navigation beside the area when they are separate subjects (Settings). |
 | **A choice between a few exclusive options with consequences** | Choice cards (`.radiocards`): name, one line saying what follows, the current one marked. An option still being looked for or checked holds its place as a dashed card with a spinner (`.radiocard--wait`), so the list never reads as complete too early. |
-| **A choice between a few short options** | `Segmented`. |
+| **A choice between a few short options** | `Segmented`. The chosen option has the action colour as text and outline, on the info tint. What is chosen is never marked by a shade of grey alone. |
 | **On or off** | `Switch` in a setting row, the label on the left. A switch acts at once; a setting that needs a restart says so in a `RestartCallout`. |
 | **Creating or editing one thing** | A `Dialog` with the form; the primary button names the result ("Create automation"). A long or multi-step form is a page of its own. |
 | **Something destructive** | A `destructive` button, then a `ConfirmDialog` that names the object; only its confirm button is filled red. |
