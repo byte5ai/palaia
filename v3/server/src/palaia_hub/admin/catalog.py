@@ -270,6 +270,10 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
         "Finishes the owner's sign-in from the address their browser landed on, which "
         "only the owner has."
     ),
+    ("POST", "/api/gateway/upstreams/{key}/sign-in/finish"): (
+        "Finishes the owner's sign-in once their browser came back from the outside server; "
+        "the dashboard that started it asks for it."
+    ),
     ("PUT", "/api/gateway/upstreams/{key}/sign-in/client"): (
         "Takes the client ID and secret the owner registered at an outside server; "
         "like other sign-in secrets it is typed only into the dashboard."

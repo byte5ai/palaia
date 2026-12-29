@@ -634,6 +634,11 @@ class NeedsClientError(OAuthError):
     ID was entered for it."""
 
 
+class RegistrationRefusedError(OAuthError):
+    """The authorization server refused what palaia asked to register
+    (RFC 7591 section 3.2.2), which another return address may change."""
+
+
 class RefreshRejectedError(OAuthError):
     """The authorization server refused the refresh token: a new sign-in in
     the browser is needed."""
@@ -1356,7 +1361,10 @@ async def register_client(
     document = _json_object(response)
     if response.status_code not in (200, 201) or document is None:
         code = known_error(document.get("error")) if document else None
-        raise OAuthError(
+        refused = (
+            RegistrationRefusedError if response.status_code in (400, 403, 422) else OAuthError
+        )
+        raise refused(
             _T.later(
                 "registration_refused",
                 issuer=server.issuer,
@@ -1704,6 +1712,7 @@ __all__ = [
     "OAuthError",
     "PrivateNetworkError",
     "RefreshRejectedError",
+    "RegistrationRefusedError",
     "ServerMetadata",
     "SignInBackend",
     "TokenEndpointUnavailableError",

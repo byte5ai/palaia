@@ -52,7 +52,12 @@ from .aitools.runner import (
     runner_override,
 )
 from .aitools.spending import SpendingLedger
-from .app import build_secret_write_guard, create_app, dashboard_link_base
+from .app import (
+    build_secret_write_guard,
+    connect_address_base,
+    create_app,
+    dashboard_link_base,
+)
 from .auth import TokenStore
 from .auth.attribution import client_attribution
 from .auth.scopes import vault_scope
@@ -533,9 +538,9 @@ async def build_production_app(
         resolve_upstreams(config.gateway),
         secret_store=secret_store,
         publish=_upstream_event_hook(event_bus),
-        # SPEC-706: sign-ins to outside servers. The redirect address is the
-        # dashboard's own when it has an HTTPS one, read at every sign-in.
-        oauth=UpstreamOAuth(secret_store, https_base=lambda: dashboard_link_base(config)),
+        # SPEC-706: sign-ins to outside servers. Where the dashboard is not
+        # open over HTTPS, the browser returns to the hub's public address.
+        oauth=UpstreamOAuth(secret_store, public_base=lambda: connect_address_base(config)),
     )
     # Issue #1301: an import can read a connected service directly.
     import_jobs.connect = upstream_connector(upstream_service)

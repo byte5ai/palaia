@@ -13,7 +13,7 @@ the one place such a value travels inbound is the client secret in
 ``PUT …/sign-in/client``, which goes straight into the secret store.
 
 ``GET /api/gateway/upstream-oauth/callback`` is where an authorization server
-sends the owner's browser back to a hub whose dashboard has an HTTPS address.
+sends the owner's browser back to a dashboard the owner opened over HTTPS.
 It completes only a sign-in this hub started (its ``state``), once, and only
 in a browser the owner is signed in on (the session cookie is ``SameSite=Lax``,
 so it comes along on this top-level return from another site); without one it
@@ -24,6 +24,13 @@ through without a session for that reason
 gate's JSON, is what the browser shows. It then sends the browser to the
 fixed address ``/add-ons`` — never to an address taken from the request, so
 it cannot be used to redirect anywhere else.
+
+``GET /oauth/upstream/callback`` is the return on the hub's public address,
+where nobody is signed in. It keeps the answer with the pending sign-in its
+``state`` names and says to go back to palaia, whatever the answer holds; it
+completes nothing, and tells a caller without such a ``state`` nothing. The
+dashboard that started the sign-in asks ``POST …/sign-in/finish`` until the
+answer is there; that owner-only route checks it and completes the sign-in.
 
 Saving a client and starting a sign-in carry the issuer and resource the
 owner saw (:class:`~palaia_hub.upstream.oauth.Confirmed`); when discovery now
@@ -50,7 +57,16 @@ from ..admin_session import (
 )
 from ..i18n import define_messages
 from .models import UpstreamConfig, UpstreamOAuthConfig
-from .oauth import CALLBACK_PATH, Confirmed, SignInChangedError, SignInState, UpstreamOAuth
+from .oauth import (
+    CALLBACK_PATH,
+    PUBLIC_RETURN_PATH,
+    Confirmed,
+    ReturnVia,
+    SignInChangedError,
+    SignInState,
+    UnknownSignInError,
+    UpstreamOAuth,
+)
 from .oauth_protocol import OAuthError
 from .secrets import SecretStoreError
 from .service import UpstreamNotConfiguredError, UpstreamService
@@ -87,6 +103,17 @@ _T = define_messages(
             "no_sign_in": "{name} does not use a sign-in.",
             "bad_scope": "a scope is printable characters without spaces, quotes or backslashes.",
             "page_lang": "en",
+            "returned_title": "palaia: sign-in received",
+            "returned_heading": "Back to palaia",
+            "returned": (
+                "You can close this tab. palaia continues in the window where you started the "
+                "sign-in."
+            ),
+            "not_waiting": (
+                "This sign-in is no longer waiting for an answer: it expired, was already used, "
+                "or was not started by palaia. Close this tab and start the sign-in again in "
+                "palaia."
+            ),
             "page_title": "palaia: sign-in not completed",
             "page_heading": "Sign-in not completed",
             "page_back": "Back to Add-ons",
@@ -118,6 +145,17 @@ _T = define_messages(
                 "oder Backslashes."
             ),
             "page_lang": "de",
+            "returned_title": "palaia: Anmeldung angekommen",
+            "returned_heading": "Zurück zu palaia",
+            "returned": (
+                "Du kannst diesen Tab schließen. palaia macht in dem Fenster weiter, in dem du "
+                "die Anmeldung gestartet hast."
+            ),
+            "not_waiting": (
+                "Diese Anmeldung wartet auf keine Antwort mehr: Sie ist abgelaufen, wurde schon "
+                "benutzt oder nicht von palaia gestartet. Schließ diesen Tab und starte die "
+                "Anmeldung in palaia neu."
+            ),
             "page_title": "palaia: Anmeldung nicht abgeschlossen",
             "page_heading": "Anmeldung nicht abgeschlossen",
             "page_back": "Zurück zu Add-ons",
@@ -148,6 +186,16 @@ _T = define_messages(
                 "Un scope son caracteres imprimibles sin espacios, comillas ni barras invertidas."
             ),
             "page_lang": "es",
+            "returned_title": "palaia: inicio de sesión recibido",
+            "returned_heading": "Vuelve a palaia",
+            "returned": (
+                "Puedes cerrar esta pestaña. palaia continúa en la ventana donde empezaste el "
+                "inicio de sesión."
+            ),
+            "not_waiting": (
+                "Este inicio de sesión ya no espera respuesta: caducó, ya se usó o no lo empezó "
+                "palaia. Cierra esta pestaña y empieza de nuevo el inicio de sesión en palaia."
+            ),
             "page_title": "palaia: inicio de sesión sin completar",
             "page_heading": "Inicio de sesión sin completar",
             "page_back": "Volver a Complementos",
@@ -178,6 +226,17 @@ _T = define_messages(
                 "barres obliques inverses."
             ),
             "page_lang": "fr",
+            "returned_title": "palaia : connexion reçue",
+            "returned_heading": "Retourne à palaia",
+            "returned": (
+                "Tu peux fermer cet onglet. palaia continue dans la fenêtre où tu as lancé la "
+                "connexion."
+            ),
+            "not_waiting": (
+                "Cette connexion n'attend plus de réponse : elle a expiré, a déjà été utilisée "
+                "ou n'a pas été lancée par palaia. Ferme cet onglet et relance la connexion "
+                "dans palaia."
+            ),
             "page_title": "palaia : connexion non terminée",
             "page_heading": "Connexion non terminée",
             "page_back": "Retour aux modules",
@@ -209,6 +268,17 @@ _T = define_messages(
                 "barre rovesciate."
             ),
             "page_lang": "it",
+            "returned_title": "palaia: accesso ricevuto",
+            "returned_heading": "Torna a palaia",
+            "returned": (
+                "Puoi chiudere questa scheda. palaia continua nella finestra in cui hai avviato "
+                "l'accesso."
+            ),
+            "not_waiting": (
+                "Questo accesso non attende più una risposta: è scaduto, è già stato usato o "
+                "non è stato avviato da palaia. Chiudi questa scheda e riavvia l'accesso in "
+                "palaia."
+            ),
             "page_title": "palaia: accesso non completato",
             "page_heading": "Accesso non completato",
             "page_back": "Torna ai componenti aggiuntivi",
@@ -271,15 +341,20 @@ class SignInOptionsOut(BaseModel):
     default_scopes: list[str]
     registration: Literal["pre-registered", "dynamic", "needs-client"]
     redirect_uri: str
-    #: ``True``: nothing listens at ``redirect_uri``; the owner pastes the
-    #: address the browser lands on (``POST …/sign-in/complete``).
-    paste_address: bool
+    #: How the browser comes back. ``dashboard``: to this dashboard, which
+    #: completes the sign-in. ``public``: to the hub's public address; ask
+    #: ``POST …/sign-in/finish``. ``paste``: nothing listens there; the owner
+    #: pastes the address the browser lands on (``POST …/sign-in/complete``).
+    return_via: ReturnVia
 
 
 class SignInStartRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     scopes: list[str] = Field(default_factory=list)
+    #: Return to the address the owner pastes, also when the hub has a better
+    #: one: some services refuse that only on their sign-in page.
+    paste: bool = False
     #: The issuer and resource the owner saw (:class:`SignInOptionsOut`).
     issuer: str
     resource: str
@@ -290,8 +365,16 @@ class SignInStartOut(BaseModel):
 
     authorization_url: str
     redirect_uri: str
-    paste_address: bool
+    return_via: ReturnVia
     expires_at: float
+
+
+class SignInFinishOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: ``True``: the browser has not come back yet; ask again.
+    waiting: bool
+    sign_in: SignInStateOut
 
 
 class SignInCompleteRequest(BaseModel):
@@ -402,12 +485,17 @@ def build_upstream_oauth_router(
         return state_out(key, oauth.state(key))
 
     @owner.post("/api/gateway/upstreams/{key}/sign-in/options", response_model=SignInOptionsOut)
-    async def sign_in_options(key: str) -> SignInOptionsOut:
+    async def sign_in_options(key: str, request: Request) -> SignInOptionsOut:
         """Ask the server how to sign in, and what to offer the owner."""
         config = _oauth_config(key)
         assert config.url is not None and config.oauth is not None
         try:
-            options = await oauth.options(key, config.url, preset=config.oauth.scopes)
+            options = await oauth.options(
+                key,
+                config.url,
+                preset=config.oauth.scopes,
+                dashboard=request.headers.get("origin"),
+            )
         except OAuthError as exc:
             raise _refused(exc) from exc
         return SignInOptionsOut(
@@ -418,11 +506,11 @@ def build_upstream_oauth_router(
             default_scopes=list(options.default_scopes),
             registration=options.registration,  # type: ignore[arg-type]
             redirect_uri=options.redirect_uri,
-            paste_address=options.loopback,
+            return_via=options.return_via,
         )
 
     @owner.post("/api/gateway/upstreams/{key}/sign-in/start", response_model=SignInStartOut)
-    async def sign_in_start(key: str, body: SignInStartRequest) -> SignInStartOut:
+    async def sign_in_start(key: str, body: SignInStartRequest, request: Request) -> SignInStartOut:
         """Prepare a sign-in with the scopes the owner chose."""
         config = _oauth_config(key)
         assert config.url is not None
@@ -432,13 +520,15 @@ def build_upstream_oauth_router(
                 config.url,
                 scopes=_checked_scopes(body.scopes),
                 confirmed=Confirmed(issuer=body.issuer, resource=body.resource),
+                dashboard=request.headers.get("origin"),
+                paste=body.paste,
             )
         except (OAuthError, SecretStoreError) as exc:
             raise _refused(exc) from exc
         return SignInStartOut(
             authorization_url=started.authorization_url,
             redirect_uri=started.redirect_uri,
-            paste_address=started.loopback,
+            return_via=started.return_via,
             expires_at=started.expires_at,
         )
 
@@ -453,8 +543,22 @@ def build_upstream_oauth_router(
         await _follow(key)
         return state_out(key, oauth.state(key))
 
+    @owner.post("/api/gateway/upstreams/{key}/sign-in/finish", response_model=SignInFinishOut)
+    async def sign_in_finish(key: str) -> SignInFinishOut:
+        """Finish a sign-in whose answer arrived at the hub's public address."""
+        _oauth_config(key)
+        try:
+            finished = await oauth.complete_returned(key)
+        except (OAuthError, SecretStoreError) as exc:
+            raise _refused(exc) from exc
+        if finished:
+            await _follow(key)
+        return SignInFinishOut(waiting=not finished, sign_in=state_out(key, oauth.state(key)))
+
     @owner.put("/api/gateway/upstreams/{key}/sign-in/client", response_model=SignInStateOut)
-    async def sign_in_client(key: str, body: SignInClientRequest) -> SignInStateOut:
+    async def sign_in_client(
+        key: str, body: SignInClientRequest, request: Request
+    ) -> SignInStateOut:
         """Keep a client ID (and secret) the owner registered there."""
         config = _oauth_config(key)
         assert config.url is not None
@@ -465,6 +569,7 @@ def build_upstream_oauth_router(
                 client_id=body.client_id,
                 client_secret=body.client_secret,
                 confirmed=Confirmed(issuer=body.issuer, resource=body.resource),
+                dashboard=request.headers.get("origin"),
             )
         except (OAuthError, SecretStoreError) as exc:
             raise _refused(exc) from exc
@@ -488,7 +593,7 @@ def build_upstream_oauth_router(
 
     @router.get(CALLBACK_PATH, response_model=None)
     async def callback(request: Request) -> Response:
-        """The authorization server's answer, on a dashboard with HTTPS."""
+        """The authorization server's answer, on a dashboard opened over HTTPS."""
         if session_owner(request.scope) is None:
             # Before the state is looked at: it stays pending.
             return _page(403, _T("callback_owner_only"))
@@ -500,6 +605,15 @@ def build_upstream_oauth_router(
         return RedirectResponse(
             f"{AFTER_SIGN_IN_PATH}?signed_in={key}", status_code=303, headers=_NO_STORE
         )
+
+    @router.get(PUBLIC_RETURN_PATH, response_model=None)
+    async def public_return(request: Request) -> Response:
+        """The authorization server's answer, on the hub's public address."""
+        try:
+            oauth.hold_answer(request.query_params.multi_items())
+        except UnknownSignInError:
+            return _public_page(400, _T("page_title"), _T("page_heading"), _T("not_waiting"))
+        return _public_page(200, _T("returned_title"), _T("returned_heading"), _T("returned"))
 
     router.include_router(owner)
     return router
@@ -513,6 +627,17 @@ def _checked_scopes(scopes: list[str]) -> list[str]:
             status_code=400,
             detail=_T("bad_scope"),
         ) from exc
+
+
+def _public_page(status: int, title: str, heading: str, message: str) -> HTMLResponse:
+    """A page of the public address: no link, the dashboard is not there."""
+    body = (
+        f"<!doctype html><html lang={_T('page_lang')}><meta charset=utf-8>"
+        "<meta name=viewport content='width=device-width, initial-scale=1'>"
+        f"<title>{html.escape(title)}</title>"
+        f"<body><h1>{html.escape(heading)}</h1><p>{html.escape(message)}</p></body></html>"
+    )
+    return HTMLResponse(body, status_code=status, headers=_NO_STORE)
 
 
 def _page(status: int, message: str) -> HTMLResponse:
@@ -535,6 +660,7 @@ __all__ = [
     "OWNER_ONLY_SIGN_IN_DETAIL",
     "SignInClientRequest",
     "SignInCompleteRequest",
+    "SignInFinishOut",
     "SignInOptionsOut",
     "SignInStartOut",
     "SignInStartRequest",

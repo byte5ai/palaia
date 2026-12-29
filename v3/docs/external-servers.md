@@ -143,10 +143,13 @@ client ID, secret or token.
 The owner signs in once from the dashboard's Add-ons page. palaia registers
 itself with the service's authorization server (a client the owner entered
 by hand first, else dynamic client registration with PKCE); there is no
-palaia-run relay or registration service. The return address is the
-dashboard's own HTTPS callback when it has one, else a loopback address:
-the browser ends on an error page there, and the owner pastes that page's
-address into the dialog. The tokens live in the
+palaia-run relay or registration service. After signing in, the browser comes
+back by itself when the dashboard is open over HTTPS (an address inside a
+private network, such as a tailnet's own HTTPS name, is enough) or when the
+hub has a public address (Cloud and Public mode). The service learns that
+address when palaia registers. With neither, or when the service accepts no
+such address, the browser ends on an error page, and the owner pastes that
+page's address into the dialog. The tokens live in the
 encrypted secret store, are renewed without a browser and never shown. If
 the service ends the sign-in, the server's tools stop with "sign-in needed"
 until the owner signs in again; a request for more access asks the owner

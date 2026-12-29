@@ -28,13 +28,17 @@ from palaia_hub.upstream import oauth as oauth_module
 from palaia_hub.upstream.models import UpstreamConfig, UpstreamOAuthConfig
 from palaia_hub.upstream.oauth import (
     ADDRESS_CHANGED_DETAIL,
+    CALLBACK_PATH,
+    FLOW_TTL_SECONDS,
     LOOPBACK_REDIRECT_URI,
+    PUBLIC_RETURN_PATH,
     Confirmed,
     SignInChangedError,
     SignInNeededError,
     SignInUnavailableError,
     UnknownSignInError,
     UpstreamOAuth,
+    https_origin,
 )
 from palaia_hub.upstream.oauth_protocol import (
     AuthorizationResponseError,
@@ -49,6 +53,9 @@ from .oauth_fixture import READ_SCOPE, WRITE_SCOPE, OAuthFixture, query_of, serv
 pytestmark = pytest.mark.anyio
 
 KEY = "notes"
+#: Where the owner has the dashboard open, and the hub's public address.
+DASHBOARD = "https://hub.example"
+PUBLIC = "https://public.example"
 
 
 class Clock:
@@ -117,7 +124,7 @@ async def test_options_follow_the_challenge_and_the_metadata(
     assert options.default_scopes == (READ_SCOPE,)
     assert set(options.offered_scopes) == {READ_SCOPE, WRITE_SCOPE}
     assert options.registration == "dynamic"
-    assert options.loopback is True
+    assert options.return_via == "paste"
     assert options.redirect_uri == LOOPBACK_REDIRECT_URI
 
 
@@ -360,17 +367,159 @@ async def test_without_registration_the_owner_is_told_what_to_register(
 
 
 async def test_the_dashboards_https_address_is_the_redirect_when_it_has_one(
-    secret_store: SecretStore, fixture: OAuthFixture
+    oauth: UpstreamOAuth, fixture: OAuthFixture
 ) -> None:
-    oauth = UpstreamOAuth(secret_store, https_base=lambda: "https://hub.example")
-    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
     redirect = "https://hub.example/api/gateway/upstream-oauth/callback"
     assert started.redirect_uri == redirect
-    assert started.loopback is False
+    assert started.return_via == "dashboard"
     assert fixture.registrations[0]["redirect_uris"] == [redirect]
     assert fixture.registrations[0]["application_type"] == "web"
     landing = await fixture.browser(started.authorization_url)
     assert await oauth.complete_callback(list(query_of(landing).items())) == KEY
+
+
+@pytest.mark.parametrize(
+    ("address", "origin"),
+    [
+        ("https://hub.tail1234.ts.net", "https://hub.tail1234.ts.net"),
+        ("https://Hub.example:8443/", "https://hub.example:8443"),
+        ("https://hub.example:443", "https://hub.example"),
+        ("https://[fd00::1]:8443", "https://[fd00::1]:8443"),
+        ("http://hub", None),
+        ("null", None),
+        ("https://hub.example/palaia", None),
+        ("https://user@hub.example", None),
+        ("https://hub.example:port", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_only_a_plain_https_address_takes_the_return(
+    address: str | None, origin: str | None
+) -> None:
+    assert https_origin(address) == origin
+
+
+def _public(store: SecretStore, clock: Clock) -> UpstreamOAuth:
+    return UpstreamOAuth(store, public_base=lambda: PUBLIC, clock=clock)
+
+
+async def test_the_dashboards_address_goes_before_the_public_one(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    oauth = _public(secret_store, clock)
+    over_https = await oauth.options(KEY, fixture.mcp_url, dashboard=DASHBOARD)
+    assert (over_https.return_via, over_https.redirect_uri) == (
+        "dashboard",
+        DASHBOARD + CALLBACK_PATH,
+    )
+    over_http = await oauth.options(KEY, fixture.mcp_url, dashboard="http://hub")
+    assert (over_http.return_via, over_http.redirect_uri) == ("public", PUBLIC + PUBLIC_RETURN_PATH)
+
+
+async def test_a_server_that_refuses_https_addresses_gets_the_pasted_one(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    fixture.loopback_only = True
+    oauth = _public(secret_store, clock)
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
+    assert started.return_via == "paste"
+    assert started.redirect_uri == LOOPBACK_REDIRECT_URI
+    landing = await fixture.browser(started.authorization_url)
+    assert await oauth.complete_pasted(KEY, landing) == KEY
+
+
+async def test_the_owner_can_ask_for_the_pasted_address(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    oauth = _public(secret_store, clock)
+    await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
+    started = await oauth.start(
+        KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD, paste=True
+    )
+    assert started.return_via == "paste"
+    landing = await fixture.browser(started.authorization_url)
+    assert await oauth.complete_pasted(KEY, landing) == KEY
+
+
+async def test_a_client_registered_by_hand_keeps_its_return_address(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    """Registered for the pasted address before the hub had a better one:
+    the authorization server accepts no other."""
+    fixture.clients["owner-client"] = [LOOPBACK_REDIRECT_URI]
+    await UpstreamOAuth(secret_store, clock=clock).set_client(
+        KEY, fixture.mcp_url, client_id="owner-client", client_secret=None
+    )
+    oauth = _public(secret_store, clock)
+    options = await oauth.options(KEY, fixture.mcp_url, dashboard=DASHBOARD)
+    assert options.redirect_uri == LOOPBACK_REDIRECT_URI
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
+    assert started.return_via == "paste"
+    landing = await fixture.browser(started.authorization_url)
+    assert await oauth.complete_pasted(KEY, landing) == KEY
+
+
+async def test_an_unfinished_new_sign_in_leaves_the_current_one_renewable(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    """The new sign-in returns elsewhere, so it has a client of its own; the
+    refresh token still belongs to the earlier client."""
+    await _sign_in(UpstreamOAuth(secret_store, clock=clock), fixture)
+    oauth = _public(secret_store, clock)
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    assert started.return_via == "public"
+    assert len(fixture.registrations) == 2
+    clock.offset = 7200
+    assert await oauth.access_token(KEY) in fixture.access
+
+    # Once finished, renewals use the new client.
+    again = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    oauth.hold_answer(list(query_of(await fixture.browser(again.authorization_url)).items()))
+    assert await oauth.complete_returned(KEY) is True
+    clock.offset = 14400
+    assert await oauth.access_token(KEY) in fixture.access
+
+
+async def test_the_public_address_keeps_only_the_first_answer_of_its_own_sign_ins(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    oauth = _public(secret_store, clock)
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    pairs = list(query_of(await fixture.browser(started.authorization_url)).items())
+    state = dict(pairs)["state"]
+    assert await oauth.complete_returned(KEY) is False
+    oauth.hold_answer(pairs)
+    oauth.hold_answer(pairs)  # the page was reloaded
+    with pytest.raises(UnknownSignInError):
+        oauth.hold_answer([("state", state), ("code", "another")])
+    # The dashboard's callback leaves it alone.
+    with pytest.raises(UnknownSignInError):
+        await oauth.complete_callback(pairs)
+    assert await oauth.complete_returned(KEY) is True
+
+    # A sign-in that returns to the dashboard takes no answer there.
+    other = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
+    answer = list(query_of(await fixture.browser(other.authorization_url)).items())
+    with pytest.raises(UnknownSignInError):
+        oauth.hold_answer(answer)
+    assert await oauth.complete_callback(answer) == KEY
+
+
+async def test_an_answer_at_the_public_address_expires_with_its_sign_in(
+    secret_store: SecretStore, fixture: OAuthFixture, clock: Clock
+) -> None:
+    oauth = _public(secret_store, clock)
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    pairs = list(query_of(await fixture.browser(started.authorization_url)).items())
+    oauth.hold_answer(pairs)
+    clock.offset = FLOW_TTL_SECONDS + 1
+    with pytest.raises(UnknownSignInError):
+        oauth.hold_answer(pairs)
+    with pytest.raises(UnknownSignInError):
+        await oauth.complete_returned(KEY)
+    assert fixture.token_requests == []
 
 
 async def test_removing_the_server_forgets_its_sign_in(
@@ -758,10 +907,9 @@ async def test_an_answer_with_a_repeated_value_uses_its_state_up(
 
 
 async def test_a_callback_with_a_repeated_value_uses_its_state_up(
-    secret_store: SecretStore, fixture: OAuthFixture
+    oauth: UpstreamOAuth, fixture: OAuthFixture
 ) -> None:
-    oauth = UpstreamOAuth(secret_store, https_base=lambda: "https://hub.example")
-    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE])
+    started = await oauth.start(KEY, fixture.mcp_url, scopes=[READ_SCOPE], dashboard=DASHBOARD)
     pairs = list(query_of(await fixture.browser(started.authorization_url)).items())
     with pytest.raises(AuthorizationResponseError, match="twice"):
         await oauth.complete_callback([*pairs, ("code", "another")])

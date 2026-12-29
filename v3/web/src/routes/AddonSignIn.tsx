@@ -3,13 +3,13 @@
  *
  * The owner picks the access to allow (preselected: what the server asks
  * for), opens the service's own sign-in page, and comes back signed in.
- * When the dashboard has an HTTPS address, that tab returns to palaia by
- * itself (`/add-ons?signed_in=<key>`); otherwise the service sends the
- * browser to a loopback address where nothing listens, and the owner
- * pastes that address here. The hub completes either way and checks it;
- * no token ever reaches this page.
+ * When the dashboard is open over HTTPS or the hub has a public address,
+ * that tab comes back to palaia and this dialog notices by itself.
+ * Otherwise the service sends the browser to a loopback address where
+ * nothing listens, and the owner pastes that address here. The hub
+ * completes the sign-in and checks it; no token ever reaches this page.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   Button,
@@ -36,6 +36,9 @@ import { useMessages } from "../lib/i18n";
 import { TrashIcon } from "../shell/icons";
 import { addonSignInMessages } from "./AddonSignIn.messages";
 import { type SignInTarget } from "./addonSignInState";
+
+/** How often the dialog asks whether the browser came back. */
+const RETURN_POLL_MS = 2000;
 
 /** The sign-in state pill and the Sign in / Sign out buttons of one row. */
 export function SignInControls({
@@ -204,7 +207,7 @@ export function SignInDialog({
   const [extra, setExtra] = useState("");
   const [started, setStarted] = useState<UpstreamSignInStart | null>(null);
   const [address, setAddress] = useState("");
-  const [busy, setBusy] = useState<"start" | "finish" | "check" | "client" | null>(null);
+  const [busy, setBusy] = useState<"start" | "finish" | "client" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const fetchOptions = useCallback(
@@ -235,30 +238,55 @@ export function SignInDialog({
     onSignedIn();
   }, [toast, t, name, onSignedIn]);
 
-  const check = useCallback(
-    async (quiet: boolean) => {
-      if (!quiet) setBusy("check");
-      try {
-        const state = await api.getUpstreamSignIn(key);
-        if (state.state === "signed_in") done();
-        else if (!quiet) setError(t.notYet);
-      } catch (err) {
-        if (!quiet) setError(describeApiError(err));
-      } finally {
-        if (!quiet) setBusy(null);
-      }
-    },
-    [key, done, t.notYet],
-  );
-
-  // The service's page returned to palaia in another tab: coming back to
-  // this one is the moment to look.
+  // The page around the dialog may render again while the hub finishes the
+  // sign-in; its answer must still reach the callback of the moment.
+  const latestDone = useRef(done);
   useEffect(() => {
-    if (!started || started.paste_address) return;
-    const onFocus = () => void check(true);
+    latestDone.current = done;
+  }, [done]);
+
+  const paste = started?.return_via === "paste";
+
+  // The service's page returns to palaia in another tab. Ask until it has,
+  // and at once when the owner comes back here: a browser slows the timers
+  // of a tab in the background.
+  const asking = useRef(false);
+  useEffect(() => {
+    if (!started || started.return_via === "paste") return;
+    const publicReturn = started.return_via === "public";
+    let over = false;
+    async function ask() {
+      if (asking.current) return;
+      asking.current = true;
+      try {
+        const signedIn = publicReturn
+          ? !(await api.finishUpstreamSignIn(key)).waiting
+          : (await api.getUpstreamSignIn(key)).state === "signed_in";
+        if (signedIn && !over) {
+          over = true;
+          latestDone.current();
+        }
+      } catch (err) {
+        // The hub refused the answer or no longer waits for one: start again.
+        // Anything else (the network, a restart) may pass.
+        if (!over && err instanceof ApiError && err.status === 400) {
+          over = true;
+          setError(describeApiError(err));
+          setStarted(null);
+        }
+      } finally {
+        asking.current = false;
+      }
+    }
+    const onFocus = () => void ask();
+    const timer = window.setInterval(onFocus, RETURN_POLL_MS);
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [started, check]);
+    return () => {
+      over = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [started, key]);
 
   const offered = options
     ? [...new Set([...options.default_scopes, ...options.offered_scopes])]
@@ -283,13 +311,13 @@ export function SignInDialog({
     ? { issuer: options.issuer, resource: options.resource }
     : null;
 
-  async function start() {
+  async function start(pasteInstead = false) {
     if (!seen) return;
     setBusy("start");
     setError(null);
     try {
       const scopes = [...new Set([...offered.filter((s) => chosen.has(s)), ...typedScopes(extra)])];
-      setStarted(await api.startUpstreamSignIn(key, scopes, seen));
+      setStarted(await api.startUpstreamSignIn(key, scopes, seen, pasteInstead));
     } catch (err) {
       setError(describeApiError(err));
       if (changedSinceShown(err)) void fetchOptions();
@@ -343,7 +371,7 @@ export function SignInDialog({
     footer = (
       <>
         <Button onClick={onClose}>{t.cancel}</Button>
-        {started.paste_address ? (
+        {paste ? (
           <Button
             variant="primary"
             onClick={() => void finish()}
@@ -352,11 +380,7 @@ export function SignInDialog({
           >
             {busy === "finish" ? t.finishing : t.finish}
           </Button>
-        ) : (
-          <Button variant="primary" onClick={() => void check(false)} loading={busy === "check"}>
-            {busy === "check" ? t.checking : t.check}
-          </Button>
-        )}
+        ) : null}
       </>
     );
   }
@@ -366,7 +390,7 @@ export function SignInDialog({
       open
       onClose={onClose}
       title={t.title(target.name)}
-      description={t.description}
+      description={started ? undefined : t.description}
       size="form"
       footer={footer}
     >
@@ -377,6 +401,37 @@ export function SignInDialog({
           </p>
         ) : !options ? (
           <p className="t-muted">{t.loading}</p>
+        ) : started ? (
+          <>
+            <p>{paste ? t.pasteSteps : t.returnSteps}</p>
+            <div>
+              <a
+                className={buttonClass({ variant: "primary", size: "sm" })}
+                href={started.authorization_url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t.openPage}
+              </a>
+            </div>
+            {paste ? (
+              <Field label={t.pasteLabel}>
+                <Input
+                  value={address}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setAddress(event.target.value)}
+                />
+              </Field>
+            ) : options.registration === "pre-registered" ? null : (
+              <p className="t-sm t-muted">
+                {t.pageFails}{" "}
+                <Button size="sm" onClick={() => void start(true)} loading={busy === "start"}>
+                  {t.pasteInstead}
+                </Button>
+              </p>
+            )}
+          </>
         ) : (
           <>
             <Callout tone="warn" title={t.actsAsYouTitle}>
@@ -405,38 +460,6 @@ export function SignInDialog({
                   />
                 </div>
               </Callout>
-            ) : started ? (
-              <div className="stack stack--2">
-                {started.paste_address ? (
-                  <ol className="stack stack--1">
-                    {t.pasteSteps.map((step) => (
-                      <li key={step}>{step}</li>
-                    ))}
-                  </ol>
-                ) : (
-                  <p>{t.returnSteps}</p>
-                )}
-                <div>
-                  <a
-                    className={buttonClass({ variant: "primary", size: "sm" })}
-                    href={started.authorization_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {t.openPage}
-                  </a>
-                </div>
-                {started.paste_address ? (
-                  <Field label={t.pasteLabel}>
-                    <Input
-                      value={address}
-                      autoComplete="off"
-                      spellCheck={false}
-                      onChange={(event) => setAddress(event.target.value)}
-                    />
-                  </Field>
-                ) : null}
-              </div>
             ) : (
               <>
                 <div className="stack stack--2">

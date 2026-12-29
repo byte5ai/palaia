@@ -34,19 +34,15 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     start: "Continue to sign-in",
     starting: "Preparing…",
     openPage: "Open the sign-in page",
-    pasteSteps: [
-      "Open the sign-in page and allow access.",
-      "Your browser then shows an error page, because nothing on your computer answers that address. That is expected.",
-      "Copy the full address from the browser's address bar and paste it here.",
-    ],
+    pasteSteps:
+      "Open the sign-in page and allow access. Your browser then shows an error page, which is expected: copy its address and paste it here.",
     pasteLabel: "Address after signing in",
     finish: "Finish sign-in",
     finishing: "Finishing…",
     returnSteps:
-      "Open the sign-in page and allow access. That tab then comes back to palaia and the sign-in is done.",
-    check: "I've signed in",
-    checking: "Checking…",
-    notYet: "Not signed in yet. Finish on the service's page first.",
+      "Open the sign-in page and allow access. palaia then continues here by itself.",
+    pageFails: "The page refuses palaia's return address?",
+    pasteInstead: "Paste the address instead",
     signedInToast: (name: string) => `Signed in to ${name}. Its tools work now.`,
     cancel: "Cancel",
 
@@ -92,19 +88,15 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     start: "Weiter zur Anmeldung",
     starting: "Bereite vor …",
     openPage: "Anmeldeseite öffnen",
-    pasteSteps: [
-      "Öffne die Anmeldeseite und erlaube den Zugriff.",
-      "Dein Browser zeigt danach eine Fehlerseite, weil auf deinem Rechner nichts unter dieser Adresse antwortet. Das ist so gewollt.",
-      "Kopiere die vollständige Adresse aus der Adresszeile des Browsers und füge sie hier ein.",
-    ],
+    pasteSteps:
+      "Öffne die Anmeldeseite und erlaube den Zugriff. Danach zeigt dein Browser eine Fehlerseite, das ist normal: Kopiere ihre Adresse und füge sie hier ein.",
     pasteLabel: "Adresse nach der Anmeldung",
     finish: "Anmeldung abschließen",
     finishing: "Schließe ab …",
     returnSteps:
-      "Öffne die Anmeldeseite und erlaube den Zugriff. Der Tab kehrt danach zu palaia zurück, und die Anmeldung ist fertig.",
-    check: "Ich habe mich angemeldet",
-    checking: "Prüfe …",
-    notYet: "Noch nicht angemeldet. Schließe die Anmeldung zuerst auf der Seite des Dienstes ab.",
+      "Öffne die Anmeldeseite und erlaube den Zugriff. palaia macht danach hier von selbst weiter.",
+    pageFails: "Die Seite lehnt die Rücksprungadresse von palaia ab?",
+    pasteInstead: "Adresse stattdessen einfügen",
     signedInToast: (name: string) => `Bei ${name} angemeldet. Seine Tools funktionieren jetzt.`,
     cancel: "Abbrechen",
 
@@ -150,19 +142,15 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     start: "Continuar con el inicio de sesión",
     starting: "Preparando…",
     openPage: "Abrir la página de inicio de sesión",
-    pasteSteps: [
-      "Abre la página de inicio de sesión y permite el acceso.",
-      "Después tu navegador muestra una página de error, porque nada en tu ordenador responde a esa dirección. Es lo esperado.",
-      "Copia la dirección completa de la barra de direcciones del navegador y pégala aquí.",
-    ],
+    pasteSteps:
+      "Abre la página de inicio de sesión y permite el acceso. Después tu navegador muestra una página de error, es lo esperado: copia su dirección y pégala aquí.",
     pasteLabel: "Dirección tras iniciar sesión",
     finish: "Terminar el inicio de sesión",
     finishing: "Terminando…",
     returnSteps:
-      "Abre la página de inicio de sesión y permite el acceso. Esa pestaña vuelve entonces a palaia y el inicio de sesión queda hecho.",
-    check: "Ya he iniciado sesión",
-    checking: "Comprobando…",
-    notYet: "Aún no has iniciado sesión. Termina primero en la página del servicio.",
+      "Abre la página de inicio de sesión y permite el acceso. Después palaia continúa aquí por sí sola.",
+    pageFails: "¿La página rechaza la dirección de retorno de palaia?",
+    pasteInstead: "Pegar la dirección en su lugar",
     signedInToast: (name: string) => `Sesión iniciada en ${name}. Sus herramientas ya funcionan.`,
     cancel: "Cancelar",
 
@@ -208,19 +196,15 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     start: "Continuer vers la connexion",
     starting: "Préparation…",
     openPage: "Ouvrir la page de connexion",
-    pasteSteps: [
-      "Ouvre la page de connexion et autorise l'accès.",
-      "Ton navigateur affiche ensuite une page d'erreur, parce que rien sur ton ordinateur ne répond à cette adresse. C'est normal.",
-      "Copie l'adresse complète dans la barre d'adresse du navigateur et colle-la ici.",
-    ],
+    pasteSteps:
+      "Ouvre la page de connexion et autorise l'accès. Ton navigateur affiche ensuite une page d'erreur, c'est normal : copie son adresse et colle-la ici.",
     pasteLabel: "Adresse après la connexion",
     finish: "Terminer la connexion",
     finishing: "Finalisation…",
     returnSteps:
-      "Ouvre la page de connexion et autorise l'accès. Cet onglet revient ensuite vers palaia et la connexion est terminée.",
-    check: "Je me suis connecté",
-    checking: "Vérification…",
-    notYet: "Pas encore connecté. Termine d'abord sur la page du service.",
+      "Ouvre la page de connexion et autorise l'accès. palaia continue ensuite ici toute seule.",
+    pageFails: "La page refuse l'adresse de retour de palaia ?",
+    pasteInstead: "Coller l'adresse à la place",
     signedInToast: (name: string) => `Connecté à ${name}. Ses outils fonctionnent maintenant.`,
     cancel: "Annuler",
 
@@ -266,19 +250,15 @@ export const addonSignInMessages = defineMessages("addonSignIn", {
     start: "Continua con l'accesso",
     starting: "Preparazione…",
     openPage: "Apri la pagina di accesso",
-    pasteSteps: [
-      "Apri la pagina di accesso e consenti l'accesso.",
-      "Poi il browser mostra una pagina di errore, perché sul tuo computer nulla risponde a quell'indirizzo. È previsto.",
-      "Copia l'indirizzo completo dalla barra degli indirizzi del browser e incollalo qui.",
-    ],
+    pasteSteps:
+      "Apri la pagina di accesso e consenti l'accesso. Poi il browser mostra una pagina di errore, è previsto: copia il suo indirizzo e incollalo qui.",
     pasteLabel: "Indirizzo dopo l'accesso",
     finish: "Completa l'accesso",
     finishing: "Completamento…",
     returnSteps:
-      "Apri la pagina di accesso e consenti l'accesso. Quella scheda torna poi a palaia e l'accesso è fatto.",
-    check: "Ho effettuato l'accesso",
-    checking: "Controllo…",
-    notYet: "Accesso non ancora effettuato. Completalo prima sulla pagina del servizio.",
+      "Apri la pagina di accesso e consenti l'accesso. Poi palaia continua qui da sola.",
+    pageFails: "La pagina rifiuta l'indirizzo di ritorno di palaia?",
+    pasteInstead: "Incolla invece l'indirizzo",
     signedInToast: (name: string) => `Accesso a ${name} effettuato. I suoi strumenti ora funzionano.`,
     cancel: "Annulla",
 

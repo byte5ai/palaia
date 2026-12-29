@@ -11,13 +11,25 @@ Dynamic Client Registration (RFC 7591) as a public client with PKCE. There
 is no relay on a palaia domain and no Client ID Metadata Document, both of
 which would need a service palaia runs for every installation.
 
-**The redirect address.** A hub whose dashboard has an HTTPS address
-(:func:`palaia_hub.app.dashboard_link_base`) uses its own
-``<dashboard>/api/gateway/upstream-oauth/callback``. Without one it uses the
-loopback address :data:`LOOPBACK_REDIRECT_URI` (RFC 8252 section 7.3), where
-nothing listens: the browser shows that it cannot connect, and the owner
-pastes the address it shows into the dashboard, which completes the sign-in
-from it (:meth:`UpstreamOAuth.complete_pasted`).
+**The redirect address** (:class:`ReturnAddress`) is the first of these the
+hub has and the authorization server registers:
+
+1. ``dashboard``: the owner opened the dashboard over HTTPS, so the browser
+   returns to :data:`CALLBACK_PATH` there. Only that browser has to reach the
+   address, so one of a private network (a tailnet's HTTPS name) works too.
+2. ``public``: the hub has a public HTTPS address (Cloud and Open mode), so
+   the browser returns to :data:`PUBLIC_RETURN_PATH` there. Nobody is signed
+   in at that address, so it only keeps the answer with the sign-in it
+   belongs to (:meth:`UpstreamOAuth.hold_answer`); the owner's dashboard,
+   which waits for it, completes the sign-in
+   (:meth:`UpstreamOAuth.complete_returned`).
+3. ``paste``: the loopback address :data:`LOOPBACK_REDIRECT_URI` (RFC 8252
+   section 7.3), where nothing listens: the browser shows that it cannot
+   connect, and the owner pastes the address it shows into the dashboard
+   (:meth:`UpstreamOAuth.complete_pasted`).
+
+A client the owner registered by hand keeps the address it was registered
+with as long as that one works: the authorization server accepts no other.
 
 **What the owner confirmed.** The dashboard shows the issuer and the
 resource discovery found, and sends them back with the client it saves and
@@ -67,7 +79,7 @@ import logging
 import secrets
 import time
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 from urllib.parse import parse_qsl, urlsplit
 
@@ -83,6 +95,7 @@ from .oauth_protocol import (
     NeedsClientError,
     OAuthError,
     RefreshRejectedError,
+    RegistrationRefusedError,
     ServerMetadata,
     TokenSet,
     authorization_url,
@@ -113,6 +126,11 @@ logger = logging.getLogger("palaia_hub.upstream.oauth")
 #: (the browser arrives from the authorization server's site).
 CALLBACK_PATH = "/api/gateway/upstream-oauth/callback"
 
+#: Where the browser returns to on the hub's public address. Under
+#: ``/oauth``, which the cloud entry lets through (SPEC-205), and without a
+#: session: it keeps the answer, and completes nothing.
+PUBLIC_RETURN_PATH = "/oauth/upstream/callback"
+
 #: The loopback redirect for a hub without an HTTPS address (RFC 8252
 #: section 7.3). Nothing listens there: the owner pastes the address the
 #: browser lands on into the dashboard.
@@ -135,6 +153,10 @@ _T = define_messages(
     "upstream_oauth",
     {
         "en": {
+            "none_waiting": (
+                "no sign-in is waiting here any more (it expired, was ended, or palaia "
+                "restarted). Start the sign-in again."
+            ),
             "not_signed_in": "Not signed in yet.",
             "signed_out": "Signed out.",
             "expired_no_renewal": "The sign-in expired and the server gave no way to renew it.",
@@ -184,6 +206,10 @@ _T = define_messages(
             ),
         },
         "de": {
+            "none_waiting": (
+                "Hier wartet keine Anmeldung mehr (sie ist abgelaufen, wurde beendet, oder "
+                "palaia wurde neu gestartet). Starte die Anmeldung neu."
+            ),
             "not_signed_in": "Noch nicht angemeldet.",
             "signed_out": "Abgemeldet.",
             "expired_no_renewal": (
@@ -243,6 +269,10 @@ _T = define_messages(
             ),
         },
         "es": {
+            "none_waiting": (
+                "Aquí ya no espera ningún inicio de sesión (caducó, se terminó o palaia se "
+                "reinició). Empieza el inicio de sesión de nuevo."
+            ),
             "not_signed_in": "Aún no se ha iniciado sesión.",
             "signed_out": "Sesión cerrada.",
             "expired_no_renewal": (
@@ -298,6 +328,10 @@ _T = define_messages(
             ),
         },
         "fr": {
+            "none_waiting": (
+                "Plus aucune connexion n'attend ici (elle a expiré, a été arrêtée, ou palaia a "
+                "redémarré). Relance la connexion."
+            ),
             "not_signed_in": "Pas encore connecté.",
             "signed_out": "Déconnecté.",
             "expired_no_renewal": (
@@ -355,6 +389,10 @@ _T = define_messages(
             ),
         },
         "it": {
+            "none_waiting": (
+                "Qui non c'è più nessun accesso in attesa (è scaduto, è stato terminato o "
+                "palaia è stata riavviata). Riavvia l'accesso."
+            ),
             "not_signed_in": "Non ancora acceduto.",
             "signed_out": "Disconnesso.",
             "expired_no_renewal": (
@@ -476,6 +514,39 @@ class SignInState:
         return str(self.detail_text) if self.detail_text is not None else self.detail
 
 
+#: How the browser's return completes a sign-in; see the module docstring.
+ReturnVia = Literal["dashboard", "public", "paste"]
+
+
+@dataclass(frozen=True, slots=True)
+class ReturnAddress:
+    """A redirect address, and how a sign-in that ends there completes."""
+
+    uri: str
+    via: ReturnVia
+
+
+PASTE_RETURN = ReturnAddress(LOOPBACK_REDIRECT_URI, "paste")
+
+
+def https_origin(address: str | None) -> str | None:
+    """``address`` as ``https://host[:port]``, or ``None`` when it is not a
+    plain HTTPS address (user info, query and fragment included)."""
+    if not address:
+        return None
+    try:
+        parts = urlsplit(address.strip())
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc:
+        return None
+    if parts.path not in ("", "/") or parts.query or parts.fragment:
+        return None
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    return f"https://{host}" + (f":{port}" if port not in (None, 443) else "")
+
+
 @dataclass(frozen=True, slots=True)
 class SignInOptions:
     """What the owner chooses from before a sign-in starts."""
@@ -487,14 +558,14 @@ class SignInOptions:
     #: ``pre-registered``, ``dynamic`` or ``needs-client``.
     registration: str
     redirect_uri: str
-    loopback: bool
+    return_via: ReturnVia
 
 
 @dataclass(frozen=True, slots=True)
 class SignInStart:
     authorization_url: str
     redirect_uri: str
-    loopback: bool
+    return_via: ReturnVia
     expires_at: float
 
 
@@ -504,13 +575,16 @@ class _PendingFlow:
     server: ServerMetadata
     registration: ClientRegistration
     redirect_uri: str
-    loopback: bool
+    return_via: ReturnVia
     code_verifier: str
     resource: str
     scopes: tuple[str, ...]
     expires_at: float
     #: The server's pending-sign-in epoch at start; see :attr:`UpstreamOAuth._flow_epochs`.
     epoch: int = 0
+    #: The answer that arrived at the hub's public address, until the
+    #: owner's dashboard completes the sign-in from it.
+    answer: tuple[tuple[str, str], ...] | None = None
 
 
 @dataclass(slots=True)
@@ -528,8 +602,8 @@ class UpstreamOAuth:
 
     Args:
         store: the encrypted secret store.
-        https_base: the dashboard's HTTPS address now, or ``None`` — read at
-            every sign-in, so a hub that gets one later uses it.
+        public_base: the hub's public address now, or ``None`` — read at
+            every sign-in; used only when it is an HTTPS one.
         http_client: makes the client for one sign-in step of the server
             at the address it is given; by default
             :func:`~palaia_hub.upstream.oauth_protocol.sign_in_client`.
@@ -542,13 +616,13 @@ class UpstreamOAuth:
         self,
         store: SecretStore,
         *,
-        https_base: Callable[[], str | None] = lambda: None,
+        public_base: Callable[[], str | None] = lambda: None,
         http_client: Callable[[str], httpx.AsyncClient] | None = None,
         resolve: Resolver = system_resolve,
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._store = store
-        self._https_base = https_base
+        self._public_base = public_base
         self._http_client: Callable[[str], httpx.AsyncClient] = http_client or (
             lambda server_url: sign_in_client(server_url, resolve=resolve)
         )
@@ -577,17 +651,33 @@ class UpstreamOAuth:
 
     # ------------------------------------------------------------ redirect
 
-    def redirect_uri(self) -> tuple[str, bool]:
-        """``(redirect address, is loopback)`` for a sign-in started now."""
-        base = self._https_base()
-        if base and urlsplit(base).scheme == "https":
-            return base.rstrip("/") + CALLBACK_PATH, False
-        return LOOPBACK_REDIRECT_URI, True
+    def return_addresses(self, dashboard: str | None) -> list[ReturnAddress]:
+        """The redirect addresses a sign-in started now can use, the one that
+        asks least of the owner first. ``dashboard`` is the origin the owner
+        has the dashboard open at."""
+        found = []
+        if (origin := https_origin(dashboard)) is not None:
+            found.append(ReturnAddress(origin + CALLBACK_PATH, "dashboard"))
+        if (public := self._public_return()) is not None:
+            found.append(public)
+        return [*found, PASTE_RETURN]
 
-    def _client_name(self) -> str:
-        base = self._https_base()
-        host = urlsplit(base).hostname if base else None
-        return f"palaia ({host})" if host else "palaia"
+    def _public_return(self) -> ReturnAddress | None:
+        origin = https_origin(self._public_base())
+        return ReturnAddress(origin + PUBLIC_RETURN_PATH, "public") if origin else None
+
+    def _registered_return(self, registration: ClientRegistration | None) -> ReturnAddress | None:
+        """The address a client the owner registered by hand returns to, if
+        that still leads to this hub."""
+        if registration is None or registration.source != "pre-registered":
+            return None
+        uri = registration.redirect_uri
+        if uri == PASTE_RETURN.uri:
+            return PASTE_RETURN
+        if uri.startswith("https://") and uri.endswith(CALLBACK_PATH):
+            return ReturnAddress(uri, "dashboard")
+        public = self._public_return()
+        return public if public is not None and public.uri == uri else None
 
     # ------------------------------------------------------------ state
 
@@ -765,14 +855,19 @@ class UpstreamOAuth:
     # ------------------------------------------------------------ owner steps
 
     async def options(
-        self, key: str, server_url: str, *, preset: Sequence[str] | None = None
+        self,
+        key: str,
+        server_url: str,
+        *,
+        preset: Sequence[str] | None = None,
+        dashboard: str | None = None,
     ) -> SignInOptions:
         """Discover how to sign in to ``server_url`` and what to offer."""
         async with self._http_client(server_url) as client:
             discovery = await discover(client, server_url)
         issuer = discovery.server.issuer
-        redirect, loopback = self.redirect_uri()
         registration = self._registration(key, issuer)
+        back = self._registered_return(registration) or self.return_addresses(dashboard)[0]
         if registration is not None and registration.source == "pre-registered":
             how = "pre-registered"
         elif discovery.server.registration_endpoint is not None:
@@ -787,8 +882,8 @@ class UpstreamOAuth:
             ),
             default_scopes=self._default_scopes(key, discovery, preset),
             registration=how,
-            redirect_uri=redirect,
-            loopback=loopback,
+            redirect_uri=back.uri,
+            return_via=back.via,
         )
 
     def _default_scopes(
@@ -814,6 +909,7 @@ class UpstreamOAuth:
         client_id: str,
         client_secret: str | None,
         confirmed: Confirmed | None = None,
+        dashboard: str | None = None,
     ) -> str:
         """Keep a client the owner registered at the server's authorization
         server, for the issuer discovered now — which must be the one the
@@ -825,12 +921,11 @@ class UpstreamOAuth:
             discovery = await discover(client, server_url)
         _check_confirmed(server_url, discovery, confirmed)
         server = discovery.server
-        redirect, _loopback = self.redirect_uri()
         registration = ClientRegistration(
             client_id=client_id.strip(),
             client_secret=client_secret or None,
             auth_method=secret_auth_method(server) if client_secret else "none",
-            redirect_uri=redirect,
+            redirect_uri=self.return_addresses(dashboard)[0].uri,
             source="pre-registered",
         )
         self._save_registration(key, server.issuer, registration, None)
@@ -867,9 +962,13 @@ class UpstreamOAuth:
         *,
         scopes: Sequence[str],
         confirmed: Confirmed | None = None,
+        dashboard: str | None = None,
+        paste: bool = False,
     ) -> SignInStart:
         """Prepare a sign-in: discovery, registration, PKCE, ``state``. The
-        issuer and resource found must be the ones the owner ``confirmed``."""
+        issuer and resource found must be the ones the owner ``confirmed``.
+        With ``paste`` it returns to the address the owner pastes, for a
+        server that refuses the other ones only on its own page."""
         scopes = tuple(dict.fromkeys(scopes))
         # #1091: taken before the first await. A sign-out, new client or
         # changed address while discovery or registration runs ends this
@@ -879,14 +978,23 @@ class UpstreamOAuth:
         async with self._http_client(server_url) as client:
             discovery = await discover(client, server_url)
             _check_confirmed(server_url, discovery, confirmed)
-            redirect, loopback = self.redirect_uri()
-            registration = await self._registration_for(
-                key, discovery.server, redirect=redirect, loopback=loopback, client=client
+            registration, via = await self._registration_for(
+                key, discovery.server, dashboard=dashboard, paste=paste, client=client
             )
         if generation != self.generation(key) or epoch != self._flow_epochs.get(key, 0):
             logger.info("did not start a sign-in to %r: it was ended while it started", key)
             raise UnknownSignInError(_T("ended_while_starting"))
-        self._save_registration(key, discovery.server.issuer, registration, scopes)
+        # A sign-in in use is renewed with the client it was made with: a new
+        # client replaces that one only once its own sign-in is complete.
+        current = self._load(key)
+        known = self._registration(key, discovery.server.issuer)
+        in_use = current is not None and current.issuer == discovery.server.issuer
+        self._save_registration(
+            key,
+            discovery.server.issuer,
+            known if in_use and known is not None else registration,
+            scopes,
+        )
         verifier, challenge = pkce_pair()
         state = secrets.token_urlsafe(32)
         now = self._clock()
@@ -902,8 +1010,8 @@ class UpstreamOAuth:
             key=key,
             server=discovery.server,
             registration=registration,
-            redirect_uri=redirect,
-            loopback=loopback,
+            redirect_uri=registration.redirect_uri,
+            return_via=via,
             code_verifier=verifier,
             resource=discovery.resource,
             scopes=scopes,
@@ -915,14 +1023,14 @@ class UpstreamOAuth:
             authorization_url=authorization_url(
                 discovery.server,
                 client_id=registration.client_id,
-                redirect_uri=redirect,
+                redirect_uri=registration.redirect_uri,
                 state=state,
                 code_challenge=challenge,
                 resource=discovery.resource,
                 scopes=scopes,
             ),
-            redirect_uri=redirect,
-            loopback=loopback,
+            redirect_uri=registration.redirect_uri,
+            return_via=via,
             expires_at=expires_at,
         )
 
@@ -931,33 +1039,40 @@ class UpstreamOAuth:
         key: str,
         server: ServerMetadata,
         *,
-        redirect: str,
-        loopback: bool,
+        dashboard: str | None,
+        paste: bool,
         client: httpx.AsyncClient,
-    ) -> ClientRegistration:
+    ) -> tuple[ClientRegistration, ReturnVia]:
+        """The client for a sign-in started now, and how it returns. A server
+        that refuses to register one return address is asked for the next."""
         known = self._registration(key, server.issuer)
+        addresses = [PASTE_RETURN] if paste else self.return_addresses(dashboard)
         if known is not None and known.source == "pre-registered":
-            return ClientRegistration(
-                client_id=known.client_id,
-                client_secret=known.client_secret,
-                auth_method=known.auth_method,
-                redirect_uri=redirect,
-                source=known.source,
-            )
-        if known is not None and known.redirect_uri == redirect:
-            return known
-        try:
-            return await register_client(
-                client,
-                server,
-                redirect_uri=redirect,
-                client_name=self._client_name(),
-                loopback=loopback,
-            )
-        except NeedsClientError as exc:
-            raise NeedsClientError(
-                _T("needs_client", issuer=server.issuer, redirect=redirect)
-            ) from exc
+            back = self._registered_return(known) or addresses[0]
+            return replace(known, redirect_uri=back.uri), back.via
+        for back in addresses:
+            if known is not None and known.redirect_uri == back.uri:
+                return known, back.via
+            host = urlsplit(back.uri).hostname
+            try:
+                registration = await register_client(
+                    client,
+                    server,
+                    redirect_uri=back.uri,
+                    client_name="palaia" if back.via == "paste" else f"palaia ({host})",
+                    loopback=back.via == "paste",
+                )
+            except NeedsClientError as exc:
+                raise NeedsClientError(
+                    _T("needs_client", issuer=server.issuer, redirect=back.uri)
+                ) from exc
+            except RegistrationRefusedError as exc:
+                if back is addresses[-1]:
+                    raise
+                logger.info("trying another return address for %r: %s", key, exc.english())
+                continue
+            return registration, back.via
+        raise AssertionError("the last return address registers or raises")  # pragma: no cover
 
     def _prune(self, now: float) -> None:
         for state, flow in list(self._flows.items()):
@@ -1001,10 +1116,10 @@ class UpstreamOAuth:
         return flow, params
 
     async def complete_callback(self, pairs: Sequence[tuple[str, str]]) -> str:
-        """Finish a sign-in from the HTTPS callback's query (its name/value
-        pairs, as they came). Returns the server's key."""
-        flow, params = self._claim(pairs, mine=lambda flow: True)
-        if flow.loopback:
+        """Finish a sign-in from the query of the dashboard's callback (its
+        name/value pairs, as they came). Returns the server's key."""
+        flow, params = self._claim(pairs, mine=lambda flow: flow.return_via != "public")
+        if flow.return_via == "paste":
             raise UnknownSignInError(_T("for_pasted_address"))
         return await self._finish(flow, params)
 
@@ -1014,10 +1129,41 @@ class UpstreamOAuth:
         alone: it stays usable there."""
         flow, params = self._claim(
             parse_pasted_address(pasted),
-            mine=lambda flow: flow.key == key and flow.loopback,
+            mine=lambda flow: flow.key == key and flow.return_via == "paste",
             unknown=_T("unknown_pasted"),
         )
         return await self._finish(flow, params)
+
+    def hold_answer(self, pairs: Sequence[tuple[str, str]]) -> None:
+        """Keep an answer that arrived at the hub's public address with the
+        pending sign-in its ``state`` names, for the owner's dashboard to
+        complete. The first answer counts; the same one again (a reloaded
+        page) changes nothing, another one is refused."""
+        now = self._clock()
+        for name, value in pairs:
+            flow = self._flows.get(value) if name == "state" else None
+            if flow is None or flow.return_via != "public" or flow.expires_at <= now:
+                continue
+            if flow.answer is None:
+                flow.answer = tuple(pairs)
+            if flow.answer == tuple(pairs):
+                return
+        raise UnknownSignInError(_T("unknown_answer"))
+
+    async def complete_returned(self, key: str) -> bool:
+        """Finish the sign-in of ``key`` from the answer that arrived at the
+        hub's public address; ``False`` while none has."""
+        self._prune(self._clock())
+        waiting = next(
+            (f for f in self._flows.values() if f.key == key and f.return_via == "public"), None
+        )
+        if waiting is None:
+            raise UnknownSignInError(_T("none_waiting"))
+        if waiting.answer is None:
+            return False
+        flow, params = self._claim(waiting.answer, mine=lambda flow: flow is waiting)
+        await self._finish(flow, params)
+        return True
 
     async def _finish(self, flow: _PendingFlow, params: Mapping[str, str]) -> str:
         code = check_authorization_response(
@@ -1054,6 +1200,8 @@ class UpstreamOAuth:
                 )
             ),
         )
+        if self._registration(flow.key, flow.server.issuer) != flow.registration:
+            self._save_registration(flow.key, flow.server.issuer, flow.registration, flow.scopes)
         self._next_generation(flow.key)
         self._step_up.pop(flow.key, None)
         self._reasons.pop(flow.key, None)
@@ -1354,6 +1502,7 @@ __all__ = [
     "CALLBACK_PATH",
     "FLOW_TTL_SECONDS",
     "LOOPBACK_REDIRECT_URI",
+    "PUBLIC_RETURN_PATH",
     "RENEWAL_DEADLINE",
     "Confirmed",
     "SignInChangedError",

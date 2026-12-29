@@ -16,9 +16,21 @@ import httpx
 import pytest
 from signed_in_owner import SignedInOwner
 
-from palaia_hub.config import config_file_path, load_config
+from palaia_hub.config import (
+    ExposureSettings,
+    HubConfig,
+    OAuthSettings,
+    config_file_path,
+    load_config,
+)
+from palaia_hub.oauth import AuthorizationServer
 from palaia_hub.serve import ProductionApp, build_production_app
-from palaia_hub.upstream.oauth import ADDRESS_CHANGED_DETAIL, CALLBACK_PATH
+from palaia_hub.upstream.oauth import (
+    ADDRESS_CHANGED_DETAIL,
+    CALLBACK_PATH,
+    LOOPBACK_REDIRECT_URI,
+    PUBLIC_RETURN_PATH,
+)
 from palaia_hub.upstream.oauth_api import (
     CALLBACK_OWNER_ONLY_DETAIL,
     OWNER_ONLY_SIGN_IN_DETAIL,
@@ -106,7 +118,7 @@ async def test_sign_in_through_the_dashboard_and_nothing_secret_comes_back(
 
         options = keep(await http.post("/api/gateway/upstreams/notes/sign-in/options", json={}))
         assert options["default_scopes"] == [READ_SCOPE]
-        assert options["paste_address"] is True
+        assert options["return_via"] == "paste"
 
         # The owner enters a client of their own (confidential), so a client
         # secret is in play too.
@@ -169,9 +181,9 @@ async def test_the_https_callback_completes_and_redirects_only_to_the_add_ons_pa
     production = await _hub(tmp_path)
     oauth = production.upstream_service.oauth
     assert oauth is not None
-    # A dashboard with an HTTPS address (Open mode behind a tunnel).
-    oauth._https_base = lambda: "https://hub.example"  # type: ignore[method-assign]  # noqa: SLF001
     async with _running(production) as http:
+        # The owner has the dashboard open over HTTPS; the browser says so.
+        http.headers["origin"] = "https://hub.example"
         await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
         started = (
             await http.post(
@@ -179,7 +191,7 @@ async def test_the_https_callback_completes_and_redirects_only_to_the_add_ons_pa
                 json={"scopes": [READ_SCOPE], **_seen(fixture)},
             )
         ).json()
-        assert started["paste_address"] is False
+        assert started["return_via"] == "dashboard"
         landing = await fixture.browser(started["authorization_url"])
         assert landing.startswith("https://hub.example" + CALLBACK_PATH)
         params = query_of(landing)
@@ -333,8 +345,8 @@ async def test_the_https_callback_needs_the_owner_and_keeps_the_sign_in_pending(
     production = await _hub(tmp_path)
     oauth = production.upstream_service.oauth
     assert oauth is not None
-    oauth._https_base = lambda: "https://hub.example"  # type: ignore[method-assign]  # noqa: SLF001
     async with _running(production) as http, _anonymous(production) as anyone:
+        http.headers["origin"] = "https://hub.example"
         await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
         started = (
             await http.post(
@@ -357,6 +369,72 @@ async def test_the_https_callback_needs_the_owner_and_keeps_the_sign_in_pending(
         assert answer.status_code == 303
         assert oauth.state("notes").state == "signed_in"
     assert CALLBACK_OWNER_ONLY_DETAIL.split(",")[0] in refused.text
+
+
+async def test_in_cloud_mode_the_browser_returns_to_the_public_address(
+    tmp_path: Path, fixture: OAuthFixture
+) -> None:
+    """The dashboard is open over plain http on the private network; the
+    return arrives through the cloud entry, where nobody is signed in."""
+    registry = VaultRegistry(tmp_path)
+    await registry.create("work", tmp_path / "vaults" / "work", purpose="Work vault.")
+    config = HubConfig(
+        mode="cloud",
+        host="127.0.0.1",
+        oauth=OAuthSettings(enabled=True, issuer="https://hub.example"),
+        exposure=ExposureSettings(public_url="https://hub.example/"),
+    )
+    server = AuthorizationServer.build(config, {"default": ["vault:work:read"]}, home=tmp_path)
+    production = await build_production_app(config, home=tmp_path, oauth_server=server)
+    oauth = production.upstream_service.oauth
+    assert oauth is not None
+    cloud = {"X-Palaia-Entry": "cloud"}
+    finish = "/api/gateway/upstreams/notes/sign-in/finish"
+    async with _running(production) as http, _anonymous(production) as anyone:
+        http.headers["origin"] = "http://hub.internal"
+        await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
+        started = (
+            await http.post(
+                "/api/gateway/upstreams/notes/sign-in/start",
+                json={"scopes": [READ_SCOPE], **_seen(fixture)},
+            )
+        ).json()
+        assert started["return_via"] == "public"
+        waiting = await http.post(finish, json={})
+        assert waiting.status_code == 200, waiting.text
+        assert waiting.json()["waiting"] is True
+
+        landing = await fixture.browser(started["authorization_url"])
+        assert landing.startswith("https://hub.example" + PUBLIC_RETURN_PATH + "?")
+        params = query_of(landing)
+        # The cloud entry does not serve the dashboard's own callback.
+        assert (await anyone.get(CALLBACK_PATH, params=params, headers=cloud)).status_code == 404
+
+        stray = await anyone.get(
+            PUBLIC_RETURN_PATH, params={"state": "<script>x</script>", "code": "c"}, headers=cloud
+        )
+        assert stray.status_code == 400
+        assert "<script>" not in stray.text
+
+        back = await anyone.get(PUBLIC_RETURN_PATH, params=params, headers=cloud)
+        assert back.status_code == 200, back.text
+        assert back.headers["cache-control"] == "no-store"
+        assert "close this tab" in back.text
+        # It only kept the answer: no code went out, and only the owner finishes.
+        assert fixture.token_requests == []
+        assert (await anyone.post(finish, json={})).status_code in (401, 403)
+        assert (await anyone.post(finish, json={}, headers=cloud)).status_code == 404
+        assert fixture.token_requests == []
+
+        done = await http.post(finish, json={})
+        assert done.status_code == 200, done.text
+        assert done.json()["waiting"] is False
+        assert done.json()["sign_in"]["state"] == "signed_in"
+        # Used once.
+        assert (await http.post(finish, json={})).status_code == 400
+        replay = await anyone.get(PUBLIC_RETURN_PATH, params=params, headers=cloud)
+        assert replay.status_code == 400
+    server.store.close()
 
 
 async def test_a_changed_address_never_receives_the_sign_in(
@@ -429,7 +507,7 @@ async def test_without_an_owner_session_a_signed_in_add_on_keeps_its_address_and
     ):
         # A client the owner entered is enough: it may carry a client secret.
         await http.post("/api/gateway/upstreams", json=_connect_body(fixture.mcp_url))
-        fixture.clients["owner-client"] = [oauth.redirect_uri()[0]]
+        fixture.clients["owner-client"] = [LOOPBACK_REDIRECT_URI]
         put = await http.put(
             "/api/gateway/upstreams/notes/sign-in/client",
             json={"client_id": "owner-client", **_seen(fixture)},
