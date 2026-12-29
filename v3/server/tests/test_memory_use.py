@@ -175,6 +175,19 @@ async def test_a_full_server_is_said_with_the_largest_add_on(world: World) -> No
     assert "Browser uses the most: 717 MB" in world.notifications.list()[0].body
 
 
+async def test_low_stays_until_there_is_clearly_more(world: World) -> None:
+    async def low() -> bool:
+        await world.after(30)
+        use = await world.watch.current()
+        assert use.server is not None
+        return use.server.low
+
+    bound = server_low_below(8 * GB)
+    for share, expected in ((1.1, False), (0.9, True), (1.1, True), (1.6, False), (1.1, False)):
+        world.available = int(bound * share)
+        assert await low() is expected
+
+
 async def test_without_a_supervisor_the_server_is_still_watched(world: World) -> None:
     world.supervisor = False
     world.available = GB // 2

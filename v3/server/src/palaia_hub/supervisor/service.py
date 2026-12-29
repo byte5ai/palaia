@@ -57,6 +57,7 @@ from .policy import (
     JOB_RUN_LABEL,
     MANAGED_LABEL,
     MANAGED_VALUE,
+    MEMORY_LABEL,
     PORT_LABEL,
     ROUTE_LABEL,
     SPEC_LABEL,
@@ -502,7 +503,12 @@ class AddonSupervisor:
             route = spec.route_fingerprint()
             if existing is not None:
                 labels = (existing.get("Config") or {}).get("Labels") or {}
-                if labels.get(SPEC_LABEL) == fingerprint and labels.get(ROUTE_LABEL) == route:
+                memory = None if spec.memory_mb is None else str(spec.memory_mb)
+                if (
+                    labels.get(SPEC_LABEL) == fingerprint
+                    and labels.get(ROUTE_LABEL) == route
+                    and labels.get(MEMORY_LABEL) == memory
+                ):
                     # The labels are set when the container is created, before
                     # it is joined to its way out and started (#1047): an
                     # apply cut off in between is finished here.

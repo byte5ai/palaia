@@ -775,7 +775,6 @@ export function Home() {
         <div data-testid="memory-low">
           <Callout
             tone="warn"
-            role="status"
             title={t.memoryLowTitle}
             actions={
               <LinkButton size="sm" variant="primary" to="/add-ons">

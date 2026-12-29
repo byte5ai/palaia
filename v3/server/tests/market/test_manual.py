@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -53,3 +54,19 @@ def test_entries_persist_across_store_instances(tmp_path: Path) -> None:
 
     reopened = ManualEntryStore(db_path)
     assert reopened.get("manual.tool") is not None
+
+
+def test_an_older_palaia_can_still_read_an_entry_without_a_memory_limit(tmp_path: Path) -> None:
+    """Issue #1351: palaia 3.0 refuses the unknown field, and with it the list."""
+    path = tmp_path / "manual.sqlite3"
+    store = ManualEntryStore(path)
+    for entry_id, more in (("a", {}), ("b", {"memory_mb": 2048})):
+        payload = _payload(entry_id).model_dump(mode="json")
+        payload["container"] = {"port": 1, "path": "/mcp", **more}
+        store.add(ManualEntryCreate.model_validate(payload))
+    with sqlite3.connect(path) as db:
+        rows = "\n".join(str(row) for row in db.iterdump())
+    assert rows.count("memory_mb") == 1
+    found = store.get("b")
+    assert found is not None and found.container is not None
+    assert found.container.memory_mb == 2048

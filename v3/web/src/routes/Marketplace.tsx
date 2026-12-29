@@ -269,25 +269,7 @@ function InstallPanel({
   // ADR-008: when what it would run changed, the new version or address is
   // shown.
   const [changed, setChanged] = useState(false);
-  const locale = useLocale();
-  // Issue 1351: only an add-on that says what it needs is compared with
-  // what the server has left.
-  const neededMb = plan?.entry.container?.memory_mb ?? null;
-  const needed = neededMb === null ? null : neededMb * 1024 * 1024;
-  const [free, setFree] = useState<number | null>(null);
-  useEffect(() => {
-    if (neededMb === null) return;
-    let cancelled = false;
-    api
-      .memoryUse()
-      .then((use) => {
-        if (!cancelled) setFree(use.server?.available ?? null);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [neededMb]);
+  const needs = useMemoryNeeds(plan?.entry.container?.memory_mb);
   const schema = plan?.config_schema ?? null;
   const missing = missingRequiredFields(schema, config);
 
@@ -494,12 +476,10 @@ function InstallPanel({
                     {t.needsAccess(permissionWords(plan.permissions, t))}
                   </li>
                 ) : null}
-                {needed ? (
-                  <li data-testid="install-memory">{t.needsMemory(memorySize(needed, locale))}</li>
-                ) : null}
-                {needed && free !== null && free < needed ? (
+                {needs.size ? <li data-testid="install-memory">{needs.size}</li> : null}
+                {needs.short ? (
                   <li className="addons-row__warn" data-testid="install-memory-short">
-                    {t.serverShort(memorySize(free, locale))}
+                    {needs.short}
                   </li>
                 ) : null}
                 {plan.sign_in ? <li data-testid="install-sign-in">{t.needsSignIn}</li> : null}
@@ -653,6 +633,7 @@ function UpdateSummary({
   const showImage =
     moved || !isReviewed(update.entry) || version === null || version === imageVersion(addon.installed_ref);
   const { kept, dropped, added, changed } = update.settings;
+  const needs = useMemoryNeeds(update.entry.container?.memory_mb, addon.memory);
   const first = requiredFirst(addon, update);
   const mustSet = requiredNew(added, update.schema).filter((name) => !first.includes(name));
   return (
@@ -684,6 +665,8 @@ function UpdateSummary({
           <p role="alert">{t.updateChanged(settingTitles(changed, update.schema, addon.config_schema))}</p>
         ) : null}
       </div>
+      {needs.size ? <p data-testid="update-memory">{needs.size}</p> : null}
+      {needs.short ? <p role="alert">{needs.short}</p> : null}
       {moved ? (
         <p role="alert" data-testid="update-source">
           {t.updateNewSource(now, before)}
@@ -975,6 +958,38 @@ function RouteLine({ route }: { route: AddonRoute }) {
       {state ? ` · ${state}` : null}
     </span>
   );
+}
+
+/** Issue 1351: how much memory an add-on may use, where its listing says so,
+ * and a warning when the server has less than that left. */
+function useMemoryNeeds(
+  neededMb: number | null | undefined,
+  now?: AddonMemory | null,
+): { size: string | null; short: string | null } {
+  const t = useMessages(marketplaceMessages);
+  const locale = useLocale();
+  const [free, setFree] = useState<number | null>(null);
+  useEffect(() => {
+    if (!neededMb) return;
+    let cancelled = false;
+    api
+      .memoryUse()
+      .then((use) => {
+        if (!cancelled) setFree(use.server?.available ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [neededMb]);
+  if (!neededMb) return { size: null, short: null };
+  const needed = neededMb * 1024 * 1024;
+  // An update takes the place of what runs now.
+  const short = free !== null && free + (now?.used ?? 0) < needed;
+  return {
+    size: t.needsMemory(memorySize(needed, locale)),
+    short: short ? t.serverShort(memorySize(free, locale)) : null,
+  };
 }
 
 /** Issue 1350: what the add-on uses of its memory, and whether it ran out. */

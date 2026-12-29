@@ -44,6 +44,10 @@ SPEC_LABEL = "ai.palaia.spec"
 #: with (SPEC-709); absent without one. It is not part of the spec label:
 #: the spec's fingerprint is the hub's approval identity, the route is not.
 ROUTE_LABEL = "ai.palaia.route"
+#: Label carrying the memory limit in MiB an add-on asked for (#1351); absent
+#: without one. Not part of the spec label either: a palaia from before it,
+#: after going back, must still know the add-on as the approved one.
+MEMORY_LABEL = "ai.palaia.memory-mb"
 #: Labels carrying the declared MCP and web-view ports.
 PORT_LABEL = "ai.palaia.port"
 WEB_PORT_LABEL = "ai.palaia.web-port"
@@ -201,11 +205,9 @@ class AddonSpec(BaseModel):
         The route is left out: the fingerprint is what the hub approved and
         records, and a route change must not make an approved add-on look
         unapproved. The route has its own label (:data:`ROUTE_LABEL`).
-        A memory limit counts only when one is asked for: without it, the
-        hash is the one add-ons approved before #1351 carry.
+        So is the memory limit (:data:`MEMORY_LABEL`).
         """
-        left_out = {"route"} if self.memory_mb is not None else {"route", "memory_mb"}
-        return _hash(self.model_dump(exclude=left_out))
+        return _hash(self.model_dump(exclude={"route", "memory_mb"}))
 
     def memory_bytes(self) -> int:
         """The memory limit the container gets."""
@@ -231,6 +233,8 @@ def labels(key: str, *, spec: AddonSpec | None = None) -> dict[str, str]:
         route = spec.route_fingerprint()
         if route is not None:
             result[ROUTE_LABEL] = route
+        if spec.memory_mb is not None:
+            result[MEMORY_LABEL] = str(spec.memory_mb)
     return result
 
 
@@ -664,6 +668,7 @@ __all__ = [
     "GATEWAY_MAX_CONFIG",
     "GATEWAY_USER",
     "JOB_NETWORK_LABEL",
+    "MEMORY_LABEL",
     "ROUTE_LABEL",
     "AddonRoute",
     "JobRoute",

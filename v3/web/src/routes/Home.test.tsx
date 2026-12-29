@@ -891,7 +891,7 @@ describe("Overview — a palaia agent keeps failing (issue 1288)", () => {
       .spyOn(api, "memoryUse")
       .mockResolvedValue({ server: { total: 8 * GB, available: 5.2 * GB, low: false }, addons: null });
     const { unmount } = mount();
-    expect(await screen.findByText("5.2 GB of 8 GB memory free")).toBeInTheDocument();
+    expect(await screen.findByText("5.2 GB of 8 GB RAM free")).toBeInTheDocument();
     expect(screen.queryByTestId("memory-low")).toBeNull();
     unmount();
 

@@ -369,6 +369,20 @@ describe("a window that stays empty", () => {
     expect(await screen.findByText(en.memoryTitle)).toBeInTheDocument();
     expect(screen.getByText(en.memoryFull("973 MB", "1 GB"))).toBeInTheDocument();
   });
+
+  it.each([
+    [60, true],
+    [3600, false],
+  ])("says that it ran out %i s ago: %s", async (ago, said) => {
+    const at = Date.now() / 1000 - ago;
+    const use = { upstream_key: "palaia-phone", name: "Phone (Beta)", used: 1, limit: 100 };
+    memoryUse.mockResolvedValue({ server: null, addons: [{ ...use, high: false, ran_out_at: at }] });
+    await phoneIn("voice", 1);
+    fireEvent.click(button(en.showChat));
+    await waitFor(() => expect(memoryUse).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryAllByText(en.memoryRanOutTitle)).toHaveLength(said ? 1 : 0);
+  });
 });
 
 describe("a step the add-on ends by itself", () => {

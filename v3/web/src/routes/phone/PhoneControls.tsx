@@ -239,7 +239,7 @@ function PhoneTest({
   showBrowser,
 }: {
   path: string;
-  memory: AddonMemory | null;
+  memory: PhoneMemory | null;
   snapshot: PhoneSnapshot;
   browserShown: boolean;
   send: (action: PhoneAction) => void;
@@ -509,9 +509,16 @@ function ChatHint({ scene, onCall }: { scene: PhoneScene; onCall: () => void }) 
 /** How often the add-on's memory is read while ChatGPT is shown. */
 const MEMORY_MS = 15_000;
 
+/** How long it is worth saying that the memory ran out. */
+const RAN_OUT_MS = 10 * 60_000;
+
+interface PhoneMemory extends AddonMemory {
+  justRanOut: boolean;
+}
+
 /** What the add-on uses of its memory; `null` while nobody can say. */
-function useAddonMemory(upstreamKey: string | undefined, follow: boolean): AddonMemory | null {
-  const [memory, setMemory] = useState<AddonMemory | null>(null);
+function useAddonMemory(upstreamKey: string | undefined, follow: boolean): PhoneMemory | null {
+  const [memory, setMemory] = useState<PhoneMemory | null>(null);
   useEffect(() => {
     if (!upstreamKey || !follow) return;
     let cancelled = false;
@@ -520,7 +527,11 @@ function useAddonMemory(upstreamKey: string | undefined, follow: boolean): Addon
         .memoryUse()
         .then((use) => {
           if (cancelled) return;
-          setMemory(use.addons?.find((addon) => addon.upstream_key === upstreamKey) ?? null);
+          const found = use.addons?.find((addon) => addon.upstream_key === upstreamKey);
+          const at = found?.ran_out_at;
+          setMemory(
+            found ? { ...found, justRanOut: !!at && Date.now() - at * 1000 < RAN_OUT_MS } : null,
+          );
         })
         .catch(() => undefined);
     };
@@ -551,7 +562,7 @@ function Chat({
 }: {
   path: string;
   scene: PhoneScene;
-  memory: AddonMemory | null;
+  memory: PhoneMemory | null;
   /** Goes to the test call, above this window. */
   onCall: () => void;
   onRestart?: () => void;
@@ -611,11 +622,13 @@ function Chat({
         />
         <CardBody className="stack stack--3">
           <ChatHint scene={scene} onCall={onCall} />
-          {memory && (memory.high || memory.ran_out_at) ? (
-            <Callout tone="warn" role="status" title={t.memoryTitle}>
-              {memory.high
-                ? t.memoryFull(memorySize(memory.used, locale), memorySize(memory.limit, locale))
-                : t.memoryRanOut}
+          {memory?.high ? (
+            <Callout tone="warn" title={t.memoryTitle}>
+              {t.memoryFull(memorySize(memory.used, locale), memorySize(memory.limit, locale))}
+            </Callout>
+          ) : memory?.justRanOut ? (
+            <Callout tone="warn" title={t.memoryRanOutTitle}>
+              {t.memoryRanOut}
             </Callout>
           ) : null}
           <div className="stack stack--3" onKeyDownCapture={leave}>

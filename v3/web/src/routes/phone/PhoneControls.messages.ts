@@ -70,7 +70,8 @@ export const phoneMessages = defineMessages("phone", {
     memoryTitle: "The add-on is short of memory",
     memoryFull: (used: string, limit: string) =>
       `It uses ${used} of ${limit}. That is why ChatGPT may load slowly or not at all.`,
-    memoryRanOut: "The server ended a part of the add-on because its memory was full.",
+    memoryRanOutTitle: "The add-on ran out of memory",
+    memoryRanOut: "The server ended a part of it. If ChatGPT no longer responds, restart it.",
     keepsRunning: "ChatGPT and the call keep running when you hide this.",
     leave: "Press F6 to move the keyboard from ChatGPT back to the dashboard.",
   },
@@ -140,7 +141,8 @@ export const phoneMessages = defineMessages("phone", {
     memoryTitle: "Dem Add-on fehlt Speicher",
     memoryFull: (used: string, limit: string) =>
       `Es belegt ${used} von ${limit}. Deshalb lädt ChatGPT vielleicht langsam oder gar nicht.`,
-    memoryRanOut: "Der Server hat einen Teil des Add-ons beendet, weil sein Speicher voll war.",
+    memoryRanOutTitle: "Der Speicher des Add-ons war voll",
+    memoryRanOut: "Der Server hat einen Teil des Add-ons beendet. Reagiert ChatGPT nicht mehr, starte es neu.",
     keepsRunning: "ChatGPT und der Anruf laufen weiter, wenn du das hier ausblendest.",
     leave: "Mit F6 kommst du mit der Tastatur von ChatGPT zurück ins Dashboard.",
   },
@@ -215,7 +217,8 @@ export const phoneMessages = defineMessages("phone", {
     memoryTitle: "Al complemento le falta memoria",
     memoryFull: (used: string, limit: string) =>
       `Usa ${used} de ${limit}. Por eso ChatGPT puede cargar despacio o no cargar.`,
-    memoryRanOut: "El servidor cerró una parte del complemento porque su memoria estaba llena.",
+    memoryRanOutTitle: "El complemento se quedó sin memoria",
+    memoryRanOut: "El servidor cerró una parte de él. Si ChatGPT ya no responde, reinícialo.",
     keepsRunning: "ChatGPT y la llamada siguen en marcha cuando ocultas esto.",
     leave: "Pulsa F6 para volver con el teclado de ChatGPT al panel.",
   },
@@ -290,7 +293,8 @@ export const phoneMessages = defineMessages("phone", {
     memoryTitle: "Le module manque de mémoire",
     memoryFull: (used: string, limit: string) =>
       `Il utilise ${used} sur ${limit}. ChatGPT peut donc charger lentement ou pas du tout.`,
-    memoryRanOut: "Le serveur a arrêté une partie du module parce que sa mémoire était pleine.",
+    memoryRanOutTitle: "Le module a manqué de mémoire",
+    memoryRanOut: "Le serveur en a arrêté une partie. Si ChatGPT ne répond plus, redémarre-le.",
     keepsRunning: "ChatGPT et l'appel continuent quand tu masques cette vue.",
     leave: "Appuie sur F6 pour revenir de ChatGPT au tableau de bord avec le clavier.",
   },
@@ -365,7 +369,8 @@ export const phoneMessages = defineMessages("phone", {
     memoryTitle: "Al componente manca memoria",
     memoryFull: (used: string, limit: string) =>
       `Usa ${used} su ${limit}. Per questo ChatGPT può caricarsi lentamente o per niente.`,
-    memoryRanOut: "Il server ha chiuso una parte del componente perché la sua memoria era piena.",
+    memoryRanOutTitle: "Il componente ha esaurito la memoria",
+    memoryRanOut: "Il server ne ha chiuso una parte. Se ChatGPT non risponde più, riavvialo.",
     keepsRunning: "ChatGPT e la chiamata continuano quando nascondi questa vista.",
     leave: "Premi F6 per tornare con la tastiera da ChatGPT alla dashboard.",
   },

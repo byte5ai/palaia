@@ -85,8 +85,8 @@ TEXTS = define_messages(
         },
         "de": {
             "model_of_hub": "Das Modell aus Einstellungen › Modell",
-            "model_tool": "{tool} (KI-Tool auf dem palaia-Server)",
-            "model_command": "Der eingestellte eigene Befehl",
+            "model_tool": "{tool} (KI-Werkzeug auf dem palaia-Server)",
+            "model_command": "Der fürs Aufräumen eingestellte Befehl",
             "model_none": "Kein Modell gewählt",
             "no_memory": "es gibt kein Gedächtnis namens '{vault}'.",
             "no_run": "es gibt keinen Aufräumlauf '{run}'.",

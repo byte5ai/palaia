@@ -334,9 +334,11 @@ class MemoryWatch:
         server = None
         if meminfo is not None:
             total, available = meminfo
-            server = ServerMemoryOut(
-                total=total, available=available, low=available < server_low_below(total)
-            )
+            # Between the two bounds it stays what it was, so that a page does
+            # not show and hide the warning with every reading.
+            was = self._latest.server is not None and self._latest.server.low
+            bound = server_low_below(total) * (SERVER_CLEAR if was else 1)
+            server = ServerMemoryOut(total=total, available=available, low=available < bound)
         report = await self._report()
         rows: list[AddonMemoryRow] | None = None
         if report is not None:
@@ -398,8 +400,7 @@ class MemoryWatch:
                 )
 
     def _warn_server(self, now: float, server: ServerMemoryOut, rows: list[AddonMemoryRow]) -> None:
-        clear = server.available >= server_low_below(server.total) * SERVER_CLEAR
-        if not self._server_alert.update(now, bad=server.low, clear=clear):
+        if not self._server_alert.update(now, bad=server.low, clear=not server.low):
             return
         numbers = {"free": _mb(server.available), "total": _mb(server.total)}
         body = (

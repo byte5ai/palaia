@@ -55,7 +55,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "Running",
     notRunning: "Not running",
-    memoryRow: (used: string, limit: string) => `Memory: ${used} of ${limit}`,
+    memoryRow: (used: string, limit: string) => `RAM: ${used} of ${limit}`,
     memoryHigh: "almost full",
     memoryRanOut: "It ran out of memory. A part of the add-on was ended.",
     needsMemory: (size: string) => `Uses up to ${size} of memory.`,
@@ -423,7 +423,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "En marcha",
     notRunning: "Detenido",
-    memoryRow: (used: string, limit: string) => `Memoria: ${used} de ${limit}`,
+    memoryRow: (used: string, limit: string) => `RAM: ${used} de ${limit}`,
     memoryHigh: "casi llena",
     memoryRanOut: "Se quedó sin memoria. Se cerró una parte del complemento.",
     needsMemory: (size: string) => `Usa hasta ${size} de memoria.`,
@@ -612,7 +612,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "En marche",
     notRunning: "À l'arrêt",
-    memoryRow: (used: string, limit: string) => `Mémoire : ${used} sur ${limit}`,
+    memoryRow: (used: string, limit: string) => `RAM : ${used} sur ${limit}`,
     memoryHigh: "presque pleine",
     memoryRanOut: "La mémoire était pleine. Une partie du module a été arrêtée.",
     needsMemory: (size: string) => `Utilise jusqu'à ${size} de mémoire.`,
@@ -797,7 +797,7 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "In esecuzione",
     notRunning: "Non in esecuzione",
-    memoryRow: (used: string, limit: string) => `Memoria: ${used} su ${limit}`,
+    memoryRow: (used: string, limit: string) => `RAM: ${used} su ${limit}`,
     memoryHigh: "quasi piena",
     memoryRanOut: "La memoria era piena. Una parte del componente è stata chiusa.",
     needsMemory: (size: string) => `Usa fino a ${size} di memoria.`,

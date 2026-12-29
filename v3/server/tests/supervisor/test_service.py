@@ -450,3 +450,14 @@ async def test_a_volume_from_before_ids_keeps_working(
         await supervisor.apply("browser", _spec(), volume="ab12", owner="palaia.browser")
     await supervisor.remove("browser", volume="")
     assert VOLUME not in fake_docker.volumes
+
+
+async def test_another_memory_limit_takes_effect_on_the_same_image(
+    engine: DockerEngine, fake_docker: FakeDocker
+) -> None:
+    """Issue #1351: the limit is not in the fingerprint, and still counts."""
+    supervisor = await _supervisor(engine, fake_docker, hub=None)
+    for memory_mb, made in ((None, 1), (2048, 2), (2048, 2), (None, 3)):
+        await supervisor.apply("browser", _spec(memory_mb=memory_mb))
+        assert len(fake_docker.created) == made
+    assert [b["HostConfig"]["Memory"] >> 20 for b in fake_docker.created] == [1024, 2048, 1024]

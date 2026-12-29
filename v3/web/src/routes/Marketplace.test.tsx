@@ -162,8 +162,8 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     mount("/add-ons");
 
     expect((await screen.findAllByTestId("addon-memory")).map((line) => line.textContent!.replaceAll("\u00a0", " "))).toEqual([
-      "Memory: 776 MB of 2 GB",
-      "Memory: 1,000 MB of 1 GB · almost full",
+      "RAM: 776 MB of 2 GB",
+      "RAM: 1,000 MB of 1 GB · almost full",
     ]);
     expect(screen.getAllByTestId("addon-ran-out")).toHaveLength(1);
   });
@@ -709,7 +709,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
         image: pinned,
         permissions: ["network", "filesystem"],
         config_schema: FETCH_ENTRY.config_schema,
-        entry: FETCH_ENTRY,
+        entry: { ...FETCH_ENTRY, container: { port: 1, path: "/mcp", web_port: null, memory_mb: 2048 } },
         plan_hash: "h",
       },
     });
@@ -734,6 +734,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(within(dialog).getByTestId("update-permissions")).toHaveTextContent(
       "Needs internet access, write access to its own files.",
     );
+    expect(within(dialog).getByTestId("update-memory")).toHaveTextContent("Uses up to 2 GB of memory.");
     // The exact image the owner agrees to stays one click away (ADR-008).
     fireEvent.click(within(dialog).getByText("Technical details"));
     expect(within(dialog).getByText(pinned)).toBeVisible();

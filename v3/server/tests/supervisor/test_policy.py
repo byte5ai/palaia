@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from palaia_hub.supervisor.policy import (
     EGRESS_NETWORK,
+    MEMORY_LABEL,
     AddonSpec,
     PolicyError,
     container_create_body,
@@ -149,8 +150,10 @@ def test_an_add_on_may_ask_for_its_own_memory_limit() -> None:
             _spec(memory_mb=refused)
 
 
-def test_the_fingerprint_changes_only_with_a_limit_of_its_own() -> None:
-    """Add-ons approved before #1351 carry this very hash: another one would
-    make each of them look changed after the update."""
+def test_a_limit_leaves_the_fingerprint_alone_and_has_a_label() -> None:
+    """Add-ons approved before #1351 carry this very hash, and a palaia from
+    before it computes this one for an add-on with a limit."""
     assert _spec().fingerprint() == BEFORE_1351
-    assert _spec(memory_mb=2048).fingerprint() != BEFORE_1351
+    assert _spec(memory_mb=2048).fingerprint() == BEFORE_1351
+    assert MEMORY_LABEL not in labels("phone", spec=_spec())
+    assert labels("phone", spec=_spec(memory_mb=2048))[MEMORY_LABEL] == "2048"
