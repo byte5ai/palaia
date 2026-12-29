@@ -94,7 +94,7 @@ export function Working({
         </div>
         {now ? (
           <p className="import-stage__now t-sm t-muted" title={now}>
-            {t.rightNow(now)}
+            {now}
           </p>
         ) : null}
       </div>
