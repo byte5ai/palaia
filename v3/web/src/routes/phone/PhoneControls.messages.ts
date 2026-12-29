@@ -323,7 +323,7 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     sip: ["The audio works", "Both test tones arrived. Now two local phones call each other."],
     muted_device: [
       "The audio is muted",
-      "Start the audio check again. If it stays muted, uninstall the add-on and install it again; it keeps no data.",
+      "Start the audio check again. If it stays muted, uninstall the add-on and install it again. It keeps no data.",
     ],
     failed: [
       "The audio check failed",
@@ -395,7 +395,7 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     sip: ["Das Audio funktioniert", "Beide Testtöne sind angekommen. Jetzt rufen sich zwei lokale Telefone an."],
     muted_device: [
       "Das Audio ist stummgeschaltet",
-      "Starte den Audiotest noch einmal. Bleibt es stumm, deinstallier das Add-on und installier es neu; es behält keine Daten.",
+      "Starte den Audiotest noch einmal. Bleibt es stumm, deinstallier das Add-on und installier es neu. Es behält keine Daten.",
     ],
     failed: [
       "Der Audiotest ist fehlgeschlagen",
@@ -473,7 +473,7 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     sip: ["El audio funciona", "Llegaron los dos tonos de prueba. Ahora se llaman dos teléfonos locales."],
     muted_device: [
       "El audio está silenciado",
-      "Inicia otra vez la prueba de audio. Si sigue silenciado, desinstala el complemento y vuelve a instalarlo; no guarda datos.",
+      "Inicia otra vez la prueba de audio. Si sigue silenciado, desinstala el complemento y vuelve a instalarlo. No guarda datos.",
     ],
     failed: [
       "La prueba de audio falló",
@@ -554,7 +554,7 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     sip: ["L'audio fonctionne", "Les deux sons de test sont arrivés. Deux téléphones locaux s'appellent maintenant."],
     muted_device: [
       "L'audio est coupé",
-      "Relance le test audio. S'il reste coupé, désinstalle le module et réinstalle-le ; il ne garde aucune donnée.",
+      "Relance le test audio. S'il reste coupé, désinstalle le module et réinstalle-le. Il ne garde aucune donnée.",
     ],
     failed: [
       "Le test audio a échoué",
@@ -632,7 +632,7 @@ export const phoneSceneMessages = defineMessages("phoneScenes", {
     sip: ["L'audio funziona", "Sono arrivati entrambi i toni di prova. Ora due telefoni locali si chiamano."],
     muted_device: [
       "L'audio è disattivato",
-      "Avvia di nuovo la prova audio. Se resta disattivato, disinstalla il componente aggiuntivo e installalo di nuovo; non conserva dati.",
+      "Avvia di nuovo la prova audio. Se resta disattivato, disinstalla il componente aggiuntivo e installalo di nuovo. Non conserva dati.",
     ],
     failed: [
       "La prova audio non è riuscita",

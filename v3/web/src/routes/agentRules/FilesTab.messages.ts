@@ -93,8 +93,8 @@ export const filesTabMessages = defineMessages("agentRulesFiles", {
     claudeUserNote: "o el mismo archivo en la carpeta que indica CLAUDE_CONFIG_DIR",
     codexUserNote: "o en la carpeta que indica CODEX_HOME",
     antigravityUser:
-      "~/.gemini/GEMINI.md si Gemini CLI también está configurado; si no, ~/.gemini/AGENTS.md",
-    antigravityProject: "AGENTS.md si Codex está configurado; si no, GEMINI.md si lo está Gemini CLI",
+      "~/.gemini/GEMINI.md si Gemini CLI también está configurado, si no ~/.gemini/AGENTS.md",
+    antigravityProject: "AGENTS.md si Codex está configurado, si no GEMINI.md si lo está Gemini CLI",
     noFileApps: (names: string) => `${names}: ningún archivo en tu ordenador.`,
     previewTitle: "Qué escribe palaia",
     previewDescription: "El bloque de palaia tal como se escribiría ahora, para la app y el proyecto que elijas.",

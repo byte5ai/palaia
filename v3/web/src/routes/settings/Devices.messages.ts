@@ -38,7 +38,7 @@ export const devicesMessages = defineMessages("devices", {
       `${name} is approved. It finishes signing in by itself.`,
     denied: (name: string) => `${name} was denied.`,
     decideFailed:
-      "Couldn't save your answer. The sign-in may have expired; start it again on the computer.",
+      "Couldn't save your answer. The sign-in may have expired. Start it again on the computer.",
 
     listTitle: "Signed-in devices",
     empty: "No devices yet. Add one with the line above.",
@@ -123,7 +123,7 @@ export const devicesMessages = defineMessages("devices", {
       `${name} ist bestätigt. Die Anmeldung schließt sich von selbst ab.`,
     denied: (name: string) => `${name} wurde abgelehnt.`,
     decideFailed:
-      "Deine Antwort konnte nicht gespeichert werden. Vielleicht ist die Anmeldung abgelaufen; starte sie auf dem Computer neu.",
+      "Deine Antwort konnte nicht gespeichert werden. Vielleicht ist die Anmeldung abgelaufen. Starte sie auf dem Computer neu.",
 
     listTitle: "Angemeldete Geräte",
     empty: "Noch keine Geräte. Füge eines mit der Zeile oben hinzu.",
@@ -207,7 +207,7 @@ export const devicesMessages = defineMessages("devices", {
       `${name} está aprobado. Termina de iniciar sesión por sí solo.`,
     denied: (name: string) => `${name} fue rechazado.`,
     decideFailed:
-      "No se pudo guardar tu respuesta. Puede que el inicio de sesión haya caducado; vuelve a iniciarlo en el ordenador.",
+      "No se pudo guardar tu respuesta. Puede que el inicio de sesión haya caducado. Vuelve a iniciarlo en el ordenador.",
 
     listTitle: "Dispositivos con sesión iniciada",
     empty: "Aún no hay dispositivos. Añade uno con la línea de arriba.",
@@ -290,7 +290,7 @@ export const devicesMessages = defineMessages("devices", {
       `${name} est approuvé. Il termine la connexion tout seul.`,
     denied: (name: string) => `${name} a été refusé.`,
     decideFailed:
-      "Impossible d'enregistrer ta réponse. La connexion a peut-être expiré ; relance-la sur l'ordinateur.",
+      "Impossible d'enregistrer ta réponse. La connexion a peut-être expiré. Relance-la sur l'ordinateur.",
 
     listTitle: "Appareils connectés",
     empty: "Aucun appareil pour l'instant. Ajoutes-en un avec la ligne ci-dessus.",
@@ -373,7 +373,7 @@ export const devicesMessages = defineMessages("devices", {
       `${name} è approvato. Completa l'accesso da solo.`,
     denied: (name: string) => `${name} è stato rifiutato.`,
     decideFailed:
-      "Impossibile salvare la tua risposta. L'accesso potrebbe essere scaduto; avvialo di nuovo sul computer.",
+      "Impossibile salvare la tua risposta. L'accesso potrebbe essere scaduto. Avvialo di nuovo sul computer.",
 
     listTitle: "Dispositivi con accesso effettuato",
     empty: "Ancora nessun dispositivo. Aggiungine uno con la riga qui sopra.",

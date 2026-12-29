@@ -10,7 +10,7 @@ export const addonScreenMessages = defineMessages("addonScreen", {
     untitled: "Add-on screen",
     /** For the managed browser only: it keeps the sign-ins. */
     description:
-      "Sign in to the websites your AI apps should use. The browser keeps the sign-in; close this page when you are done.",
+      "Sign in to the websites your AI apps should use. The browser keeps the sign-in. Close this page when you are done.",
     neutral: "This is what the add-on shows on your server. You use it here with your mouse and keyboard.",
     phoneDescription: "Test a voice chat with a phone that runs on your server. It can't call phone numbers.",
     back: "Add-ons",
@@ -28,7 +28,7 @@ export const addonScreenMessages = defineMessages("addonScreen", {
     title: (name: string) => `${name}: Bildschirm`,
     untitled: "Bildschirm des Add-ons",
     description:
-      "Melde dich bei den Websites an, die deine KI-Apps nutzen sollen. Der Browser behält die Anmeldung; schließ diese Seite, wenn du fertig bist.",
+      "Melde dich bei den Websites an, die deine KI-Apps nutzen sollen. Der Browser behält die Anmeldung. Schließ diese Seite, wenn du fertig bist.",
     neutral: "Das zeigt das Add-on auf deinem Server an. Du bedienst es hier mit Maus und Tastatur.",
     phoneDescription: "Teste einen Sprachchat mit einem Telefon, das auf deinem Server läuft. Es kann keine Telefonnummern anrufen.",
     back: "Add-ons",
@@ -46,7 +46,7 @@ export const addonScreenMessages = defineMessages("addonScreen", {
     title: (name: string) => `${name}: pantalla`,
     untitled: "Pantalla del complemento",
     description:
-      "Inicia sesión en los sitios web que deben usar tus apps de IA. El navegador conserva el inicio de sesión; cierra esta página cuando termines.",
+      "Inicia sesión en los sitios web que deben usar tus apps de IA. El navegador conserva el inicio de sesión. Cierra esta página cuando termines.",
     neutral: "Esto es lo que muestra el complemento en tu servidor. Lo usas aquí con el ratón y el teclado.",
     phoneDescription: "Prueba un chat de voz con un teléfono que funciona en tu servidor. No puede llamar a números de teléfono.",
     back: "Complementos",
@@ -64,7 +64,7 @@ export const addonScreenMessages = defineMessages("addonScreen", {
     title: (name: string) => `${name} : écran`,
     untitled: "Écran du module",
     description:
-      "Connecte-toi aux sites web que tes apps d'IA doivent utiliser. Le navigateur garde la connexion ; ferme cette page quand tu as fini.",
+      "Connecte-toi aux sites web que tes apps d'IA doivent utiliser. Le navigateur garde la connexion. Ferme cette page quand tu as fini.",
     neutral: "Voici ce que le module affiche sur ton serveur. Tu l'utilises ici avec la souris et le clavier.",
     phoneDescription: "Teste une conversation vocale avec un téléphone qui tourne sur ton serveur. Il ne peut appeler aucun numéro.",
     back: "Modules",
@@ -82,7 +82,7 @@ export const addonScreenMessages = defineMessages("addonScreen", {
     title: (name: string) => `${name}: schermata`,
     untitled: "Schermata del componente aggiuntivo",
     description:
-      "Accedi ai siti web che le tue app di AI devono usare. Il browser conserva l'accesso; chiudi questa pagina quando hai finito.",
+      "Accedi ai siti web che le tue app di AI devono usare. Il browser conserva l'accesso. Chiudi questa pagina quando hai finito.",
     neutral: "Questo è ciò che il componente aggiuntivo mostra sul tuo server. Lo usi qui con mouse e tastiera.",
     phoneDescription: "Prova una chat vocale con un telefono che gira sul tuo server. Non può chiamare numeri di telefono.",
     back: "Componenti aggiuntivi",

@@ -21,7 +21,7 @@ export const telegramMessages = defineMessages("telegram", {
 
     // Bot state
     stateDisabled: "Disabled",
-    stateDisabledTitle: "Switched off; its rules are kept.",
+    stateDisabledTitle: "Switched off. Its rules are kept.",
     stateTokenMissing: "Token missing",
     stateTokenMissingTitle: "palaia holds no bot token for this bot yet.",
     stateFailing: "Failing",
@@ -66,7 +66,7 @@ export const telegramMessages = defineMessages("telegram", {
     transportPollingOption: "palaia fetches them",
     transportWebhookOption: "Telegram sends them",
     switchedOn: "Switched on",
-    switchedOnConsequence: "Switched off, the bot receives and sends nothing; its rules are kept.",
+    switchedOnConsequence: "Switched off, the bot receives and sends nothing. Its rules are kept.",
     tokenLabel: "Bot token",
     tokenStoredPlaceholder: "Stored — type a new one to replace it",
     tokenHint: (secretName: string | null, stored: boolean) =>
@@ -122,7 +122,7 @@ export const telegramMessages = defineMessages("telegram", {
     targetCallsHint: "A safety limit against cost and loops. Further messages are not handed over.",
     targetReplies: "Its answer comes back to this chat.",
     targetNoReply:
-      "It cannot answer here by itself; it can answer with palaia's Telegram tools if palaia is connected to it.",
+      "It cannot answer here by itself. It can answer with palaia's Telegram tools if palaia is connected to it.",
     destTarget: (name: string) => `agent target ${name}`,
     toField: "To",
     toHintMessenger: "The agent's handle, or * for everyone — relayed as you, the owner.",
@@ -208,7 +208,7 @@ export const telegramMessages = defineMessages("telegram", {
     messagesDropped: "Messages dropped",
     whoTitle: "Who can send",
     whoDescription:
-      "Choose which tool sets may send messages. None can by default; the curator never can.",
+      "Choose which tool sets may send messages. None can by default. The curator never can.",
     letToolSetSend: "Let a tool set send",
     loadingWho: "Loading who can send…",
     noToolSetSends: "No tool set can send yet. Messages still arrive.",
@@ -230,7 +230,7 @@ export const telegramMessages = defineMessages("telegram", {
     keepIt: "Behalten",
 
     stateDisabled: "Ausgeschaltet",
-    stateDisabledTitle: "Ausgeschaltet; die Regeln bleiben erhalten.",
+    stateDisabledTitle: "Ausgeschaltet. Die Regeln bleiben erhalten.",
     stateTokenMissing: "Token fehlt",
     stateTokenMissingTitle: "palaia hat für diesen Bot noch keinen Bot-Token.",
     stateFailing: "Fehlerhaft",
@@ -277,7 +277,7 @@ export const telegramMessages = defineMessages("telegram", {
     transportWebhookOption: "Telegram schickt sie",
     switchedOn: "Eingeschaltet",
     switchedOnConsequence:
-      "Ausgeschaltet empfängt und sendet der Bot nichts; seine Regeln bleiben erhalten.",
+      "Ausgeschaltet empfängt und sendet der Bot nichts. Seine Regeln bleiben erhalten.",
     tokenLabel: "Bot-Token",
     tokenStoredPlaceholder: "Gespeichert — gib einen neuen ein, um ihn zu ersetzen",
     tokenHint: (secretName: string | null, stored: boolean) =>
@@ -332,7 +332,7 @@ export const telegramMessages = defineMessages("telegram", {
     targetCallsHint: "Eine Sicherung gegen Kosten und Endlosschleifen. Weitere Nachrichten werden nicht übergeben.",
     targetReplies: "Seine Antwort kommt in diesen Chat zurück.",
     targetNoReply:
-      "Es kann hier nicht von selbst antworten; es kann mit den Telegram-Tools von palaia antworten, wenn palaia mit ihm verbunden ist.",
+      "Es kann hier nicht von selbst antworten. Es kann mit den Telegram-Tools von palaia antworten, wenn palaia mit ihm verbunden ist.",
     destTarget: (name: string) => `Agenten-Ziel ${name}`,
     toField: "An",
     toHintMessenger:
@@ -397,7 +397,7 @@ export const telegramMessages = defineMessages("telegram", {
     warningsTitle: "palaia kann nicht alles umsetzen, was diese Einrichtung verlangt",
     readOnlyTitle: "Änderungen machst du in config.yaml auf dem Server",
     readOnlyText:
-      "Dieses palaia läuft ohne eine config.yaml, die es beschreiben kann; die Listen unten zeigen deshalb nur, was gerade läuft.",
+      "Dieses palaia läuft ohne eine config.yaml, die es beschreiben kann. Die Listen unten zeigen deshalb nur, was gerade läuft.",
     botsTitle: "Bots",
     addABot: "Bot hinzufügen",
     loadingBots: "Deine Bots werden geladen …",
@@ -417,7 +417,7 @@ export const telegramMessages = defineMessages("telegram", {
     messagesDropped: "Nachrichten verworfen",
     whoTitle: "Wer senden darf",
     whoDescription:
-      "Wähle, welche Tool-Sets Nachrichten senden dürfen. Standardmäßig keins; der Kurator nie.",
+      "Wähle, welche Tool-Sets Nachrichten senden dürfen. Standardmäßig keins. Der Kurator nie.",
     letToolSetSend: "Ein Tool-Set senden lassen",
     loadingWho: "Wer senden darf, wird geladen …",
     noToolSetSends: "Noch kann kein Tool-Set senden. Nachrichten kommen trotzdem an.",
@@ -439,7 +439,7 @@ export const telegramMessages = defineMessages("telegram", {
     keepIt: "Conservarlo",
 
     stateDisabled: "Desactivado",
-    stateDisabledTitle: "Desactivado; sus reglas se conservan.",
+    stateDisabledTitle: "Desactivado. Sus reglas se conservan.",
     stateTokenMissing: "Falta el token",
     stateTokenMissingTitle: "palaia aún no tiene un token para este bot.",
     stateFailing: "Con errores",
@@ -484,7 +484,7 @@ export const telegramMessages = defineMessages("telegram", {
     transportPollingOption: "palaia los recoge",
     transportWebhookOption: "Telegram los envía",
     switchedOn: "Activado",
-    switchedOnConsequence: "Desactivado, el bot no recibe ni envía nada; sus reglas se conservan.",
+    switchedOnConsequence: "Desactivado, el bot no recibe ni envía nada. Sus reglas se conservan.",
     tokenLabel: "Token del bot",
     tokenStoredPlaceholder: "Guardado — escribe uno nuevo para reemplazarlo",
     tokenHint: (secretName: string | null, stored: boolean) =>
@@ -538,7 +538,7 @@ export const telegramMessages = defineMessages("telegram", {
     targetCallsHint: "Un límite de seguridad contra costes y bucles. Los mensajes de más no se pasan.",
     targetReplies: "Su respuesta vuelve a este chat.",
     targetNoReply:
-      "No puede responder aquí por sí mismo; puede responder con las herramientas de Telegram de palaia si palaia está conectado a él.",
+      "No puede responder aquí por sí mismo. Puede responder con las herramientas de Telegram de palaia si palaia está conectado a él.",
     destTarget: (name: string) => `destino de agente ${name}`,
     toField: "Para",
     toHintMessenger:
@@ -569,7 +569,7 @@ export const telegramMessages = defineMessages("telegram", {
     ),
     toolSetField: "Conjunto de herramientas",
     toolSetNoTelegram:
-      "Este conjunto de herramientas aún no incluye las herramientas de Telegram. Actívalas en Ajustes › Avanzado; si no, no tiene con qué enviar.",
+      "Este conjunto de herramientas aún no incluye las herramientas de Telegram. Actívalas en Ajustes › Avanzado. Si no, no tiene con qué enviar.",
     toolSetHint:
       "Las apps de IA con este conjunto de herramientas solo pueden enviar a donde se indica aquí.",
     loadingShort: "Cargando…",
@@ -624,7 +624,7 @@ export const telegramMessages = defineMessages("telegram", {
     messagesDropped: "Mensajes descartados",
     whoTitle: "Quién puede enviar",
     whoDescription:
-      "Elige qué conjuntos de herramientas pueden enviar mensajes. Por defecto, ninguno; el curador nunca.",
+      "Elige qué conjuntos de herramientas pueden enviar mensajes. Por defecto, ninguno. El curador nunca.",
     letToolSetSend: "Dejar que un conjunto de herramientas envíe",
     loadingWho: "Cargando quién puede enviar…",
     noToolSetSends:
@@ -647,7 +647,7 @@ export const telegramMessages = defineMessages("telegram", {
     keepIt: "Le garder",
 
     stateDisabled: "Désactivé",
-    stateDisabledTitle: "Désactivé ; ses règles sont conservées.",
+    stateDisabledTitle: "Désactivé. Ses règles sont conservées.",
     stateTokenMissing: "Jeton manquant",
     stateTokenMissingTitle: "palaia n'a pas encore de jeton pour ce bot.",
     stateFailing: "En échec",
@@ -693,7 +693,7 @@ export const telegramMessages = defineMessages("telegram", {
     transportWebhookOption: "Telegram les envoie",
     switchedOn: "Activé",
     switchedOnConsequence:
-      "Désactivé, le bot ne reçoit ni n'envoie rien ; ses règles sont conservées.",
+      "Désactivé, le bot ne reçoit ni n'envoie rien. Ses règles sont conservées.",
     tokenLabel: "Jeton du bot",
     tokenStoredPlaceholder: "Stocké — saisis-en un nouveau pour le remplacer",
     tokenHint: (secretName: string | null, stored: boolean) =>
@@ -747,7 +747,7 @@ export const telegramMessages = defineMessages("telegram", {
     targetCallsHint: "Une limite de sécurité contre les coûts et les boucles. Les messages en trop ne sont pas transmis.",
     targetReplies: "Sa réponse revient dans ce chat.",
     targetNoReply:
-      "Il ne peut pas répondre ici de lui-même ; il peut répondre avec les outils Telegram de palaia si palaia est connecté à lui.",
+      "Il ne peut pas répondre ici de lui-même. Il peut répondre avec les outils Telegram de palaia si palaia est connecté à lui.",
     destTarget: (name: string) => `cible d'agent ${name}`,
     toField: "À",
     toHintMessenger:
@@ -833,7 +833,7 @@ export const telegramMessages = defineMessages("telegram", {
     messagesDropped: "Messages abandonnés",
     whoTitle: "Qui peut envoyer",
     whoDescription:
-      "Choisis quels jeux d'outils peuvent envoyer des messages. Aucun par défaut ; le curateur jamais.",
+      "Choisis quels jeux d'outils peuvent envoyer des messages. Aucun par défaut. Le curateur jamais.",
     letToolSetSend: "Autoriser un jeu d'outils à envoyer",
     loadingWho: "Chargement de qui peut envoyer…",
     noToolSetSends: "Aucun jeu d'outils ne peut encore envoyer. Les messages arrivent quand même.",
@@ -855,7 +855,7 @@ export const telegramMessages = defineMessages("telegram", {
     keepIt: "Tienilo",
 
     stateDisabled: "Disattivato",
-    stateDisabledTitle: "Disattivato; le sue regole restano.",
+    stateDisabledTitle: "Disattivato. Le sue regole restano.",
     stateTokenMissing: "Token mancante",
     stateTokenMissingTitle: "palaia non ha ancora un token per questo bot.",
     stateFailing: "In errore",
@@ -900,7 +900,7 @@ export const telegramMessages = defineMessages("telegram", {
     transportPollingOption: "palaia li preleva",
     transportWebhookOption: "Telegram li invia",
     switchedOn: "Attivo",
-    switchedOnConsequence: "Disattivato, il bot non riceve né invia nulla; le sue regole restano.",
+    switchedOnConsequence: "Disattivato, il bot non riceve né invia nulla. Le sue regole restano.",
     tokenLabel: "Token del bot",
     tokenStoredPlaceholder: "Memorizzato — scrivine uno nuovo per sostituirlo",
     tokenHint: (secretName: string | null, stored: boolean) =>
@@ -954,7 +954,7 @@ export const telegramMessages = defineMessages("telegram", {
     targetCallsHint: "Un limite di sicurezza contro costi e cicli. I messaggi in più non vengono passati.",
     targetReplies: "La sua risposta torna in questa chat.",
     targetNoReply:
-      "Non può rispondere qui da solo; può rispondere con gli strumenti Telegram di palaia se palaia è connesso.",
+      "Non può rispondere qui da solo. Può rispondere con gli strumenti Telegram di palaia se palaia è connesso.",
     destTarget: (name: string) => `destinazione agente ${name}`,
     toField: "A",
     toHintMessenger:
@@ -1040,7 +1040,7 @@ export const telegramMessages = defineMessages("telegram", {
     messagesDropped: "Messaggi scartati",
     whoTitle: "Chi può inviare",
     whoDescription:
-      "Scegli quali set di strumenti possono inviare messaggi. Per impostazione predefinita nessuno; il curatore mai.",
+      "Scegli quali set di strumenti possono inviare messaggi. Per impostazione predefinita nessuno. Il curatore mai.",
     letToolSetSend: "Lascia inviare a un set di strumenti",
     loadingWho: "Caricamento di chi può inviare…",
     noToolSetSends: "Nessun set di strumenti può ancora inviare. I messaggi arrivano comunque.",

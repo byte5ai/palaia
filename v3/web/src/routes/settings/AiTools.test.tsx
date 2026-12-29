@@ -367,7 +367,7 @@ describe("Settings › AI tools", () => {
     expect(rowOf("claude").queryByText(/Not on this server/)).not.toBeInTheDocument();
     expect(rowOf("claude").getByRole("button", { name: "Install" })).toBeEnabled();
     expect(
-      rowOf("claude").getByText(/asks for at least 4 GB of memory; this server has 2 GB/),
+      rowOf("claude").getByText(/asks for at least 4 GB of memory. This server has 2 GB/),
     ).toBeInTheDocument();
 
     expect(rowOf("codex").getByText("Not signed in", { selector: ".pill" })).toBeInTheDocument();
@@ -777,7 +777,7 @@ describe("Settings › AI tools", () => {
       fireEvent.click(await (await findRow("claude")).findByRole("button", { name: "Sign out" }));
       fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Sign out" }));
       expect(
-        await screen.findByText("This tool has no sign-out command; sign out inside the tool itself."),
+        await screen.findByText("This tool has no sign-out command. Sign out inside the tool itself."),
       ).toBeInTheDocument();
     });
 

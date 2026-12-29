@@ -521,7 +521,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Manage" }));
     expect(screen.getByRole("tab", { name: /Installed/ })).toHaveAttribute("aria-selected", "true");
     // Issue 1224: "Manage" shows that add-on, not just the tab.
-    expect(document.getElementById("addon-palaia-fetch")?.closest(".listrow")).toHaveAttribute(
+    expect(document.getElementById("addon-palaia-fetch")?.closest("tr")).toHaveAttribute(
       "aria-current",
       "true",
     );
@@ -590,7 +590,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
       expect(screen.getByRole("tab", { name: /Installed/ })).toHaveAttribute("aria-selected", "true"),
     );
     await waitFor(() =>
-      expect(document.getElementById("addon-palaia-fetch")?.closest(".listrow")).toHaveAttribute(
+      expect(document.getElementById("addon-palaia-fetch")?.closest("tr")).toHaveAttribute(
         "aria-current",
         "true",
       ),
@@ -676,7 +676,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(consentSpy).toHaveBeenCalledWith("palaia.fetch");
     // Issue 1217: in words — the version, not the digest; rights by meaning.
     expect(dialog).toHaveTextContent(
-      "Fetch 1.1.0 is ready. Fetch restarts briefly; everything it has saved stays.",
+      "Fetch 1.1.0 is ready. The add-on restarts briefly and keeps all its data.",
     );
     expect(within(dialog).getByTestId("update-permissions")).toHaveTextContent(
       "Needs internet access, write access to its own files.",
@@ -797,7 +797,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(settings).toHaveTextContent("No longer needed, so palaia deletes: API key.");
     expect(settings).not.toHaveTextContent("API_KEY");
     // An optional new setting needs nothing now.
-    expect(settings).toHaveTextContent("This version brings new settings.");
+    expect(settings).toHaveTextContent("This version has new settings.");
     expect(within(dialog).getByRole("button", { name: "Update add-on" })).toBeEnabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
@@ -1808,12 +1808,16 @@ describe("the Installed tab stays honest about its own state", () => {
 
     mount("/add-ons");
 
-    await waitFor(() => expect(screen.getAllByTestId("addon-summary")).toHaveLength(3));
-    expect(screen.getAllByTestId("addon-summary").map((el) => el.textContent)).toEqual([
-      "24 tools · version 0.2.0",
-      "Can't reach it: connection refused.",
-      "version 1.0.0",
-    ]);
+    const cells = (name: string) =>
+      within(screen.getByRole("rowheader", { name: new RegExp(`^${name}`) }).closest("tr")!)
+        .getAllByRole("cell")
+        .slice(0, 3)
+        .map((cell) => cell.textContent);
+    await screen.findByRole("rowheader", { name: /^X/ });
+    expect(cells("Fetch")).toEqual(["Running", "0.2.0", "24"]);
+    expect(cells("X")).toEqual(["Not running", "1.0.0", "–"]);
+    expect(cells("Yonder")).toEqual(["Running", "1.0.0", "–"]);
+    expect(screen.getByTestId("addon-reason")).toHaveTextContent("Can't reach it: connection refused.");
     // No latency anywhere, and the server's own connection is no news.
     expect(document.body.textContent).not.toMatch(/\bms\)/);
     expect(screen.queryByTestId("addon-route")).toBeNull();
@@ -2029,7 +2033,7 @@ describe("the reworked add-on page in German", () => {
 
     expect(await screen.findByText("1 Update verfügbar")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Aufbewahrte Daten" })).toBeInTheDocument();
-    expect(screen.getByTestId("addon-summary")).toHaveTextContent("3 Tools · Version 1.0.0");
+    expect(screen.getByRole("columnheader", { name: "Aktionen" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Fetch entfernen" }));
     const dialog = await screen.findByRole("dialog", { name: /Fetch entfernen\?/ });
     expect(

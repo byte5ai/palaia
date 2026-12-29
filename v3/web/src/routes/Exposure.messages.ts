@@ -56,7 +56,7 @@ export const exposureMessages = defineMessages("exposure", {
     setUpAddress: "Set up a public address",
     setUpAddressEverything: "Set up a public address for everything",
     cloudExplain:
-      "AI apps on the internet connect to palaia at a secure https address. That address leads only to palaia's AI connection; this dashboard stays on your private network. Each app signs in with your owner account.",
+      "AI apps on the internet connect to palaia at a secure https address. That address leads only to palaia's AI connection. This dashboard stays on your private network. Each app signs in with your owner account.",
     publicExplain:
       "The address leads to all of palaia, this dashboard included. Everyone who opens it has to sign in with the owner account.",
     addressLabel: "Public address",
@@ -118,7 +118,7 @@ export const exposureMessages = defineMessages("exposure", {
     ownerPasswordNote: "The dashboard asks for this account's password once sign-in is on.",
     keysRowTitle: "AI apps need an access key",
     keysOnDescription: "Each AI app connects with its own key, which you can revoke.",
-    keysOffOauthDescription: "Access keys don't work; AI apps connect only by signing in.",
+    keysOffOauthDescription: "Access keys don't work. AI apps connect only by signing in.",
     keysOffDescription: "Any AI app on your network can read and change your memories.",
     keysTurnedOn: "Access keys turned on.",
     keysTurnedOff: "Access keys turned off.",
@@ -178,7 +178,7 @@ export const exposureMessages = defineMessages("exposure", {
     setUpAddress: "Öffentliche Adresse einrichten",
     setUpAddressEverything: "Öffentliche Adresse für alles einrichten",
     cloudExplain:
-      "KI-Apps im Internet verbinden sich über eine sichere https-Adresse mit palaia. Diese Adresse führt nur zur KI-Verbindung von palaia; dieses Dashboard bleibt in deinem privaten Netzwerk. Jede App meldet sich mit deinem Inhaber-Konto an.",
+      "KI-Apps im Internet verbinden sich über eine sichere https-Adresse mit palaia. Diese Adresse führt nur zur KI-Verbindung von palaia. Dieses Dashboard bleibt in deinem privaten Netzwerk. Jede App meldet sich mit deinem Inhaber-Konto an.",
     publicExplain:
       "Die Adresse führt zu ganz palaia, dieses Dashboard eingeschlossen. Jeder, der sie öffnet, muss sich mit dem Inhaber-Konto anmelden.",
     addressLabel: "Öffentliche Adresse",
@@ -240,7 +240,7 @@ export const exposureMessages = defineMessages("exposure", {
     keysOnDescription:
       "Jede KI-App verbindet sich mit ihrem eigenen Schlüssel, den du widerrufen kannst.",
     keysOffOauthDescription:
-      "Zugangsschlüssel funktionieren nicht; KI-Apps verbinden sich nur über die Anmeldung.",
+      "Zugangsschlüssel funktionieren nicht. KI-Apps verbinden sich nur über die Anmeldung.",
     keysOffDescription:
       "Jede KI-App in deinem Netzwerk kann deine Gedächtnisse lesen und ändern.",
     keysTurnedOn: "Zugangsschlüssel eingeschaltet.",
@@ -301,7 +301,7 @@ export const exposureMessages = defineMessages("exposure", {
     setUpAddress: "Configurar una dirección pública",
     setUpAddressEverything: "Configurar una dirección pública para todo",
     cloudExplain:
-      "Las apps de IA en internet se conectan a palaia mediante una dirección https segura. Esa dirección lleva solo a la conexión de IA de palaia; este panel sigue en tu red privada. Cada app inicia sesión con tu cuenta de propietario.",
+      "Las apps de IA en internet se conectan a palaia mediante una dirección https segura. Esa dirección lleva solo a la conexión de IA de palaia. Este panel sigue en tu red privada. Cada app inicia sesión con tu cuenta de propietario.",
     publicExplain:
       "La dirección lleva a todo palaia, este panel incluido. Quien la abra tiene que iniciar sesión con la cuenta de propietario.",
     addressLabel: "Dirección pública",
@@ -361,7 +361,7 @@ export const exposureMessages = defineMessages("exposure", {
     keysRowTitle: "Las apps de IA necesitan una clave de acceso",
     keysOnDescription: "Cada app de IA se conecta con su propia clave, que puedes revocar.",
     keysOffOauthDescription:
-      "Las claves de acceso no funcionan; las apps de IA se conectan solo iniciando sesión.",
+      "Las claves de acceso no funcionan. Las apps de IA se conectan solo iniciando sesión.",
     keysOffDescription: "Cualquier app de IA de tu red puede leer y cambiar tus memorias.",
     keysTurnedOn: "Claves de acceso activadas.",
     keysTurnedOff: "Claves de acceso desactivadas.",
@@ -421,7 +421,7 @@ export const exposureMessages = defineMessages("exposure", {
     setUpAddress: "Configurer une adresse publique",
     setUpAddressEverything: "Configurer une adresse publique pour tout",
     cloudExplain:
-      "Les apps d'IA sur internet se connectent à palaia par une adresse https sécurisée. Cette adresse mène uniquement à la connexion d'IA de palaia ; ce tableau de bord reste sur ton réseau privé. Chaque app se connecte avec ton compte propriétaire.",
+      "Les apps d'IA sur internet se connectent à palaia par une adresse https sécurisée. Cette adresse mène uniquement à la connexion d'IA de palaia. Ce tableau de bord reste sur ton réseau privé. Chaque app se connecte avec ton compte propriétaire.",
     publicExplain:
       "L'adresse mène à tout palaia, ce tableau de bord compris. Quiconque l'ouvre doit se connecter avec le compte propriétaire.",
     addressLabel: "Adresse publique",
@@ -482,7 +482,7 @@ export const exposureMessages = defineMessages("exposure", {
     keysRowTitle: "Les apps d'IA ont besoin d'une clé d'accès",
     keysOnDescription: "Chaque app d'IA se connecte avec sa propre clé, que tu peux révoquer.",
     keysOffOauthDescription:
-      "Les clés d'accès ne fonctionnent pas ; les apps d'IA se connectent uniquement par la connexion.",
+      "Les clés d'accès ne fonctionnent pas. Les apps d'IA se connectent uniquement par la connexion.",
     keysOffDescription: "N'importe quelle app d'IA de ton réseau peut lire et modifier tes mémoires.",
     keysTurnedOn: "Clés d'accès activées.",
     keysTurnedOff: "Clés d'accès désactivées.",
@@ -542,7 +542,7 @@ export const exposureMessages = defineMessages("exposure", {
     setUpAddress: "Configura un indirizzo pubblico",
     setUpAddressEverything: "Configura un indirizzo pubblico per tutto",
     cloudExplain:
-      "Le app di AI su internet si collegano a palaia tramite un indirizzo https sicuro. Quell'indirizzo porta solo alla connessione AI di palaia; questa dashboard resta sulla tua rete privata. Ogni app accede con l'account del proprietario.",
+      "Le app di AI su internet si collegano a palaia tramite un indirizzo https sicuro. Quell'indirizzo porta solo alla connessione AI di palaia. Questa dashboard resta sulla tua rete privata. Ogni app accede con l'account del proprietario.",
     publicExplain:
       "L'indirizzo porta a tutto palaia, questa dashboard compresa. Chiunque lo apra deve accedere con l'account del proprietario.",
     addressLabel: "Indirizzo pubblico",
@@ -602,7 +602,7 @@ export const exposureMessages = defineMessages("exposure", {
     keysRowTitle: "Le app di AI richiedono una chiave di accesso",
     keysOnDescription: "Ogni app di AI si collega con la propria chiave, che puoi revocare.",
     keysOffOauthDescription:
-      "Le chiavi di accesso non funzionano; le app di AI si collegano solo effettuando l'accesso.",
+      "Le chiavi di accesso non funzionano. Le app di AI si collegano solo effettuando l'accesso.",
     keysOffDescription: "Qualsiasi app di AI sulla tua rete può leggere e modificare le tue memorie.",
     keysTurnedOn: "Chiavi di accesso attivate.",
     keysTurnedOff: "Chiavi di accesso disattivate.",

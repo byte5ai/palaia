@@ -77,7 +77,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     placeholdersSummary: "Details you can insert",
     placeholderEvent: "what happened",
     placeholderVault: "the memory it happened in",
-    placeholderData: "one detail of it; each kind of event has its own",
+    placeholderData: "one detail of it (each kind of event has its own)",
     placeholderWholeData: "everything about it, as text",
 
     // Handing the event to an agent
@@ -93,7 +93,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     targetMaxCalls: "Most calls per hour",
     targetMaxCallsHint: "A safety limit against cost and loops. Further matches are dropped.",
     recipient: "Send to",
-    recipientHint: "A recipient's handle. * reaches everyone; capability:<tag> reaches whoever has that skill.",
+    recipientHint: "A recipient's handle. * reaches everyone. Capability:<tag> reaches whoever has that skill.",
     messageKind: "Kind of message",
     messageType: lookup({
       request: "A request",
@@ -224,7 +224,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     placeholdersSummary: "Details, die du einfügen kannst",
     placeholderEvent: "was passiert ist",
     placeholderVault: "das Gedächtnis, in dem es passiert ist",
-    placeholderData: "ein Detail dazu; jede Art von Ereignis hat eigene",
+    placeholderData: "ein Detail dazu (jede Art von Ereignis hat eigene)",
     placeholderWholeData: "alles dazu, als Text",
 
     targetField: "Agenten-Ziel",
@@ -241,7 +241,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       "Eine Sicherung gegen Kosten und Endlosschleifen. Weitere Treffer werden verworfen.",
     recipient: "Senden an",
     recipientHint:
-      "Das Kürzel eines Empfängers. * erreicht alle; capability:<tag> erreicht, wer diese Fähigkeit hat.",
+      "Das Kürzel eines Empfängers. * erreicht alle. Capability:<tag> erreicht, wer diese Fähigkeit hat.",
     messageKind: "Art der Nachricht",
     messageType: lookup({
       request: "Eine Anfrage",
@@ -367,7 +367,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     placeholdersSummary: "Detalles que puedes insertar",
     placeholderEvent: "lo que pasó",
     placeholderVault: "la memoria en la que pasó",
-    placeholderData: "un detalle de ello; cada tipo de evento tiene los suyos",
+    placeholderData: "un detalle de ello (cada tipo de evento tiene los suyos)",
     placeholderWholeData: "todo sobre él, como texto",
 
     targetField: "Destino de agente",
@@ -384,7 +384,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       "Un límite de seguridad contra costes y bucles. Las coincidencias de más se descartan.",
     recipient: "Enviar a",
     recipientHint:
-      "El identificador de un destinatario. * llega a todos; capability:<tag> llega a quien tenga esa capacidad.",
+      "El identificador de un destinatario. * llega a todos. Capability:<tag> llega a quien tenga esa capacidad.",
     messageKind: "Tipo de mensaje",
     messageType: lookup({
       request: "Una petición",
@@ -510,7 +510,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     placeholdersSummary: "Détails que tu peux insérer",
     placeholderEvent: "ce qui s'est passé",
     placeholderVault: "la mémoire où c'est arrivé",
-    placeholderData: "un détail de l'événement ; chaque sorte d'événement a les siens",
+    placeholderData: "un détail de l'événement (chaque sorte d'événement a les siens)",
     placeholderWholeData: "tout à son sujet, en texte",
 
     targetField: "Cible d'agent",
@@ -527,7 +527,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       "Une limite de sécurité contre les coûts et les boucles. Les correspondances en trop sont abandonnées.",
     recipient: "Envoyer à",
     recipientHint:
-      "L'identifiant d'un destinataire. * touche tout le monde ; capability:<tag> touche ceux qui ont cette compétence.",
+      "L'identifiant d'un destinataire. * touche tout le monde. Capability:<tag> touche ceux qui ont cette compétence.",
     messageKind: "Type de message",
     messageType: lookup({
       request: "Une demande",
@@ -653,7 +653,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
     placeholdersSummary: "Dettagli che puoi inserire",
     placeholderEvent: "che cosa è successo",
     placeholderVault: "la memoria in cui è successo",
-    placeholderData: "un dettaglio dell'evento; ogni tipo di evento ha i suoi",
+    placeholderData: "un dettaglio dell'evento (ogni tipo di evento ha i suoi)",
     placeholderWholeData: "tutto su di esso, come testo",
 
     targetField: "Destinazione agente",
@@ -670,7 +670,7 @@ export const automationEditorMessages = defineMessages("automationEditor", {
       "Un limite di sicurezza contro costi e cicli. Le corrispondenze in più vengono scartate.",
     recipient: "Invia a",
     recipientHint:
-      "L'identificativo di un destinatario. * raggiunge tutti; capability:<tag> raggiunge chi ha quella capacità.",
+      "L'identificativo di un destinatario. * raggiunge tutti. Capability:<tag> raggiunge chi ha quella capacità.",
     messageKind: "Tipo di messaggio",
     messageType: lookup({
       request: "Una richiesta",

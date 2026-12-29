@@ -413,7 +413,7 @@ limits, never cheerful about nothing. The binding rule above all others is
    and **Details**.
 8. **Name a client exactly** (`principles.md` §0.2): "Claude Code CLI", never
    a bare "Claude Code".
-9. Sentence case, no exclamation marks, no "Oops", no emoji.
+9. Sentence case, no exclamation marks, no semicolons (write two sentences, `catalogStyle.test.ts` checks it), no "Oops", no emoji.
 
 ### Glossary — one term per concept
 
@@ -462,8 +462,8 @@ here first.
 
 | Job | Pattern |
 |---|---|
-| **A list of things of one kind with three or more attributes** a person compares across rows (AI apps, tool sets, live sessions, how apps use their memory) | A table in a card: name first, each attribute its own column under a header that names it, state as a column, one action per row. Not a stack of cards and not rows with several pills pushed to the right. |
-| **A list of things with a name, one line and a state or a control** (bots, automations, installed add-ons, backup folders) | `ListRow`s in a card: title, one line of description, then one pill, one switch or one compact button. |
+| **A list of things of one kind with three or more attributes** a person compares across rows (AI apps, installed add-ons, tool sets, live sessions, how apps use their memory) | A table in a card: name first, each attribute its own column under a header that names it, state as a column, one action per row. Where a row needs more (Add-ons: its screen, settings, removal), every control keeps its own place, so the same control stands under itself in every row; an update stands beside the version it replaces. Not a stack of cards and not rows with several pills pushed to the right. |
+| **A list of things with a name, one line and a state or a control** (bots, automations, backup folders) | `ListRow`s in a card: title, one line of description, then one pill, one switch or one compact button. |
 | **A list to move through** (Settings › General, the Overview's memories) | `ListRow`s in a card, a chevron on the right. |
 | **An attribute of an item** (what a tool set includes) | Plain words in its row or column. A pill is for a state that can change by itself or needs attention. |
 | **The details of one item** in a table | A side panel (`Dialog size="side"`) with its own address. The table stays visible behind it. |

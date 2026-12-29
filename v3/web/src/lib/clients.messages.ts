@@ -55,7 +55,7 @@ export const clientMessages = defineMessages("clients", {
     grokSubtitle: "Eigene (Bring-your-own-)MCP-Connectors — Web, iOS und Android",
     reasonCloudOff: (name: string) =>
       `${name} verbindet sich aus dem Internet, braucht also Cloud-Zugang. Schalte ihn in der ` +
-      "Einrichtung oder unter Einstellungen › Zugang & Anmeldung ein; dein Dashboard bleibt in deinem " +
+      "Einrichtung oder unter Einstellungen › Zugang & Anmeldung ein. Dein Dashboard bleibt in deinem " +
       "privaten Netzwerk.",
     reasonSignInOff: (name: string, planNote: string) =>
       `${name} meldet sich mit deinem Konto bei palaia an, also muss die Anmeldung von palaia ` +
@@ -73,7 +73,7 @@ export const clientMessages = defineMessages("clients", {
       "hinzufügen.",
     chatgptPlanNote:
       "Damit ChatGPT im Browser Notizen speichern kann, brauchst du einen Business-, " +
-      "Enterprise- oder Edu-Workspace; dort muss vielleicht ein Admin palaia hinzufügen oder " +
+      "Enterprise- oder Edu-Workspace. Dort muss vielleicht ein Admin palaia hinzufügen oder " +
       "es dir erlauben. Mit einem persönlichen Tarif nimm Codex in der Desktop-App " +
       `(OpenAI-Hilfe, Stand ${CHATGPT_PLANS_CHECKED}).`,
     grokPlanNote: "Verbinde Grok im Browser, unter iOS oder Android, sobald der Cloud-Zugang an ist.",
@@ -181,7 +181,7 @@ export const clientMessages = defineMessages("clients", {
     grokSubtitle: "Conectores MCP personalizados (bring-your-own) — web, iOS y Android",
     reasonCloudOff: (name: string) =>
       `${name} se conecta desde internet, así que necesita acceso a la nube. Actívalo en la ` +
-      "configuración inicial o en Ajustes › Acceso e inicio de sesión; tu panel sigue en tu red privada.",
+      "configuración inicial o en Ajustes › Acceso e inicio de sesión. Tu panel sigue en tu red privada.",
     reasonSignInOff: (name: string, planNote: string) =>
       `${name} inicia sesión en palaia con tu cuenta, así que el inicio de sesión de palaia debe ` +
       "estar activado. Si aún no lo está, termina de activar el acceso a la nube en Ajustes › " +
@@ -304,7 +304,7 @@ export const clientMessages = defineMessages("clients", {
     grokSubtitle: "Connecteurs MCP personnalisés (bring-your-own) — web, iOS et Android",
     reasonCloudOff: (name: string) =>
       `${name} se connecte depuis Internet, il faut donc l'accès cloud. Active-le dans la ` +
-      "configuration ou dans Réglages › Accès et connexion ; ton tableau de bord reste sur ton " +
+      "configuration ou dans Réglages › Accès et connexion. Ton tableau de bord reste sur ton " +
       "réseau privé.",
     reasonSignInOff: (name: string, planNote: string) =>
       `${name} se connecte à palaia avec ton compte, donc la connexion de palaia doit être ` +
@@ -427,7 +427,7 @@ export const clientMessages = defineMessages("clients", {
     grokSubtitle: "Connettori MCP personalizzati (bring-your-own) — web, iOS e Android",
     reasonCloudOff: (name: string) =>
       `${name} si collega da internet, quindi serve l'accesso cloud. Attivalo nella ` +
-      "configurazione o in Impostazioni › Accesso e login; la tua dashboard resta nella tua rete privata.",
+      "configurazione o in Impostazioni › Accesso e login. La tua dashboard resta nella tua rete privata.",
     reasonSignInOff: (name: string, planNote: string) =>
       `${name} accede a palaia con il tuo account, quindi l'accesso di palaia deve essere ` +
       "attivo. Se non lo è ancora, finisci di attivare l'accesso cloud in Impostazioni › Accesso e login. " +

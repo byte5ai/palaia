@@ -48,7 +48,7 @@ export const homeMessages = defineMessages("home", {
     toFile: (n: number) => `${n} to file`,
     toFileTitle: "Captured notes waiting to be sorted",
     indexTitle: (notes: number) =>
-      `Your ${notes} ${notes === 1 ? "note" : "notes"} can be found by their words now. The search index adds finding them by meaning; it is still being built.`,
+      `Your ${notes} ${notes === 1 ? "note" : "notes"} can be found by their words now. The search index adds finding them by meaning. It is still being built.`,
     indexPill: (percent: number) => `Search works · search index ${percent}% built`,
     details: "Details",
     notesCount: (n: number) => `${n} ${n === 1 ? "note" : "notes"}`,
@@ -156,8 +156,8 @@ export const homeMessages = defineMessages("home", {
     toFileTitle: "Erfasste Notizen, die noch sortiert werden müssen",
     indexTitle: (notes: number) =>
       notes === 1
-        ? "Deine Notiz ist jetzt über ihre Wörter auffindbar. Der Suchindex macht sie zusätzlich über ihre Bedeutung auffindbar; er wird noch aufgebaut."
-        : `Deine ${notes} Notizen sind jetzt über ihre Wörter auffindbar. Der Suchindex macht sie zusätzlich über ihre Bedeutung auffindbar; er wird noch aufgebaut.`,
+        ? "Deine Notiz ist jetzt über ihre Wörter auffindbar. Der Suchindex macht sie zusätzlich über ihre Bedeutung auffindbar. Er wird noch aufgebaut."
+        : `Deine ${notes} Notizen sind jetzt über ihre Wörter auffindbar. Der Suchindex macht sie zusätzlich über ihre Bedeutung auffindbar. Er wird noch aufgebaut.`,
     indexPill: (percent: number) => `Suche funktioniert · Suchindex zu ${percent} % aufgebaut`,
     details: "Details",
     notesCount: (n: number) => `${n} ${n === 1 ? "Notiz" : "Notizen"}`,
@@ -266,8 +266,8 @@ export const homeMessages = defineMessages("home", {
     toFileTitle: "Notas capturadas que esperan a ser ordenadas",
     indexTitle: (notes: number) =>
       notes === 1
-        ? "Tu nota ya se puede encontrar por sus palabras. El índice de búsqueda añade encontrarla por su significado; todavía se está construyendo."
-        : `Tus ${notes} notas ya se pueden encontrar por sus palabras. El índice de búsqueda añade encontrarlas por su significado; todavía se está construyendo.`,
+        ? "Tu nota ya se puede encontrar por sus palabras. El índice de búsqueda añade encontrarla por su significado. Todavía se está construyendo."
+        : `Tus ${notes} notas ya se pueden encontrar por sus palabras. El índice de búsqueda añade encontrarlas por su significado. Todavía se está construyendo.`,
     indexPill: (percent: number) => `La búsqueda funciona · índice de búsqueda al ${percent} %`,
     details: "Detalles",
     notesCount: (n: number) => `${n} ${n === 1 ? "nota" : "notas"}`,
@@ -375,8 +375,8 @@ export const homeMessages = defineMessages("home", {
     toFileTitle: "Notes capturées en attente de rangement",
     indexTitle: (notes: number) =>
       notes <= 1
-        ? "Ta note peut déjà être retrouvée par ses mots. L'index de recherche ajoute la recherche par le sens ; il est encore en cours de construction."
-        : `Tes ${notes} notes peuvent déjà être retrouvées par leurs mots. L'index de recherche ajoute la recherche par le sens ; il est encore en cours de construction.`,
+        ? "Ta note peut déjà être retrouvée par ses mots. L'index de recherche ajoute la recherche par le sens. Il est encore en cours de construction."
+        : `Tes ${notes} notes peuvent déjà être retrouvées par leurs mots. L'index de recherche ajoute la recherche par le sens. Il est encore en cours de construction.`,
     indexPill: (percent: number) => `La recherche fonctionne · index de recherche construit à ${percent} %`,
     details: "Détails",
     notesCount: (n: number) => `${n} ${n <= 1 ? "note" : "notes"}`,
@@ -485,8 +485,8 @@ export const homeMessages = defineMessages("home", {
     toFileTitle: "Note catturate in attesa di essere riordinate",
     indexTitle: (notes: number) =>
       notes === 1
-        ? "La tua nota si può già trovare con le sue parole. L'indice di ricerca aggiunge la ricerca per significato; è ancora in costruzione."
-        : `Le tue ${notes} note si possono già trovare con le loro parole. L'indice di ricerca aggiunge la ricerca per significato; è ancora in costruzione.`,
+        ? "La tua nota si può già trovare con le sue parole. L'indice di ricerca aggiunge la ricerca per significato. È ancora in costruzione."
+        : `Le tue ${notes} note si possono già trovare con le loro parole. L'indice di ricerca aggiunge la ricerca per significato. È ancora in costruzione.`,
     indexPill: (percent: number) => `La ricerca funziona · indice di ricerca al ${percent}%`,
     details: "Dettagli",
     notesCount: (n: number) => `${n} ${n === 1 ? "nota" : "note"}`,

@@ -45,7 +45,7 @@ export const connectStepMessages = defineMessages("connectStep", {
       "your private network either way.",
     turnOnCloud: "Turn on cloud access",
     opensClaude:
-      "Opens Claude with the name and address filled in; check them and click Add. Or add it " +
+      "Opens Claude with the name and address filled in. Check them and click Add. Or add it " +
       "by hand with this address:",
     copy: "Copy",
     copied: "Copied",
@@ -101,7 +101,7 @@ export const connectStepMessages = defineMessages("connectStep", {
       "Dashboard bleibt so oder so in deinem privaten Netzwerk.",
     turnOnCloud: "Cloud-Zugang einschalten",
     opensClaude:
-      "Öffnet Claude mit Name und Adresse schon eingetragen; prüf beides und klick auf " +
+      "Öffnet Claude mit Name und Adresse schon eingetragen. Prüf beides und klick auf " +
       "Hinzufügen. Oder füg palaia von Hand mit dieser Adresse hinzu:",
     copy: "Kopieren",
     copied: "Kopiert",
@@ -158,7 +158,7 @@ export const connectStepMessages = defineMessages("connectStep", {
       "queda en tu red privada en cualquier caso.",
     turnOnCloud: "Activar el acceso en la nube",
     opensClaude:
-      "Abre Claude con el nombre y la dirección ya rellenos; compruébalos y haz clic en " +
+      "Abre Claude con el nombre y la dirección ya rellenos. Compruébalos y haz clic en " +
       "Añadir. O añádelo a mano con esta dirección:",
     copy: "Copiar",
     copied: "Copiado",
@@ -216,7 +216,7 @@ export const connectStepMessages = defineMessages("connectStep", {
       "bord reste de toute façon sur ton réseau privé.",
     turnOnCloud: "Activer l'accès cloud",
     opensClaude:
-      "Ouvre Claude avec le nom et l'adresse déjà remplis ; vérifie-les et clique sur Ajouter. " +
+      "Ouvre Claude avec le nom et l'adresse déjà remplis. Vérifie-les et clique sur Ajouter. " +
       "Ou ajoute-le à la main avec cette adresse :",
     copy: "Copier",
     copied: "Copié",
@@ -272,7 +272,7 @@ export const connectStepMessages = defineMessages("connectStep", {
       "resta comunque nella tua rete privata.",
     turnOnCloud: "Attiva l'accesso cloud",
     opensClaude:
-      "Apre Claude con nome e indirizzo già compilati; controllali e clicca su Aggiungi. " +
+      "Apre Claude con nome e indirizzo già compilati. Controllali e clicca su Aggiungi. " +
       "Oppure aggiungilo a mano con questo indirizzo:",
     copy: "Copia",
     copied: "Copiato",

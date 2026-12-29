@@ -341,7 +341,8 @@ function LastRunCard({
       <CardHeader title={t.lastRunTitle} />
       <div className="card__body">
         <Callout tone={tone} title={title}>
-          {run.message ? <p>{run.message}</p> : null}
+          {/* The updater writes in English. Once done, the title says it all. */}
+          {run.message && run.state !== "done" ? <p>{run.message}</p> : null}
           {note ? <p>{note}</p> : null}
           {run.log_tail.length > 0 && run.state !== "done" ? (
             <LogTail lines={run.log_tail} t={t} />

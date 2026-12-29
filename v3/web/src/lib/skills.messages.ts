@@ -25,7 +25,7 @@ export const skillMessages = defineMessages("skills", {
     claudeCodeStep2:
       "Installier das Plugin: /plugin install palaia@palaia — oder führ den Befehl unten in einem Terminal aus.",
     claudeCodeStep3:
-      "Starte eine neue Sitzung; die Skills laden sich selbst, wenn eine Aufgabe sie braucht. Nach einem palaia-Release holt /plugin marketplace update palaia die neuen Versionen.",
+      "Starte eine neue Sitzung. Die Skills laden sich selbst, wenn eine Aufgabe sie braucht. Nach einem palaia-Release holt /plugin marketplace update palaia die neuen Versionen.",
     claudeCodeStep4:
       "Ohne das Plugin: Leg ~/.claude/skills/<name>/ an und speichere SKILL.md darin, ein Ordner pro Skill. Oder tipp /mcp__<server>__palaia-memory, um den wichtigsten für eine Sitzung aus der Gedächtnis-Verbindung von palaia zu laden.",
     claudeAppStep1:
@@ -54,9 +54,9 @@ export const skillMessages = defineMessages("skills", {
       "Leg den Ordner in das Skills-Verzeichnis, das deine Gemini-CLI-Version liest (die Doku nennt den Pfad).",
     geminiStep3: "Starte eine neue Sitzung, damit er geladen wird.",
     grokReason:
-      "Grok verbindet eigene MCP-Server, lädt aber keine SKILL.md-Pakete, hier gibt es also nichts zu installieren. Das Gedächtnis funktioniert trotzdem — die Tool-Beschreibungen bringen ihre eigene Anleitung mit; du musst nur danach fragen.",
+      "Grok verbindet eigene MCP-Server, lädt aber keine SKILL.md-Pakete, hier gibt es also nichts zu installieren. Das Gedächtnis funktioniert trotzdem — die Tool-Beschreibungen bringen ihre eigene Anleitung mit. Du musst nur danach fragen.",
     lmStudioReason:
-      "LM Studio ist ein MCP-Host, kein Skill-Loader — es hat keinen Platz für eine SKILL.md. Das Gedächtnis funktioniert trotzdem; schreib dieselbe Anleitung in den System-Prompt des Modells oder frag direkt danach.",
+      "LM Studio ist ein MCP-Host, kein Skill-Loader — es hat keinen Platz für eine SKILL.md. Das Gedächtnis funktioniert trotzdem. Schreib dieselbe Anleitung in den System-Prompt des Modells oder frag direkt danach.",
     genericNote:
       "Wenn dein Tool SKILL.md-Ordner liest (etwa vierzig tun das), funktionieren diese Dateien unverändert: ein Ordner pro Skill, darin die SKILL.md, in dem Verzeichnis, das dein Tool durchsucht. Wenn nicht, funktioniert das Gedächtnis auch ohne sie.",
     unknownNote:
@@ -65,7 +65,7 @@ export const skillMessages = defineMessages("skills", {
       "Die Skill-Dateien findest du in deinem palaia-Dashboard: Öffne **KI-Apps** und wähl die " +
       "App. **Skill installieren** hat den wichtigsten, mit **Skill kopieren** und einem " +
       "Download (**ZIP herunterladen** für die Claude-Apps, **SKILL.md herunterladen** für die " +
-      "anderen); **Weitere Skills** hat die übrigen. Jedes Release enthält sie außerdem als " +
+      "anderen). **Weitere Skills** hat die übrigen. Jedes Release enthält sie außerdem als " +
       "ZIPs, und sie liegen im palaia-Repository unter " +
       "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
       "Eine App, die MCP-Prompts anzeigt, findet den wichtigsten auch über die " +
@@ -86,7 +86,7 @@ export const skillMessages = defineMessages("skills", {
     claudeCodeStep2:
       "Instala el plugin: /plugin install palaia@palaia — o ejecuta el comando de abajo en una terminal.",
     claudeCodeStep3:
-      "Empieza una sesión nueva; las skills se cargan solas cuando una tarea las necesita. Tras una nueva versión de palaia, /plugin marketplace update palaia trae las versiones nuevas.",
+      "Empieza una sesión nueva. Las skills se cargan solas cuando una tarea las necesita. Tras una nueva versión de palaia, /plugin marketplace update palaia trae las versiones nuevas.",
     claudeCodeStep4:
       "Sin el plugin: crea ~/.claude/skills/<nombre>/ y guarda SKILL.md dentro, una carpeta por skill. O escribe /mcp__<server>__palaia-memory para cargar la principal desde la conexión de memoria de palaia durante una sesión.",
     claudeAppStep1:
@@ -115,16 +115,16 @@ export const skillMessages = defineMessages("skills", {
       "Pon esa carpeta en el directorio de skills que lee tu versión de Gemini CLI (su documentación indica la ruta).",
     geminiStep3: "Inicia una sesión nueva para que la recoja.",
     grokReason:
-      "Grok conecta servidores MCP propios, pero no carga paquetes SKILL.md, así que aquí no hay nada que instalar. La memoria funciona igualmente: las descripciones de las herramientas traen sus propias indicaciones; solo tienes que pedirlas.",
+      "Grok conecta servidores MCP propios, pero no carga paquetes SKILL.md, así que aquí no hay nada que instalar. La memoria funciona igualmente: las descripciones de las herramientas traen sus propias indicaciones. Solo tienes que pedirlas.",
     lmStudioReason:
-      "LM Studio es un host MCP, no un cargador de skills: no tiene dónde poner un SKILL.md. La memoria funciona igualmente; pon las mismas indicaciones en el prompt de sistema del modelo o pídelas directamente.",
+      "LM Studio es un host MCP, no un cargador de skills: no tiene dónde poner un SKILL.md. La memoria funciona igualmente. Pon las mismas indicaciones en el prompt de sistema del modelo o pídelas directamente.",
     genericNote:
       "Si tu herramienta lee carpetas SKILL.md (unas cuarenta lo hacen), estos archivos sirven tal cual: una carpeta por skill, con SKILL.md dentro, en el directorio que escanee tu herramienta. Si no lo hace, la memoria funciona igualmente sin ellos.",
     unknownNote: "No hemos comprobado si esta app de IA carga paquetes SKILL.md.",
     filesWhere:
       "Los archivos de las skills están en tu panel de palaia: abre **Apps de IA** y elige la " +
       "app. **Instalar la skill** tiene la principal, con **Copiar la skill** y una descarga " +
-      "(**Descargar ZIP** para las apps de Claude, **Descargar SKILL.md** para las demás); " +
+      "(**Descargar ZIP** para las apps de Claude, **Descargar SKILL.md** para las demás). " +
       "**Más skills** tiene las otras. Cada versión las trae también como ZIP, y están en el " +
       "repositorio de palaia, en " +
       "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
@@ -146,7 +146,7 @@ export const skillMessages = defineMessages("skills", {
     claudeCodeStep2:
       "Installe le plugin : /plugin install palaia@palaia — ou lance la commande ci-dessous dans un terminal.",
     claudeCodeStep3:
-      "Démarre une nouvelle session ; les skills se chargent toutes seules quand une tâche en a besoin. Après une nouvelle version de palaia, /plugin marketplace update palaia récupère les nouvelles versions.",
+      "Démarre une nouvelle session. Les skills se chargent toutes seules quand une tâche en a besoin. Après une nouvelle version de palaia, /plugin marketplace update palaia récupère les nouvelles versions.",
     claudeCodeStep4:
       "Sans le plugin : crée ~/.claude/skills/<nom>/ et enregistres-y SKILL.md, un dossier par skill. Ou tape /mcp__<server>__palaia-memory pour charger la principale depuis la connexion mémoire de palaia pour une session.",
     claudeAppStep1:
@@ -175,9 +175,9 @@ export const skillMessages = defineMessages("skills", {
       "Mets ce dossier dans le répertoire de skills que lit ta version de Gemini CLI (sa documentation donne le chemin).",
     geminiStep3: "Démarre une nouvelle session pour qu'elle soit prise en compte.",
     grokReason:
-      "Grok connecte des serveurs MCP personnalisés, mais ne charge pas de paquets SKILL.md : il n'y a donc rien à installer ici. La mémoire fonctionne quand même — les descriptions des outils portent leurs propres consignes ; il suffit de les demander.",
+      "Grok connecte des serveurs MCP personnalisés, mais ne charge pas de paquets SKILL.md : il n'y a donc rien à installer ici. La mémoire fonctionne quand même — les descriptions des outils portent leurs propres consignes. Il suffit de les demander.",
     lmStudioReason:
-      "LM Studio est un hôte MCP, pas un chargeur de skills — il n'a aucun endroit où mettre un SKILL.md. La mémoire fonctionne quand même ; mets les mêmes consignes dans le prompt système du modèle, ou demande-les directement.",
+      "LM Studio est un hôte MCP, pas un chargeur de skills — il n'a aucun endroit où mettre un SKILL.md. La mémoire fonctionne quand même. Mets les mêmes consignes dans le prompt système du modèle, ou demande-les directement.",
     genericNote:
       "Si ton outil lit des dossiers SKILL.md (une quarantaine le font), ces fichiers marchent tels quels : un dossier par skill, avec SKILL.md dedans, dans le répertoire que ton outil analyse. Sinon, la mémoire fonctionne quand même sans eux.",
     unknownNote: "Nous n'avons pas vérifié si cette app d'IA charge des paquets SKILL.md.",
@@ -185,7 +185,7 @@ export const skillMessages = defineMessages("skills", {
       "Les fichiers des skills sont dans ton tableau de bord palaia : ouvre **Apps d'IA** et " +
       "choisis l'app. **Installer la skill** contient la principale, avec **Copier la skill** " +
       "et un téléchargement (**Télécharger le ZIP** pour les apps Claude, **Télécharger " +
-      "SKILL.md** pour les autres) ; **Autres skills** contient les autres. Chaque version les " +
+      "SKILL.md** pour les autres). **Autres skills** contient les autres. Chaque version les " +
       "fournit aussi en ZIP, et elles sont dans le dépôt palaia, sous " +
       "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +
       "Une app qui affiche les prompts MCP trouve aussi la principale sur la connexion mémoire " +
@@ -206,7 +206,7 @@ export const skillMessages = defineMessages("skills", {
     claudeCodeStep2:
       "Installa il plugin: /plugin install palaia@palaia — oppure esegui il comando qui sotto in un terminale.",
     claudeCodeStep3:
-      "Avvia una nuova sessione; le skill si caricano da sole quando un compito ne ha bisogno. Dopo una nuova versione di palaia, /plugin marketplace update palaia scarica le nuove versioni.",
+      "Avvia una nuova sessione. Le skill si caricano da sole quando un compito ne ha bisogno. Dopo una nuova versione di palaia, /plugin marketplace update palaia scarica le nuove versioni.",
     claudeCodeStep4:
       "Senza il plugin: crea ~/.claude/skills/<nome>/ e salvaci dentro SKILL.md, una cartella per skill. Oppure scrivi /mcp__<server>__palaia-memory per caricare quella principale dalla connessione di memoria di palaia per una sessione.",
     claudeAppStep1:
@@ -235,16 +235,16 @@ export const skillMessages = defineMessages("skills", {
       "Metti quella cartella nella cartella delle skill che legge la tua versione di Gemini CLI (la sua documentazione indica il percorso).",
     geminiStep3: "Avvia una nuova sessione per farla riconoscere.",
     grokReason:
-      "Grok collega server MCP personalizzati, ma non carica pacchetti SKILL.md, quindi qui non c'è nulla da installare. La memoria funziona comunque: le descrizioni degli strumenti portano con sé le proprie istruzioni; devi solo chiederle.",
+      "Grok collega server MCP personalizzati, ma non carica pacchetti SKILL.md, quindi qui non c'è nulla da installare. La memoria funziona comunque: le descrizioni degli strumenti portano con sé le proprie istruzioni. Devi solo chiederle.",
     lmStudioReason:
-      "LM Studio è un host MCP, non un caricatore di skill: non ha un posto dove mettere un SKILL.md. La memoria funziona comunque; metti le stesse istruzioni nel prompt di sistema del modello oppure chiedile direttamente.",
+      "LM Studio è un host MCP, non un caricatore di skill: non ha un posto dove mettere un SKILL.md. La memoria funziona comunque. Metti le stesse istruzioni nel prompt di sistema del modello oppure chiedile direttamente.",
     genericNote:
       "Se il tuo strumento legge cartelle SKILL.md (una quarantina lo fanno), questi file funzionano così come sono: una cartella per skill, con dentro SKILL.md, nella cartella che il tuo strumento analizza. Se non lo fa, la memoria funziona comunque senza.",
     unknownNote: "Non abbiamo verificato se questa app di AI carica pacchetti SKILL.md.",
     filesWhere:
       "I file delle skill sono nella tua dashboard di palaia: apri **App di AI** e scegli " +
       "l'app. **Installa la skill** contiene quella principale, con **Copia la skill** e un " +
-      "download (**Scarica ZIP** per le app di Claude, **Scarica SKILL.md** per le altre); " +
+      "download (**Scarica ZIP** per le app di Claude, **Scarica SKILL.md** per le altre). " +
       "**Altre skill** contiene le altre. Ogni release le include anche come ZIP, e si trovano " +
       "nel repository di palaia, in " +
       "[`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). " +

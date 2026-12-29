@@ -46,7 +46,7 @@ export const updatesMessages = defineMessages("updates", {
       isTest ? `Version ${version} is available (a test version).` : `Version ${version} is available.`,
     updateNow: "Update now",
     updateNowHint:
-      "palaia downloads the new version and restarts with it. This takes a few minutes; your memories, settings and connections stay.",
+      "palaia downloads the new version and restarts with it. This takes a few minutes. Your memories, settings and connections stay.",
     requesting: "Starting the update…",
     instructionsTitle: "How to update",
     copyTitle: "Copy the command",
@@ -137,7 +137,7 @@ export const updatesMessages = defineMessages("updates", {
         : `Version ${version} ist verfügbar.`,
     updateNow: "Jetzt aktualisieren",
     updateNowHint:
-      "palaia lädt die neue Version und startet damit neu. Das dauert ein paar Minuten; deine Gedächtnisse, Einstellungen und Verbindungen bleiben.",
+      "palaia lädt die neue Version und startet damit neu. Das dauert ein paar Minuten. Deine Gedächtnisse, Einstellungen und Verbindungen bleiben.",
     requesting: "Update wird gestartet …",
     instructionsTitle: "So aktualisierst du",
     copyTitle: "Den Befehl kopieren",
@@ -223,7 +223,7 @@ export const updatesMessages = defineMessages("updates", {
       isTest ? `La versión ${version} está disponible (una versión de prueba).` : `La versión ${version} está disponible.`,
     updateNow: "Actualizar ahora",
     updateNowHint:
-      "palaia descarga la nueva versión y se reinicia con ella. Tarda unos minutos; tus memorias, ajustes y conexiones se conservan.",
+      "palaia descarga la nueva versión y se reinicia con ella. Tarda unos minutos. Tus memorias, ajustes y conexiones se conservan.",
     requesting: "Iniciando la actualización…",
     instructionsTitle: "Cómo actualizar",
     copyTitle: "Copiar el comando",
@@ -308,7 +308,7 @@ export const updatesMessages = defineMessages("updates", {
       isTest ? `La version ${version} est disponible (une version de test).` : `La version ${version} est disponible.`,
     updateNow: "Mettre à jour maintenant",
     updateNowHint:
-      "palaia télécharge la nouvelle version et redémarre avec elle. Cela prend quelques minutes ; tes mémoires, réglages et connexions restent.",
+      "palaia télécharge la nouvelle version et redémarre avec elle. Cela prend quelques minutes. Tes mémoires, réglages et connexions restent.",
     requesting: "Démarrage de la mise à jour…",
     instructionsTitle: "Comment mettre à jour",
     copyTitle: "Copier la commande",
@@ -393,7 +393,7 @@ export const updatesMessages = defineMessages("updates", {
       isTest ? `La versione ${version} è disponibile (una versione di prova).` : `La versione ${version} è disponibile.`,
     updateNow: "Aggiorna ora",
     updateNowHint:
-      "palaia scarica la nuova versione e si riavvia con essa. Ci vogliono alcuni minuti; le tue memorie, impostazioni e connessioni restano.",
+      "palaia scarica la nuova versione e si riavvia con essa. Ci vogliono alcuni minuti. Le tue memorie, impostazioni e connessioni restano.",
     requesting: "Avvio dell'aggiornamento…",
     instructionsTitle: "Come aggiornare",
     copyTitle: "Copia il comando",

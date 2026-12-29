@@ -83,7 +83,7 @@ export const onboardingMessages = defineMessages("onboarding", {
       "You sign in with this account to the dashboard and whenever ChatGPT or Claude " +
       "connects. AI apps never see the password.",
     accountPrivate:
-      "Optional. With an account, this dashboard asks for your password; without one, " +
+      "Optional. With an account, this dashboard asks for your password. Without one, " +
       "anyone on your private network can open it.",
     skip: "Skip",
     createAccount: "Create account",
@@ -210,7 +210,7 @@ export const onboardingMessages = defineMessages("onboarding", {
       "Mit diesem Konto meldest du dich im Dashboard an und jedes Mal, wenn sich ChatGPT oder " +
       "Claude verbindet. KI-Apps sehen das Passwort nie.",
     accountPrivate:
-      "Optional. Mit einem Konto fragt dieses Dashboard nach deinem Passwort; ohne Konto kann " +
+      "Optional. Mit einem Konto fragt dieses Dashboard nach deinem Passwort. Ohne Konto kann " +
       "es jeder in deinem privaten Netzwerk öffnen.",
     skip: "Überspringen",
     createAccount: "Konto anlegen",
@@ -333,7 +333,7 @@ export const onboardingMessages = defineMessages("onboarding", {
       "Con esta cuenta inicias sesión en el panel y cada vez que se conecta ChatGPT o Claude. " +
       "Las apps de IA nunca ven la contraseña.",
     accountPrivate:
-      "Opcional. Con una cuenta, este panel te pide la contraseña; sin ella, cualquiera de tu " +
+      "Opcional. Con una cuenta, este panel te pide la contraseña. Sin ella, cualquiera de tu " +
       "red privada puede abrirlo.",
     skip: "Omitir",
     createAccount: "Crear cuenta",
@@ -457,7 +457,7 @@ export const onboardingMessages = defineMessages("onboarding", {
       "Tu te connectes avec ce compte au tableau de bord et à chaque connexion de ChatGPT ou " +
       "de Claude. Les apps d'IA ne voient jamais le mot de passe.",
     accountPrivate:
-      "Facultatif. Avec un compte, ce tableau de bord te demande ton mot de passe ; sans " +
+      "Facultatif. Avec un compte, ce tableau de bord te demande ton mot de passe. Sans " +
       "compte, n'importe qui sur ton réseau privé peut l'ouvrir.",
     skip: "Passer",
     createAccount: "Créer le compte",
@@ -578,7 +578,7 @@ export const onboardingMessages = defineMessages("onboarding", {
       "Con questo account accedi alla dashboard e ogni volta che si collega ChatGPT o Claude. " +
       "Le app di AI non vedono mai la password.",
     accountPrivate:
-      "Facoltativo. Con un account, questa dashboard ti chiede la password; senza, chiunque " +
+      "Facoltativo. Con un account, questa dashboard ti chiede la password. Senza, chiunque " +
       "nella tua rete privata può aprirla.",
     skip: "Salta",
     createAccount: "Crea account",

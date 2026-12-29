@@ -30,7 +30,7 @@ export const modelMessages = defineMessages("model", {
     toolSignInUnknown:
       "Installed. Couldn't check the sign-in just now: choose Check again",
     toolChecking: "Being checked: making sure it can be kept to palaia's own tools",
-    toolCheckIncomplete: "The check didn't finish; choose Check again",
+    toolCheckIncomplete: "The check didn't finish. Choose Check again.",
     toolCannotConfine: (reason: string) => `Can't be used: ${reason}`,
     toolCannotConfineNoReason: "Can't be used: palaia can't keep it from running other programs",
     apiTitle: "Use an API key instead",
@@ -98,7 +98,7 @@ export const modelMessages = defineMessages("model", {
     toolSignInUnknown:
       "Installiert. Die Anmeldung ließ sich gerade nicht prüfen: wähle „Erneut prüfen“",
     toolChecking: "Wird geprüft: ob es sich auf palaias eigene Tools beschränken lässt",
-    toolCheckIncomplete: "Prüfung nicht fertig geworden; wähl „Erneut prüfen“",
+    toolCheckIncomplete: "Prüfung nicht fertig geworden. Wähl „Erneut prüfen“.",
     toolCannotConfine: (reason: string) => `Nicht nutzbar: ${reason}`,
     toolCannotConfineNoReason: "Nicht nutzbar: palaia kann es nicht davon abhalten, andere Programme zu starten",
     apiTitle: "Stattdessen einen API-Schlüssel nutzen",
@@ -167,7 +167,7 @@ export const modelMessages = defineMessages("model", {
     toolSignInUnknown:
       "Instalada. No se pudo comprobar el inicio de sesión ahora mismo: elige «Comprobar de nuevo»",
     toolChecking: "Comprobando: que se pueda limitar a las herramientas propias de palaia",
-    toolCheckIncomplete: "La comprobación no terminó; elige «Comprobar de nuevo»",
+    toolCheckIncomplete: "La comprobación no terminó. Elige «Comprobar de nuevo».",
     toolCannotConfine: (reason: string) => `No se puede usar: ${reason}`,
     toolCannotConfineNoReason: "No se puede usar: palaia no puede impedir que ejecute otros programas",
     apiTitle: "Usar una clave de API en su lugar",
@@ -235,7 +235,7 @@ export const modelMessages = defineMessages("model", {
     toolSignInUnknown:
       "Installé. La connexion n'a pas pu être vérifiée à l'instant : choisis « Vérifier à nouveau »",
     toolChecking: "Vérification en cours : s'assurer qu'il peut être limité aux outils propres à palaia",
-    toolCheckIncomplete: "La vérification n'a pas abouti ; choisis « Vérifier à nouveau »",
+    toolCheckIncomplete: "La vérification n'a pas abouti. Choisis « Vérifier à nouveau ».",
     toolCannotConfine: (reason: string) => `Inutilisable : ${reason}`,
     toolCannotConfineNoReason: "Inutilisable : palaia ne peut pas l'empêcher de lancer d'autres programmes",
     apiTitle: "Utiliser une clé d'API à la place",
@@ -303,7 +303,7 @@ export const modelMessages = defineMessages("model", {
     toolSignInUnknown:
       "Installato. Non è stato possibile controllare l'accesso proprio ora: scegli «Controlla di nuovo»",
     toolChecking: "Controllo in corso: che si possa limitare agli strumenti di palaia",
-    toolCheckIncomplete: "Il controllo non si è concluso; scegli «Controlla di nuovo»",
+    toolCheckIncomplete: "Il controllo non si è concluso. Scegli «Controlla di nuovo».",
     toolCannotConfine: (reason: string) => `Non utilizzabile: ${reason}`,
     toolCannotConfineNoReason: "Non utilizzabile: palaia non può impedirgli di eseguire altri programmi",
     apiTitle: "Usa invece una chiave API",

@@ -91,7 +91,7 @@ export const importMessages = defineMessages("importMemories", {
     noMemoryText: "Create a memory first, then come back here.",
     errorTitle: "That didn't work",
     pollProblemTitle: "No answer from palaia just now",
-    pollProblemText: (reason: string) => `${reason} The import goes on anyway; this page keeps asking.`,
+    pollProblemText: (reason: string) => `${reason} The import goes on anyway. This page keeps asking.`,
     whichTool: "Which tool are your notes in?",
     otherTools: "From another tool",
     groups: ["AI apps", "Note apps", "Memory services", "Coding tools"],
@@ -143,7 +143,7 @@ export const importMessages = defineMessages("importMemories", {
     otherTool: (tool: string) =>
       `This server answers, but does not offer what palaia needs to read ${tool}. Check that the address belongs to ${tool} and that ${tool} is up to date.`,
     noSignIn: (reason: string) =>
-      `The tool lets nobody in without a sign-in, and palaia could not open one. If the tool gave you an access key, enter it here; otherwise check the address. Reason: ${reason}`,
+      `The tool lets nobody in without a sign-in, and palaia could not open one. If the tool gave you an access key, enter it here. Otherwise check the address. Reason: ${reason}`,
     workUpload: "Your file is on its way",
     workRead: "palaia is reading your notes",
     workCheck: "palaia is preparing the preview",
@@ -168,6 +168,7 @@ export const importMessages = defineMessages("importMemories", {
     whichText: "These files could come from more than one tool.",
     notReadTitle: (tool: string) => `${tool} was not read completely`,
     notCheckedTitle: "No preview yet",
+    lastTried: (when: string) => `Last tried: ${when}`,
     interrupted: "palaia was interrupted. Nothing was imported.",
     readAgain: "Read again",
     tryAgain: "Try again",
@@ -222,7 +223,7 @@ export const importMessages = defineMessages("importMemories", {
     noMemoryText: "Leg zuerst ein Gedächtnis an und komm dann hierher zurück.",
     errorTitle: "Das hat nicht geklappt",
     pollProblemTitle: "palaia hat gerade nicht geantwortet",
-    pollProblemText: (reason: string) => `${reason} Der Import läuft trotzdem weiter; diese Seite fragt weiter nach.`,
+    pollProblemText: (reason: string) => `${reason} Der Import läuft trotzdem weiter. Diese Seite fragt weiter nach.`,
     whichTool: "In welchem Tool sind deine Notizen?",
     otherTools: "Aus einem anderen Tool",
     groups: ["KI-Apps", "Notiz-Apps", "Gedächtnisdienste", "Programmierwerkzeuge"],
@@ -274,7 +275,7 @@ export const importMessages = defineMessages("importMemories", {
     otherTool: (tool: string) =>
       `Dieser Server antwortet, bietet aber nicht an, was palaia zum Lesen von ${tool} braucht. Prüf, ob die Adresse zu ${tool} gehört und ob ${tool} aktuell ist.`,
     noSignIn: (reason: string) =>
-      `Das Tool lässt niemanden ohne Anmeldung hinein, und palaia konnte keine öffnen. Hast du vom Tool einen Zugangsschlüssel bekommen, gib ihn hier ein; sonst prüf die Adresse. Grund: ${reason}`,
+      `Das Tool lässt niemanden ohne Anmeldung hinein, und palaia konnte keine öffnen. Hast du vom Tool einen Zugangsschlüssel bekommen, gib ihn hier ein. Sonst prüf die Adresse. Grund: ${reason}`,
     workUpload: "Deine Datei wird übertragen",
     workRead: "palaia liest deine Notizen",
     workCheck: "palaia bereitet die Vorschau vor",
@@ -299,6 +300,7 @@ export const importMessages = defineMessages("importMemories", {
     whichText: "Diese Dateien können aus mehr als einem Tool stammen.",
     notReadTitle: (tool: string) => `${tool} wurde nicht ganz gelesen`,
     notCheckedTitle: "Noch keine Vorschau",
+    lastTried: (when: string) => `Letzter Versuch: ${when}`,
     interrupted: "palaia wurde unterbrochen. Es wurde nichts importiert.",
     readAgain: "Noch einmal lesen",
     tryAgain: "Noch einmal versuchen",
@@ -353,7 +355,7 @@ export const importMessages = defineMessages("importMemories", {
     noMemoryText: "Crea primero una memoria y vuelve aquí.",
     errorTitle: "No ha funcionado",
     pollProblemTitle: "palaia no responde en este momento",
-    pollProblemText: (reason: string) => `${reason} La importación sigue de todos modos; esta página vuelve a preguntar.`,
+    pollProblemText: (reason: string) => `${reason} La importación sigue de todos modos. Esta página vuelve a preguntar.`,
     whichTool: "¿En qué herramienta están tus notas?",
     otherTools: "De otra herramienta",
     groups: ["Apps de IA", "Apps de notas", "Servicios de memoria", "Herramientas de programación"],
@@ -374,7 +376,7 @@ export const importMessages = defineMessages("importMemories", {
     dropTool: (max: string) => `Una carpeta en .zip o el archivo exportado. Hasta ${max}.`,
     chooseFile: "Elegir archivo",
     tooBig: (size: string, max: string) =>
-      `Este archivo pesa ${size}; palaia admite como máximo ${max} de una vez. Divide la exportación e importa las partes una tras otra.`,
+      `Este archivo pesa ${size}. palaia admite como máximo ${max} de una vez. Divide la exportación e importa las partes una tras otra.`,
     addressLabel: (tool: string) => `Dirección de ${tool}`,
     addressHint: "La misma dirección que usa tu app de IA.",
     serviceHint: "La dirección en la que responde tu servidor.",
@@ -405,7 +407,7 @@ export const importMessages = defineMessages("importMemories", {
     otherTool: (tool: string) =>
       `Este servidor responde, pero no ofrece lo que palaia necesita para leer ${tool}. Comprueba que la dirección sea de ${tool} y que ${tool} esté actualizado.`,
     noSignIn: (reason: string) =>
-      `La herramienta no deja entrar a nadie sin iniciar sesión, y palaia no pudo abrir un inicio de sesión. Si la herramienta te dio una clave de acceso, introdúcela aquí; si no, comprueba la dirección. Motivo: ${reason}`,
+      `La herramienta no deja entrar a nadie sin iniciar sesión, y palaia no pudo abrir un inicio de sesión. Si la herramienta te dio una clave de acceso, introdúcela aquí. Si no, comprueba la dirección. Motivo: ${reason}`,
     workUpload: "Tu archivo se está enviando",
     workRead: "palaia está leyendo tus notas",
     workCheck: "palaia está preparando la vista previa",
@@ -430,6 +432,7 @@ export const importMessages = defineMessages("importMemories", {
     whichText: "Estos archivos pueden venir de más de una herramienta.",
     notReadTitle: (tool: string) => `${tool} no se leyó por completo`,
     notCheckedTitle: "Aún no hay vista previa",
+    lastTried: (when: string) => `Último intento: ${when}`,
     interrupted: "palaia se interrumpió. No se importó nada.",
     readAgain: "Leer de nuevo",
     tryAgain: "Intentar de nuevo",
@@ -484,7 +487,7 @@ export const importMessages = defineMessages("importMemories", {
     noMemoryText: "Crée d'abord une mémoire, puis reviens ici.",
     errorTitle: "Ça n'a pas marché",
     pollProblemTitle: "palaia ne répond pas pour l'instant",
-    pollProblemText: (reason: string) => `${reason} L'import continue quand même ; cette page redemande.`,
+    pollProblemText: (reason: string) => `${reason} L'import continue quand même. Cette page redemande.`,
     whichTool: "Dans quel outil sont tes notes ?",
     otherTools: "Depuis un autre outil",
     groups: ["Apps d'IA", "Apps de notes", "Services de mémoire", "Outils de programmation"],
@@ -536,7 +539,7 @@ export const importMessages = defineMessages("importMemories", {
     otherTool: (tool: string) =>
       `Ce serveur répond, mais n'offre pas ce dont palaia a besoin pour lire ${tool}. Vérifie que l'adresse est bien celle de ${tool} et que ${tool} est à jour.`,
     noSignIn: (reason: string) =>
-      `L'outil ne laisse entrer personne sans connexion, et palaia n'a pas pu en ouvrir une. Si l'outil t'a donné une clé d'accès, saisis-la ici ; sinon, vérifie l'adresse. Raison : ${reason}`,
+      `L'outil ne laisse entrer personne sans connexion, et palaia n'a pas pu en ouvrir une. Si l'outil t'a donné une clé d'accès, saisis-la ici. Sinon, vérifie l'adresse. Raison : ${reason}`,
     workUpload: "Ton fichier est en cours d'envoi",
     workRead: "palaia lit tes notes",
     workCheck: "palaia prépare l'aperçu",
@@ -561,6 +564,7 @@ export const importMessages = defineMessages("importMemories", {
     whichText: "Ces fichiers peuvent venir de plusieurs outils.",
     notReadTitle: (tool: string) => `${tool} n'a pas été lu en entier`,
     notCheckedTitle: "Pas encore d'aperçu",
+    lastTried: (when: string) => `Dernier essai : ${when}`,
     interrupted: "palaia a été interrompu. Rien n'a été importé.",
     readAgain: "Relire",
     tryAgain: "Réessayer",
@@ -615,7 +619,7 @@ export const importMessages = defineMessages("importMemories", {
     noMemoryText: "Crea prima una memoria, poi torna qui.",
     errorTitle: "Non ha funzionato",
     pollProblemTitle: "palaia non risponde in questo momento",
-    pollProblemText: (reason: string) => `${reason} L'importazione continua comunque; questa pagina riprova.`,
+    pollProblemText: (reason: string) => `${reason} L'importazione continua comunque. Questa pagina riprova.`,
     whichTool: "In quale strumento sono le tue note?",
     otherTools: "Da un altro strumento",
     groups: ["App di IA", "App di note", "Servizi di memoria", "Strumenti di programmazione"],
@@ -667,7 +671,7 @@ export const importMessages = defineMessages("importMemories", {
     otherTool: (tool: string) =>
       `Questo server risponde, ma non offre ciò che serve a palaia per leggere ${tool}. Controlla che l'indirizzo sia di ${tool} e che ${tool} sia aggiornato.`,
     noSignIn: (reason: string) =>
-      `Lo strumento non fa entrare nessuno senza accesso, e palaia non è riuscito ad aprirne uno. Se lo strumento ti ha dato una chiave di accesso, inseriscila qui; altrimenti controlla l'indirizzo. Motivo: ${reason}`,
+      `Lo strumento non fa entrare nessuno senza accesso, e palaia non è riuscito ad aprirne uno. Se lo strumento ti ha dato una chiave di accesso, inseriscila qui. Altrimenti controlla l'indirizzo. Motivo: ${reason}`,
     workUpload: "Il tuo file è in arrivo",
     workRead: "palaia sta leggendo le tue note",
     workCheck: "palaia sta preparando l'anteprima",
@@ -692,6 +696,7 @@ export const importMessages = defineMessages("importMemories", {
     whichText: "Questi file possono venire da più strumenti.",
     notReadTitle: (tool: string) => `${tool} non è stato letto per intero`,
     notCheckedTitle: "Ancora nessuna anteprima",
+    lastTried: (when: string) => `Ultimo tentativo: ${when}`,
     interrupted: "palaia è stato interrotto. Non è stato importato nulla.",
     readAgain: "Leggi di nuovo",
     tryAgain: "Riprova",

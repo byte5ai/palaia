@@ -39,7 +39,7 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
     olderApproved: (version: number) => `Version ${version} keeps running until then.`,
     notSynced: "Not synced yet",
     newerVersion: (version: number, approved: number | null) =>
-      `Version ${version} reaches this computer at its next sync; a changed command then needs approval there.` +
+      `Version ${version} reaches this computer at its next sync. A changed command then needs approval there.` +
       (approved === null ? "" : ` Version ${approved} is approved there now.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Delete",
@@ -111,7 +111,7 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
     olderApproved: (version: number) => `Bis dahin läuft Version ${version} weiter.`,
     notSynced: "Noch nicht abgeglichen",
     newerVersion: (version: number, approved: number | null) =>
-      `Version ${version} kommt beim nächsten Abgleich auf diesen Computer; ein geänderter Befehl muss dort dann freigegeben werden.` +
+      `Version ${version} kommt beim nächsten Abgleich auf diesen Computer. Ein geänderter Befehl muss dort dann freigegeben werden.` +
       (approved === null ? "" : ` Dort ist jetzt Version ${approved} freigegeben.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Löschen",
@@ -184,7 +184,7 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
     olderApproved: (version: number) => `Hasta entonces sigue la versión ${version}.`,
     notSynced: "Aún sin sincronizar",
     newerVersion: (version: number, approved: number | null) =>
-      `La versión ${version} llega a este ordenador en su próxima sincronización; un comando modificado necesita entonces aprobación allí.` +
+      `La versión ${version} llega a este ordenador en su próxima sincronización. Un comando modificado necesita entonces aprobación allí.` +
       (approved === null ? "" : ` Ahora está aprobada allí la versión ${approved}.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Eliminar",
@@ -257,7 +257,7 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
     olderApproved: (version: number) => `D'ici là, la version ${version} continue de tourner.`,
     notSynced: "Pas encore synchronisé",
     newerVersion: (version: number, approved: number | null) =>
-      `La version ${version} arrive sur cet ordinateur à sa prochaine synchronisation ; une commande modifiée doit alors y être approuvée.` +
+      `La version ${version} arrive sur cet ordinateur à sa prochaine synchronisation. Une commande modifiée doit alors y être approuvée.` +
       (approved === null ? "" : ` La version ${approved} y est approuvée pour le moment.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Supprimer",
@@ -330,7 +330,7 @@ export const hooksTabMessages = defineMessages("agentRulesHooks", {
     olderApproved: (version: number) => `Fino ad allora continua la versione ${version}.`,
     notSynced: "Non ancora sincronizzato",
     newerVersion: (version: number, approved: number | null) =>
-      `La versione ${version} arriva su questo computer alla prossima sincronizzazione; un comando modificato va poi approvato lì.` +
+      `La versione ${version} arriva su questo computer alla prossima sincronizzazione. Un comando modificato va poi approvato lì.` +
       (approved === null ? "" : ` Ora lì è approvata la versione ${approved}.`),
     stateWhere: (computer: string, app: string) => `${computer} · ${app}`,
     delete: "Elimina",
