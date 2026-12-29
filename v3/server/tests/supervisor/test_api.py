@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import stat
@@ -356,3 +357,68 @@ async def test_the_hub_tells_a_busy_supervisor_from_one_that_is_not_there(
     with pytest.raises(SupervisorUnavailable) as raised:
         await client.status("browser")
     assert isinstance(raised.value, SupervisorBusy) is busy
+
+
+async def test_the_hub_reads_what_the_add_ons_use_of_their_memory(
+    engine: DockerEngine, fake_docker: FakeDocker, tmp_path: Path
+) -> None:
+    """Issue #1350: running add-ons only, the file cache left out, shared
+    memory counted, and each kill for lack of memory once."""
+    (tmp_path / "token").write_text(TOKEN, encoding="utf-8")
+    supervisor = AddonSupervisor(engine, hub_container=None)
+    await supervisor.start()
+    app = build_supervisor_app(supervisor, token=TOKEN)
+    client = SupervisorClient(tmp_path, transport=httpx.ASGITransport(app=app))
+    for key in ("browser", "phone", "x"):
+        await client.apply(key, AddonSpec(image=IMAGE, port=8931))
+    await client.stop("x")
+    limit = 1024**3
+    fake_docker.stats["palaia-addon-browser"] = {
+        "memory_stats": {
+            "usage": 700,
+            "limit": limit,
+            "stats": {"file": 300, "shmem": 50, "anon": 400},
+        }
+    }
+    fake_docker.stats["palaia-addon-phone"] = {
+        "memory_stats": {
+            "usage": 500,
+            "limit": limit,
+            "stats": {"total_cache": 100, "total_shmem": 0},
+        }
+    }
+    first = await client.memory()
+    assert first is not None
+    assert [(a.key, a.used, a.limit) for a in first.addons] == [
+        ("browser", 450, limit),
+        ("phone", 400, limit),
+    ]
+    assert first.out_of_memory == []
+
+    fake_docker.ooms = [
+        (first.at - 100, "palaia-addon-browser"),
+        (first.at - 5, "palaia-addon-phone"),
+    ]
+    later = await client.memory(since=first.at - 10)
+    assert later is not None and later.out_of_memory == ["phone"]
+
+
+async def test_an_older_supervisor_reports_no_memory_and_refuses_a_limit(tmp_path: Path) -> None:
+    (tmp_path / "token").write_text(TOKEN, encoding="utf-8")
+    bodies: list[dict[str, object]] = []
+
+    def older(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(404, json={"detail": "Not Found"})
+        body = json.loads(request.content)
+        bodies.append(body)
+        if "memory_mb" in body:
+            return httpx.Response(422, json={"detail": "extra_forbidden"})
+        return httpx.Response(200, json={"key": "browser", "state": "running"})
+
+    client = SupervisorClient(tmp_path, transport=httpx.MockTransport(older))
+    assert await client.memory() is None
+    await client.apply("browser", AddonSpec(image=IMAGE, port=8931))
+    assert "memory_mb" not in bodies[0]
+    with pytest.raises(SupervisorRequestError, match="Update palaia"):
+        await client.apply("phone", AddonSpec(image=IMAGE, port=8000, memory_mb=2048))

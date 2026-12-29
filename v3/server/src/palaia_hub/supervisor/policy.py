@@ -44,6 +44,10 @@ SPEC_LABEL = "ai.palaia.spec"
 #: with (SPEC-709); absent without one. It is not part of the spec label:
 #: the spec's fingerprint is the hub's approval identity, the route is not.
 ROUTE_LABEL = "ai.palaia.route"
+#: Label carrying the memory limit in MiB an add-on asked for (#1351); absent
+#: without one. Not part of the spec label either: a palaia from before it,
+#: after going back, must still know the add-on as the approved one.
+MEMORY_LABEL = "ai.palaia.memory-mb"
 #: Labels carrying the declared MCP and web-view ports.
 PORT_LABEL = "ai.palaia.port"
 WEB_PORT_LABEL = "ai.palaia.web-port"
@@ -65,6 +69,11 @@ EGRESS_NETWORK = "palaia-addons-egress"
 
 #: Fixed ceilings (the hub's own posture, issue #350).
 MEMORY_BYTES = 1024 * 1024 * 1024
+#: What an add-on may ask for instead, in MiB (issue #1351): a full browser
+#: needs more than :data:`MEMORY_BYTES`. The upper end keeps one add-on from
+#: taking a small server's whole memory.
+MIN_MEMORY_MB = 128
+MAX_MEMORY_MB = 4096
 PIDS_LIMIT = 512
 SHM_BYTES = 256 * 1024 * 1024
 TMPFS_OPTIONS = "rw,nosuid,nodev,size=512m"
@@ -165,6 +174,8 @@ class AddonSpec(BaseModel):
     network: bool = False
     #: The ``filesystem`` permission: a writable root filesystem.
     writable_root: bool = False
+    #: Its memory limit in MiB; ``None``: :data:`MEMORY_BYTES`.
+    memory_mb: int | None = Field(default=None, ge=MIN_MEMORY_MB, le=MAX_MEMORY_MB)
     #: The network route (SPEC-709); ``None``: the add-on's egress, if it
     #: has the ``network`` permission, is the shared egress network.
     route: AddonRoute | None = None
@@ -194,8 +205,13 @@ class AddonSpec(BaseModel):
         The route is left out: the fingerprint is what the hub approved and
         records, and a route change must not make an approved add-on look
         unapproved. The route has its own label (:data:`ROUTE_LABEL`).
+        So is the memory limit (:data:`MEMORY_LABEL`).
         """
-        return _hash(self.model_dump(exclude={"route"}))
+        return _hash(self.model_dump(exclude={"route", "memory_mb"}))
+
+    def memory_bytes(self) -> int:
+        """The memory limit the container gets."""
+        return MEMORY_BYTES if self.memory_mb is None else self.memory_mb * 1024 * 1024
 
     def route_fingerprint(self) -> str | None:
         return None if self.route is None else self.route.fingerprint()
@@ -217,6 +233,8 @@ def labels(key: str, *, spec: AddonSpec | None = None) -> dict[str, str]:
         route = spec.route_fingerprint()
         if route is not None:
             result[ROUTE_LABEL] = route
+        if spec.memory_mb is not None:
+            result[MEMORY_LABEL] = str(spec.memory_mb)
     return result
 
 
@@ -247,8 +265,8 @@ def container_create_body(key: str, spec: AddonSpec) -> dict[str, Any]:
             "ReadonlyRootfs": not spec.writable_root,
             "Tmpfs": {"/tmp": TMPFS_OPTIONS},
             "ShmSize": SHM_BYTES,
-            "Memory": MEMORY_BYTES,
-            "MemorySwap": MEMORY_BYTES,
+            "Memory": spec.memory_bytes(),
+            "MemorySwap": spec.memory_bytes(),
             "PidsLimit": PIDS_LIMIT,
             "Init": True,
             "NetworkMode": network,
@@ -650,6 +668,7 @@ __all__ = [
     "GATEWAY_MAX_CONFIG",
     "GATEWAY_USER",
     "JOB_NETWORK_LABEL",
+    "MEMORY_LABEL",
     "ROUTE_LABEL",
     "AddonRoute",
     "JobRoute",

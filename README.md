@@ -42,8 +42,8 @@ Think Home Assistant, for your AI tools.
 
 > [!NOTE]
 > **palaia v3 is here (`3.0.1`).** Something not working? [Tell us](https://github.com/byte5ai/palaia/issues).
-> Want to try what comes next? The test version of the next release is `3.1.0-rc6`
-> ([what is new and how to get it](v3/docs/release-notes/3.1.0-rc6.md)).
+> Want to try what comes next? The test version of the next release is `3.1.0-rc7`
+> ([what is new and how to get it](v3/docs/release-notes/3.1.0-rc7.md)).
 > palaia v2 is [retired](#already-using-palaia-v2) and gets critical fixes only.
 
 ## What it does for you

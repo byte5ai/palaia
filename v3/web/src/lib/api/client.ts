@@ -1227,7 +1227,13 @@ export interface MarketEntry {
   config_schema: MarketConfigSchema | null;
   permissions: string[];
   /** Where a container add-on serves MCP (ADR-008); absent for other kinds. */
-  container?: { port: number; path: string; web_port: number | null } | null;
+  container?: {
+    port: number;
+    path: string;
+    web_port: number | null;
+    /** What it may use, when it asks for more than palaia's 1 GB (issue 1351). */
+    memory_mb?: number | null;
+  } | null;
   maintainer: string;
   /** Reviewed by palaia: only ever true for palaia's official add-ons. */
   verified: boolean;
@@ -1357,6 +1363,24 @@ export interface UpstreamSignInFinish {
   sign_in: UpstreamSignIn;
 }
 
+/** `palaia_hub.market.addon_memory.AddonMemoryOut`: bytes. */
+export interface AddonMemory {
+  used: number;
+  limit: number;
+  /** Close to its limit. */
+  high: boolean;
+  /** When the server last ended a part of it for lack of memory. */
+  ran_out_at: number | null;
+}
+
+/** `GET /api/memory-use` (issue 1350). */
+export interface MemoryUse {
+  /** `null` where the system does not say. */
+  server: { total: number; available: number; low: boolean } | null;
+  /** The running container add-ons, the largest first. */
+  addons: (AddonMemory & { upstream_key: string; name: string })[] | null;
+}
+
 export interface ConsentToken {
   token: string;
   expires_at: number;
@@ -1397,6 +1421,8 @@ export interface InstalledAddon {
   tool_count?: number | null;
   /** What the add-on keeps on this server, in a few words. */
   data_note?: string | null;
+  /** What a running container add-on uses of its memory. */
+  memory?: AddonMemory | null;
 }
 
 /** The data of a removed add-on, kept for a later install. */
@@ -2014,7 +2040,7 @@ export interface ConsolidationChange {
   targets: string[];
   /** The model's reason, shown as given. */
   reason: string;
-  /** e.g. "Merged “Rate limits (old)” into “Rate limits”" (English, from the hub). */
+  /** e.g. "Merged “Rate limits (old)” into “Rate limits”" (in the language of the request). */
   summary: string;
   undone: boolean;
   undone_at: string | null;
@@ -2032,6 +2058,15 @@ export interface ConsolidationCounts {
   rejected: number;
 }
 
+/** A group of notes a run looked at and left as it was. */
+export interface ConsolidationLeft {
+  notes: { path: string; permalink: string; title: string; checksum: string }[];
+  /** The model's words; empty when it gave none or `rejected`. */
+  reason: string;
+  /** The model had a plan that did not pass the hub's checks. */
+  rejected: boolean;
+}
+
 export interface ConsolidationRun {
   id: string;
   vault: string;
@@ -2043,10 +2078,17 @@ export interface ConsolidationRun {
   finished_at: string | null;
   /** Which model judged. */
   model: string;
-  /** One line, in English, from the hub. */
+  /** One line, in English, for AI apps; the page says `counts` itself. */
   summary: string;
   counts: ConsolidationCounts;
+  /** In the language of the request. */
   error: string | null;
+  /** How many groups the run found and how many of them it judged; the
+   * others wait for the next run. Both 0 for a run of an earlier palaia. */
+  found: number;
+  judged: number;
+  /** What the run left as it was; empty in the list answer, like `changes`. */
+  left: ConsolidationLeft[];
   /** The memory's identity when the run started; a memory created anew
    * under the same name has another one (the run never touches it). */
   memory_id?: string | null;
@@ -2380,7 +2422,9 @@ export interface CredentialRule {
   used_today: number;
 }
 
-export type CredentialRuleInput = Omit<CredentialRule, "used_today" | "id"> & { id?: string };
+export type CredentialRuleInput = Omit<CredentialRule, "used_today" | "id"> & {
+  id?: string;
+};
 
 export interface CredentialGrant {
   kind: "device" | "profile";
@@ -3096,6 +3140,7 @@ export const api = {
     },
   ) =>
     postJson<InstalledAddon>(`/api/market/entry/${seg(entryId)}/install`, body),
+  memoryUse: () => getJson<MemoryUse>("/api/memory-use"),
   listInstalledAddons: () => getJson<InstalledAddon[]>("/api/market/installed"),
   installedAddonRoute: (upstreamKey: string) =>
     getJson<{ route?: AddonRoute | null }>(

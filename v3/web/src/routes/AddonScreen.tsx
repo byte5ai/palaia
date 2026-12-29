@@ -94,7 +94,7 @@ function AddonPage({ upstreamKey }: { upstreamKey: string }) {
           {t.connecting}
         </p>
       ) : native ? (
-        <PhoneControls path={path} onNoControls={showScreen} />
+        <PhoneControls path={path} upstreamKey={addon?.upstream_key} onNoControls={showScreen} />
       ) : (
         <AddonScreenViewer
           path={path}

@@ -10,6 +10,24 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## 3.1.0-rc7 — 2026-12-29
+
+- **palaia watches the memory of the server and of every add-on.** The Overview shows
+  how much is free, Add-ons › Installed what each add-on uses of its limit. palaia
+  notifies you when the server or an add-on is almost out of memory, and when the
+  server ended a part of an add-on for that reason.
+- **An add-on can ask for more memory than 1 GB.** The dialog before an install says
+  how much, and warns when the server has less than that free.
+- **Phone (Beta) gets 2 GB**, so ChatGPT loads in it. Its page says step by step what to
+  do in ChatGPT, right above the window. **Restart ChatGPT** helps when the window
+  stays empty or hangs, and you stay signed in.
+- **Tidying up gets through a memory.** A run looks at up to 200 groups of notes instead
+  of stopping after 50, files imported notes more readily, and looks once more at what
+  it left alone before.
+- **The journal under Memories › Tidying up says what came of a run**, in your language:
+  how far it is, what palaia suggested or changed, what it left as it was and why,
+  and how much follows the next time.
+
 ## 3.1.0-rc6 — 2026-12-29
 
 - **Imported notes keep their titles exactly as they were**, with every version and

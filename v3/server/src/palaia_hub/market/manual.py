@@ -115,6 +115,11 @@ class ManualEntryStore:
 
     def add(self, payload: ManualEntryCreate) -> MarketEntry:
         entry_dict = payload.model_dump(mode="json")
+        container = entry_dict.get("container")
+        if container is not None and container.get("memory_mb") is None:
+            # A palaia from before #1351 refuses the field, and with it the
+            # whole list, after the owner went back to it.
+            container.pop("memory_mb", None)
         with self._lock:
             existing = self._conn.execute(
                 "SELECT entry_json FROM manual_entries WHERE id = ?", (payload.id,)

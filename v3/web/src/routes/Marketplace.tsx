@@ -63,6 +63,7 @@ import type {
   GatewayProfile,
   GatewayUpstream,
   HiddenMarketEntry,
+  AddonMemory,
   InstalledAddon,
   KeptAddonData,
   MarketConfigSchema,
@@ -74,7 +75,7 @@ import type {
 import { api, ApiError } from "../lib/api/client";
 import { docsUrl } from "../lib/docs";
 import { describeApiError } from "../lib/errors";
-import { shortDate } from "../lib/format";
+import { memorySize, shortDate } from "../lib/format";
 import { useLocale, useMessages } from "../lib/i18n";
 import { SEARCH_DEBOUNCE_MS, useDebouncedValue } from "../lib/useDebouncedValue";
 import {
@@ -268,6 +269,7 @@ function InstallPanel({
   // ADR-008: when what it would run changed, the new version or address is
   // shown.
   const [changed, setChanged] = useState(false);
+  const needs = useMemoryNeeds(plan?.entry.container?.memory_mb);
   const schema = plan?.config_schema ?? null;
   const missing = missingRequiredFields(schema, config);
 
@@ -474,6 +476,12 @@ function InstallPanel({
                     {t.needsAccess(permissionWords(plan.permissions, t))}
                   </li>
                 ) : null}
+                {needs.size ? <li data-testid="install-memory">{needs.size}</li> : null}
+                {needs.short ? (
+                  <li className="addons-row__warn" data-testid="install-memory-short">
+                    {needs.short}
+                  </li>
+                ) : null}
                 {plan.sign_in ? <li data-testid="install-sign-in">{t.needsSignIn}</li> : null}
               </>
             ) : (
@@ -625,6 +633,7 @@ function UpdateSummary({
   const showImage =
     moved || !isReviewed(update.entry) || version === null || version === imageVersion(addon.installed_ref);
   const { kept, dropped, added, changed } = update.settings;
+  const needs = useMemoryNeeds(update.entry.container?.memory_mb, addon.memory);
   const first = requiredFirst(addon, update);
   const mustSet = requiredNew(added, update.schema).filter((name) => !first.includes(name));
   return (
@@ -656,6 +665,8 @@ function UpdateSummary({
           <p role="alert">{t.updateChanged(settingTitles(changed, update.schema, addon.config_schema))}</p>
         ) : null}
       </div>
+      {needs.size ? <p data-testid="update-memory">{needs.size}</p> : null}
+      {needs.short ? <p role="alert">{needs.short}</p> : null}
       {moved ? (
         <p role="alert" data-testid="update-source">
           {t.updateNewSource(now, before)}
@@ -949,6 +960,60 @@ function RouteLine({ route }: { route: AddonRoute }) {
   );
 }
 
+/** Issue 1351: how much memory an add-on may use, where its listing says so,
+ * and a warning when the server has less than that left. */
+function useMemoryNeeds(
+  neededMb: number | null | undefined,
+  now?: AddonMemory | null,
+): { size: string | null; short: string | null } {
+  const t = useMessages(marketplaceMessages);
+  const locale = useLocale();
+  const [free, setFree] = useState<number | null>(null);
+  useEffect(() => {
+    if (!neededMb) return;
+    let cancelled = false;
+    api
+      .memoryUse()
+      .then((use) => {
+        if (!cancelled) setFree(use.server?.available ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [neededMb]);
+  if (!neededMb) return { size: null, short: null };
+  const needed = neededMb * 1024 * 1024;
+  // An update takes the place of what runs now.
+  const short = free !== null && free + (now?.used ?? 0) < needed;
+  return {
+    size: t.needsMemory(memorySize(needed, locale)),
+    short: short ? t.serverShort(memorySize(free, locale)) : null,
+  };
+}
+
+/** Issue 1350: what the add-on uses of its memory, and whether it ran out. */
+function MemoryLine({ memory }: { memory: AddonMemory }) {
+  const t = useMessages(marketplaceMessages);
+  const locale = useLocale();
+  const use = t.memoryRow(memorySize(memory.used, locale), memorySize(memory.limit, locale));
+  return (
+    <>
+      <span
+        className={memory.high ? "addons-row__warn" : "addons-row__line"}
+        data-testid="addon-memory"
+      >
+        {memory.high ? `${use} · ${t.memoryHigh}` : use}
+      </span>
+      {memory.ran_out_at ? (
+        <span className="addons-row__warn" data-testid="addon-ran-out">
+          {t.memoryRanOut}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /** The pending update the owner is looking at (ADR-008: the new version
  * runs only after the owner saw it and agreed). */
 interface PendingUpdate {
@@ -1187,6 +1252,7 @@ function InstalledRow({
               </span>
             )}
             {route && route.route !== "direct" ? <RouteLine route={route} /> : null}
+            {addon.memory ? <MemoryLine memory={addon.memory} /> : null}
             {addon.profiles.length === 0 ? (
               <span className="addons-row__warn" data-testid="addon-no-tool-set">
                 {t.noToolSetRow}
@@ -1429,9 +1495,10 @@ function RemoveEntryButton({
   const t = useMessages(marketplaceMessages);
   const toast = useToast();
   // The entry the dialog shows, as for kept data.
-  const [confirming, setConfirming] = useState<{ entry: MarketEntry; revision: string } | null>(
-    null,
-  );
+  const [confirming, setConfirming] = useState<{
+    entry: MarketEntry;
+    revision: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function remove() {

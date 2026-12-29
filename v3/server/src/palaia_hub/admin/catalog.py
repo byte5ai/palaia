@@ -389,6 +389,7 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
         addons = await context.maybe("GET", "/api/market/installed")
         backups = await context.maybe("GET", "/api/backup/targets")
         setup = await context.maybe("GET", "/api/setup") or {}
+        memory_use = await context.maybe("GET", "/api/memory-use") or {}
         live = [t for t in tokens if not t.get("revoked_at")]
         return {
             "version": info.get("version"),
@@ -421,9 +422,12 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
                     "name": a.get("name"),
                     "up": a.get("up"),
                     "update_available": a.get("update_available"),
+                    "memory_use": a.get("memory"),
                 }
                 for a in addons
             ],
+            # Bytes; `low` when the server has hardly any free memory left.
+            "server_memory": memory_use.get("server"),
             "backups": None
             if backups is None
             else [
@@ -444,7 +448,7 @@ def status_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             description=(
                 "How this palaia is doing, in one answer: version, update, operating mode, "
                 "memories, connections, add-ons, last backups, whether a restart is due, and "
-                "problems found at start."
+                "problems found at start. Also the server's free memory and what each add-on uses."
             ),
             parameters=object_schema({}),
             handler=status,
@@ -1574,7 +1578,7 @@ def addons_family(toolkit: AdminToolkit) -> list[AdminToolSpec]:
             family="add-ons",
             description=(
                 "The installed add-ons (MCP servers palaia runs or connects to): running or "
-                "not, update available, tool sets."
+                "not, update available, tool sets, memory use."
             ),
             parameters=object_schema({}),
             handler=list_addons,

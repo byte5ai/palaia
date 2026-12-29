@@ -91,6 +91,8 @@ class ContainerRuntime(BaseModel):
     port: int = Field(ge=1, le=65535)
     path: str = Field(default="/mcp", pattern=r"^/[A-Za-z0-9._~/-]*$", max_length=200)
     web_port: int | None = Field(default=None, ge=1, le=65535)
+    #: The memory limit it needs, in MiB (#1351); ``None``: 1 GiB.
+    memory_mb: int | None = Field(default=None, ge=128, le=4096)
 
 
 class OptionTranslation(BaseModel):

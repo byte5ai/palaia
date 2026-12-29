@@ -36,6 +36,7 @@ from .profile import allowed_session_tools
 from .service import ConsolidationService, EngineFor, Publish
 from .store import FILENAME as CONSOLIDATION_DB
 from .store import ConsolidationStore
+from .texts import MODEL_COMMAND, MODEL_NONE, MODEL_OF_HUB, MODEL_TOOL_SUFFIX
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,6 @@ PROVIDER_LABELS: Mapping[str, str] = {
     "xai": "xAI",
     "openai_compatible": "OpenAI-compatible",
 }
-HUB_CHOICE_LABEL = "The model from Settings > Model"
 
 
 def model_label(runner: ModelSessionRunner) -> str:
@@ -61,12 +61,12 @@ def model_label(runner: ModelSessionRunner) -> str:
     resolution = runner.resolve()
     current = runner.selection.current
     if resolution == "tool" and current.tool is not None:
-        return f"{TOOL_LABELS.get(current.tool, current.tool)} (AI tool on the palaia server)"
+        return TOOL_LABELS.get(current.tool, current.tool) + MODEL_TOOL_SUFFIX
     if resolution == "api" and current.api is not None:
         return f"{PROVIDER_LABELS.get(current.api.provider, current.api.provider)} API"
     if resolution in ("override", "default"):
-        return "The command configured for the curator"
-    return "No model chosen"
+        return MODEL_COMMAND
+    return MODEL_NONE
 
 
 def runner_settings(hub: ModelSettings, runner: str | None) -> ModelSettings:
@@ -158,10 +158,8 @@ def build_consolidation(
         return runner.active(), model_label(runner)
 
     def runner_options() -> list[tuple[str | None, str]]:
-        options: list[tuple[str | None, str]] = [(None, HUB_CHOICE_LABEL)]
-        options += [
-            (name, f"{TOOL_LABELS[name]} (AI tool on the palaia server)") for name in TOOL_NAMES
-        ]
+        options: list[tuple[str | None, str]] = [(None, MODEL_OF_HUB)]
+        options += [(name, TOOL_LABELS[name] + MODEL_TOOL_SUFFIX) for name in TOOL_NAMES]
         api = selection.current.api
         if api is not None:
             options.append(("api", f"{PROVIDER_LABELS.get(api.provider, api.provider)} API"))
@@ -228,7 +226,6 @@ def connect_import_jobs(service: ConsolidationService, jobs: ImportJobManager) -
 
 
 __all__ = [
-    "HUB_CHOICE_LABEL",
     "build_consolidation",
     "connect_import_jobs",
     "model_label",

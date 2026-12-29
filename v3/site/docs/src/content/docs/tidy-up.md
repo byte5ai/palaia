@@ -81,8 +81,9 @@ notes changes.
   **To file** are filed by palaia's background process, see
   [Your memory](/memory/).
 - **It makes at most 50 changes per run** (you can set from 1 to 500), and
-  asks the model about at most that many groups. The rest waits for the
-  next run, also a group whose changes don't fit what is left of a run.
+  asks the model about at most 200 groups, or as many as the changes you
+  allow if that is more. The rest waits for the next run, also a group
+  whose changes don't fit what is left of a run.
 - **It never writes over a newer edit.** If you or one of your apps change
   a note while palaia looks at it, palaia leaves the note and looks again
   next time. A suggestion you approve later is not applied if one of its
@@ -91,8 +92,10 @@ notes changes.
 ## The journal and undo
 
 Every run appears in the journal under **Memories › Tidying up**, newest
-first, and as a note in `meta/consolidation/`. Open a run to see each change
-with the model's reason. **Undo** reverts one change or the whole run.
+first, with how many groups palaia looked at and how many wait for the next
+run. A run that changed something is also a note in `meta/consolidation/`.
+**Show details** lists each change and what stayed as it was, both with the
+model's reason. **Undo** reverts one change or the whole run.
 
 palaia undoes a change only if nobody edited the note since. If you or an
 AI app changed it afterwards, the undo is refused and tells you which later

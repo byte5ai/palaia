@@ -884,6 +884,27 @@ describe("Overview — a palaia agent keeps failing (issue 1288)", () => {
     await waitFor(() => expect(screen.queryByTestId("agents-failing")).toBeNull());
   });
 
+  it("says how much memory the server has left, and warns when it is little", async () => {
+    mockApi();
+    const GB = 1024 ** 3;
+    const use = vi
+      .spyOn(api, "memoryUse")
+      .mockResolvedValue({ server: { total: 8 * GB, available: 5.2 * GB, low: false }, addons: null });
+    const { unmount } = mount();
+    expect(await screen.findByText("5.2 GB of 8 GB RAM free")).toBeInTheDocument();
+    expect(screen.queryByTestId("memory-low")).toBeNull();
+    unmount();
+
+    use.mockResolvedValue({ server: { total: 8 * GB, available: 0.5 * GB, low: true }, addons: null });
+    mount();
+    const notice = await screen.findByTestId("memory-low");
+    expect(notice).toHaveTextContent("512 MB of 8 GB are free.");
+    expect(within(notice).getByRole("link", { name: "Open add-ons" })).toHaveAttribute(
+      "href",
+      "/add-ons",
+    );
+  });
+
   it("names every one of them when several do", async () => {
     mockApi({ agents: [agent("page-watch", true), agent("daily-digest", true)] });
     mount();

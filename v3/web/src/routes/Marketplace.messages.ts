@@ -55,6 +55,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "Running",
     notRunning: "Not running",
+    memoryRow: (used: string, limit: string) => `RAM: ${used} of ${limit}`,
+    memoryHigh: "almost full",
+    memoryRanOut: "It ran out of memory. A part of the add-on was ended.",
+    needsMemory: (size: string) => `Uses up to ${size} of memory.`,
+    serverShort: (free: string) =>
+      `Only ${free} of memory are free on this server. The add-on may run slowly or stop.`,
     routeLabel: "Route",
     routeDirect: "this server's own connection",
     routeProxy: "Proxy",
@@ -232,6 +238,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "Läuft",
     notRunning: "Läuft nicht",
+    memoryRow: (used: string, limit: string) => `Speicher: ${used} von ${limit}`,
+    memoryHigh: "fast voll",
+    memoryRanOut: "Der Speicher war voll. Ein Teil des Add-ons wurde beendet.",
+    needsMemory: (size: string) => `Nutzt bis zu ${size} Speicher.`,
+    serverShort: (free: string) =>
+      `Auf diesem Server sind nur ${free} Speicher frei. Das Add-on läuft vielleicht langsam oder bricht ab.`,
     routeLabel: "Weg ins Internet",
     routeDirect: "die eigene Verbindung dieses Servers",
     routeProxy: "Proxy",
@@ -411,6 +423,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "En marcha",
     notRunning: "Detenido",
+    memoryRow: (used: string, limit: string) => `RAM: ${used} de ${limit}`,
+    memoryHigh: "casi llena",
+    memoryRanOut: "Se quedó sin memoria. Se cerró una parte del complemento.",
+    needsMemory: (size: string) => `Usa hasta ${size} de memoria.`,
+    serverShort: (free: string) =>
+      `En este servidor solo quedan ${free} de memoria libres. El complemento puede ir lento o detenerse.`,
     routeLabel: "Ruta",
     routeDirect: "la conexión propia de este servidor",
     routeProxy: "Proxy",
@@ -594,6 +612,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "En marche",
     notRunning: "À l'arrêt",
+    memoryRow: (used: string, limit: string) => `RAM : ${used} sur ${limit}`,
+    memoryHigh: "presque pleine",
+    memoryRanOut: "La mémoire était pleine. Une partie du module a été arrêtée.",
+    needsMemory: (size: string) => `Utilise jusqu'à ${size} de mémoire.`,
+    serverShort: (free: string) =>
+      `Il ne reste que ${free} de mémoire libre sur ce serveur. Le module peut être lent ou s'arrêter.`,
     routeLabel: "Itinéraire",
     routeDirect: "la connexion propre à ce serveur",
     routeProxy: "Proxy",
@@ -773,6 +797,12 @@ export const marketplaceMessages = defineMessages("marketplace", {
 
     running: "In esecuzione",
     notRunning: "Non in esecuzione",
+    memoryRow: (used: string, limit: string) => `RAM: ${used} su ${limit}`,
+    memoryHigh: "quasi piena",
+    memoryRanOut: "La memoria era piena. Una parte del componente è stata chiusa.",
+    needsMemory: (size: string) => `Usa fino a ${size} di memoria.`,
+    serverShort: (free: string) =>
+      `Su questo server sono liberi solo ${free} di memoria. Il componente può essere lento o fermarsi.`,
     routeLabel: "Percorso",
     routeDirect: "la connessione propria di questo server",
     routeProxy: "Proxy",

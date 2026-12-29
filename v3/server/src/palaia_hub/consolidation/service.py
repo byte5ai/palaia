@@ -37,7 +37,7 @@ from typing import Any
 
 from ..curator.models import SessionResult
 from ..curator.session import SessionRequest, SessionRunner
-from ..i18n import Text
+from ..i18n import Text, text_from_json
 from ..vault import Note, VaultEngine, VaultError
 from ..vault.links import iter_links
 from .apply import ApplyFailed, GroupChanged, PlanApplier, UndoRefused, attribution, now_iso
@@ -60,6 +60,7 @@ from .models import (
     ConsolidationPlan,
     ConsolidationSettings,
     ImportAnswer,
+    LeftGroup,
     MergeOp,
     MoveOp,
     PlanParseError,
@@ -71,7 +72,7 @@ from .models import (
     parse_plan_output,
 )
 from .ops import merged_body, moved_path
-from .prompt import build_prompt
+from .prompt import PROMPT_VERSION, build_prompt
 from .store import ConsolidationStore
 from .texts import TEXTS as _T
 
@@ -81,6 +82,9 @@ logger = logging.getLogger("palaia_hub.consolidation.service")
 FAILURES_BEFORE_FINDING = 3
 #: Failed sessions in a row inside one run before the run gives up.
 SESSION_FAILURES_BEFORE_STOP = 3
+#: The most groups one run asks the model about (more only when the person
+#: allows more changes than this). The rest waits for the next run.
+GROUPS_PER_RUN = 200
 #: Seconds between checks for a running import / a due schedule.
 POLL_SECONDS = 5.0
 #: The store's state key an import outside the hub (the ``palaia import``
@@ -252,9 +256,21 @@ class ConsolidationService:
             "runner_options": [
                 {"value": value, "label": text} for value, text in self._runner_options()
             ],
-            "paused": self.store.get_state(vault, "paused"),
+            "paused": self._paused(vault),
             "last_run": runs[0].model_dump() if runs else None,
         }
+
+    def _paused(self, vault: str) -> str | None:
+        """Why runs are paused, in the language of the request."""
+        paused = self.store.get_state(vault, "paused")
+        said = self.store.get_state(vault, "paused_text")
+        text = text_from_json(json.loads(said)) if paused and said else None
+        return paused if text is None else str(text)
+
+    def speak(self, vault: str, language: str) -> None:
+        """The language the person uses for ``vault``: the model gives its
+        reasons in it."""
+        self.store.set_state(vault, "language", language)
 
     def forget(self, vault: str) -> None:
         """A memory of this name is created anew: it starts unanswered."""
@@ -348,8 +364,7 @@ class ConsolidationService:
         except asyncio.CancelledError:
             self._waiting.discard(run.vault)
             self._import_answers.pop(run.vault, None)
-            run.state = "stopped"
-            run.error = "the palaia server stopped during this run"
+            run.stop("stopped", _T.later("run_server_stopped"))
             self._finish(run)
             raise
         except Exception as exc:  # noqa: BLE001 - a run's failure is its outcome
@@ -358,6 +373,7 @@ class ConsolidationService:
             logger.exception("consolidation run %s of %r failed", run.id, run.vault)
             run.state = "failed"
             run.error = str(exc) or type(exc).__name__
+            run.error_text = None
         self._finish(run)
         return run
 
@@ -413,12 +429,8 @@ class ConsolidationService:
         if not await self._wait_for_imports(vault):
             # Never judged or written while an import still writes: the run
             # ends here, visibly; the import's end starts the next one.
-            run.state = "stopped"
-            run.error = (
-                f"an import into this memory was still running after "
-                f"{IMPORT_WAIT_SECONDS / 3600:g} hours, so nothing was changed; the next run "
-                "starts once the import has finished"
-            )
+            hours = f"{IMPORT_WAIT_SECONDS / 3600:g}"
+            run.stop("stopped", _T.later("run_import_busy", hours=hours))
             return
         answer = self._import_answers.pop(vault, None)
         if answer is not None:
@@ -426,27 +438,18 @@ class ConsolidationService:
             # answer decides what happens to the imported notes, before
             # anything the waiting run was asked for.
             if answer == "off":
-                run.state = "stopped"
-                run.error = (
-                    "the import this run waited for was answered with 'no tidying up', "
-                    "so the run did not go on"
-                )
+                run.stop("stopped", _T.later("run_import_said_no"))
                 return
             run.mode = answer
             run.trigger = "import"
             self.store.save_run(run)
         engine = await self._engine_for(vault)
         if run.memory_id is not None and await engine.identity() != run.memory_id:
-            run.state = "stopped"
-            run.error = (
-                "the memory was closed and created anew under the same name; this run "
-                "belonged to the earlier one and changed nothing"
-            )
+            run.stop("stopped", _T.later("run_memory_replaced"))
             return
         settings = self.store.settings(vault)
         if settings.mode != baseline:
-            run.state = "stopped"
-            run.error = f"the memory's consolidation was switched to {settings.mode}"
+            run.stop("stopped", _switched_to(settings.mode))
             return
         # Edits made outside palaia (an editor, a sync) are committed first,
         # as a person's: the protection of human-edited notes sees them.
@@ -457,14 +460,16 @@ class ConsolidationService:
             if guard_people:
                 # Uncommitted edits would pass for palaia's own: a person's
                 # notes cannot be told apart, so nothing is judged this time.
-                run.state = "failed"
-                run.error = (
-                    f"edits made outside palaia could not be recorded ({exc}), so notes a "
-                    "person edited cannot be told apart; nothing was changed, the next run "
-                    "tries again"
-                )
+                run.stop("failed", _T.later("run_outside_edits", detail=str(exc)))
                 return
             logger.warning("consolidation %s: outside edits not recorded: %s", run.id, exc)
+        if self.store.get_state(vault, "prompt") != PROMPT_VERSION:
+            # What the model left alone, it left under other instructions:
+            # those groups are judged once more. A note with a suggestion
+            # is not: it would get the same one twice.
+            paths = map(engine.path_for_permalink, self.store.proposed(vault))
+            self.store.reopen_left(vault, keep={path for path in paths if path})
+            self.store.set_state(vault, "prompt", PROMPT_VERSION)
         scan = await find_candidates(
             engine,
             self.store.seen(vault),
@@ -475,6 +480,9 @@ class ConsolidationService:
             # SPEC-702 "an unchanged memory: a scheduled run makes no model call".
             self.store.replace_seen(vault, scan.seen)
             return
+        run.found = len(scan.groups)
+        self.store.save_run(run)
+        language = self.store.get_state(vault, "language")
         run_changes: list[ChangeRecord] = []
         runner = self._runner_for(settings)
         applier = PlanApplier(engine, self.store)
@@ -484,31 +492,20 @@ class ConsolidationService:
         unprocessed: set[str] = set()
         session_failures = 0
         index = 0
-        # One model session per group, so the groups a run judges are capped
-        # like its changes: a model that leaves every group alone cannot
-        # start a session per note of a large import. The rest waits.
-        sessions_left = settings.max_changes_per_run
+        # One model session per group, and most groups need no change: the
+        # sessions have a bound of their own, so a run gets through a memory
+        # while a large import still cannot start a session per note.
+        sessions_left = max(GROUPS_PER_RUN, settings.max_changes_per_run)
         links, catalog = await _link_inputs(engine)
         for position, group in enumerate(scan.groups):
             current = self.store.settings(vault)
-            stop_reason = None
-            if current.mode != baseline:
-                # Switched while the run went on (to off, or to the other
-                # mode): stop here; the next run follows the new setting.
-                stop_reason = f"the memory's consolidation was switched to {current.mode}"
-            elif budget <= 0:
-                stop_reason = "the run reached its cap of changes; the rest waits for the next run"
-            elif sessions_left <= 0:
-                stop_reason = (
-                    "the run judged as many groups as its cap of changes; the rest waits for "
-                    "the next run"
-                )
-            if stop_reason is not None:
+            if current.mode != baseline or budget <= 0 or sessions_left <= 0:
                 for rest in scan.groups[position:]:
                     unprocessed.update(note.path for note in rest.notes)
                 if current.mode != baseline:
-                    run.state = "stopped"
-                    run.error = stop_reason
+                    # Switched while the run went on (to off, or to the other
+                    # mode): the next run follows the new setting.
+                    run.stop("stopped", _switched_to(current.mode))
                 break
             notes = await _read_group(engine, group)
             if notes is None:
@@ -525,33 +522,35 @@ class ConsolidationService:
                 continue
             sessions_left -= 1
             session = await self._judge(
-                runner, run, position, vault, purpose, group, notes, folders
+                runner, run, position, vault, purpose, group, notes, folders, language
             )
             if session.limit_hit or not session.launched or session.not_signed_in:
                 for rest in scan.groups[position:]:
                     unprocessed.update(note.path for note in rest.notes)
                 detail = _session_detail(session)
                 if session.limit_hit:
-                    run.state = "stopped"
-                    run.error = (
-                        f"the model's usage limit was reached ({detail}); "
-                        "runs pause until it resets"
-                    )
+                    reason = _T.later("run_limit", detail=detail)
+                    run.stop("stopped", reason)
                     self.store.set_state(vault, "paused", run.error)
+                    self.store.set_state(vault, "paused_text", json.dumps(reason.to_json()))
                 else:
-                    run.state = "failed"
-                    run.error = f"the model could not be started: {detail}"
+                    run.stop("failed", _T.later("run_no_model", detail=detail))
                 break
             self.store.set_state(vault, "paused", None)
+            self.store.set_state(vault, "paused_text", None)
             if session.failed:
                 session_failures += 1
                 unprocessed.update(note.path for note in group.notes)
                 if session_failures >= SESSION_FAILURES_BEFORE_STOP:
                     for rest in scan.groups[position + 1 :]:
                         unprocessed.update(note.path for note in rest.notes)
-                    run.state = "failed"
-                    run.error = (
-                        f"{session_failures} sessions in a row failed ({_session_detail(session)})"
+                    run.stop(
+                        "failed",
+                        _T.later(
+                            "run_sessions_failed",
+                            count=session_failures,
+                            detail=_session_detail(session),
+                        ),
                     )
                     break
                 continue
@@ -562,7 +561,7 @@ class ConsolidationService:
                 self._leave(run, group, f"no usable plan: {exc}", rejected=True)
                 continue
             if plan.leaves:
-                self._leave(run, group, plan.reason or "the model left it as it is")
+                self._leave(run, group, plan.reason)
                 continue
             sim, others = _simulation_inputs(engine, notes)
             try:
@@ -612,6 +611,8 @@ class ConsolidationService:
                 except ApplyFailed as exc:
                     unprocessed.update(note.path for note in group.notes)
                     run.counts.rejected += 1
+                    run.judged += 1
+                    self.store.add_left(run.id, _left_group(group, rejected=True))
                     logger.warning("consolidation %s: group not applied: %s", run.id, exc)
                     continue
                 run_changes.extend(changes)
@@ -633,6 +634,8 @@ class ConsolidationService:
                 run.counts.add("proposal")
                 index += 1
                 budget -= len(plan.operations)
+            run.judged += 1
+            self.store.save_run(run)
         await self._update_seen(engine, vault, scan.seen, unprocessed, run_changes)
         if self.store.next_index(run.id):
             await self._write_journal_note(engine, run)
@@ -647,9 +650,15 @@ class ConsolidationService:
         group: CandidateGroup,
         notes: Sequence[Note],
         folders: Sequence[str],
+        language: str | None,
     ) -> SessionResult:
         prompt = build_prompt(
-            vault=vault, purpose=purpose, group=group, notes=notes, folders=folders
+            vault=vault,
+            purpose=purpose,
+            group=group,
+            notes=notes,
+            folders=folders,
+            language=language,
         )
         request = SessionRequest(
             vault=vault,
@@ -671,7 +680,12 @@ class ConsolidationService:
             run.counts.rejected += 1
         else:
             run.counts.left += 1
+        run.judged += 1
+        self.store.add_left(
+            run.id, _left_group(group, reason="" if rejected else reason, rejected=rejected)
+        )
         self.store.remember_left(run.vault, group.signature, reason, now_iso())
+        self.store.save_run(run)
 
     async def _update_seen(
         self,
@@ -801,16 +815,19 @@ class ConsolidationService:
             summary=f"consolidation proposal {run.id} #{index + 1}",
             must_create=True,
         )
+        said = _T.later(
+            "did_propose",
+            count=len(plan.operations),
+            note=result.note.permalink if result.note else path,
+        )
         change = ChangeRecord(
             run_id=run.id,
             index=index,
             op="proposal",
             targets=targets,
             reason=plan.reason or "; ".join(op.reason for op in plan.operations if op.reason),
-            summary=(
-                f"Proposed {len(plan.operations)} change(s) in "
-                f"{result.note.permalink if result.note else path}"
-            ),
+            summary=said.render("en"),
+            summary_text=said.to_json(),
             created_at=now_iso(),
         )
         self.store.add_change(run.vault, change)
@@ -953,9 +970,7 @@ class ConsolidationService:
         Only the hub calls this: a command's own service never marks the
         hub's runs."""
         if self._schedule_task is None:
-            interrupted = self.store.mark_interrupted_runs(
-                "the palaia server stopped during this run"
-            )
+            interrupted = self.store.mark_interrupted_runs(_T.later("run_server_stopped"))
             if interrupted:
                 logger.info("consolidation: %d run(s) were interrupted by a restart", interrupted)
             self._schedule_task = asyncio.create_task(self._schedule_loop())
@@ -1137,6 +1152,14 @@ def _session_detail(session: SessionResult) -> str:
     from ..curator.runner import session_detail
 
     return session_detail(session.stderr) or f"exit {session.exit_code}"
+
+
+def _switched_to(mode: str) -> Text:
+    return _T.later("run_switched", mode=_T.later(f"setting_{mode}"))
+
+
+def _left_group(group: CandidateGroup, *, reason: str = "", rejected: bool = False) -> LeftGroup:
+    return LeftGroup(notes=list(group.notes), reason=reason.strip(), rejected=rejected)
 
 
 def _refs(op: Any) -> list[str]:

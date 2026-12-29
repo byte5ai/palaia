@@ -143,6 +143,59 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(screen.getByText(/fetch and convert web pages/i)).toBeInTheDocument();
   });
 
+  it("shows what an add-on uses of its memory, and that it ran out (issue 1350)", async () => {
+    const MB = 1024 ** 2;
+    const memory = { used: 776 * MB, limit: 2048 * MB, high: false, ran_out_at: null };
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([
+      { ...INSTALLED_FETCH, memory },
+      {
+        ...INSTALLED_FETCH,
+        upstream_key: "palaia-x",
+        name: "X",
+        memory: { used: 1000 * MB, limit: 1024 * MB, high: true, ran_out_at: 1_700_000_000 },
+      },
+      { ...INSTALLED_FETCH, upstream_key: "palaia-y", name: "Yonder", memory: null },
+    ]);
+
+    mount("/add-ons");
+
+    expect((await screen.findAllByTestId("addon-memory")).map((line) => line.textContent!.replaceAll("\u00a0", " "))).toEqual([
+      "RAM: 776 MB of 2 GB",
+      "RAM: 1,000 MB of 1 GB · almost full",
+    ]);
+    expect(screen.getAllByTestId("addon-ran-out")).toHaveLength(1);
+  });
+
+  it("says what an add-on needs, and that the server has less (issue 1351)", async () => {
+    const GB = 1024 ** 3;
+    const entry: MarketEntry = {
+      ...MANUAL_SECRET_ENTRY,
+      kind: "container",
+      config_schema: null,
+      container: { port: 1, path: "/mcp", web_port: null, memory_mb: 2048 },
+    };
+    vi.spyOn(api, "searchMarket").mockResolvedValue({ entries: [entry], stale: false, notes: {} });
+    vi.spyOn(api, "listGatewayProfiles").mockResolvedValue([DEFAULT_PROFILE]);
+    vi.spyOn(api, "listInstalledAddons").mockResolvedValue([]);
+    vi.spyOn(api, "getMarketPlan").mockResolvedValue({
+      ...TRACKER_PLAN,
+      config_schema: null,
+      entry,
+    });
+    vi.spyOn(api, "memoryUse").mockResolvedValue({
+      server: { total: 4 * GB, available: 1.5 * GB, low: false },
+      addons: null,
+    });
+
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: /install/i }));
+
+    expect(await screen.findByTestId("install-memory")).toHaveTextContent("Uses up to 2 GB of memory.");
+    expect(await screen.findByTestId("install-memory-short")).toHaveTextContent("Only 1.5 GB of memory");
+  });
+
   it("shows an empty state when nothing matches", async () => {
     vi.spyOn(api, "searchMarket").mockResolvedValue({
       entries: [],
@@ -656,7 +709,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
         image: pinned,
         permissions: ["network", "filesystem"],
         config_schema: FETCH_ENTRY.config_schema,
-        entry: FETCH_ENTRY,
+        entry: { ...FETCH_ENTRY, container: { port: 1, path: "/mcp", web_port: null, memory_mb: 2048 } },
         plan_hash: "h",
       },
     });
@@ -681,6 +734,7 @@ describe("Add-ons (SPEC-304, issue 570)", () => {
     expect(within(dialog).getByTestId("update-permissions")).toHaveTextContent(
       "Needs internet access, write access to its own files.",
     );
+    expect(within(dialog).getByTestId("update-memory")).toHaveTextContent("Uses up to 2 GB of memory.");
     // The exact image the owner agrees to stays one click away (ADR-008).
     fireEvent.click(within(dialog).getByText("Technical details"));
     expect(within(dialog).getByText(pinned)).toBeVisible();

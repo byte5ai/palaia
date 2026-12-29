@@ -6,8 +6,8 @@ translated_from:
   _intro: "62b9e08533"
   you-decide-per-memory: "5621e17972"
   what-a-run-does: "658e0600c8"
-  what-it-never-does: "ea743503fe"
-  the-journal-and-undo: "ff8260d8c6"
+  what-it-never-does: "845504508a"
+  the-journal-and-undo: "9e578bc1d5"
   which-model-and-what-it-costs: "47de214ea9"
 ---
 
@@ -99,9 +99,10 @@ le lui redemande pas tant qu'aucune de ces notes ne change.
   Les entrées sous **À ranger** sont classées par le processus de fond de
   palaia, voir [Ta mémoire](/memory/).
 - **Il fait au plus 50 modifications par passage** (tu peux régler de 1 à
-  500), et ne soumet au modèle que ce nombre de groupes au maximum. Le
-  reste attend le prochain passage, de même qu'un groupe dont les
-  modifications ne tiennent plus dans ce qui reste d'un passage.
+  500), et soumet au modèle 200 groupes au maximum, ou autant que les
+  modifications que tu autorises si c'est plus. Le reste attend le prochain
+  passage, de même qu'un groupe dont les modifications ne tiennent plus dans
+  ce qui reste d'un passage.
 - **Il n'écrase jamais une modification plus récente.** Si toi ou l'une de
   tes apps modifiez une note pendant que palaia l'examine, palaia laisse la
   note et la regarde à nouveau la fois suivante. Une suggestion que tu
@@ -111,9 +112,11 @@ le lui redemande pas tant qu'aucune de ces notes ne change.
 ## Le journal et l'annulation {#the-journal-and-undo}
 
 Chaque passage apparaît dans le journal sous **Mémoires › Rangement**,
-le plus récent d'abord, et sous forme de note dans `meta/consolidation/`.
-Ouvre un passage pour voir chaque modification avec la raison donnée par
-le modèle. **Annuler** revient sur une modification ou sur tout le passage.
+le plus récent d'abord, avec le nombre de groupes examinés et le nombre de
+ceux qui restent pour la prochaine fois. Un passage qui a modifié quelque
+chose est aussi une note dans `meta/consolidation/`. **Afficher les détails**
+liste chaque modification et ce qui est resté inchangé, avec la raison donnée
+par le modèle. **Annuler** revient sur une modification ou sur tout le passage.
 
 palaia n'annule une modification que si personne n'a modifié la note
 depuis. Si toi ou une app d'IA l'avez modifiée ensuite, l'annulation est

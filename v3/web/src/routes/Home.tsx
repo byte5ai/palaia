@@ -31,6 +31,7 @@ import type {
   BackupTargetsResponse,
   FunnelStatus,
   InstalledAddon,
+  MemoryUse,
   ModelView,
   NoticeKey,
   Notices,
@@ -44,7 +45,7 @@ import { buildFeed } from "../lib/activityFeed";
 import { updatesSignature } from "../lib/addonUpdates";
 import { describeApiError } from "../lib/errors";
 import type { EventStreamState } from "../lib/events";
-import { exactTime, spokenDuration, timeAgo } from "../lib/format";
+import { exactTime, memorySize, spokenDuration, timeAgo } from "../lib/format";
 import { hubHealth } from "../lib/health";
 import { type Locale, messagesFor, useLocale, useMessages } from "../lib/i18n";
 import { nextPollDelay, POLL_INITIAL_MS } from "../lib/polling";
@@ -103,6 +104,9 @@ function indexPercent(progress: IndexProgress): number {
   const total = progress.ready + progress.pending + progress.failed;
   return total === 0 ? 100 : Math.round((100 * progress.ready) / total);
 }
+
+/** How often the server's memory is read while the page is open. */
+const MEMORY_POLL_MS = 30_000;
 
 type BackupState = BackupTargetsResponse | "needs-sign-in" | null | undefined;
 
@@ -221,6 +225,7 @@ export function Home() {
   const [toolsMoved, setToolsMoved] = useState<AiToolsMoved | null>(null);
   // Issue #1215: installed add-ons with an update waiting.
   const [addonUpdates, setAddonUpdates] = useState<InstalledAddon[]>([]);
+  const [memory, setMemory] = useState<MemoryUse["server"]>(null);
   // Issue 1288: the palaia agents whose last runs all failed, by name.
   const [failingAgents, setFailingAgents] = useState<string[]>([]);
   // Issue #1201: kept on the hub; null until it answered, and the one-time
@@ -326,6 +331,27 @@ export function Home() {
       .catch(() => {});
     return () => {
       cancelled = true;
+    };
+  }, [attempt]);
+
+  // Issue 1350: the server's memory, read again while the page is open.
+  useEffect(() => {
+    let cancelled = false;
+    const read = () => {
+      api
+        .memoryUse()
+        .then((use) => {
+          if (!cancelled) setMemory(use.server);
+        })
+        .catch(() => {
+          // older hubs, or no answer: nothing to say about memory
+        });
+    };
+    read();
+    const id = window.setInterval(read, MEMORY_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
     };
   }, [attempt]);
 
@@ -591,6 +617,14 @@ export function Home() {
                         : t.noAppYet}
                   </StatusPill>
                 ) : null}
+                {memory ? (
+                  <StatusPill tone={memory.low ? "warn" : "neutral"} dot={memory.low}>
+                    {t.memoryFree(
+                      memorySize(memory.available, locale),
+                      memorySize(memory.total, locale),
+                    )}
+                  </StatusPill>
+                ) : null}
                 {toFile ? (
                   <StatusPill tone="info" title={t.toFileTitle}>
                     {t.notesToFile(toFile)}
@@ -733,6 +767,25 @@ export function Home() {
             }
           >
             {t.whenText(new Intl.ListFormat(locale, { type: "conjunction" }).format(tidy.memories))}
+          </Callout>
+        </div>
+      ) : null}
+
+      {memory?.low ? (
+        <div data-testid="memory-low">
+          <Callout
+            tone="warn"
+            title={t.memoryLowTitle}
+            actions={
+              <LinkButton size="sm" variant="primary" to="/add-ons">
+                {t.memoryLowOpen}
+              </LinkButton>
+            }
+          >
+            {t.memoryLowText(
+              memorySize(memory.available, locale),
+              memorySize(memory.total, locale),
+            )}
           </Callout>
         </div>
       ) : null}

@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -29,6 +29,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from ..i18n import Text
 
 #: ``unset`` is "nobody answered yet" and acts as ``off`` (SPEC-702 "No
 #: silent default").
@@ -310,6 +312,10 @@ class ChangeRecord(BaseModel):
     #: cleared once the operation finished. A change still pending after a
     #: stop is rolled back at the next start (SPEC-702 "Journal and undo").
     pending: bool = False
+    #: ``summary`` by its key (:meth:`~palaia_hub.i18n.Text.to_json`), so the
+    #: dashboard says it in its language. Kept beside the record in the
+    #: store: an earlier palaia, which does not know it, still reads it.
+    summary_text: dict[str, Any] | None = None
 
     @property
     def undone(self) -> bool:
@@ -361,6 +367,19 @@ class RunCounts(BaseModel):
         return ", ".join(rendered) if rendered else "nothing to do"
 
 
+class LeftGroup(BaseModel):
+    """A group a run looked at and left as it was."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    notes: list[GroupNote]
+    #: The model's own words; empty when it gave none, or when its plan
+    #: failed the checks.
+    reason: str = ""
+    #: The model had a plan, but it did not pass the checks.
+    rejected: bool = False
+
+
 class RunRecord(BaseModel):
     """One consolidation run of one memory."""
 
@@ -383,6 +402,18 @@ class RunRecord(BaseModel):
     #: whose notes its undo never touches.
     memory_id: str | None = None
     changes: list[ChangeRecord] = Field(default_factory=list)
+    #: ``error`` by its key, as :attr:`ChangeRecord.summary_text`.
+    error_text: dict[str, Any] | None = None
+    #: How many groups the run found, and how many of them it judged; the
+    #: others wait for the next run. Both 0 for a run of an earlier palaia.
+    found: int = 0
+    judged: int = 0
+    left: list[LeftGroup] = Field(default_factory=list)
+
+    def stop(self, state: RunState, error: Text) -> None:
+        self.state = state
+        self.error = error.render("en")
+        self.error_text = error.to_json()
 
 
 @dataclass(slots=True)
@@ -409,6 +440,7 @@ __all__ = [
     "GroupNote",
     "GroupOutcome",
     "ImportAnswer",
+    "LeftGroup",
     "MergeOp",
     "Mode",
     "MoveOp",

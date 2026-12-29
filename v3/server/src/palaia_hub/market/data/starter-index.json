@@ -760,19 +760,20 @@
     },
     {
       "id": "palaia.phone",
-      "min_hub_version": "3.1.0-rc2",
+      "min_hub_version": "3.1.0-rc7",
       "name": "Phone (Beta)",
       "one_liner": "Test a voice chat in a browser with a local phone. This beta cannot call phone numbers.",
       "kind": "container",
       "maintainer": "palaia",
       "source": {
         "type": "image",
-        "value": "ghcr.io/byte5ai/palaia-phone:0.0.1-beta.4"
+        "value": "ghcr.io/byte5ai/palaia-phone:0.0.1-beta.5"
       },
       "container": {
         "port": 8000,
         "path": "/mcp",
-        "web_port": 6080
+        "web_port": 6080,
+        "memory_mb": 2048
       },
       "permissions": [
         "network"
@@ -983,7 +984,7 @@
       }
     }
   ],
-  "generated_at": "2026-12-29T00:43:36Z",
+  "generated_at": "2026-12-29T22:00:54Z",
   "schema_version": 1,
-  "signature": "jvzycnlwGGgQR2i+tZjH1fBz+O71/tv40ZtLYn9OhjAxN3QfvK4uMWUnm4rMtWvegMDz9aR0msmjZqJnWS/GBg=="
+  "signature": "7QvpnVV2M+0jhKSZ4WL0jk31vjtUlRvj4NXsk/n+Rh2SX8L/6/EaDV2+Fudz9xh+ZQpFAIDyj19HVMkeU1JlDQ=="
 }

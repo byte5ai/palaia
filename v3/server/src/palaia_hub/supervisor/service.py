@@ -31,6 +31,7 @@ import logging
 import re
 import secrets
 import socket
+import time
 from collections import defaultdict, deque
 from collections.abc import Callable
 from pathlib import Path
@@ -56,6 +57,7 @@ from .policy import (
     JOB_RUN_LABEL,
     MANAGED_LABEL,
     MANAGED_VALUE,
+    MEMORY_LABEL,
     PORT_LABEL,
     ROUTE_LABEL,
     SPEC_LABEL,
@@ -144,6 +146,49 @@ class AddonStatus(BaseModel):
     route: str | None = None
     exit_code: int | None = None
     error: str | None = None
+
+
+class AddonMemory(BaseModel):
+    """What one running add-on uses of its memory limit (issue #1350)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    key: str
+    #: Memory the kernel cannot take back: programs, shared memory and the
+    #: files in ``/tmp``, which count towards the limit. Not the file cache.
+    used: int
+    limit: int
+
+
+class MemoryReport(BaseModel):
+    """``GET /v1/memory``: every running add-on's memory, now."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    #: When it was read, by the daemon's server (Unix seconds): the next
+    #: request asks for what happened ``since`` then.
+    at: int
+    addons: list[AddonMemory]
+    #: The add-ons in which the kernel ended a process because the memory
+    #: was used up, since the time the request named.
+    out_of_memory: list[str]
+
+
+def memory_in_use(stats: dict[str, Any]) -> int | None:
+    """The memory in use of one reading of the Docker stats, without the file
+    cache the kernel gives back when it is needed; ``None`` without a value.
+
+    ``file`` (cgroup v2) and ``total_cache`` (v1) include shared memory and
+    tmpfs, which cannot be given back without swap: that part counts.
+    """
+    memory = stats.get("memory_stats") or {}
+    usage = memory.get("usage")
+    if not isinstance(usage, int):
+        return None
+    detail = memory.get("stats") or {}
+    cache = int(detail.get("file", detail.get("total_cache", 0)))
+    shared = int(detail.get("shmem", detail.get("total_shmem", 0)))
+    return max(0, usage - max(0, cache - shared))
 
 
 class ContainerIdentity(BaseModel):
@@ -458,7 +503,12 @@ class AddonSupervisor:
             route = spec.route_fingerprint()
             if existing is not None:
                 labels = (existing.get("Config") or {}).get("Labels") or {}
-                if labels.get(SPEC_LABEL) == fingerprint and labels.get(ROUTE_LABEL) == route:
+                memory = None if spec.memory_mb is None else str(spec.memory_mb)
+                if (
+                    labels.get(SPEC_LABEL) == fingerprint
+                    and labels.get(ROUTE_LABEL) == route
+                    and labels.get(MEMORY_LABEL) == memory
+                ):
                     # The labels are set when the container is created, before
                     # it is joined to its way out and started (#1047): an
                     # apply cut off in between is finished here.
@@ -1037,6 +1087,33 @@ class AddonSupervisor:
         async with self._locks[key]:
             return await self._status(key)
 
+    async def memory(self, *, since: int | None = None) -> MemoryReport:
+        """What each running add-on uses, and in which one the memory ran out
+        since ``since``. Reads only: no lock, so a long install holds up no
+        reading."""
+        managed = f"{MANAGED_LABEL}={MANAGED_VALUE}"
+        now = int(time.time())
+        out: set[str] = set()
+        if since is not None and since < now:
+            for event in await self.engine.oom_events(label=managed, since=since, until=now):
+                attributes = (event.get("Actor") or {}).get("Attributes") or {}
+                if attributes.get(ADDON_LABEL):
+                    out.add(str(attributes[ADDON_LABEL]))
+        running = [
+            (str((c.get("Labels") or {})[ADDON_LABEL]), str(c["Id"]))
+            for c in await self.engine.list_containers(label=managed)
+            if (c.get("Labels") or {}).get(ADDON_LABEL) and c.get("State") == "running"
+        ]
+        found = await asyncio.gather(*(self.engine.container_stats(cid) for _, cid in running))
+        addons: list[AddonMemory] = []
+        for (key, _), stats in zip(running, found, strict=True):
+            used = memory_in_use(stats or {})
+            limit = ((stats or {}).get("memory_stats") or {}).get("limit")
+            if used is not None and isinstance(limit, int) and limit > 0:
+                addons.append(AddonMemory(key=key, used=used, limit=limit))
+        addons.sort(key=lambda addon: addon.key)
+        return MemoryReport(at=now, addons=addons, out_of_memory=sorted(out))
+
     async def list(self) -> list[AddonStatus]:
         keys = sorted(
             {
@@ -1050,12 +1127,15 @@ class AddonSupervisor:
 
 __all__ = [
     "IMAGE_PULL_FAILED",
+    "AddonMemory",
     "AddonStatus",
     "AddonSupervisor",
     "ContainerIdentity",
     "DataVolume",
     "ImagePullError",
+    "MemoryReport",
     "RouteGatewayStatus",
     "SupervisorInfo",
+    "memory_in_use",
     "own_container_ids",
 ]

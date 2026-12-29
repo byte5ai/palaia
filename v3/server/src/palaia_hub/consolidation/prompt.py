@@ -17,6 +17,18 @@ from .models import CandidateGroup
 #: How much of one note's text the prompt carries.
 NOTE_MAX_CHARS = 8000
 
+#: Names these instructions. Change it when a change of them can change what
+#: the model leaves alone: such groups are then judged once more.
+PROMPT_VERSION = "2"
+
+LANGUAGES: dict[str | None, str] = {
+    "en": "English",
+    "de": "German",
+    "es": "Spanish",
+    "fr": "French",
+    "it": "Italian",
+}
+
 ROLE_BLOCK = """\
 You tidy up one palaia memory. You are given a small group of notes the hub
 suspects belong together: duplicates, notes about the same thing, an imported
@@ -33,8 +45,24 @@ Rules:
   that stays, or retire it with the note that replaces it.
 - Change only the notes of this group, never anything in inbox/, review/,
   meta/ or archive/.
-- When you are not sure, leave the group alone. Leaving is always fine.
-- Do not rewrite notes for style.
+- Do not rewrite notes for style. Keep titles: retitle only a note whose
+  title says nothing or something wrong.
+
+What to do:
+- Two notes state the same facts: merge the poorer into the fuller one.
+- A newer note replaces what an older one says: retire the older one.
+- A note still under imported/: move it to the folder it belongs in, one of
+  the folders of this memory if one fits, else a new one with a short, plain
+  name. This also holds when the notes of the group are not duplicates.
+- A broken link: search for the note it means. If there is one, fix the link.
+- Notes about the same subject that each say something of their own (another
+  day, another part, another project) stay separate notes.
+- Nothing of this applies: leave the group.
+
+A person can undo each change, and the hub refuses a plan that would lose
+something, so propose what makes the memory clearer. Give each reason in one
+short, plain sentence that names what you saw in these notes, also when you
+leave the group.
 
 Operations (use the notes' permalinks):
 - {"op": "merge", "source": P, "target": P, "reason": "..."} — carries the
@@ -59,6 +87,7 @@ def build_prompt(
     group: CandidateGroup,
     notes: Sequence[Note],
     folders: Sequence[str],
+    language: str | None = None,
 ) -> str:
     """The full prompt for one group."""
     parts = [
@@ -75,8 +104,13 @@ def build_prompt(
         parts.append(
             f"--- note permalink={note.permalink or note.path} path={note.path} ---\n{text}"
         )
+    parts.append(
+        f"Write every reason in {LANGUAGES[language]}."
+        if language in LANGUAGES
+        else "Write every reason in the language of the notes."
+    )
     parts.append("Now answer with the JSON plan.")
     return "\n\n".join(parts)
 
 
-__all__ = ["NOTE_MAX_CHARS", "ROLE_BLOCK", "build_prompt"]
+__all__ = ["LANGUAGES", "NOTE_MAX_CHARS", "PROMPT_VERSION", "ROLE_BLOCK", "build_prompt"]

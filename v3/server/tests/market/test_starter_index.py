@@ -122,7 +122,13 @@ def test_the_finance_entry_installs_the_finance_add_on() -> None:
 def test_phone_beta_offers_a_local_screen_without_account_settings() -> None:
     (entry,) = [e for e in load_starter_index()["entries"] if e["id"] == "palaia.phone"]
     assert entry["source"]["value"].startswith("ghcr.io/byte5ai/palaia-phone:")
-    assert entry["container"] == {"port": 8000, "path": "/mcp", "web_port": 6080}
+    assert entry["container"] == {
+        "port": 8000,
+        "path": "/mcp",
+        "web_port": 6080,
+        # A whole browser with ChatGPT in it nearly fills the usual 1 GB.
+        "memory_mb": 2048,
+    }
     assert entry["permissions"] == ["network"]
     assert entry["config_schema"] == {"type": "object", "properties": {}}
     assert "cannot call phone numbers" in entry["one_liner"]

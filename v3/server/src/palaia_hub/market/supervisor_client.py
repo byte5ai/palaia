@@ -21,6 +21,7 @@ from ..supervisor.service import (
     AddonStatus,
     ContainerIdentity,
     DataVolume,
+    MemoryReport,
     RouteGatewayStatus,
     SupervisorInfo,
 )
@@ -69,6 +70,12 @@ TOO_OLD_FOR_ROUTES = (
 )
 
 
+TOO_OLD_FOR_MEMORY = (
+    "the add-on supervisor on this server is too old for an add-on that needs more memory "
+    "than others. Update palaia with its current installer."
+)
+
+
 class AddonRuntime(Protocol):
     """What the install path needs from a supervisor (a fake in tests)."""
 
@@ -92,6 +99,12 @@ class AddonRuntime(Protocol):
     async def attach_hub(self) -> None: ...
 
 
+class MemoryRuntime(Protocol):
+    """What the memory watch (issue #1350) needs from a supervisor."""
+
+    async def memory(self, *, since: int | None = None) -> MemoryReport | None: ...
+
+
 class RouteGatewayRuntime(Protocol):
     """What the network route (SPEC-709) needs from a supervisor."""
 
@@ -102,10 +115,12 @@ class RouteGatewayRuntime(Protocol):
 def _body(spec: AddonSpec | JobSpec) -> dict[str, Any]:
     """A spec as the supervisor takes it. ``route`` is left out when unset,
     so a supervisor from before SPEC-709 (which knows no such field) still
-    takes every spec without a route."""
+    takes every spec without a route; ``memory_mb`` (#1351) likewise."""
     body = spec.model_dump()
     if body.get("route") is None:
         body.pop("route", None)
+    if body.get("memory_mb") is None:
+        body.pop("memory_mb", None)
     return body
 
 
@@ -196,9 +211,14 @@ class SupervisorClient:
         params = {"owner": owner} if owner else {}
         if volume is not None:
             params["volume"] = volume
-        response = await self._call(
-            "PUT", f"/v1/addons/{key}", body=_body(spec), params=params, timeout=900.0
-        )
+        try:
+            response = await self._call(
+                "PUT", f"/v1/addons/{key}", body=_body(spec), params=params, timeout=900.0
+            )
+        except SupervisorRequestError as exc:
+            if exc.status == 422 and spec.memory_mb is not None and not await self.memory():
+                raise SupervisorRequestError(TOO_OLD_FOR_MEMORY, status=exc.status) from exc
+            raise
         return AddonStatus.model_validate(response.json())
 
     async def status(self, key: str) -> AddonStatus:
@@ -279,6 +299,18 @@ class SupervisorClient:
         logs = response.json().get("logs")
         return logs if isinstance(logs, str) else ""
 
+    async def memory(self, *, since: int | None = None) -> MemoryReport | None:
+        """What each running add-on uses of its memory limit; ``None`` from a
+        supervisor too old to say."""
+        params = None if since is None else {"since": str(since)}
+        try:
+            response = await self._call("GET", "/v1/memory", params=params)
+        except SupervisorRequestError as exc:
+            if exc.status in (404, 405):
+                return None
+            raise
+        return MemoryReport.model_validate(response.json())
+
     async def attach_hub(self) -> None:
         await self._call("POST", "/v1/hub/attach")
 
@@ -329,8 +361,10 @@ class SupervisorClient:
 
 __all__ = [
     "IMAGE_PULL_FAILED",
+    "TOO_OLD_FOR_MEMORY",
     "TOO_OLD_FOR_ROUTES",
     "AddonRuntime",
+    "MemoryRuntime",
     "RouteGatewayRuntime",
     "SupervisorClient",
     "SupervisorRequestError",

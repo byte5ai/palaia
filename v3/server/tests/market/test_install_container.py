@@ -344,6 +344,25 @@ async def _install(http: httpx.AsyncClient, entry_id: str, token: str) -> httpx.
     )
 
 
+async def test_an_add_on_gets_the_memory_its_listing_asks_for(
+    tmp_path: Path, http_upstream: HttpUpstream
+) -> None:
+    """Issue #1351: from the listing to the supervisor, and kept as part of
+    what the owner approved."""
+    fake = _fake(http_upstream)
+    production = await _hub(tmp_path, fake)
+    entry = _entry("acme.tool", http_upstream)
+    entry["container"]["memory_mb"] = 2048
+    async with _running(production) as http:
+        assert (await http.post("/api/market/manual", json=entry)).status_code == 201
+        consent = await _consent(http, "acme.tool")
+        install = await _install(http, "acme.tool", consent["token"])
+        assert install.status_code == 200, install.text
+        assert fake.applied[-1][1].memory_mb == 2048
+        record = json.loads((tmp_path / "market_installed.json").read_text())
+        assert '"memory_mb": 2048' in json.dumps(record)
+
+
 async def test_install_runs_the_consented_digest_and_connects_over_http(
     tmp_path: Path, http_upstream: HttpUpstream
 ) -> None:

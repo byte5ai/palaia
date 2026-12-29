@@ -47,7 +47,12 @@
 .phone-facts dt { color: var(--text-2); }
 .phone-facts dd { color: var(--text); text-align: right; }
 
-.phone-chat { scroll-margin: var(--space-4); }
+.phone-chat, .phone-test { scroll-margin: var(--space-4); }
+/* The add-on's screen is 1280 × 800: the box has its shape, so no empty strip
+   shows, and it fits the page's height together with what to do above it. */
+.phone-chat .addons-screen { height: auto; min-height: 0; aspect-ratio: 8 / 5; margin-inline: auto;
+  width: min(100%, max(480px, calc((100dvh - 340px) * 1.6))); }
+.phone-todo { list-style: decimal; margin: 0; padding-left: var(--space-6); display: flex; flex-direction: column; gap: var(--space-1); }
 .phone-leave { font-size: var(--type-secondary-size); line-height: var(--type-secondary-lh); color: var(--text-2); }
 
 @media (max-width: 767px) {
@@ -57,8 +62,9 @@
   .phone-route { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: var(--space-2); }
   .phone-route__levels { grid-row: 2; grid-column: 1 / -1; height: 32px; }
   /* Clear of the app bar, and no taller than the picture. */
-  .phone-chat { scroll-margin-top: calc(var(--appbar-height) + var(--space-4)); }
-  .phone-chat .addons-screen { height: auto; min-height: 0; aspect-ratio: 8 / 5; }
+  .phone-chat, .phone-test { scroll-margin-top: calc(var(--appbar-height) + var(--space-4)); }
+  .phone-chat .addons-screen { width: 100%; }
+  .phone-chat .card__head-end { flex-shrink: 1; }
   /* No hint about a key where there is no keyboard. */
   .phone-leave { display: none; }
   .phone-actions { flex-direction: column; align-items: stretch; }
