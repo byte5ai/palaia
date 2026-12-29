@@ -113,6 +113,12 @@ def test_a_reset_needs_the_name_and_palaias_own_folder(hub: _Hub, tmp_path: Path
             "/api/vaults",
             json={"key": "mine", "path": str(tmp_path / "documents"), "template": True},
         )
+        # Also a chosen folder inside palaia's data folder keeps its files.
+        chosen = hub.registry.home / "memories" / "near"
+        client.post("/api/vaults", json={"key": "near", "path": str(chosen), "template": True})
+        (chosen / "thesis.pdf").write_bytes(b"%PDF")
+        assert client.post("/api/vaults/near/reset", json={"confirm": "near"}).status_code == 409
+        assert (chosen / "thesis.pdf").exists()
         assert client.post("/api/vaults/work/reset", json={"confirm": "x"}).status_code == 400
         assert client.post("/api/vaults/mine/reset", json={"confirm": "mine"}).status_code == 409
         assert client.post("/api/vaults/nope/reset", json={"confirm": "nope"}).status_code == 404

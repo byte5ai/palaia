@@ -1114,8 +1114,10 @@ def build_dashboard_router(
             raise HTTPException(
                 status_code=400, detail=_T("reset_confirm_mismatch", vault_key=vault_key)
             )
-        if not Path(engine.info().path).resolve().is_relative_to(registry.home.resolve()):
-            # A folder the person chose may hold more than this memory.
+        own = registry.home / "vaults" / vault_key
+        if Path(engine.info().path).resolve() != own.resolve():
+            # A folder the person chose may hold more than this memory, also
+            # when it is inside palaia's data folder (`/data/memories/work`).
             raise HTTPException(
                 status_code=409, detail=_T("reset_own_folder", path=engine.info().path)
             )
