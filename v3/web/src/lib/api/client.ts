@@ -1296,6 +1296,12 @@ export interface UpstreamSignIn {
   acts_as_owner: boolean;
 }
 
+/** How the browser comes back from the service: to this dashboard, which
+ * completes the sign-in; to the hub's public address, where
+ * `finishUpstreamSignIn` picks it up; or to an address nothing listens at,
+ * which the owner pastes. */
+export type UpstreamSignInReturn = "dashboard" | "public" | "paste";
+
 /** `palaia_hub.upstream.oauth_api.SignInOptionsOut`. */
 export interface UpstreamSignInOptions {
   key: string;
@@ -1305,8 +1311,7 @@ export interface UpstreamSignInOptions {
   default_scopes: string[];
   registration: "pre-registered" | "dynamic" | "needs-client";
   redirect_uri: string;
-  /** Nothing listens at `redirect_uri`: the owner pastes the address. */
-  paste_address: boolean;
+  return_via: UpstreamSignInReturn;
 }
 
 /** The issuer and resource from `UpstreamSignInOptions` the owner saw and
@@ -1317,8 +1322,15 @@ export type UpstreamSignInSeen = Pick<UpstreamSignInOptions, "issuer" | "resourc
 export interface UpstreamSignInStart {
   authorization_url: string;
   redirect_uri: string;
-  paste_address: boolean;
+  return_via: UpstreamSignInReturn;
   expires_at: number;
+}
+
+/** `palaia_hub.upstream.oauth_api.SignInFinishOut`. */
+export interface UpstreamSignInFinish {
+  /** The browser has not come back yet: ask again. */
+  waiting: boolean;
+  sign_in: UpstreamSignIn;
 }
 
 export interface ConsentToken {
@@ -3097,17 +3109,26 @@ export const api = {
   getUpstreamSignInOptions: (key: string) =>
     postJson<UpstreamSignInOptions>(`/api/gateway/upstreams/${seg(key)}/sign-in/options`, {}),
   /** `seen` is the issuer and resource the owner was shown: the hub refuses
-   * with a 409 when the server now names another. */
-  startUpstreamSignIn: (key: string, scopes: string[], seen: UpstreamSignInSeen) =>
+   * with a 409 when the server now names another. `paste` asks for the
+   * return address the owner pastes, whatever else the hub has. */
+  startUpstreamSignIn: (
+    key: string,
+    scopes: string[],
+    seen: UpstreamSignInSeen,
+    paste = false,
+  ) =>
     postJson<UpstreamSignInStart>(`/api/gateway/upstreams/${seg(key)}/sign-in/start`, {
       scopes,
       issuer: seen.issuer,
       resource: seen.resource,
+      paste,
     }),
   completeUpstreamSignIn: (key: string, address: string) =>
     postJson<UpstreamSignIn>(`/api/gateway/upstreams/${seg(key)}/sign-in/complete`, {
       address,
     }),
+  finishUpstreamSignIn: (key: string) =>
+    postJson<UpstreamSignInFinish>(`/api/gateway/upstreams/${seg(key)}/sign-in/finish`, {}),
   setUpstreamSignInClient: (
     key: string,
     clientId: string,

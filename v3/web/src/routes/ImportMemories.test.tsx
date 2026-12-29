@@ -641,7 +641,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       default_scopes: [],
       registration: "dynamic",
       redirect_uri: "https://hub.example.com/cb",
-      paste_address: false,
+      return_via: "dashboard",
     } as unknown as UpstreamSignInOptions;
 
     it("reads a connected server without a file, and shows how far it is", async () => {
@@ -824,7 +824,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
         authorization_url: "https://login.example.com/authorize",
         redirect_uri: "https://hub.example.com/cb",
-        paste_address: false,
+        return_via: "dashboard",
       } as never);
       vi.spyOn(api, "getUpstreamSignIn").mockResolvedValue({ state: "signed_in" } as never);
       const probe = vi.spyOn(api, "probeGatewayUpstream").mockResolvedValue(SERVER);

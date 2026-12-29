@@ -65,7 +65,6 @@ async def test_an_expired_dashboard_session_sees_the_callback_page_and_the_sign_
     production = await build_production_app(config, home=tmp_path, oauth_server=server)
     oauth = production.upstream_service.oauth
     assert oauth is not None
-    oauth._https_base = lambda: "https://hub.example"  # type: ignore[method-assign]  # noqa: SLF001
 
     def browser(session: str | None) -> httpx.AsyncClient:
         client = httpx.AsyncClient(
@@ -83,7 +82,7 @@ async def test_an_expired_dashboard_session_sees_the_callback_page_and_the_sign_
             browser(expired) as stale,
             browser(None) as nobody,
         ):
-            headers = {CSRF_HEADER: CSRF}
+            headers = {CSRF_HEADER: CSRF, "Origin": "https://hub.example"}
             connected = await owner.post(
                 "/api/gateway/upstreams",
                 headers=headers,

@@ -62,7 +62,7 @@ const OPTIONS: UpstreamSignInOptions = {
   default_scopes: ["notes:read", "notes:write"],
   registration: "dynamic",
   redirect_uri: "http://127.0.0.1:47863/palaia/oauth/callback",
-  paste_address: true,
+  return_via: "paste",
 };
 
 const AUTHORIZE = "https://auth.example.com/authorize?state=s1";
@@ -97,7 +97,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
     const start = vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
       authorization_url: AUTHORIZE,
       redirect_uri: OPTIONS.redirect_uri,
-      paste_address: true,
+      return_via: "paste",
       expires_at: 0,
     });
     const complete = vi.spyOn(api, "completeUpstreamSignIn").mockResolvedValue(SIGNED_IN);
@@ -126,10 +126,12 @@ describe("signing in to an outside server (SPEC-706)", () => {
 
     // The issuer the dialog showed goes along: the hub refuses another one.
     await waitFor(() =>
-      expect(start).toHaveBeenCalledWith("notes", ["notes:read", "tags:read"], {
-        issuer: OPTIONS.issuer,
-        resource: OPTIONS.resource,
-      }),
+      expect(start).toHaveBeenCalledWith(
+        "notes",
+        ["notes:read", "tags:read"],
+        { issuer: OPTIONS.issuer, resource: OPTIONS.resource },
+        false,
+      ),
     );
     const link = await within(dialog).findByRole("link", { name: "Open the sign-in page" });
     expect(link).toHaveAttribute("href", AUTHORIZE);
@@ -158,7 +160,7 @@ describe("signing in to an outside server (SPEC-706)", () => {
     vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
       authorization_url: AUTHORIZE,
       redirect_uri: OPTIONS.redirect_uri,
-      paste_address: true,
+      return_via: "paste",
       expires_at: 0,
     });
     vi.spyOn(api, "completeUpstreamSignIn").mockRejectedValue(
@@ -186,13 +188,13 @@ describe("signing in to an outside server (SPEC-706)", () => {
     mockPage([NOTES]);
     vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue({
       ...OPTIONS,
-      paste_address: false,
+      return_via: "dashboard",
       redirect_uri: "https://hub.example.com/api/gateway/upstream-oauth/callback",
     });
     vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
       authorization_url: AUTHORIZE,
       redirect_uri: "https://hub.example.com/api/gateway/upstream-oauth/callback",
-      paste_address: false,
+      return_via: "dashboard",
       expires_at: 0,
     });
     const state = vi
@@ -207,12 +209,90 @@ describe("signing in to an outside server (SPEC-706)", () => {
     await within(dialog).findByRole("link", { name: "Open the sign-in page" });
     expect(within(dialog).queryByLabelText(/address after signing in/i)).not.toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "I've signed in" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/not signed in yet/i);
+    fireEvent.focus(window);
+    await waitFor(() => expect(state).toHaveBeenCalledTimes(1));
+    expect(dialog).toBeInTheDocument();
 
     fireEvent.focus(window);
-    await waitFor(() => expect(state).toHaveBeenCalledTimes(2));
     expect(await screen.findByText("Signed in to Notes. Its tools work now.")).toBeInTheDocument();
+  });
+
+  async function startPublic() {
+    mockPage([NOTES]);
+    const back = {
+      return_via: "public" as const,
+      redirect_uri: "https://hub.example.com/oauth/upstream/callback",
+    };
+    vi.spyOn(api, "getUpstreamSignInOptions").mockResolvedValue({ ...OPTIONS, ...back });
+    vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
+      authorization_url: AUTHORIZE,
+      expires_at: 0,
+      ...back,
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const dialog = await screen.findByRole("dialog", { name: "Sign in to Notes" });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Continue to sign-in" }));
+    await within(dialog).findByRole("link", { name: "Open the sign-in page" });
+    return dialog;
+  }
+
+  it("finishes without a click once the browser came back to the public address", async () => {
+    const finish = vi
+      .spyOn(api, "finishUpstreamSignIn")
+      .mockResolvedValueOnce({ waiting: true, sign_in: NEEDED })
+      .mockResolvedValue({ waiting: false, sign_in: SIGNED_IN });
+    const dialog = await startPublic();
+    expect(within(dialog).queryByLabelText(/address after signing in/i)).not.toBeInTheDocument();
+
+    // Nothing is clicked and no focus event comes: the dialog asks itself.
+    expect(
+      await screen.findByText("Signed in to Notes. Its tools work now.", undefined, {
+        timeout: 8000,
+      }),
+    ).toBeInTheDocument();
+    expect(finish).toHaveBeenCalledTimes(2);
+  }, 10_000);
+
+  it("starts over when the hub refuses the returned answer, not when it can't be reached", async () => {
+    const finish = vi
+      .spyOn(api, "finishUpstreamSignIn")
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValue(
+        new ApiError("/api/gateway/upstreams/notes/sign-in/finish", 400, {
+          detail: "the service refused access",
+        }),
+      );
+    const dialog = await startPublic();
+
+    fireEvent.focus(window);
+    await waitFor(() => expect(finish).toHaveBeenCalledTimes(1));
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Open the sign-in page" })).toBeInTheDocument();
+
+    await waitFor(() => {
+      fireEvent.focus(window);
+      expect(within(dialog).getByRole("alert")).toHaveTextContent(/refused access/);
+    });
+    expect(within(dialog).getByRole("button", { name: "Continue to sign-in" })).toBeInTheDocument();
+  });
+
+  it("switches to the pasted address when the service's page refuses the return address", async () => {
+    vi.spyOn(api, "finishUpstreamSignIn").mockResolvedValue({ waiting: true, sign_in: NEEDED });
+    const dialog = await startPublic();
+    const start = vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
+      authorization_url: `${AUTHORIZE}2`,
+      redirect_uri: OPTIONS.redirect_uri,
+      return_via: "paste",
+      expires_at: 0,
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Paste the address instead" }));
+    expect(await within(dialog).findByLabelText(/address after signing in/i)).toBeInTheDocument();
+    expect(start.mock.lastCall?.[3]).toBe(true);
+    expect(within(dialog).getByRole("link", { name: "Open the sign-in page" })).toHaveAttribute(
+      "href",
+      `${AUTHORIZE}2`,
+    );
   });
 
   it("asks for a client the owner registers when the service lets palaia not register itself", async () => {
@@ -322,15 +402,17 @@ describe("signing in to an outside server (SPEC-706)", () => {
     start.mockResolvedValue({
       authorization_url: AUTHORIZE,
       redirect_uri: OPTIONS.redirect_uri,
-      paste_address: true,
+      return_via: "paste",
       expires_at: 0,
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "Continue to sign-in" }));
     await waitFor(() =>
-      expect(start).toHaveBeenLastCalledWith("notes", ["notes:read", "notes:write"], {
-        issuer: moved.issuer,
-        resource: moved.resource,
-      }),
+      expect(start).toHaveBeenLastCalledWith(
+        "notes",
+        ["notes:read", "notes:write"],
+        { issuer: moved.issuer, resource: moved.resource },
+        false,
+      ),
     );
   });
 

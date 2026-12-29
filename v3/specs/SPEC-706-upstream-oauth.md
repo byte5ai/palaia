@@ -31,13 +31,24 @@ plainly when the owner has to sign in again. Issue #752.
    SecretStore); (b) Dynamic Client Registration (RFC 7591) as a public
    client with PKCE. With neither available the dashboard says which return
    address to register and asks for the client.
-3. **Redirect URI:** when the dashboard has an HTTPS address
-   (`dashboard_link_base(config)`, i.e. `exposure.public_url` in `open`
-   mode), the hub's own HTTPS callback. Otherwise a loopback address
-   `http://127.0.0.1:47863/palaia/oauth/callback` (RFC 8252 §7.3). Nothing
-   listens there: the browser shows an error page, the owner pastes its
-   full address into the dashboard, and the hub completes the flow. The hub
-   never accepts a code whose `state` is not one of its own pending flows.
+3. **Redirect URI** (extended 2026-12-29): the first of these the hub has
+   and the authorization server registers:
+   a. `dashboard`: the owner has the dashboard open over HTTPS (the
+      request's `Origin`): `<origin>/api/gateway/upstream-oauth/callback`.
+      Only the owner's browser has to reach it, so an HTTPS name inside a
+      private network works.
+   b. `public`: the hub has a public HTTPS address (`exposure.public_url`
+      in `cloud` and `open` mode): `<public>/oauth/upstream/callback`. No
+      path is opened for it: the cloud entry forwards `/oauth` already.
+   c. `paste`: a loopback address
+      `http://127.0.0.1:47863/palaia/oauth/callback` (RFC 8252 §7.3).
+      Nothing listens there: the browser shows an error page, the owner
+      pastes its full address into the dashboard, and the hub completes
+      the flow.
+
+   The hub never accepts a code whose `state` is not one of its own pending
+   flows. A client registered by hand keeps the address it was registered
+   with while that still leads to the hub.
 4. **Scopes:** the owner chooses. Preselected is the scope of the
    `WWW-Authenticate` challenge, else the resource's `scopes_supported`;
    the dashboard shows what is chosen. A `403 insufficient_scope` (step-up)
@@ -203,10 +214,19 @@ list that shows it.
    needed, creates PKCE and a `state` of 32 random bytes, keeps a pending
    flow (one per upstream, at most 32 in all, **10 minutes**) and returns the
    authorization address.
-3. **Return:** either the HTTPS callback
+3. **Return:** the dashboard's HTTPS callback
    (`GET /api/gateway/upstream-oauth/callback`, owner session required;
    without one it answers a page that asks the owner to sign in and leaves
-   the `state` pending) or the pasted address (`POST …/sign-in/complete`).
+   the `state` pending), the public address or the pasted address (`POST
+   …/sign-in/complete`).
+   **Public address** (`GET /oauth/upstream/callback`, no session there): the
+   answer is kept in memory with the pending flow its `state` names, the
+   page says to go back to palaia, and nothing is checked, exchanged or
+   revealed. The first answer counts; a reload changes nothing. The
+   dashboard that started the sign-in asks `POST …/sign-in/finish` (owner
+   session) every two seconds and on focus; that call takes the flow out,
+   checks the answer and exchanges the code. An answer nobody picks up ends
+   with the flow after 10 minutes.
    The HTTPS callback passes the session gate without a session (only
    `GET`, `HEAD` and `OPTIONS`, `SESSION_OPTIONAL_PATHS`), so that page also
    appears with an expired session and in the `open` posture.
@@ -219,12 +239,12 @@ list that shows it.
    state works once even when its answer is refused; an expired one is
    refused.
    A pasted address for another upstream's flow is refused and leaves that
-   flow alone. A loopback flow cannot be completed through the HTTPS
-   callback.
+   flow alone. A flow completes only the way it was started to return.
 4. **Code exchange** with verifier, `resource` and client authentication
    (`client_secret_basic` or `_post` as the server lists, else none); the
    tokens replace those of every issuer of the upstream in one transaction,
-   so a new sign-in that fails keeps the old one.
+   so a new sign-in that fails keeps the old one. A newly registered client
+   replaces the one the current sign-in is renewed with only now, too.
 
 Signing out, saving or removing a client, changing the address and
 removing the upstream end every pending flow of that upstream, also one
@@ -291,16 +311,18 @@ the install.
   address to register) — open by default when the server needs it. When
   Continue or saving a client meets a `409`, the dialog shows the message
   and the issuer the server names now; Continue then confirms that one.
-- After **Continue**, a link opens the service's page in a new tab. With
-  the loopback address, the dialog explains the error page and takes the
-  pasted address; with the HTTPS address, the tab comes back to the
-  Add-ons page by itself and the dialog checks on focus or on **I've
-  signed in**.
+- After **Continue**, the dialog shows only the next step: a link opens the
+  service's page in a new tab. With the loopback address, one sentence says
+  the error page is expected and the dialog takes the pasted address; in
+  the other two cases the dialog notices the return by itself, and offers to
+  start again with the loopback address: a service may refuse the address
+  only on its own page, where palaia does not see it.
 - English and German.
 
 ### REST
 Under `/api/gateway/upstreams/{key}`: `GET sign-in`, `POST
-sign-in/options`, `POST sign-in/start`, `POST sign-in/complete`, `PUT
+sign-in/options`, `POST sign-in/start`, `POST sign-in/complete`, `POST
+sign-in/finish`, `PUT
 sign-in/client`, `DELETE sign-in/client`, `DELETE sign-in`; plus the
 callback above. `UpstreamOut` and `InstalledAddonOut` carry `sign_in`
 (state, issuer, granted and requested scopes, expiry, client kind,
@@ -372,6 +394,9 @@ non-goal.
       are all consumed; `client_secret_basic` form-encodes
 - [x] the callback page appears without a session; access logs carry no
       query
+- [x] the public address completes nothing without the owner's dashboard,
+      takes only its own flows' answers, once, and passes the cloud entry
+- [x] a server that registers no HTTPS address falls back to the pasted one
 - [ ] owner test against a real server (see "Unverified")
 
 ## Unverified
