@@ -21,6 +21,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
+import functools
+import gc
+import sys
 from collections.abc import Callable, Coroutine, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -100,6 +103,21 @@ def _unwatched() -> Iterator[None]:
         faults._injector = previous
 
 
+def _end_process() -> None:
+    """Free what a hub process gives back when it ends.
+
+    FastAPI and FastMCP remember the functions they inspected in caches of
+    the whole process, and through them the hub those belong to. A matrix
+    starts hundreds of hubs in one process: kept, they filled the CI
+    runner's memory until it was shut down."""
+    for name, module in list(sys.modules.items()):
+        if name.partition(".")[0] in {"fastapi", "fastmcp"}:
+            for value in list(vars(module).values()):
+                if isinstance(value, functools._lru_cache_wrapper):
+                    value.cache_clear()
+    gc.collect()
+
+
 def _run(coroutine: Coroutine[Any, Any, Any]) -> Any:
     """Run one hub process; a failure inside a task group comes out as itself."""
     try:
@@ -109,6 +127,8 @@ def _run(coroutine: Coroutine[Any, Any, Any]) -> Any:
         while isinstance(leaf, BaseExceptionGroup):
             leaf = leaf.exceptions[0]
         raise leaf from None
+    finally:
+        _end_process()
 
 
 class _Hubs:
