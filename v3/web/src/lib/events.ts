@@ -5,9 +5,9 @@
  *
  * "No refresh button anywhere in this system" (system.md §0) — this hook
  * is how a list gets to be event-driven instead of polled. The browser's
- * native `EventSource` already retries a dropped connection on its own;
- * this hook just tracks the last known state so a component can render a
- * quiet "reconnecting" indicator instead of nothing.
+ * native `EventSource` retries a dropped connection on its own, but gives up
+ * for good when an attempt is answered with an error (a proxy's 502 while
+ * palaia restarts); this hook then opens a new one.
  */
 import { useEffect, useState } from "react";
 
@@ -144,6 +144,11 @@ const INITIAL_STATE: EventStreamState = {
   agentRunCount: 0,
 };
 
+/** How long to wait before replacing a stream the browser gave up on. */
+export const REOPEN_MS = 3_000;
+/** `EventSource.CLOSED`, which a test's stand-in need not define. */
+const CLOSED = 2;
+
 /** Build an `EventSource` unless a test/story has already provided one via
  * `EventSourceCtor` — this is the seam `stories/` and any future test use
  * to inject a fake stream instead of opening a real connection. */
@@ -151,8 +156,10 @@ export function useEventStream(
   EventSourceCtor: typeof EventSource = EventSource,
 ): EventStreamState {
   const [state, setState] = useState<EventStreamState>(INITIAL_STATE);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let reopen = 0;
     const source = new EventSourceCtor(api.eventsUrl());
 
     source.addEventListener("open", () => {
@@ -160,11 +167,14 @@ export function useEventStream(
     });
 
     // Any failed attempt means palaia can't be reached right now, whether
-    // or not a connection ever opened; EventSource keeps retrying, and the
-    // next successful frame flips this back to "open". (A page loaded while
+    // or not a connection ever opened; EventSource or, once that gave up, a
+    // new one keeps retrying, and success flips this back to "open". (A page loaded while
     // palaia was down used to say "Connecting…" forever.)
     source.addEventListener("error", () => {
       setState((prev) => ({ ...prev, connection: "reconnecting" }));
+      if (source.readyState === CLOSED && !reopen) {
+        reopen = window.setTimeout(() => setAttempt((n) => n + 1), REOPEN_MS);
+      }
     });
 
     source.addEventListener("health", (event: MessageEvent<string>) => {
@@ -258,10 +268,14 @@ export function useEventStream(
     }
 
     return () => {
+      window.clearTimeout(reopen);
       source.close();
-      setState((prev) => ({ ...prev, connection: "closed" }));
+      setState((prev) => ({
+        ...prev,
+        connection: reopen ? "reconnecting" : "closed",
+      }));
     };
-  }, [EventSourceCtor]);
+  }, [EventSourceCtor, attempt]);
 
   return state;
 }

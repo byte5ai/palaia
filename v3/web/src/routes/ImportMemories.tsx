@@ -517,7 +517,7 @@ export function ImportMemories() {
             </select>
           </Field>
           {live ? (
-            <Field label={t.wayLabel}>
+            <Field label={t.wayLabel} hint={direct ? t.wayLiveHint(live.label) : undefined}>
               <select
                 className="input input--short"
                 value={way}

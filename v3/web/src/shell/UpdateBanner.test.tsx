@@ -136,6 +136,22 @@ afterEach(() => {
 });
 
 describe("UpdateBanner", () => {
+  it("offers to reload when the hub was updated elsewhere, before any other offer", async () => {
+    offer("installer");
+    render(
+      <MemoryRouter>
+        <ToastProvider>
+          <UpdateBanner newVersionRuns />
+        </ToastProvider>
+      </MemoryRouter>,
+      { wrapper: BrowserLocaleProvider },
+    );
+    await waitFor(() => expect(api.updateCheck).toHaveBeenCalled());
+    expect(await screen.findByText("A new version is running")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(screen.queryByText("Update available")).not.toBeInTheDocument();
+  });
+
   it("renders nothing while the check has not resolved yet", () => {
     vi.spyOn(api, "updateStatus").mockReturnValue(new Promise(() => {}));
     vi.spyOn(api, "updateCheck").mockReturnValue(new Promise(() => {}));

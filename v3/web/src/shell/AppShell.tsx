@@ -6,6 +6,7 @@ import { useEventStream } from "../lib/events";
 import { hubHealth } from "../lib/health";
 import { messagesFor, useLocale, useMessages } from "../lib/i18n";
 import { useHubMode } from "../lib/mode";
+import { useOtherHubVersion, useReloadOnNavigation } from "../lib/newVersion";
 import { useSession } from "../lib/session";
 import { useFirstRunRedirect } from "../lib/setup";
 import { PHONE_QUERY, useMediaQuery } from "../lib/useMediaQuery";
@@ -69,6 +70,8 @@ export function AppShell() {
     [location.pathname],
   );
   const health = hubHealth(stream, locale);
+  const otherVersion = useOtherHubVersion(stream.connection);
+  useReloadOnNavigation(otherVersion, location.pathname);
 
   const handle = [...matches].reverse().map((match) => match.handle).find(isPageHandle);
 
@@ -157,7 +160,7 @@ export function AppShell() {
           </header>
         ) : null}
         <main className="content" id="content" tabIndex={-1}>
-          <UpdateBanner />
+          <UpdateBanner newVersionRuns={otherVersion !== null} />
           {handle && !handle.ownHeader ? (
             <PageHeader title={title ?? handle.title} description={handle.description} back={handle.back} />
           ) : null}

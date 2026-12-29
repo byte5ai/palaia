@@ -48,13 +48,19 @@ function writeDismissedVersion(version: string): void {
  * where palaia doesn't know how it was installed. On Settings › Updates
  * itself the page is the banner, so it stays away there.
  */
-export function UpdateBanner() {
+export function UpdateBanner({
+  newVersionRuns = false,
+}: {
+  /** The hub runs another version than this tab's dashboard, however it was
+   * updated: from this page, another one, another tab or by an agent. */
+  newVersionRuns?: boolean;
+}) {
   const { pathname } = useLocation();
   if (pathname.replace(/\/+$/, "") === UPDATES_PATH) return null;
-  return <UpdateBannerBody />;
+  return <UpdateBannerBody newVersionRuns={newVersionRuns} />;
 }
 
-function UpdateBannerBody() {
+function UpdateBannerBody({ newVersionRuns }: { newVersionRuns: boolean }) {
   const t = useMessages(updatesMessages);
   const flow = useUpdateFlow();
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(() =>
@@ -90,6 +96,25 @@ function UpdateBannerBody() {
         onClose={() => setClosedRun(runKey(run))}
         t={t}
       />
+    );
+  }
+
+  if (newVersionRuns) {
+    return (
+      <div className="update-banner">
+        <Callout
+          tone="info"
+          role="status"
+          title={t.reloadTitle}
+          actions={
+            <Button size="sm" variant="primary" onClick={() => window.location.reload()}>
+              {t.reload}
+            </Button>
+          }
+        >
+          <p>{t.reloadText}</p>
+        </Callout>
+      </div>
     );
   }
 

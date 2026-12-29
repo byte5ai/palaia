@@ -222,7 +222,7 @@ list that shows it.
    **Public address** (`GET /oauth/upstream/callback`, no session there): the
    answer is kept in memory with the pending flow its `state` names, the
    page says to go back to palaia, and nothing is checked, exchanged or
-   revealed. The first answer counts; a reload changes nothing. The
+   revealed. The first answer counts; a later one changes nothing. The
    dashboard that started the sign-in asks `POST …/sign-in/finish` (owner
    session) every two seconds and on focus; that call takes the flow out,
    checks the answer and exchanges the code. An answer nobody picks up ends

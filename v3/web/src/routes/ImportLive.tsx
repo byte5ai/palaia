@@ -75,7 +75,7 @@ export function ImportLive({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [signIn, setSignIn] = useState<
-    (SignInTarget & { options: UpstreamSignInOptions }) | null
+    (SignInTarget & { options: UpstreamSignInOptions; shared: boolean }) | null
   >(null);
   // The connections made on this page that have not worked yet, and the secret
   // stored for each. Only these go again; a name says nothing about that.
@@ -168,7 +168,7 @@ export function ImportLive({
           : [...list, { key, name, sign_in_needed: true }],
       );
       setChosen(key);
-      setSignIn({ upstreamKey: key, name, signIn: upstream.sign_in ?? null, options });
+      setSignIn({ upstreamKey: key, name, signIn: upstream.sign_in ?? null, options, shared: upstream.profiles.length > 0 });
       return null;
     }
     let usable = false;
@@ -277,7 +277,6 @@ export function ImportLive({
           </Disclosure>
         </>
       ) : null}
-      <p className="t-sm t-muted">{t.liveReadOnly(label)}</p>
       {problem ? (
         <Callout tone="error" title={t.errorTitle} role="alert">
           {problem}
@@ -296,6 +295,7 @@ export function ImportLive({
         <SignInDialog
           target={signIn}
           loaded={signIn.options}
+          shared={signIn.shared}
           onClose={() => setSignIn(null)}
           onSignedIn={() => void signedIn(signIn.upstreamKey)}
         />
@@ -346,7 +346,6 @@ export function ImportService({
         disabled={disabled}
         onChange={(event) => setAccessKey(event.target.value)}
       />
-      <p className="t-sm t-muted">{t.serviceReadOnly(label)}</p>
       <div className="row">
         <Button
           variant="primary"

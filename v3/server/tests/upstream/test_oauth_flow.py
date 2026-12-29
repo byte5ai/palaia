@@ -492,8 +492,8 @@ async def test_the_public_address_keeps_only_the_first_answer_of_its_own_sign_in
     assert await oauth.complete_returned(KEY) is False
     oauth.hold_answer(pairs)
     oauth.hold_answer(pairs)  # the page was reloaded
-    with pytest.raises(UnknownSignInError):
-        oauth.hold_answer([("state", state), ("code", "another")])
+    # The service's page opened a second time: still "go back to palaia".
+    oauth.hold_answer([("state", state), ("code", "another")])
     # The dashboard's callback leaves it alone.
     with pytest.raises(UnknownSignInError):
         await oauth.complete_callback(pairs)

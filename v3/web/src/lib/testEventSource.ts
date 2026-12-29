@@ -12,6 +12,7 @@ export class FakeEventSource implements Pick<EventSource, "close" | "url"> {
   readonly url: string;
   private listeners = new Map<string, Set<(event: MessageEvent<string>) => void>>();
   closed = false;
+  readyState = 0;
 
   constructor(url: string) {
     this.url = url;

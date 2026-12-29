@@ -117,11 +117,21 @@ class SPAStaticFiles(StaticFiles):
             if exc.status_code != 404:
                 raise
             assert self.directory is not None  # set via the constructor's `directory=`
-            return FileResponse(Path(self.directory) / "index.html")
+            return self._page(Path(self.directory) / "index.html")
         if response.status_code == 404:
             assert self.directory is not None
-            return FileResponse(Path(self.directory) / "index.html")
+            return self._page(Path(self.directory) / "index.html")
+        if path in (".", "index.html"):
+            response.headers["Cache-Control"] = "no-cache"
         return response
+
+    @staticmethod
+    def _page(index: Path) -> Response:
+        """``index.html``, which the browser must ask for again every time.
+
+        It names the build's hashed files: kept from before an update, it
+        opens the old dashboard on the new hub."""
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 def mount_dashboard(app: FastAPI, dist_dir: Path | None = None) -> bool:

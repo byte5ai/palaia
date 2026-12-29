@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { useEventStream } from './events'
+import { REOPEN_MS, useEventStream } from './events'
 import { FakeEventSource } from './testEventSource'
 
 describe('useEventStream', () => {
@@ -140,6 +140,29 @@ describe('useEventStream', () => {
       source.emit('error')
     })
     await waitFor(() => expect(result.current.connection).toBe('reconnecting'))
+  })
+
+  it('opens a new stream once the browser gave up on the old one (a 502 while palaia restarts)', () => {
+    vi.useFakeTimers()
+    try {
+      const { result } = renderHook(() => useEventStream(FakeEventSource as unknown as typeof EventSource))
+      const first = FakeEventSource.instances.at(-1)!
+      act(() => {
+        first.readyState = 2
+        first.emit('error')
+      })
+      expect(result.current.connection).toBe('reconnecting')
+      act(() => {
+        vi.advanceTimersByTime(REOPEN_MS)
+      })
+      const second = FakeEventSource.instances.at(-1)!
+      expect(second).not.toBe(first)
+      expect(result.current.connection).toBe('reconnecting')
+      act(() => second.emit('open'))
+      expect(result.current.connection).toBe('open')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('closes the underlying source on unmount', () => {
