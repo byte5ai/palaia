@@ -826,8 +826,7 @@ async def test_notes_named_after_a_version_or_a_date_keep_their_name_and_folder(
     assert by_path["releases/nexgen.md"].startswith("imported/basic-memory/releases/nexgenvideo-")
     assert by_path["people/roster.md"].startswith("imported/basic-memory/people/team-roster")
     note = await engine.read_note(by_path["releases/nexgen.md"])
-    assert note.title == "NexGenVideo Release"
-    assert "NexGenVideo 1.4.0 Release" in note.frontmatter["aliases"]
+    assert note.title == "NexGenVideo 1.4.0 Release"
 
 
 async def test_an_open_import_moves_to_another_memory(

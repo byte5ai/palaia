@@ -9,7 +9,7 @@ Eigene (Bring-your-own-)`MCP`-Connectors — Web, iOS und Android
 
 ## Was vorher stimmen muss {#what-has-to-be-true-first}
 
-- **Wenn dein palaia im Modus Privat läuft:** Grok verbindet sich aus dem Internet, braucht also Cloud-Zugang. Schalte ihn in der Einrichtung oder unter Einstellungen › Zugang & Anmeldung ein; dein Dashboard bleibt in deinem privaten Netzwerk.
+- **Wenn dein palaia im Modus Privat läuft:** Grok verbindet sich aus dem Internet, braucht also Cloud-Zugang. Schalte ihn in der Einrichtung oder unter Einstellungen › Zugang & Anmeldung ein. Dein Dashboard bleibt in deinem privaten Netzwerk.
 - **Wenn dein palaia im Modus Cloud oder Öffentlich läuft:** Grok meldet sich mit deinem Konto bei palaia an, also muss die Anmeldung von palaia an sein. Falls sie noch nicht an ist, schalte den Cloud-Zugang unter Einstellungen › Zugang & Anmeldung fertig ein. Verbinde Grok im Browser, unter iOS oder Android, sobald der Cloud-Zugang an ist.
 
 ## Sobald die Anmeldung an ist {#once-sign-in-is-on}
@@ -24,7 +24,7 @@ https://palaia.example.com/mcp/default
 
 ## Bring ihm bei, selbst nachzuschlagen und zu speichern {#teach-it-to-look-things-up-and-save-things-on-its-own}
 
-Grok verbindet eigene `MCP`-Server, lädt aber keine SKILL.md-Pakete, hier gibt es also nichts zu installieren. Das Gedächtnis funktioniert trotzdem — die Tool-Beschreibungen bringen ihre eigene Anleitung mit; du musst nur danach fragen.
+Grok verbindet eigene `MCP`-Server, lädt aber keine SKILL.md-Pakete, hier gibt es also nichts zu installieren. Das Gedächtnis funktioniert trotzdem — die Tool-Beschreibungen bringen ihre eigene Anleitung mit. Du musst nur danach fragen.
 
 ## Prüfen, ob es geklappt hat {#check-it-worked}
 

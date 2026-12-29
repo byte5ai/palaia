@@ -9,8 +9,6 @@ export type HistoryKind = "created" | "edited" | "moved" | "renamed" | "deleted"
 
 export const explorerMessages = defineMessages("explorer", {
   en: {
-    toFile: "To file",
-    toFileFolder: (sub: string) => `To file / ${sub}`,
     history: (kind: HistoryKind, who: string | null, when: string) => {
       const table = {
         created: "Created",
@@ -66,26 +64,18 @@ export const explorerMessages = defineMessages("explorer", {
     resultsCount: (n: number) => `${n} ${n === 1 ? "result" : "results"}`,
     newMemory: "New memory",
     newTemporaryMemory: "New temporary memory",
-    notesHead: "Notes",
-    inboxCount: (n: number) => `${n} to file`,
-    inboxTitle: "Captured notes waiting to be sorted",
     searchFailed: (detail: string) => `Couldn't search this memory. ${detail}`,
     noMatch: (query: string) => `No notes match “${query}”.`,
     notesLoadFailed: "Couldn't load the notes in this memory.",
     tryAgain: "Try again",
-    noNotesYet: "No notes yet.",
     emptyTitle: (key: string) => `No notes in ${key} yet`,
     connectApp: "Connect an AI app",
     importNotes: "Import notes",
     emptyTextApps: "Notes appear here as your AI apps save them. Connect one to start.",
     emptyText: "Notes appear here as your AI apps save them.",
-    pickNote: "Pick a note from the list, or search.",
-    aboutMemory: "About this memory",
     noDescription: "No description yet.",
-    notesCount: (n: number) => `${n} ${n === 1 ? "note" : "notes"}`,
     readOnly: " · read-only",
 
-    noteHead: "Note",
     noteLoadFailed: "Couldn't load this note.",
     updated: (when: string) => `Updated ${when}`,
     about: "About",
@@ -108,8 +98,6 @@ export const explorerMessages = defineMessages("explorer", {
     noHistory: "No history yet.",
   },
   de: {
-    toFile: "Einzusortieren",
-    toFileFolder: (sub: string) => `Einzusortieren / ${sub}`,
     history: (kind: HistoryKind, who: string | null, when: string) => {
       const table = {
         created: "Erstellt",
@@ -167,27 +155,19 @@ export const explorerMessages = defineMessages("explorer", {
     resultsCount: (n: number) => `${n} Treffer`,
     newMemory: "Neues Gedächtnis",
     newTemporaryMemory: "Neues temporäres Gedächtnis",
-    notesHead: "Notizen",
-    inboxCount: (n: number) => `${n} einzusortieren`,
-    inboxTitle: "Erfasste Notizen, die noch sortiert werden müssen",
     searchFailed: (detail: string) => `Dieses Gedächtnis konnte nicht durchsucht werden. ${detail}`,
     noMatch: (query: string) => `Keine Notiz passt zu „${query}“.`,
     notesLoadFailed: "Die Notizen in diesem Gedächtnis konnten nicht geladen werden.",
     tryAgain: "Noch einmal versuchen",
-    noNotesYet: "Noch keine Notizen.",
     emptyTitle: (key: string) => `Noch keine Notizen in ${key}`,
     connectApp: "KI-App verbinden",
     importNotes: "Notizen importieren",
     emptyTextApps:
       "Notizen erscheinen hier, sobald deine KI-Apps sie speichern. Verbinde eine, um zu starten.",
     emptyText: "Notizen erscheinen hier, sobald deine KI-Apps sie speichern.",
-    pickNote: "Wähle eine Notiz aus der Liste oder suche.",
-    aboutMemory: "Über dieses Gedächtnis",
     noDescription: "Noch keine Beschreibung.",
-    notesCount: (n: number) => `${n} ${n === 1 ? "Notiz" : "Notizen"}`,
     readOnly: " · schreibgeschützt",
 
-    noteHead: "Notiz",
     noteLoadFailed: "Diese Notiz konnte nicht geladen werden.",
     updated: (when: string) => `Aktualisiert ${when}`,
     about: "Worum es geht",
@@ -210,8 +190,6 @@ export const explorerMessages = defineMessages("explorer", {
     noHistory: "Noch kein Verlauf.",
   },
   es: {
-    toFile: "Por ordenar",
-    toFileFolder: (sub: string) => `Por ordenar / ${sub}`,
     history: (kind: HistoryKind, who: string | null, when: string) => {
       const table = {
         created: "Creada",
@@ -269,27 +247,19 @@ export const explorerMessages = defineMessages("explorer", {
     resultsCount: (n: number) => `${n} ${n === 1 ? "resultado" : "resultados"}`,
     newMemory: "Nueva memoria",
     newTemporaryMemory: "Nueva memoria temporal",
-    notesHead: "Notas",
-    inboxCount: (n: number) => `${n} por ordenar`,
-    inboxTitle: "Notas capturadas que esperan a ser ordenadas",
     searchFailed: (detail: string) => `No se pudo buscar en esta memoria. ${detail}`,
     noMatch: (query: string) => `Ninguna nota coincide con «${query}».`,
     notesLoadFailed: "No se pudieron cargar las notas de esta memoria.",
     tryAgain: "Volver a intentarlo",
-    noNotesYet: "Todavía no hay notas.",
     emptyTitle: (key: string) => `Todavía no hay notas en ${key}`,
     connectApp: "Conectar una app de IA",
     importNotes: "Importar notas",
     emptyTextApps:
       "Las notas aparecen aquí a medida que tus apps de IA las guardan. Conecta una para empezar.",
     emptyText: "Las notas aparecen aquí a medida que tus apps de IA las guardan.",
-    pickNote: "Elige una nota de la lista o busca.",
-    aboutMemory: "Sobre esta memoria",
     noDescription: "Todavía no hay descripción.",
-    notesCount: (n: number) => `${n} ${n === 1 ? "nota" : "notas"}`,
     readOnly: " · solo lectura",
 
-    noteHead: "Nota",
     noteLoadFailed: "No se pudo cargar esta nota.",
     updated: (when: string) => `Actualizada ${when}`,
     about: "De qué trata",
@@ -312,8 +282,6 @@ export const explorerMessages = defineMessages("explorer", {
     noHistory: "Todavía no hay historial.",
   },
   fr: {
-    toFile: "À ranger",
-    toFileFolder: (sub: string) => `À ranger / ${sub}`,
     history: (kind: HistoryKind, who: string | null, when: string) => {
       const table = {
         created: "Créée",
@@ -371,27 +339,19 @@ export const explorerMessages = defineMessages("explorer", {
     resultsCount: (n: number) => `${n} ${n <= 1 ? "résultat" : "résultats"}`,
     newMemory: "Nouvelle mémoire",
     newTemporaryMemory: "Nouvelle mémoire temporaire",
-    notesHead: "Notes",
-    inboxCount: (n: number) => `${n} à ranger`,
-    inboxTitle: "Notes capturées en attente de rangement",
     searchFailed: (detail: string) => `Impossible de rechercher dans cette mémoire. ${detail}`,
     noMatch: (query: string) => `Aucune note ne correspond à « ${query} ».`,
     notesLoadFailed: "Impossible de charger les notes de cette mémoire.",
     tryAgain: "Réessayer",
-    noNotesYet: "Aucune note pour l'instant.",
     emptyTitle: (key: string) => `Aucune note dans ${key} pour l'instant`,
     connectApp: "Connecter une app d'IA",
     importNotes: "Importer des notes",
     emptyTextApps:
       "Les notes apparaissent ici à mesure que tes apps d'IA les enregistrent. Connecte-en une pour commencer.",
     emptyText: "Les notes apparaissent ici à mesure que tes apps d'IA les enregistrent.",
-    pickNote: "Choisis une note dans la liste, ou lance une recherche.",
-    aboutMemory: "À propos de cette mémoire",
     noDescription: "Pas encore de description.",
-    notesCount: (n: number) => `${n} ${n <= 1 ? "note" : "notes"}`,
     readOnly: " · lecture seule",
 
-    noteHead: "Note",
     noteLoadFailed: "Impossible de charger cette note.",
     updated: (when: string) => `Mise à jour ${when}`,
     about: "Sujet",
@@ -414,8 +374,6 @@ export const explorerMessages = defineMessages("explorer", {
     noHistory: "Pas encore d'historique.",
   },
   it: {
-    toFile: "Da riordinare",
-    toFileFolder: (sub: string) => `Da riordinare / ${sub}`,
     history: (kind: HistoryKind, who: string | null, when: string) => {
       const table = {
         created: "Creata",
@@ -473,27 +431,19 @@ export const explorerMessages = defineMessages("explorer", {
     resultsCount: (n: number) => `${n} ${n === 1 ? "risultato" : "risultati"}`,
     newMemory: "Nuova memoria",
     newTemporaryMemory: "Nuova memoria temporanea",
-    notesHead: "Note",
-    inboxCount: (n: number) => `${n} da riordinare`,
-    inboxTitle: "Note catturate in attesa di essere riordinate",
     searchFailed: (detail: string) => `Impossibile cercare in questa memoria. ${detail}`,
     noMatch: (query: string) => `Nessuna nota corrisponde a «${query}».`,
     notesLoadFailed: "Impossibile caricare le note di questa memoria.",
     tryAgain: "Riprova",
-    noNotesYet: "Ancora nessuna nota.",
     emptyTitle: (key: string) => `Ancora nessuna nota in ${key}`,
     connectApp: "Collega un'app di AI",
     importNotes: "Importa note",
     emptyTextApps:
       "Le note compaiono qui man mano che le tue app di AI le salvano. Collegane una per iniziare.",
     emptyText: "Le note compaiono qui man mano che le tue app di AI le salvano.",
-    pickNote: "Scegli una nota dall'elenco, oppure cerca.",
-    aboutMemory: "Su questa memoria",
     noDescription: "Ancora nessuna descrizione.",
-    notesCount: (n: number) => `${n} ${n === 1 ? "nota" : "note"}`,
     readOnly: " · sola lettura",
 
-    noteHead: "Nota",
     noteLoadFailed: "Impossibile caricare questa nota.",
     updated: (when: string) => `Aggiornata ${when}`,
     about: "Di cosa parla",

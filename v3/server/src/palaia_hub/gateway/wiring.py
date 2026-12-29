@@ -55,6 +55,7 @@ from palaia_hub.vault import (
     ENGINE,
     AmbiguousReferenceError,
     Attribution,
+    CatalogEntry,
     ChecksumConflictError,
     InvalidPathError,
     MalformedFrontmatterError,
@@ -248,16 +249,15 @@ def _age_seconds(created_iso: str) -> float:
     return max((datetime.now(UTC) - created).total_seconds(), 0.0)
 
 
-def _note_to_record(note: Note) -> NoteRecord:
+def _note_to_summary(note: Note | CatalogEntry) -> NoteSummary:
     frontmatter = note.frontmatter
-    return NoteRecord(
+    return NoteSummary(
         permalink=note.permalink or note.path,
         title=note.title,
         type=str(frontmatter.get("type", "note")),
         tags=tag_list(frontmatter.get("tags")),
         folder=_folder_of(note.path),
         modified=str(frontmatter.get("modified") or ""),
-        created=str(frontmatter.get("created") or ""),
         # `status`/`capture_id` are format-spec §2.1 schema keys "relevant
         # beyond captures" (see NoteSummary's own field comment) — SPEC-208
         # is the first caller that needs a non-capture note's status (a
@@ -266,14 +266,14 @@ def _note_to_record(note: Note) -> NoteRecord:
         # capture/inbox_status methods construct a result by hand.
         status=str(frontmatter.get("status") or ""),
         capture_id=str(frontmatter.get("capture_id") or ""),
-        body=note.body,
     )
 
 
-def _note_to_summary(note: Note) -> NoteSummary:
-    record = _note_to_record(note)
-    return NoteSummary(
-        **record.model_dump(exclude={"body", "created", "resolved_body", "resolution_warnings"})
+def _note_to_record(note: Note) -> NoteRecord:
+    return NoteRecord(
+        **_note_to_summary(note).model_dump(),
+        created=str(note.frontmatter.get("created") or ""),
+        body=note.body,
     )
 
 
@@ -896,10 +896,9 @@ class EngineVaultService:
         for entry in list(self._engine.catalog.values()):
             if folder and _folder_of(entry.path) != folder:
                 continue
-            note = await self._engine.read_note(entry.path)
-            if _is_meta(note):
+            if entry.meta:
                 continue
-            summaries.append(_note_to_summary(note))
+            summaries.append(_note_to_summary(entry))
         summaries.sort(key=lambda s: s.permalink)
         return summaries
 
@@ -911,10 +910,9 @@ class EngineVaultService:
         for entry in entries:
             if len(summaries) >= limit:
                 break
-            note = await self._engine.read_note(entry.path)
-            if _is_meta(note):
+            if entry.meta:
                 continue
-            summaries.append(_note_to_summary(note))
+            summaries.append(_note_to_summary(entry))
         return summaries
 
     # ------------------------------------------------------- review (SPEC-208)

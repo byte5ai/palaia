@@ -722,10 +722,9 @@ def _name_problem(note: MappedNote) -> str | None:
     reports what the apply would refuse."""
     if not pl.is_canonical(note.permalink):
         return f"permalink {note.permalink!r} is not canonical; not imported"
-    for kind, value in (("permalink", note.permalink), ("title", note.title)):
-        violations = pl.volatility_violations(value)
-        if violations:
-            return pl.describe_violations(kind, value, violations)
+    violations = pl.volatility_violations(note.permalink)
+    if violations:
+        return pl.describe_violations("permalink", note.permalink, violations)
     return None
 
 

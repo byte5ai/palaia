@@ -60,13 +60,13 @@ Ici aussi : remplace `<paste-your-token>` par ta clé et l'adresse par celle de 
 
 ## Lui apprendre à chercher et à enregistrer tout seul {#teach-it-to-look-things-up-and-save-things-on-its-own}
 
-Les fichiers des skills sont dans ton tableau de bord palaia : ouvre **Apps d'IA** et choisis l'app. **Installer la skill** contient la principale, avec **Copier la skill** et un téléchargement (**Télécharger le ZIP** pour les apps Claude, **Télécharger SKILL.md** pour les autres) ; **Autres skills** contient les autres. Chaque version les fournit aussi en ZIP, et elles sont dans le dépôt palaia, sous [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Une app qui affiche les prompts MCP trouve aussi la principale sur la connexion mémoire de palaia, sous forme du prompt `palaia-memory`.
+Les fichiers des skills sont dans ton tableau de bord palaia : ouvre **Apps d'IA** et choisis l'app. **Installer la skill** contient la principale, avec **Copier la skill** et un téléchargement (**Télécharger le ZIP** pour les apps Claude, **Télécharger SKILL.md** pour les autres). **Autres skills** contient les autres. Chaque version les fournit aussi en ZIP, et elles sont dans le dépôt palaia, sous [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Une app qui affiche les prompts MCP trouve aussi la principale sur la connexion mémoire de palaia, sous forme du prompt `palaia-memory`.
 
 Installe le plugin de palaia : il apporte toutes les skills de palaia en une étape.
 
 1. Dans Claude Code, ajoute la marketplace de palaia : /plugin marketplace add byte5ai/palaia
 2. Installe le plugin : /plugin install palaia@palaia — ou lance la commande ci-dessous dans un terminal.
-3. Démarre une nouvelle session ; les skills se chargent toutes seules quand une tâche en a besoin. Après une nouvelle version de palaia, /plugin marketplace update palaia récupère les nouvelles versions.
+3. Démarre une nouvelle session. Les skills se chargent toutes seules quand une tâche en a besoin. Après une nouvelle version de palaia, /plugin marketplace update palaia récupère les nouvelles versions.
 4. Sans le plugin : crée ~/.claude/skills/<nom>/ et enregistres-y SKILL.md, un dossier par skill. Ou tape /mcp__<server>__palaia-memory pour charger la principale depuis la connexion mémoire de palaia pour une session.
 
 ```bash

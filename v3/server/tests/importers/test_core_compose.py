@@ -10,12 +10,13 @@ import pytest
 
 from palaia_hub.importers import ImportOptions, SourceItem
 from palaia_hub.importers.compose import (
+    address_title,
     build_item,
     capture_permalink,
     content_digest,
     identity_digest,
     import_permalink,
-    safe_title,
+    source_title,
 )
 from palaia_hub.importers.models import MappedNote
 from palaia_hub.importers.timestamps import normalize_time, source_times
@@ -84,18 +85,21 @@ def test_capture_permalink_lives_in_the_inbox() -> None:
         ("Part 2026-99-01 x", "Part x"),
     ],
 )
-def test_a_date_inside_a_title_is_spelled_out(title: str, spelled: str) -> None:
-    assert safe_title(title, fallback="x") == (spelled, title)
+def test_a_date_inside_a_title_is_spelled_out_in_the_address(title: str, spelled: str) -> None:
+    assert address_title(title, fallback="x") == spelled
 
 
-def test_safe_title_cuts_volatile_tokens_or_falls_back() -> None:
-    assert safe_title("API Gateway", fallback="x") == ("API Gateway", None)
-    assert safe_title("Standup 2026-12-08", fallback="x") == (
-        "Standup 8 December 2026",
-        "Standup 2026-12-08",
-    )
-    assert safe_title("1.5", fallback="Imported entry") == ("Imported entry", "1.5")
-    assert safe_title("", fallback="Untitled") == ("Untitled", None)
+@pytest.mark.parametrize(
+    "title", ["API Gateway", "Standup 2026-12-08", "1.5", "2026-03-05", "Proj/v1.2/Plan", "…"]
+)
+def test_a_title_is_the_sources_own(title: str) -> None:
+    assert source_title(title, fallback="x") == title
+
+
+def test_only_an_item_without_a_title_gets_one() -> None:
+    assert source_title(" ", fallback="Untitled") == "Untitled"
+    assert address_title("", fallback="Untitled") == "Untitled"
+    assert address_title("1.5", fallback="Imported entry") == "Imported entry"
 
 
 @pytest.mark.parametrize(
@@ -109,18 +113,18 @@ def test_safe_title_cuts_volatile_tokens_or_falls_back() -> None:
     ],
 )
 def test_a_title_that_is_only_a_date_is_spelled_out(title: str, spelled: str) -> None:
-    assert safe_title(title, fallback="x") == (spelled, title)
+    assert address_title(title, fallback="x") == spelled
     assert pl.volatility_violations(spelled) == []
 
 
 def test_a_token_that_a_full_stop_hides_is_cut_too() -> None:
     title = "Moved from Postgres 14.2 to 16.1."
-    assert safe_title(title, fallback="x")[0] == "Moved from Postgres to"
-    assert safe_title(title, fallback="x", sentence=True)[0] == "Moved from Postgres … to …"
+    assert address_title(title, fallback="x") == "Moved from Postgres to"
+    assert address_title(title, fallback="x", sentence=True) == "Moved from Postgres … to …"
 
 
 def test_a_title_in_another_script_survives_the_cut() -> None:
-    assert safe_title("Встреча 2026-11-20", fallback="x")[0] == "Встреча 20 November 2026"
+    assert address_title("Встреча 2026-11-20", fallback="x") == "Встреча 20 November 2026"
 
 
 @pytest.mark.parametrize(
@@ -134,17 +138,17 @@ def test_a_title_in_another_script_survives_the_cut() -> None:
         ("1.5 - 2.5", "Imported X entry"),
     ],
 )
-def test_a_capture_marks_what_was_cut_from_a_fact(fact: str, shown: str) -> None:
+def test_a_capture_says_the_fact_and_only_its_address_is_cut(fact: str, shown: str) -> None:
     capture = _titled(fact, destination="capture")
-    assert capture.title.startswith(shown)
-    assert pl.volatility_violations(capture.title) == []
+    assert capture.title == fact
+    assert f"- [entity] {fact}\n" in capture.body
+    assert address_title(fact, fallback="Imported X entry", sentence=True) == shown
     assert pl.volatility_violations(capture.permalink) == []
-    assert f"- [imported-title] {fact}" in capture.body
 
 
 def test_a_namespace_level_that_was_only_a_token_leaves_no_slash() -> None:
-    assert safe_title("Proj/v1.2", fallback="x")[0] == "Proj"
-    assert safe_title("Proj/v1.2/Plan", fallback="x")[0] == "Proj/Plan"
+    assert address_title("Proj/v1.2", fallback="x") == "Proj"
+    assert address_title("Proj/v1.2/Plan", fallback="x") == "Proj/Plan"
 
 
 @pytest.mark.parametrize(
@@ -340,16 +344,12 @@ def _titled(title: str, **more: Any) -> MappedNote:
     )
 
 
-def test_a_note_whose_title_had_to_change_keeps_the_original_as_an_alias() -> None:
-    changed = _titled("Release v2.1", frontmatter={"aliases": ["The release"]})
-    assert changed.title == "Release"
-    assert changed.frontmatter["aliases"] == ["The release", "Release v2.1"]
-    assert "- [imported-title] Release v2.1\n" in changed.body
-
-    listed = _titled("Release v2.1", frontmatter={"aliases": ["release V2.1"]})
-    assert listed.frontmatter["aliases"] == ["release V2.1"]
-    assert "aliases" not in _titled("Release").frontmatter
-    assert "aliases" not in _titled("Release v2.1", destination="capture").frontmatter
+def test_a_note_keeps_its_title_and_gets_nothing_added_for_it() -> None:
+    note = _titled("Release v2.1", frontmatter={"aliases": ["The release"]})
+    assert note.title == "Release v2.1"
+    assert note.frontmatter["aliases"] == ["The release"]
+    assert note.body == ""
+    assert "aliases" not in _titled("Release v2.1").frontmatter
 
 
 def test_build_item_refuses_engine_owned_keys() -> None:

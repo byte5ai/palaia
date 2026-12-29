@@ -570,7 +570,7 @@ def parse_note(text: str, path: str) -> ParsedNote:
         tags = _normalize_tags(fm_dict_raw.get("tags"))
         _check_format_version(fm_dict_raw, warnings, key_lines)
 
-    if permalink_mod.volatility_violations(title):
+    if permalink_mod.volatility_violations(title) and not fm.is_imported(fm_dict_raw):
         warnings.append(Warning("volatile-name", line=key_lines.get("title")))
     if permalink_value and _permalink_volatile(permalink_value):
         warnings.append(Warning("volatile-name", line=key_lines.get("permalink")))

@@ -54,7 +54,7 @@ Ici aussi : remplace `<paste-your-token>` par ta clé et l'adresse par celle de 
 
 ## Lui apprendre à chercher et à enregistrer tout seul {#teach-it-to-look-things-up-and-save-things-on-its-own}
 
-LM Studio est un hôte `MCP`, pas un chargeur de skills — il n'a aucun endroit où mettre un SKILL.md. La mémoire fonctionne quand même ; mets les mêmes consignes dans le prompt système du modèle, ou demande-les directement.
+LM Studio est un hôte `MCP`, pas un chargeur de skills — il n'a aucun endroit où mettre un SKILL.md. La mémoire fonctionne quand même. Mets les mêmes consignes dans le prompt système du modèle, ou demande-les directement.
 
 ## Vérifier que ça marche {#check-it-worked}
 

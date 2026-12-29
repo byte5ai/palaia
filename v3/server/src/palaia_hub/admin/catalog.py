@@ -140,6 +140,17 @@ ROUTE_EXCEPTIONS: dict[tuple[str, str], str] = {
     ("POST", "/gateway/v1/agents/report"): (
         "SPEC-710: the device protocol, a computer's own report of its files and hooks."
     ),
+    ("POST", "/api/vaults/{vault_key}/reset"): (
+        "Deletes everything in a memory for good; only a person does that, in the dashboard."
+    ),
+    ("POST", "/api/vaults/{vault_key}/notes/delete"): (
+        "Many notes at once, picked by a person in the dashboard; an app has the memory's "
+        "own delete tool, one note per call."
+    ),
+    ("POST", "/api/vaults/{vault_key}/notes/move"): (
+        "Many notes at once, picked by a person in the dashboard; an app has the memory's "
+        "own move tool, one note per call."
+    ),
     # SPEC-705: the backup password is never accepted or returned by any MCP
     # tool; MCP only reports whether one is set (palaia_status).
     ("PUT", "/api/backup/password"): (

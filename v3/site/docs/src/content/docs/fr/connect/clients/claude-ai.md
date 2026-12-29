@@ -9,7 +9,7 @@ L'app Claude sur Mac, Windows et téléphone, et claude.ai — un connecteur per
 
 ## Ce qu'il faut d'abord {#what-has-to-be-true-first}
 
-- **Si ton palaia est en mode Privé :** Claude se connecte depuis Internet, il faut donc l'accès cloud. Active-le dans la configuration ou dans Réglages › Accès et connexion ; ton tableau de bord reste sur ton réseau privé.
+- **Si ton palaia est en mode Privé :** Claude se connecte depuis Internet, il faut donc l'accès cloud. Active-le dans la configuration ou dans Réglages › Accès et connexion. Ton tableau de bord reste sur ton réseau privé.
 - **Si ton palaia est en mode Cloud ou Public :** Claude se connecte à palaia avec ton compte, donc la connexion de palaia doit être activée. Si elle ne l'est pas encore, termine l'activation de l'accès cloud dans Réglages › Accès et connexion. Tous les forfaits (Free compris) peuvent ajouter palaia comme connecteur personnalisé.
 
 ## Une fois la connexion activée {#once-sign-in-is-on}
@@ -26,7 +26,7 @@ Dans le tableau de bord de palaia, le bouton **Ajouter à Claude** ouvre la boî
 
 ## Lui apprendre à chercher et à enregistrer tout seul {#teach-it-to-look-things-up-and-save-things-on-its-own}
 
-Les fichiers des skills sont dans ton tableau de bord palaia : ouvre **Apps d'IA** et choisis l'app. **Installer la skill** contient la principale, avec **Copier la skill** et un téléchargement (**Télécharger le ZIP** pour les apps Claude, **Télécharger SKILL.md** pour les autres) ; **Autres skills** contient les autres. Chaque version les fournit aussi en ZIP, et elles sont dans le dépôt palaia, sous [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Une app qui affiche les prompts MCP trouve aussi la principale sur la connexion mémoire de palaia, sous forme du prompt `palaia-memory`.
+Les fichiers des skills sont dans ton tableau de bord palaia : ouvre **Apps d'IA** et choisis l'app. **Installer la skill** contient la principale, avec **Copier la skill** et un téléchargement (**Télécharger le ZIP** pour les apps Claude, **Télécharger SKILL.md** pour les autres). **Autres skills** contient les autres. Chaque version les fournit aussi en ZIP, et elles sont dans le dépôt palaia, sous [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Une app qui affiche les prompts MCP trouve aussi la principale sur la connexion mémoire de palaia, sous forme du prompt `palaia-memory`.
 
 Ajoute-la comme skill à ton compte Claude.
 

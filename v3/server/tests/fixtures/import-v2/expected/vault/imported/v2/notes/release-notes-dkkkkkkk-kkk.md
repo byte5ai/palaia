@@ -1,5 +1,5 @@
 ---
-title: Release notes
+title: Release v2026.5.7 notes
 permalink: imported/v2/notes/release-notes-dkkkkkkk-kkk
 type: note
 created: '2026-12-08T00:00:00Z'
@@ -10,5 +10,3 @@ import: {source: palaia-v2, source_id: d4444444-4444-4444-8444-444444444444, tie
 ---
 
 OpenClaw 2026.5.7 fixed the plugin loader race and bumped the SDK pin.
-
-- [imported-title] Release v2026.5.7 notes

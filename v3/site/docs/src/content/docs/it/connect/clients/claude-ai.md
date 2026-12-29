@@ -9,7 +9,7 @@ L'app di Claude su Mac, Windows e telefono, e claude.ai — un connettore person
 
 ## Cosa serve prima {#what-has-to-be-true-first}
 
-- **Se il tuo palaia è Privato:** Claude si collega da internet, quindi serve l'accesso cloud. Attivalo nella configurazione o in Impostazioni › Accesso e login; la tua dashboard resta nella tua rete privata.
+- **Se il tuo palaia è Privato:** Claude si collega da internet, quindi serve l'accesso cloud. Attivalo nella configurazione o in Impostazioni › Accesso e login. La tua dashboard resta nella tua rete privata.
 - **Se il tuo palaia è Cloud o Pubblico:** Claude accede a palaia con il tuo account, quindi l'accesso di palaia deve essere attivo. Se non lo è ancora, finisci di attivare l'accesso cloud in Impostazioni › Accesso e login. Ogni piano (anche Free) può aggiungere palaia come connettore personalizzato.
 
 ## Quando l'accesso è attivo {#once-sign-in-is-on}
@@ -26,7 +26,7 @@ Nella dashboard di palaia, il pulsante **Aggiungi a Claude** apre la finestra Ad
 
 ## Insegnagli a consultare e salvare da solo {#teach-it-to-look-things-up-and-save-things-on-its-own}
 
-I file delle skill sono nella tua dashboard di palaia: apri **App di AI** e scegli l'app. **Installa la skill** contiene quella principale, con **Copia la skill** e un download (**Scarica ZIP** per le app di Claude, **Scarica SKILL.md** per le altre); **Altre skill** contiene le altre. Ogni release le include anche come ZIP, e si trovano nel repository di palaia, in [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Un'app che mostra i prompt MCP trova quella principale anche sulla connessione di memoria di palaia, come prompt `palaia-memory`.
+I file delle skill sono nella tua dashboard di palaia: apri **App di AI** e scegli l'app. **Installa la skill** contiene quella principale, con **Copia la skill** e un download (**Scarica ZIP** per le app di Claude, **Scarica SKILL.md** per le altre). **Altre skill** contiene le altre. Ogni release le include anche come ZIP, e si trovano nel repository di palaia, in [`v3/clients/skills/`](https://github.com/byte5ai/palaia/tree/main/v3/clients/skills). Un'app che mostra i prompt MCP trova quella principale anche sulla connessione di memoria di palaia, come prompt `palaia-memory`.
 
 Aggiungila come skill al tuo account Claude.
 

@@ -28,7 +28,7 @@ import logging
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -165,6 +165,11 @@ class CatalogEntry:
     #: True for the vault manifest and any other ``type: meta`` note (format
     #: spec §6): self-description, left out of what a person counts as notes.
     meta: bool = False
+    #: True for a note an import brought in (:func:`is_imported`).
+    imported: bool = False
+    #: The note's own fields, so a memory of thousands of notes is listed
+    #: without reading each file again.
+    frontmatter: Mapping[str, Any] = field(default_factory=dict, compare=False)
 
 
 class _Lookups:
@@ -613,6 +618,8 @@ class VaultEngine:
             size=stat.st_size,
             mtime_ns=stat.st_mtime_ns,
             meta=_is_meta_type(parsed.frontmatter),
+            imported=fm.is_imported(parsed.frontmatter),
+            frontmatter=dict(parsed.frontmatter),
         )
 
     def _relative(self, path: Path) -> str:
@@ -1075,18 +1082,7 @@ class VaultEngine:
         target = self._note_file(relative)
         data = atomic_write_text(target, text)
         note = self._note_from_bytes(relative, data)
-        self._catalog_put(
-            CatalogEntry(
-                path=relative,
-                permalink=note.permalink,
-                title=note.title,
-                aliases=note.aliases,
-                checksum=note.checksum,
-                size=len(data),
-                mtime_ns=target.stat().st_mtime_ns,
-                meta=_is_meta_type(note.frontmatter),
-            )
-        )
+        self._catalog_put(_entry_from_note(note, target))
         event: ChangeEvent = NoteModified(
             vault=self.name,
             path=relative,
@@ -1258,7 +1254,10 @@ class VaultEngine:
             or (fm.string_value(merged, "title")[0] if "title" in merged else None)
             or (existing.title if existing else _stem(relative))
         )
-        self._reject_volatile("title", resolved_title)
+        # The rule binds names given here. A title a note already has, or
+        # brings from the tool it is imported from, is its owner's (§4.1).
+        if not fm.is_imported(merged) and not (existing and existing.title == resolved_title):
+            self._reject_volatile("title", resolved_title)
 
         # Issue #398: `frontmatter={"permalink": X}` used to bypass the
         # canonical/uniqueness checks `permalink=X` gets — an identity the
@@ -1315,18 +1314,7 @@ class VaultEngine:
             self._sweep_external_edits()
         data = atomic_write_text(target, text)
         note = self._note_from_bytes(relative, data)
-        self._catalog_put(
-            CatalogEntry(
-                path=relative,
-                permalink=note.permalink,
-                title=note.title,
-                aliases=note.aliases,
-                checksum=note.checksum,
-                size=len(data),
-                mtime_ns=target.stat().st_mtime_ns,
-                meta=_is_meta_type(note.frontmatter),
-            )
-        )
+        self._catalog_put(_entry_from_note(note, target))
         event: ChangeEvent = (
             NoteCreated(
                 vault=self.name,
@@ -1536,6 +1524,8 @@ class VaultEngine:
         summary: str | None,
         expected_checksum: str | None = None,
         expected_path: str | None = None,
+        *,
+        commit: bool = True,
     ) -> tuple[WriteResult, list[ChangeEvent]]:
         if expected_path is not None and relative != expected_path:
             raise ChecksumConflictError(
@@ -1561,22 +1551,15 @@ class VaultEngine:
                 f"cannot move {relative!r} to {destination!r}: a note already exists there. "
                 f"Fix: choose another path or delete the existing note first."
             )
-        self._sweep_external_edits()
+        if commit:
+            self._sweep_external_edits()
         atomic_move(source, target)
         previous = self._catalog_drop(relative)
         note = self._read_note_sync(destination)
-        self._catalog_put(
-            CatalogEntry(
-                path=destination,
-                permalink=note.permalink or (previous.permalink if previous else None),
-                title=note.title,
-                aliases=note.aliases,
-                checksum=note.checksum,
-                size=target.stat().st_size,
-                mtime_ns=target.stat().st_mtime_ns,
-                meta=_is_meta_type(note.frontmatter),
-            )
-        )
+        entry = _entry_from_note(note, target)
+        if entry.permalink is None and previous is not None:
+            entry = replace(entry, permalink=previous.permalink)
+        self._catalog_put(entry)
         event = NoteMoved(
             vault=self.name,
             path=destination,
@@ -1585,7 +1568,9 @@ class VaultEngine:
             checksum=note.checksum,
             actor=attribution.actor,
         )
-        commit = self._commit_changes(
+        if not commit:
+            return WriteResult(note=note, commit=None, operation="move"), [event]
+        sha = self._commit_changes(
             [relative, destination],
             build_commit_message(
                 attribution,
@@ -1596,7 +1581,56 @@ class VaultEngine:
             attribution,
             events=[event],
         )
-        return WriteResult(note=note, commit=commit, operation="move"), [event]
+        return WriteResult(note=note, commit=sha, operation="move"), [event]
+
+    async def move_notes(
+        self, references: Sequence[str], folder: str, *, attribution: Attribution = ENGINE
+    ) -> tuple[list[str], list[tuple[str, VaultError]]]:
+        """Move many notes into ``folder`` as one commit.
+
+        Returns the new paths, and each reference that was not moved (not
+        there, or a file of that name is in the folder) with its error.
+        """
+        self._require_writable()
+        folder = folder.strip("/")
+
+        def run() -> tuple[tuple[list[str], list[tuple[str, VaultError]]], list[ChangeEvent]]:
+            self._sweep_external_edits()
+            moved: list[str] = []
+            failed: list[tuple[str, VaultError]] = []
+            events: list[ChangeEvent] = []
+            touched: list[str] = []
+            for reference in references:
+                try:
+                    source = self.resolve(reference).path
+                    name = source.rsplit("/", 1)[-1]
+                    result, note_events = self._move_note_sync(
+                        source,
+                        f"{folder}/{name}" if folder else name,
+                        attribution,
+                        None,
+                        commit=False,
+                    )
+                except VaultError as exc:
+                    failed.append((reference, exc))
+                    continue
+                assert result.note is not None
+                moved.append(result.note.path)
+                if note_events:
+                    touched += [source, result.note.path]
+                    events += note_events
+            if touched:
+                self._commit_changes(
+                    touched,
+                    build_commit_message(
+                        attribution, f"move {len(events)} note(s)", operation="move"
+                    ),
+                    attribution,
+                    events=events,
+                )
+            return (moved, failed), events
+
+        return await self._locked(run)
 
     async def delete_note(
         self,
@@ -1611,13 +1645,14 @@ class VaultEngine:
         return await self._locked(lambda: self._delete_note_sync(entry.path, attribution, summary))
 
     def _delete_note_sync(
-        self, relative: str, attribution: Attribution, summary: str | None
+        self, relative: str, attribution: Attribution, summary: str | None, *, commit: bool = True
     ) -> tuple[WriteResult, list[ChangeEvent]]:
         target = self._note_file(relative)
         if not target.exists():
             raise NoteNotFoundError(_T("delete_missing", relative=relative, name=self.name))
         entry = self._entries.get(relative)
-        self._sweep_external_edits()
+        if commit:
+            self._sweep_external_edits()
         durable_unlink(target)
         self._catalog_drop(relative)
         event = NoteDeleted(
@@ -1626,7 +1661,9 @@ class VaultEngine:
             permalink=entry.permalink if entry else None,
             actor=attribution.actor,
         )
-        commit = self._commit_changes(
+        if not commit:
+            return WriteResult(note=None, commit=None, operation="delete"), [event]
+        sha = self._commit_changes(
             [relative],
             build_commit_message(
                 attribution,
@@ -1637,7 +1674,39 @@ class VaultEngine:
             attribution,
             events=[event],
         )
-        return WriteResult(note=None, commit=commit, operation="delete"), [event]
+        return WriteResult(note=None, commit=sha, operation="delete"), [event]
+
+    async def delete_notes(
+        self, references: Sequence[str], *, attribution: Attribution = ENGINE
+    ) -> list[str]:
+        """Delete many notes as one commit; returns the paths removed. A note
+        that is already gone is passed over."""
+        self._require_writable()
+
+        def run() -> tuple[list[str], list[ChangeEvent]]:
+            self._sweep_external_edits()
+            removed: list[str] = []
+            events: list[ChangeEvent] = []
+            for reference in references:
+                try:
+                    path = self.resolve(reference).path
+                    _, note_events = self._delete_note_sync(path, attribution, None, commit=False)
+                except NoteNotFoundError:
+                    continue
+                removed.append(path)
+                events += note_events
+            if removed:
+                self._commit_changes(
+                    removed,
+                    build_commit_message(
+                        attribution, f"delete {len(removed)} note(s)", operation="delete"
+                    ),
+                    attribution,
+                    events=events,
+                )
+            return removed, events
+
+        return await self._locked(run)
 
     # ---------------------------------------------------------- identity rename
 
@@ -1933,16 +2002,7 @@ class VaultEngine:
         if entry is None:
             return None
         if entry.permalink is None and permalink is not None:
-            entry = CatalogEntry(
-                path=entry.path,
-                permalink=permalink,
-                title=entry.title,
-                aliases=entry.aliases,
-                checksum=entry.checksum,
-                size=entry.size,
-                mtime_ns=entry.mtime_ns,
-                meta=entry.meta,
-            )
+            entry = replace(entry, permalink=permalink)
         self._catalog_put(entry)
         self._publish_catalog()
         return entry
@@ -2135,6 +2195,9 @@ def _entry_from_note(note: Note, path: Path) -> CatalogEntry:
         checksum=note.checksum,
         size=stat.st_size,
         mtime_ns=stat.st_mtime_ns,
+        meta=_is_meta_type(note.frontmatter),
+        imported=fm.is_imported(note.frontmatter),
+        frontmatter=note.frontmatter,
     )
 
 

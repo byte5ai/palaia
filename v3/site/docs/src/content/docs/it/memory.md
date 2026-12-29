@@ -6,6 +6,7 @@ translated_from:
   _intro: "1807753f9d"
   notes-are-files: "07ffaeb3c6"
   open-them-in-your-own-editor-today: "ae1d4ad927"
+  manage-your-notes: "b4ba0d2941"
   how-something-you-say-becomes-a-note: "20ebe44cc0"
   when-a-new-note-looks-like-an-old-one: "0d2acaa0d1"
   when-a-note-has-a-known-problem: "429209c557"
@@ -63,6 +64,24 @@ Per la configurazione completa — una copia da leggere tramite git quando
 l'hub gira su una macchina a parte (il caso normale), oppure Obsidian puntato
 direttamente sulla cartella quando palaia gira sulla tua macchina — vedi
 [Modifica in Obsidian](/edit-in-obsidian/).
+
+## Gestisci le tue note {#manage-your-notes}
+
+**Memorie › Sfoglia** mostra le cartelle di una memoria con il numero di
+note e, accanto, le note della cartella scelta. Fai clic su una colonna per
+ordinare, o limita l'elenco per tipo e tag. Spunta una nota, più note di
+seguito (con il tasto Maiusc) o tutte, poi scegli **Sposta** o **Elimina**.
+Una nota aperta ha gli stessi due pulsanti.
+
+Una nota eliminata sparisce subito dalla memoria e da ogni ricerca. La
+dashboard non può recuperarla.
+
+**Svuota memoria**, sotto le cartelle, elimina in una volta tutto ciò che c'è
+in una memoria: le note, la loro cronologia e l'indice di ricerca. Poi la
+memoria viene creata di nuovo con lo stesso nome, e le tue app di AI restano
+collegate. Scrivi il nome per confermare. È il modo per ripetere
+un'importazione dall'inizio. Una memoria in una cartella tua, o inviata a un
+repository Git, non si può svuotare così.
 
 ## Come qualcosa che dici diventa una nota {#how-something-you-say-becomes-a-note}
 

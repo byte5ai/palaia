@@ -10,6 +10,26 @@ ADRs, phase-gate records, SPEC index docs, CI and release plumbing) are left
 out on purpose; they moved the project forward but nothing in them is a
 capability a user would notice.
 
+## 3.1.0-rc6 — 2026-12-29
+
+- **Imported notes keep their titles exactly as they were**, with every version and
+  date. palaia no longer rewords a title, and such a note can be edited later.
+- **Memories › Browse is made for large memories.** Folders are a tree with the
+  number of notes in each, and beside it the notes of a folder are a table you can
+  sort and narrow by type and tag. The browser's back button leads from a note
+  to its place in the list.
+- **Notes can be deleted and moved in the dashboard**, one at a time or many at
+  once. The search index follows every change.
+- **A memory can be emptied in one step:** its notes, their history and the search
+  index are deleted and the memory is created anew. Its name, description and
+  connected AI apps stay.
+- **The list of notes and the links of a note open quickly** in a memory with over
+  a thousand notes, also while palaia is still indexing.
+- **Installed add-ons are a table**, with the state, version and buttons of each
+  under one another.
+- **The chosen option of a choice bar is plainly marked**, and texts in the
+  dashboard are plain sentences.
+
 ## 3.1.0-rc5 — 2026-12-29
 
 - **Importing is a sequence of pages, one step each:** choose the tool, connect or

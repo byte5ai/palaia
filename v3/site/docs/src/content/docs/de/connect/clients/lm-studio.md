@@ -54,7 +54,7 @@ Auch hier: Ersetze `<paste-your-token>` durch deinen Schlüssel und die Adresse 
 
 ## Bring ihm bei, selbst nachzuschlagen und zu speichern {#teach-it-to-look-things-up-and-save-things-on-its-own}
 
-LM Studio ist ein `MCP`-Host, kein Skill-Loader — es hat keinen Platz für eine SKILL.md. Das Gedächtnis funktioniert trotzdem; schreib dieselbe Anleitung in den System-Prompt des Modells oder frag direkt danach.
+LM Studio ist ein `MCP`-Host, kein Skill-Loader — es hat keinen Platz für eine SKILL.md. Das Gedächtnis funktioniert trotzdem. Schreib dieselbe Anleitung in den System-Prompt des Modells oder frag direkt danach.
 
 ## Prüfen, ob es geklappt hat {#check-it-worked}
 

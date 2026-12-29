@@ -214,6 +214,10 @@ RIGHT:  [[OpenClaw]] with          [[Server]] with         [[Preise]] with
         - [version] 2026.5.7       - [status] offline …    - [stand] 2026-08 …
 ```
 
+One exception: a note that was imported (it has an `import` key, §2) keeps the
+title it has in its source, whatever that holds. An import never rewords a
+title, and writer, parser and doctor accept it. Its permalink follows the rule.
+
 Enforcement is layered, matching invariant 3: the **writer** (engine tools)
 rejects new titles matching volatility patterns; the **doctor** flags existing
 violations; the **curator** proposes fixes. The parser itself only warns

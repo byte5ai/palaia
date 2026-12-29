@@ -49,7 +49,7 @@ from typing import Any
 from palaia_hub.vault import frontmatter as fm
 from palaia_hub.vault import permalink as pl
 
-from .compose import clean_slug, content_digest, safe_title
+from .compose import address_title, clean_slug, content_digest, source_title
 from .items import SourceItem
 from .models import ImportOptions, MappedNote, SkippedItem
 
@@ -160,15 +160,13 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
     v2_type = str(v2_type_raw) if v2_type_raw else "memory"
 
     raw_title = entry.frontmatter.get("title")
-    source_title = str(raw_title) if raw_title else _first_line_title(entry.body)
-    title, original_title = safe_title(
-        source_title,
-        fallback=f"Imported v2 entry {_address_key(source_id)}",
-        sentence=not raw_title or v2_type == "task",
-    )
-
     address = _address_key(source_id)
-    slug = clean_slug(title) or "entry"
+    fallback = f"Imported v2 entry {address}"
+    title = source_title(
+        str(raw_title) if raw_title else _first_line_title(entry.body), fallback=fallback
+    )
+    named = address_title(title, fallback=fallback, sentence=not raw_title or v2_type == "task")
+    slug = clean_slug(named) or "entry"
 
     tier_seed = TIER_DECAY_SEED.get(entry.tier, 0.5)
     raw_scope = entry.frontmatter.get("scope")
@@ -191,8 +189,6 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
     )
 
     body = entry.body.rstrip("\n") + "\n"
-    if original_title is not None:
-        body += f"\n- [imported-title] {source_title}\n"
     if v2_type_raw and str(v2_type_raw) not in _TYPE_MAP and str(v2_type_raw) != "task":
         body += f"\n- [import-note] unrecognized v2 type {v2_type_raw!r}, imported as note\n"
 
@@ -212,8 +208,6 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
             + "- [why] Imported from palaia v2 as a task; a curator should file "
             "this properly or discard it.\n" + f"- [raw] {entry.body.strip()}\n"
         )
-        if original_title is not None:
-            body += f"- [imported-title] {source_title}\n"
     else:
         v3_type = _TYPE_MAP.get(v2_type, "note")
         folder = _TYPE_FOLDER[v3_type]
@@ -236,7 +230,7 @@ def map_v2_entry(entry: V2SourceEntry) -> MappedNote | SkippedItem:
         destination="capture" if v2_type == "task" else "note",
         recognised_by=((("source", PROVENANCE), ("source_id", source_id)),),
         address_keys=(address, _id_part(source_id)) if _is_uuid(source_id) else (),
-        link_names=(source_title,),
+        link_names=(title,),
     )
 
 

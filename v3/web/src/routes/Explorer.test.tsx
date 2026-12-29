@@ -38,14 +38,6 @@ function note(permalink: string, title: string, folder: string): NoteSummary {
   };
 }
 
-const NO_INBOX = {
-  count: 0,
-  oldest_capture_id: null,
-  oldest_age_seconds: null,
-  last_capture_id: null,
-  last_captured_at: null,
-};
-
 function mount() {
   return render(
     <MemoryRouter>
@@ -59,7 +51,6 @@ function mount() {
 function stubVault(vault: VaultSummary = WORK, notes: NoteSummary[] = [note("projects/api", "API Gateway", "projects")]) {
   vi.spyOn(api, "listVaults").mockResolvedValue([vault]);
   vi.spyOn(api, "listNotes").mockResolvedValue(notes);
-  vi.spyOn(api, "inboxStatus").mockResolvedValue(NO_INBOX);
   vi.spyOn(api, "listTokens").mockResolvedValue([A_TOKEN]);
 }
 
@@ -114,7 +105,6 @@ describe("a link to one note (the command palette)", () => {
         ? [note("money/tax", "Tax", "money")]
         : [note("projects/api", "API Gateway", "projects"), note("projects/db", "Database", "projects")],
     );
-    vi.spyOn(api, "inboxStatus").mockResolvedValue(NO_INBOX);
     vi.spyOn(api, "listTokens").mockResolvedValue([A_TOKEN]);
     vi.spyOn(api, "noteGraph").mockResolvedValue({ outbound: [], inbound: [], resolved: [] });
     vi.spyOn(api, "noteHistory").mockResolvedValue([]);
@@ -135,7 +125,7 @@ describe("a link to one note (the command palette)", () => {
 
     expect(await screen.findByRole("combobox", { name: "Memory" })).toHaveValue("home");
     await waitFor(() => expect(read).toHaveBeenCalledWith("home", "money/tax"));
-    expect(await screen.findByRole("button", { name: "Tax" })).toHaveAttribute("aria-current", "true");
+    expect(await screen.findByRole("heading", { name: "money/tax" })).toBeInTheDocument();
   });
 
   it("follows the same link again after the reader moved on", async () => {
@@ -148,14 +138,14 @@ describe("a link to one note (the command palette)", () => {
         </ToastProvider>
       </MemoryRouter>,
     );
-    const api_note = await screen.findByRole("button", { name: "API Gateway" });
-    expect(api_note).toHaveAttribute("aria-current", "true");
+    expect(await screen.findByRole("heading", { name: "projects/api" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Database" }));
-    expect(screen.getByRole("button", { name: "API Gateway" })).not.toHaveAttribute("aria-current");
+    fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Database" }));
+    expect(await screen.findByRole("heading", { name: "projects/db" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "jump" }));
 
-    expect(screen.getByRole("button", { name: "API Gateway" })).toHaveAttribute("aria-current", "true");
+    expect(await screen.findByRole("heading", { name: "projects/api" })).toBeInTheDocument();
   });
 });
 
@@ -215,16 +205,17 @@ describe("Memories › Browse", () => {
       note("projects/api", "API Gateway", "projects"),
       note("inbox/2026-09-01-capture", "A fresh capture", "inbox"),
     ]);
-    vi.spyOn(api, "inboxStatus").mockResolvedValue({ ...NO_INBOX, count: 1 });
     vi.spyOn(api, "listTokens").mockResolvedValue([A_TOKEN]);
 
     mount();
 
-    const rows = await screen.findAllByRole("button", { name: /a fresh capture|api gateway/i });
-    expect(rows[0]).toHaveTextContent("A fresh capture");
-    const pill = screen.getByText("1 to file");
-    expect(pill.closest(".pill")).toHaveAttribute("title", "Captured notes waiting to be sorted");
-    expect(screen.getByText("To file")).toBeInTheDocument();
+    const folders = await screen.findByRole("navigation", { name: "Folders" });
+    await within(folders).findByText("To file");
+    expect(within(folders).getAllByRole("button").map((row) => row.textContent)).toEqual([
+      "All notes2",
+      "To file1",
+      "projects1",
+    ]);
     expect(screen.queryByText(/uncurated/i)).not.toBeInTheDocument();
   });
 
@@ -324,7 +315,6 @@ describe("Memories › Browse", () => {
     mount();
 
     expect(await screen.findByRole("heading", { name: "No notes in work yet" })).toBeInTheDocument();
-    expect(screen.queryByText("Pick a note from the list, or search.")).not.toBeInTheDocument();
     // One filled button, not a second one in the side pane.
     const links = await screen.findAllByRole("link", { name: "Connect an AI app" });
     expect(links).toHaveLength(1);
@@ -400,5 +390,112 @@ describe("memory search (issue 384)", () => {
     expect(screen.queryByText("0 results")).not.toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(search).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("managing the notes of a large memory", () => {
+  const NOTES = [
+    ...Array.from({ length: 120 }, (_, i) => ({
+      ...note(`imported/app/log/n${i}`, `Log ${i}`, "imported/app/log"),
+      modified: `2026-01-01T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z`,
+    })),
+    { ...note("imported/app/plan", "Plan", "imported/app"), type: "decision", modified: "2026-05-01T00:00:00Z" },
+    { ...note("test", "Test note", ""), modified: "2026-06-01T00:00:00Z" },
+  ];
+
+  const titles = () =>
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("button")[0]!.textContent);
+
+  it("shows nested folders with counts, and only the first hundred notes, newest first", async () => {
+    stubVault(WORK, NOTES);
+    mount();
+
+    const folders = await screen.findByRole("navigation", { name: "Folders" });
+    expect(await within(folders).findByRole("button", { name: /^app/ })).toHaveTextContent("app121");
+    expect(titles()).toHaveLength(100);
+    expect(titles().slice(0, 3)).toEqual(["Test note", "Plan", "Log 119"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(titles()).toHaveLength(122);
+
+    fireEvent.click(within(folders).getByRole("button", { name: /^log/ }));
+    expect(titles()).not.toContain("Plan");
+
+    fireEvent.click(within(folders).getByRole("button", { name: "Folders in app" }));
+    expect(within(folders).queryByRole("button", { name: /^log/ })).not.toBeInTheDocument();
+  });
+
+  it("sorts by title in number order, and narrows by type", async () => {
+    stubVault(WORK, NOTES);
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Title" }));
+    expect(titles().slice(0, 3)).toEqual(["Log 0", "Log 1", "Log 2"]);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Type" }), { target: { value: "decision" } });
+    expect(titles()).toEqual(["Plan"]);
+  });
+
+  it("deletes every chosen note of the folder after a confirmation, also those not drawn yet", async () => {
+    stubVault(WORK, NOTES);
+    const remove = vi.spyOn(api, "deleteNotes").mockResolvedValue({ deleted: 120 });
+    mount();
+    const folders = await screen.findByRole("navigation", { name: "Folders" });
+    fireEvent.click(await within(folders).findByRole("button", { name: /^log/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+    expect(screen.getByText("120 selected")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Delete 120 notes?" });
+    expect(remove).not.toHaveBeenCalled();
+    vi.mocked(api.listNotes).mockResolvedValue(NOTES.slice(120));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(remove).toHaveBeenCalled());
+    expect(remove.mock.calls[0]![1]).toHaveLength(120);
+    // The folder is gone with its notes: all that is left is listed.
+    expect(await screen.findByText("Test note")).toBeInTheDocument();
+    expect(titles()).toEqual(["Test note", "Plan"]);
+  });
+
+  it("moves an open note to another folder", async () => {
+    stubVault(WORK, NOTES);
+    vi.spyOn(api, "readNote").mockResolvedValue({ ...NOTES[121]!, body: "Only a test.", created: "" });
+    vi.spyOn(api, "noteGraph").mockResolvedValue({ outbound: [], inbound: [], resolved: [] });
+    vi.spyOn(api, "noteHistory").mockResolvedValue([]);
+    const move = vi.spyOn(api, "moveNotes").mockResolvedValue({ moved: 1, not_moved: [] });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Test note" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move" }));
+    const dialog = screen.getByRole("dialog", { name: "Move “Test note”" });
+    fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "archive/2026" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(move).toHaveBeenCalledWith("work", ["test"], "archive/2026"));
+    expect(await screen.findByText("Note moved.")).toBeInTheDocument();
+  });
+
+  it("empties the memory only once its name is typed", async () => {
+    stubVault(WORK, NOTES);
+    const reset = vi.spyOn(api, "resetVault").mockResolvedValue({ ...WORK, note_count: 0 });
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Empty memory" }));
+    const dialog = screen.getByRole("dialog", { name: "Empty the memory work?" });
+    const confirm = within(dialog).getByRole("button", { name: "Empty memory" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText("Type work to confirm"), { target: { value: "work" } });
+    vi.mocked(api.listNotes).mockResolvedValue([]);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(reset).toHaveBeenCalledWith("work", "work"));
+    expect(await screen.findByRole("heading", { name: "No notes in work yet" })).toBeInTheDocument();
+  });
+
+  it("a read-only memory offers no way to change its notes", async () => {
+    stubVault({ ...WORK, writable: false }, NOTES);
+    mount();
+    expect(await screen.findByRole("button", { name: "Test note" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Empty memory" })).not.toBeInTheDocument();
   });
 });

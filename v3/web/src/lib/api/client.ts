@@ -2638,6 +2638,18 @@ export const api = {
     postJson<CloseVaultResult>(`/api/vaults/${seg(vaultKey)}/close`, {
       confirm,
     }),
+  /** Delete everything in a memory and start it anew, empty; `confirm` must
+   * repeat its name. */
+  resetVault: (vaultKey: string, confirm: string) =>
+    postJson<VaultSummary>(`/api/vaults/${seg(vaultKey)}/reset`, { confirm }),
+  deleteNotes: (vaultKey: string, permalinks: string[]) =>
+    postJson<{ deleted: number }>(`/api/vaults/${seg(vaultKey)}/notes/delete`, { permalinks }),
+  /** `not_moved`: the folder already has a file of that name. */
+  moveNotes: (vaultKey: string, permalinks: string[], folder: string) =>
+    postJson<{ moved: number; not_moved: string[] }>(`/api/vaults/${seg(vaultKey)}/notes/move`, {
+      permalinks,
+      folder,
+    }),
   listNotes: (vaultKey: string, folder = "") =>
     getJson<NoteSummary[]>(
       `/api/vaults/${seg(vaultKey)}/notes${queryString({ folder })}`,
@@ -2656,7 +2668,7 @@ export const api = {
     ),
   search: (vaultKey: string, q: string, signal?: AbortSignal) =>
     getJson<SearchHit[]>(
-      `/api/vaults/${seg(vaultKey)}/search${queryString({ q })}`,
+      `/api/vaults/${seg(vaultKey)}/search${queryString({ q, limit: 50 })}`,
       signal,
     ),
   inboxStatus: (vaultKey: string) =>

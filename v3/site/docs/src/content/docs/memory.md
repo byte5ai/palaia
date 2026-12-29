@@ -48,6 +48,24 @@ For the full setup — a copy to read through git when the hub runs on its
 own box (the usual case), or pointing Obsidian straight at the folder when
 palaia runs on your own machine — see [Edit in Obsidian](/edit-in-obsidian/).
 
+## Manage your notes
+
+**Memories › Browse** shows the folders of a memory, each with its number of
+notes, and beside them the notes of the folder you choose. Click a column to
+sort, or narrow the list by type and tag. Tick one note, a range (hold Shift)
+or all of them, then **Move** or **Delete**. An open note has the same two
+buttons.
+
+A deleted note is gone from the memory and from every search at once. The
+dashboard cannot bring it back.
+
+**Empty memory**, below the folders, deletes everything in a memory at once:
+all notes, their history and the search index. The memory is then created
+anew under the same name, and your AI apps stay connected. You type the name
+to confirm. It is the way to repeat an import from the start. A memory in a
+folder of your own, or one that is pushed to a Git repository, cannot be
+emptied this way.
+
 ## How something you say becomes a note
 
 When a connected AI tool saves something on your behalf — a decision, a
