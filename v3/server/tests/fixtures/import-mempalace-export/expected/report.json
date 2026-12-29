@@ -11,26 +11,26 @@
   "items": [
     {
       "source_path": "alex/shop-backend.md",
-      "permalink": "inbox/mempalace-export-alex-shop-backend-copkjlbccj",
+      "permalink": "inbox/mempalace-export-we-agreed-to-add-idempotency-keys-copkjlbccj",
       "destination": "capture",
       "outcome": "created",
-      "detail": "MemPalace export capture -> inbox/mempalace-export-alex-shop-backend-copkjlbccj",
+      "detail": "MemPalace export capture -> inbox/mempalace-export-we-agreed-to-add-idempotency-keys-copkjlbccj",
       "commit": true
     },
     {
       "source_path": "alex/shop-backend.md",
-      "permalink": "inbox/mempalace-export-alex-shop-backend-fdmpogomai",
+      "permalink": "inbox/mempalace-export-staging-database-listens-on-port-5433-fdmpogomai",
       "destination": "capture",
       "outcome": "created",
-      "detail": "MemPalace export capture -> inbox/mempalace-export-alex-shop-backend-fdmpogomai",
+      "detail": "MemPalace export capture -> inbox/mempalace-export-staging-database-listens-on-port-5433-fdmpogomai",
       "commit": true
     },
     {
       "source_path": "project_orion/general.md",
-      "permalink": "inbox/mempalace-export-project-orion-general-ipmeialbfg",
+      "permalink": "inbox/mempalace-export-orion-is-the-code-name-of-the-winter-ipmeialbfg",
       "destination": "capture",
       "outcome": "created",
-      "detail": "MemPalace export capture -> inbox/mempalace-export-project-orion-general-ipmeialbfg",
+      "detail": "MemPalace export capture -> inbox/mempalace-export-orion-is-the-code-name-of-the-winter-ipmeialbfg",
       "commit": true
     }
   ],

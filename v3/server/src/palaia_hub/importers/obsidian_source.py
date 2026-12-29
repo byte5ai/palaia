@@ -73,7 +73,7 @@ class ObsidianSource(MarkdownSource):
             if not is_markdown(item.path):
                 yield SkippedItem(item.path, OTHER_TYPES.get(item.suffix, NOT_A_NOTE_REASON))
                 continue
-            yield markdown_doc(item, with_inline_tags=True)
+            yield markdown_doc(item, with_inline_tags=True, keep_unreadable=True)
 
 
 SOURCE = ObsidianSource()

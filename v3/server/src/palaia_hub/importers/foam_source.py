@@ -39,7 +39,6 @@ from .markdown import (
     in_hidden_folder,
     is_markdown,
     markdown_doc,
-    read_note,
 )
 from .models import ImportOptions, SkippedItem
 
@@ -102,16 +101,12 @@ class FoamSource(MarkdownSource):
             if not is_markdown(item.path):
                 yield SkippedItem(item.path, NOT_A_NOTE_REASON)
                 continue
-            parsed = read_note(item)
-            if parsed.malformed:
-                yield markdown_doc(item)  # reports the broken frontmatter
-                continue
             yield markdown_doc(
                 item,
                 title_from_heading=True,
                 with_inline_tags=True,
-                front=parsed.frontmatter,
-                body=strip_link_definitions(parsed.body),
+                keep_unreadable=True,
+                clean_body=strip_link_definitions,
             )
 
 

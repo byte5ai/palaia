@@ -11,6 +11,7 @@ entries are trimmed on insert once the cap is exceeded.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -20,7 +21,9 @@ from pathlib import Path
 from typing import cast
 
 from .. import taken_deliveries
+from ..i18n import Text, text_from_json
 from ..security.files import harden_sqlite_database
+from ..sqlite_columns import AddedColumn, add_missing_columns
 from .models import NotificationRecord
 
 NOTIFICATIONS_RELATIVE_PATH = "notifications.sqlite3"
@@ -40,19 +43,48 @@ CREATE TABLE IF NOT EXISTS notifications (
 CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(read);
 """
 
+#: ``title_text``/``body_text``: a translatable text in its stored form
+#: (:meth:`~palaia_hub.i18n.Text.to_json`), said in the language of the
+#: request that lists it; ``title``/``body`` hold its English words.
+_ADDED_COLUMNS: tuple[AddedColumn, ...] = (
+    ("notifications", "link", "TEXT"),
+    ("notifications", "title_text", "TEXT"),
+    ("notifications", "body_text", "TEXT"),
+)
+
 
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _stored(text: str | Text) -> tuple[str, str | None]:
+    """``text`` as English words and, when translatable, its stored form."""
+    if isinstance(text, Text):
+        return text.render("en"), json.dumps(text.to_json())
+    return text, None
+
+
+def _said(words: str, stored: str | None) -> str:
+    """The text in the current language; its English words when this palaia
+    no longer knows it."""
+    if stored is None:
+        return words
+    try:
+        text = text_from_json(json.loads(stored))
+    except ValueError:
+        return words
+    return words if text is None else str(text)
+
+
 def _row_to_record(row: sqlite3.Row) -> NotificationRecord:
     return NotificationRecord(
         id=int(row["id"]),
-        title=str(row["title"]),
-        body=str(row["body"]),
+        title=_said(str(row["title"]), row["title_text"]),
+        body=_said(str(row["body"]), row["body_text"]),
         source=str(row["source"]),
         created_at=str(row["created_at"]),
         read=bool(row["read"]),
+        link=row["link"],
     )
 
 
@@ -69,6 +101,7 @@ class NotificationStore:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(_SCHEMA_SQL + taken_deliveries.SCHEMA_SQL)
+        add_missing_columns(self._conn, _ADDED_COLUMNS)
         self._conn.commit()
         # SPEC-502: notification bodies quote whatever triggered them, which
         # can be a note title or an automation payload. Owner-only, siblings
@@ -80,9 +113,18 @@ class NotificationStore:
             self._conn.close()
         harden_sqlite_database(self.path)
 
-    def create(self, *, title: str, body: str = "", source: str = "") -> NotificationRecord:
+    def create(
+        self,
+        *,
+        title: str | Text,
+        body: str | Text = "",
+        source: str = "",
+        link: str | None = None,
+    ) -> NotificationRecord:
+        """Post an entry. A :class:`~palaia_hub.i18n.Text` is said in the
+        language of whoever lists it; ``link`` is a dashboard path."""
         with self._lock, self._conn:
-            row = self._insert_locked(title, body, source)
+            row = self._insert_locked(title, body, source, link)
         return _row_to_record(row)
 
     def create_once(
@@ -104,10 +146,16 @@ class NotificationStore:
         with self._lock, self._conn:
             return taken_deliveries.forget(self._conn, before=before, keep=keep)
 
-    def _insert_locked(self, title: str, body: str, source: str) -> sqlite3.Row:
+    def _insert_locked(
+        self, title: str | Text, body: str | Text, source: str, link: str | None = None
+    ) -> sqlite3.Row:
+        title_words, title_text = _stored(title)
+        body_words, body_text = _stored(body)
         cursor = self._conn.execute(
-            "INSERT INTO notifications (title, body, source, created_at) VALUES (?, ?, ?, ?)",
-            (title, body, source, _now_iso()),
+            "INSERT INTO notifications "
+            "(title, body, source, created_at, link, title_text, body_text) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (title_words, body_words, source, _now_iso(), link, title_text, body_text),
         )
         self._conn.execute(
             "DELETE FROM notifications WHERE id IN ("

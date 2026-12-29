@@ -167,6 +167,9 @@ class ConsolidationService:
         #: that import: the run takes it over before it judges anything.
         self._import_answers: dict[str, ImportAnswer] = {}
         self._schedule_task: asyncio.Task[None] | None = None
+        #: Called after every tick of the schedule: the clean-up of old
+        #: imports (:meth:`~palaia_hub.importers.jobs.ImportJobManager.clean_up`).
+        self.on_tick: Callable[[], Awaitable[None]] | None = None
 
     # ------------------------------------------------------------ settings
 
@@ -1021,6 +1024,11 @@ class ConsolidationService:
                 raise
             except Exception:  # noqa: BLE001 - the loop must survive one bad tick
                 logger.exception("consolidation: schedule tick failed")
+            if self.on_tick is not None:
+                try:
+                    await self.on_tick()
+                except Exception:  # noqa: BLE001 - see above
+                    logger.exception("the clean-up of old imports failed")
             await asyncio.sleep(SCHEDULE_TICK_SECONDS)
 
     async def tick(self) -> list[RunRecord]:

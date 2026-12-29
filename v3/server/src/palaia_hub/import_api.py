@@ -82,6 +82,7 @@ from .importers.jobs import (
     UnknownImportJobError,
 )
 from .importers.live import LiveImportError, api_readers, get_reader, readers, tools_for
+from .importers.reasons import ReasonKind, reason_kind
 from .security.quiet_validation import QuietValidationRoute
 from .upstream.secrets import SecretStoreError
 from .upstream.service import UpstreamNotConfiguredError, UpstreamService
@@ -202,6 +203,8 @@ class ImportJobOut(BaseModel):
     staged_bytes: int
     done: int
     total: int
+    #: The note read last, while a service is being read.
+    reading: str = ""
     detected_source: str | None
     preview_counts: dict[str, int] | None
     counts: dict[str, int] | None
@@ -218,6 +221,21 @@ class ImportJobOut(BaseModel):
         modified = job.upload_modified
         data["upload_last_modified"] = round(modified * 1000) if modified is not None else None
         return cls.model_validate(data)
+
+
+class ImportJobReportOut(ImportReportResult):
+    """A job's report, with the kind of every reason in it."""
+
+    #: Each ``reason`` and each ``detail`` of an item not written -> its kind.
+    reason_kinds: dict[str, ReasonKind] = Field(default_factory=dict)
+
+    @classmethod
+    def of(cls, report: dict[str, Any]) -> ImportJobReportOut:
+        out = cls.model_validate(report)
+        reasons = [skip.reason for skip in out.skipped]
+        reasons += [item.detail for item in out.items if item.outcome == "skipped"]
+        out.reason_kinds = {reason: reason_kind(reason) for reason in reasons}
+        return out
 
 
 class UploadChunkOut(BaseModel):
@@ -432,9 +450,13 @@ def build_import_router(
         )
 
     @router.post("/api/import/jobs/{job_id}/preview", response_model=ImportJobOut)
-    async def preview_job(job_id: str, source: str = "") -> ImportJobOut:
+    async def preview_job(job_id: str, source: str = "", memory: str = "") -> ImportJobOut:
         try:
-            return ImportJobOut.of(await jobs.preview(job_id, source=source.strip() or None))
+            return ImportJobOut.of(
+                await jobs.preview(
+                    job_id, source=source.strip() or None, vault=memory.strip() or None
+                )
+            )
         except caller_errors as exc:
             raise http_error(exc) from exc
 
@@ -465,10 +487,10 @@ def build_import_router(
             consolidation_service.record_import_answer(job.vault, job.consolidation)  # type: ignore[arg-type]
         return ImportJobOut.of(job)
 
-    @router.get("/api/import/jobs/{job_id}/report", response_model=ImportReportResult)
+    @router.get("/api/import/jobs/{job_id}/report", response_model=ImportJobReportOut)
     async def job_report(
         job_id: str, kind: Literal["preview", "apply"] = "apply"
-    ) -> ImportReportResult:
+    ) -> ImportJobReportOut:
         try:
             report = jobs.report(job_id, kind)
         except UnknownImportJobError as exc:
@@ -478,7 +500,7 @@ def build_import_router(
                 status_code=404,
                 detail=_T("no_report", job_id=job_id, kind=kind),
             )
-        return ImportReportResult.model_validate(report)
+        return ImportJobReportOut.of(report)
 
     @router.delete("/api/import/jobs/{job_id}", response_model=ImportJobOut)
     async def cancel_job(job_id: str) -> ImportJobOut:
@@ -494,6 +516,7 @@ __all__ = [
     "DEFAULT_UPLOAD_NAME",
     "ImportJobIn",
     "ImportJobOut",
+    "ImportJobReportOut",
     "ImportSourceOut",
     "ImportSourcesOut",
     "UploadChunkOut",

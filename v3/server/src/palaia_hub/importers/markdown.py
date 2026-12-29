@@ -40,7 +40,7 @@ from urllib.parse import unquote
 
 from palaia_hub.vault import frontmatter as fm
 
-from .compose import build_item
+from .compose import build_item, nfc
 from .items import SourceItem, path_sort_key
 from .markup import outside_spans
 from .models import Destination, ImportOptions, MappedNote, SkippedItem
@@ -139,6 +139,41 @@ def read_note(item: SourceItem) -> NoteFile:
     """Split ``item`` into YAML frontmatter and body (LF line endings)."""
     parsed = fm.parse(item.text)
     return NoteFile(frontmatter=parsed.frontmatter, body=parsed.body, malformed=parsed.malformed)
+
+
+def split_unreadable(item: SourceItem) -> tuple[str | None, str]:
+    """``(header, body)`` of a note whose frontmatter cannot be read: the raw
+    text between its fences, ``None`` when the first fence never closes (the
+    whole file is text then)."""
+    text = fm.normalize_newlines(item.text)
+    lines = text.split("\n")
+    for number, line in enumerate(lines[1:], start=1):
+        if line.strip() == fm.FENCE:
+            return "\n".join(lines[1:number]), "\n".join(lines[number + 1 :]).lstrip("\n")
+    return None, text
+
+
+def _plain_title(header: str) -> str | None:
+    """The value of a plain ``title:`` line of an unreadable header (``title:
+    Project: Alpha``); ``None`` for a template or block marker."""
+    for line in header.split("\n"):
+        if not line.startswith("title:"):
+            continue
+        value = line.removeprefix("title:").strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1].strip()
+        if value and value[0] not in "{[|>&*!\"'" and "{{" not in value:
+            return value
+        return None
+    return None
+
+
+def _with_header(body: str, header: str) -> str:
+    """``body`` with an unreadable ``header`` kept as a code block at its end."""
+    longest = max((len(run) for run in re.findall(r"`+", header)), default=0)
+    fence = "`" * max(3, longest + 1)
+    block = f"{fence}yaml\n{header}\n{fence}\n"
+    return f"{body.rstrip()}\n\n{block}" if body.strip() else block
 
 
 def normalized_text(item: SourceItem) -> str:
@@ -273,6 +308,15 @@ def plain_value(value: Any) -> Any:
     return value
 
 
+def _strings(value: Any, *, split: bool = True) -> list[str]:
+    """A frontmatter value as strings, empty (null) entries left out."""
+    if isinstance(value, list):
+        return fm.string_list([entry for entry in value if entry is not None])
+    if value is not None and not split:
+        return [fm.coerce_str(value)]
+    return fm.string_list(value)
+
+
 @dataclass(slots=True)
 class Absorbed:
     """A source frontmatter mapped onto palaia's keys."""
@@ -310,9 +354,10 @@ def absorb_frontmatter(
         for moment in (times.created, times.updated):
             if moment is not None and moment.origin.startswith("frontmatter:"):
                 used.add(moment.origin.split(":", 1)[1])
-    title, _ = fm.string_value(front, "title")
-    tags = clean_tags([*fm.string_list(front.get("tags")), *fm.string_list(front.get("tag"))])
-    aliases = unique([*fm.string_list(front.get("aliases")), *fm.string_list(front.get("alias"))])
+    # An empty ``title:`` or list entry, as templates leave them, is no value.
+    title = next(iter(_strings(front.get("title"), split=False)), None)
+    tags = clean_tags([*_strings(front.get("tags")), *_strings(front.get("tag"))])
+    aliases = unique([*_strings(front.get("aliases")), *_strings(front.get("alias"))])
     note_type: str | None = None
     extra: dict[str, Any] = {}
     provenance: dict[str, Any] = {}
@@ -356,19 +401,34 @@ def markdown_doc(
     tool_updated: tuple[str, Any] | None = None,
     body: str | None = None,
     front: Mapping[str, Any] | None = None,
+    keep_unreadable: bool = False,
+    clean_body: Callable[[str], str] | None = None,
 ) -> Doc | SkippedItem:
     """The common case: one Markdown file is one note.
 
     Title order: frontmatter ``title`` → first ``# heading`` (when
     ``title_from_heading``) → ``default_title`` → the file name.
+
+    A note whose frontmatter cannot be read is skipped, or with
+    ``keep_unreadable`` (the note apps) imported: its text, a plain
+    ``title:`` line, and the header itself as a code block at the end.
+    ``clean_body`` is applied to the note's own text.
     """
+    header: str | None = None
     if front is None or body is None:
         parsed = read_note(item)
+        found, text = parsed.frontmatter, parsed.body
         if parsed.malformed:
-            return SkippedItem(item.path, MALFORMED_REASON)
-        front = parsed.frontmatter if front is None else front
-        body = parsed.body if body is None else body
-    if not body.strip() and not front:
+            if not keep_unreadable:
+                return SkippedItem(item.path, MALFORMED_REASON)
+            header, text = split_unreadable(item)
+            salvaged = _plain_title(header) if header is not None else None
+            found = {"title": salvaged} if salvaged else {}
+        front = found if front is None else front
+        body = text if body is None else body
+    if clean_body is not None:
+        body = clean_body(body)
+    if not body.strip() and not front and not (header and header.strip()):
         return SkippedItem(item.path, EMPTY_REASON)
     times = source_times(item, front, tool_created=tool_created, tool_updated=tool_updated)
     absorbed = absorb_frontmatter(front, times, consumed=consumed)
@@ -381,6 +441,8 @@ def markdown_doc(
     tags = absorbed.tags
     if with_inline_tags:
         tags = clean_tags([*tags, *inline_tags(body, tag_pattern)])
+    if header is not None and header.strip():
+        body = _with_header(body, header)
     return Doc(
         item=item,
         title=title,
@@ -566,8 +628,9 @@ class LinkIndex:
     Foam resolves an ambiguous identifier alphabetically), then the
     alphabetically first path. Markdown links resolve as relative paths.
     Paths compare ignoring case (the note apps run on case-insensitive file
-    systems too) unless ``case_sensitive``: a source whose own addresses
-    tell ``ACME.md`` and ``acme.md`` apart (OpenViking URIs).
+    systems too) and how an accent is composed (NFC), unless
+    ``case_sensitive``: a source whose own addresses tell ``ACME.md`` and
+    ``acme.md`` apart (OpenViking URIs).
     """
 
     def __init__(self, *, case_sensitive: bool = False) -> None:
@@ -593,13 +656,13 @@ class LinkIndex:
         return self._paths.get(self._key(path))
 
     def _key(self, path: str) -> str:
-        return path if self._case_sensitive else path.lower()
+        return path if self._case_sensitive else nfc(path).lower()
 
     def add(self, path: str, permalink: str, names: Iterable[str] = ()) -> None:
         target = LinkTarget(path=path, permalink=permalink)
         self._paths.setdefault(self._key(_strip_suffix(path)), target)
         self._paths.setdefault(self._key(path), target)
-        keys = {stem(path).lower(), *(str(name).strip().lower() for name in names)}
+        keys = {nfc(str(name)).strip().lower() for name in (stem(path), *names)}
         for key in sorted(key for key in keys if key):
             bucket = self._names.setdefault(key, [])
             if target not in bucket:
@@ -623,7 +686,7 @@ class LinkIndex:
         relative = self.relative(name, from_path)
         if relative is not None:
             return relative
-        candidates = self._names.get(_strip_suffix(name).lower(), [])
+        candidates = self._names.get(nfc(_strip_suffix(name)).lower(), [])
         if not candidates and "/" in key:
             candidates = [
                 hit for path, hit in sorted(self._paths.items()) if path.endswith("/" + key)

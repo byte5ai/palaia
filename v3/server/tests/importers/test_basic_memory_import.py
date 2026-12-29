@@ -73,7 +73,7 @@ async def test_apply_maps_observations_relations_and_permalinks(
     assert report.created_count == 3
     assert report.unmappable_count == 2
 
-    gateway = await _find_note(engine, "imported/basic-memory/api-gateway")
+    gateway = await _find_note(engine, "imported/basic-memory/notes/api-gateway")
     assert gateway.frontmatter["type"] == "note"
     assert gateway.frontmatter["aliases"] == ["projects/api-gateway"]
     assert gateway.frontmatter["import"]["source_permalink"] == "projects/api-gateway"
@@ -88,13 +88,14 @@ async def test_apply_maps_observations_relations_and_permalinks(
     assert "> A quoted note from the incident review" in gateway.body
     _assert_no_parse_warnings(gateway)
 
-    release = await _find_note(engine, "imported/basic-memory/imported-basic-memory-note")
-    assert release.title.startswith("Imported basic-memory note")
+    release = await _find_note(engine, "imported/basic-memory/notes/openclaw-release-notes")
+    assert release.title == "OpenClaw release notes"
+    assert "OpenClaw 2026.5.7 release notes" in release.frontmatter["aliases"]
     assert "[imported-title] OpenClaw 2026.5.7 release notes" in release.body
     assert release.frontmatter.get("schema") == "release-notes"
     _assert_no_parse_warnings(release)
 
-    onboarding = await _find_note(engine, "imported/basic-memory/onboarding-checklist")
+    onboarding = await _find_note(engine, "imported/basic-memory/notes/onboarding-checklist")
     assert onboarding.frontmatter["type"] == "process"
     assert "- [ ] Send the welcome packet" in onboarding.body
     assert "- [x] Schedule the kickoff call" in onboarding.body

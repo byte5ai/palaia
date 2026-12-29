@@ -169,6 +169,7 @@ class DendronSource(MarkdownSource):
                 with_inline_tags=True,
                 tag_pattern=TAG_RE,
                 display_path=hierarchy_path(item.path),
+                keep_unreadable=True,
             )
 
     def map(

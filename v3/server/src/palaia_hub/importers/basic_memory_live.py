@@ -45,6 +45,7 @@ from ..i18n import Text
 from .items import is_ignored
 from .live import (
     MAX_ROUNDS,
+    READ_CONCURRENCY,
     LiveImportError,
     LiveItem,
     LiveServer,
@@ -74,6 +75,11 @@ NOT_RETURNED_REASON = (
     "basic-memory listed this note but did not return it (moved or deleted meanwhile, or its "
     "index is out of date)"
 )
+#: How the reason of a note begins that is there, but whose reading failed.
+FAILED_REASON = "could not be read: basic-memory answered with an error each time"
+#: So many notes failing in a row are the service failing, not the notes. More
+#: than are read at once, so that one short outage does not end the reading.
+MAX_FAILED_IN_A_ROW = READ_CONCURRENCY + 1
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +96,19 @@ class _Note:
     path: str
     #: What the read tool is asked for.
     identifier: str
+
+    @property
+    def full_path(self) -> str:
+        return self.project.prefix + self.path
+
+
+class _NoteFailed(Exception):
+    """One note could not be read, though it was not said to be missing."""
+
+    def __init__(self, said: str, error: LiveImportError) -> None:
+        super().__init__(said)
+        #: What ends the reading when it is not the note's fault.
+        self.error = error
 
 
 class BasicMemoryReader:
@@ -110,9 +129,22 @@ class BasicMemoryReader:
         projects = await _projects(server)
         seen: set[tuple[str, str]] = set()
         returned = 0
+        #: Notes whose reading failed, by path: read once more at the end.
+        failed: dict[str, tuple[_Note, _NoteFailed]] = {}
+        in_a_row = 0
+        good: _Note | None = None
 
         async def read(note: _Note) -> LiveItem:
-            return await _read(server, read_tool, note)
+            nonlocal good
+            try:
+                item = await _read(server, read_tool, note)
+            except _NoteFailed as exc:
+                failed[note.full_path] = (note, exc)
+                return LiveItem(note.full_path, reason=f"{FAILED_REASON} ({exc})")
+            failed.pop(note.full_path, None)
+            if item.content is not None:
+                good = note
+            return item
 
         for _round in range(MAX_ROUNDS):
             # Listed again after reading, until nothing new turns up: a
@@ -130,14 +162,45 @@ class BasicMemoryReader:
             if not notes:
                 break
             async for item in read_all(notes, read, progress):
+                if item.path in failed:
+                    in_a_row += 1
+                    if in_a_row >= MAX_FAILED_IN_A_ROW:
+                        raise failed[item.path][1].error
+                    continue
+                in_a_row = 0
                 returned += item.content is not None
                 yield item
         else:
             raise LiveImportError(_T.later("bm_kept_adding", name=server.name))
         if not seen:
             raise LiveImportError(_T.later("no_notes", name=server.name))
+        if failed:
+            again = [note for note, _error in failed.values()]
+            items = [item async for item in read_all(again, read, _no_progress)]
+            if failed:
+                await _still_answers(server, read_tool, good, next(iter(failed.values()))[1])
+            for item in items:
+                returned += item.content is not None
+                yield item
         if not returned:
             raise LiveImportError(_T.later("bm_none_returned", name=server.name))
+
+
+async def _no_progress(_done: int, _total: int) -> None:
+    """The notes read again were counted already."""
+
+
+async def _still_answers(
+    server: LiveServer, tool: str, good: _Note | None, failure: _NoteFailed
+) -> None:
+    """Raises unless a note read before can still be read: otherwise the last
+    notes failed because the service did (a sign-in that ran out)."""
+    if good is None:
+        raise failure.error
+    try:
+        await _read(server, tool, good)
+    except _NoteFailed as exc:
+        raise exc.error from exc
 
 
 async def _projects(server: LiveServer) -> list[_Project]:
@@ -288,7 +351,7 @@ def _named_twice(rest: str, prefix: str) -> str | None:
 
 
 async def _read(server: LiveServer, tool: str, note: _Note) -> LiveItem:
-    path = note.project.prefix + note.path
+    path = note.full_path
     arguments: dict[str, Any] = {
         **note.project.arguments,
         "identifier": note.identifier,
@@ -298,22 +361,40 @@ async def _read(server: LiveServer, tool: str, note: _Note) -> LiveItem:
     try:
         answer = await server.call(tool, arguments)
     except ToolAnswerError as exc:
-        return LiveItem(path, reason=f"basic-memory could not read it: {exc}")
+        return _not_there(server, path, exc)
     if not isinstance(answer, dict):
-        raise _unreadable(server, _T.later("bm_its_note", path=note.path))
+        raise _not_understood(server, note)
     if answer.get("file_path") != note.path:
         permalink = _suggested(answer, note.path)
         if permalink is not None:
             try:
                 answer = await server.call(tool, {**arguments, "identifier": permalink})
             except ToolAnswerError as exc:
-                return LiveItem(path, reason=f"basic-memory could not read it: {exc}")
+                return _not_there(server, path, exc)
             if not isinstance(answer, dict):
-                raise _unreadable(server, _T.later("bm_its_note", path=note.path))
+                raise _not_understood(server, note)
     content = answer.get("content")
     if answer.get("file_path") != note.path or not isinstance(content, str):
         return LiveItem(path, reason=NOT_RETURNED_REASON)
     return LiveItem(path, content=content.encode("utf-8"))
+
+
+def _not_there(server: LiveServer, path: str, error: ToolAnswerError) -> LiveItem:
+    """The note as not handed over; any other error does not mean that it is
+    missing, so it raises."""
+    if error.not_found:
+        return LiveItem(path, reason=NOT_RETURNED_REASON)
+    raise _NoteFailed(
+        str(error),
+        LiveImportError(_T.later("bm_note_failed", name=server.name, path=path, reason=str(error))),
+    ) from error
+
+
+def _not_understood(server: LiveServer, note: _Note) -> _NoteFailed:
+    return _NoteFailed(
+        "an answer palaia does not understand",
+        _unreadable(server, _T.later("bm_its_note", path=note.path)),
+    )
 
 
 def _suggested(answer: dict[str, Any], path: str) -> str | None:
@@ -331,4 +412,11 @@ def _unreadable(server: LiveServer, what: Text) -> LiveImportError:
     return LiveImportError(_T.later("bm_unreadable", what=what, name=server.name))
 
 
-__all__ = ["NOT_MARKDOWN_REASON", "NOT_RETURNED_REASON", "BasicMemoryReader", "parse_listing"]
+__all__ = [
+    "FAILED_REASON",
+    "MAX_FAILED_IN_A_ROW",
+    "NOT_MARKDOWN_REASON",
+    "NOT_RETURNED_REASON",
+    "BasicMemoryReader",
+    "parse_listing",
+]

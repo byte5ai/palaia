@@ -84,12 +84,24 @@ All importers:
   unknown key, format spec §2: preserved verbatim, searchable metadata) —
   never overloading the format spec's own `origin` schema, which has a
   fixed key set;
-- fall back to a generic, stable, volatility-free title
-  (`Imported <source> entry <hash>`) when the source title carries a
-  version/date-shaped token that the writer rejects (format spec §4.1),
-  preserving the original in an `- [imported-title] <text>` observation
-  line — volatility rules bind titles/permalinks/link targets, never body
-  content, so nothing is lost.
+- give a title the writer rejects (format spec §4.1) one it accepts: a
+  title that is only a date is spelled out (`2026-03-05` and `05.03.2026`
+  become `5 March 2026`, `2026-11` becomes `November 2026`); a date or
+  version next to other words is cut (`Standup 2026-12-08` → `Standup`);
+  when nothing is left, the title is `Imported <source> entry <hash>`. The
+  original stays in the note's `aliases`, so a link or a search by it still
+  finds the note, and in an `- [imported-title] <text>` observation line —
+  volatility rules bind titles/permalinks/link targets, never body content,
+  so nothing is lost. A capture is often a whole sentence, so an `…` marks
+  each cut there (`Rent rose from … to … in Berlin`) and it keeps the
+  original in that line only;
+- keep every folder of the source apart: a folder named by a date becomes
+  folders of its own (`2026-11` → `2026/11`, `2026-11-20` → `2026/11/20`), a
+  version keeps its numbers (`v1.2` → `version-1-2`), a date inside a longer
+  name its month (`Sprint 2026-11` → `sprint-2026-november`), and a name
+  without Latin letters or digits, or too long for a permalink, ends in a
+  short digest. Notes imported before 3.1.0 keep the address they have; a
+  re-import recognises them.
 
 ### Recognising v2 and basic-memory notes (#1285)
 
@@ -137,10 +149,10 @@ and an agent can finish the job, or the other way round.
 | Way | Who uses it | How much at once |
 |---|---|---|
 | `palaia import <source\|auto> <path> --vault <root>` | someone with a shell on the hub's machine | an export folder, a zip, or one export file (an Evernote `.enex`, a Roam `.json`); `CLI_LIMITS` (200,000 files, 16 MB each, 8 GB, an `.enex` or a Roam `.json` up to 4 GB) |
-| the MCP import session `<memory>_memory_import_session_open` / `_add` / `_preview` / `_apply`, `import_status` | a connected agent | any number of batches of 200 files / 4 MB (`BATCH_LIMITS`), one import of up to `JOB_LIMITS` |
+| the MCP import session `<memory>_memory_import_session_open` / `_add` / `_preview` / `_apply` / `_cancel`, `import_status` | a connected agent | any number of batches of 200 files / 4 MB (`BATCH_LIMITS`), one import of up to `JOB_LIMITS` |
 | the MCP tools `<memory>_memory_import_preview` / `_import_apply` | a connected agent | one batch of 200 files / 4 MB (`BATCH_LIMITS`), an import of its own |
 | the dashboard, **Memories › Import** | a person in the browser | one zip or export file, uploaded in chunks, up to `JOB_LIMITS` (as the CLI) and the hub's free disk space |
-| the dashboard, **Connect directly** (over MCP: basic-memory, MemPalace's facts; through the service's API with an access key: Hindsight, Honcho, Mem0's hosted platform, OpenViking, Roam, Supermemory, Zep) | a person in the browser | everything a running service holds, read by the hub into the files the export would have, up to `JOB_LIMITS` |
+| the dashboard, a tool's own page (over MCP: basic-memory, MemPalace's facts; through the service's API with an access key: Hindsight, Honcho, Mem0's hosted platform, OpenViking, Roam, Supermemory, Zep) | a person in the browser | everything a running service holds, read by the hub into the files the export would have, up to `JOB_LIMITS` |
 
 **The CLI** prints the report, or `--json`; `--dry-run` writes nothing. It
 holds no file in memory before the source reads it: a zip is unpacked into
@@ -186,7 +198,8 @@ earlier copy); `import_session_preview` reads every staged file as ONE
 import and answers the report (it waits up to 50 seconds; a larger preview
 goes on and `import_status` says when it is done); `import_session_apply`
 starts the import as a job of the hub, which survives the end of the chat
-and a restart of the hub. Across a session's batches, links, Notion
+and a restart of the hub. `import_session_cancel` drops a session that is
+not wanted any more, with its files. Across a session's batches, links, Notion
 databases with their row pages and the Logseq or Letta files read across
 the export resolve as in one CLI run.
 No MCP App (MASTERPLAN §4 rule 8): the report is text plus structured
@@ -201,10 +214,13 @@ interrupted upload continues from the job's `upload_received` (a chunk at
 the wrong offset answers 409 with the job). The hub records each chunk's
 CRC-32 (`GET …/upload`), and the dashboard continues an upload only for a
 file with the same name, size and `last_modified` whose bytes match every
-recorded chunk; otherwise it starts a new job and cancels the open one it
-replaces. An upload is unpacked whole, so `POST …/preview?source=` can
+recorded chunk; otherwise it starts a new job. An open import
+stays until the person discards it or 14 days pass; the import page lists it. An upload is unpacked whole, so `POST …/preview?source=` can
 still change its source after a preview (the pick when several sources
-fit); `POST …/preview` and `POST …/start` run the preview and the import on
+fit), and `&memory=` moves an import that wrote nothing yet to another
+memory without reading it again; the report's `reason_kinds` sort its
+reasons into the few kinds the dashboard words itself, and `reading` names
+the note a direct connection reads; `POST …/preview` and `POST …/start` run the preview and the import on
 the hub, `GET
 /api/import/jobs/{id}` and `GET /api/vaults/{key}/import/jobs` show their
 state and progress, `GET …/report?kind=preview|apply` the report, `DELETE`
@@ -344,7 +360,12 @@ it is copied or vendored.
   to `import.source_<key>` and are never applied (a source's
   `scope: private` does not change who sees the note). Every other key is
   kept verbatim (format spec §2); YAML dates in them become ISO 8601
-  strings.
+  strings. Frontmatter that cannot be read (broken YAML, a template's
+  `{{date}}`, nesting or size over palaia's limits) does not cost a note
+  app's note (Obsidian, Foam, Dendron, Joplin, a plain folder): its text is
+  imported, a plain `title:` line is used, and the header stays as a `yaml`
+  code block at the end. An AI tool's file is reported instead, unless its
+  section says otherwise.
 - **Dates**: frontmatter `created`/`date` and `updated`/`modified` → the
   tool's own field (Dendron's millisecond timestamps, Codex's `updated_at`,
   MemPalace's `filed_at`) → a date in the file name → the file's mtime,
@@ -353,16 +374,17 @@ it is copied or vendored.
   file name or mtime, and `import.created_original`/`updated_original`
   keep the source's text when the conversion was ambiguous (a date without
   time or zone).
-- **Titles**: as the profile says below. A title with a date or version
-  token (format spec §4.1, e.g. a daily note `2026-11-20`) loses the token,
-  or becomes `Imported <tool> entry <hash>` when nothing else is left; the
-  original stays in an `- [imported-title]` line.
+- **Titles**: as the profile says below, changed where the writer needs it
+  as every importer does (top of this page): the daily note `2026-11-20`
+  becomes `20 November 2026`, with `2026-11-20` as an alias. An empty
+  `title:` counts as none.
 - **Links**: a wikilink or Markdown link to another imported note becomes
   `[[<permalink>|<text as shown>]]` (`#heading` and `#^block` kept), an
   embed `![[<permalink>]]`; it resolves by exact permalink (format spec
   §3.2) and in Obsidian too. Markdown links become wikilinks because
   palaia's graph reads wikilinks only (§5). A name two notes share links to
-  the one in the linking note's folder. Links to anything that is not
+  the one in the linking note's folder. Names compare without regard to how
+  an accent is composed (a Mac may store `ü` as two characters). Links to anything that is not
   imported (attachments, pages the export does not have, URLs) stay as
   written; code is never touched; in a table row the shown text is dropped,
   since palaia's link grammar has no `\|`.
@@ -371,8 +393,8 @@ it is copied or vendored.
   `tags`; they stay in the text.
 - **Skipped, with the reason in the report**: files that are not notes
   (attachments and other binaries — v3 import does not take attachments
-  yet —, tool files such as canvases or schemas), empty files, broken YAML
-  frontmatter. Files a profile does not read at all (a tool's settings,
+  yet —, tool files such as canvases or schemas), empty files, an AI tool's
+  file with broken YAML frontmatter. Files a profile does not read at all (a tool's settings,
   caches, session logs) are listed as not imported, the files of a hidden
   folder (`.obsidian`, `.trash`) as one line per folder; only version
   control folders (`.git`) and OS clutter (`.DS_Store`) are left out
@@ -611,8 +633,8 @@ not read.
 
 **MemPalace export** (`mempalace-export`; the folder `mempalace export`
 writes; the knowledge graph is the `mempalace` source, #742). One
-inbox capture per drawer: `[entity]` the wing and room, `[raw]` the drawer
-text, `[source]` its source file and filing time, `filed_at` as its time,
+inbox capture per drawer: `[entity]` the drawer's first line, `[raw]` its
+text, `[source]` its wing, room, source file and filing time, `filed_at` as its time,
 drawer id, wing, room and source file in `import`. `--as note` files
 drawers as notes under `imported/mempalace-export/<wing>/<room>`. *Skipped*:
 `index.md` (counts only).
@@ -632,8 +654,9 @@ attachments; `.obsidian/` and `.trash/` are not read.
 page's name comes from its file name as `config.edn` says
 (`:triple-lowbar`: `Orion___Release plan.md` is `Orion/Release plan`;
 otherwise the legacy rule), or its `title::` property; a journal
-`journals/2026_11_20.md` is dated by its name, keeps its Logseq title
-("Nov 20th, 2026") as an alias and gets the import fallback title. The
+`journals/2026_11_20.md` is dated by its name and keeps its Logseq title
+("Nov 20th, 2026"). Several graphs below one folder are read one by one,
+each with its own `config.edn` and links. The
 first block's `key:: value` properties become frontmatter (`alias`,
 `tags` as above). A block with an `id::` gets a palaia block anchor
 (`^` and the uuid's 32 hex digits) instead of the `id::` line, and a
@@ -642,7 +665,8 @@ text; one inside code (inline, a fenced block, a block opened by `- ````)
 stays as written. `[[Page]]` and `#[[tag]]` references to imported pages become
 permalink links. *Lossy*: the outline stays a Markdown list; a reference
 to a page the graph has no file for stays as written. *Skipped*: Org-mode
-pages, whiteboards, attachments, `config.edn` (read, not imported). A
+pages, whiteboards, attachments, pages of empty bullets only (a journal
+day that was just opened), the `logseq/` folder (`config.edn` is read). A
 Logseq DB-version graph imports through its Markdown Mirror
 ([below](#logseq-db-graphs-markdown-mirror--v3)).
 
@@ -671,7 +695,8 @@ exported notes (relative paths) are rewritten. *Lossy*: links into
 `:/<id>`. *Skipped*: `_resources/` (attachments), HTML notes; `_folder.yml`
 (a notebook icon) is not read. A "Markdown" export without frontmatter and
 without resources looks like any Markdown folder: name `joplin`
-explicitly. A JEX or RAW export has its own importer,
+explicitly. A folder with `.obsidian/` is an Obsidian vault, also when its
+notes came from Joplin. A JEX or RAW export has its own importer,
 [`joplin-jex`](#joplin-jex-and-raw--v3).
 
 A **Notion** export has its own importer, [`notion`](#notion-markdown--csv--v3)
@@ -681,7 +706,7 @@ A **Notion** export has its own importer, [`notion`](#notion-markdown--csv--v3)
 else the first heading, else the file name; tags from YAML and inline
 `#tags`; dates from frontmatter, a date in the file name, else the mtime;
 wikilinks by file name and relative Markdown links rewritten. *Skipped*:
-non-Markdown files, empty files, broken frontmatter.
+non-Markdown files, empty files.
 ## MemPalace knowledge graph → v3
 
 Source name `mempalace`. MemPalace keeps its temporal knowledge graph in

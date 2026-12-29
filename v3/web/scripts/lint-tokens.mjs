@@ -42,6 +42,7 @@ const LENGTH = /(?<![\w.-])(\d*\.?\d+)(px|rem)\b/g;
 const MEDIA_WIDTH = /\((min|max)-width:\s*(\d+)px\)/g;
 const INLINE_STYLE = /\bstyle=\{\{/g;
 const INLINE_STYLE_FILES = new Set([
+  "components/ProgressBar.tsx",
   "components/Stepper.tsx",
   "components/Skeleton.tsx",
   "shell/NotificationBell.tsx",

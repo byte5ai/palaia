@@ -275,6 +275,9 @@ a.btn[aria-disabled="true"] { pointer-events: none; }
 .monogram { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none;
   border-radius: var(--radius-inner); background: var(--surface-muted); color: var(--text-2);
   font-size: var(--type-caption-size); line-height: var(--type-caption-lh); font-weight: 700; }
+.monogram--md { width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--info-bg); color: var(--action); }
+.monogram--lg { width: 56px; height: 56px; border-radius: var(--radius-md); background: var(--info-bg); color: var(--action);
+  font-size: var(--type-title-2-size); line-height: var(--type-title-2-lh); }
 
 /* ---------- list rows ----------
    Name + status + one line + actions. The setting variant puts a label
@@ -463,6 +466,16 @@ select.input, select.vaultpick { appearance: none; -webkit-appearance: none; pad
 .pagehead__title { font-size: var(--type-title-1-size); line-height: var(--type-title-1-lh); font-weight: var(--type-title-1-weight); }
 .pagehead__desc { color: var(--text-2); max-width: 80ch; }
 .pagehead__actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+
+/* ---------- progress ---------- */
+.progressbar { display: block; width: 100%; height: 8px; border-radius: var(--radius-pill); background: var(--surface-muted); overflow: hidden; }
+.progressbar__fill { display: block; height: 100%; border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--brand-from), var(--brand-via), var(--brand-to));
+  transition: width var(--duration-smooth) var(--easing-standard); }
+.progressbar--flat { background: none; }
+.progressbar--flat .progressbar__fill { background: var(--action); min-width: 2px; }
+.progressbar--waiting .progressbar__fill { width: 40%; animation: progress-wait 1.6s linear infinite; }
+@keyframes progress-wait { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 
 /* ---------- section ---------- */
 .section { display: flex; flex-direction: column; gap: var(--space-3); }

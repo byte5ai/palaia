@@ -741,11 +741,14 @@ function VaultView({
                   mark={<VaultsIcon className="icon icon--xl" />}
                   title={t.emptyTitle(vaultKey)}
                   actions={
-                    hasApps === false ? (
-                      <LinkButton variant="primary" to="/apps">
-                        {t.connectApp}
-                      </LinkButton>
-                    ) : undefined
+                    <>
+                      {hasApps === false ? (
+                        <LinkButton variant="primary" to="/apps">
+                          {t.connectApp}
+                        </LinkButton>
+                      ) : null}
+                      <LinkButton to="/memories/import">{t.importNotes}</LinkButton>
+                    </>
                   }
                 >
                   {hasApps === false ? t.emptyTextApps : t.emptyText}

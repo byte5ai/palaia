@@ -206,7 +206,7 @@ class _Key:
     destination: Destination
     identity: str | None
     recognised_by: tuple[Recognition, ...]
-    address_key: str | None
+    address_keys: tuple[str, ...]
     link_names: tuple[str, ...]
     content_digest: str | None
 
@@ -218,7 +218,7 @@ class _Key:
             destination=note.destination,
             identity=note.identity,
             recognised_by=note.recognised_by,
-            address_key=note.address_key,
+            address_keys=note.address_keys,
             link_names=note.link_names,
             content_digest=_digest(note.frontmatter, "content_digest"),
         )

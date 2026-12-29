@@ -1,6 +1,6 @@
 ---
 title: Onboarding checklist
-permalink: imported/basic-memory/onboarding-checklist-9a797f5185
+permalink: imported/basic-memory/notes/onboarding-checklist-ccnkpggkbm
 type: process
 created: '2026-12-08T00:00:00Z'
 modified: '2026-12-08T00:00:00Z'

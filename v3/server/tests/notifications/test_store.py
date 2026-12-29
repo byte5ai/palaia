@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
+from palaia_hub.i18n import use_locale
+from palaia_hub.importers.registry import NoSourceDetectedError
 from palaia_hub.notifications.store import MAX_NOTIFICATIONS, NotificationStore
 
 
@@ -65,3 +68,32 @@ def test_is_capped_at_max_notifications(tmp_path: Path) -> None:
     # The oldest were trimmed, the newest kept.
     assert listed[-1].title == "n10"
     assert listed[0].title == f"n{MAX_NOTIFICATIONS + 9}"
+
+
+def test_a_translatable_entry_is_said_in_the_readers_language(tmp_path: Path) -> None:
+    text = NoSourceDetectedError.text
+    store = NotificationStore(tmp_path / "n.sqlite3")
+    store.create(title=text, body=text, link="/memories/import")
+    store.close()
+    store = NotificationStore(tmp_path / "n.sqlite3")
+    for locale in ("en", "de", "fr"):
+        with use_locale(locale):
+            [entry] = store.list()
+        assert entry.title == entry.body == text.render(locale)
+        assert entry.link == "/memories/import"
+
+
+def test_a_store_from_before_links_still_loads(tmp_path: Path) -> None:
+    path = tmp_path / "n.sqlite3"
+    with sqlite3.connect(path) as old:
+        old.execute(
+            "CREATE TABLE notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            "title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', source TEXT NOT NULL "
+            "DEFAULT '', created_at TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0)"
+        )
+        old.execute(
+            "INSERT INTO notifications (title, body, created_at) VALUES ('Old', 'text', 'then')"
+        )
+    old.close()
+    [entry] = NotificationStore(path).list()
+    assert (entry.title, entry.body, entry.link) == ("Old", "text", None)

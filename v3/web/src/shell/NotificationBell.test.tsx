@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { api, ApiError } from "../lib/api/client";
@@ -8,13 +9,50 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function Address() {
+  const { pathname, search } = useLocation();
+  return <p>{pathname + search}</p>;
+}
+
+function mount() {
+  return render(
+    <MemoryRouter>
+      <NotificationBell />
+      <Address />
+    </MemoryRouter>,
+  );
+}
+
 describe("NotificationBell (SPEC-307)", () => {
+  it("leads to the page an entry is about", async () => {
+    vi.spyOn(api, "unreadNotificationCount").mockResolvedValue({ count: 1 });
+    const entry = {
+      id: 3,
+      title: "Import ready to check",
+      body: "",
+      source: "import",
+      created_at: new Date().toISOString(),
+      read: false,
+      link: "/memories/import?job=j1",
+    };
+    vi.spyOn(api, "listNotifications").mockResolvedValue([entry]);
+    const read = vi.spyOn(api, "markNotificationRead").mockResolvedValue({ ...entry, read: true });
+
+    mount();
+    fireEvent.click(await screen.findByRole("button"));
+    fireEvent.click(await screen.findByRole("button", { name: /Import ready to check/ }));
+
+    expect(await screen.findByText("/memories/import?job=j1")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith(3);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("hides entirely when the hub has no notification center mounted", async () => {
     vi.spyOn(api, "unreadNotificationCount").mockRejectedValue(
       new ApiError("/api/notifications/unread_count", 404, undefined),
     );
 
-    render(<NotificationBell />);
+    mount();
 
     await waitFor(() => expect(api.unreadNotificationCount).toHaveBeenCalled());
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -41,7 +79,7 @@ describe("NotificationBell (SPEC-307)", () => {
       read: true,
     });
 
-    render(<NotificationBell />);
+    mount();
     await waitFor(() => expect(api.unreadNotificationCount).toHaveBeenCalled());
 
     fireEvent.click(screen.getByRole("button"));
@@ -67,7 +105,7 @@ describe("NotificationBell (SPEC-307)", () => {
       }),
     );
 
-    render(<NotificationBell />);
+    mount();
     await waitFor(() => expect(api.unreadNotificationCount).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button"));
     fireEvent.click(await screen.findByText("Something to look at"));

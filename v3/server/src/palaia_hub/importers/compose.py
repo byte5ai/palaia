@@ -17,7 +17,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Mapping, Sequence
+from datetime import date
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -108,13 +110,95 @@ def properties_digest(properties: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()[:CONTENT_DIGEST_LENGTH]
 
 
+_MONTHS = (
+    *("January", "February", "March", "April", "May", "June"),
+    *("July", "August", "September", "October", "November", "December"),
+)
+#: A name that is a date and nothing else: ``2026-03-05`` (also with ``_`` or
+#: ``.``), ``2026-03``, and ``05.03.2026``, where dots mean day first.
+_YEAR_FIRST_RE = re.compile(r"(\d{4})([-_.])(\d{2})(?:\2(\d{2}))?")
+_DAY_FIRST_RE = re.compile(r"(\d{1,2})\.(\d{1,2})\.(\d{4})")
+
+#: Volatility tokens as they read in a slug (§4.1), and how a folder name
+#: spells them so that it stays apart from its neighbours.
+_SLUG_VERSION_RE = re.compile(r"(?<![a-z0-9])v(\d+(?:-\d+)+)(?![a-z0-9])")
+_SLUG_DATE_RE = re.compile(r"(?<!\d)(\d{4})-(\d{2})(?:-(\d{2}))?(?!\d)")
+
+
+def nfc(text: str) -> str:
+    """``text`` with composed characters: a Mac may store ``ü`` in a file name
+    as ``u`` and a combining mark, which is the same name (NFC)."""
+    return unicodedata.normalize("NFC", text)
+
+
+def _pure_date(text: str) -> tuple[int, int, int | None] | None:
+    """``(year, month, day)`` when ``text`` is a date and nothing else; the
+    day is ``None`` for a month."""
+    stripped = text.strip()
+    if match := _YEAR_FIRST_RE.fullmatch(stripped):
+        year, month, day = match.group(1), match.group(3), match.group(4)
+        if day is None and match.group(2) == ".":
+            return None  # "2026.11" is as likely a version
+    elif match := _DAY_FIRST_RE.fullmatch(stripped):
+        day, month, year = match.groups()
+    else:
+        return None
+    try:
+        moment = date(int(year), int(month), int(day or 1))
+    except ValueError:
+        return None
+    return moment.year, moment.month, None if day is None else moment.day
+
+
+def spelled_date(text: str) -> str | None:
+    """``2026-03-05`` → ``5 March 2026``, ``2026-11`` → ``November 2026``;
+    ``None`` when ``text`` is not a date and nothing else."""
+    found = _pure_date(text)
+    if found is None:
+        return None
+    year, month, day = found
+    return f"{'' if day is None else f'{day} '}{_MONTHS[month - 1]} {year:04d}"
+
+
+def folder_segments(name: str) -> list[str]:
+    """The permalink segments of one source folder.
+
+    A folder keeps what tells it apart, spelled so that the writer accepts
+    it: a date becomes folders of its own (``2026-11`` → ``2026``, ``11``),
+    a version its words (``v1.2`` → ``version-1-2``), a date inside a longer
+    name keeps its month's name (``Sprint 2026-11`` →
+    ``sprint-2026-november``). A name without a Latin letter or digit, or
+    cut for its length, gets a digest.
+    """
+    name = nfc(name)
+    found = _pure_date(name)
+    if found is not None:
+        year, month, day = found
+        return [f"{year:04d}", f"{month:02d}", *([] if day is None else [f"{day:02d}"])]
+    if not name.strip():
+        return []
+
+    def spell(match: re.Match[str]) -> str:
+        year, month, day = match.groups()
+        if not 1 <= int(month) <= 12:  # "2019-20", "1234-56": no date
+            return f"{year}-to-{month}" + (f"-{day}" if day else "")
+        return f"{year}-{_MONTHS[int(month) - 1].lower()}" + (f"-{day}" if day else "")
+
+    slug = _SLUG_DATE_RE.sub(spell, _SLUG_VERSION_RE.sub(r"version-\1", pl.slugify(name)))
+    kept = slug if len(slug) <= SLUG_LIMIT else clean_slug(slug)
+    if kept and kept == slug and not pl.volatility_violations(kept):
+        return [kept]
+    mark = hashlib.sha256(name.encode()).hexdigest()[:6].translate(_DIGEST_LETTERS)
+    return [f"{clean_slug(kept) or 'folder'}-{mark}"]
+
+
 def clean_slug(text: str, *, limit: int = SLUG_LIMIT) -> str:
     """Slugify ``text`` with every volatility token cut out.
 
     ``2026-12-08 Standup`` → ``standup``; ``Release v2.1 notes`` →
     ``release-notes``. Returns ``""`` when nothing stable is left.
     """
-    slug = pl.slugify(text)
+    slug = pl.slugify(nfc(text))
     while True:
         stripped = pl.slugify(pl.strip_volatile(slug))
         if stripped == slug:
@@ -129,7 +213,8 @@ def import_permalink(source: str, path: str, *, key: str | None = None) -> str:
     """The permalink of a note imported from ``source`` at ``path``.
 
     ``imported/<source>/<folders>/<file-name slug>-<digest>``: the source's
-    folder structure is kept (each folder slugified), the digest comes from
+    folder structure is kept (:func:`folder_segments`), a file named by a
+    date only is spelled as its title is, and the digest comes from
     ``key`` (default: ``path``) — the item's identity in the source. The
     same item therefore always maps to the same permalink, which is what
     makes a re-run report it as already imported. Pass ``key`` when the
@@ -138,9 +223,10 @@ def import_permalink(source: str, path: str, *, key: str | None = None) -> str:
     """
     identity = path if key is None else key
     parts = [part for part in path.split("/") if part]
-    folders = [clean_slug(part) for part in parts[:-1]]
-    leaf = clean_slug(_stem(parts[-1]) if parts else "") or "entry"
-    segments = [IMPORTED_ROOT, source, *[folder for folder in folders if folder]]
+    folders = [segment for part in parts[:-1] for segment in folder_segments(part)]
+    name = _stem(parts[-1]) if parts else ""
+    leaf = clean_slug(spelled_date(name) or name) or "entry"
+    segments = [IMPORTED_ROOT, source, *folders]
     return "/".join([*segments, f"{leaf}-{identity_digest(source, identity)}"])
 
 
@@ -156,22 +242,75 @@ def capture_permalink(source: str, key: str, subject: str) -> str:
     return f"{INBOX_ROOT}/{source}-{slug}-{identity_digest(source, key)}"
 
 
-def safe_title(title: str, *, fallback: str) -> tuple[str, str | None]:
+#: A pre-release version, whose suffix the volatility patterns leave behind.
+_PRERELEASE_RE = re.compile(r"(?i)\bv?\d+(?:\.\d+)+-(?:rc|alpha|beta|pre|dev)[.\d]*")
+_EMPTY_BRACKETS_RE = re.compile(r"\(\s*\)|\[\s*\]")
+
+
+#: A volatility token in a sentence with what is written onto it: a currency
+#: sign, a unit (``3.5%``, ``1.5GB``), a time of day after a date.
+_TOKEN_IN_SENTENCE_RE = re.compile(
+    r"(?i)[$€£¥]?(?:"
+    r"(?<!\d)\d{4}-\d{2}(?:-\d{2})?(?!\d)(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?"
+    r"|(?<![a-z0-9])v\d+(?:[.-]\d+)+(?![a-z0-9])"
+    r"|(?<![\d.])\d+\.\d+(?:\.\d+)*(?![\d.])(?:[%‰€$£¥]|°[CF]?|[a-zµ]{1,4}\b)?"
+    r")"
+)
+_ELLIPSES_RE = re.compile(r"…(?:\s*[-–,/]?\s*…)+")
+#: What is trimmed off the ends of a title a token was cut from.
+_TITLE_EDGES = " -_.,:;"
+
+
+def safe_title(title: str, *, fallback: str, sentence: bool = False) -> tuple[str, str | None]:
     """A title the writer accepts, and the original when it had to change.
 
-    The writer rejects titles with a date or version token (§4.1). The
-    token is cut out when that leaves a usable title (``Standup 2026-12-08``
-    → ``Standup``); otherwise ``fallback`` is used. The second value is the
-    original title, to keep as an ``- [imported-title]`` line, or ``None``
-    when the title was usable as it was.
+    The writer rejects titles with a date or version token (§4.1). A title
+    that is a date and nothing else is spelled out (``2026-12-08`` →
+    ``8 December 2026``, a daily note). Any other token is cut out when that
+    leaves a usable title (``Standup 2026-12-08`` → ``Standup``); otherwise
+    ``fallback`` is used. In a ``sentence`` (a fact, a capture's subject) an
+    ``…`` marks each cut, so it does not read as a different statement
+    (``Rent rose from … to … in Berlin``). The second value is the original
+    title, to keep as an alias and an ``- [imported-title]`` line, or
+    ``None`` when the title was usable as it was.
     """
     stripped = title.strip()
     if stripped and not pl.volatility_violations(stripped):
         return stripped, None
-    cleaned = " ".join(pl.strip_volatile(stripped).split()).strip(" -_.,:;()[]")
-    if cleaned and pl.slugify(cleaned) and not pl.volatility_violations(cleaned):
+    spelled = spelled_date(stripped)
+    if spelled is not None:
+        return spelled, stripped
+    # Again while a token is left: a final "." hides one ("to 16.1.").
+    cleaned = stripped
+    while pl.volatility_violations(cleaned):
+        cut = _mark_tokens(cleaned) if sentence else _cut_tokens(cleaned)
+        if cut == cleaned:
+            break
+        cleaned = cut
+    if not stripped.startswith("/"):
+        cleaned = cleaned.lstrip(" /")
+    usable = any(char.isalpha() if sentence else char.isalnum() for char in cleaned)
+    if usable and not pl.volatility_violations(cleaned):
         return cleaned, stripped or None
     return fallback, stripped or None
+
+
+def _mark_tokens(text: str) -> str:
+    """``text`` with an ``…`` for each volatility token."""
+    marked = _TOKEN_IN_SENTENCE_RE.sub("…", _PRERELEASE_RE.sub("…", text))
+    return _ELLIPSES_RE.sub("…", " ".join(marked.split())).strip(_TITLE_EDGES)
+
+
+def _cut_tokens(text: str) -> str:
+    """``text`` without its volatility tokens and what belongs to them:
+    ``3.0.0-rc5``, ``(2026-10-23)``, the level of ``Proj/v1.2``."""
+    cleaned = _PRERELEASE_RE.sub(" ", text)
+    cleaned = _EMPTY_BRACKETS_RE.sub(" ", pl.strip_volatile(cleaned))
+    cleaned = re.sub(r"\s+(?=[,.:;)\]])", "", " ".join(cleaned.split())).strip(_TITLE_EDGES)
+    cleaned = re.sub(r"(?<=[(\[])\s+", "", cleaned)
+    if cleaned.count("(") != cleaned.count(")") or cleaned.count("[") != cleaned.count("]"):
+        cleaned = cleaned.strip("()[] ")
+    return re.sub(r"/(?:\s*/)+", "/", cleaned).rstrip(" /")
 
 
 def build_item(
@@ -194,6 +333,7 @@ def build_item(
     source_line: str | None = None,
     content: str | None = None,
     properties: Mapping[str, Any] | None = None,
+    sentence: bool | None = None,
 ) -> MappedNote:
     """Map one source item to a :class:`MappedNote` with every guarantee.
 
@@ -216,14 +356,23 @@ def build_item(
     item says besides its text (a database row's property values, without
     the export's bookkeeping such as its times): stored as
     ``import.properties_digest``, so a changed property counts as a change
-    of the item too (rc16 review, issue #880).
+    of the item too (rc16 review, issue #880). ``sentence`` says the title is
+    one, not a name (default: a capture's is), see :func:`safe_title`.
+
+    A note whose title had to change (:func:`safe_title`) keeps the original
+    in ``aliases``, so links and searches by it still find the note, and in
+    an ``- [imported-title]`` line.
     """
     clashing = ENGINE_OWNED_KEYS.intersection(frontmatter or {})
     if clashing:
         raise ValueError(f"frontmatter keys {sorted(clashing)} are set by the import core")
     identity = path if key is None else key
     digest = identity_digest(source, identity)
-    use_title, original_title = safe_title(title, fallback=f"Imported {label} entry {digest}")
+    use_title, original_title = safe_title(
+        nfc(title),
+        fallback=f"Imported {label} entry {digest}",
+        sentence=destination == "capture" if sentence is None else sentence,
+    )
 
     meta: dict[str, Any] = {"source": source, "source_path": path}
     if key is not None and key != path:
@@ -274,6 +423,10 @@ def build_item(
     if tags:
         fm["tags"] = list(tags)
     fm.update(frontmatter or {})
+    if original_title is not None:
+        aliases = list(fm.get("aliases") or ())
+        if original_title.casefold() not in {str(alias).casefold() for alias in aliases}:
+            fm["aliases"] = [*aliases, original_title]
     fm["import"] = meta
     return MappedNote(
         source_path=path,
@@ -335,10 +488,13 @@ __all__ = [
     "capture_permalink",
     "clean_slug",
     "content_digest",
+    "folder_segments",
+    "nfc",
     "properties_digest",
     "identity_digest",
     "import_folder",
     "import_permalink",
     "permalink_identity",
     "safe_title",
+    "spelled_date",
 ]

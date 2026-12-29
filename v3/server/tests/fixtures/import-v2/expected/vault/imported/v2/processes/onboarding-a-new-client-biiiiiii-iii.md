@@ -1,6 +1,6 @@
 ---
 title: Onboarding a new client
-permalink: imported/v2/processes/onboarding-a-new-client-b2222222-222
+permalink: imported/v2/processes/onboarding-a-new-client-biiiiiii-iii
 type: process
 tags: [onboarding]
 created: '2026-12-08T00:00:00Z'

@@ -398,6 +398,9 @@ class FakeVaultService:
     ) -> ImportSessionResult:
         raise VaultServiceError(_NO_IMPORT)
 
+    async def import_session_cancel(self, session: str) -> ImportSessionResult:
+        raise VaultServiceError(_NO_IMPORT)
+
     async def import_status(self, job: str = "") -> ImportStatusResult:
         raise VaultServiceError(_NO_IMPORT)
 

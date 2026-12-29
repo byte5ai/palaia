@@ -10,6 +10,7 @@ export * from "./EmptyState";
 export * from "./Field";
 export * from "./ListRow";
 export * from "./PageHeader";
+export * from "./ProgressBar";
 export * from "./Skeleton";
 export * from "./SkillPanel";
 export * from "./StatusPill";

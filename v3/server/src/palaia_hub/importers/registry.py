@@ -32,9 +32,45 @@ from collections.abc import Iterable, Sequence
 from functools import cache
 from typing import Protocol, runtime_checkable
 
+from ..i18n import define_messages
 from .items import LoadResult, SourceItem, is_ignored, path_sort_key
 from .markdown import is_markdown
 from .models import ImportOptions, MappedNote, SkippedItem
+
+_T = define_messages(
+    "importers.registry",
+    {
+        "en": {
+            "no_source": "palaia could not tell which tool this file comes from. Choose the "
+            "tool and try again.",
+            "ambiguous": "This file could come from more than one tool. Choose the right one "
+            "and try again.",
+        },
+        "de": {
+            "no_source": "palaia konnte nicht erkennen, aus welchem Tool diese Datei stammt. "
+            "Wähl das Tool aus und versuch es noch einmal.",
+            "ambiguous": "Diese Datei kann aus mehr als einem Tool stammen. Wähl das richtige "
+            "aus und versuch es noch einmal.",
+        },
+        "es": {
+            "no_source": "palaia no pudo reconocer de qué herramienta procede este archivo. "
+            "Elige la herramienta e inténtalo de nuevo.",
+            "ambiguous": "Este archivo puede proceder de más de una herramienta. Elige la "
+            "correcta e inténtalo de nuevo.",
+        },
+        "fr": {
+            "no_source": "palaia n'a pas pu reconnaître de quel outil vient ce fichier. "
+            "Choisis l'outil et réessaie.",
+            "ambiguous": "Ce fichier peut venir de plusieurs outils. Choisis le bon et réessaie.",
+        },
+        "it": {
+            "no_source": "palaia non è riuscito a riconoscere da quale strumento proviene "
+            "questo file. Scegli lo strumento e riprova.",
+            "ambiguous": "Questo file può provenire da più strumenti. Scegli quello giusto e "
+            "riprova.",
+        },
+    },
+)
 
 #: The source modules, relative to this package, in listing order. One
 #: line per source; each module defines ``SOURCE`` (an :class:`ImportSource`).
@@ -145,7 +181,13 @@ class UnknownSourceError(ValueError):
 
 
 class NoSourceDetectedError(ValueError):
-    """Auto-detection found no source that recognises the items."""
+    """Auto-detection found no source that recognises the items.
+
+    ``str()`` names every source, for an AI app or the command line;
+    :attr:`text` is what the dashboard shows, next to its list of tools.
+    """
+
+    text = _T.later("no_source")
 
 
 class AmbiguousSourceError(ValueError):
@@ -153,8 +195,10 @@ class AmbiguousSourceError(ValueError):
 
     ``candidates[0]`` leads; with ``vault_notes_left_out`` the others are note
     apps whose vault the files are, and importing them as the leader would
-    leave that vault's notes out.
+    leave that vault's notes out. :attr:`text` is what the dashboard shows.
     """
+
+    text = _T.later("ambiguous")
 
     def __init__(
         self, candidates: Sequence[ImportSource], *, vault_notes_left_out: bool = False

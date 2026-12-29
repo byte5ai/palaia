@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -121,8 +122,11 @@ async def test_a_header_that_cannot_be_sent_is_refused_before_a_request(
     )
     service = UpstreamService([config], secret_store=store)
 
-    async def no_memory(_name: str) -> Any:
+    async def no_identity() -> None:
         return None
+
+    async def no_memory(_name: str) -> Any:
+        return SimpleNamespace(identity=no_identity)
 
     try:
         with pytest.raises(UpstreamCredentialError) as caught:

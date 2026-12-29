@@ -60,7 +60,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from .compose import build_item, import_permalink
+from .compose import build_item, import_permalink, nfc
 from .items import ATTACHMENT_REASON, SourceItem, path_sort_key
 from .markup import outside_code
 from .models import ImportOptions, MappedNote, SkippedItem
@@ -312,14 +312,14 @@ class _ExportMapper:
                 database.display_path = _display_path(local)
                 database.permalink = import_permalink(NAME, database.display_path, key=database.key)
             for item in database.csvs:
-                self.by_path[item.path] = database.permalink
+                self.by_path[nfc(item.path)] = database.permalink
             if database.notion_id:
                 self.database_ids[database.notion_id] = database.permalink
             self.titles[database.permalink] = (
                 database.page.title if database.page else database.name
             )
         for page in self.pages:
-            self.by_path[page.item.path] = page.permalink
+            self.by_path[nfc(page.item.path)] = page.permalink
             if page.notion_id:
                 self.page_ids.setdefault(page.notion_id, page.permalink)
             self.titles[page.permalink] = page.title
@@ -552,7 +552,7 @@ class _ExportMapper:
         target = unquote(parts.path)
         if not target:
             return None
-        joined = posixpath.normpath(posixpath.join(folder, target))
+        joined = nfc(posixpath.normpath(posixpath.join(folder, target)))
         if joined in self.by_path:
             return self.by_path[joined]
         # Notion encodes some characters and not others; the id decides. A

@@ -76,6 +76,7 @@ export const explorerMessages = defineMessages("explorer", {
     noNotesYet: "No notes yet.",
     emptyTitle: (key: string) => `No notes in ${key} yet`,
     connectApp: "Connect an AI app",
+    importNotes: "Import notes",
     emptyTextApps: "Notes appear here as your AI apps save them. Connect one to start.",
     emptyText: "Notes appear here as your AI apps save them.",
     pickNote: "Pick a note from the list, or search.",
@@ -176,6 +177,7 @@ export const explorerMessages = defineMessages("explorer", {
     noNotesYet: "Noch keine Notizen.",
     emptyTitle: (key: string) => `Noch keine Notizen in ${key}`,
     connectApp: "KI-App verbinden",
+    importNotes: "Notizen importieren",
     emptyTextApps:
       "Notizen erscheinen hier, sobald deine KI-Apps sie speichern. Verbinde eine, um zu starten.",
     emptyText: "Notizen erscheinen hier, sobald deine KI-Apps sie speichern.",
@@ -277,6 +279,7 @@ export const explorerMessages = defineMessages("explorer", {
     noNotesYet: "Todavía no hay notas.",
     emptyTitle: (key: string) => `Todavía no hay notas en ${key}`,
     connectApp: "Conectar una app de IA",
+    importNotes: "Importar notas",
     emptyTextApps:
       "Las notas aparecen aquí a medida que tus apps de IA las guardan. Conecta una para empezar.",
     emptyText: "Las notas aparecen aquí a medida que tus apps de IA las guardan.",
@@ -378,6 +381,7 @@ export const explorerMessages = defineMessages("explorer", {
     noNotesYet: "Aucune note pour l'instant.",
     emptyTitle: (key: string) => `Aucune note dans ${key} pour l'instant`,
     connectApp: "Connecter une app d'IA",
+    importNotes: "Importer des notes",
     emptyTextApps:
       "Les notes apparaissent ici à mesure que tes apps d'IA les enregistrent. Connecte-en une pour commencer.",
     emptyText: "Les notes apparaissent ici à mesure que tes apps d'IA les enregistrent.",
@@ -479,6 +483,7 @@ export const explorerMessages = defineMessages("explorer", {
     noNotesYet: "Ancora nessuna nota.",
     emptyTitle: (key: string) => `Ancora nessuna nota in ${key}`,
     connectApp: "Collega un'app di AI",
+    importNotes: "Importa note",
     emptyTextApps:
       "Le note compaiono qui man mano che le tue app di AI le salvano. Collegane una per iniziare.",
     emptyText: "Le note compaiono qui man mano che le tue app di AI le salvano.",

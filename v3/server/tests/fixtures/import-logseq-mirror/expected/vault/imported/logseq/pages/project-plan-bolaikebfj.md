@@ -16,4 +16,4 @@ owner: '[[Alice]]'
 - Open questions
   * description::
     - Which runtime to target
-- Notes from [[imported/logseq/journals/entry-nhfkckkgkj|Dec 10th, 2026]]
+- Notes from [[imported/logseq/journals/10-december-2026-nhfkckkgkj|Dec 10th, 2026]]

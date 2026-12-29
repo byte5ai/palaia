@@ -81,11 +81,11 @@ Your AI picks the one that fits; you can also take one yourself.
   palaia treats them as one import, so links between notes keep working.
   The import runs on your hub, also after the chat has ended.
 - **Connect palaia to the old tool.** For basic-memory you need no export
-  at all: under **Memories › Import**, choose basic-memory, then **Connect
-  directly**, and pick a server palaia knows or enter the address your AI app
-  uses for it. You sign in there if it asks for it; your hub
-  keeps that sign-in encrypted until you remove the connection under
-  **Add-ons**. palaia reads every note itself and changes nothing there. MemPalace's facts
+  at all: under **Memories › Import**, choose basic-memory, enter the
+  address your AI app uses for it and select **Connect and read**. A server
+  palaia already knows is at the top of that page, ready to read. You sign in
+  there if it asks for it; your hub keeps that sign-in encrypted until you
+  disconnect it. After the import palaia asks whether to keep the connection. palaia reads every note itself and changes nothing there. MemPalace's facts
   come in the same way. Hindsight, Honcho, Mem0, OpenViking, Roam,
   Supermemory and Zep need an access key instead, which you create in the
   tool and enter next to its address. If palaia cannot read everything, it imports
@@ -118,7 +118,9 @@ says which folder each tool counts from.
 
 Chat apps (claude.ai, ChatGPT, Gemini) have no download for their memory.
 Your AI gives you a short request to paste into a new chat in that app;
-you hand the answer back, and it goes through the same preview.
+you hand the answer back, and it goes through the same preview. Without an
+AI at hand, choose the app under **Memories › Import**: the page has the
+request to copy and a place for the answer.
 
 ## Every source
 

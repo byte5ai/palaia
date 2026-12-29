@@ -133,7 +133,9 @@ async def test_preview_then_apply_report_and_notification(
     tmp_path: Path, engine: VaultEngine
 ) -> None:
     told: list[tuple[str, str]] = []
-    jobs = _manager(tmp_path, engine, notify=lambda title, body: told.append((title, body)))
+    jobs = _manager(
+        tmp_path, engine, notify=lambda title, body, _link: told.append((str(title), str(body)))
+    )
     job = await jobs.create(vault="work", source="auto", transport="session", origin="agent")
     for batch in _batches(FIXTURES / "import-obsidian" / "source", 3):
         await jobs.add_files(job.id, batch)
@@ -508,7 +510,7 @@ async def test_a_failed_report_write_leaves_a_job_that_starts_again(
     refused. Now it fails, starts again, finishes without writing anything
     twice, and stores "done" before its staged files go."""
     told: list[str] = []
-    jobs = _manager(tmp_path, engine, notify=lambda title, _body: told.append(title))
+    jobs = _manager(tmp_path, engine, notify=lambda title, _body, _link: told.append(str(title)))
     job = await jobs.create(vault="work", source="obsidian", transport="session", origin="t")
     await jobs.add_files(job.id, items_from_batch(_notes(5)))
     _fail_once(monkeypatch, "report.json")

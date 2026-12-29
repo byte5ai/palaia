@@ -226,7 +226,7 @@ describe("the import upload (issue 739, 782)", () => {
   it("starts the preview and the import as JSON writes, naming a picked source", async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ id: "j1" }));
 
-    await api.previewImportJob("j1", "notion");
+    await api.previewImportJob("j1", { source: "notion" });
     await api.startImportJob("j1");
 
     const [previewUrl, preview] = fetchMock.mock.calls[0]! as [string, RequestInit];

@@ -55,8 +55,9 @@ class MappedNote:
     Such a source (palaia v2, basic-memory) names the ways to recognise an
     earlier import of the item by its provenance instead, strongest first
     (``recognised_by``, :mod:`~.recognise`); the first of them is what makes
-    two items of one run the same source item. ``address_key`` is the end of
-    the permalink that comes from the item's id, not its title; ``link_names``
+    two items of one run the same source item. ``address_keys`` are the ends
+    of the permalink that come from the item's id, not its title: today's, then
+    those earlier versions of palaia used; ``link_names``
     are the names other items of the source link to it by.
     """
 
@@ -72,7 +73,7 @@ class MappedNote:
     updated: SourceTime | None = None
     identity: str | None = None
     recognised_by: tuple[Recognition, ...] = ()
-    address_key: str | None = None
+    address_keys: tuple[str, ...] = ()
     link_names: tuple[str, ...] = ()
 
 

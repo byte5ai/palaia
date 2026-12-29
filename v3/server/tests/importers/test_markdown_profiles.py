@@ -19,6 +19,7 @@ from __future__ import annotations
 import dataclasses
 import io
 import re
+import unicodedata
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -39,11 +40,13 @@ from palaia_hub.importers import (
     items_from_directory,
     items_from_zip,
 )
+from palaia_hub.importers.compose import content_digest, identity_digest
 from palaia_hub.importers.foam_source import strip_link_definitions
 from palaia_hub.importers.hermes_source import split_entries
 from palaia_hub.importers.items import make_item
 from palaia_hub.importers.markdown import MALFORMED_REASON, LinkIndex, rewrite_links
 from palaia_hub.importers.models import Destination, MappedNote, SkippedItem
+from palaia_hub.importers.reasons import reason_kind
 from palaia_hub.importers.registry import HIDDEN_FOLDER_REASON, LEFT_OUT_REASON, detect_source
 from palaia_hub.vault.engine import VaultEngine
 from palaia_hub.vault.errors import NoteNotFoundError
@@ -147,7 +150,7 @@ BM_NOTES = {
         ),
         pytest.param(
             {**OBSIDIAN_CONFIG, **_fixture_files("joplin")},
-            "joplin",
+            "obsidian",
             id="joplin-export-in-obsidian",
         ),
         pytest.param(
@@ -718,7 +721,7 @@ def test_a_dendron_cross_vault_link_resolves_in_the_vault_it_names(
         assert isinstance(config, SkippedItem)
 
 
-def test_frontmatter_whose_yaml_aliases_multiply_is_reported_not_expanded() -> None:
+def test_frontmatter_whose_yaml_aliases_multiply_is_kept_as_text_not_expanded() -> None:
     """rc14 review: the mapping copies every frontmatter value, so YAML aliases
     that share one list multiplied into millions of elements (2**17 here; the
     same file with 32 steps took the hub's memory)."""
@@ -727,11 +730,176 @@ def test_frontmatter_whose_yaml_aliases_multiply_is_reported_not_expanded() -> N
 
     outcome = _map("obsidian", {"note.md": text})["note.md"]
 
-    # By type and reason: printing an expanded note on failure would take long.
-    assert (type(outcome).__name__, getattr(outcome, "reason", None)) == (
-        "SkippedItem",
-        MALFORMED_REASON,
+    # By its keys and size: printing an expanded note on failure would take long.
+    assert isinstance(outcome, MappedNote)
+    assert sorted(outcome.frontmatter) == ["import", "type"]
+    assert len(outcome.body) < 2 * len(text)
+
+    # Claude Code reads such values as plain text; other sources still report it.
+    rule = _map("claude-code", {"rules/testing.md": text})["rules/testing.md"]
+    assert isinstance(rule, MappedNote)
+    assert len(str(rule.frontmatter)) + len(rule.body) < 3 * len(text)
+    kept = _map("gemini-cli", {"GEMINI.md": text})["GEMINI.md"]
+    assert getattr(kept, "reason", None) == MALFORMED_REASON
+
+
+def test_a_claude_code_memory_with_an_unquoted_colon_is_imported_whole() -> None:
+    place = "projects/-home-a-shop/memory/"
+    head = 'name: Rule: use pnpm\ndescription: Never use npm: the "lockfile" breaks\n'
+    files = {
+        f"{place}MEMORY.md": "- [Use pnpm](f.md)\n",
+        f"{place}f.md": f"---\n{head}metadata:\n  type: feedback\n"
+        "  modified: 2026-11-21T08:00:00Z\n---\n\nUse pnpm, not npm.\n",
+        # Nothing makes this header YAML: it is kept as text.
+        f"{place}g.md": "---\n{broken\n---\n\nStill here.\n",
+        ".claude/rules/ts.md": "---\npaths: **/*.ts\n---\n\n# TypeScript\n\nNo any.\n",
+    }
+    mapped = _map("claude-code", files)
+    note = mapped[f"{place}f.md"]
+    assert isinstance(note, MappedNote)
+    assert (note.title, note.body) == ("Rule: use pnpm", "Use pnpm, not npm.\n")
+    assert note.frontmatter["description"] == 'Never use npm: the "lockfile" breaks'
+    assert (note.frontmatter["type"], note.frontmatter["memory_type"]) == ("rule", "feedback")
+    assert note.updated is not None and note.updated.value == "2026-11-21T08:00:00Z"
+    kept, rule = mapped[f"{place}g.md"], mapped[".claude/rules/ts.md"]
+    assert isinstance(kept, MappedNote) and isinstance(rule, MappedNote)
+    assert "Still here." in kept.body and "{broken" in kept.body
+    assert (rule.title, rule.frontmatter["paths"]) == ("TypeScript", "**/*.ts")
+    del files[f"{place}g.md"], files[".claude/rules/ts.md"]
+    assert detect_source(_items(files)).name == "claude-code"
+
+
+def test_a_codex_thread_with_an_unquoted_colon_is_titled_by_its_description() -> None:
+    text = (
+        "# Raw Memories\n\n## Thread `t1`\nupdated_at: 2026-11-20T09:30:00+00:00\n\n"
+        "---\ndescription: Fix: the login loop\ntask: login\n---\n### Task 1\nDone.\n"
     )
+    (note,) = get_source("codex").map(_items({"memories/raw_memories.md": text}), ImportOptions())
+    assert isinstance(note, MappedNote)
+    assert (note.title, note.body) == ("Fix: the login loop", "### Task 1\nDone.\n")
+
+
+@pytest.mark.parametrize("name", ["obsidian", "markdown", "foam", "dendron", "joplin"])
+def test_a_note_with_unreadable_frontmatter_is_imported_with_its_header(name: str) -> None:
+    text = "---\ntitle: Project: Alpha\ndate: {{date}}\n---\n\nWhat we said. ```x```\n"
+    note = _map(name, {"a.md": text})["a.md"]
+    assert isinstance(note, MappedNote)
+    assert note.title == "Project: Alpha"
+    assert note.body == (
+        "What we said. ```x```\n\n```yaml\ntitle: Project: Alpha\ndate: {{date}}\n```\n"
+    )
+
+
+def test_unreadable_frontmatter_never_leaves_its_code_block_or_names_a_template() -> None:
+    fenced = _map("obsidian", {"a.md": "---\ntitle: {{title}}\n```\n: [\n---\nText\n"})["a.md"]
+    assert isinstance(fenced, MappedNote)
+    assert fenced.title == "a"
+    assert fenced.body.endswith("\n\n````yaml\ntitle: {{title}}\n```\n: [\n````\n")
+
+    # A first line that never closes is a rule in the text, not a header.
+    unclosed = _map("obsidian", {"a.md": "---\nJust text\n"})["a.md"]
+    assert isinstance(unclosed, MappedNote)
+    assert unclosed.body == "---\nJust text\n"
+
+
+def test_empty_frontmatter_values_are_no_values() -> None:
+    text = "---\ntitle:\ntags:\n  -\n  - x\naliases:\n  -\n---\nText\n"
+    note = _map("obsidian", {"Plan.md": text})["Plan.md"]
+    assert isinstance(note, MappedNote)
+    assert note.title == "Plan"
+    assert note.frontmatter["tags"] == ["x"]
+    assert "aliases" not in note.frontmatter
+
+
+def test_an_obsidian_vault_with_notes_from_joplin_is_obsidians() -> None:
+    files = {
+        ".obsidian/app.json": "{}",
+        "a.md": "---\ncreated: 2024-01-01 10:00:00Z\n---\n![x](../_resources/a.png) #idea\n",
+    }
+    assert detect_source(_items(files)).name == "obsidian"
+
+
+def test_a_link_reaches_a_note_whose_file_name_a_mac_decomposed() -> None:
+    name = unicodedata.normalize("NFD", "Größe Übung")
+    notes = _map("obsidian", {f"{name}.md": "a\n", "b.md": "[[Größe Übung]]\n"})
+    target, linking = notes[f"{name}.md"], notes["b.md"]
+    assert isinstance(target, MappedNote) and isinstance(linking, MappedNote)
+    assert target.title == "Größe Übung"
+    assert target.permalink.startswith("imported/obsidian/groesse-uebung-")
+    assert linking.body == f"[[{target.permalink}|Größe Übung]]\n"
+
+
+async def test_a_note_imported_under_its_former_address_is_recognised(tmp_path: Path) -> None:
+    """3.1.0-rc4 filed a daily note as ``entry-<digest>``, a month's folder in
+    its parent, and named the digest after the path as the file system spells
+    it: a re-import finds all three, and links to them."""
+    decomposed = unicodedata.normalize("NFD", "Übung.md")
+    files = {"2026-11/2026-11-20.md": "Day\n", decomposed: "Text\n"}
+    former = {
+        path: f"imported/obsidian/{slug}-{identity_digest('obsidian', path)}"
+        for path, slug in zip(files, ("entry", "ubung"), strict=True)
+    }
+    engine = VaultEngine(tmp_path / "vault", "t")
+    await engine.open()
+    for path, permalink in former.items():
+        await engine.write_note(
+            permalink,
+            body=files[path],
+            title=f"Imported {permalink[-10:]}",
+            permalink=permalink,
+            frontmatter={
+                "import": {"source": "obsidian", "content_digest": content_digest(files[path])}
+            },
+        )
+
+    async def engine_for(_name: str) -> VaultEngine:
+        return engine
+
+    load = LoadResult(items=_items({**files, "new.md": "[[2026-11-20]] [[Übung]]\n"}), skipped=[])
+    report = await ImportService(engine_for, limits=CLI_LIMITS).apply(
+        load, source="obsidian", vault="t"
+    )
+    outcomes = {item.source_path: item.outcome for item in report.items}
+    assert outcomes == {
+        **dict.fromkeys(files, "already-imported"),
+        "new.md": "created",
+    }
+    written = next((tmp_path / "vault" / "imported" / "obsidian").glob("new-*.md"))
+    links = WIKILINK_RE.findall(written.read_text(encoding="utf-8"))
+    assert links == list(former.values())
+
+
+def test_each_logseq_graph_below_one_folder_is_read_on_its_own() -> None:
+    lowbar = "{:meta/version 1\n :file/name-format :triple-lowbar}\n"
+    notes = _map(
+        "logseq",
+        {
+            "one/logseq/config.edn": lowbar,
+            "one/logseq/bak/pages/Plan/old.md": "- old\n",
+            "one/pages/A___Plan.md": "- one\n",
+            "one/pages/Todo.md": "- one\n",
+            "two/logseq/config.edn": lowbar,
+            "two/journals/2026_11_20.md": "- [[Todo]] [[A/Plan]]\n",
+            "two/pages/Todo.md": "- two\n",
+        },
+    )
+    plan, journal = notes["one/pages/A___Plan.md"], notes["two/journals/2026_11_20.md"]
+    todo = notes["two/pages/Todo.md"]
+    assert isinstance(plan, MappedNote) and plan.title == "A/Plan"
+    assert isinstance(journal, MappedNote) and journal.title == "Nov 20th, 2026"
+    assert isinstance(todo, MappedNote)
+    assert journal.body == f"- [[{todo.permalink}|Todo]] [[A/Plan]]\n"
+    assert isinstance(notes["one/logseq/bak/pages/Plan/old.md"], SkippedItem)
+
+
+def test_a_logseq_page_of_empty_bullets_is_skipped_as_empty() -> None:
+    config = {"logseq/config.edn": "{}\n"}
+    pages = {"journals/2026_11_20.md": "-\n\t- \n", "pages/kept.md": "type:: book\n\n-\n"}
+    notes = _map("logseq", {**config, **pages})
+    blank = notes["journals/2026_11_20.md"]
+    assert isinstance(blank, SkippedItem)
+    assert reason_kind(blank.reason) == "empty"
+    assert isinstance(notes["pages/kept.md"], MappedNote)
 
 
 # ------------------------------------------------------------ destinations

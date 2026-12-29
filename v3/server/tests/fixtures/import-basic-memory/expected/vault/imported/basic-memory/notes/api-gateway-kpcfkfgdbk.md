@@ -1,6 +1,6 @@
 ---
 title: API Gateway
-permalink: imported/basic-memory/api-gateway-592bf3bb26
+permalink: imported/basic-memory/notes/api-gateway-kpcfkfgdbk
 type: note
 tags: [infra, gateway]
 created: '2026-12-08T00:00:00Z'

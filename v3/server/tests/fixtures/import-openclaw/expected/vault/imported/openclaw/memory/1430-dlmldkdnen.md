@@ -1,10 +1,11 @@
 ---
-title: Imported OpenClaw workspace entry dlmldkdnen
+title: 22 November 2026
 permalink: imported/openclaw/memory/1430-dlmldkdnen
 type: note
 created: '2026-11-22T00:00:00Z'
 modified: '2026-11-22T00:00:00Z'
 origin: {client: palaia-import}
+aliases: ['2026-11-22']
 import: {source: openclaw, source_path: memory/2026-11-22-1430.md, created_original: '2026-11-22', created_from: filename, updated_original: '2026-11-22', updated_from: filename, content_digest: 8884e5bd6fb81e7d}
 ---
 

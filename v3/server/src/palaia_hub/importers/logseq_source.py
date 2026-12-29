@@ -76,7 +76,7 @@ from .markdown import (
     stem,
     unique,
 )
-from .models import ImportOptions, SkippedItem
+from .models import ImportOptions, MappedNote, SkippedItem
 from .timestamps import filename_date
 
 CONFIG = "logseq/config.edn"
@@ -86,6 +86,8 @@ MIRROR = ("mirror", "markdown")
 MIRROR_INDEX = ".index.edn"
 MIRROR_INDEX_REASON = "Logseq's Markdown Mirror index (file names to page ids); not imported"
 
+OWN_FOLDER_REASON = "in Logseq's own folder (settings and page backups); not imported"
+BLANK_PAGE_REASON = "a page of empty bullets; nothing to import"
 CONFIG_REASON = "Logseq settings; read for the page file name format, not imported"
 ORG_REASON = "Org-mode page; this import takes Markdown pages only"
 WHITEBOARD_REASON = "Logseq whiteboard, not a page"
@@ -169,6 +171,23 @@ def mirror_parts(path: str) -> list[str]:
         if tuple(parts[index : index + 2]) == MIRROR:
             return parts[index + 2 :]
     return parts
+
+
+def graph_roots(items: Sequence[SourceItem]) -> list[str]:
+    """The folder of every file graph in the import, ending in ``/`` (``""``
+    for the import itself): where a ``logseq/config.edn`` lies."""
+    roots = {
+        item.path[: -len(CONFIG)]
+        for item in items
+        if item.path == CONFIG or item.path.endswith(f"/{CONFIG}")
+    }
+    return sorted(roots, key=lambda root: (-len(root), root))
+
+
+def is_blank(body: str) -> bool:
+    """Whether a page holds nothing but empty bullets (Logseq writes such a
+    journal file for a day that was only opened)."""
+    return all(line.strip() in ("", "-") for line in body.split("\n"))
 
 
 def is_mirror_index(path: str) -> bool:
@@ -259,6 +278,11 @@ class LogseqSource(MarkdownSource):
     #: A note app: the whole folder is its notes (registry: ``note_vault``).
     note_vault = True
 
+    def __init__(self, root: str | None = None) -> None:
+        #: The folder of the graph being mapped (:func:`graph_roots`);
+        #: ``None`` on the registered source, which maps graph by graph.
+        self.root = root
+
     def wants(self, path: str) -> bool:
         if path == CONFIG:
             return True
@@ -270,15 +294,35 @@ class LogseqSource(MarkdownSource):
             return SCORE
         return SCORE if _is_mirror(items) else 0
 
+    def map(
+        self, items: Sequence[SourceItem], options: ImportOptions
+    ) -> Iterator[MappedNote | SkippedItem]:
+        """Each graph on its own: its settings, its page names, its links."""
+        if self.root is not None:
+            yield from super().map(items, options)
+            return
+        roots = graph_roots(items)
+        graphs: dict[str, list[SourceItem]] = {}
+        for item in items:
+            root = next((root for root in roots if item.path.startswith(root)), "")
+            graphs.setdefault(root, []).append(item)
+        for root in sorted(graphs):
+            yield from LogseqSource(root).map(graphs[root], options)
+
     def collect(
         self, items: Sequence[SourceItem], options: ImportOptions
     ) -> Iterator[Doc | SkippedItem]:
-        config = next((item for item in items if item.path == CONFIG), None)
+        root = self.root or ""
+        config = next((item for item in items if item.path == root + CONFIG), None)
         triple_lowbar = bool(config and _TRIPLE_LOWBAR_RE.search(config.text))
         mirror = config is None and _is_mirror(items)
         for item in items:
-            if item.path == CONFIG:
+            local = item.path[len(root) :]
+            if local == CONFIG:
                 yield SkippedItem(item.path, CONFIG_REASON)
+                continue
+            if local.startswith("logseq/"):
+                yield SkippedItem(item.path, OWN_FOLDER_REASON)
                 continue
             if mirror and is_mirror_index(item.path):
                 yield SkippedItem(item.path, MIRROR_INDEX_REASON)
@@ -292,24 +336,26 @@ class LogseqSource(MarkdownSource):
             if item.suffix == ".org":
                 yield SkippedItem(item.path, ORG_REASON)
                 continue
-            if item.parts[0] == "whiteboards":
+            if local.startswith("whiteboards/"):
                 yield SkippedItem(item.path, WHITEBOARD_REASON)
                 continue
             if not is_markdown(item.path):
                 yield SkippedItem(item.path, NOT_A_NOTE_REASON)
                 continue
-            yield self._page(item, triple_lowbar)
+            yield self._page(item, local, triple_lowbar)
 
-    def _page(self, item: SourceItem, triple_lowbar: bool) -> Doc | SkippedItem:
+    def _page(self, item: SourceItem, local: str, triple_lowbar: bool) -> Doc | SkippedItem:
         page = split_page_properties(normalized_text(item))
+        if not page.properties and page.body.strip() and is_blank(page.body):
+            return SkippedItem(item.path, BLANK_PAGE_REASON)
         body, blocks = anchor_blocks(page.body)
-        journal = item.parts[0] == "journals" and filename_date(item.path) is not None
+        journal = local.startswith("journals/") and filename_date(local) is not None
         names: list[str] = []
         if journal:
-            iso = filename_date(item.path)
+            iso = filename_date(local)
             assert iso is not None
-            default_title = iso
-            names = [journal_title(iso), stem(item.path)]
+            default_title = journal_title(iso)
+            names = [default_title, stem(item.path), iso]
         else:
             default_title = page_name(stem(item.path), triple_lowbar=triple_lowbar)
             names = [default_title]
@@ -330,16 +376,15 @@ class LogseqSource(MarkdownSource):
         )
         if isinstance(doc, SkippedItem):
             return doc
-        if journal:
-            doc.aliases = unique([journal_title(default_title), *aliases])
-        else:
-            doc.aliases = unique([*aliases, *([default_title] if "title" in front else [])])
+        doc.aliases = unique([*aliases, *([default_title] if "title" in front else [])])
         doc.tags = clean_tags([*tags, *page_tags(body)])
         doc.blocks = blocks
         return doc
 
     def _mirror_page(self, item: SourceItem) -> Doc | SkippedItem:
         uuid, props, rest = split_mirror_page(normalized_text(item))
+        if not props and rest.strip() and is_blank(rest):
+            return SkippedItem(item.path, BLANK_PAGE_REASON)
         body, blocks = anchor_blocks(rest)
         parts = mirror_parts(item.path)
         relative = "/".join(parts)
@@ -347,8 +392,8 @@ class LogseqSource(MarkdownSource):
         if journal:
             iso = filename_date(relative)
             assert iso is not None
-            default_title = iso
-            names = [journal_title(iso), stem(item.path)]
+            default_title = journal_title(iso)
+            names = [default_title, stem(item.path), iso]
         else:
             default_title = stem(item.path)
             names = [default_title]
@@ -371,10 +416,7 @@ class LogseqSource(MarkdownSource):
             return doc
         if uuid is not None:
             doc.key = f"logseq:{uuid}"
-        if journal:
-            doc.aliases = unique([journal_title(default_title), *aliases])
-        else:
-            doc.aliases = unique(aliases)
+        doc.aliases = unique([*aliases, *([default_title] if journal and "title" in front else [])])
         doc.tags = clean_tags([*tags, *page_tags(body)])
         doc.blocks = blocks
         return doc

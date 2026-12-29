@@ -655,6 +655,7 @@ class ChatMemorySource:
             body=memory.raw,
             options=options,
             destination=options.destination or "capture",
+            sentence=True,  # a title made from the text
             times=source_times(item, None, tool_created=saved, tool_updated=saved),
             provenance=provenance,
             why=(

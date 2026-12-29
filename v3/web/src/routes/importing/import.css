@@ -1,0 +1,81 @@
+/* Memories › Import. Tokens only — see styles/tokens.css. */
+
+/* The choice: a tool palaia knows, one tile each. */
+.import-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--space-3); }
+.import-tile { display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-3);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-card);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--duration-quick) var(--easing-standard); }
+.import-tile:hover { border-color: var(--action); color: var(--text); text-decoration: none; }
+
+.import-row { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4) var(--space-5); flex-wrap: wrap; }
+.import-row__main { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.import-row__actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.import-row__note { padding: 0 var(--space-5) var(--space-4); }
+.import-ok { color: var(--ok); font-weight: 600; }
+.import-warn { color: var(--warn); font-weight: 600; }
+
+.import-drop { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-5);
+  border: 1.5px dashed var(--border-control); border-radius: var(--radius-md); }
+.import-drop--over { border-color: var(--action); background: var(--info-bg); }
+.import-drop__pick { position: relative; cursor: pointer; }
+.import-drop__pick:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.import-steps { display: flex; flex-direction: column; gap: var(--space-5); counter-reset: step; }
+.import-steps > li { counter-increment: step; position: relative; padding-left: var(--space-12); min-height: 28px;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--space-2); }
+.import-steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; background: var(--info-bg); color: var(--action);
+  font-size: var(--type-secondary-size); font-weight: 600; }
+.import-steps .field, .import-steps .disclosure { width: 100%; }
+.import-prompt { white-space: pre-wrap; max-height: 240px; overflow: auto; }
+
+/* palaia at work, trouble, and the end: one thing in the middle. */
+.import-stage { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); text-align: center;
+  padding: var(--space-8) var(--space-6); }
+.import-stage > .progressbar { max-width: 560px; }
+.import-stage__title { font-size: var(--type-title-1-size); line-height: var(--type-title-1-lh); font-weight: var(--type-title-1-weight); }
+.import-stage__text { max-width: 60ch; overflow-wrap: anywhere; }
+.import-stage__meta { display: flex; justify-content: space-between; gap: var(--space-3); width: 100%; max-width: 560px; min-height: var(--type-secondary-lh); }
+.import-stage__now { width: 100%; max-width: 560px; padding-top: var(--space-4); border-top: 1px solid var(--border);
+  text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-stage__actions { justify-content: center; margin-top: var(--space-1); }
+.import-flow { display: flex; align-items: center; gap: var(--space-4); }
+.import-flow__palaia { background: var(--surface); border: 1px solid var(--border); }
+.import-wire { position: relative; width: 120px; height: 2px; border-radius: var(--radius-pill); background: var(--border); overflow: hidden; }
+.import-wire::after { content: ""; position: absolute; inset: 0; width: 40%;
+  background: linear-gradient(90deg, transparent, var(--brand-via), transparent); animation: progress-wait 1.6s linear infinite; }
+.import-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; min-height: var(--control-height); }
+.import-check { display: flex; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 50%;
+  background: var(--ok-bg); color: var(--ok); }
+.import-check .icon { width: 32px; height: 32px; }
+
+/* The preview: a number, where it comes from, one question, one button. */
+.import-result { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); }
+.import-result__head { display: flex; align-items: flex-start; gap: var(--space-4); flex-wrap: wrap; }
+.import-memory { display: flex; align-items: center; gap: var(--space-2); }
+.import-result__part { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
+  padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.import-result--only .import-result__part { padding-top: 0; border-top: 0; }
+.import-result__part .disclosure { width: 100%; }
+.import-result__actions { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap;
+  padding-top: var(--space-5); border-top: 1px solid var(--border); }
+.import-folders { display: flex; flex-direction: column; gap: var(--space-2); }
+.import-folders li { display: grid; grid-template-columns: minmax(90px, 180px) 1fr minmax(40px, max-content); gap: var(--space-4); align-items: center; }
+.import-folders li > :last-child { text-align: right; }
+.import-folders__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-names { max-height: 320px; overflow: auto; overflow-wrap: anywhere; }
+
+@media (max-width: 767px) {
+  .import-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+  .import-tile { gap: var(--space-2); padding: var(--space-2); overflow-wrap: anywhere; }
+  .import-row__actions { width: 100%; }
+  .import-row__actions .btn { flex: 1; }
+  .import-stage { padding: var(--space-6) var(--space-4); }
+  .import-wire { width: 64px; }
+  .import-result { padding: var(--space-4); }
+  .import-steps > li { padding-left: var(--space-8); padding-top: 0; }
+  .import-steps > li::before { width: 24px; height: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .import-wire::after { animation: none; }
+}

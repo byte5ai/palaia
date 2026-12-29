@@ -238,6 +238,7 @@ class OpenClawLanceDbSource:
             body=text,
             options=options,
             destination="note",
+            sentence=True,  # a title made from the text
             tags=tags,
             times=times,
             provenance=provenance,

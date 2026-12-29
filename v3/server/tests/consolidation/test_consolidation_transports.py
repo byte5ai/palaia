@@ -82,7 +82,9 @@ def _dashboard(home: Path, answer: str | None) -> tuple[bool, str]:
     jobs = ImportJobManager(
         home / "import-jobs",
         registry.get,
-        notify=lambda title, body: notifications.create(title=title, body=body, source="import"),
+        notify=lambda title, body, _link: notifications.create(
+            title=title, body=body, source="import"
+        ),
         free_bytes=lambda _path: 1 << 40,
     )
     service = _service(home, registry, ScriptedRunner(_leave))

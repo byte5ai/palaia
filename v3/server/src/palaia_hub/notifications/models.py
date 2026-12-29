@@ -18,6 +18,8 @@ class NotificationRecord(BaseModel):
     source: str
     created_at: str
     read: bool
+    #: The dashboard page it is about (``/memories/import``), if there is one.
+    link: str | None = None
 
 
 __all__ = ["NotificationRecord"]

@@ -82,6 +82,10 @@ function report(overrides: Partial<ImportReport> = {}): ImportReport {
       { source_path: "hot/c.md", permalink: "imported/v2/notes/c-ddd", destination: "note", outcome: "skipped", detail: "maps to the same permalink as 'hot/a.md'", commit: null },
     ],
     skipped: [{ source_path: "palaia.db", reason: "non-markdown attachment" }],
+    reason_kinds: {
+      "non-markdown attachment": "not_a_note",
+      "maps to the same permalink as 'hot/a.md'": "duplicate",
+    },
     ...overrides,
   };
 }
@@ -90,10 +94,10 @@ function setLanguages(languages: string[]) {
   Object.defineProperty(navigator, "languages", { value: languages, configurable: true });
 }
 
-function mount() {
+function mount(path = "/memories/import") {
   return render(
     <ToastProvider>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <ImportMemories />
       </MemoryRouter>
     </ToastProvider>,
@@ -102,7 +106,7 @@ function mount() {
 }
 
 function pick(file: File) {
-  fireEvent.change(screen.getByLabelText(/export file|exportdatei/i), {
+  fireEvent.change(screen.getByLabelText(/choose file|datei wählen/i), {
     target: { files: [file] },
   });
 }
@@ -135,7 +139,9 @@ function hub(jobs: ImportJob[] = [], mode: ConsolidationMode = "auto") {
   vi.spyOn(api, "getConsolidation").mockResolvedValue(tidying(mode));
   vi.spyOn(api, "listVaults").mockResolvedValue([ARCHIVE, NOTES, WORK]);
   vi.spyOn(api, "importSources").mockResolvedValue(SOURCES);
-  vi.spyOn(api, "importJobs").mockResolvedValue(jobs);
+  vi.spyOn(api, "importJobs").mockImplementation(async (key) => jobs.filter((j) => j.vault === key));
+  vi.spyOn(api, "listGatewayUpstreams").mockResolvedValue([]);
+  vi.spyOn(api, "liveServers").mockResolvedValue([]);
   let current = job();
   const create = vi.spyOn(api, "createImportJob").mockImplementation(async () => current);
   const chunks: number[] = [];
@@ -152,7 +158,9 @@ function hub(jobs: ImportJob[] = [], mode: ConsolidationMode = "auto") {
     current = { ...current, state: "running", done: 1, total: 2 };
     return current;
   });
-  vi.spyOn(api, "importJob").mockImplementation(async () => {
+  vi.spyOn(api, "importJob").mockImplementation(async (id) => {
+    const known = jobs.find((j) => j.id === id);
+    if (known && current.id !== id) current = known;
     if (current.state === "previewing") current = { ...current, state: "open", preview_counts: COUNTS };
     else if (current.state === "running") current = { ...current, state: "done", counts: COUNTS };
     return current;
@@ -181,113 +189,152 @@ afterEach(() => {
   delete (navigator as { languages?: unknown }).languages;
 });
 
+const PREVIEW = { timeout: 3000 };
+/** An open import with its preview ready. */
+const READY = { staged: true, staged_all: true, upload_received: FILE.size, preview_counts: COUNTS };
+
 describe("Memories › Import (issue 739, 782)", () => {
-  it("uploads in chunks, shows the preview, and imports as a job of the hub", async () => {
+  it("goes from a dropped file to its own preview page, and on to the end", async () => {
     setLanguages(["en-US"]);
     const calls = hub();
     mount();
 
-    await screen.findByRole("option", { name: "notes" });
-    expect(screen.queryByRole("option", { name: "old" })).toBeNull(); // read-only
+    await screen.findByText("Which tool are your notes in?");
     pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
 
-    const card = await screen.findByText("What an import would do", {}, { timeout: 3000 });
-    expect(calls.create).toHaveBeenCalledWith("notes", {
+    expect(await screen.findByText("2 new notes", {}, PREVIEW)).toBeTruthy();
+    expect(calls.create).toHaveBeenCalledExactlyOnceWith("notes", {
       source: "auto",
       filename: "export.zip",
       size: FILE.size,
       last_modified: FILE.lastModified,
     });
     expect(calls.chunks).toEqual([0, 2, 4]);
-    const preview = card.closest(".card") as HTMLElement;
-    expect(within(preview).getByText("palaia.db")).toBeTruthy();
-    expect(within(preview).getByText("maps to the same permalink as 'hot/a.md'")).toBeTruthy();
+    // The choice is gone: a page of its own, with one next step.
+    expect(screen.queryByText("Which tool are your notes in?")).toBeNull();
+    expect(screen.getByText("from palaia v2 into your memory “notes”")).toBeTruthy();
+    expect(screen.getByText("1 more is already there.")).toBeTruthy();
+    // What stays behind is said in plain words, not the hub's.
+    expect(screen.getByText("1 note is missing")).toBeTruthy();
+    expect(screen.getByText(/The same note is in there twice/)).toBeTruthy();
+    expect(screen.queryByText(/permalink/)).toBeNull();
 
-    // The memory's own setting is preselected; the answer travels with the start.
-    expect(screen.getByRole("radio", { name: /Tidy up automatically/ })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Import 2 items" }));
-    expect(await screen.findByText(/palaia imports on its own/)).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Automatically" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Import 2 notes" }));
+    expect(await screen.findByText("palaia is importing your notes")).toBeTruthy();
     expect(calls.start).toHaveBeenCalledWith("j1", "auto");
-    expect(
-      await screen.findByText("2 items imported into “notes”", {}, { timeout: 3000 }),
-    ).toBeTruthy();
-    // The apply's report is fetched once the job is done.
-    expect(await screen.findByText("What the import did")).toBeTruthy();
-  });
+    expect(await screen.findByText("2 notes are here", {}, PREVIEW)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Show notes" })).toHaveAttribute(
+      "href",
+      "/memories?memory=notes",
+    );
+  }, 15_000);
 
-  it("keeps Import disabled until after-import tidying is answered, then sends the answer (SPEC-702)", async () => {
-    setLanguages(["en-US"]);
-    const calls = hub([], "unset");
-    mount();
+  it.each([
+    ["unset", true, "Suggest", "suggest"],
+    ["unset", false, "No", "off"],
+    ["off", true, "No", "off"],
+  ] as const)(
+    "starts the tidy-up answer of a memory set to %s (model there: %s) at %s (SPEC-702)",
+    async (mode, model, name, answer) => {
+      setLanguages(["en-US"]);
+      const calls = hub([job(READY)], mode);
+      vi.spyOn(api, "getConsolidation").mockResolvedValue({ ...tidying(mode), model_active: model });
+      mount();
 
-    await screen.findByRole("option", { name: "notes" });
-    pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
-
-    const group = screen.getByRole("radiogroup", { name: "After this import, should palaia tidy up?" });
-    const radios = within(group).getAllByRole("radio");
-    // Nothing is chosen for the person, and the answer says it becomes the standing setting.
-    expect(radios.every((radio) => radio.getAttribute("aria-checked") === "false")).toBe(true);
-    expect(screen.getByText(/also becomes this memory's standing setting/)).toBeTruthy();
-    const importButton = screen.getByRole("button", { name: "Import 2 items" });
-    expect(importButton).toBeDisabled();
-    fireEvent.click(importButton);
-    expect(calls.start).not.toHaveBeenCalled();
-
-    fireEvent.click(within(group).getByRole("radio", { name: /Suggest changes for me to approve/ }));
-    expect(importButton).toBeEnabled();
-    fireEvent.click(importButton);
-    await waitFor(() => expect(calls.start).toHaveBeenCalledWith("j1", "suggest"));
-  });
-
-  it("does not repeat the standing-setting line once the memory has an answer, and 'Don't tidy up' is an answer", async () => {
-    setLanguages(["en-US"]);
-    const calls = hub([], "suggest");
-    mount();
-
-    await screen.findByRole("option", { name: "notes" });
-    pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
-
-    expect(screen.queryByText(/standing setting/)).toBeNull();
-    fireEvent.click(screen.getByRole("radio", { name: /Don't tidy up/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Import 2 items" }));
-    await waitFor(() => expect(calls.start).toHaveBeenCalledWith("j1", "off"));
-  });
+      const start = await screen.findByRole("button", { name: "Import 2 notes" }, PREVIEW);
+      expect(screen.getByRole("radio", { name })).toHaveAttribute("aria-checked", "true");
+      // Only a first answer becomes the memory's setting, and says so.
+      expect(screen.queryByText(/Applies to “notes” from now on/) !== null).toBe(mode === "unset");
+      fireEvent.click(start);
+      await waitFor(() => expect(calls.start).toHaveBeenCalledWith("j1", answer));
+    },
+  );
 
   it("asks nothing on a hub that does not know consolidation", async () => {
     setLanguages(["en-US"]);
-    const calls = hub();
+    const calls = hub([job(READY)]);
     vi.spyOn(api, "getConsolidation").mockRejectedValue(new ApiError("/x", 404, { detail: "Not Found" }));
     mount();
 
-    await screen.findByRole("option", { name: "notes" });
-    pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
-
+    fireEvent.click(await screen.findByRole("button", { name: "Import 2 notes" }, PREVIEW));
     expect(screen.queryByRole("radiogroup")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Import 2 items" }));
     await waitFor(() => expect(calls.start).toHaveBeenCalledWith("j1", undefined));
   });
 
-  it("shows an import started earlier when the page is opened again", async () => {
+  it("previews into another memory without reading again", async () => {
     setLanguages(["en-US"]);
-    hub([job({ state: "running", staged: true, done: 400, total: 1000, upload_received: FILE.size })]);
-    vi.spyOn(api, "importJob").mockResolvedValue(
-      job({ state: "running", done: 600, total: 1000, upload_received: FILE.size }),
+    const calls = hub([job(READY)]);
+    mount();
+
+    fireEvent.change(await screen.findByLabelText("Memory", {}, PREVIEW), { target: { value: "work" } });
+    await waitFor(() => expect(calls.preview).toHaveBeenCalledWith("j1", { memory: "work" }));
+    expect(calls.create).not.toHaveBeenCalled();
+  });
+
+  it("shows new notes by folder, without the one folder they all sit in", async () => {
+    setLanguages(["en-US"]);
+    hub([job(READY)]);
+    const note = (path: string) => ({
+      source_path: path, permalink: path, destination: "note", outcome: "created", detail: "", commit: null,
+    }) as ImportReport["items"][number];
+    vi.spyOn(api, "importJobReport").mockResolvedValue(
+      report({
+        created: 3,
+        items: [note("vault/projects/a.md"), note("vault/projects/x/b.md"), note("vault/c.md")],
+      }),
     );
     mount();
 
-    expect(await screen.findByText("Importing into “notes”")).toBeTruthy();
-    expect(screen.getByText(/400 of 1000/)).toBeTruthy();
-    expect(await screen.findByText(/600 of 1000/, {}, { timeout: 3000 })).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "New notes by folder" }, PREVIEW);
+    expect(within(list).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "projects2",
+      "Without a folder1",
+    ]);
+  });
+
+  it("opens where an import stands, in whichever memory", async () => {
+    setLanguages(["en-US"]);
+    const running = job({ vault: "work", state: "running", staged: true, done: 400, total: 1000 });
+    hub([running]);
+    vi.spyOn(api, "importJob").mockResolvedValue({ ...running, done: 600 });
+    mount();
+
+    expect(await screen.findByText("palaia is importing your notes")).toBeTruthy();
+    expect(screen.getByText("400 of 1,000")).toBeTruthy();
+    expect(await screen.findByText("600 of 1,000", {}, PREVIEW)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("starts at the choice when nothing is open, also after a finished import", async () => {
+    setLanguages(["en-US"]);
+    hub([job({ ...READY, state: "done", counts: COUNTS })]);
+    mount();
+
+    expect(await screen.findByText("Which tool are your notes in?")).toBeTruthy();
+  });
+
+  it("lists what was begun, and gives it up only on the person's word (issue 1049)", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub([job({ id: "f1", detected_source: "v2", ...READY, upload_name: "older.zip" })]);
+    mount("/memories/import?new=1");
+
+    expect(await screen.findByText("Import from palaia v2")).toBeTruthy();
+    pick(FILE);
+    await screen.findByText("2 new notes", {}, PREVIEW);
+    expect(calls.cancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("link", { name: "All tools" }));
+    fireEvent.click((await screen.findAllByRole("button", { name: "Discard" })).at(-1)!);
+    await waitFor(() => expect(calls.cancel).toHaveBeenCalledExactlyOnceWith("f1"));
+  });
+
+  it("does not open an import an AI app still sends files for", async () => {
+    setLanguages(["en-US"]);
+    hub([job({ transport: "session", upload_size: 0 })]);
+    mount();
+
+    expect(await screen.findByText("Which tool are your notes in?")).toBeTruthy();
+    expect(screen.getByText("Begun, not finished")).toBeTruthy();
   });
 
   it("continues a cut-off upload from where the hub says it stands", async () => {
@@ -296,11 +343,12 @@ describe("Memories › Import (issue 739, 782)", () => {
     held([{ offset: 0, length: 2, crc32: 443340723 }]);
     mount();
 
-    expect(await screen.findByText("An upload was cut off")).toBeTruthy();
+    expect(await screen.findByText("The file did not arrive completely")).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Choose file again" }));
+    await screen.findByText("Which tool are your notes in?");
     pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
 
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+    await screen.findByText("2 new notes", {}, PREVIEW);
     expect(calls.create).not.toHaveBeenCalled();
     expect(calls.chunks).toEqual([2, 4]);
   });
@@ -312,184 +360,66 @@ describe("Memories › Import (issue 739, 782)", () => {
     "starts over instead of continuing a cut-off upload of a file with %s (issues 921, 957)",
     async (_what, modified, crc) => {
       setLanguages(["en-US"]);
-      const cut = job({ id: "cut", upload_received: 2, upload_last_modified: modified });
-      const calls = hub([cut]);
+      const calls = hub([job({ id: "cut", upload_received: 2, upload_last_modified: modified })]);
       held([{ offset: 0, length: 2, crc32: crc }]);
-      // This tab started the cut-off upload before a reload (issue 1049).
-      window.sessionStorage.setItem("palaia.import.ownJobs", JSON.stringify(["cut"]));
-      mount();
+      mount("/memories/import?new=1");
 
-      expect(await screen.findByText("An upload was cut off")).toBeTruthy();
+      await screen.findByText("Which tool are your notes in?");
       pick(FILE);
-      fireEvent.click(screen.getByRole("button", { name: "Check" }));
-
-      await screen.findByText("What an import would do", {}, { timeout: 3000 });
+      await screen.findByText("2 new notes", {}, PREVIEW);
       expect(calls.create).toHaveBeenCalledTimes(1);
       expect(calls.chunks).toEqual([0, 2, 4]);
-      expect(calls.cancel).toHaveBeenCalledWith("cut");
     },
   );
 
-  it("creates one job for two quick clicks and reuses its upload when checked again (issue 923)", async () => {
-    setLanguages(["en-US"]);
-    const calls = hub();
-    held([
-      { offset: 0, length: 2, crc32: 443340723 },
-      { offset: 2, length: 2, crc32: 2483454842 },
-      { offset: 4, length: 1, crc32: 2226203566 },
-    ]);
-    mount();
-
-    await screen.findByRole("option", { name: "notes" });
-    pick(FILE);
-    const button = screen.getByRole("button", { name: "Check" });
-    fireEvent.click(button);
-    fireEvent.click(button);
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
-    expect(calls.create).toHaveBeenCalledTimes(1);
-
-    // The same file again (and another tool): its upload is reused.
-    pick(FILE);
-    fireEvent.change(screen.getByLabelText("Comes from"), { target: { value: "v2" } });
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await waitFor(() => expect(calls.preview).toHaveBeenLastCalledWith("j1", "v2"));
-    expect(calls.create).toHaveBeenCalledTimes(1);
-    expect(calls.chunks).toEqual([0, 2, 4]);
-    expect(calls.cancel).not.toHaveBeenCalled();
-  });
-
-  it("cancels a checked job that another file replaces (issue 904)", async () => {
+  it("creates one job for a file chosen twice in a row (issue 923)", async () => {
     setLanguages(["en-US"]);
     const calls = hub();
     mount();
 
-    await screen.findByRole("option", { name: "notes" });
-    pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
-
-    const other = job({ id: "j2", upload_name: "other.zip", upload_size: 2 });
-    calls.create.mockImplementation(async () => other);
-    vi.spyOn(api, "uploadImportChunk").mockImplementation(async (_id, offset, chunk) => ({
-      ...other,
-      upload_received: offset + chunk.size,
-    }));
-    pick(new File(["PK"], "other.zip", { type: "application/zip" }));
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await waitFor(() => expect(calls.cancel).toHaveBeenCalledWith("j1"));
-    expect(calls.create).toHaveBeenCalledTimes(2);
-  });
-
-  it("never cancels an open import another window or client started (issue 1049)", async () => {
-    setLanguages(["en-US"]);
-    const foreign = job({ id: "f1", upload_name: "theirs.zip", upload_size: 9, upload_received: 9, staged: true, staged_all: true, preview_counts: COUNTS });
-    const calls = hub([foreign]);
-    mount();
-
-    expect(await screen.findByText("Another import is open here", {}, { timeout: 3000 })).toBeTruthy();
-    pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+    await screen.findByText("Which tool are your notes in?");
+    const input = screen.getByLabelText(/choose file/i);
+    fireEvent.change(input, { target: { files: [FILE] } });
+    fireEvent.change(input, { target: { files: [FILE] } });
+    await screen.findByText("2 new notes", {}, PREVIEW);
     expect(calls.create).toHaveBeenCalledTimes(1);
-    expect(calls.cancel).not.toHaveBeenCalled();
   });
 
-  it("a duplicated tab never cancels the import of the tab it was copied from (issue 1091)", async () => {
-    setLanguages(["en-US"]);
-    const theirs = job({ id: "t1", upload_name: "theirs.zip", upload_size: 9, upload_received: 9, staged: true, staged_all: true, preview_counts: COUNTS });
-    const calls = hub([theirs]);
-    // Duplicating a tab copies its session storage, with the jobs the first
-    // tab created and the mark of the page open there.
-    window.sessionStorage.setItem("palaia.import.ownJobs", JSON.stringify(["t1"]));
-    window.sessionStorage.setItem("palaia.import.pageOpen", "the-first-tab");
-    mount();
-
-    expect(await screen.findByText("Another import is open here", {}, { timeout: 3000 })).toBeTruthy();
-    pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
-    expect(calls.create).toHaveBeenCalledTimes(1);
-    expect(calls.cancel).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    [
-      "the format choice",
-      { error: "matches several sources", candidates: [{ name: "v2", label: "palaia v2" }, { name: "basic-memory", label: "basic-memory" }] },
-      "Which tool does this come from?",
-    ],
-    ["a failed check", { error: "The zip file is damaged." }, "The zip file is damaged."],
-  ])("offers to cancel its own open import at %s (issue 1091)", async (_where, problem, shown) => {
-    setLanguages(["en-US"]);
-    const calls = hub([job({ staged: true, upload_received: FILE.size, ...problem })]);
-    window.sessionStorage.setItem("palaia.import.ownJobs", JSON.stringify(["j1"]));
-    mount();
-
-    expect(await screen.findByText(shown)).toBeTruthy();
-    const [cancel] = screen.getAllByRole("button", { name: "Cancel this import" });
-    expect(screen.getAllByRole("button", { name: "Cancel this import" })).toHaveLength(1);
-    fireEvent.click(cancel!);
-    await waitFor(() => expect(calls.cancel).toHaveBeenCalledWith("j1"));
-  });
-
-  it("shows one cancel button for another client's import at the format choice", async () => {
-    setLanguages(["en-US"]);
-    hub([
-      job({
-        staged: true,
-        upload_received: FILE.size,
-        error: "matches several sources",
-        candidates: [{ name: "v2", label: "palaia v2" }, { name: "basic-memory", label: "basic-memory" }],
-      }),
-    ]);
-    mount();
-
-    expect(await screen.findByText("Which tool does this come from?")).toBeTruthy();
-    expect(screen.getByText("Another import is open here")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Cancel this import" })).toHaveLength(1);
-  });
-
-  it("keeps its own job when the replacement cannot be created (issue 1049)", async () => {
+  it("stops an upload the person gives up", async () => {
     setLanguages(["en-US"]);
     const calls = hub();
+    let arrive = () => {};
+    vi.spyOn(api, "uploadImportChunk").mockImplementation(
+      (_id, offset, chunk) =>
+        new Promise((resolve) => {
+          arrive = () => resolve(job({ upload_received: offset + chunk.size }));
+        }),
+    );
     mount();
 
-    await screen.findByRole("option", { name: "notes" });
+    await screen.findByText("Which tool are your notes in?");
     pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
-
-    calls.create.mockRejectedValue(new ApiError("/api/vaults/notes/import/jobs", 507, { detail: "disk full" }));
-    pick(new File(["PK"], "other.zip", { type: "application/zip" }));
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-    expect(await screen.findByText(/disk full/)).toBeTruthy();
-    expect(calls.cancel).not.toHaveBeenCalled();
-  });
-
-  it("cancels another client's open import only on the user's word (issue 1049)", async () => {
-    setLanguages(["en-US"]);
-    const foreign = job({ id: "f1", upload_name: "theirs.zip", upload_size: 9, upload_received: 9, staged: true, staged_all: true, preview_counts: COUNTS });
-    const calls = hub([foreign]);
-    mount();
-
-    fireEvent.click(await screen.findByRole("button", { name: "Cancel this import" }, { timeout: 3000 }));
-    await waitFor(() => expect(calls.cancel).toHaveBeenCalledWith("f1"));
-    await waitFor(() => expect(screen.queryByText("Another import is open here")).toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    arrive();
+    expect(await screen.findByText("Which tool are your notes in?")).toBeTruthy();
+    expect(calls.cancel).toHaveBeenCalledWith("j1");
+    expect(calls.preview).not.toHaveBeenCalled();
   });
 
   it("keeps following an import after one failed status request (issue 924)", async () => {
     setLanguages(["en-US"]);
-    hub([job({ state: "running", staged: true, done: 400, total: 1000, upload_received: FILE.size })]);
+    const running = job({ state: "running", staged: true, done: 400, total: 1000 });
+    hub([running]);
     let calls = 0;
     vi.spyOn(api, "importJob").mockImplementation(async () => {
       calls += 1;
       if (calls === 1) throw new ApiError("/api/import/jobs/j1", 502, { detail: "bad gateway" });
-      return job({ state: "running", done: 700, total: 1000, upload_received: FILE.size });
+      return { ...running, done: 700 };
     });
     mount();
 
-    expect(await screen.findByText("No answer from palaia just now", {}, { timeout: 3000 })).toBeTruthy();
-    expect(await screen.findByText(/700 of 1000/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText("No answer from palaia just now", {}, PREVIEW)).toBeTruthy();
+    expect(await screen.findByText("700 of 1,000", {}, PREVIEW)).toBeTruthy();
     expect(screen.queryByText("No answer from palaia just now")).toBeNull();
   });
 
@@ -507,11 +437,9 @@ describe("Memories › Import (issue 739, 782)", () => {
     });
     mount();
 
-    await screen.findByRole("option", { name: "notes" });
+    await screen.findByText("Which tool are your notes in?");
     pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-
-    await screen.findByText("What an import would do", {}, { timeout: 3000 });
+    await screen.findByText("2 new notes", {}, PREVIEW);
     expect(calls.chunks).toEqual([4]);
   });
 
@@ -532,7 +460,33 @@ describe("Memories › Import (issue 739, 782)", () => {
 
     expect(await screen.findByText("Which tool does this come from?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "basic-memory" }));
-    await waitFor(() => expect(calls.preview).toHaveBeenCalledWith("j1", "basic-memory"));
+    await waitFor(() => expect(calls.preview).toHaveBeenCalledWith("j1", { source: "basic-memory" }));
+  });
+
+  it("takes the tool's name for a file nothing recognised", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub([
+      job({ staged: true, staged_all: true, upload_received: FILE.size, error: "Unknown." }),
+    ]);
+    mount();
+
+    fireEvent.change(await screen.findByRole("combobox", { name: "Which tool are your notes in?" }), {
+      target: { value: "basic-memory" },
+    });
+    await waitFor(() => expect(calls.preview).toHaveBeenCalledWith("j1", { source: "basic-memory" }));
+  });
+
+  it.each([
+    ["a file nothing recognised", { error: "The zip file is damaged." }, "The zip file is damaged."],
+    ["a check a restart cut off", { error: null }, "palaia was interrupted. Nothing was imported."],
+  ])("offers a way on and a way out after %s", async (_what, state, shown) => {
+    setLanguages(["en-US"]);
+    const calls = hub([job({ staged: true, staged_all: true, upload_received: FILE.size, ...state })]);
+    mount();
+
+    expect(await screen.findByText(shown)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(calls.preview).toHaveBeenCalledWith("j1", {}));
   });
 
   it("refuses a file over the largest import before uploading anything", async () => {
@@ -541,22 +495,59 @@ describe("Memories › Import (issue 739, 782)", () => {
     vi.spyOn(api, "importSources").mockResolvedValue({ ...SOURCES, max_upload_bytes: 3 });
     mount();
 
-    await screen.findByRole("option", { name: "notes" });
+    await screen.findByText("Which tool are your notes in?");
     pick(FILE);
-    fireEvent.click(screen.getByRole("button", { name: "Check" }));
-
-    expect(await screen.findByText(/over the limit of/)).toBeTruthy();
+    expect(await screen.findByText(/more than the .* palaia takes at once/)).toBeTruthy();
     expect(calls.create).not.toHaveBeenCalled();
   });
 
-  it("speaks German in a German browser, also for a stopped import", async () => {
+  it("speaks German, and a stopped import can go on or be given up", async () => {
     setLanguages(["de-DE"]);
-    hub([job({ state: "failed", staged: true, upload_received: FILE.size, error: "disk full." })]);
+    const calls = hub([job({ state: "failed", staged: true, upload_received: FILE.size, error: "Kein Platz." })]);
     mount();
 
     expect(await screen.findByText("Der Import ist stehen geblieben")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Fortsetzen" })).toBeTruthy();
-    expect(screen.getByLabelText("Exportdatei")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Weitermachen" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Verwerfen" }));
+    await waitFor(() => expect(calls.cancel).toHaveBeenCalledWith("j1"));
+    expect(await screen.findByText("In welchem Tool sind deine Notizen?")).toBeTruthy();
+  });
+
+  it("shows an import another window started meanwhile instead of an error", async () => {
+    setLanguages(["en-US"]);
+    const ready = job(READY);
+    const calls = hub([ready]);
+    mount();
+
+    const start = await screen.findByRole("button", { name: "Import 2 notes" }, PREVIEW);
+    calls.start.mockRejectedValue(new ApiError("/x", 409, { detail: "It is done." }));
+    vi.spyOn(api, "importJob").mockResolvedValue({ ...ready, state: "done", counts: COUNTS });
+    fireEvent.click(start);
+    expect(await screen.findByText("2 notes are here", {}, PREVIEW)).toBeTruthy();
+  });
+
+  it("takes a chat app's answer as text", async () => {
+    setLanguages(["en-US"]);
+    const calls = hub();
+    vi.spyOn(api, "importSources").mockResolvedValue({
+      ...SOURCES,
+      chunk_bytes: 1000,
+      sources: [{ name: "chatgpt", label: "ChatGPT memory" }],
+    });
+    calls.create.mockImplementation(async (_key, body) => job({ upload_size: body.size }));
+    mount();
+
+    fireEvent.click(await screen.findByRole("link", { name: "ChatGPT" }));
+    const answer = "palaia-export: chatgpt\n## Other\n[unknown] - Likes tea";
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Answer from ChatGPT"), { target: { value: answer } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() =>
+      expect(calls.create).toHaveBeenCalledWith(
+        "notes",
+        expect.objectContaining({ source: "chatgpt", filename: "chatgpt-memory.txt", size: answer.length }),
+      ),
+    );
   });
 
   describe("connect directly (issue 1301)", () => {
@@ -571,6 +562,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       status: "running",
       sign_in: null,
       sign_in_refused: false,
+      secret_names: [],
     } as unknown as GatewayUpstream;
 
     function live(servers: LiveServer[] = [], connected: GatewayUpstream[] = []) {
@@ -595,11 +587,14 @@ describe("Memories › Import (issue 739, 782)", () => {
     }
 
     async function choose() {
+      mount("/memories/import?tool=basic-memory");
+      await screen.findByLabelText(/Address of basic-memory/);
+    }
+
+    /** The first page, where a tool palaia is connected to has its card. */
+    async function start(button: string) {
       mount();
-      await screen.findByRole("option", { name: "basic-memory" });
-      fireEvent.change(screen.getByLabelText("Comes from"), {
-        target: { value: "basic-memory" },
-      });
+      return screen.findByRole("button", { name: button });
     }
 
     /** From now on the server with this key can be read; none when null. */
@@ -615,7 +610,7 @@ describe("Memories › Import (issue 739, 782)", () => {
         target: { value: ADDRESS },
       });
       fireEvent.change(screen.getByLabelText(/^Access key/), { target: { value: accessKey } });
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect and read" }));
     }
 
     /** A name of its own for the key: storing it replaces no other secret. */
@@ -650,24 +645,32 @@ describe("Memories › Import (issue 739, 782)", () => {
       const calls = live([{ key: "bm", name: "My notes", sign_in_needed: false }], [
         { ...SERVER, key: "bm" },
       ]);
-      await choose();
-      expect(screen.queryByLabelText(/export file/i, { selector: "input" })).toBeNull();
-      await screen.findByRole("option", { name: "My notes" });
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-      expect(await screen.findByText(/4 of 9 items read/)).toBeTruthy();
+      fireEvent.click(await start("Read notes"));
+      expect(await screen.findByText("4 of 9")).toBeTruthy();
       expect(calls.create).toHaveBeenCalledWith("notes", { source: "basic-memory", server: "bm" });
       calls.set({ state: "open", staged: true, preview_counts: COUNTS });
       expect(
-        await screen.findByText("What an import would do", {}, { timeout: 3000 }),
+        await screen.findByText("2 new notes", {}, { timeout: 3000 }),
       ).toBeTruthy();
     });
 
-    it("still takes an export file", async () => {
+    it("still takes an export file, and says how to make one", async () => {
       setLanguages(["en-US"]);
       live();
       await choose();
-      fireEvent.change(screen.getByLabelText("How"), { target: { value: "file" } });
-      expect(screen.getByLabelText(/export file/i, { selector: "input" })).toBeTruthy();
+      expect(screen.getByText("Use an export file instead")).toBeTruthy();
+      expect(screen.getByLabelText(/choose file/i)).toBeTruthy();
+    });
+
+    it("disconnects a server that only the import reads", async () => {
+      setLanguages(["en-US"]);
+      live([{ key: SERVER.key, name: "basic-memory", sign_in_needed: false }], [SERVER]);
+      const remove = removals();
+      fireEvent.click(await start("Disconnect"));
+      await waitFor(() =>
+        expect(remove.connection).toHaveBeenCalledExactlyOnceWith(SERVER.key),
+      );
+      await waitFor(() => expect(screen.queryByText("Connected")).toBeNull());
     });
 
     it("connects an address with an access key, giving no AI app its tools", async () => {
@@ -677,7 +680,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       const connect = vi.spyOn(api, "connectGatewayUpstream").mockResolvedValue(SERVER);
       await choose();
       offers(SERVER.key);
-      const check = screen.getByRole("button", { name: "Connect" });
+      const check = screen.getByRole("button", { name: "Connect and read" });
       expect(check).toBeDisabled();
       fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
         target: { value: ADDRESS },
@@ -767,8 +770,8 @@ describe("Memories › Import (issue 739, 782)", () => {
       vi.spyOn(api, "liveServers").mockRejectedValue(
         new ApiError("/x", 502, { detail: "The hub is busy." }),
       );
-      await waitFor(() => expect(screen.getByRole("button", { name: "Connect" })).toBeEnabled());
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Connect and read" })).toBeEnabled());
+      fireEvent.click(screen.getByRole("button", { name: "Connect and read" }));
       expect(await screen.findByText(/The hub is busy/)).toBeTruthy();
       expect(remove.connection).not.toHaveBeenCalled();
       expect(remove.secret).not.toHaveBeenCalled();
@@ -792,23 +795,21 @@ describe("Memories › Import (issue 739, 782)", () => {
         .mockResolvedValueOnce({ ...SIGN_IN_OPTIONS, registration: "needs-client" })
         .mockResolvedValue({ ...SIGN_IN_OPTIONS, registration: "pre-registered" });
       vi.spyOn(api, "setUpstreamSignInClient").mockResolvedValue({} as never);
-      const start = vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
+      const signIn = vi.spyOn(api, "startUpstreamSignIn").mockResolvedValue({
         authorization_url: "https://login.example.com/authorize",
         redirect_uri: "https://hub.example.com/cb",
         return_via: "dashboard",
         expires_at: 1,
       });
       vi.spyOn(api, "finishUpstreamSignIn").mockResolvedValue({ waiting: true } as never);
-      await choose();
-      fireEvent.change(await screen.findByLabelText("Server"), { target: { value: SERVER.key } });
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+      fireEvent.click(await start("Sign in"));
       const dialog = await screen.findByRole("dialog");
       fireEvent.change(await within(dialog).findByLabelText("Client ID"), {
         target: { value: "mine" },
       });
       fireEvent.click(within(dialog).getByRole("button", { name: "Save client" }));
       fireEvent.click(await within(dialog).findByRole("button", { name: "Sign in" }));
-      await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
     });
 
     it("does not stay connected to a server that wants a sign-in but offers none", async () => {
@@ -827,7 +828,6 @@ describe("Memories › Import (issue 739, 782)", () => {
       expect(remove.connection).toHaveBeenCalledTimes(2); // without, then with a sign-in
       expect(remove.secret).not.toHaveBeenCalled(); // no key was entered, so none is its own
       expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.queryByRole("option", { name: /sign-in needed/ })).toBeNull();
       expect(calls.create).not.toHaveBeenCalled();
     });
 
@@ -838,13 +838,11 @@ describe("Memories › Import (issue 739, 782)", () => {
       vi.spyOn(api, "getUpstreamSignInOptions").mockRejectedValue(
         new ApiError("/x", 502, { detail: "The sign-in service is away." }),
       );
-      await choose();
-      fireEvent.change(await screen.findByLabelText("Server"), { target: { value: SERVER.key } });
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+      fireEvent.click(await start("Sign in"));
       expect(await screen.findByText(/The sign-in service is away/)).toBeTruthy();
       expect(remove.connection).not.toHaveBeenCalled();
       expect(remove.secret).not.toHaveBeenCalled();
-      expect(screen.getByRole("option", { name: /sign-in needed/ })).toBeTruthy();
+      expect(screen.getByText("Sign-in needed")).toBeTruthy();
     });
 
     it.each([
@@ -868,12 +866,10 @@ describe("Memories › Import (issue 739, 782)", () => {
       } as never);
       vi.spyOn(api, "finishUpstreamSignIn").mockResolvedValue({ waiting: false } as never);
       const probe = vi.spyOn(api, "probeGatewayUpstream").mockResolvedValue(SERVER);
-      await choose();
-      if (madeHere) enter();
-      else {
-        fireEvent.change(await screen.findByLabelText("Server"), { target: { value: SERVER.key } });
-        fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-      }
+      if (madeHere) {
+        await choose();
+        enter();
+      } else fireEvent.click(await start("Sign in"));
       await screen.findByRole("dialog");
       remove.connection.mockClear();
       offers(right ? SERVER.key : null);
@@ -899,20 +895,17 @@ describe("Memories › Import (issue 739, 782)", () => {
         { ...SERVER, key: "bm" },
       ]);
       const cancel = vi.spyOn(api, "cancelImportJob").mockResolvedValue({} as never);
-      await choose();
-      await screen.findByRole("option", { name: "My notes" });
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-      await screen.findByText(/4 of 9 items read/);
-      fireEvent.click(screen.getByRole("button", { name: "Cancel this import" }));
+      fireEvent.click(await start("Read notes"));
+      await screen.findByText("4 of 9");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
-      await waitFor(() => expect(screen.queryByText(/items read/)).toBeNull());
 
       // Once everything is read there is nothing to stop.
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-      await screen.findByText(/4 of 9 items read/);
+      fireEvent.click(await screen.findByRole("button", { name: "Read notes" }));
+      await screen.findByText("4 of 9");
       calls.set({ staged: true });
       await waitFor(
-        () => expect(screen.queryByRole("button", { name: "Cancel this import" })).toBeNull(),
+        () => expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(),
         { timeout: 3000 },
       );
     });
@@ -930,7 +923,7 @@ describe("Memories › Import (issue 739, 782)", () => {
       fireEvent.change(screen.getByLabelText(/Address of basic-memory/), {
         target: { value: ADDRESS },
       });
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect and read" }));
       expect(await screen.findByText(/connection refused/)).toBeTruthy();
       expect(remove).toHaveBeenCalledWith(SERVER.key);
       expect(calls.create).not.toHaveBeenCalled();
@@ -941,10 +934,8 @@ describe("Memories › Import (issue 739, 782)", () => {
       const calls = live([{ key: "bm", name: "My notes", sign_in_needed: false }], [
         { ...SERVER, key: "bm" },
       ]);
-      await choose();
-      await screen.findByRole("option", { name: "My notes" });
-      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-      await screen.findByText(/4 of 9 items read/);
+      fireEvent.click(await start("Read notes"));
+      await screen.findByText("4 of 9");
       calls.set({ state: "open", error: "The connection to My notes failed" });
       expect(
         await screen.findByText("The connection to My notes failed", {}, { timeout: 3000 }),
@@ -968,22 +959,21 @@ describe("Memories › Import (issue 739, 782)", () => {
             { name: "zep", label: "Zep", live: true, live_kind: "api", example_url: ZEP, ...extra },
           ],
         });
-        mount();
-        await screen.findByRole("option", { name: "Zep" });
-        fireEvent.change(screen.getByLabelText("Comes from"), { target: { value: "zep" } });
+        mount("/memories/import?tool=zep");
+        await screen.findByLabelText(/^Access key/);
         return { ...calls, servers, store };
       }
 
       it("fills in the hosted address and hands the key over with the import only", async () => {
         const calls = await chooseService({ address: ZEP, key_required: true });
         expect(screen.getByLabelText<HTMLInputElement>(/Address of Zep/).value).toBe(ZEP);
-        const check = screen.getByRole("button", { name: "Connect" });
+        const check = screen.getByRole("button", { name: "Connect and read" });
         expect(check).toBeDisabled();
         const key = screen.getByLabelText<HTMLInputElement>(/^Access key/);
         expect(key.type).toBe("password");
         fireEvent.change(key, { target: { value: "k3y" } });
         fireEvent.click(check);
-        expect(await screen.findByText(/4 of 9 items read/)).toBeTruthy();
+        expect(await screen.findByText("4 of 9")).toBeTruthy();
         expect(calls.create).toHaveBeenCalledExactlyOnceWith("notes", {
           source: "zep",
           address: ZEP,
@@ -995,7 +985,7 @@ describe("Memories › Import (issue 739, 782)", () => {
 
       it("asks for the address of a service without a hosted one, the key being optional", async () => {
         const calls = await chooseService({ address: "", key_required: false });
-        const check = screen.getByRole("button", { name: "Connect" });
+        const check = screen.getByRole("button", { name: "Connect and read" });
         expect(check).toBeDisabled();
         fireEvent.change(screen.getByLabelText(/Address of Zep/), { target: { value: ZEP } });
         fireEvent.click(check);

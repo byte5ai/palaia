@@ -720,12 +720,69 @@ async def test_a_listing_that_keeps_changing_imports_nothing(
     listing = Listing(7, ident=ident)
     added = iter(range(7, 200))
 
-    def add() -> None:
-        listing.held.insert(0, {ident: f"m{next(added)}", "text": "New"})
+    def swap() -> None:
+        del listing.held[0]
+        listing.held.append({ident: f"m{next(added)}", "text": "New"})
 
-    listing.after = dict.fromkeys(range(1, 200, 3), add)
+    listing.after = dict.fromkeys(range(1, 200, 3), swap)
     with pytest.raises(LiveImportError, match="kept changing while palaia was reading it"):
         await _read(monkeypatch, kind, answering, listing)
+
+
+@READERS
+@pytest.mark.parametrize("at", [0, 3, 1000], ids=["front", "middle", "end"])
+async def test_a_listing_that_only_grows_is_read_completely(
+    monkeypatch: pytest.MonkeyPatch, kind: type[FakeService], answering: Any, ident: str, at: int
+) -> None:
+    listing = Listing(7, ident=ident)
+    added = iter(range(7, 200))
+
+    def add() -> None:
+        listing.held.insert(at, {ident: f"m{next(added)}", "text": "New"})
+
+    listing.after = dict.fromkeys(range(1, 200, 3), add)
+    found = await _read(monkeypatch, kind, answering, listing)
+    assert {f"m{n}" for n in range(7)} <= set(found) and len(found) == len(set(found))
+    assert listing.pages < 20
+
+
+@READERS
+async def test_an_entry_a_deletion_hid_is_found_though_the_listing_grew(
+    monkeypatch: pytest.MonkeyPatch, kind: type[FakeService], answering: Any, ident: str
+) -> None:
+    """One deleted, two added: the total only ever grows, and m2 is passed."""
+    listing = Listing(7, ident=ident)
+    added = iter(range(7, 200))
+
+    def add() -> None:
+        listing.held.append({ident: f"m{next(added)}", "text": "New"})
+
+    def change() -> None:
+        del listing.held[0]
+        add()
+        add()
+
+    listing.after = {1: change, **dict.fromkeys(range(4, 200, 3), add)}
+    found = await _read(monkeypatch, kind, answering, listing)
+    assert {f"m{n}" for n in range(7)} <= set(found)
+
+
+async def test_banks_given_at_once_without_a_total_are_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hindsight before 1.0 knows no pages of banks."""
+
+    def old(_listing: Listing) -> Callable[..., Any]:
+        def answer(_method: str, path: str, query: dict[str, str], _body: Any) -> Any:
+            if path == "/v1/default/banks":
+                return {"banks": [{"bank_id": name} for name in ("one", "two", "three")]}
+            bank = path.split("/")[4]
+            items = [{"id": bank, "text": bank}] if query["offset"] == "0" else []
+            return {"items": items, "total": 1}
+
+        return answer
+
+    assert await _read(monkeypatch, Hindsight, old, Listing(0)) == ["one", "two", "three"]
 
 
 @READERS

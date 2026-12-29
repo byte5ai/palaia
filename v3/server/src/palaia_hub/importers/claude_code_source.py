@@ -20,7 +20,10 @@ Format rules, from https://code.claude.com/docs/en/memory (read
 Mapping: instruction files and rules are standing instructions for agents
 — palaia type ``rule`` (format spec §6), not facts; ``@path`` imports stay
 as written (the files they name are project files, not memory, and are
-not pulled in). Each auto-memory file is one note titled by its ``name``;
+not pulled in). Claude writes these files itself and often leaves a value
+unquoted that YAML refuses (``description: Never use npm: it breaks``):
+such a value is read as the text it is (:func:`repaired_frontmatter`).
+Each auto-memory file is one note titled by its ``name``;
 ``feedback`` memories (how to work) become ``rule``, the other kinds
 ``note``, with the kind kept as ``memory_type``. ``MEMORY.md`` is imported
 too (older versions kept memories in it directly); its links to memory
@@ -29,13 +32,18 @@ files point at the imported notes.
 
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
+
+from palaia_hub.vault import frontmatter as fm
 
 from .items import SourceItem
 from .markdown import (
     Doc,
     MarkdownSource,
+    NoteFile,
     folder,
     is_markdown,
     markdown_doc,
@@ -90,6 +98,40 @@ def _kind(path: str) -> str | None:
     return None
 
 
+_VALUE_LINE_RE = re.compile(r"^(?P<key>\s*[A-Za-z_][\w-]*:[ \t]+)(?P<value>\S.*?)[ \t]*$")
+
+
+def repaired_frontmatter(text: str) -> tuple[dict[str, Any], str] | None:
+    """``(frontmatter, body)`` of a text whose frontmatter YAML refuses, with
+    each value that is no YAML on its own read as plain text; ``None`` when
+    it cannot be read that way either."""
+    lines = fm.normalize_newlines(text).split("\n")
+    end = next((n for n, line in enumerate(lines[1:], 1) if line.strip() == fm.FENCE), None)
+    if lines[0].strip() != fm.FENCE or end is None:
+        return None
+    for number in range(1, end):
+        match = _VALUE_LINE_RE.match(lines[number])
+        if match and fm.parse(f"{fm.FENCE}\n{lines[number].strip()}\n{fm.FENCE}\n").malformed:
+            value = json.dumps(match.group("value"), ensure_ascii=False)
+            lines[number] = match.group("key") + value
+    parsed = fm.parse("\n".join(lines))
+    return None if parsed.malformed else (parsed.frontmatter, parsed.body)
+
+
+def _read(item: SourceItem) -> NoteFile:
+    parsed = read_note(item)
+    repaired = repaired_frontmatter(item.text) if parsed.malformed else None
+    return parsed if repaired is None else NoteFile(*repaired, malformed=False)
+
+
+def _doc(item: SourceItem, **named: Any) -> Doc | SkippedItem:
+    """The note of ``item``; a header that stays unreadable is kept as text."""
+    parsed = _read(item)
+    if parsed.malformed:
+        return markdown_doc(item, keep_unreadable=True, **named)
+    return markdown_doc(item, front=parsed.frontmatter, body=parsed.body, **named)
+
+
 def _memory_fields(front: Mapping[str, Any]) -> tuple[str | None, tuple[str, Any] | None]:
     """``(type, (field, modified))`` from the top level or the ``metadata`` map."""
     raw = front.get("metadata")
@@ -132,7 +174,7 @@ class ClaudeCodeSource(MarkdownSource):
                 continue
             if folder(item.path) not in indexed:
                 continue
-            kind, _ = _memory_fields(read_note(item).frontmatter)
+            kind, _ = _memory_fields(_read(item).frontmatter)
             if kind in MEMORY_TYPES:
                 return MEMORY_SCORE
         if any(kind in ("instructions", "rule") for kind in kinds.values()):
@@ -152,11 +194,9 @@ class ClaudeCodeSource(MarkdownSource):
             if kind == "root" and not root_is_memory:
                 yield SkippedItem(item.path, NOT_MEMORY_REASON)
             elif kind == "instructions":
-                yield markdown_doc(
-                    item, default_title=_instruction_title(item.path), note_type="rule"
-                )
+                yield _doc(item, default_title=_instruction_title(item.path), note_type="rule")
             elif kind == "rule":
-                yield markdown_doc(item, title_from_heading=True, note_type="rule")
+                yield _doc(item, title_from_heading=True, note_type="rule")
             elif item.name == MEMORY_INDEX:
                 yield self._index(item)
             else:
@@ -168,12 +208,12 @@ class ClaudeCodeSource(MarkdownSource):
         title = "Claude Code memory index"
         if project.strip("-"):
             title = f"{title} for {project.strip('-')}"
-        return markdown_doc(item, default_title=title)
+        return _doc(item, default_title=title)
 
     def _memory(self, item: SourceItem) -> Doc | SkippedItem:
-        parsed = read_note(item)
+        parsed = _read(item)
         if parsed.malformed:
-            return markdown_doc(item)  # reports the broken frontmatter
+            return _doc(item, title_from_heading=True)
         front = parsed.frontmatter
         kind, modified = _memory_fields(front)
         name = front.get("name")

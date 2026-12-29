@@ -11,34 +11,34 @@
   "items": [
     {
       "source_path": "hot/a1111111-1111-4111-8111-111111111111.md",
-      "permalink": "imported/v2/notes/rate-limit-chosen-deliberately-a1111111-111",
+      "permalink": "imported/v2/notes/rate-limit-chosen-deliberately-ahhhhhhh-hhh",
       "destination": "note",
       "outcome": "created",
-      "detail": "v2 memory (hot) -> imported/v2/notes/rate-limit-chosen-deliberately-a1111111-111",
+      "detail": "v2 memory (hot) -> imported/v2/notes/rate-limit-chosen-deliberately-ahhhhhhh-hhh",
       "commit": true
     },
     {
       "source_path": "warm/b2222222-2222-4222-8222-222222222222.md",
-      "permalink": "imported/v2/processes/onboarding-a-new-client-b2222222-222",
+      "permalink": "imported/v2/processes/onboarding-a-new-client-biiiiiii-iii",
       "destination": "note",
       "outcome": "created",
-      "detail": "v2 process (warm) -> imported/v2/processes/onboarding-a-new-client-b2222222-222",
+      "detail": "v2 process (warm) -> imported/v2/processes/onboarding-a-new-client-biiiiiii-iii",
       "commit": true
     },
     {
       "source_path": "warm/c3333333-3333-4333-8333-333333333333.md",
-      "permalink": "inbox/rotate-the-staging-database-credentials-c3333333-333",
+      "permalink": "inbox/rotate-the-staging-database-credentials-cjjjjjjj-jjj",
       "destination": "capture",
       "outcome": "created",
-      "detail": "v2 task (warm) -> inbox/rotate-the-staging-database-credentials-c3333333-333",
+      "detail": "v2 task (warm) -> inbox/rotate-the-staging-database-credentials-cjjjjjjj-jjj",
       "commit": true
     },
     {
       "source_path": "cold/d4444444-4444-4444-8444-444444444444.md",
-      "permalink": "imported/v2/notes/imported-v2-entry-d4444444-d4444444-444",
+      "permalink": "imported/v2/notes/release-notes-dkkkkkkk-kkk",
       "destination": "note",
       "outcome": "created",
-      "detail": "v2 memory (cold) -> imported/v2/notes/imported-v2-entry-d4444444-d4444444-444",
+      "detail": "v2 memory (cold) -> imported/v2/notes/release-notes-dkkkkkkk-kkk",
       "commit": true
     }
   ],

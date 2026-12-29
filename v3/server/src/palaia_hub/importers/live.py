@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
@@ -49,8 +50,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("palaia_hub.importers.live")
 
-#: How often one call is tried when the connection fails (not when the
-#: service answers with an error: that answer is final).
+#: How often one call is tried when the connection fails or the service
+#: answers with an error (not when it says there is no such note).
 CALL_ATTEMPTS = 3
 #: Seconds before the second and the third attempt.
 RETRY_DELAYS = (1.0, 4.0)
@@ -74,7 +75,20 @@ class LiveImportError(ValueError):
 
 
 class ToolAnswerError(LiveImportError):
-    """The service answered a call with an error (asking again is no use)."""
+    """The service answered a call with an error, in its own words."""
+
+    @property
+    def not_found(self) -> bool:
+        """Whether it says the note asked for is not there: final. Any other
+        error (too many requests, a sign-in that ran out) may be passing."""
+        return _NOT_FOUND_RE.search(str(self)) is not None
+
+
+#: "Entity not found: x", "Note 'a/b.md' does not exist"; not "Session not
+#: found", nor "reading the note: token not found".
+_NOT_FOUND_RE = re.compile(
+    r"\b(?:note|entity|file)\b[^:]{0,300}?\b(?:not found|does(?: not|n't) exist)\b", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,12 +126,17 @@ class LiveServer:
         return argument in self.offered.get(tool, frozenset())
 
     async def call(self, tool: str, arguments: dict[str, Any]) -> Any:
-        """The tool's answer; a failed connection is tried again."""
+        """The tool's answer; a failed call is tried again."""
         if tool not in self.allowed:
             raise AssertionError(f"{tool!r} is not one of this reader's tools")
         for attempt in range(CALL_ATTEMPTS):
             try:
                 return await self.call_tool(tool, arguments)
+            except ToolAnswerError as exc:
+                if exc.not_found or attempt + 1 == CALL_ATTEMPTS:
+                    raise
+                logger.warning("live import: %s answered with an error, trying again", tool)
+                await asyncio.sleep(RETRY_DELAYS[attempt])
             except LiveImportError:
                 raise
             except Exception as exc:  # noqa: BLE001 - any transport failure
@@ -202,18 +221,51 @@ def plain_result(structured: Any, text: str) -> Any:
     A text that holds JSON is read as JSON, and the ``{"result": ...}`` a
     server wraps a bare value in is taken off, in whichever order they come:
     a server in front of another one may pass the wrapped answer on as text
-    only."""
+    only. It may also wrap it as ``{"data": ...}`` or hand on the whole MCP
+    answer (``{"content": [{"type": "text", ...}]}``)."""
     answer = text if structured is None else structured
-    for _ in range(3):  # wrapped, as text, wrapped: more than that is no wrapping
+    for _ in range(5):  # wrapped, as text, wrapped: more than that is no wrapping
         if isinstance(answer, str):
             try:
                 answer = json.loads(answer)
             except ValueError:
                 return answer
-        if not (isinstance(answer, dict) and set(answer) == {"result"}):
+        inner = _unwrapped(answer)
+        if inner is None:
             return answer
-        answer = answer["result"]
+        answer = inner
     return answer
+
+
+def _unwrapped(answer: Any) -> Any:
+    """What ``answer`` wraps, ``None`` when it is no wrapping (or wraps an
+    error, which must not pass for data)."""
+    if not isinstance(answer, dict):
+        return None
+    for key, beside in (
+        ("result", set()),
+        ("data", {"status", "success"}),
+        ("content", {"isError", "_meta"}),
+    ):
+        if key not in answer or not answer.keys() - {key} <= beside:
+            continue
+        if (
+            answer.get("status", "ok") not in ("ok", "success")
+            or answer.get("success", True) is not True
+            or answer.get("isError", False) is not False
+        ):
+            return None
+        if key != "content":
+            return answer[key]
+        blocks = answer[key]
+        if isinstance(blocks, list) and all(
+            isinstance(block, dict)
+            and block.get("type") == "text"
+            and isinstance(block.get("text"), str)
+            for block in blocks
+        ):
+            return "\n".join(block["text"] for block in blocks) if blocks else None
+    return None
 
 
 async def read_all[T](
@@ -274,6 +326,12 @@ async def whole_listing(
     got. So a listing of more than one page is read again until one pass
     brought nothing new and its total did not change.
 
+    A service in use keeps adding, and that alone hides nothing. So a pass
+    during which the listing only grew is enough too, when it read at least
+    as many entries as there were at its start and found every entry of the
+    pass before again: one deleted during that pass would be missing, and
+    what was there before is then on one of the two.
+
     Args:
         name: The service, for messages.
         fetch: One page: by its number from 1, and by how many entries the
@@ -290,23 +348,28 @@ async def whole_listing(
             fewer entries than the service counts.
     """
     short: tuple[int, int] | None = None
+    found_before: set[str] | None = None
+    last_total = 0
     for number_of_pass in range(MAX_ROUNDS):
         listed: set[str] = set()
+        found: set[str] = set()  # as listed, copies of an entry without id as one
         copies: Counter[str] = Counter()
         totals: list[int] = []
         before: list[str] = []
         number = offset = filled = repeats = 0
-        steady, fresh = True, False
+        steady, fresh, growing = True, False, True
         while True:
             number += 1
             page = await fetch(number, offset)
             moved = page.total is not None and bool(totals) and page.total != totals[-1]
             if page.total is not None:
+                growing = growing and page.total >= (totals[-1] if totals else last_total)
                 totals.append(page.total)
             steady = steady and not moved
             keys = [_entry_key(entry) for entry in page.entries]
             new: list[Any] = []
             known = len(listed)
+            found.update(keys)
             for key, entry in zip(keys, page.entries, strict=True):
                 if not key.startswith("id:"):
                     # Two entries without an id may say the same.
@@ -331,6 +394,16 @@ async def whole_listing(
                 yield new, page.total or 0
             if page.last:
                 break
+        if (
+            growing
+            and totals
+            and len(listed) >= totals[0]
+            and found_before is not None
+            and found_before <= found
+        ):
+            return
+        found_before = found
+        last_total = totals[-1] if totals else 0
         if not steady:
             continue
         if totals and len(listed) < totals[-1]:

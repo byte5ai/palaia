@@ -41,6 +41,7 @@ from typing import Any
 
 from palaia_hub.vault import frontmatter as fm
 
+from .claude_code_source import repaired_frontmatter
 from .items import SourceItem
 from .markdown import (
     Doc,
@@ -200,8 +201,11 @@ class CodexSource(MarkdownSource):
                 )
                 continue
             parsed = fm.parse(rest)
-            front: dict[str, Any] = parsed.frontmatter if not parsed.malformed else {}
-            body = parsed.body if not parsed.malformed else rest
+            front: dict[str, Any] = parsed.frontmatter
+            body = parsed.body
+            if parsed.malformed:
+                # The model wrote it: "description: Fix: the login" is no YAML.
+                front, body = repaired_frontmatter(rest) or ({}, rest)
             absorbed = absorb_frontmatter(front)
             updated = header.get("updated_at")
             description = front.get("description")

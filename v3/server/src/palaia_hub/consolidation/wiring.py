@@ -209,7 +209,8 @@ def build_consolidation(
 
 
 def connect_import_jobs(service: ConsolidationService, jobs: ImportJobManager) -> None:
-    """A finished import job starts the run its memory asks for."""
+    """A finished import job starts the run its memory asks for, and the
+    schedule's tick cleans up imports nobody finished."""
     tasks: set[asyncio.Task[Any]] = set()
 
     def on_done(job: ImportJob) -> None:
@@ -223,6 +224,7 @@ def connect_import_jobs(service: ConsolidationService, jobs: ImportJobManager) -
         task.add_done_callback(tasks.discard)
 
     jobs.on_done = on_done
+    service.on_tick = jobs.clean_up
 
 
 __all__ = [

@@ -18,6 +18,7 @@ The exports are built here in the documented shapes of the tools (Notion
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -605,3 +606,41 @@ async def test_two_copies_of_a_v2_entry_come_in_once(tmp_path: Path) -> None:
     )
     assert [item.outcome for item in report.items] == ["created", "skipped"]
     assert "same source item" in report.items[1].detail
+
+
+@pytest.mark.parametrize("provenance_kept", [True, False])
+@pytest.mark.parametrize(
+    ("source", "files", "former"),
+    [
+        (
+            "basic-memory",
+            {"notes/plan.md": _bm("Plan", "Ship it.", "notes/plan")},
+            "imported/basic-memory/plan-" + hashlib.sha256(b"notes/plan").hexdigest()[:10],
+        ),
+        ("v2", {f"hot/{V2_ID}.md": _v2("Plan", "Ship it.")}, "imported/v2/notes/plan-a1111111-111"),
+    ],
+)
+async def test_a_note_an_earlier_palaia_filed_elsewhere_is_not_imported_again(
+    tmp_path: Path, source: str, files: dict[str, str], former: str, provenance_kept: bool
+) -> None:
+    """Up to 3.1.0-rc4 the address ended in other characters, and a
+    basic-memory note lost its folder."""
+    engine = await _engine(tmp_path)
+    [first] = (await _apply(engine, files, source)).items
+    path = engine.path_for_permalink(first.permalink)
+    assert path is not None
+    note = engine.read_note_at(path)
+    old = engine.root / f"{former}.md"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text(
+        fm.render({**note.frontmatter, "permalink": former}, note.body), encoding="utf-8"
+    )
+    (engine.root / path).unlink()
+    await engine.refresh()
+    if not provenance_kept:
+        await _forget(engine, former)
+
+    [item] = (await _apply(engine, files, source)).items
+
+    assert item.outcome == "already-imported"
+    assert _note_files(engine, "imported") == [f"{former}.md"]

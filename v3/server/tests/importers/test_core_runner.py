@@ -43,7 +43,6 @@ from palaia_hub.importers import (
 )
 from palaia_hub.importers import runner as runner_module
 from palaia_hub.importers.compose import build_item
-from palaia_hub.importers.markdown import MALFORMED_REASON
 from palaia_hub.importers.registry import LEFT_OUT_REASON
 from palaia_hub.importers.timestamps import source_times
 from palaia_hub.vault import parse as vparse
@@ -462,18 +461,21 @@ async def test_detection_and_mapping_run_off_the_event_loop(
     assert probe.on_loop == {"detect": False, "map call": False, "mapping": False}
 
 
-async def test_deeply_nested_frontmatter_is_reported_not_raised(tmp_path: Path) -> None:
-    """Issue #777: the importer reports such a file as broken frontmatter."""
+async def test_deeply_nested_frontmatter_is_kept_as_text_not_raised(tmp_path: Path) -> None:
+    """Issue #777: a header past the nesting limit is never read; a note
+    app's note is imported with it as text."""
     engine = await _engine(tmp_path)
     deep = "---\nkey: " + "[" * 2000 + "]" * 2000 + "\n---\n\nText.\n"
     load = _items(("deep.md", deep), ("fine.md", "# Fine\n\nText.\n"))
 
     report = await _service(engine).apply(load, source="markdown", vault="work")
 
-    assert [item.source_path for item in report.items] == ["fine.md"]
-    assert [(skip.source_path, skip.reason) for skip in report.skipped] == [
-        ("deep.md", MALFORMED_REASON)
+    assert [(item.source_path, item.outcome) for item in report.items] == [
+        ("deep.md", "created"),
+        ("fine.md", "created"),
     ]
+    written = (tmp_path / "vault" / f"{report.items[0].permalink}.md").read_text("utf-8")
+    assert "\nText.\n\n```yaml\nkey: [[" in written
 
 
 async def test_loader_skips_reach_the_report(tmp_path: Path, fake: FakeSource) -> None:

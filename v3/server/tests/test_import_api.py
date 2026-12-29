@@ -41,7 +41,9 @@ def _app(home: Path, *, free: int | Callable[[], int] = 1 << 40) -> Any:
     jobs = ImportJobManager(
         home / "import-jobs",
         registry_.get,
-        notify=lambda title, body: notifications.create(title=title, body=body, source="import"),
+        notify=lambda title, body, link: notifications.create(
+            title=title, body=body, source="import", link=link
+        ),
         free_bytes=lambda _path: free() if callable(free) else free,
     )
     return create_app(
@@ -112,7 +114,9 @@ def _until(client: TestClient, job_id: str, *states: str) -> dict[str, Any]:
 def _bell(client: TestClient) -> list[str]:
     titles: list[str] = []
     for _ in range(400):
-        titles = [entry["title"] for entry in client.get("/api/notifications").json()]
+        entries = client.get("/api/notifications").json()
+        assert all(entry["link"].startswith("/memories/import?job=") for entry in entries)
+        titles = [entry["title"] for entry in entries]
         if titles:
             return titles
         time.sleep(0.02)
@@ -151,6 +155,19 @@ def test_upload_preview_apply_and_the_job_stays_visible(tmp_path: Path) -> None:
         assert _notes(client) == []
         preview = client.get(f"/api/import/jobs/{job['id']}/report", params={"kind": "preview"})
         assert preview.status_code == 200 and preview.json()["dry_run"] is True
+        # Every reason comes with the kind the screen explains it by.
+        assert preview.json()["reason_kinds"].keys() == {
+            skip["reason"] for skip in preview.json()["skipped"]
+        }
+
+        # The same files into another memory, and back.
+        assert client.post("/api/vaults", json={"key": "home"}).status_code == 200
+        preview_url = f"/api/import/jobs/{job['id']}/preview"
+        assert client.post(preview_url, params={"memory": "nowhere"}, json={}).status_code == 404
+        for memory in ("home", "work"):
+            assert client.post(preview_url, params={"memory": memory}, json={}).status_code == 200
+            job = _until(client, job["id"], "open")
+            assert job["vault"] == memory
 
         assert client.post(f"/api/import/jobs/{job['id']}/start", json={}).status_code == 200
         job = _until(client, job["id"], "done", "failed")
@@ -349,3 +366,12 @@ def test_the_upload_says_what_it_holds_for_a_resume(client: TestClient) -> None:
         ],
     }
     assert client.get("/api/import/jobs/nope/upload").status_code == 404
+
+
+def test_closing_a_memory_over_http_drops_what_waits_for_it(client: TestClient) -> None:
+    assert client.post("/api/vaults", json={"key": "trip", "ephemeral": True}).status_code == 200
+    made = client.post("/api/vaults/trip/import/jobs", json={"filename": "a.zip", "size": 3})
+    assert made.status_code == 201
+    closed = client.post("/api/vaults/trip/close", json={"confirm": "trip"})
+    assert closed.status_code == 200, closed.text
+    assert client.get(f"/api/import/jobs/{made.json()['id']}").status_code == 404

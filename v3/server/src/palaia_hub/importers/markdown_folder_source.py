@@ -46,7 +46,9 @@ class MarkdownFolderSource(MarkdownSource):
             if not is_markdown(item.path):
                 yield SkippedItem(item.path, NOT_A_NOTE_REASON)
                 continue
-            yield markdown_doc(item, title_from_heading=True, with_inline_tags=True)
+            yield markdown_doc(
+                item, title_from_heading=True, with_inline_tags=True, keep_unreadable=True
+            )
 
 
 SOURCE = MarkdownFolderSource()

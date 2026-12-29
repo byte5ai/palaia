@@ -325,6 +325,8 @@ class EngineVaultService:
         #: The hub's import jobs (issue #782); without them this memory
         #: offers the one-shot import tools only.
         self._import_jobs = import_jobs
+        #: Import sessions whose preview outlasted the call that began it.
+        self._waited_previews: set[str] = set()
         #: Names the caller of the tool call in progress (see
         #: :func:`palaia_hub.auth.attribution.client_attribution`), so a
         #: write is committed as the app that made it.
@@ -1141,11 +1143,25 @@ class EngineVaultService:
         job = self._session(session)
         jobs = self._jobs()
         try:
-            await jobs.preview(job.id)
+            # A preview this call waited for in vain before is not begun anew:
+            # its report is the answer, once. Later calls get it again as long
+            # as neither the files nor the memory changed.
+            waited = job.id in self._waited_previews and job.preview_counts is not None
+            if job.state != "previewing" and not (
+                (waited and job.state == "open" and not job.error)
+                or await jobs.preview_is_current(job.id)
+            ):
+                await jobs.preview(job.id)
         except _session_errors(ImportJobError, IMPORT_INPUT_ERRORS) as exc:
             raise VaultServiceError(str(exc)) from exc
         job = await jobs.wait(job.id, wait_seconds)
-        report = jobs.report(job.id, "preview") if job.preview_counts is not None else None
+        finished = job.state != "previewing"
+        if finished:
+            self._waited_previews.discard(job.id)
+        else:
+            self._waited_previews.add(job.id)
+        shown = finished and job.preview_counts is not None and not job.error
+        report = jobs.report(job.id, "preview") if shown else None
         return ImportSessionResult(
             job=_job_info(job),
             report=_trimmed_report(report) if report else None,
@@ -1166,6 +1182,24 @@ class EngineVaultService:
             raise VaultServiceError(str(exc)) from exc
         if self.consolidation is not None:
             self.consolidation.record_import_answer(self._engine.name, answer)
+        return ImportSessionResult(job=_job_info(job))
+
+    async def import_session_cancel(self, session: str) -> ImportSessionResult:
+        from palaia_hub.importers.jobs import ImportJobError
+
+        job = self._session(session)
+        if job.transport != "session":
+            raise VaultServiceError(
+                f"import {session!r} was started in the palaia dashboard; the user cancels it "
+                f"there, in Memories › Import"
+            )
+        if job.state == "done":
+            raise VaultServiceError("this import is already finished; there is nothing to cancel")
+        try:
+            job = await self._jobs().cancel(job.id)
+        except ImportJobError as exc:
+            raise VaultServiceError(str(exc)) from exc
+        self._waited_previews.discard(job.id)
         return ImportSessionResult(job=_job_info(job))
 
     async def import_status(self, job: str = "") -> ImportStatusResult:
